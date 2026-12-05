@@ -1,5 +1,6 @@
 //! UI systems. The rebuild-time check (quickstart §2) touches this file.
 
+use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
 
 pub mod attach;
@@ -103,110 +104,126 @@ use verification::{VerificationPlugin, VerificationViewPlugin};
 /// list, the timeline and the composer, with no rendering.
 ///
 /// Headless tests add this; it needs a `ClientHandle` and the `RuntimePlugin`.
+///
+/// A feature adds its own plugin to `ChatLogicFeatures` on a line of its own, in the
+/// alphabetical "features" block, so two features landing together touch different lines.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ChatLogicPlugin;
 
 impl Plugin for ChatLogicPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            ClientBridgePlugin,
-            FocusPlugin,
-            PassphrasePlugin,
-            SignInPlugin,
-            RoomListPlugin,
-            TimelineLogicPlugin,
-            ComposerPlugin,
-            EncryptionBridgePlugin,
-            CreateRoomBridgePlugin,
-            HistoryBridgePlugin,
-            CreateRoomPlugin,
-            VerificationPlugin,
-            RecoveryPlugin,
-            CallBarPlugin,
-            (
-                InviteBridgePlugin,
-                InvitePlugin,
-                StartDmBridgePlugin,
-                StartDmPlugin,
-                RoomSwitcherPlugin,
-                DevicePickerPlugin,
-                SignOutPlugin,
-                SyncBannerPlugin,
-                ReplyPlugin,
-                EditPlugin,
-                MediaPlugin,
-                DeletePlugin,
-                EmojiPickerPlugin,
-                (
-                    FilesPlugin,
-                    AttachPlugin,
-                    paste::PastePlugin,
-                    AvatarsPlugin,
-                    ImageViewerPlugin,
-                    links::LinksPlugin,
-                    KeymapPlugin,
-                ),
-                (
-                    TypingBridgePlugin,
-                    TypingPlugin,
-                    ReadReceiptBridgePlugin,
-                    MentionsPlugin,
-                    (
-                        SettingsScreenPlugin,
-                        crate::settings::sections::SettingsSectionsPlugin,
-                    ),
-                ),
-            ),
-        ));
+        app.add_plugins(ChatLogicFeatures);
+    }
+}
+
+/// The plugins `ChatLogicPlugin` adds, one per line.
+#[derive(Debug, Default, Clone, Copy)]
+struct ChatLogicFeatures;
+
+impl PluginGroup for ChatLogicFeatures {
+    fn build(self) -> PluginGroupBuilder {
+        PluginGroupBuilder::start::<Self>()
+            // Core: everything below reads these.
+            .add(ClientBridgePlugin)
+            .add(FocusPlugin)
+            // Features, alphabetical.
+            .add(AttachPlugin)
+            .add(AvatarsPlugin)
+            .add(CallBarPlugin)
+            .add(ComposerPlugin)
+            .add(CreateRoomBridgePlugin)
+            .add(CreateRoomPlugin)
+            .add(DeletePlugin)
+            .add(DevicePickerPlugin)
+            .add(EditPlugin)
+            .add(EmojiPickerPlugin)
+            .add(EncryptionBridgePlugin)
+            .add(FilesPlugin)
+            .add(HistoryBridgePlugin)
+            .add(ImageViewerPlugin)
+            .add(InviteBridgePlugin)
+            .add(InvitePlugin)
+            .add(KeymapPlugin)
+            .add(links::LinksPlugin)
+            .add(MediaPlugin)
+            .add(MentionsPlugin)
+            .add(PassphrasePlugin)
+            .add(paste::PastePlugin)
+            .add(ReadReceiptBridgePlugin)
+            .add(RecoveryPlugin)
+            .add(ReplyPlugin)
+            .add(RoomListPlugin)
+            .add(RoomSwitcherPlugin)
+            .add(SettingsScreenPlugin)
+            .add(crate::settings::sections::SettingsSectionsPlugin)
+            .add(SignInPlugin)
+            .add(SignOutPlugin)
+            .add(StartDmBridgePlugin)
+            .add(StartDmPlugin)
+            .add(SyncBannerPlugin)
+            .add(TimelineLogicPlugin)
+            .add(TypingBridgePlugin)
+            .add(TypingPlugin)
+            .add(VerificationPlugin)
     }
 }
 
 /// The chat screens' views on texture-backed panels. Needs the render plugins.
+///
+/// A feature adds its view plugin on a line of its own, in the alphabetical "features" block.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ChatViewPlugin;
 
 impl Plugin for ChatViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            FocusRingViewPlugin,
-            BackdropViewPlugin,
-            FitPlugin,
-            SignInViewPlugin,
-            PassphraseViewPlugin,
-            RoomListViewPlugin,
-            TimelineViewPlugin,
-            VerificationViewPlugin,
-            RecoveryViewPlugin,
-            CreateRoomViewPlugin,
-            (
-                StartDmViewPlugin,
-                RoomSwitcherViewPlugin,
-                DevicePickerViewPlugin,
-                SignOutViewPlugin,
-                SyncBannerViewPlugin,
-                DeleteViewPlugin,
-                EmojiPickerViewPlugin,
-                ImageViewerViewPlugin,
-                MentionsViewPlugin,
-                keymap::shortcuts_help::ShortcutsHelpViewPlugin,
-                SettingsViewPlugin,
-            ),
-            CallBarViewPlugin,
-            (
-                StageAvatarsViewPlugin,
-                StageChromeViewPlugin,
-                MicBadgePlugin,
-                watch_idle::WatchCalmPlugin,
-                share_zoom::ShareZoomPlugin,
-                chat_fold::ChatFoldPlugin,
-                share_window::ShareWindowPlugin,
-                chat_cards::ChatCardsPlugin,
-                panel_sizes::PanelSizesPlugin,
-                text_select::TextSelectPlugin,
-                paste::PasteViewPlugin,
-            ),
-            PanelPointerPlugin,
-        ));
+        app.add_plugins(ChatViewFeatures);
+    }
+}
+
+/// The plugins `ChatViewPlugin` adds, one per line.
+#[derive(Debug, Default, Clone, Copy)]
+struct ChatViewFeatures;
+
+impl PluginGroup for ChatViewFeatures {
+    fn build(self) -> PluginGroupBuilder {
+        PluginGroupBuilder::start::<Self>()
+            // Core: the shared look and the focus ring.
+            .add(FocusRingViewPlugin)
+            .add(BackdropViewPlugin)
+            .add(FitPlugin)
+            // Features, alphabetical.
+            .add(CallBarViewPlugin)
+            .add(chat_cards::ChatCardsPlugin)
+            .add(chat_fold::ChatFoldPlugin)
+            .add(CreateRoomViewPlugin)
+            .add(DeleteViewPlugin)
+            .add(DevicePickerViewPlugin)
+            .add(EmojiPickerViewPlugin)
+            .add(ImageViewerViewPlugin)
+            .add(MentionsViewPlugin)
+            .add(MicBadgePlugin)
+            .add(panel_sizes::PanelSizesPlugin)
+            .add(PassphraseViewPlugin)
+            .add(paste::PasteViewPlugin)
+            .add(RecoveryViewPlugin)
+            .add(RoomListViewPlugin)
+            .add(RoomSwitcherViewPlugin)
+            .add(SettingsViewPlugin)
+            .add(share_window::ShareWindowPlugin)
+            .add(share_zoom::ShareZoomPlugin)
+            .add(keymap::shortcuts_help::ShortcutsHelpViewPlugin)
+            .add(SignInViewPlugin)
+            .add(SignOutViewPlugin)
+            .add(StageAvatarsViewPlugin)
+            .add(StageChromeViewPlugin)
+            .add(StartDmViewPlugin)
+            .add(SyncBannerViewPlugin)
+            .add(text_select::TextSelectPlugin)
+            .add(TimelineViewPlugin)
+            .add(VerificationViewPlugin)
+            .add(watch_idle::WatchCalmPlugin)
+            // Last: it hit-tests against every panel above.
+            .add(PanelPointerPlugin)
     }
 }
 
