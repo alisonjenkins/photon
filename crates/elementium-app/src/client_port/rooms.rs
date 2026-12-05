@@ -1,0 +1,107 @@
+//! The room list, opening a room, and making or answering rooms.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "a feature trait shares the plain types and imports of the port module"
+)]
+
+use elementium_platform::BoxFuture;
+
+use super::*;
+
+/// The room list, opening a room, and making or answering rooms.
+/// Part of [`ClientPort`].
+pub trait RoomsPort {
+    /// Open the live room list. After it succeeds, [`Self::poll_room_list`] yields diffs;
+    /// the first batch is a `Reset`.
+    fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>>;
+
+    /// The next batch of room-list diffs, or `None` when nothing is waiting. Never blocks.
+    fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>>;
+
+    /// Open `room_id` and its live timeline, replacing the room opened before. After it
+    /// succeeds, [`Self::poll_timeline`] yields that room's diffs.
+    fn open_room(&self, room_id: String)
+    -> BoxFuture<'static, Result<OpenedRoom, ClientPortError>>;
+
+    /// Load older history into the open room `room_id`'s timeline. The items arrive through
+    /// [`Self::poll_timeline`]; this resolves `true` once the start of the room is reached.
+    fn paginate_back(&self, room_id: String) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Loading older messages",
+            })
+        })
+    }
+
+    /// A `matrix.to` permalink to `event_id` in `room_id`, for others to open the message in
+    /// any Matrix client. The default routes through the server in the room's id, when it
+    /// names one; the real client routes by the room's members, as the spec asks.
+    fn event_permalink(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let via: Vec<String> = crate::ui::links::server_of(&room_id)
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        let link = crate::ui::links::permalink(&room_id, &event_id, &via);
+        Box::pin(async move { Ok(link) })
+    }
+
+    /// Create `room` with the signed-in account and return its id. The room reaches the room
+    /// list through [`Self::poll_room_list`] once the homeserver reports it.
+    fn create_room(&self, room: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        drop(room);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Creating a room",
+            })
+        })
+    }
+
+    /// Open a direct message with `user_id` and return its room id: the room the account
+    /// already has with them, or a new encrypted one that invites them.
+    fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        drop(user_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Starting a direct message",
+            })
+        })
+    }
+
+    /// Join the room `room_id` the account is invited to. The room list reports the new
+    /// membership through [`Self::poll_room_list`].
+    fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Accepting an invite",
+            })
+        })
+    }
+
+    /// Turn down the invite to `room_id`. The room leaves the list through
+    /// [`Self::poll_room_list`].
+    fn decline_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Declining an invite",
+            })
+        })
+    }
+
+    /// The joined members of `room_id`, to offer when the user types `@`. Ports that cannot
+    /// list them return none.
+    fn room_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        let _ = room_id;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+}

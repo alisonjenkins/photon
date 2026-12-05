@@ -1,0 +1,88 @@
+//! The open room's timeline and what is sent to it.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
+)]
+
+use super::*;
+use crate::client_port::MessagesPort;
+
+impl MessagesPort for WebClientPort {
+    fn poll_timeline(&self) -> Option<TimelineUpdate> {
+        self.next(|inbox| &inbox.timeline)
+    }
+
+    fn send_text(
+        &self,
+        room_id: String,
+        body: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Sending the message", move |port| {
+            port.send_text(room_id, body)
+        })
+    }
+
+    fn send_reply(
+        &self,
+        room_id: String,
+        in_reply_to: String,
+        body: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Replying to a message", move |port| {
+            port.send_reply(room_id, in_reply_to, body)
+        })
+    }
+
+    fn toggle_reaction(
+        &self,
+        room_id: String,
+        event_id: String,
+        key: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Reacting to a message", move |port| {
+            port.toggle_reaction(room_id, event_id, key)
+        })
+    }
+
+    fn edit_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        body: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Editing a message", move |port| {
+            port.edit_message(room_id, event_id, body)
+        })
+    }
+
+    fn send_file(
+        &self,
+        room_id: String,
+        thread_root: Option<String>,
+        filename: String,
+        bytes: Vec<u8>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Sending a file", move |port| {
+            port.send_file(room_id, thread_root, filename, bytes)
+        })
+    }
+
+    fn delete_message(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Deleting a message", move |port| {
+            port.delete_message(room_id, event_id)
+        })
+    }
+
+    fn fetch_media(
+        &self,
+        media: Media,
+        size: MediaSize,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        self.forward("Fetching media", move |port| port.fetch_media(media, size))
+    }
+}

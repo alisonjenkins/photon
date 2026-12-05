@@ -1,0 +1,132 @@
+//! Signing in and out, and the session's life.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
+)]
+
+use super::*;
+use crate::client_port::SessionPort;
+
+impl SessionPort for RealPort {
+    fn sign_in_password(
+        &self,
+        request: PasswordSignIn,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let credentials = PasswordCredentials {
+                homeserver: &request.homeserver,
+                username: &request.username,
+                password: request.password.expose(),
+            };
+            let signed_in = sign_in_with_password(
+                &credentials,
+                &inner.config.device_name,
+                &*inner.config.secrets,
+                &inner.config.store,
+            )
+            .await
+            .map_err(|error| map_sign_in(&error))?;
+            // The password has done its job; zero it before the slower sync start.
+            drop(request);
+            inner.carry_over(&signed_in).await;
+            inner.go_live(signed_in).await
+        })
+    }
+
+    fn sign_in_sso(
+        &self,
+        request: SsoSignIn,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let oauth = OAuthSignInRequest {
+                homeserver: &request.homeserver,
+                client_name: elementium_types::product::DISPLAY_NAME,
+                client_uri: CLIENT_URI,
+                timeout: SSO_TIMEOUT,
+            };
+            let signed_in = sign_in_with_oauth(
+                &oauth,
+                |url| crate::platform::open_in_browser(url.as_str()).map_err(Into::into),
+                &*inner.config.secrets,
+                &inner.config.store,
+            )
+            .await
+            .map_err(|error| map_sso(&error))?;
+            inner.carry_over(&signed_in).await;
+            inner.go_live(signed_in).await
+        })
+    }
+
+    fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let meta = saved_meta(inner.config.session_file.as_ref())?;
+            let signed_in = SignedIn::restore(meta, &*inner.config.secrets, &inner.config.store)
+                .await
+                .map_err(|error| map_restore(&error))?;
+            inner.go_live(signed_in).await
+        })
+    }
+
+    fn poll_session_ended(&self) -> Option<BoxFuture<'static, ()>> {
+        let live = {
+            let mut guard = self.inner.live();
+            guard.as_mut()?.watch.try_ended()?;
+            guard.take()?
+        };
+        let inner = Arc::clone(&self.inner);
+        Some(Box::pin(async move {
+            let user_id = live.signed_in.session.meta.user_id.clone();
+            // The tokens are dead, so the saved session could only fail the next launch the
+            // same way; sign-in starts with a new device, which takes this one's room keys.
+            if let Err(error) = end_live(&inner, live, Ending::EndedByServer).await {
+                tracing::warn!(%error, cause = ?std::error::Error::source(&error), %user_id, "ended session not fully cleared");
+            }
+        }))
+    }
+
+    fn poll_sync_status(&self) -> Option<SyncStatus> {
+        let mut guard = self.inner.live();
+        let receiver = &mut guard.as_mut()?.sync_status;
+        // A closed channel means sync is gone with the session; nothing more to report.
+        if !receiver.has_changed().unwrap_or(false) {
+            return None;
+        }
+        let status = receiver.borrow_and_update().clone();
+        drop(guard);
+        Some(status)
+    }
+
+    fn restart_sync(&self) -> BoxFuture<'static, ()> {
+        let sync = self
+            .inner
+            .live()
+            .as_ref()
+            .map(|live| Arc::clone(&live.sync));
+        Box::pin(async move {
+            if let Some(sync) = sync {
+                sync.restart().await;
+            }
+        })
+    }
+
+    fn sign_out(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let live = self.inner.live().take();
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let live = live.ok_or(ClientPortError::NotSignedIn)?;
+            let user_id = live.signed_in.session.meta.user_id.clone();
+            let result = end_live(&inner, live, Ending::SignOut).await;
+            match &result {
+                Ok(()) => tracing::info!(%user_id, "signed out"),
+                Err(error) => {
+                    tracing::warn!(%error, cause = ?std::error::Error::source(error), %user_id, "signed out, but not everything was cleared");
+                }
+            }
+            result
+        })
+    }
+}

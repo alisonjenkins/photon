@@ -16,6 +16,10 @@ use elementium_app::client_port::{
     AccountInfo, ClientPort, ClientPortError, OpenedRoom, PasswordSignIn, SsoSignIn,
     TimelineUpdate, VerificationCommand, VerificationUpdate,
 };
+use elementium_app::client_port::{
+    CallsPort, EncryptionPort, MessagesPort, ReceiptsPort, RoomsPort, SessionPort, ThreadsPort,
+    TypingPort,
+};
 use elementium_app::runtime::RuntimePlugin;
 use elementium_client::{EncryptionStatus, ListDiff, RecoveryKey, RoomSummary};
 use elementium_platform::BoxFuture;
@@ -52,7 +56,7 @@ fn unused<T: Send + 'static>() -> BoxFuture<'static, Result<T, ClientPortError>>
     Box::pin(async { Err(ClientPortError::NotSignedIn) })
 }
 
-impl ClientPort for HeldOpens {
+impl SessionPort for HeldOpens {
     fn sign_in_password(
         &self,
         _request: PasswordSignIn,
@@ -70,7 +74,9 @@ impl ClientPort for HeldOpens {
     fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         unused()
     }
+}
 
+impl RoomsPort for HeldOpens {
     fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
         unused()
     }
@@ -84,7 +90,9 @@ impl ClientPort for HeldOpens {
         self.answers.lock().expect("lock").push_back(sender);
         Box::pin(async move { receiver.await.expect("the test answers every open") })
     }
+}
 
+impl MessagesPort for HeldOpens {
     fn poll_timeline(&self) -> Option<TimelineUpdate> {
         None
     }
@@ -96,7 +104,9 @@ impl ClientPort for HeldOpens {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         unused()
     }
+}
 
+impl EncryptionPort for HeldOpens {
     fn encryption_status(&self) -> BoxFuture<'static, Result<EncryptionStatus, ClientPortError>> {
         unused()
     }
@@ -130,6 +140,11 @@ impl ClientPort for HeldOpens {
         unused()
     }
 }
+
+impl TypingPort for HeldOpens {}
+impl ReceiptsPort for HeldOpens {}
+impl ThreadsPort for HeldOpens {}
+impl CallsPort for HeldOpens {}
 
 fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(5);

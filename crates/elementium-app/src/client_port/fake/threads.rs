@@ -1,0 +1,98 @@
+//! Threads.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
+)]
+
+use super::*;
+use crate::client_port::{MessagesPort, ThreadsPort};
+
+impl ThreadsPort for FakePort {
+    fn send_message(
+        &self,
+        message: OutgoingText,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.sent
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(message.clone());
+        let OutgoingText {
+            room_id,
+            body,
+            thread_root,
+            in_reply_to,
+            ..
+        } = message;
+        match (thread_root, in_reply_to) {
+            (Some(root), _) => self.send_thread_text(room_id, root, body),
+            (None, Some(event_id)) => self.send_reply(room_id, event_id, body),
+            (None, None) => self.send_text(room_id, body),
+        }
+    }
+
+    fn open_thread(
+        &self,
+        room_id: String,
+        root: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let client = self.client.clone();
+        let thread = Arc::clone(&self.thread);
+        Box::pin(async move {
+            let items = client
+                .open_thread(&room_id, &root)
+                .await
+                .map_err(|error| map_error("Opening the thread", error))?;
+            *thread.lock().unwrap_or_else(PoisonError::into_inner) = OpenThread {
+                open: Some((room_id, root)),
+                diffs: VecDeque::from([vec![ListDiff::Reset { values: items }]]),
+            };
+            Ok(())
+        })
+    }
+
+    fn poll_thread(&self) -> Option<ThreadUpdate> {
+        let mut thread = self.thread.lock().unwrap_or_else(PoisonError::into_inner);
+        let diffs = thread.diffs.pop_front()?;
+        let (room_id, root) = thread.open.clone()?;
+        drop(thread);
+        Some(ThreadUpdate {
+            room_id,
+            root,
+            diffs,
+        })
+    }
+
+    fn close_thread(&self) {
+        *self.thread.lock().unwrap_or_else(PoisonError::into_inner) = OpenThread::default();
+    }
+
+    fn send_thread_text(
+        &self,
+        room_id: String,
+        root: String,
+        body: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Replying in the thread";
+        let client = self.client.clone();
+        let port = self.clone();
+        Box::pin(async move {
+            client
+                .send_thread_message(&room_id, &root, &body)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            // The fake appends the echo and bumps the root's count; report both as diffs.
+            let replies = client
+                .open_thread(&room_id, &root)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            let items = client
+                .open_timeline(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            port.push_thread_reply(&room_id, &root, replies.last().cloned());
+            port.push_root_change(&room_id, &root, &items);
+            Ok(())
+        })
+    }
+}

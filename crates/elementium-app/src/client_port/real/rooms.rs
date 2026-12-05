@@ -1,0 +1,220 @@
+//! The room list, opening a room, and making or answering rooms.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
+)]
+
+use super::*;
+use crate::client_port::RoomsPort;
+
+impl RoomsPort for RealPort {
+    fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let sync = inner
+                .live()
+                .as_ref()
+                .map(|live| Arc::clone(&live.sync))
+                .ok_or(ClientPortError::NotSignedIn)?;
+            let rooms = sync
+                .room_list()
+                .await
+                .map_err(|source| ClientPortError::Failed {
+                    operation: "Loading the room list",
+                    source: cause(&source),
+                })?;
+            if let Some(live) = inner.live().as_mut() {
+                live.rooms = Some(rooms);
+            }
+            Ok(())
+        })
+    }
+
+    fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>> {
+        self.inner
+            .live()
+            .as_mut()?
+            .rooms
+            .as_mut()?
+            .updates
+            .try_next()
+    }
+
+    fn open_room(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<OpenedRoom, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        // Taken when the room is asked for, not when it has opened: the calls come in the
+        // user's order, the openings finish in any order.
+        let ticket = inner.room_opens.begin();
+        // A thread belongs to the room it was opened in.
+        inner.thread_opens.cancel();
+        Box::pin(async move {
+            let (signed_in, sync) = inner
+                .live()
+                .as_ref()
+                .map(|live| (live.signed_in.clone(), Arc::clone(&live.sync)))
+                .ok_or(ClientPortError::NotSignedIn)?;
+            sync.subscribe_room(&room_id)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Subscribing to the room",
+                    source: cause(&error),
+                })?;
+            // The browser build has no timer here to bound a wait with, so it looks once.
+            #[cfg(not(target_arch = "wasm32"))]
+            let opened = TimelineHandle::open_by_id_within(
+                &signed_in,
+                &room_id,
+                &signed_in.session_id,
+                ROOM_SYNC_WAIT,
+            )
+            .await;
+            #[cfg(target_arch = "wasm32")]
+            let opened =
+                TimelineHandle::open_by_id(&signed_in, &room_id, &signed_in.session_id).await;
+            let handle =
+                opened.map_err(|error| map_timeline("Opening the room", &room_id, &error))?;
+            let sender = handle.sender();
+            let typing = handle.typing();
+            if let Some(live) = inner.live().as_mut() {
+                // Checked under the lock the install happens under. A room asked for after
+                // this one owns the slot, even while it is still opening: installing this
+                // handle over it would leave that room without updates and unable to send.
+                if !inner.room_opens.is_latest(ticket) {
+                    tracing::debug!(%room_id, "room opened after a newer one was asked for; dropped");
+                    return Err(ClientPortError::Superseded);
+                }
+                live.timeline = Some(OpenTimeline {
+                    room_id: room_id.clone(),
+                    handle,
+                    sender,
+                    typing,
+                });
+                live.thread = None;
+            }
+            Ok(OpenedRoom { room_id })
+        })
+    }
+
+    fn room_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<elementium_client::RoomMember>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            room_members(&signed_in, &room_id)
+                .await
+                .map_err(|error| match error {
+                    MembersError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
+                    MembersError::Load(_) => ClientPortError::Failed {
+                        operation: "Reading the room's members",
+                        source: cause(&error),
+                    },
+                })
+        })
+    }
+
+    fn paginate_back(&self, room_id: String) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let pager = inner
+                .live()
+                .as_ref()
+                .ok_or(ClientPortError::NotSignedIn)?
+                .timeline
+                .as_ref()
+                .filter(|open| open.room_id == room_id)
+                .map(|open| open.handle.pager());
+            let pager = pager.ok_or_else(|| ClientPortError::UnknownRoom {
+                room_id: room_id.clone(),
+            })?;
+            pager
+                .paginate_back(HISTORY_PAGE)
+                .await
+                .map_err(|error| map_timeline("Loading older messages", &room_id, &error))
+        })
+    }
+
+    fn event_permalink(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            event_permalink(&signed_in, &room_id, &event_id)
+                .await
+                .map_err(|error| match error {
+                    PermalinkError::InvalidId { .. } | PermalinkError::UnknownRoom { .. } => {
+                        ClientPortError::UnknownRoom { room_id }
+                    }
+                    PermalinkError::Routing(_) => ClientPortError::Failed {
+                        operation: "Copying the message link",
+                        source: cause(&error),
+                    },
+                })
+        })
+    }
+
+    fn create_room(&self, room: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            create_room(&signed_in, &room)
+                .await
+                .map_err(|error| match error {
+                    CreateRoomError::InvalidUserId { user_id, .. } => {
+                        ClientPortError::InvalidUserId { user_id }
+                    }
+                    CreateRoomError::Request { .. } => ClientPortError::Failed {
+                        operation: "Creating the room",
+                        source: cause(&error),
+                    },
+                })
+        })
+    }
+
+    fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            start_dm(&signed_in, &user_id)
+                .await
+                .map_err(|error| match error {
+                    StartDmError::InvalidUserId { user_id, .. } => {
+                        ClientPortError::InvalidUserId { user_id }
+                    }
+                    StartDmError::OwnUserId => ClientPortError::OwnUserId,
+                    StartDmError::Request { .. } => ClientPortError::Failed {
+                        operation: "Starting the direct message",
+                        source: cause(&error),
+                    },
+                })
+        })
+    }
+
+    fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            accept_invite(&signed_in, &room_id)
+                .await
+                .map_err(|error| map_invite("Accepting the invite", error))
+        })
+    }
+
+    fn decline_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            decline_invite(&signed_in, &room_id)
+                .await
+                .map_err(|error| map_invite("Declining the invite", error))
+        })
+    }
+}
