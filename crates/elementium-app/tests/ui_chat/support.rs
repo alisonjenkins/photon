@@ -1,0 +1,114 @@
+//! Imports and helpers shared by every `ui_chat` module.
+#![allow(
+    unused_imports,
+    reason = "each module takes what it needs from the shared set"
+)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used
+)]
+
+pub use std::sync::Arc;
+pub use std::time::{Duration, Instant};
+
+pub use bevy::input_focus::{FocusCause, InputFocus};
+pub use bevy::prelude::*;
+pub use bevy::text::EditableText;
+pub use elementium_app::client_bridge::{
+    AuthState, ClientHandle, CloseThreadRequested, HistoryState, LoadOlderRequested,
+    OpenRoomRequested, OpenThreadRequested, OutgoingState, ReactionState, ReadReceiptState,
+    RestoreRequested, RoomOpenState, RoomsState, SendFileRequested, SendMessageRequested,
+    SignInError, SignInRequested, ThreadRef, ThreadState, TimelineState, ToggleReactionRequested,
+    TypingState, latest_remote_event,
+};
+pub use elementium_app::client_port::{ClientPortError, FakePort, Password, PasswordSignIn};
+pub use elementium_app::runtime::RuntimePlugin;
+pub use elementium_app::ui::ChatLogicPlugin;
+pub use elementium_app::ui::composer::{ComposerInput, compose, composer_notice, placeholder};
+pub use elementium_app::ui::delete::{CancelDelete, Delete, DeleteRequested, PendingDelete};
+pub use elementium_app::ui::edit::{CancelEdit, Edit, EditDraft, EditRequested};
+pub use elementium_app::ui::emoji_picker::{
+    EmojiPicker, EmojiSearchField, JumpToSection, OpenEmojiPickerRequested, PickEmoji, RecentEmoji,
+    Section,
+};
+pub use elementium_app::ui::focus::{FocusStop, OpenPanels, UiFocus};
+pub use elementium_app::ui::focus_ring::{FocusRingViewPlugin, ring};
+pub use elementium_app::ui::reply::{CancelReply, Reply, ReplyDraft, ReplyRequested};
+pub use elementium_app::ui::room_list::{RoomNav, RoomSelection, call_names, moved_to, row_label};
+pub use elementium_app::ui::save_diagnostics::SaveDiagnostics;
+pub use elementium_app::ui::sign_in::{
+    FormError, SignInField, SignInFormError, SubmitSignIn, SubmitSso,
+};
+pub use elementium_app::ui::timeline::{self, TimelineView};
+pub use elementium_app::ui::typing::typing_line;
+pub use elementium_client::fake::{FakeClient, Operation};
+pub use elementium_client::{
+    CallMember, Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, Membership,
+    Reaction, RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
+};
+
+pub const USER: &str = "@tester1:example.org";
+pub const PASSWORD: &str = "correct horse battery staple";
+
+pub fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
+    RoomSummary {
+        call: Vec::new(),
+        avatar: None,
+        room_id: id.to_owned(),
+        display_name: name.to_owned(),
+        encrypted: true,
+        unread: UnreadCounts {
+            messages: 0,
+            notifications: unread,
+            highlights: 0,
+        },
+        membership: Membership::Joined,
+        kind: elementium_client::RoomKind::Room,
+    }
+}
+
+pub fn fake() -> FakeClient {
+    FakeClient::new()
+        .with_account(USER, PASSWORD)
+        .with_room(room("!a:example.org", "General", 0), vec![])
+        .with_room(room("!b:example.org", "Releases", 3), vec![])
+}
+
+pub fn app_over(client: &FakeClient) -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, RuntimePlugin, ChatLogicPlugin))
+        .insert_resource(ClientHandle::new(Arc::new(FakePort::new(client.clone()))));
+    app
+}
+
+/// Update until `done` holds, at most five seconds, so a broken test fails instead of hanging.
+pub fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !done(app.world()) {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        app.update();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    true
+}
+
+pub fn sign_in_request(user: &str, password: &str) -> SignInRequested {
+    SignInRequested(PasswordSignIn {
+        homeserver: "https://example.org".to_owned(),
+        username: user.to_owned(),
+        password: Password::new(password.to_owned()),
+    })
+}
+
+pub fn signed_in_app(client: &FakeClient) -> App {
+    let mut app = app_over(client);
+    app.world_mut()
+        .write_message(sign_in_request(USER, PASSWORD));
+    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    app
+}
