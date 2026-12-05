@@ -41,7 +41,8 @@ use super::http::OfferRefusal;
 /// How a session behaves; the defaults are the spec's.
 #[derive(Debug, Clone, Copy)]
 pub struct SessionConfig {
-    /// End the session when nothing arrives for this long.
+    /// End the session when no media arrives for this long while the loop runs. A backstop:
+    /// OBS going away is noticed sooner, when its ICE consent checks stop (15 s).
     pub no_media: Duration,
     /// Send at most one PLI per this interval.
     pub keyframe_interval: Duration,
@@ -52,7 +53,9 @@ pub struct SessionConfig {
 impl Default for SessionConfig {
     fn default() -> Self {
         Self {
-            no_media: Duration::from_secs(10),
+            // Long enough to ride out OBS's encoder stalling behind a busy GPU (seen for about
+            // 20 s at a time), so the share freezes and carries on rather than ending.
+            no_media: Duration::from_mins(1),
             keyframe_interval: Duration::from_millis(500),
             tick: Duration::from_millis(20),
         }
@@ -111,7 +114,8 @@ impl SessionShared {
 }
 
 /// Answer `offer` and start the session's loop on the current tokio runtime. Frames go to
-/// `frames`; dropping the receiver ends the session.
+/// `frames`; dropping the receiver ends the session. `ended` runs once the loop has ended,
+/// whatever ended it.
 ///
 /// # Errors
 /// [`OfferRefusal::NotAcceptable`] when the offer gate refuses, [`OfferRefusal::Failed`] when
@@ -121,6 +125,7 @@ pub fn accept(
     frames: mpsc::Sender<EncodedMedia>,
     shared: Arc<SessionShared>,
     config: SessionConfig,
+    ended: Box<dyn FnOnce() + Send>,
 ) -> Result<String, OfferRefusal> {
     gate::check_offer(offer).map_err(|refusal| OfferRefusal::NotAcceptable {
         reason: refusal.to_string(),
@@ -175,15 +180,19 @@ pub fn accept(
         .map_err(|e| failed("answering the offer", &e))?;
     let locals: Vec<String> = sockets.iter().map(|(a, _)| a.to_string()).collect();
     tracing::info!(local = %locals.join(" "), "WHIP session answered");
-    tokio::spawn(drive(Loop {
-        rtc,
-        sockets,
-        frames,
-        shared,
-        config,
-        state: StreamState::new(now),
-        sources: Sources::default(),
-    }));
+    tokio::spawn(async move {
+        Box::pin(drive(Loop {
+            rtc,
+            sockets,
+            frames,
+            shared,
+            config,
+            state: StreamState::new(now),
+            sources: Sources::default(),
+        }))
+        .await;
+        ended();
+    });
     Ok(answer.to_sdp_string())
 }
 
@@ -310,7 +319,7 @@ impl Sources {
 /// What the loop has learnt about the stream.
 struct StreamState {
     video_mid: Option<Mid>,
-    last_media: Instant,
+    silence: Silence,
     last_pli: Option<Instant>,
     /// After a gap or a drop: forward no video until a keyframe.
     awaiting_keyframe: bool,
@@ -331,7 +340,7 @@ impl StreamState {
     const fn new(now: Instant) -> Self {
         Self {
             video_mid: None,
-            last_media: now,
+            silence: Silence::new(now),
             last_pli: None,
             awaiting_keyframe: true,
             parameter_sets: gate::ParameterSets::new(),
@@ -343,6 +352,49 @@ impl StreamState {
         }
     }
 }
+
+/// How long OBS has sent no media, counting only time the session loop was running.
+///
+/// When the loop does not run for a while (its runtime busy elsewhere, the machine stalled),
+/// what OBS sent meanwhile waits unread in the sockets, so the gap says nothing about OBS.
+/// Counting it once ended healthy shares the moment the loop woke.
+#[derive(Debug, Clone, Copy)]
+struct Silence {
+    last_media: Instant,
+    last_turn: Instant,
+}
+
+impl Silence {
+    const fn new(now: Instant) -> Self {
+        Self {
+            last_media: now,
+            last_turn: now,
+        }
+    }
+
+    /// Media arrived.
+    const fn heard(&mut self, now: Instant) {
+        self.last_media = now;
+    }
+
+    /// The loop came round again. A gap longer than `stall` since the last turn was time the
+    /// loop did not run, and is left out of the silence.
+    fn turn(&mut self, now: Instant, stall: Duration) {
+        let gap = now.saturating_duration_since(self.last_turn);
+        if gap > stall {
+            self.last_media = self.last_media.checked_add(gap).unwrap_or(now).min(now);
+        }
+        self.last_turn = now;
+    }
+
+    fn quiet_for(&self, now: Instant) -> Duration {
+        now.saturating_duration_since(self.last_media)
+    }
+}
+
+/// A loop turn further apart than this means the loop was held up, not waiting: it never
+/// sleeps longer than [`SessionConfig::tick`].
+const STALLED: Duration = Duration::from_secs(1);
 
 /// A datagram one of the media sockets received.
 struct Datagram {
@@ -384,6 +436,10 @@ async fn drive(mut l: Loop) {
         .collect();
     drop(to_loop);
     let reason = loop {
+        l.state.silence.turn(
+            Instant::now(),
+            STALLED.max(l.config.tick.saturating_mul(10)),
+        );
         let deadline = match pump_outputs(&mut l).await {
             Ok(deadline) => deadline,
             Err(reason) => break reason,
@@ -501,7 +557,7 @@ fn on_event(l: &mut Loop, event: Event) -> Result<(), EncodedShareEnd> {
 }
 
 fn on_media(l: &mut Loop, data: &MediaData) -> Result<(), EncodedShareEnd> {
-    l.state.last_media = Instant::now();
+    l.state.silence.heard(Instant::now());
     match data.params.spec().codec {
         Codec::Opus => {
             forward(
@@ -607,7 +663,7 @@ fn forward(l: &Loop, media: EncodedMedia) -> bool {
 
 /// Keyframe asks and the no-media timeout.
 fn housekeeping(l: &mut Loop, now: Instant) -> Option<EncodedShareEnd> {
-    if now.saturating_duration_since(l.state.last_media) >= l.config.no_media {
+    if l.state.silence.quiet_for(now) >= l.config.no_media {
         return Some(EncodedShareEnd::NoMedia {
             seconds: l.config.no_media.as_secs(),
         });
@@ -636,7 +692,47 @@ fn housekeeping(l: &mut Loop, now: Instant) -> Option<EncodedShareEnd> {
 mod tests {
     use std::net::{IpAddr, Ipv4Addr};
 
-    use super::{candidate_address, own_candidate_addresses};
+    use std::time::{Duration, Instant};
+
+    use super::{Silence, candidate_address, own_candidate_addresses};
+
+    const STALL: Duration = Duration::from_secs(1);
+
+    /// Silence is time since the last media while the loop was running.
+    #[test]
+    fn silence_counts_from_the_last_media() {
+        let start = Instant::now();
+        let mut silence = Silence::new(start);
+        let mut now = start;
+        for _ in 0..100 {
+            now += Duration::from_millis(20);
+            silence.turn(now, STALL);
+        }
+        assert_eq!(silence.quiet_for(now), Duration::from_secs(2));
+        silence.heard(now);
+        assert_eq!(silence.quiet_for(now), Duration::ZERO);
+    }
+
+    /// The loop not running (its runtime busy elsewhere, the machine stalled) is not OBS
+    /// going quiet: what arrived meanwhile is still queued, unread. That time is not counted.
+    #[test]
+    fn time_the_loop_did_not_run_is_not_silence() {
+        let start = Instant::now();
+        let mut silence = Silence::new(start);
+        let mut now = start + Duration::from_millis(20);
+        silence.turn(now, STALL);
+        now += Duration::from_secs(25);
+        silence.turn(now, STALL);
+        assert_eq!(silence.quiet_for(now), Duration::from_millis(20));
+    }
+
+    /// OBS's ICE consent checks keep the session up while it lives; media silence is only a
+    /// backstop, and must outlast a GPU stall of tens of seconds and ICE's own 15 s timeout.
+    #[test]
+    fn the_default_no_media_timeout_outlasts_a_stall() {
+        let config = super::SessionConfig::default();
+        assert!(config.no_media >= Duration::from_mins(1), "{config:?}");
+    }
 
     #[test]
     fn a_udp_candidate_line_gives_its_address() {

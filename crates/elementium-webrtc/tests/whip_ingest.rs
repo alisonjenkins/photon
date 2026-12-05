@@ -165,8 +165,14 @@ impl Obs {
 
 /// POST the offer the way OBS does; returns status and body.
 async fn post_offer(port: u16, token: &str, sdp: &str) -> (u16, String) {
+    let (status, body, _) = post_offer_full(port, token, sdp).await;
+    (status, body)
+}
+
+/// POST the offer; returns status, body and the response head.
+async fn post_offer_full(port: u16, token: &str, sdp: &str) -> (u16, String, String) {
     let Ok(mut stream) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await else {
-        return (0, String::new());
+        return (0, String::new(), String::new());
     };
     let request = format!(
         "POST /whip HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\n\
@@ -180,11 +186,39 @@ async fn post_offer(port: u16, token: &str, sdp: &str) -> (u16, String) {
         .get(9..12)
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
-    let body = response
+    let (head, body) = response
         .split_once("\r\n\r\n")
-        .map(|(_, b)| b.to_owned())
+        .map(|(h, b)| (h.to_owned(), b.to_owned()))
         .unwrap_or_default();
-    (status, body)
+    (status, body, head)
+}
+
+/// [`post_offer`], with the `Location` header too.
+async fn post_offer_located(port: u16, token: &str, sdp: &str) -> (u16, String, String) {
+    let (status, body, head) = post_offer_full(port, token, sdp).await;
+    let location = head
+        .lines()
+        .find_map(|l| l.strip_prefix("Location: "))
+        .unwrap_or_default()
+        .to_owned();
+    (status, body, location)
+}
+
+/// DELETE `resource` with the token; returns the status.
+async fn delete(port: u16, resource: &str) -> u16 {
+    let Ok(mut stream) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await else {
+        return 0;
+    };
+    let request = format!(
+        "DELETE {resource} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {TOKEN}\r\n\r\n"
+    );
+    let _ = stream.write_all(request.as_bytes()).await;
+    let mut response = String::new();
+    let _ = stream.read_to_string(&mut response).await;
+    response
+        .get(9..12)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
 }
 
 fn free_port() -> u16 {
@@ -377,24 +411,102 @@ async fn a_wrong_token_gets_401_and_no_session() -> TestResult {
     Ok(())
 }
 
-/// One share per arming: a second offer while the first is live is refused.
+/// Offer `obs`'s SDP, apply the answer and run until ICE and DTLS are up. Returns the
+/// session's resource path from `Location`.
+async fn connect(
+    obs: &mut Obs,
+    port: u16,
+    offer: &str,
+    pending: SdpPendingOffer,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let (status, answer, location) = post_offer_located(port, TOKEN, offer).await;
+    check_eq(&status, &201, &answer)?;
+    obs.rtc
+        .sdp_api()
+        .accept_answer(pending, SdpAnswer::from_sdp_string(&answer)?)?;
+    let deadline = Instant::now()
+        .checked_add(Duration::from_secs(5))
+        .ok_or("clock overflow")?;
+    let mut connected = false;
+    while !connected && Instant::now() < deadline {
+        connected = obs.pump(Duration::from_millis(10)).await;
+    }
+    check(connected, "ICE/DTLS never connected on loopback")?;
+    Ok(location)
+}
+
+/// Send the fixture's keyframe from `obs` until the ingest yields a picture.
+async fn first_picture(obs: &mut Obs, ingest: &WhipIngest, rtp: u64) -> TestResult {
+    let units = fixture_access_units();
+    let first = units.first().ok_or("no fixture picture")?;
+    let video = obs.video;
+    let deadline = Instant::now()
+        .checked_add(Duration::from_secs(5))
+        .ok_or("clock overflow")?;
+    let mut n: u64 = 0;
+    while Instant::now() < deadline {
+        obs.send(
+            video,
+            Codec::H264,
+            rtp.saturating_add(n.saturating_mul(3000)),
+            90_000,
+            first,
+        );
+        n = n.saturating_add(1);
+        obs.pump(Duration::from_millis(5)).await;
+        while let Some(frame) = next_within(ingest, Duration::from_millis(5)).await {
+            if frame.track == TrackKind::Screen {
+                return Ok(());
+            }
+        }
+    }
+    Err("no picture came through".into())
+}
+
+/// OBS restarted (or reconnected after its connection failed) offers again while Photon still
+/// holds the old session: the new offer takes over and the same share carries on with the new
+/// stream, rather than OBS being turned away with 409 until the old session times out. The
+/// old OBS's late DELETE does not end the new session.
 #[tokio::test]
-async fn a_second_offer_is_refused_while_one_is_live() -> TestResult {
+async fn a_new_offer_takes_over_and_the_share_carries_on() -> TestResult {
     let port = free_port();
-    let ingest = WhipIngest::arm(port, WhipToken::from_secret(TOKEN.to_owned())).await;
-    let _ingest = ingest?;
-    let (_a, offer_a, _) = Obs::new().await?;
-    let (_b, offer_b, _) = Obs::new().await?;
-    check_eq(
-        &post_offer(port, TOKEN, &offer_a).await.0,
-        &201,
-        "first offer",
+    let ingest = WhipIngest::arm(port, WhipToken::from_secret(TOKEN.to_owned())).await?;
+    let (mut first, offer_a, pending_a) = Obs::new().await?;
+    let old = connect(&mut first, port, &offer_a, pending_a).await?;
+    first_picture(&mut first, &ingest, 0).await?;
+
+    let (mut second, offer_b, pending_b) = Obs::new().await?;
+    let new = connect(&mut second, port, &offer_b, pending_b).await?;
+    check(new != old, "the new session has its own resource")?;
+    first_picture(&mut second, &ingest, 0).await?;
+    check_eq(&ingest.end_reason(), &None, "the share did not end")?;
+
+    check_eq(&delete(port, &old).await, &404, "the old session's DELETE")?;
+    first_picture(&mut second, &ingest, 90_000).await?;
+    check(ingest.is_live(), "the new session is live")?;
+
+    check_eq(&delete(port, &new).await, &200, "the new session's DELETE")?;
+    check(
+        next_within(&ingest, Duration::from_secs(3)).await.is_none(),
+        "OBS stopping ends the share",
     )?;
+    Ok(())
+}
+
+/// A wrong token cannot take over a live session.
+#[tokio::test]
+async fn a_wrong_token_cannot_take_over() -> TestResult {
+    let port = free_port();
+    let ingest = WhipIngest::arm(port, WhipToken::from_secret(TOKEN.to_owned())).await?;
+    let (mut obs, offer, pending) = Obs::new().await?;
+    connect(&mut obs, port, &offer, pending).await?;
+    let (_intruder, offer_b, _) = Obs::new().await?;
     check_eq(
-        &post_offer(port, TOKEN, &offer_b).await.0,
-        &409,
-        "second offer",
+        &post_offer(port, "wrong", &offer_b).await.0,
+        &401,
+        "another offer with the wrong token",
     )?;
+    first_picture(&mut obs, &ingest, 0).await?;
     Ok(())
 }
 

@@ -204,7 +204,7 @@ pub struct Answer {
 /// Why the session side refused an offer, in words for the response body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OfferRefusal {
-    /// `409`: a session is already live.
+    /// `409`: this arming takes no more sessions (its share has ended or was stopped).
     Busy,
     /// `406`: the offer carries nothing this endpoint accepts.
     NotAcceptable { reason: String },

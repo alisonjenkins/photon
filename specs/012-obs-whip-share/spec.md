@@ -133,7 +133,7 @@ to Photon's playback nodes when the share starts and warns on the share card if 
   while the feature is enabled **and** "OBS (WHIP)" is selected in a call. It never
   listens otherwise. If the port is taken, the share card says so and names the setting.
 - Every session needs a **random 256-bit bearer token**, stored in the keyring
-  (`SecretStore`) and kept until Alison regenerates it, compared in constant time. One WHIP session at a time; a second POST gets 409.
+  (`SecretStore`) and kept until Alison regenerates it, compared in constant time. One WHIP session at a time; a second POST with the token takes over from the live one (OBS restarted or reconnecting) and the share carries on with its stream. A POST after the share has ended gets 409.
 - The HTTP parser is minimal and bounded: request line and headers under 8 KB, body
   (SDP offer) under 64 KB, one request per connection, 5 s read timeout. Fuzzed.
 - All RTP/RTCP and DTLS handling is str0m's (pure Rust). The depacketiser and SPS parser
@@ -156,7 +156,7 @@ overlay shows the share path as "OBS → passthrough (H.264)" or "OBS → transc
 - **Protocol.** A Rust WHIP client test harness (str0m as the sender) posts an offer,
   streams a short recorded H.264 + Opus clip, and the test asserts the frames written to a
   fake `MediaWriter` are byte-identical to the clip's access units.
-- **Auth and limits.** Wrong or missing token → 401; second session → 409; oversized
+- **Auth and limits.** Wrong or missing token → 401; second session → takes over the live one, after the share ended → 409; oversized
   headers/body → 413/431; DELETE ends the share; idle socket closed after timeout.
 - **Settings.** Enabled by default. Turned off: nothing listens and the picker has no OBS
   entry. Enabled but not selected in a call: still nothing listens.
