@@ -413,6 +413,11 @@ impl VideoEncoder for NegotiatedEncoder {
     }
 
     fn encode_mjpeg(&mut self, jpeg: &[u8]) -> Option<Result<Vec<EncodedFrame>, CodecError>> {
+        // Asked every frame, so turning GPU JPEG decoding off takes effect in a running call:
+        // the caller gets `None` and decodes on the CPU.
+        if !crate::hardware::gpu_jpeg_decode_allowed() {
+            return None;
+        }
         let result = match &mut self.inner {
             EncoderImpl::Vp8(e) => e.encode_mjpeg(jpeg),
             #[cfg(all(target_os = "linux", feature = "vaapi"))]
