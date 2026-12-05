@@ -57,6 +57,8 @@ const VIDEO_RADIUS: f32 = 4.0;
 const PILL_HEIGHT: f32 = 28.0;
 const PILL_INSET: f32 = 10.0;
 const PILL_FONT: f32 = 13.5;
+/// A share prompt over the stage: a pill a little taller than a tile's, round its button.
+const PROMPT_HEIGHT: f32 = 36.0;
 const PILL_DOT: f32 = 7.0;
 const SPEAKING_EDGE: f32 = 3.0;
 const MENU_WIDTH: f32 = 290.0;
@@ -176,6 +178,84 @@ pub fn offer_watch(chrome: &mut [TileChrome], remote: &RemoteMedia) {
     for tile in chrome {
         tile.offer_watch = remote.is_sharing(&tile.user) && !remote.is_watching(&tile.user);
     }
+}
+
+/// One prompt over the stage for a screen someone shares and this user is not watching.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShareOffer {
+    /// Whose screen; the prompt's button watches it.
+    pub user: String,
+    pub text: String,
+}
+
+/// The prompts over the stage, one per person sharing, while no screen is watched.
+///
+/// A remote share is opt in, so it draws nothing until watched: the small button on the
+/// sharer's tile was too easy to miss, and a sharer may have no tile in view at all. While a
+/// screen is watched it holds the stage, and the other sharers' faces still offer theirs.
+#[must_use]
+pub fn share_offers<S: BuildHasher>(
+    remote: &RemoteMedia,
+    names: &HashMap<String, String, S>,
+) -> Vec<ShareOffer> {
+    if !remote.watching.is_empty() {
+        return Vec::new();
+    }
+    remote
+        .sharing
+        .iter()
+        .map(|user| ShareOffer {
+            user: user.clone(),
+            text: format!("{} is sharing their screen", display_name(user, names)),
+        })
+        .collect()
+}
+
+/// The prompts of [`share_offers`], stacked at the top centre of the stage. Only the prompts
+/// take clicks; the space round them lets clicks through to the tiles.
+fn spawn_share_offers(root: &mut ChildSpawnerCommands, offers: &[ShareOffer]) {
+    if offers.is_empty() {
+        return;
+    }
+    root.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(PILL_INSET),
+            left: px(0),
+            right: px(0),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: px(6),
+            ..default()
+        },
+        Pickable::IGNORE,
+    ))
+    .with_children(|column| {
+        for offer in offers {
+            column
+                .spawn((
+                    Node {
+                        height: px(PROMPT_HEIGHT),
+                        padding: UiRect::new(px(14), px(4), px(0), px(0)),
+                        column_gap: px(10),
+                        align_items: AlignItems::Center,
+                        border_radius: BorderRadius::all(px(PROMPT_HEIGHT / 2.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.02, 0.03, 0.06, 0.8)),
+                ))
+                .with_children(|prompt| {
+                    prompt.spawn((
+                        Text::new(offer.text.clone()),
+                        text_font(PILL_FONT, FontWeight::SEMIBOLD),
+                        TextColor(Color::WHITE),
+                        TextLayout::no_wrap(),
+                        Pickable::IGNORE,
+                    ));
+                    spawn_watch_button(prompt, &offer.user, "Watch", ButtonPlace::InPill);
+                });
+        }
+    });
 }
 
 /// Every call member's name in the room, from the room list's view of each room's call.
@@ -566,7 +646,7 @@ fn rebuild_chrome(
     (tiles, remote): (Query<&VideoTile>, Res<RemoteMedia>),
     placed: Res<PlacedChat>,
     (root, mut columns): (Single<Entity, With<ChromeRoot>>, CardColumns),
-    mut shown: Local<Vec<TileChrome>>,
+    mut shown: Local<(Vec<TileChrome>, Vec<ShareOffer>)>,
 ) {
     let own = members.own.as_ref().map(|own| own.user_id.clone());
     let videos: Vec<ShownVideo> = tiles
@@ -586,15 +666,11 @@ fn rebuild_chrome(
             })
         })
         .collect();
-    let mut wanted = tile_chrome(
-        &placed.0.stage,
-        &slots,
-        &focus,
-        &videos,
-        &call_names(&rooms),
-    );
+    let names = call_names(&rooms);
+    let mut wanted = tile_chrome(&placed.0.stage, &slots, &focus, &videos, &names);
     offer_watch(&mut wanted, &remote);
-    if *shown == wanted {
+    let offers = share_offers(&remote, &names);
+    if shown.0 == wanted && shown.1 == offers {
         return;
     }
     tracing::debug!(tiles = wanted.len(), "tile chrome rebuilt");
@@ -611,8 +687,9 @@ fn rebuild_chrome(
         for chrome in &wanted {
             spawn_tile(root, chrome);
         }
+        spawn_share_offers(root, &offers);
     });
-    *shown = wanted;
+    *shown = (wanted, offers);
 }
 
 /// A tile's edge: its width and colour, and whether the glow shows outside it, for whether its
@@ -1091,6 +1168,39 @@ mod tests {
             chrome.iter().map(|c| c.offer_watch).collect::<Vec<_>>(),
             [false, true, false],
             "a watched screen is on the stage already"
+        );
+    }
+
+    #[test]
+    fn a_new_share_is_announced_over_the_stage_until_a_screen_is_watched() {
+        use crate::call::remote::RemotePlayback;
+
+        let names: HashMap<String, String> = HashMap::from([("@a:x".to_owned(), "Ann".to_owned())]);
+        let mut playback = RemotePlayback::default();
+        let sharing = vec!["@a:x".to_owned(), "@b:x".to_owned()];
+        assert_eq!(
+            share_offers(&RemoteMedia::new(sharing.clone(), &playback), &names),
+            vec![
+                ShareOffer {
+                    user: "@a:x".to_owned(),
+                    text: "Ann is sharing their screen".to_owned(),
+                },
+                ShareOffer {
+                    user: "@b:x".to_owned(),
+                    text: "b is sharing their screen".to_owned(),
+                },
+            ],
+            "everyone sharing is announced by name, whether or not they have a tile"
+        );
+        assert!(
+            share_offers(&RemoteMedia::new(Vec::new(), &playback), &names).is_empty(),
+            "nobody sharing, nothing to announce"
+        );
+
+        playback.set_watching("@a:x", true);
+        assert!(
+            share_offers(&RemoteMedia::new(sharing, &playback), &names).is_empty(),
+            "a watched screen holds the stage; the other sharer's face still offers theirs"
         );
     }
 
