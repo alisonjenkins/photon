@@ -1,0 +1,124 @@
+//! The open room's timeline and what is sent to it.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "a feature trait shares the plain types and imports of the port module"
+)]
+
+use elementium_platform::BoxFuture;
+
+use super::*;
+
+/// The open room's timeline and what is sent to it.
+/// Part of [`ClientPort`].
+pub trait MessagesPort {
+    /// The next batch of diffs for the open room's timeline, or `None` when nothing is
+    /// waiting or no room is open. Never blocks.
+    fn poll_timeline(&self) -> Option<TimelineUpdate>;
+
+    /// Send a plain-text message to the open room `room_id`. The message shows up in the
+    /// timeline as a local echo; this resolves once it is queued, not once the server has it.
+    fn send_text(
+        &self,
+        room_id: String,
+        body: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>>;
+
+    /// Send a plain-text reply to the event `in_reply_to` in the open room `room_id`. It
+    /// shows up as a local echo like [`Self::send_text`]; this resolves once it is queued.
+    fn send_reply(
+        &self,
+        room_id: String,
+        in_reply_to: String,
+        body: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, in_reply_to, body);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Replying to a message",
+            })
+        })
+    }
+
+    /// Add this account's `key` reaction to the event `event_id` in the open room `room_id`,
+    /// or take it back when it is already there. The change arrives through
+    /// [`Self::poll_timeline`].
+    fn toggle_reaction(
+        &self,
+        room_id: String,
+        event_id: String,
+        key: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, event_id, key);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reacting to a message",
+            })
+        })
+    }
+
+    /// Replace the text of this account's message `event_id` in the open room `room_id`.
+    /// The edited event arrives through [`Self::poll_timeline`].
+    fn edit_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        body: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, event_id, body);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Editing a message",
+            })
+        })
+    }
+
+    /// Send `bytes` as the file `filename` to the open room `room_id`, or to the thread at
+    /// `thread_root`, which must be the open thread: a picture when the name says it is one,
+    /// a file card otherwise. Its echo arrives through [`Self::poll_timeline`], or
+    /// [`Self::poll_thread`] in a thread.
+    fn send_file(
+        &self,
+        room_id: String,
+        thread_root: Option<String>,
+        filename: String,
+        bytes: Vec<u8>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, thread_root, filename, bytes);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Sending a file",
+            })
+        })
+    }
+
+    /// Delete the message `event_id` in the open room `room_id`. The deleted placeholder
+    /// arrives through [`Self::poll_timeline`].
+    fn delete_message(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, event_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Deleting a message",
+            })
+        })
+    }
+
+    /// The bytes of `media` at `size`, decrypted. The client caches them, so asking again is
+    /// cheap.
+    fn fetch_media(
+        &self,
+        media: Media,
+        size: MediaSize,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        let _ = (media, size);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Fetching media",
+            })
+        })
+    }
+}

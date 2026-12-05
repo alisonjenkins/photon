@@ -47,7 +47,7 @@ use super::owner::{CallBuilder, CallParts, SharedStatus, fail_until_left, run_ca
 use super::participants::SyncParticipants;
 use super::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
 use super::state::{CallError, ReconnectPolicy};
-use crate::client_port::{ClientPort, RealPort};
+use crate::client_port::{CallsPort, RealPort};
 
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;

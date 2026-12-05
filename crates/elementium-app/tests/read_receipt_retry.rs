@@ -15,6 +15,10 @@ use elementium_app::client_port::{
     AccountInfo, ClientPort, ClientPortError, OpenedRoom, PasswordSignIn, SsoSignIn,
     TimelineUpdate, VerificationCommand, VerificationUpdate,
 };
+use elementium_app::client_port::{
+    CallsPort, EncryptionPort, MessagesPort, ReceiptsPort, RoomsPort, SessionPort, ThreadsPort,
+    TypingPort,
+};
 use elementium_app::runtime::RuntimePlugin;
 use elementium_client::{
     CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef, ItemBody, ItemContent,
@@ -41,21 +45,7 @@ fn unused<T: Send + 'static>() -> BoxFuture<'static, Result<T, ClientPortError>>
     Box::pin(async { Err(ClientPortError::NotSignedIn) })
 }
 
-impl ClientPort for FailsOnce {
-    fn mark_read(&self, _room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        let first = self.mark_read_calls.fetch_add(1, Ordering::SeqCst) == 0;
-        Box::pin(async move {
-            if first {
-                Err(ClientPortError::Failed {
-                    operation: "Marking the room read",
-                    source: "homeserver unreachable".into(),
-                })
-            } else {
-                Ok(())
-            }
-        })
-    }
-
+impl SessionPort for FailsOnce {
     fn sign_in_password(
         &self,
         _request: PasswordSignIn,
@@ -73,7 +63,9 @@ impl ClientPort for FailsOnce {
     fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         unused()
     }
+}
 
+impl RoomsPort for FailsOnce {
     fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
         unused()
     }
@@ -88,7 +80,9 @@ impl ClientPort for FailsOnce {
     ) -> BoxFuture<'static, Result<OpenedRoom, ClientPortError>> {
         unused()
     }
+}
 
+impl MessagesPort for FailsOnce {
     fn poll_timeline(&self) -> Option<TimelineUpdate> {
         None
     }
@@ -100,7 +94,25 @@ impl ClientPort for FailsOnce {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         unused()
     }
+}
 
+impl ReceiptsPort for FailsOnce {
+    fn mark_read(&self, _room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let first = self.mark_read_calls.fetch_add(1, Ordering::SeqCst) == 0;
+        Box::pin(async move {
+            if first {
+                Err(ClientPortError::Failed {
+                    operation: "Marking the room read",
+                    source: "homeserver unreachable".into(),
+                })
+            } else {
+                Ok(())
+            }
+        })
+    }
+}
+
+impl EncryptionPort for FailsOnce {
     fn encryption_status(&self) -> BoxFuture<'static, Result<EncryptionStatus, ClientPortError>> {
         unused()
     }
@@ -134,6 +146,10 @@ impl ClientPort for FailsOnce {
         unused()
     }
 }
+
+impl TypingPort for FailsOnce {}
+impl ThreadsPort for FailsOnce {}
+impl CallsPort for FailsOnce {}
 
 fn message(event_id: &str) -> TimelineItem {
     TimelineItem {
@@ -203,7 +219,11 @@ fn a_receipt_that_failed_is_sent_again_after_a_wait_and_then_no_more() {
     for _ in 0..20 {
         app.update();
     }
-    assert_eq!(port.calls(), 1, "no retry on the frames right after the failure");
+    assert_eq!(
+        port.calls(),
+        1,
+        "no retry on the frames right after the failure"
+    );
 
     assert!(
         run_until(&mut app, |_| port.calls() == 2),
@@ -221,5 +241,9 @@ fn a_receipt_that_failed_is_sent_again_after_a_wait_and_then_no_more() {
     for _ in 0..20 {
         app.update();
     }
-    assert_eq!(port.calls(), 2, "a receipt that went through is not sent again");
+    assert_eq!(
+        port.calls(),
+        2,
+        "a receipt that went through is not sent again"
+    );
 }

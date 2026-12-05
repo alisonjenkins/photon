@@ -1,0 +1,126 @@
+//! Encryption status, verification and recovery.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
+)]
+
+use super::*;
+use crate::client_port::EncryptionPort;
+
+impl EncryptionPort for FakePort {
+    fn poll_encryption_status(&self) -> Option<EncryptionStatus> {
+        self.client.take_encryption_status_change()
+    }
+
+    fn encryption_status(&self) -> BoxFuture<'static, Result<EncryptionStatus, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .encryption_status()
+                .await
+                .map_err(|error| map_error("Reading the encryption status", error))
+        })
+    }
+
+    fn start_verification(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let client = self.client.clone();
+        let port = self.clone();
+        Box::pin(async move {
+            let state = client
+                .start_verification()
+                .await
+                .map_err(|error| map_error("Starting verification", error))?;
+            port.push_verification(VerificationUpdate::Began {
+                other_user_id: String::new(),
+                we_started: true,
+                is_self: true,
+            });
+            port.push_verification(VerificationUpdate::State(state));
+            Ok(())
+        })
+    }
+
+    fn start_user_verification(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let client = self.client.clone();
+        let port = self.clone();
+        Box::pin(async move {
+            let (other_user_id, state) = client
+                .start_user_verification(&room_id)
+                .await
+                .map_err(|error| map_error("Starting verification", error))?;
+            port.push_verification(VerificationUpdate::Began {
+                other_user_id,
+                we_started: true,
+                is_self: false,
+            });
+            port.push_verification(VerificationUpdate::State(state));
+            Ok(())
+        })
+    }
+
+    fn verification_command(
+        &self,
+        command: VerificationCommand,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let client = self.client.clone();
+        let port = self.clone();
+        Box::pin(async move {
+            let state = match command {
+                VerificationCommand::Accept => client.accept_verification().await,
+                VerificationCommand::StartSas => client.start_sas().await,
+                VerificationCommand::Confirm => client.confirm_verification().await,
+                VerificationCommand::Mismatch => client.mismatch_verification().await,
+                VerificationCommand::Cancel => client.cancel_verification().await,
+            }
+            .map_err(|error| map_error("Verifying", error))?;
+            port.push_verification(VerificationUpdate::State(state));
+            Ok(())
+        })
+    }
+
+    fn poll_verification(&self) -> Option<VerificationUpdate> {
+        if let Some(other_user_id) = self.client.take_incoming_verification() {
+            self.push_verification(VerificationUpdate::Began {
+                other_user_id,
+                we_started: false,
+                is_self: false,
+            });
+            self.push_verification(VerificationUpdate::State(VerificationState::Requested));
+        }
+        self.verification
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+    }
+
+    fn setup_recovery(
+        &self,
+        passphrase: Option<RecoveryKey>,
+    ) -> BoxFuture<'static, Result<RecoveryKey, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .setup_recovery(passphrase.as_ref().map(RecoveryKey::expose))
+                .await
+                .map(RecoveryKey::new)
+                .map_err(|error| map_error("Setting up the key backup", error))
+        })
+    }
+
+    fn restore_recovery(
+        &self,
+        key: RecoveryKey,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .recover(key.expose())
+                .await
+                .map_err(|error| map_error("Restoring from the recovery key", error))
+        })
+    }
+}

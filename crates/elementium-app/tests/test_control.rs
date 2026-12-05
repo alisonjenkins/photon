@@ -21,8 +21,12 @@ use elementium_app::client_bridge::{
     AuthState, ClientHandle, OutgoingState, RoomOpenState, TimelineState,
 };
 use elementium_app::client_port::{
-    AccountInfo, ClientPort, ClientPortError, FakePort, OpenedRoom, PasswordSignIn, SsoSignIn,
-    TimelineUpdate, VerificationCommand, VerificationUpdate,
+    AccountInfo, ClientPortError, FakePort, OpenedRoom, PasswordSignIn, SsoSignIn, TimelineUpdate,
+    VerificationCommand, VerificationUpdate,
+};
+use elementium_app::client_port::{
+    CallsPort, EncryptionPort, MessagesPort, ReceiptsPort, RoomsPort, SessionPort, ThreadsPort,
+    TypingPort,
 };
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::test_control::{
@@ -756,7 +760,7 @@ fn the_plugin_without_configuration_listens_on_nothing() {
 /// Every other call goes to the fake.
 struct SilentSignIn(FakePort);
 
-impl ClientPort for SilentSignIn {
+impl SessionPort for SilentSignIn {
     fn sign_in_password(
         &self,
         _request: PasswordSignIn,
@@ -774,7 +778,9 @@ impl ClientPort for SilentSignIn {
     fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         self.0.restore_session()
     }
+}
 
+impl RoomsPort for SilentSignIn {
     fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.0.start_room_list()
     }
@@ -789,7 +795,9 @@ impl ClientPort for SilentSignIn {
     ) -> BoxFuture<'static, Result<OpenedRoom, ClientPortError>> {
         self.0.open_room(room_id)
     }
+}
 
+impl MessagesPort for SilentSignIn {
     fn poll_timeline(&self) -> Option<TimelineUpdate> {
         self.0.poll_timeline()
     }
@@ -801,7 +809,9 @@ impl ClientPort for SilentSignIn {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.0.send_text(room_id, body)
     }
+}
 
+impl EncryptionPort for SilentSignIn {
     fn encryption_status(&self) -> BoxFuture<'static, Result<EncryptionStatus, ClientPortError>> {
         self.0.encryption_status()
     }
@@ -835,6 +845,11 @@ impl ClientPort for SilentSignIn {
         self.0.restore_recovery(key)
     }
 }
+
+impl TypingPort for SilentSignIn {}
+impl ReceiptsPort for SilentSignIn {}
+impl ThreadsPort for SilentSignIn {}
+impl CallsPort for SilentSignIn {}
 
 #[test]
 fn a_timed_out_command_names_itself() {

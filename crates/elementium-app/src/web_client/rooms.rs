@@ -1,0 +1,60 @@
+//! The room list, opening a room, and making or answering rooms.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
+)]
+
+use super::*;
+use crate::client_port::RoomsPort;
+
+impl RoomsPort for WebClientPort {
+    fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Loading the room list", |port| port.start_room_list())
+    }
+
+    fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>> {
+        self.next(|inbox| &inbox.rooms)
+    }
+
+    fn open_room(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<OpenedRoom, ClientPortError>> {
+        self.forward("Opening the room", move |port| port.open_room(room_id))
+    }
+
+    fn paginate_back(&self, room_id: String) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        self.forward("Loading older messages", move |port| {
+            port.paginate_back(room_id)
+        })
+    }
+
+    fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Starting the direct message", move |port| {
+            port.start_dm(user_id)
+        })
+    }
+
+    fn event_permalink(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Copying the message link", move |port| {
+            port.event_permalink(room_id, event_id)
+        })
+    }
+
+    fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Accepting the invite", move |port| {
+            port.accept_invite(room_id)
+        })
+    }
+
+    fn decline_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Declining the invite", move |port| {
+            port.decline_invite(room_id)
+        })
+    }
+}

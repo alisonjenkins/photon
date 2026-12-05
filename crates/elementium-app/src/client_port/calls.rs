@@ -1,0 +1,24 @@
+//! What a call needs from the account.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "a feature trait shares the plain types and imports of the port module"
+)]
+
+use super::*;
+
+/// What a call needs from the account.
+/// Part of [`ClientPort`].
+pub trait CallsPort {
+    /// The signed-in account as a call needs it: homeserver, user id, device id and the HTTP
+    /// adapter that sends as it.
+    ///
+    /// # Errors
+    /// [`ClientPortError::NotSignedIn`] before sign-in; [`ClientPortError::Unsupported`] from a
+    /// port with no homeserver behind it.
+    fn call_account(&self) -> Result<CallAccount, ClientPortError> {
+        Err(ClientPortError::Unsupported {
+            operation: "Calling",
+        })
+    }
+}

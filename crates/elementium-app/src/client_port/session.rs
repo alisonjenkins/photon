@@ -1,0 +1,60 @@
+//! Signing in and out, and the session's life.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "a feature trait shares the plain types and imports of the port module"
+)]
+
+use elementium_platform::BoxFuture;
+
+use super::*;
+
+/// Signing in and out, and the session's life.
+/// Part of [`ClientPort`].
+pub trait SessionPort {
+    /// Sign in with a password. The caller owns the password and drops it after this call.
+    fn sign_in_password(
+        &self,
+        request: PasswordSignIn,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>>;
+
+    /// Sign in with the homeserver's single sign-on (OIDC): the user's browser opens, and
+    /// this resolves once they finish there or the wait runs out.
+    fn sign_in_sso(
+        &self,
+        request: SsoSignIn,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>>;
+
+    /// Sign in again from the saved session, without a password.
+    fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>>;
+
+    /// Set once the homeserver has ended the signed-in session, as when its token expired and a
+    /// refresh was refused. The port has dropped the account; the returned future stops syncing
+    /// and wipes what was saved, and the caller runs it. Never blocks.
+    fn poll_session_ended(&self) -> Option<BoxFuture<'static, ()>> {
+        None
+    }
+
+    /// The sync status, once each time it changes; `None` when it has not changed since the
+    /// last call or nobody is signed in. Never blocks.
+    fn poll_sync_status(&self) -> Option<SyncStatus> {
+        None
+    }
+
+    /// Start sync again from scratch: a stopped or failed one, or a running one whose requests
+    /// may sit on a connection the network took away. Does nothing when nobody is signed in.
+    fn restart_sync(&self) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
+
+    /// Sign out: log this device out of the homeserver, forget the saved session and wipe the
+    /// local store. The account is dropped as soon as this is called, so a failure still
+    /// leaves nobody signed in; the error says what could not be cleared.
+    fn sign_out(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Signing out",
+            })
+        })
+    }
+}
