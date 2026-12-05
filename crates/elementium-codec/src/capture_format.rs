@@ -155,7 +155,9 @@ impl EncodeTarget {
             backend,
             // Only meaningful for a hardware target: decoding on the GPU to read the
             // result back for a CPU encoder would cost far more than decoding on the CPU.
-            gpu_jpeg_decode: backend.is_hardware() && caps.jpeg_decode,
+            gpu_jpeg_decode: backend.is_hardware()
+                && caps.jpeg_decode
+                && crate::hardware::gpu_jpeg_decode_allowed(),
         }
     }
 }

@@ -68,6 +68,47 @@ impl Setting for CallLook {
     const KEY: &'static str = "call_look";
 }
 
+/// What the calls page keeps about how video is processed.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VideoPrefs {
+    /// Decode the camera's JPEG pictures on the GPU, where it can. On by default.
+    pub gpu_jpeg_decode: bool,
+}
+
+impl Default for VideoPrefs {
+    fn default() -> Self {
+        Self {
+            gpu_jpeg_decode: true,
+        }
+    }
+}
+
+impl Setting for VideoPrefs {
+    const KEY: &'static str = "video_prefs";
+}
+
+/// The switch for GPU JPEG decoding. Offered only where there is a GPU path to switch.
+#[must_use]
+pub fn gpu_jpeg_row(prefs: VideoPrefs) -> Row {
+    Row::toggle("gpu_jpeg", "Decode camera video on the GPU", prefs.gpu_jpeg_decode).hint(
+        "Most webcams send JPEG. The GPU can decode, scale and encode it with almost no CPU. \
+         Turn this off if your graphics driver misbehaves with the camera on; the CPU does \
+         the work instead. The PHOTON_GPU_JPEG=0 environment variable also turns it off.",
+    )
+}
+
+/// Every row of the page: the speaking look, the device picker, and where it applies the
+/// GPU switch.
+#[must_use]
+pub fn page_rows(look: CallLook, in_call: bool, video: VideoPrefs) -> Vec<Row> {
+    let mut all = rows(look, in_call);
+    if cfg!(target_os = "linux") {
+        all.push(gpu_jpeg_row(video));
+    }
+    all
+}
+
 /// The rows for `look`, offering the device picker while a call is held.
 #[must_use]
 pub fn rows(look: CallLook, in_call: bool) -> Vec<Row> {
@@ -102,33 +143,57 @@ pub struct CallsPagePlugin;
 impl Plugin for CallsPagePlugin {
     fn build(&self, app: &mut App) {
         app.register_setting::<CallLook>()
+            .register_setting::<VideoPrefs>()
             .add_settings_page(PAGE)
             .init_resource::<CallStatus>()
             .add_message::<OpenDevicePickerRequested>()
-            .add_systems(Update, (act, publish).chain());
+            .add_systems(Update, (act, apply_video_prefs, publish).chain());
     }
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn publish(look: Res<CallLook>, call: Res<CallStatus>, mut pages: ResMut<SettingsPages>) {
-    if !(look.is_changed() || call.is_changed() || pages.is_added()) {
+fn publish(
+    look: Res<CallLook>,
+    video: Res<VideoPrefs>,
+    call: Res<CallStatus>,
+    mut pages: ResMut<SettingsPages>,
+) {
+    if !(look.is_changed() || video.is_changed() || call.is_changed() || pages.is_added()) {
         return;
     }
     publish_rows(
         &mut pages,
         PAGE.id,
-        rows(*look, held_call_room(&call).is_some()),
+        page_rows(*look, held_call_room(&call).is_some(), *video),
     );
+}
+
+/// Tell the codec what the user chose, at start-up and whenever it changes. Takes effect on
+/// the next camera frame, in a running call too.
+#[allow(clippy::needless_pass_by_value)]
+fn apply_video_prefs(video: Res<VideoPrefs>) {
+    if video.is_changed() {
+        #[cfg(target_os = "linux")]
+        elementium_codec::hardware::set_gpu_jpeg_decode_allowed(video.gpu_jpeg_decode);
+        #[cfg(not(target_os = "linux"))]
+        let _ = &video;
+    }
 }
 
 fn act(
     mut edits: MessageReader<SettingEdited>,
     mut look: ResMut<CallLook>,
+    mut video: ResMut<VideoPrefs>,
     mut picker: MessageWriter<OpenDevicePickerRequested>,
 ) {
     for edit in edits.read().filter(|edit| edit.page == PAGE.id) {
         match (edit.row, &edit.edit) {
+            ("gpu_jpeg", Edit::Toggle(on)) => {
+                video.set_if_neq(VideoPrefs {
+                    gpu_jpeg_decode: *on,
+                });
+            }
             ("speaking", Edit::Choose(index)) => {
                 if let Some(speaking) = SpeakingLook::ALL.get(*index).copied() {
                     look.set_if_neq(CallLook { speaking });
@@ -203,5 +268,58 @@ mod tests {
             page.map(|page| page.rows[0].control.clone()),
             Some(Control::Choice { selected: 1, .. })
         ));
+    }
+
+    /// GPU JPEG decoding is on until the user turns it off, and a settings file written before
+    /// the switch existed keeps it on.
+    #[test]
+    fn gpu_jpeg_decode_is_on_by_default_and_for_older_files() {
+        assert!(VideoPrefs::default().gpu_jpeg_decode);
+        let read = crate::settings::store::parse::<VideoPrefs>(b"{}");
+        assert_eq!(read.ok().map(|p| p.gpu_jpeg_decode), Some(true));
+        let off = crate::settings::store::parse::<VideoPrefs>(br#"{"gpu_jpeg_decode": false}"#);
+        assert_eq!(off.ok().map(|p| p.gpu_jpeg_decode), Some(false));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_page_offers_the_gpu_switch_in_the_state_it_is_in() {
+        let on = page_rows(CallLook::default(), false, VideoPrefs::default());
+        assert_eq!(on.last().map(|r| r.id), Some("gpu_jpeg"));
+        assert_eq!(on.last().map(|r| r.control.clone()), Some(Control::Toggle(true)));
+        let off = page_rows(
+            CallLook::default(),
+            false,
+            VideoPrefs {
+                gpu_jpeg_decode: false,
+            },
+        );
+        assert_eq!(off.last().map(|r| r.control.clone()), Some(Control::Toggle(false)));
+    }
+
+    /// Flipping the switch reaches the codec, which every camera frame consults. One test,
+    /// because the codec's flag is process-wide.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn turning_the_switch_off_stops_the_codec_taking_jpegs() {
+        let mut app = App::new();
+        app.add_plugins((crate::settings::SettingsPlugin, CallsPagePlugin));
+        app.update();
+        app.world_mut().write_message(SettingEdited {
+            page: PAGE.id,
+            row: "gpu_jpeg",
+            edit: Edit::Toggle(false),
+        });
+        app.update();
+        assert!(!app.world().resource::<VideoPrefs>().gpu_jpeg_decode);
+        assert!(!elementium_codec::hardware::gpu_jpeg_decode_allowed());
+
+        app.world_mut().write_message(SettingEdited {
+            page: PAGE.id,
+            row: "gpu_jpeg",
+            edit: Edit::Toggle(true),
+        });
+        app.update();
+        assert!(app.world().resource::<VideoPrefs>().gpu_jpeg_decode);
     }
 }

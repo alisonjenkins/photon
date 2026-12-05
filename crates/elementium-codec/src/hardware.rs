@@ -103,6 +103,44 @@ pub struct HardwareCapabilities {
     pub video_proc: bool,
 }
 
+/// The environment variable that turns GPU JPEG decoding off. Any of `0`, `off`, `false` or
+/// `no` (in any case) does; unset or anything else leaves it to the user's setting.
+pub const GPU_JPEG_ENV: &str = "PHOTON_GPU_JPEG";
+
+/// Whether the value of [`GPU_JPEG_ENV`] allows GPU JPEG decoding.
+///
+/// A separate function so the rule is tested without touching the process environment.
+#[must_use]
+pub fn env_allows_gpu_jpeg(value: Option<&str>) -> bool {
+    !value.is_some_and(|v| {
+        ["0", "off", "false", "no"]
+            .iter()
+            .any(|off| v.trim().eq_ignore_ascii_case(off))
+    })
+}
+
+/// What the user chose for GPU JPEG decoding. On unless they turn it off.
+static GPU_JPEG_CHOSEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Record whether the user allows decoding camera JPEGs on the GPU.
+///
+/// For an escape hatch rather than a tuning knob: VA-API's JPEG decoder has hung a GPU's JPEG
+/// engine under sustained load before (the machine this was written for reset its GPU once
+/// at 1080p60 through `GStreamer`), and a person whose machine misbehaves needs to turn it off
+/// without a new build. Takes effect on the next frame: an encoder that is already running
+/// stops taking JPEGs and the pipeline decodes them on the CPU, as it does without a GPU.
+pub fn set_gpu_jpeg_decode_allowed(allowed: bool) {
+    GPU_JPEG_CHOSEN.store(allowed, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether camera JPEGs may be decoded on the GPU: the user's choice, unless
+/// [`GPU_JPEG_ENV`] turns it off, which always wins.
+#[must_use]
+pub fn gpu_jpeg_decode_allowed() -> bool {
+    GPU_JPEG_CHOSEN.load(std::sync::atomic::Ordering::Relaxed)
+        && env_allows_gpu_jpeg(std::env::var(GPU_JPEG_ENV).ok().as_deref())
+}
+
 /// What this machine's graphics hardware can do.
 ///
 /// Probed once per process and cached. The answer cannot change while the application runs
@@ -714,7 +752,8 @@ impl plat::VideoDecoder for PlatformDecoder {
 mod tests {
     use super::{
         EncoderBackend, EncoderCapability, available_encoders, best_backend_from,
-        negotiation_order, selectable_backend_from,
+        env_allows_gpu_jpeg, gpu_jpeg_decode_allowed, negotiation_order, selectable_backend_from,
+        set_gpu_jpeg_decode_allowed,
     };
     use crate::video::VideoCodec;
 
@@ -1023,6 +1062,31 @@ mod tests {
         assert!(
             asked.load(Ordering::SeqCst) > 0,
             "the given probe was never asked"
+        );
+    }
+
+    /// Only an explicit "off" turns GPU JPEG decoding off through the environment; unset, empty
+    /// or unrelated values leave it to the setting.
+    #[test]
+    fn the_environment_turns_gpu_jpeg_decode_off_only_when_told_to() {
+        assert!(env_allows_gpu_jpeg(None));
+        assert!(env_allows_gpu_jpeg(Some("")));
+        assert!(env_allows_gpu_jpeg(Some("1")));
+        assert!(env_allows_gpu_jpeg(Some("on")));
+        for off in ["0", "off", "OFF", "false", "False", "no", " 0 "] {
+            assert!(!env_allows_gpu_jpeg(Some(off)), "{off:?} should turn it off");
+        }
+    }
+
+    /// The setting turns it off and back on. One test, because the choice is process-wide.
+    #[test]
+    fn the_setting_turns_gpu_jpeg_decode_off_and_on() {
+        set_gpu_jpeg_decode_allowed(false);
+        assert!(!gpu_jpeg_decode_allowed());
+        set_gpu_jpeg_decode_allowed(true);
+        assert_eq!(
+            gpu_jpeg_decode_allowed(),
+            env_allows_gpu_jpeg(std::env::var(super::GPU_JPEG_ENV).ok().as_deref())
         );
     }
 }
