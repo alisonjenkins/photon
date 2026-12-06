@@ -1,16 +1,19 @@
 //! OBS over WHIP (spec 012): a loopback WHIP endpoint whose stream becomes the screen share
 //! without being decoded or re-encoded.
 //!
-//! [`WhipIngest::arm`] opens the endpoint; the first session OBS starts is the share. When it
-//! ends (OBS stops, the connection drops, the stream gate refuses), the ingest ends with it
-//! and the endpoint closes. Nothing listens before `arm` or after the end.
+//! [`WhipIngest::arm`] opens the endpoint; the session OBS starts is the share. When OBS
+//! offers again while a session is live (it was restarted, or its connection failed and it
+//! started streaming again before Photon noticed), the new session takes over and the share
+//! carries on with its stream. When the live session ends (OBS stops, the connection drops,
+//! the stream gate refuses), the ingest ends with it and the endpoint closes. Nothing listens
+//! before `arm` or after the end.
 
 pub mod gate;
 pub mod http;
 pub mod session;
 pub mod token;
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use elementium_platform::BoxFuture;
 use elementium_platform::codec::VideoCodec;
@@ -54,10 +57,11 @@ impl WhipIngest {
     ) -> std::io::Result<Self> {
         let listeners = http::bind(port).await?;
         let (tx, rx) = mpsc::channel(FRAME_QUEUE);
-        let sessions = Arc::new(Sessions {
+        let sessions = Arc::new_cyclic(|this| Sessions {
             config,
             frames: Mutex::new(Some(tx)),
             live: Mutex::new(None),
+            this: this.clone(),
         });
         let token = Arc::new(token);
         let listeners = listeners
@@ -155,13 +159,17 @@ impl EncodedShareSource for WhipIngest {
     }
 }
 
-/// The endpoint's one session.
+/// The endpoint's live session.
 #[derive(Debug)]
 struct Sessions {
     config: SessionConfig,
-    /// Taken by the first session: there is only ever one per arming.
+    /// Each session sends with a clone. Dropped when the live session ends on its own, so
+    /// the reader sees the end once that session's clone is gone too; a session that was
+    /// taken over leaves it.
     frames: Mutex<Option<mpsc::Sender<EncodedMedia>>>,
     live: Mutex<Option<(String, Arc<SessionShared>)>>,
+    /// For the end callback a session is given.
+    this: Weak<Self>,
 }
 
 impl Sessions {
@@ -172,24 +180,47 @@ impl Sessions {
             .as_ref()
             .map(|(_, shared)| Arc::clone(shared))
     }
+
+    /// Session `id`'s loop ended. If it is still the live one, the share ends with it.
+    fn ended(&self, id: &str) {
+        let live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
+        if live.as_ref().is_some_and(|(live_id, _)| live_id == id) {
+            self.frames
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+        }
+    }
 }
 
 impl WhipSessions for Sessions {
     fn offer(&self, sdp: &str) -> Result<Answer, OfferRefusal> {
         let mut live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
-        if live.is_some() {
-            return Err(OfferRefusal::Busy);
-        }
-        let mut slot = self.frames.lock().unwrap_or_else(PoisonError::into_inner);
-        let frames = slot.as_ref().ok_or(OfferRefusal::Busy)?.clone();
+        let frames = self
+            .frames
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            // The share has ended (or been stopped): this arming takes no more sessions.
+            .ok_or(OfferRefusal::Busy)?;
         let shared = Arc::new(SessionShared::default());
-        // A refused offer leaves the endpoint open for the next one: OBS retries, or the user
-        // fixes what was refused and starts again.
-        let answer = session::accept(sdp, frames, Arc::clone(&shared), self.config)?;
-        slot.take();
-        drop(slot);
         let id = session_id();
-        *live = Some((id.clone(), shared));
+        let this = self.this.clone();
+        let ended_id = id.clone();
+        let ended = Box::new(move || {
+            if let Some(sessions) = this.upgrade() {
+                sessions.ended(&ended_id);
+            }
+        });
+        // A refused offer leaves the endpoint, and any live session, as they were: OBS
+        // retries, or the user fixes what was refused and starts again.
+        let answer = session::accept(sdp, frames, Arc::clone(&shared), self.config, ended)?;
+        if let Some((old, previous)) = live.replace((id.clone(), shared)) {
+            // Only the token holder gets this far: OBS itself, started again. The old
+            // session would only time out; the share carries on with the new one.
+            tracing::info!(old, new = %id, "OBS offered again; the new session takes over");
+            previous.stop();
+        }
         drop(live);
         Ok(Answer {
             sdp: answer,
