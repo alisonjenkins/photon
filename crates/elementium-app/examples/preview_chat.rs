@@ -875,7 +875,10 @@ fn fake_call(
     *mic_muted = MicMuted::new(muted);
     let mut playback = RemotePlayback::default();
     playback.set_volume("@alex:example.org", 150);
-    playback.set_watching("@alex:example.org", true);
+    // Without `PREVIEW_WATCH` the shares are only offered, so the stage announces them.
+    if std::env::var_os("PREVIEW_WATCH").is_some() {
+        playback.set_watching("@alex:example.org", true);
+    }
     playback.set_share_volume("@alex:example.org", 75);
     *remote = RemoteMedia::new(
         vec![
