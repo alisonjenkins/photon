@@ -26,7 +26,7 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 futures-util = { workspace = true }
 prost = { workspace = true }
 url = { workspace = true }
-if-addrs = "0.15.0"
+if-addrs = "0.16.0"
 # OBS over WHIP (spec 012): a loopback HTTP front end, a constant-time token check and SPS
 # parsing. Optional so a build without the feature listens on nothing and links none of it.
 httparse = { workspace = true, optional = true }
