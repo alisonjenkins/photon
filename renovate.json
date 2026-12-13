@@ -5,10 +5,11 @@
   ],
   "packageRules": [
     {
-      "description": "bevy_oxr is pinned to an unreleased PR commit for Bevy 0.20; digest updates track upstream main, which is still on Bevy 0.19. Bump it by hand.",
+      "description": "bevy_oxr is pinned to an unreleased PR commit for Bevy 0.20; digest updates track upstream main, which is still on Bevy 0.19. Bump it by hand. openxr must be the version bevy_mod_openxr uses (both link openxr_loader through openxr-sys), so it moves with bevy_oxr.",
       "matchPackageNames": [
         "bevy_mod_openxr",
-        "bevy_mod_xr"
+        "bevy_mod_xr",
+        "openxr"
       ],
       "enabled": false
     },
