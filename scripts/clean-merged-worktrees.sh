@@ -10,6 +10,9 @@
 #     last CLEAN_IDLE_MIN minutes, so a running build, or a worktree created
 #     moments ago that has no commits yet, is left alone.
 #
+# Pooled build output (build-slot.sh's BUILD_TARGET_ROOT) lives outside the
+# worktrees and is never deleted here; its size is reported at the end.
+#
 # Usage: clean-merged-worktrees.sh [--base <branch>] [--keep-worktree] [--dry-run]
 # Env:   CLEAN_PROTECT  space-separated worktree dir names or branches to skip
 #        CLEAN_IDLE_MIN minutes target/ must be idle (default 60)
@@ -96,3 +99,7 @@ if $remove_worktree && ! $dry_run; then
   git -C "$main" worktree prune
 fi
 echo "$cleaned worktree(s), $((freed_kib / 1024)) MiB $($dry_run && echo 'would be ')freed"
+pool=${BUILD_TARGET_ROOT:-$HOME/.cache/photon-targets}
+if [ -d "$pool" ]; then
+  echo "pooled targets kept: $(du -sh -- "$pool" | cut -f1) in $pool"
+fi
