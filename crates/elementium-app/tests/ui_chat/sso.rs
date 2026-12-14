@@ -66,23 +66,6 @@ pub fn single_sign_on_without_a_server_is_reported_and_nothing_is_sent() {
     ));
 }
 
-#[test]
-pub fn a_failed_single_sign_on_is_shown_as_text() {
-    let client = fake();
-    client.fail_next(Operation::SignInOauth, "browser closed");
-    let mut app = form_app(&client, "https://example.org", "", "");
-
-    app.world_mut().write_message(SubmitSso);
-
-    assert!(run_until(&mut app, |w| w
-        .resource::<SignInError>()
-        .0
-        .is_some()));
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedOut
-    ));
-}
 
 #[test]
 pub fn the_empty_composer_names_the_room_until_something_is_typed() {

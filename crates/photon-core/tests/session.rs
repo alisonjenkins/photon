@@ -159,21 +159,61 @@ fn a_failure_names_its_cause_and_shows_the_text_a_user_reads() {
 }
 
 #[test]
-fn a_scripted_failure_is_not_a_string_either() {
+fn a_failing_client_is_shown_as_text_without_its_internals() {
     use elementium_client::fake::Operation;
 
     let client = fake_client();
-    client.fail_next(Operation::SignInPassword, "the server is down");
+    client.fail_next(Operation::SignInPassword, "secret-internal-detail");
     let core = fake_core(&client);
     let failed = block_on(core.sign_in_password(signed_out(&core), sign_in(USER, SECRET)))
         .expect_err("a scripted failure fails");
-    assert!(
-        matches!(
-            failed.failure,
-            SessionFailure::Failed { .. } | SessionFailure::Homeserver { .. }
-        ),
-        "{:?}",
-        failed.failure
+    assert_eq!(
+        failed.failure,
+        SessionFailure::Failed {
+            operation: "Signing in"
+        }
+    );
+    assert_eq!(
+        failed.failure.to_string(),
+        "Signing in failed. The log has details."
+    );
+}
+
+#[test]
+fn a_failed_single_sign_on_hands_the_session_back_and_can_be_tried_again() {
+    use elementium_client::fake::Operation;
+
+    let client = fake_client();
+    client.fail_next(Operation::SignInOauth, "browser closed");
+    let core = fake_core(&client);
+    let sso = || SsoSignIn {
+        homeserver: "example.org".to_owned(),
+    };
+    let failed =
+        block_on(core.sign_in_sso(signed_out(&core), sso())).expect_err("a scripted failure fails");
+    assert!(matches!(failed.failure, SessionFailure::Failed { .. }));
+    assert_eq!(
+        core.session().snapshot().state,
+        SessionState::Failed(failed.failure)
+    );
+    block_on(core.sign_in_sso(failed.session, sso())).expect("the second attempt signs in");
+}
+
+#[test]
+fn a_restore_that_fails_for_another_reason_is_shown() {
+    use elementium_client::fake::Operation;
+
+    let client = fake_client();
+    client.fail_next(Operation::Restore, "keyring locked");
+    let core = fake_core(&client);
+    let SessionSlot::SignedOut(_) = block_on(core.restore()) else {
+        panic!("a failed restore signed in");
+    };
+    assert_eq!(
+        core.session().snapshot().state,
+        SessionState::Failed(SessionFailure::Failed {
+            operation: "Restoring the session"
+        })
     );
 }
 

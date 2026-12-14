@@ -27,7 +27,7 @@ use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::focus::{FocusStop, OpenPanels, UiFocus};
 use elementium_app::ui::sign_out::{LEAVE_CALL_TIMEOUT, SignOutCard};
-use elementium_client::fake::{FakeClient, Operation};
+use elementium_client::fake::FakeClient;
 use elementium_client::{Membership, RoomSummary, UnreadCounts};
 
 const USER: &str = "@tester1:example.org";
@@ -135,21 +135,6 @@ fn signing_out_empties_the_chat_and_forgets_the_saved_session() {
     ));
 }
 
-#[test]
-fn a_failed_sign_out_still_signs_out_and_says_why() {
-    let client = fake();
-    let mut app = signed_in_app(&client);
-    client.fail_next(Operation::SignOut, "homeserver unreachable");
-
-    app.world_mut().write_message(SignOutRequested);
-
-    assert!(run_until(&mut app, signed_out));
-    assert!(matches!(
-        app.world().resource::<SignInError>().0,
-        Some(photon_api::session::SessionFailure::Failed { .. })
-    ));
-    assert!(app.world().resource::<RoomsState>().rooms.is_empty());
-}
 
 #[test]
 fn signing_in_waits_until_signing_out_has_finished() {

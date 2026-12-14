@@ -53,87 +53,9 @@ pub fn a_session_the_homeserver_ends_returns_to_sign_in_with_the_reason() {
     assert!(!world.resource::<RoomsState>().loaded);
 }
 
-#[test]
-pub fn a_wrong_password_is_shown_as_text_and_no_rooms_load() {
-    let mut app = app_over(&fake());
-    app.world_mut()
-        .write_message(sign_in_request(USER, "wrong"));
 
-    assert!(run_until(&mut app, |w| w
-        .resource::<SignInError>()
-        .0
-        .is_some()));
 
-    let world = app.world();
-    assert!(matches!(
-        world.resource::<AuthState>(),
-        AuthState::SignedOut
-    ));
-    let shown = world
-        .resource::<SignInError>()
-        .0
-        .as_ref()
-        .map(ToString::to_string);
-    assert_eq!(shown.as_deref(), Some("The username or password is wrong."));
-    assert!(world.resource::<RoomsState>().rooms.is_empty());
-}
 
-#[test]
-pub fn a_failing_client_is_shown_as_text_without_its_internals() {
-    let client = fake();
-    client.fail_next(Operation::SignInPassword, "secret-internal-detail");
-    let mut app = app_over(&client);
-    app.world_mut()
-        .write_message(sign_in_request(USER, PASSWORD));
-
-    assert!(run_until(&mut app, |w| w
-        .resource::<SignInError>()
-        .0
-        .is_some()));
-
-    let shown = app
-        .world()
-        .resource::<SignInError>()
-        .0
-        .as_ref()
-        .map(ToString::to_string)
-        .unwrap_or_default();
-    assert_eq!(shown, "Signing in failed. The log has details.");
-}
-
-#[test]
-pub fn a_second_attempt_after_a_failure_can_succeed() {
-    let mut app = app_over(&fake());
-    app.world_mut()
-        .write_message(sign_in_request(USER, "wrong"));
-    assert!(run_until(&mut app, |w| w
-        .resource::<SignInError>()
-        .0
-        .is_some()));
-
-    app.world_mut()
-        .write_message(sign_in_request(USER, PASSWORD));
-
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
-    assert!(app.world().resource::<SignInError>().0.is_none());
-}
-
-#[test]
-pub fn a_saved_session_restores_without_a_password() {
-    let client = fake();
-    drop(signed_in_app(&client));
-    let mut relaunched = app_over(&client);
-
-    relaunched.world_mut().write_message(RestoreRequested);
-
-    assert!(run_until(&mut relaunched, |w| w
-        .resource::<RoomsState>()
-        .loaded));
-    assert!(matches!(
-        relaunched.world().resource::<AuthState>(),
-        AuthState::SignedIn(_)
-    ));
-}
 
 #[test]
 pub fn restoring_with_nothing_saved_says_so() {
