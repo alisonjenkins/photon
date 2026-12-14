@@ -4,6 +4,8 @@
 //! and hands it to the GUI generically. This is the skeleton: one struct that is a
 //! `PhotonCore`, which each migration step fills in.
 
+pub mod runtime;
+
 use photon_api::calls::CallApi;
 use photon_api::drafts::DraftsApi;
 use photon_api::encryption::EncryptionApi;

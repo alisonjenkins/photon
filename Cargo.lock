@@ -8616,8 +8616,16 @@ dependencies = [
 name = "photon-core"
 version = "0.1.0"
 dependencies = [
+ "elementium-observability-test",
  "elementium-platform",
+ "elementium-web",
  "photon-api",
+ "tokio",
+ "tracing",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "zeroize",
 ]
 
 [[package]]

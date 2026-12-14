@@ -14,8 +14,24 @@ fake = []
 # The only crate that enables `implementor` (scripts/check-crate-boundaries.sh enforces it).
 photon-api = { workspace = true, features = ["implementor"] }
 elementium-platform = { workspace = true }
+tracing = { workspace = true }
+# Clears a request line that may carry a password (runtime::Executor::serve_lines).
+zeroize = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The executor: one tokio runtime natively; wasm uses the page's event loop.
+tokio = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-futures = "0.4"
+elementium-web = { path = "../elementium-web" }
+# `localStorage` keeps the signed-in account's metadata between page loads.
+web-sys = { version = "0.3.107", features = ["Storage", "Window"] }
+wasm-bindgen = "0.2.130"
 
 [dev-dependencies]
+elementium-observability-test = { workspace = true }
+elementium-platform = { workspace = true }
 photon-api = { workspace = true, features = ["implementor", "contract-tests"] }
 
 [lints]
