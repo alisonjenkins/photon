@@ -90,8 +90,13 @@ test-crate crate:
     cargo test -p {{crate}}
 
 # Check all code compiles, and that a release build of the app stays statically linked
-check: check-release-static check-no-platform-cfg check-crate-boundaries
+check: check-release-static check-no-platform-cfg check-crate-boundaries test-scripts
     cargo check --workspace
+
+# Tests for the helper scripts in scripts/ (no cargo, a few seconds)
+test-scripts:
+    ./scripts/tests/build-slot-test.sh
+    ./scripts/tests/measure-footprint-test.sh
 
 # Fail if the release app links the Bevy dylib (the `dev` feature must never ship)
 check-release-static:
@@ -105,11 +110,15 @@ check-no-platform-cfg:
 check-crate-boundaries:
     ./scripts/check-crate-boundaries.sh
 
-# Run a build command in a shared build slot (RAM, disk and slot-count gated), logging to <log>
+# Run a build command in a shared build slot (RAM, disk and slot-count gated), logging to <log>.
+# Each slot leases a pooled target dir, ~/.cache/photon-targets/slot-<n> (3 slots by default,
+# each emptied when over 25G), so worktrees share build output instead of each keeping a
+# target/. Run every cargo build and test from a worktree through this.
 build-slot log +cmd:
     ./scripts/build-slot.sh {{log}} {{cmd}}
 
-# Remove worktrees already merged into the current branch, with their target/ (--dry-run, --keep-worktree)
+# Remove worktrees already merged into the current branch, with their target/ (--dry-run, --keep-worktree).
+# The pooled slot dirs are not touched; it reports their size.
 clean-merged *args:
     ./scripts/clean-merged-worktrees.sh {{args}}
 
@@ -263,3 +272,7 @@ audio-dumps:
     if [ "$found" = 0 ]; then
         echo "No dumps in /tmp. Set ELEMENTIUM_AUDIO_DUMP=1 or touch /tmp/ELEMENTIUM_AUDIO_DUMP, then make a call." >&2
     fi
+
+# Sample a running process's RSS, PSS, threads and CPU ticks as CSV every 10 s (spec 016 R11)
+measure-footprint pid secs:
+    ./scripts/measure-footprint.sh {{pid}} {{secs}}
