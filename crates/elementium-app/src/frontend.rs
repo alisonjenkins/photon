@@ -8,13 +8,15 @@
 use photon_api::Frontend;
 use photon_api::frontend::{NotYetMoved, Unsupported};
 
+use crate::ui::sign_in::SignInPanel;
+
 /// An area that still runs on the old Bevy-side logic.
 type Pending = Unsupported<NotYetMoved>;
 
 /// The Bevy GUI. Every view is [`Unsupported`] until its area moves.
 #[derive(Debug, Default)]
 pub struct BevyFrontend {
-    sign_in: Pending,
+    sign_in: SignInPanel,
     room_list: Pending,
     timeline: Pending,
     composer: Pending,
@@ -30,7 +32,7 @@ impl BevyFrontend {
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            sign_in: Unsupported::new(),
+            sign_in: SignInPanel::new(),
             room_list: Unsupported::new(),
             timeline: Unsupported::new(),
             composer: Unsupported::new(),
@@ -45,7 +47,7 @@ impl BevyFrontend {
 }
 
 impl Frontend for BevyFrontend {
-    type SignIn = Pending;
+    type SignIn = SignInPanel;
     type RoomList = Pending;
     type Timeline = Pending;
     type Composer = Pending;
@@ -133,13 +135,26 @@ mod tests {
     }
 
     #[test]
-    fn no_area_has_moved_behind_the_contract_yet() {
-        assert_eq!(supported_areas::<BevyFrontend>(), Vec::<&str>::new());
+    fn only_sign_in_has_moved_behind_the_contract() {
+        assert_eq!(supported_areas::<BevyFrontend>(), vec!["sign_in"]);
     }
 
     #[test]
     fn every_pending_view_says_why() {
         let mut gui = BevyFrontend::new();
-        assert_eq!(gui.sign_in().why(), <NotYetMoved as Reason>::WHY);
+        assert_eq!(gui.room_list().why(), <NotYetMoved as Reason>::WHY);
+    }
+
+    #[test]
+    fn the_sign_in_panel_keeps_the_snapshot_it_is_shown() {
+        use photon_api::session::{SessionFailure, SessionState, SessionVm};
+
+        let mut gui = BevyFrontend::new();
+        let failed = SessionVm {
+            state: SessionState::Failed(SessionFailure::BadCredentials),
+            user: None,
+        };
+        gui.sign_in().show_session(&failed);
+        assert_eq!(gui.sign_in().shown(), &failed);
     }
 }

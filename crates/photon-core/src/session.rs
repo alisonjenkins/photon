@@ -1,0 +1,175 @@
+//! Sign-in and the session's life, served through `SessionApi`.
+
+use std::error::Error as _;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
+
+use futures_util::future::AbortHandle;
+use photon_api::session::{
+    Session, SessionFailure, SessionSlot, SessionState, SessionVm, SignInFailed, SignedIn,
+    SignedOutAgain, SigningIn, UserSummary,
+};
+use photon_api::{Observable, UserId};
+
+use crate::client_port::{AccountInfo, ClientPortError};
+use crate::request_ui_wake;
+
+/// What the session service shares with the futures it hands out.
+#[derive(Debug)]
+pub struct SessionShared {
+    vm: Observable<SessionVm>,
+    /// The single sign-on attempt waiting on the browser, with the number that names it so a
+    /// finished attempt never clears a newer one.
+    sso: Mutex<Option<(u64, AbortHandle)>>,
+    attempts: AtomicU64,
+}
+
+impl SessionShared {
+    pub fn new() -> Self {
+        Self {
+            vm: Observable::new(SessionVm::default(), request_ui_wake),
+            sso: Mutex::new(None),
+            attempts: AtomicU64::new(0),
+        }
+    }
+
+    pub const fn vm(&self) -> &Observable<SessionVm> {
+        &self.vm
+    }
+
+    pub fn show(&self, state: SessionState, user: Option<UserSummary>) {
+        self.vm.publish(SessionVm { state, user });
+    }
+
+    /// Start a single sign-on attempt, named by the returned number.
+    pub fn register_sso(&self, handle: AbortHandle) -> u64 {
+        let id = self
+            .attempts
+            .fetch_add(1, Ordering::AcqRel)
+            .saturating_add(1);
+        *self.sso.lock().unwrap_or_else(PoisonError::into_inner) = Some((id, handle));
+        id
+    }
+
+    pub fn finish_sso(&self, id: u64) {
+        let mut slot = self.sso.lock().unwrap_or_else(PoisonError::into_inner);
+        if slot.as_ref().is_some_and(|(current, _)| *current == id) {
+            *slot = None;
+        }
+    }
+
+    pub fn cancel_sso(&self) {
+        let handle = self
+            .sso
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some((_, handle)) = handle {
+            handle.abort();
+        }
+    }
+
+    fn signed_in(&self, signing: Session<SigningIn>, info: AccountInfo) -> Session<SignedIn> {
+        tracing::info!(session_id = %info.session_id, "signed in");
+        let user = UserSummary {
+            user_id: UserId::new(info.user_id),
+            session_id: info.session_id,
+        };
+        self.show(SessionState::SignedIn, Some(user.clone()));
+        signing.succeeded(user)
+    }
+
+    pub fn sign_in_finished(
+        &self,
+        signing: Session<SigningIn>,
+        result: Result<AccountInfo, ClientPortError>,
+        operation: &'static str,
+    ) -> Result<Session<SignedIn>, SignInFailed> {
+        match result {
+            Ok(info) => Ok(self.signed_in(signing, info)),
+            Err(error) => {
+                let failure = failure_of(&error, operation);
+                tracing::warn!(%error, cause = ?error.source(), operation, "sign-in failed");
+                self.show(SessionState::Failed(failure.clone()), None);
+                Err(SignInFailed {
+                    session: signing.failed(),
+                    failure,
+                })
+            }
+        }
+    }
+
+    pub fn signed_out(
+        &self,
+        session: Session<SignedIn>,
+        result: Result<(), ClientPortError>,
+    ) -> SignedOutAgain {
+        // The device forgets the session either way; a failure is only reported.
+        let failure = result.err().map(|error| {
+            tracing::warn!(%error, cause = ?error.source(), "sign-out failed");
+            failure_of(&error, "Signing out")
+        });
+        let state = failure
+            .clone()
+            .map_or(SessionState::SignedOut, SessionState::Failed);
+        self.show(state, None);
+        SignedOutAgain {
+            session: session.left(),
+            failure,
+        }
+    }
+
+    pub fn ended(&self) {
+        self.show(SessionState::Failed(SessionFailure::SessionEnded), None);
+    }
+
+    pub fn cancelled(&self, signing: Session<SigningIn>) -> SignInFailed {
+        tracing::info!("single sign-on cancelled while waiting on the browser");
+        self.show(SessionState::SignedOut, None);
+        SignInFailed {
+            session: signing.failed(),
+            failure: SessionFailure::Cancelled,
+        }
+    }
+
+    pub fn restored(
+        &self,
+        signing: Session<SigningIn>,
+        result: Result<AccountInfo, ClientPortError>,
+    ) -> SessionSlot {
+        match result {
+            Ok(info) => SessionSlot::SignedIn(self.signed_in(signing, info)),
+            Err(ClientPortError::NoSavedSession) => {
+                tracing::info!("no saved session; waiting for a sign-in");
+                self.show(SessionState::SignedOut, None);
+                SessionSlot::SignedOut(signing.failed())
+            }
+            Err(error) => match self.sign_in_finished(signing, Err(error), "Restoring the session")
+            {
+                Ok(session) => SessionSlot::SignedIn(session),
+                Err(failed) => SessionSlot::SignedOut(failed.session),
+            },
+        }
+    }
+}
+
+/// Name the cause of `error` for a GUI. `operation` stands for the causes with no name of
+/// their own.
+fn failure_of(error: &ClientPortError, operation: &'static str) -> SessionFailure {
+    match error {
+        ClientPortError::BadCredentials => SessionFailure::BadCredentials,
+        ClientPortError::Homeserver { homeserver, .. } => SessionFailure::Homeserver {
+            homeserver: homeserver.clone(),
+        },
+        ClientPortError::SsoUnavailable => SessionFailure::SsoUnavailable,
+        ClientPortError::BrowserNotOpened => SessionFailure::BrowserNotOpened,
+        ClientPortError::SsoTimedOut => SessionFailure::SsoTimedOut,
+        ClientPortError::NoSavedSession => SessionFailure::NoSavedSession,
+        ClientPortError::SecretStore { .. } => SessionFailure::SecretStore,
+        ClientPortError::SessionEnded => SessionFailure::SessionEnded,
+        ClientPortError::Failed { operation, .. } | ClientPortError::Unsupported { operation } => {
+            SessionFailure::Failed { operation }
+        }
+        _ => SessionFailure::Failed { operation },
+    }
+}

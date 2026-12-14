@@ -7,7 +7,10 @@ use photon_api::encryption::EncryptionApi;
 use photon_api::keymap::KeymapApi;
 use photon_api::rooms::RoomsApi;
 use photon_api::sealed::Sealed;
-use photon_api::session::SessionApi;
+use photon_api::session::{
+    BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionVm,
+    SignInFailed, SignedIn, SignedOut, SignedOutAgain, SsoSignIn,
+};
 use photon_api::settings::SettingsApi;
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
@@ -17,7 +20,7 @@ use photon_api::PhotonCore;
 struct Gui;
 
 impl Sealed for Gui {}
-impl SessionApi for Gui {}
+// SessionApi is implemented at the end of the file.
 impl RoomsApi for Gui {}
 impl TimelineApi for Gui {}
 impl DraftsApi for Gui {}
@@ -42,6 +45,39 @@ impl SettingsApi for Gui {
         _: &str,
         _: photon_api::settings::Edit,
     ) -> Result<(), photon_api::settings::SettingsEditError> {
+        unimplemented!()
+    }
+}
+
+impl SessionApi for Gui {
+    fn session(&self) -> &photon_api::Observable<SessionVm> {
+        unimplemented!()
+    }
+    fn start(&self) -> Session<SignedOut> {
+        unimplemented!()
+    }
+    fn restore(&self) -> BoxFuture<SessionSlot> {
+        unimplemented!()
+    }
+    fn sign_in_password(
+        &self,
+        _: Session<SignedOut>,
+        _: PasswordSignIn,
+    ) -> BoxFuture<Result<Session<SignedIn>, SignInFailed>> {
+        unimplemented!()
+    }
+    fn sign_in_sso(
+        &self,
+        _: Session<SignedOut>,
+        _: SsoSignIn,
+    ) -> BoxFuture<Result<Session<SignedIn>, SignInFailed>> {
+        unimplemented!()
+    }
+    fn cancel_sign_in(&self) {}
+    fn sign_out(&self, _: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
+        unimplemented!()
+    }
+    fn poll_session_ended(&self, _: Session<SignedIn>) -> SessionPoll {
         unimplemented!()
     }
 }

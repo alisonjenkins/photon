@@ -9,6 +9,8 @@
 use std::fmt;
 use std::marker::PhantomData;
 
+use crate::session::SessionVm;
+
 /// Why a GUI does not draw an area. Greppable, reviewable, zero-sized.
 pub trait Reason {
     /// A sentence for logs and diagnostics.
@@ -76,6 +78,15 @@ impl<R: Reason> fmt::Debug for Unsupported<R> {
 pub trait SignInView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
     const SUPPORTED: bool = true;
+
+    /// Show where the session stands: signing in, the account, or why the last attempt failed.
+    fn show_session(&mut self, session: &SessionVm);
+}
+
+impl<R: Reason> SignInView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_session(&mut self, _: &SessionVm) {}
 }
 
 /// The room list.
@@ -141,7 +152,6 @@ macro_rules! unsupported_views {
 }
 
 unsupported_views!(
-    SignInView,
     RoomListView,
     TimelineView,
     ComposerView,

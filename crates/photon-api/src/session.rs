@@ -1,8 +1,268 @@
 //! Sign-in and session (spec 016 step 5).
+//!
+//! A GUI holds a [`SessionSlot`]: the session in the state it is in. Each transition takes
+//! the session by value and hands one back, so a GUI cannot sign in twice at once or act on
+//! a session it has left. Only the core builds a session in a new state; the constructors
+//! are behind feature `implementor`.
 
-/// What the core offers for this area. Methods arrive with the lane that moves the area.
-pub trait SessionApi {}
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
 
-/// Placeholder view-model; its fields arrive with the lane that moves this area.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SessionVm;
+use elementium_types::observability::CorrelationId;
+use zeroize::Zeroizing;
+
+use crate::{Observable, UserId};
+
+/// A boxed future the GUI runs on its own executor. `Send` except in the browser, where
+/// nothing is.
+#[cfg(not(target_arch = "wasm32"))]
+pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
+/// A boxed future the GUI runs on its own executor.
+#[cfg(target_arch = "wasm32")]
+pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + 'static>>;
+
+/// A password the user typed. Zeroed when dropped; `Debug` hides it; not `Clone`.
+pub struct Password(Zeroizing<String>);
+
+impl Password {
+    #[must_use]
+    pub fn new(text: String) -> Self {
+        Self(Zeroizing::new(text))
+    }
+
+    /// The text, for the one call that hands it to the client.
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl fmt::Debug for Password {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Password(<redacted>)")
+    }
+}
+
+/// What the sign-in panel hands over. `Debug` hides the password.
+#[derive(Debug)]
+pub struct PasswordSignIn {
+    pub homeserver: String,
+    pub username: String,
+    pub password: Password,
+}
+
+/// What the sign-in panel hands over for single sign-on: only the server, since the
+/// credentials are typed into the identity provider's own page in the user's browser.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SsoSignIn {
+    pub homeserver: String,
+}
+
+/// The signed-in account, as a GUI shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserSummary {
+    pub user_id: UserId,
+    /// Random per session; every span of the session carries it.
+    pub session_id: CorrelationId,
+}
+
+/// Why signing in, restoring or signing out failed, in a form a GUI can match on. The
+/// `Display` text is what to show the user; the cause is in the core's log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionFailure {
+    BadCredentials,
+    Homeserver {
+        homeserver: String,
+    },
+    SsoUnavailable,
+    BrowserNotOpened,
+    SsoTimedOut,
+    NoSavedSession,
+    SecretStore,
+    SessionEnded,
+    /// The attempt was cancelled with [`SessionApi::cancel_sign_in`].
+    Cancelled,
+    Failed {
+        operation: &'static str,
+    },
+}
+
+impl fmt::Display for SessionFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BadCredentials => f.write_str("The username or password is wrong."),
+            Self::Homeserver { homeserver } => write!(
+                f,
+                "Could not reach a Matrix server at {homeserver}. Check the address."
+            ),
+            Self::SsoUnavailable => f.write_str(
+                "Single sign-on is not available in this build. Sign in with your password.",
+            ),
+            Self::BrowserNotOpened => f.write_str(
+                "Your web browser could not be opened. Open the sign-in page yourself and try again.",
+            ),
+            Self::SsoTimedOut => {
+                f.write_str("The sign-in in your browser did not finish in time. Try again.")
+            }
+            Self::NoSavedSession => {
+                f.write_str("There is no saved session. Sign in with your password.")
+            }
+            Self::SecretStore => f.write_str(
+                "Photon could not use the system keyring for your saved session. Check that the keyring is unlocked, then try again.",
+            ),
+            Self::SessionEnded => f.write_str("Your session has ended. Sign in again."),
+            Self::Cancelled => f.write_str("The sign-in was cancelled."),
+            Self::Failed { operation } => write!(f, "{operation} failed. The log has details."),
+        }
+    }
+}
+
+impl std::error::Error for SessionFailure {}
+
+/// Where the session stands, as the GUI draws it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum SessionState {
+    #[default]
+    SignedOut,
+    SigningIn,
+    SignedIn,
+    /// Signing out is under way; nothing may sign in until it ends.
+    SigningOut,
+    /// Nobody is signed in, and the latest attempt failed.
+    Failed(SessionFailure),
+}
+
+/// What the core publishes about the session.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SessionVm {
+    pub state: SessionState,
+    /// The account, while [`SessionState::SignedIn`].
+    pub user: Option<UserSummary>,
+}
+
+/// Typestate: nobody is signed in.
+#[derive(Debug)]
+pub struct SignedOut(());
+/// Typestate: a sign-in or restore is running.
+#[derive(Debug)]
+pub struct SigningIn(());
+/// Typestate: an account is signed in.
+#[derive(Debug)]
+pub struct SignedIn(UserSummary);
+
+/// The session in state `S`. Not `Clone`: it has one owner.
+#[derive(Debug)]
+pub struct Session<S>(S);
+
+impl Session<SignedIn> {
+    #[must_use]
+    pub const fn user(&self) -> &UserSummary {
+        &self.0.0
+    }
+}
+
+#[cfg(any(test, feature = "implementor"))]
+impl Session<SignedOut> {
+    #[must_use]
+    pub const fn signed_out() -> Self {
+        Self(SignedOut(()))
+    }
+
+    #[must_use]
+    pub const fn begin(self) -> Session<SigningIn> {
+        Session(SigningIn(()))
+    }
+}
+
+#[cfg(any(test, feature = "implementor"))]
+impl Session<SigningIn> {
+    #[must_use]
+    pub const fn succeeded(self, user: UserSummary) -> Session<SignedIn> {
+        Session(SignedIn(user))
+    }
+
+    #[must_use]
+    pub const fn failed(self) -> Session<SignedOut> {
+        Session::signed_out()
+    }
+}
+
+#[cfg(any(test, feature = "implementor"))]
+impl Session<SignedIn> {
+    #[must_use]
+    pub fn left(self) -> Session<SignedOut> {
+        Session::signed_out()
+    }
+}
+
+/// The session in whichever resting state it is in. A GUI holds one.
+#[derive(Debug)]
+pub enum SessionSlot {
+    SignedOut(Session<SignedOut>),
+    SignedIn(Session<SignedIn>),
+}
+
+/// A sign-in that did not succeed: the signed-out session comes back with the cause.
+#[derive(Debug)]
+pub struct SignInFailed {
+    pub session: Session<SignedOut>,
+    pub failure: SessionFailure,
+}
+
+/// A sign-out that ended. The device forgets the account either way; `failure` says what
+/// could not be cleared.
+#[derive(Debug)]
+pub struct SignedOutAgain {
+    pub session: Session<SignedOut>,
+    pub failure: Option<SessionFailure>,
+}
+
+/// What [`SessionApi::poll_session_ended`] found.
+pub enum SessionPoll {
+    /// The session is still good.
+    Active(Session<SignedIn>),
+    /// The homeserver ended it; the future clears what was saved and gives back the
+    /// signed-out session.
+    Ended(BoxFuture<Session<SignedOut>>),
+}
+
+/// Signing in and out, and the session's life.
+pub trait SessionApi {
+    fn session(&self) -> &Observable<SessionVm>;
+
+    /// The signed-out session a GUI starts with, for a GUI that signs in before it restores.
+    /// A GUI that restores first gets its session from [`SessionApi::restore`] instead.
+    fn start(&self) -> Session<SignedOut>;
+
+    /// Sign in again from the saved session. With none saved the session comes back signed
+    /// out and the view-model says so without a failure.
+    fn restore(&self) -> BoxFuture<SessionSlot>;
+
+    fn sign_in_password(
+        &self,
+        session: Session<SignedOut>,
+        request: PasswordSignIn,
+    ) -> BoxFuture<Result<Session<SignedIn>, SignInFailed>>;
+
+    /// Sign in through the homeserver's single sign-on, in the user's browser.
+    fn sign_in_sso(
+        &self,
+        session: Session<SignedOut>,
+        request: SsoSignIn,
+    ) -> BoxFuture<Result<Session<SignedIn>, SignInFailed>>;
+
+    /// Stop a single sign-on that waits on the browser. Its future then resolves with
+    /// [`SessionFailure::Cancelled`]. Does nothing when none is waiting.
+    fn cancel_sign_in(&self);
+
+    fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain>;
+
+    /// Check whether the homeserver has ended the session. Never blocks.
+    fn poll_session_ended(&self, session: Session<SignedIn>) -> SessionPoll;
+}

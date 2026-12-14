@@ -20,12 +20,15 @@ use crate::client_port::{
     AccountInfo, ClientPort, ClientPortError, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
 };
 use crate::runtime::AsyncBridge;
+use photon_api::session::SessionFailure;
+use photon_core::Core;
 
 mod create_room;
 mod encryption;
 mod history;
 mod invites;
 mod receipts;
+mod session;
 mod start_dm;
 mod typing;
 
@@ -43,12 +46,22 @@ pub use typing::{SetTypingRequested, TypingBridgePlugin, TypingState};
 
 /// The port the app talks to. `Send + Sync` because Bevy stores resources across threads.
 #[derive(Resource, Clone)]
-pub struct ClientHandle(Arc<dyn ClientPort + Send + Sync>);
+pub struct ClientHandle(Arc<dyn ClientPort + Send + Sync>, Arc<AppCore>);
+
+/// The core the app signs in through, over the same port as [`ClientHandle`].
+pub type AppCore = Core<Arc<dyn ClientPort + Send + Sync>>;
 
 impl ClientHandle {
     #[must_use]
     pub fn new(port: Arc<dyn ClientPort + Send + Sync>) -> Self {
-        Self(port)
+        let core = Arc::new(Core::new(Arc::clone(&port)));
+        Self(port, core)
+    }
+
+    /// The core, for what has moved behind `photon_api`.
+    #[must_use]
+    pub const fn core(&self) -> &Arc<AppCore> {
+        &self.1
     }
 
     /// The port itself, for code that runs off the Bevy thread (the call owner).
@@ -174,7 +187,7 @@ pub enum AuthState {
 
 /// The text to show under the sign-in form, if the latest attempt failed.
 #[derive(Resource, Debug, Default)]
-pub struct SignInError(pub Option<ClientPortError>);
+pub struct SignInError(pub Option<SessionFailure>);
 
 /// The room list as the UI sees it.
 #[derive(Resource, Debug, Default)]
@@ -323,7 +336,7 @@ impl Plugin for ClientBridgePlugin {
             .add_message::<LoadRoomList>()
             .init_resource::<AuthState>()
             .init_resource::<SignInError>()
-            .init_resource::<SsoAttempt>()
+            .init_resource::<session::SessionDriver>()
             .init_resource::<RoomsState>()
             .init_resource::<RoomOpenState>()
             .init_resource::<TimelineState>()
@@ -335,13 +348,15 @@ impl Plugin for ClientBridgePlugin {
             .add_systems(
                 Update,
                 (
-                    handle_sign_out,
-                    handle_sign_in,
-                    handle_sso_sign_in,
-                    handle_restore,
+                    session::start_session,
+                    session::poll_session_ended,
+                    session::handle_sign_out,
+                    session::handle_sign_in,
+                    session::handle_sso_sign_in,
+                    session::handle_restore,
+                    session::mirror_session,
                     load_room_list,
                     poll_room_list,
-                    poll_session_ended,
                     handle_open_room,
                     poll_timeline,
                     handle_close_thread,
@@ -355,52 +370,6 @@ impl Plugin for ClientBridgePlugin {
                     .in_set(BridgeSet),
             );
     }
-}
-
-fn finish_sign_in(result: Result<AccountInfo, ClientPortError>, world: &mut World) {
-    match result {
-        Ok(info) => {
-            tracing::info!(session_id = %info.session_id, "signed in");
-            *world.resource_mut::<AuthState>() = AuthState::SignedIn(info);
-            world.resource_mut::<SignInError>().0 = None;
-            world.write_message(LoadRoomList);
-        }
-        Err(error) => {
-            tracing::warn!(%error, cause = ?std::error::Error::source(&error), "sign-in failed");
-            *world.resource_mut::<AuthState>() = AuthState::SignedOut;
-            world.resource_mut::<SignInError>().0 = Some(error);
-        }
-    }
-}
-
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-#[tracing::instrument(name = "client_bridge.sign_in", skip_all)]
-fn handle_sign_in(
-    mut requests: ResMut<Messages<SignInRequested>>,
-    mut auth: ResMut<AuthState>,
-    client: Res<ClientHandle>,
-    bridge: Res<AsyncBridge>,
-) {
-    // Taking the requests out of the queue gives this system their one ownership; the
-    // password is moved, never cloned.
-    for SignInRequested(request) in requests.drain() {
-        if matches!(*auth, AuthState::SigningIn | AuthState::SigningOut) {
-            // One attempt at a time; `request` drops here and its password is zeroed.
-            continue;
-        }
-        *auth = AuthState::SigningIn;
-        bridge.spawn(client.0.sign_in_password(request), finish_sign_in);
-    }
-}
-
-/// The single sign-on attempt waiting on the browser, so a new press can replace it.
-#[derive(Resource, Default)]
-pub struct SsoAttempt {
-    /// Counts presses, so a replaced attempt's late result is ignored.
-    id: u64,
-    /// Cancels the running attempt. `None` when no single sign-on is running.
-    abort: Option<futures_util::future::AbortHandle>,
 }
 
 /// What a press of the single sign-on button does.
@@ -427,84 +396,6 @@ pub const fn sso_press(auth: &AuthState, sso_running: bool) -> SsoPress {
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-#[tracing::instrument(name = "client_bridge.sso_sign_in", skip_all)]
-fn handle_sso_sign_in(
-    mut requests: MessageReader<SsoSignInRequested>,
-    mut auth: ResMut<AuthState>,
-    mut attempt: ResMut<SsoAttempt>,
-    client: Res<ClientHandle>,
-    bridge: Res<AsyncBridge>,
-) {
-    for SsoSignInRequested(request) in requests.read() {
-        match sso_press(&auth, attempt.abort.is_some()) {
-            SsoPress::Ignore => continue,
-            SsoPress::Replace => {
-                tracing::info!("single sign-on pressed again; cancelling the waiting attempt");
-                if let Some(old) = attempt.abort.take() {
-                    old.abort();
-                }
-            }
-            SsoPress::Start => {}
-        }
-        *auth = AuthState::SigningIn;
-        attempt.id = attempt.id.wrapping_add(1);
-        let id = attempt.id;
-        let (abort, registration) = futures_util::future::AbortHandle::new_pair();
-        attempt.abort = Some(abort);
-        let sign_in = futures_util::future::Abortable::new(
-            client.0.sign_in_sso(request.clone()),
-            registration,
-        );
-        bridge.spawn(sign_in, move |result, world: &mut World| {
-            let mut attempt = world.resource_mut::<SsoAttempt>();
-            if attempt.id != id {
-                // Replaced by a later press, which owns the sign-in state now.
-                return;
-            }
-            attempt.abort = None;
-            if let Ok(result) = result {
-                finish_sign_in(result, world);
-            }
-        });
-    }
-}
-
-/// A restore that finds nothing saved is the first launch, not a failure to report.
-fn finish_auto_restore(result: Result<AccountInfo, ClientPortError>, world: &mut World) {
-    match result {
-        Err(ClientPortError::NoSavedSession) => {
-            tracing::info!("no saved session; showing the sign-in panel");
-            *world.resource_mut::<AuthState>() = AuthState::SignedOut;
-        }
-        other => finish_sign_in(other, world),
-    }
-}
-
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-#[tracing::instrument(name = "client_bridge.restore", skip_all)]
-fn handle_restore(
-    mut requests: MessageReader<RestoreRequested>,
-    mut automatic: MessageReader<AutoRestoreRequested>,
-    mut auth: ResMut<AuthState>,
-    client: Res<ClientHandle>,
-    bridge: Res<AsyncBridge>,
-) {
-    let asked = requests.read().count() > 0;
-    let started = automatic.read().count() > 0;
-    if !(asked || started) || !matches!(*auth, AuthState::SignedOut) {
-        return;
-    }
-    *auth = AuthState::SigningIn;
-    if asked {
-        bridge.spawn(client.0.restore_session(), finish_sign_in);
-    } else {
-        bridge.spawn(client.0.restore_session(), finish_auto_restore);
-    }
-}
-
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
 fn load_room_list(
     mut requests: MessageReader<LoadRoomList>,
     client: Res<ClientHandle>,
@@ -521,30 +412,6 @@ fn load_room_list(
     });
 }
 
-/// The homeserver ended the session: show the sign-in panel with the reason instead of
-/// leaving a signed-in screen whose every request fails.
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-fn poll_session_ended(
-    mut auth: ResMut<AuthState>,
-    client: Res<ClientHandle>,
-    bridge: Res<AsyncBridge>,
-    mut sign_in_error: ResMut<SignInError>,
-    mut commands: Commands,
-) {
-    if !matches!(*auth, AuthState::SignedIn(_)) {
-        return;
-    }
-    let Some(cleanup) = client.0.poll_session_ended() else {
-        return;
-    };
-    bridge.spawn(cleanup, |(), _world: &mut World| {});
-    tracing::warn!("session ended by the homeserver; signed out");
-    *auth = AuthState::SignedOut;
-    sign_in_error.0 = Some(ClientPortError::SessionEnded);
-    commands.queue(forget_signed_in_state);
-}
-
 /// Empty everything the signed-in screens showed, so the next account starts clean.
 fn forget_signed_in_state(world: &mut World) {
     world.insert_resource(RoomsState::default());
@@ -552,31 +419,6 @@ fn forget_signed_in_state(world: &mut World) {
     world.insert_resource(TimelineState::default());
     world.insert_resource(ThreadState::default());
     world.insert_resource(OutgoingState::default());
-}
-
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-#[tracing::instrument(name = "client_bridge.sign_out", skip_all)]
-fn handle_sign_out(
-    mut requests: MessageReader<SignOutRequested>,
-    mut auth: ResMut<AuthState>,
-    client: Res<ClientHandle>,
-    bridge: Res<AsyncBridge>,
-) {
-    if requests.read().count() == 0 || !matches!(*auth, AuthState::SignedIn(_)) {
-        return;
-    }
-    *auth = AuthState::SigningOut;
-    bridge.spawn(client.0.sign_out(), |result, world: &mut World| {
-        // The device forgets the session either way; a failure is only reported.
-        let error = result.err();
-        if let Some(error) = &error {
-            tracing::warn!(%error, cause = ?std::error::Error::source(error), "sign-out failed");
-        }
-        *world.resource_mut::<AuthState>() = AuthState::SignedOut;
-        world.resource_mut::<SignInError>().0 = error;
-        forget_signed_in_state(world);
-    });
 }
 
 // Bevy systems take their parameters by value.

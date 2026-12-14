@@ -8,9 +8,13 @@
 pub mod client_port;
 pub mod links;
 pub mod runtime;
+mod session;
 pub mod session_meta;
 pub mod settings;
 
+use std::sync::Arc;
+
+use futures_util::future::{AbortHandle, Abortable};
 use photon_api::Observable;
 use photon_api::calls::CallApi;
 use photon_api::drafts::DraftsApi;
@@ -18,12 +22,19 @@ use photon_api::encryption::EncryptionApi;
 use photon_api::keymap::KeymapApi;
 use photon_api::rooms::RoomsApi;
 use photon_api::sealed::Sealed;
-use photon_api::session::SessionApi;
+use photon_api::session::{
+    BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionState,
+    SessionVm, SignInFailed, SignedIn, SignedOut, SignedOutAgain, SsoSignIn,
+};
 use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
 use photon_api::timeline::TimelineApi;
+use session::SessionShared;
 use settings::SettingsService;
+use tracing::Instrument;
+
+use crate::client_port::SessionPort;
 
 /// Ask the UI for a frame. The `fn()` every `Observable` of the core is built with:
 /// `photon-api` cannot name `elementium_platform::ui_wake` itself.
@@ -36,6 +47,7 @@ pub fn request_ui_wake() {
 pub struct Core<P> {
     port: P,
     settings: SettingsService,
+    session: Arc<SessionShared>,
 }
 
 impl<P> Core<P> {
@@ -44,6 +56,7 @@ impl<P> Core<P> {
         Self {
             port,
             settings: SettingsService::in_memory(request_ui_wake),
+            session: Arc::new(SessionShared::new()),
         }
     }
 
@@ -60,7 +73,98 @@ impl<P> Core<P> {
 }
 
 impl<P> Sealed for Core<P> {}
-impl<P> SessionApi for Core<P> {}
+impl<P: SessionPort> SessionApi for Core<P> {
+    fn session(&self) -> &Observable<SessionVm> {
+        self.session.vm()
+    }
+
+    fn start(&self) -> Session<SignedOut> {
+        Session::signed_out()
+    }
+
+    fn restore(&self) -> BoxFuture<SessionSlot> {
+        let shared = Arc::clone(&self.session);
+        let signing = Session::signed_out().begin();
+        shared.show(SessionState::SigningIn, None);
+        let attempt = self.port.restore_session();
+        Box::pin(
+            async move { shared.restored(signing, attempt.await) }
+                .instrument(tracing::info_span!("session.restore")),
+        )
+    }
+
+    fn sign_in_password(
+        &self,
+        session: Session<SignedOut>,
+        request: PasswordSignIn,
+    ) -> BoxFuture<Result<Session<SignedIn>, SignInFailed>> {
+        let shared = Arc::clone(&self.session);
+        let signing = session.begin();
+        shared.show(SessionState::SigningIn, None);
+        let attempt = self.port.sign_in_password(request);
+        Box::pin(
+            async move { shared.sign_in_finished(signing, attempt.await, "Signing in") }
+                .instrument(tracing::info_span!("session.sign_in_password")),
+        )
+    }
+
+    fn sign_in_sso(
+        &self,
+        session: Session<SignedOut>,
+        request: SsoSignIn,
+    ) -> BoxFuture<Result<Session<SignedIn>, SignInFailed>> {
+        let shared = Arc::clone(&self.session);
+        let signing = session.begin();
+        shared.show(SessionState::SigningIn, None);
+        let (handle, registration) = AbortHandle::new_pair();
+        let id = shared.register_sso(handle);
+        let attempt = Abortable::new(self.port.sign_in_sso(request), registration);
+        Box::pin(
+            async move {
+                let result = attempt.await;
+                shared.finish_sso(id);
+                match result {
+                    Ok(result) => {
+                        shared.sign_in_finished(signing, result, "Signing in with single sign-on")
+                    }
+                    Err(_) => Err(shared.cancelled(signing)),
+                }
+            }
+            .instrument(tracing::info_span!("session.sign_in_sso")),
+        )
+    }
+
+    fn cancel_sign_in(&self) {
+        self.session.cancel_sso();
+    }
+
+    fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
+        let shared = Arc::clone(&self.session);
+        shared.show(SessionState::SigningOut, None);
+        let attempt = self.port.sign_out();
+        Box::pin(
+            async move { shared.signed_out(session, attempt.await) }
+                .instrument(tracing::info_span!("session.sign_out")),
+        )
+    }
+
+    fn poll_session_ended(&self, session: Session<SignedIn>) -> SessionPoll {
+        match self.port.poll_session_ended() {
+            None => SessionPoll::Active(session),
+            Some(cleanup) => {
+                tracing::warn!("session ended by the homeserver; signed out");
+                self.session.ended();
+                SessionPoll::Ended(Box::pin(
+                    async move {
+                        cleanup.await;
+                        session.left()
+                    }
+                    .instrument(tracing::info_span!("session.end")),
+                ))
+            }
+        }
+    }
+}
 impl<P> RoomsApi for Core<P> {}
 impl<P> TimelineApi for Core<P> {}
 impl<P> DraftsApi for Core<P> {}

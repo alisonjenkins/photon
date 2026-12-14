@@ -9,15 +9,12 @@
 //! `AsyncBridge` of the Bevy app to run, or, for the live room list, a
 //! non-blocking poll. Only plain data crosses the seam: no `Client`, no `SignedIn`.
 
-use std::fmt;
-
 use elementium_client::CallAccount;
 use elementium_client::{
     CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention, NewRoom, RecoveryKey,
     RoomMember, RoomSummary, SyncStatus, TimelineItem, VerificationState,
 };
 use elementium_platform::{BoxError, MaybeSend, MaybeSync};
-use zeroize::Zeroizing;
 
 #[cfg(feature = "fake")]
 mod fake;
@@ -46,47 +43,7 @@ pub use typing::TypingPort;
 pub use fake::FakePort;
 pub use real::{RealPort, RealPortConfig};
 
-/// A password the user typed. Zeroed when dropped; `Debug` hides it; not `Clone`.
-pub struct Password(Zeroizing<String>);
-
-impl Password {
-    #[must_use]
-    pub fn new(text: String) -> Self {
-        Self(Zeroizing::new(text))
-    }
-
-    /// The text, for the one call that hands it to the client.
-    #[must_use]
-    pub fn expose(&self) -> &str {
-        &self.0
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-impl fmt::Debug for Password {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Password(<redacted>)")
-    }
-}
-
-/// What the sign-in panel hands over. `Debug` hides the password.
-#[derive(Debug)]
-pub struct PasswordSignIn {
-    pub homeserver: String,
-    pub username: String,
-    pub password: Password,
-}
-
-/// What the sign-in panel hands over for single sign-on: only the server, since the
-/// credentials are typed into the identity provider's own page in the user's browser.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SsoSignIn {
-    pub homeserver: String,
-}
+pub use photon_api::session::{Password, PasswordSignIn, SsoSignIn};
 
 /// The signed-in account, as the UI shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -58,3 +58,39 @@ pub trait SessionPort {
         })
     }
 }
+
+impl<T: SessionPort + ?Sized> SessionPort for std::sync::Arc<T> {
+    fn sign_in_password(
+        &self,
+        request: PasswordSignIn,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        (**self).sign_in_password(request)
+    }
+
+    fn sign_in_sso(
+        &self,
+        request: SsoSignIn,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        (**self).sign_in_sso(request)
+    }
+
+    fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        (**self).restore_session()
+    }
+
+    fn poll_session_ended(&self) -> Option<BoxFuture<'static, ()>> {
+        (**self).poll_session_ended()
+    }
+
+    fn poll_sync_status(&self) -> Option<SyncStatus> {
+        (**self).poll_sync_status()
+    }
+
+    fn restart_sync(&self) -> BoxFuture<'static, ()> {
+        (**self).restart_sync()
+    }
+
+    fn sign_out(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).sign_out()
+    }
+}

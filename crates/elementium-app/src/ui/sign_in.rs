@@ -14,6 +14,8 @@ mod view;
 
 use bevy::prelude::*;
 use bevy::text::EditableText;
+use photon_api::frontend::SignInView;
+use photon_api::session::{SessionState, SessionVm};
 
 use crate::client_bridge::{AuthState, SignInRequested, SsoSignInRequested};
 use crate::client_port::{Password, PasswordSignIn, SsoSignIn};
@@ -21,6 +23,46 @@ use crate::ui::focus::{FocusSet, FocusStop, UiFocus};
 use crate::ui::passphrase::vault_open;
 
 pub use view::{DEFAULT_SERVER, RememberedServer, SignInViewPlugin, initial_server};
+
+/// The sign-in panel as a [`SignInView`].
+///
+/// The core hands it each new session snapshot and it keeps the latest. The panel's text and
+/// busy state still come from the resources [`crate::client_bridge::AuthState`] and
+/// [`SignInError`], which mirror the same snapshot.
+#[derive(Debug)]
+pub struct SignInPanel {
+    shown: SessionVm,
+}
+
+impl SignInPanel {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            shown: SessionVm {
+                state: SessionState::SignedOut,
+                user: None,
+            },
+        }
+    }
+
+    /// The snapshot the core last handed over.
+    #[must_use]
+    pub const fn shown(&self) -> &SessionVm {
+        &self.shown
+    }
+}
+
+impl Default for SignInPanel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SignInView for SignInPanel {
+    fn show_session(&mut self, session: &SessionVm) {
+        self.shown = session.clone();
+    }
+}
 
 /// Which field an `EditableText` is.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]

@@ -16,6 +16,8 @@ contract-tests = []
 
 [dependencies]
 elementium-types = { workspace = true }
+# Zeroes a password when it drops: photon-api owns `Password`, the one type that carries it.
+zeroize = "1"
 
 [dev-dependencies]
 trybuild = "1"
