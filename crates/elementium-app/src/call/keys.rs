@@ -25,50 +25,7 @@ use futures_util::future::{Either, select};
 
 use super::session::{CallSession, MembershipPort};
 
-/// Time for the key exchange: a clock to stamp rotations and a way to wait for a switch.
-/// Injected so the owner stays free of a runtime and `wasm32` builds still compile.
-pub trait KeyClock: elementium_platform::MaybeSend + elementium_platform::MaybeSync {
-    /// Milliseconds on a monotonic clock; only differences matter.
-    fn now_ms(&self) -> u64;
-
-    /// Resolves after `ms` milliseconds.
-    fn sleep(&self, ms: u64) -> BoxFuture<'static, ()>;
-}
-
-/// [`KeyClock`] over the tokio runtime the call task runs on.
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Debug, Clone, Copy)]
-pub struct TokioClock {
-    start: std::time::Instant,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl TokioClock {
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            start: std::time::Instant::now(),
-        }
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl Default for TokioClock {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl KeyClock for TokioClock {
-    fn now_ms(&self) -> u64 {
-        u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX)
-    }
-
-    fn sleep(&self, ms: u64) -> BoxFuture<'static, ()> {
-        Box::pin(tokio::time::sleep(Duration::from_millis(ms)))
-    }
-}
+pub use photon_core::runtime::KeyClock;
 
 /// Everything one call needs to exchange keys.
 pub struct KeyExchange<T> {

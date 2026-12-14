@@ -4085,6 +4085,7 @@ dependencies = [
  "openxr",
  "parley",
  "photon-api",
+ "photon-core",
  "regex",
  "serde",
  "serde_json",
