@@ -7,6 +7,7 @@ pub mod calls;
 mod core_api;
 pub mod drafts;
 pub mod encryption;
+pub mod frames;
 pub mod frontend;
 pub mod ids;
 pub mod keymap;
