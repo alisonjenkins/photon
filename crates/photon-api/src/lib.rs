@@ -4,5 +4,6 @@
 //! Matrix SDK. GUIs depend on it and never on `photon-core`.
 
 pub mod ids;
+pub mod observable;
 
 pub use ids::{DeviceId, DraftId, EventId, Millis, RoomId, UserId, Volume};
