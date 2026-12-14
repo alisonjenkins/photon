@@ -5,8 +5,10 @@
 //! async executor, and when it finishes its result waits in a channel until
 //! [`apply_completions`] runs the callback on the Bevy side with `&mut World`.
 //!
-//! The executor is [`platform::Executor`]: a tokio runtime natively, the page's event loop in
-//! the browser.
+//! The executor is [`photon_core::runtime::Executor`]: a tokio runtime natively, the page's event loop in
+//! the browser. `AsyncBridge` is only the Bevy-side adapter: it forwards to that executor and
+//! hands completions back to the schedule. The `FnOnce(&mut World)` completions stay until the
+//! last bridge caller moves to a core contract call (spec 016 steps 5 to 14).
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -16,7 +18,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use bevy::prelude::*;
 use elementium_platform::MaybeSend;
 
-use crate::platform::{Executor, LineHandler};
+use photon_core::runtime::{Executor, LineHandler};
 
 /// Runs on the Bevy side with the finished future's result.
 type Completion = Box<dyn FnOnce(&mut World) + Send>;

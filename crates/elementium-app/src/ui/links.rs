@@ -10,17 +10,15 @@
 //! link is pressed, and [`CopyLinkRequested`] from a message's hover bar, which puts a
 //! `matrix.to` permalink to the message on the clipboard.
 
-use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock};
 
 use bevy::prelude::*;
 use regex::Regex;
 
+pub use photon_core::links::{MATRIX_TO, permalink, server_of};
+
 /// The schemes Photon opens. Everything else (`javascript:`, `file:`, `data:`...) is text.
 const SAFE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "matrix"];
-
-/// The host of the Matrix permalinks every client understands.
-const MATRIX_TO: &str = "https://matrix.to/#/";
 
 /// One run of a message's text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -236,44 +234,6 @@ fn percent_decode(text: &str) -> String {
         }
     }
     String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
-}
-
-/// `text` with every character a `matrix.to` path or query part must escape escaped.
-fn percent_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~!$:@=+,;".contains(&byte) {
-            out.push(char::from(byte));
-        } else {
-            let _ = write!(out, "%{byte:02X}");
-        }
-    }
-    out
-}
-
-/// A `matrix.to` permalink to `event_id` in `room_id`, routed through `via`.
-#[must_use]
-pub fn permalink(room_id: &str, event_id: &str, via: &[String]) -> String {
-    let mut link = format!(
-        "{MATRIX_TO}{}/{}",
-        percent_encode(room_id),
-        percent_encode(event_id)
-    );
-    for (n, server) in via.iter().enumerate() {
-        link.push(if n == 0 { '?' } else { '&' });
-        link.push_str("via=");
-        link.push_str(&percent_encode(server));
-    }
-    link
-}
-
-/// The server part of a room id such as `!abc:example.org`; `None` for a room version 12 id,
-/// which names no server.
-#[must_use]
-pub fn server_of(id: &str) -> Option<&str> {
-    id.split_once(':')
-        .map(|(_, server)| server)
-        .filter(|server| !server.is_empty())
 }
 
 /// Ask for a link to be opened: in Photon when it names a room this account is in, otherwise

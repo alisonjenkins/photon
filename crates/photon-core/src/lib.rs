@@ -1,8 +1,14 @@
+#![recursion_limit = "256"]
 //! The headless Photon core (spec 016): implements the `photon-api` contracts.
 //!
 //! GUIs never depend on this crate; each GUI's binary is the one place that names [`Core`]
 //! and hands it to the GUI generically. This is the skeleton: one struct that is a
 //! `PhotonCore`, which each migration step fills in.
+
+pub mod client_port;
+pub mod links;
+pub mod runtime;
+pub mod session_meta;
 
 use photon_api::calls::CallApi;
 use photon_api::drafts::DraftsApi;
@@ -54,8 +60,7 @@ impl<P> KeymapApi for Core<P> {}
 
 /// The in-memory back-end for tests: it has no network, no disk and no devices.
 #[cfg(feature = "fake")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct FakePort;
+pub use client_port::FakePort;
 
 /// The real core over fakes. There is no second implementation of the contracts (FR-024).
 #[cfg(feature = "fake")]

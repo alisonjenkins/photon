@@ -49,7 +49,7 @@ impl SessionMetaFile {
     /// [`SessionMetaError`] when the file exists but cannot be read or parsed.
     pub fn load(&self) -> Result<Option<SessionMeta>, SessionMetaError> {
         let Some(bytes) =
-            crate::platform::read_session_meta(&self.path).map_err(|source| self.io(source))?
+            crate::runtime::read_session_meta(&self.path).map_err(|source| self.io(source))?
         else {
             return Ok(None);
         };
@@ -70,7 +70,7 @@ impl SessionMetaFile {
             path: self.path.clone(),
             source,
         })?;
-        crate::platform::write_session_meta(&self.path, &json).map_err(|source| self.io(source))
+        crate::runtime::write_session_meta(&self.path, &json).map_err(|source| self.io(source))
     }
 
     /// Forget the saved metadata. Succeeds when there is none.
@@ -78,14 +78,14 @@ impl SessionMetaFile {
     /// # Errors
     /// [`SessionMetaError`] when the file exists and cannot be removed.
     pub fn clear(&self) -> Result<(), SessionMetaError> {
-        crate::platform::remove_session_meta(&self.path).map_err(|source| self.io(source))
+        crate::runtime::remove_session_meta(&self.path).map_err(|source| self.io(source))
     }
 
     /// The homeserver of the last account that signed in here, kept after a sign-out so the
     /// sign-in form can offer it again. `None` when there is none or it can't be read.
     #[must_use]
     pub fn last_homeserver(&self) -> Option<String> {
-        let bytes = crate::platform::read_session_meta(&self.last_homeserver_path()).ok()??;
+        let bytes = crate::runtime::read_session_meta(&self.last_homeserver_path()).ok()??;
         let server = String::from_utf8(bytes).ok()?;
         let server = server.trim();
         (!server.is_empty()).then(|| server.to_owned())
@@ -97,7 +97,7 @@ impl SessionMetaFile {
     /// [`SessionMetaError`] when the file cannot be written.
     pub fn remember_homeserver(&self, homeserver: &str) -> Result<(), SessionMetaError> {
         let path = self.last_homeserver_path();
-        crate::platform::write_session_meta(&path, homeserver.trim().as_bytes())
+        crate::runtime::write_session_meta(&path, homeserver.trim().as_bytes())
             .map_err(|source| SessionMetaError::Io { path, source })
     }
 

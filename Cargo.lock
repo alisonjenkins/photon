@@ -4085,6 +4085,7 @@ dependencies = [
  "openxr",
  "parley",
  "photon-api",
+ "photon-core",
  "regex",
  "serde",
  "serde_json",
@@ -8616,8 +8617,22 @@ dependencies = [
 name = "photon-core"
 version = "0.1.0"
 dependencies = [
+ "elementium-client",
+ "elementium-observability-test",
  "elementium-platform",
+ "elementium-types",
+ "elementium-web",
+ "futures-util",
  "photon-api",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "zeroize",
 ]
 
 [[package]]

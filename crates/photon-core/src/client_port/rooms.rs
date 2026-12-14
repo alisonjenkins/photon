@@ -43,11 +43,11 @@ pub trait RoomsPort {
         room_id: String,
         event_id: String,
     ) -> BoxFuture<'static, Result<String, ClientPortError>> {
-        let via: Vec<String> = crate::ui::links::server_of(&room_id)
+        let via: Vec<String> = crate::links::server_of(&room_id)
             .map(str::to_owned)
             .into_iter()
             .collect();
-        let link = crate::ui::links::permalink(&room_id, &event_id, &via);
+        let link = crate::links::permalink(&room_id, &event_id, &via);
         Box::pin(async move { Ok(link) })
     }
 

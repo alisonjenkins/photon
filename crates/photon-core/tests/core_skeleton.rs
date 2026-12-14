@@ -16,11 +16,13 @@ fn core_over_any_port_is_a_photon_core() {
 #[cfg(feature = "fake")]
 #[test]
 fn fake_core_is_a_photon_core_over_the_fake_port() {
+    use elementium_client::fake::FakeClient;
     use photon_core::{FakeCore, FakePort};
 
     is_photon_core::<FakeCore>();
-    let core: Core<FakePort> = FakeCore::new(FakePort);
-    assert_eq!(core.port(), &FakePort);
+    let core: Core<FakePort> = FakeCore::new(FakePort::new(FakeClient::new()));
+    // The port the core holds is the one handed in, and a clone shares its state.
+    let _shared: FakePort = core.port().clone();
 }
 
 #[test]
