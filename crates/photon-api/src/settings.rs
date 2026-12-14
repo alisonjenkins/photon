@@ -3,7 +3,11 @@
 //! A page is data: a list of [`Row`]s the GUI draws and the [`Edit`] it sends back. No GUI
 //! toolkit appears here, so every GUI shows the same pages the core publishes.
 
+use std::fmt;
 use std::ops::RangeInclusive;
+use std::sync::Arc;
+
+use crate::Observable;
 
 /// A page's place in the screen's list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,9 +175,49 @@ pub enum Edit {
     Action(&'static str),
 }
 
-/// What the core offers for this area. Methods arrive with the lane that moves the area.
-pub trait SettingsApi {}
+/// What the core offers for settings.
+pub trait SettingsApi {
+    /// Every page and its rows, as last published.
+    fn settings(&self) -> &Observable<SettingsVm>;
 
-/// Placeholder view-model; its fields arrive with the lane that moves this area.
+    /// Applies what the user did to row `row` of page `page`, keeps the result between
+    /// launches and republishes the pages.
+    ///
+    /// # Errors
+    /// [`SettingsEditError`] when the page or row is unknown, or when the new value could not
+    /// be kept; in that last case it still shows until the next start.
+    fn edit_setting(&self, page: &str, row: &str, edit: Edit) -> Result<(), SettingsEditError>;
+}
+
+/// Every settings page, in the order the screen lists them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SettingsVm;
+pub struct SettingsVm {
+    pub pages: Arc<[Page]>,
+}
+
+/// Why an edit was not applied or not kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SettingsEditError {
+    /// No page has this id.
+    UnknownPage { page: String },
+    /// The page has no row with this id, or the row does not take this kind of edit.
+    UnknownRow { page: String, row: String },
+    /// The edit applied but its file could not be written.
+    Save { page: String, reason: String },
+}
+
+impl fmt::Display for SettingsEditError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownPage { page } => write!(f, "no settings page `{page}`"),
+            Self::UnknownRow { page, row } => {
+                write!(f, "settings page `{page}` has no row `{row}` for this edit")
+            }
+            Self::Save { page, reason } => {
+                write!(f, "could not save the `{page}` settings: {reason}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SettingsEditError {}
