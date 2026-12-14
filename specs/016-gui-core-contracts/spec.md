@@ -266,9 +266,14 @@ same figures as Story 1.
 
 **Zero copy**
 
-- **FR-020**: Video MUST reach the GUI through a frame-sink contract that accepts imported GPU
-  buffers on the GUI's own device; the contract MUST NOT include an owned CPU frame type, and
-  the CPU fallback MUST lend frames for the length of one call.
+- **FR-020**: Video MUST reach the GUI through a frame-sink contract whose GPU path is a
+  required method: a GUI either imports a GPU buffer (DMA-BUF on Linux) on its own device,
+  or answers with a named, typed reason it cannot on this platform, which the core then
+  records and falls back from. The contract MUST NOT include an owned CPU frame type; the
+  CPU fallback MUST lend frames for the length of one call. Both the Bevy GUI and the iced
+  GUI MUST implement GPU import on Linux with hardware decode in this feature (Alison,
+  2026-12-14), with any new `unsafe` confined to one module per GUI and meeting spec 011's
+  bar (bounds checks, fuzzing, fallback).
 - **FR-021**: Audio samples MUST NOT cross the GUI contract.
 - **FR-022**: State snapshots MUST be shared, not copied: per-slice shared references replaced
   whole on change, long lists delivered as shared lists plus diffs, text as borrowed or
@@ -344,6 +349,13 @@ same figures as Story 1.
 - Q: Which toolkit to spike first? → A: iced.
 - Q: One GUI on every target, or two? → A: Two: iced for desktop, laptop, browser and
   phone; Bevy for VR only.
+- Q: Is GPU frame import part of this spec or a follow-up? → A: Part of the contract now,
+  "so it cannot be forgotten": the GPU path is a required method of the frame contract, and
+  both GUIs implement it in this spec.
+- Q: Where does new logic go while the move runs? → A: Into the core, once the sign-in
+  step has set the pattern (other threads included).
+- Q: Where do the builds run? → A: On ali-desktop for all of it, keeping disk use down,
+  sharing target directories where possible, and removing worktrees as changes merge.
 
 ## Assumptions
 
@@ -353,7 +365,11 @@ same figures as Story 1.
   share, OBS, sounds and key bindings; rename the app crate to `photon-bevy`; spike the
   second GUI.
 - After step 5 sets the pattern, steps 3 to 13 can run in parallel threads.
-- New logic written while the migration runs goes into the core, not into Bevy systems.
+- New logic written while the migration runs goes into the core, not into Bevy systems,
+  from the moment the sign-in step lands; this applies to every thread (Alison,
+  2026-12-14).
+- All builds and tests run on ali-desktop (Alison, 2026-12-14), in git worktrees that are
+  removed as their changes merge, with target directories shared through a small pool.
 - The existing `ClientPort` trait, `FakePort`, `elementium-platform` traits and the UI wake
   hook are reused, not replaced.
 - Vendored crates follow their users: `vendor/str0m` stays with the call stack in the core,

@@ -119,6 +119,14 @@ down).
   genuinely safe.
 - **Alternatives**: an owned `Vec<u8>` frame (rejected: FR-020); a wgpu `Texture` in the
   API (rejected: pins every GUI to one wgpu version).
+- **Update (Alison, 2026-12-14)**: GPU import goes into the contract now so it cannot be
+  forgotten. `FrameSink::show_gpu_frame` is required and returns
+  `GpuImport::{Imported, Refused(GpuRefusal)}`, where `GpuRefusal` is an enum of named
+  reasons (`NoExternalMemory`, `UnsupportedModifier`, `NotOnThisPlatform`); a bare `false`
+  is not allowed, so a GUI cannot skip it silently. The core counts refusals per reason.
+  Step 12b builds the decoder export and the Bevy import; the iced spike imports too. The
+  decoder sandbox (spec 010) passes DMA-BUF fds over its existing channel; the GUI process
+  never maps them on the CPU.
 
 ## R9. Executor ownership
 
@@ -170,3 +178,22 @@ down).
   builds for wasm32. Sources: iced 0.14 release notes; `iced_wgpu` 0.14 `primitive.rs`.
 - **Risk**: iced's last stable release is a year old; if a 0.15 lands during the work, the
   spike moves to it only if it is a drop-in.
+
+## R15. Builds on ali-desktop with shared target directories
+
+- **Decision** (Alison, 2026-12-14: everything on ali-desktop, keep disk down, share target
+  dirs if possible, clean worktrees as changes merge): a pool of target directories, one
+  per build slot. `scripts/build-slot.sh` already leases slot *n* of `BUILD_SLOTS`; it will
+  also export `CARGO_TARGET_DIR=$HOME/.cache/photon-targets/slot-n`, so any worktree that
+  holds slot *n* builds into that directory. Disk is bounded by the slot count (default 3
+  slots, about 21 GB each) instead of growing with the number of worktrees, and sccache
+  still shares dependency builds across slots. Worktrees are removed with
+  `scripts/clean-merged-worktrees.sh` as soon as their PR merges.
+- **Rationale**: one shared `CARGO_TARGET_DIR` for everything would serialise every build
+  on cargo's directory lock and stop parallel lanes; a pool keeps up to N builds running
+  while sharing directories between worktrees. Workspace crates rebuild when a slot moves
+  to another worktree (paths differ), but registry dependencies stay built.
+- **Alternatives**: per-worktree `target/` (today; rejected by Alison's ask: disk grows with
+  worktrees); one shared dir (rejected: no parallelism).
+- **Revisit when**: cargo's fine-grained build-dir locking is stable, which would allow one
+  shared directory with parallel builds.
