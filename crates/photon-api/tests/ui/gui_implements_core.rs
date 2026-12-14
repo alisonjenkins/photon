@@ -53,6 +53,9 @@ impl SessionApi for Gui {
     fn session(&self) -> &photon_api::Observable<SessionVm> {
         unimplemented!()
     }
+    fn start(&self) -> Session<SignedOut> {
+        unimplemented!()
+    }
     fn restore(&self) -> BoxFuture<SessionSlot> {
         unimplemented!()
     }

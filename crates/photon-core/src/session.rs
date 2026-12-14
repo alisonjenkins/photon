@@ -168,9 +168,7 @@ fn failure_of(error: &ClientPortError, operation: &'static str) -> SessionFailur
         ClientPortError::SecretStore { .. } => SessionFailure::SecretStore,
         ClientPortError::SessionEnded => SessionFailure::SessionEnded,
         ClientPortError::Failed { operation, .. } | ClientPortError::Unsupported { operation } => {
-            SessionFailure::Failed {
-                operation,
-            }
+            SessionFailure::Failed { operation }
         }
         _ => SessionFailure::Failed { operation },
     }

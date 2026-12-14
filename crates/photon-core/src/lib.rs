@@ -78,6 +78,10 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.session.vm()
     }
 
+    fn start(&self) -> Session<SignedOut> {
+        Session::signed_out()
+    }
+
     fn restore(&self) -> BoxFuture<SessionSlot> {
         let shared = Arc::clone(&self.session);
         let signing = Session::signed_out().begin();

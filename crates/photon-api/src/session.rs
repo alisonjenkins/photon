@@ -236,6 +236,10 @@ pub enum SessionPoll {
 pub trait SessionApi {
     fn session(&self) -> &Observable<SessionVm>;
 
+    /// The signed-out session a GUI starts with, for a GUI that signs in before it restores.
+    /// A GUI that restores first gets its session from [`SessionApi::restore`] instead.
+    fn start(&self) -> Session<SignedOut>;
+
     /// Sign in again from the saved session. With none saved the session comes back signed
     /// out and the view-model says so without a failure.
     fn restore(&self) -> BoxFuture<SessionSlot>;

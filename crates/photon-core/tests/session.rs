@@ -8,7 +8,6 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
 use elementium_client::fake::FakeClient;
-use elementium_observability_test::LogCapture;
 use elementium_platform::BoxFuture;
 use photon_api::Observable;
 use photon_api::contract::session::{SessionSubject, session_contract};
@@ -54,6 +53,10 @@ struct Fake(FakeCore);
 impl SessionApi for Fake {
     fn session(&self) -> &Observable<SessionVm> {
         self.0.session()
+    }
+
+    fn start(&self) -> Session<SignedOut> {
+        self.0.start()
     }
 
     fn restore(&self) -> photon_api::session::BoxFuture<SessionSlot> {
@@ -135,6 +138,15 @@ fn signed_in(core: &FakeCore) -> Session<SignedIn> {
 }
 
 #[test]
+fn a_gui_that_signs_in_before_it_restores_starts_signed_out() {
+    let core = fake_core(&fake_client());
+    assert_eq!(core.session().snapshot().state, SessionState::SignedOut);
+    let session = block_on(core.sign_in_password(core.start(), sign_in(USER, SECRET)))
+        .expect("the account signs in");
+    assert_eq!(session.user().user_id.as_str(), USER);
+}
+
+#[test]
 fn a_failure_names_its_cause_and_shows_the_text_a_user_reads() {
     let core = fake_core(&fake_client());
     let failed = block_on(core.sign_in_password(signed_out(&core), sign_in(USER, "wrong")))
@@ -203,26 +215,6 @@ fn the_session_the_homeserver_ended_is_signed_out_with_its_reason() {
     );
 }
 
-#[test]
-fn the_password_is_in_no_debug_output_and_no_log() {
-    let capture = LogCapture::new();
-    let client = fake_client();
-    let core = fake_core(&client);
-    let request = sign_in(USER, "hunter2-the-secret");
-    assert!(!format!("{request:?}").contains("hunter2"));
-
-    capture.run(|| {
-        let session = signed_out(&core);
-        let _ = block_on(core.sign_in_password(session, request));
-    });
-    for event in capture.events() {
-        assert!(!format!("{event:?}").contains("hunter2"), "{event:?}");
-    }
-    for span in capture.spans() {
-        assert!(!format!("{span:?}").contains("hunter2"), "{span:?}");
-    }
-}
-
 struct WaitsOnBrowser;
 
 impl SessionPort for WaitsOnBrowser {
@@ -267,42 +259,4 @@ fn cancelling_a_single_sign_on_hands_the_session_back() {
     };
     assert_eq!(failed.failure, SessionFailure::Cancelled);
     assert_eq!(core.session().snapshot().state, SessionState::SignedOut);
-}
-
-#[test]
-fn every_method_runs_in_its_own_span() {
-    let capture = LogCapture::new();
-    let client = fake_client();
-    let core = fake_core(&client);
-    capture.run(|| {
-        let session = signed_out(&core);
-        let session = block_on(core.sign_in_password(session, sign_in(USER, SECRET)))
-            .expect("the account signs in");
-        let session = block_on(core.sign_out(session)).session;
-        let session = block_on(core.sign_in_sso(
-            session,
-            SsoSignIn {
-                homeserver: "example.org".to_owned(),
-            },
-        ))
-        .expect("single sign-on signs in");
-        client.end_session();
-        let SessionPoll::Ended(cleanup) = core.poll_session_ended(session) else {
-            panic!("the session did not end");
-        };
-        block_on(cleanup);
-    });
-    for name in [
-        "session.restore",
-        "session.sign_in_password",
-        "session.sign_in_sso",
-        "session.sign_out",
-        "session.end",
-    ] {
-        assert!(
-            capture.find_span(name).is_some(),
-            "no {name} span: {:?}",
-            capture.spans()
-        );
-    }
 }

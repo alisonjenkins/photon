@@ -72,6 +72,9 @@ mod tests {
         fn session(&self) -> &crate::Observable<SessionVm> {
             unimplemented!()
         }
+        fn start(&self) -> Session<SignedOut> {
+            Session::signed_out()
+        }
         fn restore(&self) -> BoxFuture<SessionSlot> {
             unimplemented!()
         }
