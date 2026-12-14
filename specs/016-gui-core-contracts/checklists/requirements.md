@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -36,5 +36,5 @@
   abstractions, zero copy). Those mechanisms are the requirement, so the spec names traits,
   typestates, crates and GPU buffer import on purpose, as specs 011 and 013 do. The content
   items above are passed on that basis.
-- Two [NEEDS CLARIFICATION] markers remain (FR-027 toolkit for the spike, FR-028 one GUI or
-  two). Neither blocks planning or steps 1 to 14; both must be answered before step 15.
+- Both clarifications answered by Alison on 2026-12-14: spike iced (FR-027); two GUIs, iced
+  everywhere flat and Bevy for VR only (FR-028).

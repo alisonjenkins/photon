@@ -292,14 +292,12 @@ same figures as Story 1.
 - **FR-027**: A second GUI MUST implement the `Frontend` contract for sign-in, room list,
   timeline and a remote video tile drawn from an imported GPU buffer, declaring every other
   feature unsupported, and MUST be measured as in FR-001. The toolkit is
-  [NEEDS CLARIFICATION: which toolkit to spike first? The plan recommends iced (Elm-style
-  model matches the contracts, wgpu, reactive redraw, wasm), with Slint as the runner-up if
-  phones become the priority.]
-- **FR-028**: The Bevy GUI MUST remain supported for XR on the Steam Frame. Whether it also
-  stays the flat-screen GUI after the spike is
-  [NEEDS CLARIFICATION: one GUI on every target, or a light GUI for desktop, laptop, browser
-  and phone plus Bevy for VR only? The plan recommends two, since only Bevy has an OpenXR
-  path.]
+  iced (Alison, 2026-12-14): its Elm-style model matches the contracts, it renders on wgpu,
+  redraws reactively and builds for wasm.
+- **FR-028**: The Bevy GUI MUST remain supported for XR on the Steam Frame. Photon has two GUIs
+  (Alison, 2026-12-14): a light GUI (iced) for desktop, laptop, browser and phone, and the
+  Bevy GUI for VR only, since only Bevy has an OpenXR path. Both implement the same
+  `Frontend` contract.
 
 ### Key Entities
 
@@ -338,6 +336,14 @@ same figures as Story 1.
   the exploratory test list after each step.
 - **SC-010**: The second GUI's figures are recorded next to Bevy's, so the swap decision is
   made from measurements.
+
+## Clarifications
+
+### Session 2026-12-14
+
+- Q: Which toolkit to spike first? → A: iced.
+- Q: One GUI on every target, or two? → A: Two: iced for desktop, laptop, browser and
+  phone; Bevy for VR only.
 
 ## Assumptions
 
