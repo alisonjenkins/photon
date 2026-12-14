@@ -16,7 +16,7 @@ use bevy::app::ScheduleRunnerPlugin;
 use bevy::prelude::*;
 use elementium_app::assembly;
 use elementium_app::call::state::CallState;
-use elementium_app::call::{CallJoinRequested, CallStatus, owner::CallOwnerPlugin};
+use elementium_app::call::{CallJoinRequested, CallStatus};
 use elementium_app::client_bridge::{AuthState, ClientHandle};
 use elementium_app::platform;
 
@@ -144,7 +144,7 @@ fn real_app(app: &mut App) -> Result<ClientHandle, String> {
     let handle = client.handle;
     #[cfg(not(feature = "fake"))]
     {
-        app.add_plugins(CallOwnerPlugin::new(
+        app.add_plugins(elementium_app::call::owner::CallOwnerPlugin::new(
             elementium_app::call::real::RealCallBuilder::new(handle.port()),
         ));
         app.add_plugins(
@@ -154,7 +154,7 @@ fn real_app(app: &mut App) -> Result<ClientHandle, String> {
         );
     }
     #[cfg(feature = "fake")]
-    app.add_plugins(CallOwnerPlugin::new(
+    app.add_plugins(elementium_app::call::owner::CallOwnerPlugin::new(
         elementium_app::call::owner::fake::FakeCallBuilder,
     ));
     Ok(handle)
@@ -170,7 +170,7 @@ fn run(options: Options) -> Result<AppExit, String> {
     app.add_plugins(MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(FRAME_WAIT)));
     let handle = if options.fake {
         #[cfg(feature = "fake")]
-        app.add_plugins(CallOwnerPlugin::new(
+        app.add_plugins(elementium_app::call::owner::CallOwnerPlugin::new(
             elementium_app::call::owner::fake::FakeCallBuilder,
         ));
         fake_handle()?
