@@ -59,7 +59,7 @@ impl<T> PhotonCore for T where
 mod tests {
     use super::*;
 
-    struct Fake;
+    struct Fake(crate::Observable<crate::settings::SettingsVm>);
     impl Sealed for Fake {}
     impl SessionApi for Fake {}
     impl RoomsApi for Fake {}
@@ -68,7 +68,20 @@ mod tests {
     impl EncryptionApi for Fake {}
     impl CallApi for Fake {}
     impl ShareApi for Fake {}
-    impl SettingsApi for Fake {}
+    impl SettingsApi for Fake {
+        fn settings(&self) -> &crate::Observable<crate::settings::SettingsVm> {
+            &self.0
+        }
+
+        fn edit_setting(
+            &self,
+            _: &str,
+            _: &str,
+            _: crate::settings::Edit,
+        ) -> Result<(), crate::settings::SettingsEditError> {
+            Ok(())
+        }
+    }
     impl SoundsApi for Fake {}
     impl KeymapApi for Fake {}
 

@@ -24,9 +24,24 @@ impl DraftsApi for Gui {}
 impl EncryptionApi for Gui {}
 impl CallApi for Gui {}
 impl ShareApi for Gui {}
-impl SettingsApi for Gui {}
+// SettingsApi is implemented at the end of the file.
 impl SoundsApi for Gui {}
 impl KeymapApi for Gui {}
 impl PhotonCore for Gui {}
 
 fn main() {}
+
+impl SettingsApi for Gui {
+    fn settings(&self) -> &photon_api::Observable<photon_api::settings::SettingsVm> {
+        unimplemented!()
+    }
+
+    fn edit_setting(
+        &self,
+        _: &str,
+        _: &str,
+        _: photon_api::settings::Edit,
+    ) -> Result<(), photon_api::settings::SettingsEditError> {
+        unimplemented!()
+    }
+}

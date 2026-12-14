@@ -1,47 +1,14 @@
 //! The notifications page: whether new messages show desktop notifications.
 
 use bevy::prelude::*;
-use serde::{Deserialize, Serialize};
+use photon_core::settings::sections::notifications::NotificationPrefs as Prefs;
+pub use photon_core::settings::sections::notifications::{PAGE, rows};
+use photon_core::settings::{Applied, SettingsPage};
 
-use crate::settings::{
-    AppSettingsExt, Edit, PageInfo, Row, Setting, SettingEdited, SettingsPages, publish_rows,
-};
+use crate::settings::{AppSettingsExt, Mirror, SettingEdited, SettingsPages, publish_rows};
 
-/// The page's place in the list.
-pub const PAGE: PageInfo = PageInfo {
-    id: "notifications",
-    title: "Notifications",
-    order: 40,
-};
-
-/// What the notifications page keeps.
-#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct NotificationPrefs {
-    /// Show a desktop notification for new messages in rooms the user is not reading.
-    pub desktop: bool,
-}
-
-impl Default for NotificationPrefs {
-    fn default() -> Self {
-        Self { desktop: true }
-    }
-}
-
-impl Setting for NotificationPrefs {
-    const KEY: &'static str = "notifications";
-}
-
-/// The rows for `prefs`.
-#[must_use]
-pub fn rows(prefs: NotificationPrefs) -> Vec<Row> {
-    vec![
-        Row::toggle("desktop", "Desktop notifications", prefs.desktop).hint(
-            "New messages, mentions and invites in rooms you are not reading. Your homeserver's \
-             push rules decide which messages count.",
-        ),
-    ]
-}
+/// What the notifications page keeps, as a Bevy resource.
+pub type NotificationPrefs = Mirror<Prefs>;
 
 /// The notifications page.
 #[derive(Debug, Default, Clone, Copy)]
@@ -59,20 +26,23 @@ impl Plugin for NotificationsPagePlugin {
 #[allow(clippy::needless_pass_by_value)]
 fn publish(prefs: Res<NotificationPrefs>, mut pages: ResMut<SettingsPages>) {
     if prefs.is_changed() || pages.is_added() {
-        publish_rows(&mut pages, PAGE.id, rows(*prefs));
+        publish_rows(&mut pages, PAGE.id, rows(prefs.0));
     }
 }
 
 fn act(mut edits: MessageReader<SettingEdited>, mut prefs: ResMut<NotificationPrefs>) {
     for edit in edits.read().filter(|edit| edit.page == PAGE.id) {
-        if let ("desktop", Edit::Toggle(on)) = (edit.row, &edit.edit) {
-            prefs.set_if_neq(NotificationPrefs { desktop: *on });
+        let mut next = prefs.0;
+        if next.apply(edit.row, &edit.edit) == Applied::Changed {
+            prefs.set_if_neq(Mirror(next));
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::settings::{Edit, SettingEdited};
+
     use super::*;
 
     #[test]
@@ -95,7 +65,7 @@ mod tests {
             .cloned();
         assert_eq!(
             page.map(|page| page.rows),
-            Some(rows(NotificationPrefs { desktop: false }))
+            Some(rows(Prefs { desktop: false }))
         );
     }
 }
