@@ -13,6 +13,7 @@ pub mod composer;
 pub mod create_room;
 pub mod delete;
 pub mod device_picker;
+pub mod draft_sync;
 pub mod edit;
 pub mod emoji_picker;
 pub mod files;
@@ -68,6 +69,7 @@ use avatars::AvatarsPlugin;
 use backdrop::BackdropViewPlugin;
 use call_bar::{CallBarPlugin, CallBarViewPlugin};
 use composer::ComposerPlugin;
+use draft_sync::DraftSyncPlugin;
 use create_room::{CreateRoomPlugin, CreateRoomViewPlugin};
 use delete::{DeletePlugin, DeleteViewPlugin};
 use device_picker::{DevicePickerPlugin, DevicePickerViewPlugin};
@@ -135,6 +137,7 @@ impl PluginGroup for ChatLogicFeatures {
             .add(CreateRoomPlugin)
             .add(DeletePlugin)
             .add(DevicePickerPlugin)
+            .add(DraftSyncPlugin)
             .add(EditPlugin)
             .add(EmojiPickerPlugin)
             .add(EncryptionBridgePlugin)

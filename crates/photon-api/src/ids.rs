@@ -61,10 +61,17 @@ id_newtype!(
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum DraftId {
     Composer(RoomId),
+    /// The composer of a thread, apart from its room's.
+    Thread {
+        room: RoomId,
+        root: EventId,
+    },
     SignInHomeserver,
     SignInUsername,
     SearchQuery,
     CreateRoomName,
+    CreateRoomTopic,
+    StartDmUser,
 }
 
 /// A volume from 0 to 100 percent.

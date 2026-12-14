@@ -8,6 +8,7 @@
 use photon_api::Frontend;
 use photon_api::frontend::{NotYetMoved, Unsupported};
 
+use crate::ui::composer::ComposerPanel;
 use crate::ui::sign_in::SignInPanel;
 
 /// An area that still runs on the old Bevy-side logic.
@@ -19,7 +20,7 @@ pub struct BevyFrontend {
     sign_in: SignInPanel,
     room_list: Pending,
     timeline: Pending,
-    composer: Pending,
+    composer: ComposerPanel,
     encryption: Pending,
     call: Pending,
     screen_share: Pending,
@@ -30,12 +31,12 @@ pub struct BevyFrontend {
 
 impl BevyFrontend {
     #[must_use]
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             sign_in: SignInPanel::new(),
             room_list: Unsupported::new(),
             timeline: Unsupported::new(),
-            composer: Unsupported::new(),
+            composer: ComposerPanel::new(),
             encryption: Unsupported::new(),
             call: Unsupported::new(),
             screen_share: Unsupported::new(),
@@ -50,7 +51,7 @@ impl Frontend for BevyFrontend {
     type SignIn = SignInPanel;
     type RoomList = Pending;
     type Timeline = Pending;
-    type Composer = Pending;
+    type Composer = ComposerPanel;
     type Encryption = Pending;
     type Call = Pending;
     type ScreenShare = Pending;
@@ -135,8 +136,11 @@ mod tests {
     }
 
     #[test]
-    fn only_sign_in_has_moved_behind_the_contract() {
-        assert_eq!(supported_areas::<BevyFrontend>(), vec!["sign_in"]);
+    fn only_sign_in_and_composer_have_moved_behind_the_contract() {
+        assert_eq!(
+            supported_areas::<BevyFrontend>(),
+            vec!["sign_in", "composer"]
+        );
     }
 
     #[test]
@@ -156,5 +160,19 @@ mod tests {
         };
         gui.sign_in().show_session(&failed);
         assert_eq!(gui.sign_in().shown(), &failed);
+    }
+
+    #[test]
+    fn the_composer_panel_keeps_the_draft_it_is_shown() {
+        use photon_api::DraftId;
+        use photon_api::drafts::DraftVm;
+
+        let mut gui = BevyFrontend::new();
+        let draft = DraftVm {
+            text: "half a thought".into(),
+            mentions: [].into(),
+        };
+        gui.composer().show_draft(&DraftId::SearchQuery, &draft);
+        assert_eq!(gui.composer().shown(&DraftId::SearchQuery), Some(&draft));
     }
 }

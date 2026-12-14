@@ -23,7 +23,7 @@ impl Sealed for Gui {}
 // SessionApi is implemented at the end of the file.
 impl RoomsApi for Gui {}
 impl TimelineApi for Gui {}
-impl DraftsApi for Gui {}
+// DraftsApi is implemented at the end of the file.
 impl EncryptionApi for Gui {}
 impl CallApi for Gui {}
 impl ShareApi for Gui {}
@@ -76,6 +76,26 @@ impl SessionApi for Gui {
         unimplemented!()
     }
     fn poll_session_ended(&self, _: Session<SignedIn>) -> SessionPoll {
+        unimplemented!()
+    }
+}
+
+impl DraftsApi for Gui {
+    fn draft(&self, _: &photon_api::DraftId) -> photon_api::drafts::DraftVm {
+        unimplemented!()
+    }
+
+    fn edit_draft(
+        &self,
+        _: &photon_api::DraftId,
+        _: photon_api::drafts::DraftEdit,
+    ) -> Result<photon_api::drafts::DraftVm, photon_api::drafts::DraftError> {
+        unimplemented!()
+    }
+
+    fn clear_draft(&self, _: &photon_api::DraftId) {}
+
+    fn composer_draft_id(&self, _: &str, _: Option<&str>) -> photon_api::DraftId {
         unimplemented!()
     }
 }
