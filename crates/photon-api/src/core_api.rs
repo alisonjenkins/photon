@@ -57,11 +57,46 @@ impl<T> PhotonCore for T where
 
 #[cfg(test)]
 mod tests {
+    // The fake never runs its session methods; it only has to be a `PhotonCore`.
+    #![allow(clippy::unimplemented)]
+
     use super::*;
+    use crate::session::{
+        BoxFuture, PasswordSignIn, Session, SessionPoll, SessionSlot, SessionVm, SignInFailed,
+        SignedIn, SignedOut, SignedOutAgain, SsoSignIn,
+    };
 
     struct Fake(crate::Observable<crate::settings::SettingsVm>);
     impl Sealed for Fake {}
-    impl SessionApi for Fake {}
+    impl SessionApi for Fake {
+        fn session(&self) -> &crate::Observable<SessionVm> {
+            unimplemented!()
+        }
+        fn restore(&self) -> BoxFuture<SessionSlot> {
+            unimplemented!()
+        }
+        fn sign_in_password(
+            &self,
+            _: Session<SignedOut>,
+            _: PasswordSignIn,
+        ) -> BoxFuture<Result<Session<SignedIn>, SignInFailed>> {
+            unimplemented!()
+        }
+        fn sign_in_sso(
+            &self,
+            _: Session<SignedOut>,
+            _: SsoSignIn,
+        ) -> BoxFuture<Result<Session<SignedIn>, SignInFailed>> {
+            unimplemented!()
+        }
+        fn cancel_sign_in(&self) {}
+        fn sign_out(&self, _: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
+            unimplemented!()
+        }
+        fn poll_session_ended(&self, _: Session<SignedIn>) -> SessionPoll {
+            unimplemented!()
+        }
+    }
     impl RoomsApi for Fake {}
     impl TimelineApi for Fake {}
     impl DraftsApi for Fake {}

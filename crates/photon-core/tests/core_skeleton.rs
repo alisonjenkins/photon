@@ -1,12 +1,36 @@
 //! The core skeleton: `Core` is a `PhotonCore`, `FakeCore` is the same core over the fake
 //! port, and publishing state requests a UI wake.
 
+use elementium_platform::BoxFuture;
 use photon_api::{Observable, PhotonCore};
 use photon_core::Core;
+use photon_core::client_port::{
+    AccountInfo, ClientPortError, PasswordSignIn, SessionPort, SsoSignIn,
+};
 
 const fn is_photon_core<C: PhotonCore>() {}
 
 struct AnyPort;
+
+impl SessionPort for AnyPort {
+    fn sign_in_password(
+        &self,
+        _: PasswordSignIn,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        Box::pin(async { Err(ClientPortError::NoSavedSession) })
+    }
+
+    fn sign_in_sso(
+        &self,
+        _: SsoSignIn,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        Box::pin(async { Err(ClientPortError::SsoUnavailable) })
+    }
+
+    fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        Box::pin(async { Err(ClientPortError::NoSavedSession) })
+    }
+}
 
 #[test]
 fn core_over_any_port_is_a_photon_core() {
