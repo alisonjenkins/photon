@@ -25,10 +25,12 @@ type. Rules that apply to every type:
 ## Typestates (`session.rs`, `calls.rs`)
 
 ```text
-Session<SignedOut> --sign_in(Password|Sso)--> Session<SigningIn> --ok--> Session<SignedIn>
-        ^                                           |err (state handed back)
-        +-------------------------------------------+
-Session<SignedIn> --sign_out(self)--> Session<SignedOut>
+Core::new --> (Core, Session<SignedOut>)      the only signed-out session a GUI is given
+SessionApi::sign_in_*(Session<SignedOut>) --ok--> Session<SignedIn>
+        ^                                  |err (SignInFailed hands the session back)
+        +----------------------------------+
+SessionApi::sign_out(Session<SignedIn>) --> Session<SignedOut>
+SessionApi::restore(Session<SignedOut>) --> SessionSlot
 Session<SignedIn> --needs recovery--> carries RecoveryNeeded in its view-model (not a state)
 
 Call<Idle> --join(self, RoomId)--> Call<Joining> --ok--> Call<Joined> --leave(self)--> Call<Idle>
@@ -43,7 +45,7 @@ Only `Session<SignedIn>` exposes rooms, timeline, send and encryption handles. O
 
 | Type | Key fields | Notes |
 | --- | --- | --- |
-| `SessionVm` | `state: SessionState { SignedOut, SigningIn, SignedIn, NeedsRecovery, Failed(SessionFailure) }`, `user: Option<UserSummary>`, `sync: SyncStatus` | `SessionFailure` is an enum, not a string |
+| `SessionVm` | `state: SessionState { SignedOut, SigningIn, SignedIn, SigningOut, Failed(SessionFailure) }`, `user: Option<UserSummary>` | `NeedsRecovery` and `sync` come with the encryption and rooms lanes (research R16). `SessionFailure` is an enum, not a string |
 | `RoomListVm` | `ObservableList<RoomRow>`; `RoomRow { id, name: Arc<str>, avatar, unread: UnreadBadge, mentions: u32, in_call: bool, order_key }` | sorting done in core (FR-025) |
 | `TimelineVm` | `room: RoomId`, `ObservableList<TimelineRow>`, `new_messages_line: Option<EventId>`, `typing: Arc<[UserSummary]>`, `at_start: bool` | rows carry formatted time and display names, ready to draw |
 | `DraftVm` | `text: Arc<str>`, `mentions: Arc<[MentionSpan]>` per `DraftId` | |

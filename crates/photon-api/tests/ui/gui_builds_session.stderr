@@ -1,0 +1,11 @@
+error[E0599]: no associated function or constant named `signed_out` found for struct `Session<S>` in the current scope
+ --> tests/ui/gui_builds_session.rs:7:14
+  |
+7 |     Session::signed_out()
+  |              ^^^^^^^^^^ associated function or constant not found in `Session<_>`
+
+error[E0599]: no method named `left` found for struct `Session<S>` in the current scope
+  --> tests/ui/gui_builds_session.rs:11:15
+   |
+11 |     signed_in.left()
+   |               ^^^^ method not found in `Session<photon_api::session::SignedIn>`

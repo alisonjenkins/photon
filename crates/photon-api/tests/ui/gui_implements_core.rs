@@ -1,6 +1,7 @@
 // A GUI crate must not be able to implement the core: `PhotonCore` is sealed, and the seal
 // is only nameable with feature `implementor`. Every feature trait is implemented here, so
 // the seal is the one thing missing.
+use photon_api::PhotonCore;
 use photon_api::calls::CallApi;
 use photon_api::drafts::DraftsApi;
 use photon_api::encryption::EncryptionApi;
@@ -15,7 +16,6 @@ use photon_api::settings::SettingsApi;
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
 use photon_api::timeline::TimelineApi;
-use photon_api::PhotonCore;
 
 struct Gui;
 
@@ -53,10 +53,7 @@ impl SessionApi for Gui {
     fn session(&self) -> &photon_api::Observable<SessionVm> {
         unimplemented!()
     }
-    fn start(&self) -> Session<SignedOut> {
-        unimplemented!()
-    }
-    fn restore(&self) -> BoxFuture<SessionSlot> {
+    fn restore(&self, _: Session<SignedOut>) -> BoxFuture<SessionSlot> {
         unimplemented!()
     }
     fn sign_in_password(
@@ -74,6 +71,7 @@ impl SessionApi for Gui {
         unimplemented!()
     }
     fn cancel_sign_in(&self) {}
+    fn replace_sign_in(&self) {}
     fn sign_out(&self, _: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
         unimplemented!()
     }

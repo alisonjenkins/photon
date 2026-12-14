@@ -66,7 +66,7 @@ pub fn start_session(client: Res<ClientHandle>, mut driver: ResMut<SessionDriver
         return;
     }
     driver.started = true;
-    driver.slot = Some(SessionSlot::SignedOut(client.1.start()));
+    driver.slot = client.take_entry().map(SessionSlot::SignedOut);
     driver.mirrored = client.1.session().version();
 }
 
@@ -157,7 +157,7 @@ pub fn handle_sso_sign_in(
             SsoPress::Replace => {
                 tracing::info!("single sign-on pressed again; cancelling the waiting attempt");
                 driver.replace_with = Some(request.clone());
-                client.1.cancel_sign_in();
+                client.1.replace_sign_in();
             }
             SsoPress::Start => start_sso(&mut driver, &client, &bridge, request.clone()),
         }
@@ -180,10 +180,10 @@ pub fn handle_restore(
     if !(asked || started) || !matches!(*auth, AuthState::SignedOut) {
         return;
     }
-    if driver.take_signed_out().is_none() {
+    let Some(session) = driver.take_signed_out() else {
         return;
-    }
-    bridge.spawn(client.1.restore(), move |slot, world: &mut World| {
+    };
+    bridge.spawn(client.1.restore(session), move |slot, world: &mut World| {
         // Finding nothing saved is the normal first launch; only a restore the user asked
         // for says so.
         let nothing_saved = matches!(slot, SessionSlot::SignedOut(_))
@@ -272,8 +272,6 @@ pub fn mirror_session(
     driver.mirrored = version;
     let vm = core.session().snapshot();
     let next = match &vm.state {
-        // The cancelled attempt ends before its replacement starts; the panel stays busy.
-        SessionState::SignedOut if driver.replace_with.is_some() => AuthState::SigningIn,
         SessionState::SignedOut | SessionState::Failed(_) => AuthState::SignedOut,
         SessionState::SigningIn => AuthState::SigningIn,
         SessionState::SigningOut => AuthState::SigningOut,

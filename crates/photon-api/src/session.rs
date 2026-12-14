@@ -2,8 +2,9 @@
 //!
 //! A GUI holds a [`SessionSlot`]: the session in the state it is in. Each transition takes
 //! the session by value and hands one back, so a GUI cannot sign in twice at once or act on
-//! a session it has left. Only the core builds a session in a new state; the constructors
-//! are behind feature `implementor`.
+//! a session it has left. The one signed-out session a GUI ever gets is the one the core
+//! returns when it is built. Only the core builds a session; the constructors are behind
+//! feature `implementor`.
 
 use std::fmt;
 use std::future::Future;
@@ -236,13 +237,9 @@ pub enum SessionPoll {
 pub trait SessionApi {
     fn session(&self) -> &Observable<SessionVm>;
 
-    /// The signed-out session a GUI starts with, for a GUI that signs in before it restores.
-    /// A GUI that restores first gets its session from [`SessionApi::restore`] instead.
-    fn start(&self) -> Session<SignedOut>;
-
     /// Sign in again from the saved session. With none saved the session comes back signed
     /// out and the view-model says so without a failure.
-    fn restore(&self) -> BoxFuture<SessionSlot>;
+    fn restore(&self, session: Session<SignedOut>) -> BoxFuture<SessionSlot>;
 
     fn sign_in_password(
         &self,
@@ -260,6 +257,13 @@ pub trait SessionApi {
     /// Stop a single sign-on that waits on the browser. Its future then resolves with
     /// [`SessionFailure::Cancelled`]. Does nothing when none is waiting.
     fn cancel_sign_in(&self);
+
+    /// Stop a single sign-on that waits on the browser because another sign-in starts at
+    /// once. Its future resolves with [`SessionFailure::Cancelled`] and the view-model
+    /// stays [`SessionState::SigningIn`], never showing signed out in between. The caller
+    /// then starts the next sign-in with the session it gets back. Does nothing when none
+    /// is waiting.
+    fn replace_sign_in(&self);
 
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain>;
 

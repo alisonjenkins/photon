@@ -63,7 +63,7 @@ fn core_over(storage: Arc<dyn SettingsStorage>, dir: &Path) -> Core<()> {
         photon_core::request_ui_wake,
     );
     service.register::<Greeting>();
-    Core::new(()).with_settings(service)
+    Core::new(()).0.with_settings(service)
 }
 
 fn memory_core() -> Core<()> {
