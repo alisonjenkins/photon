@@ -90,7 +90,7 @@ test-crate crate:
     cargo test -p {{crate}}
 
 # Check all code compiles, and that a release build of the app stays statically linked
-check: check-release-static check-no-platform-cfg check-crate-boundaries test-scripts
+check: check-release-static check-no-platform-cfg check-crate-boundaries check-view-traits test-scripts
     cargo check --workspace
 
 # Tests for the helper scripts in scripts/ (no cargo, a few seconds)
@@ -106,9 +106,15 @@ check-release-static:
 check-no-platform-cfg:
     ./scripts/check-no-platform-cfg.sh
 
-# Fail if bevy leaks out of elementium-app or elementium-app depends on matrix-sdk (constitution VI)
+# Fail if bevy leaks out of elementium-app, elementium-app depends on matrix-sdk, or the
+# photon-api/photon-core split (spec 016) is crossed (constitution VI)
 check-crate-boundaries:
     ./scripts/check-crate-boundaries.sh
+    ./scripts/tests/check-crate-boundaries-test.sh
+
+# Fail if a *View trait or FrameSink in photon-api has a default method body (spec 016 R5)
+check-view-traits:
+    ./scripts/check-view-traits.sh
 
 # Run a build command in a shared build slot (RAM, disk and slot-count gated), logging to <log>.
 # Each slot leases a pooled target dir, ~/.cache/photon-targets/slot-<n> (3 slots by default,
@@ -126,7 +132,7 @@ clean-merged *args:
 # covers `cargo check`. Not yet included: fmt-check (the tree is not rustfmt-clean),
 # check-no-platform-cfg (27 platform cfgs in elementium-app sit outside platform.rs), tests
 # other than smoke, and the release build in check-release-static.
-ci: check-crate-boundaries lint smoke
+ci: check-crate-boundaries check-view-traits lint smoke
 
 # Start the app once, headless, over the client fake: catches start-up panics such as a bundle
 # holding two of one component. No D-Bus, so the keyring is never reached.
