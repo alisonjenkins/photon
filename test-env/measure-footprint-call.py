@@ -258,14 +258,24 @@ def measure_call(name, binary, base, seed, work, out, secs, passphrase, room, pe
                                 stderr=subprocess.STDOUT)
     app_pid.append(proc.pid)
     sock = reader = None
+    join_s = None
     try:
         started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         if bevy:
             sock, reader = idle.connect(proc, *control)
             idle.wait_rooms(sock, reader, control[1], 1)
             guard.scan(f"{name} signed in")
-            idle.command(sock, reader, control[1], "join", room_id=room)
-            snap = wait_participants_bevy(sock, reader, control[1], 2)
+            t_join = time.monotonic()
+            try:
+                idle.command(sock, reader, control[1], "join", room_id=room)
+            except RuntimeError as error:
+                # The control gives a join 30 s; on a 200-room account the app took ~2 min to
+                # finish transport discovery. The join carries on, so wait for it by polling.
+                if "did not finish in time" not in str(error):
+                    raise
+                log(event="join_command_timed_out", name=name)
+            snap = wait_participants_bevy(sock, reader, control[1], 2, limit=300)
+            join_s = round(time.monotonic() - t_join, 1)
             joined_count = snap["participants"]
         else:
             joined_count = wait_participants_headless(proc, stdout_path, 2)
@@ -293,7 +303,7 @@ def measure_call(name, binary, base, seed, work, out, secs, passphrase, room, pe
         (out / f"call-{name}.log.txt").write_text("\n".join(lines[-300:]) + "\n")
         children = subprocess.run(["pgrep", "-P", str(proc.pid)], capture_output=True,
                                   text=True).stdout.split()
-        return {"started_utc": started, "participants_at_join": joined_count,
+        return {"started_utc": started, "participants_at_join": joined_count, "join_command_to_ready_s": join_s,
                 "end_state": end, "peers_hear_at_end": peers_hear(peers_log),
                 "child_pids": children, "snd_checks": guard.checks,
                 "snd_hits": [h for c in guard.checks for h in c["hits"]],
@@ -373,6 +383,7 @@ def main():
             log(event="measure", name=name)
             result[name] = measure_call(name, binary, base, seed, work, out, args.secs,
                                         passphrase, room, peers, peers_log, TONE, alsa_conf)
+            (out / f"call-{name}.json").write_text(json.dumps(result[name], indent=2) + "\n")
             time.sleep(30)  # let the SFU and the room drop the previous run's membership
         result["loadavg_1m_end"] = round(os.getloadavg()[0], 2)
         (out / "call-summary.json").write_text(json.dumps(result, indent=2) + "\n")
