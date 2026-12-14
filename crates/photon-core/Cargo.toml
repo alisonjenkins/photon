@@ -8,13 +8,19 @@ description = "The headless Photon core: implements the photon-api contracts (sp
 [features]
 # The core over an in-memory port, for tests and for `photon-headless --fake`. Never on by
 # default, so no fake ships in a release.
-fake = []
+fake = ["elementium-client/fake", "elementium-platform/fake"]
 
 [dependencies]
 # The only crate that enables `implementor` (scripts/check-crate-boundaries.sh enforces it).
 photon-api = { workspace = true, features = ["implementor"] }
 elementium-platform = { workspace = true }
 tracing = { workspace = true }
+elementium-client = { path = "../elementium-client" }
+elementium-types = { workspace = true }
+thiserror = { workspace = true }
+serde_json = { workspace = true }
+# Polls the verification state stream without blocking (client_port/real.rs).
+futures-util = { workspace = true }
 # Clears a request line that may carry a password (runtime::Executor::serve_lines).
 zeroize = "1"
 
@@ -28,6 +34,9 @@ elementium-web = { path = "../elementium-web" }
 # `localStorage` keeps the signed-in account's metadata between page loads.
 web-sys = { version = "0.3.107", features = ["Storage", "Window"] }
 wasm-bindgen = "0.2.130"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tempfile = "3"
 
 [dev-dependencies]
 elementium-observability-test = { workspace = true }

@@ -168,7 +168,7 @@ dev = ["bevy/dynamic_linking"]
 hot = ["bevy/hotpatching"]
 # The in-memory client stand-in (`elementium-client`'s `fake`) and the app-side port over it,
 # for headless UI tests. Never on by default, so none of it ships in a release.
-fake = ["elementium-client/fake", "elementium-platform/fake"]
+fake = ["elementium-client/fake", "elementium-platform/fake", "photon-core/fake"]
 # The headset build (Steam Frame and other OpenXR devices). Turns back on the parts of Bevy
 # the desktop build leaves out but a headset needs: gizmos (bevy_oxr draws with them), glTF
 # and animation for controller and hand models, and gamepads.

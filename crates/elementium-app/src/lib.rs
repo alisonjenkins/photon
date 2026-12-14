@@ -4,7 +4,7 @@
 pub mod assembly;
 pub mod call;
 pub mod client_bridge;
-pub mod client_port;
+pub use photon_core::client_port;
 pub mod diagnostics_buffer;
 pub mod diagnostics_export;
 pub mod frontend;
@@ -17,7 +17,7 @@ pub mod otlp;
 pub mod platform;
 pub mod redraw;
 pub mod runtime;
-pub mod session_meta;
+pub use photon_core::session_meta;
 pub mod settings;
 pub mod share;
 pub mod sounds;

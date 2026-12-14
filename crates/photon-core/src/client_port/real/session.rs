@@ -49,7 +49,7 @@ impl SessionPort for RealPort {
             };
             let signed_in = sign_in_with_oauth(
                 &oauth,
-                |url| crate::platform::open_in_browser(url.as_str()).map_err(Into::into),
+                |url| crate::runtime::open_in_browser(url.as_str()).map_err(Into::into),
                 &*inner.config.secrets,
                 &inner.config.store,
             )

@@ -6,7 +6,7 @@
 //! build `FakePort` (feature `fake`).
 //!
 //! The UI never blocks on it. Each method returns a future for the
-//! [`AsyncBridge`](crate::runtime::AsyncBridge) to run, or, for the live room list, a
+//! `AsyncBridge` of the Bevy app to run, or, for the live room list, a
 //! non-blocking poll. Only plain data crosses the seam: no `Client`, no `SignedIn`.
 
 use std::fmt;
