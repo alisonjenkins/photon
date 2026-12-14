@@ -21,7 +21,7 @@ elementium-types = { workspace = true }
 trybuild = "1"
 # The view-trait checker (examples/check_view_traits.rs); dev-only, so photon-api itself stays
 # dependent on elementium-types alone.
-syn = { version = "2", default-features = false, features = ["full", "parsing", "printing", "proc-macro"] }
+syn = { version = "3", default-features = false, features = ["full", "parsing", "printing", "proc-macro"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 
 [[example]]
