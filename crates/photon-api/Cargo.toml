@@ -1,0 +1,18 @@
+[package]
+name = "photon-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Contracts between the Photon core and its GUIs (spec 016): traits, view-models, ids"
+
+[features]
+# Lets the one crate that implements the core (photon-core) name the sealed trait and build
+# ids, capability tokens and published state. No GUI enables it; check-crate-boundaries.sh
+# fails if any other crate does (spec 016, R7).
+implementor = []
+
+[dependencies]
+elementium-types = { workspace = true }
+
+[lints]
+workspace = true

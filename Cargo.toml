@@ -15,6 +15,7 @@ members = [
     "crates/elementium-client",
     "crates/elementium-app",
     "crates/elementium-web",
+    "crates/photon-api",
 ]
 # Patched third-party crates (see vendor/README.md), built as dependencies, not members.
 exclude = ["vendor"]
@@ -72,6 +73,7 @@ elementium-network = { path = "crates/elementium-network" }
 elementium-e2ee = { path = "crates/elementium-e2ee" }
 elementium-observability-test = { path = "crates/elementium-observability-test" }
 elementium-matrixrtc = { path = "crates/elementium-matrixrtc" }
+photon-api = { path = "crates/photon-api" }
 
 # Async runtime
 tokio = { version = "1", features = ["full"] }
