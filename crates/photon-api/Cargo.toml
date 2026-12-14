@@ -17,5 +17,8 @@ contract-tests = []
 [dependencies]
 elementium-types = { workspace = true }
 
+[dev-dependencies]
+trybuild = "1"
+
 [lints]
 workspace = true
