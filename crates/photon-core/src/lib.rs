@@ -51,13 +51,15 @@ pub struct Core<P> {
 }
 
 impl<P> Core<P> {
+    /// The core, and the one signed-out session a GUI starts from.
     #[must_use]
-    pub fn new(port: P) -> Self {
-        Self {
+    pub fn new(port: P) -> (Self, Session<SignedOut>) {
+        let core = Self {
             port,
             settings: SettingsService::in_memory(request_ui_wake),
             session: Arc::new(SessionShared::new()),
-        }
+        };
+        (core, Session::signed_out())
     }
 
     /// The core with `settings` as its settings service, instead of an empty in-memory one.
@@ -78,13 +80,9 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.session.vm()
     }
 
-    fn start(&self) -> Session<SignedOut> {
-        Session::signed_out()
-    }
-
-    fn restore(&self) -> BoxFuture<SessionSlot> {
+    fn restore(&self, session: Session<SignedOut>) -> BoxFuture<SessionSlot> {
         let shared = Arc::clone(&self.session);
-        let signing = Session::signed_out().begin();
+        let signing = session.begin();
         shared.show(SessionState::SigningIn, None);
         let attempt = self.port.restore_session();
         Box::pin(

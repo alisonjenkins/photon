@@ -66,7 +66,7 @@ pub fn start_session(client: Res<ClientHandle>, mut driver: ResMut<SessionDriver
         return;
     }
     driver.started = true;
-    driver.slot = Some(SessionSlot::SignedOut(client.1.start()));
+    driver.slot = client.take_entry().map(SessionSlot::SignedOut);
     driver.mirrored = client.1.session().version();
 }
 
@@ -180,10 +180,10 @@ pub fn handle_restore(
     if !(asked || started) || !matches!(*auth, AuthState::SignedOut) {
         return;
     }
-    if driver.take_signed_out().is_none() {
+    let Some(session) = driver.take_signed_out() else {
         return;
-    }
-    bridge.spawn(client.1.restore(), move |slot, world: &mut World| {
+    };
+    bridge.spawn(client.1.restore(session), move |slot, world: &mut World| {
         // Finding nothing saved is the normal first launch; only a restore the user asked
         // for says so.
         let nothing_saved = matches!(slot, SessionSlot::SignedOut(_))

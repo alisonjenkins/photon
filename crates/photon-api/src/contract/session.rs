@@ -9,7 +9,12 @@ use crate::session::{
 
 /// A core to test, plus what a suite needs that the contract cannot say: a way to run a
 /// future to the end and credentials the core accepts and refuses.
-pub trait SessionSubject: SessionApi {
+pub trait SessionSubject: SessionApi + Sized {
+    /// The signed-out session the core was built with. `Some` the first time only.
+    fn entry(&self) -> Option<Session<SignedOut>>;
+    /// A new core over the same saved state, as after the app starts again.
+    #[must_use]
+    fn restarted(&self) -> Self;
     /// Run `future` to completion. The subject's futures need no timers or I/O.
     fn block_on<T>(&self, future: BoxFuture<T>) -> T;
     /// A sign-in the core accepts. Each call builds a new one.
@@ -44,8 +49,14 @@ fn suite<C: SessionSubject>() -> Contract<C> {
         .check("sign_out_hands_back_a_signed_out_session", sign_out)
 }
 
+fn entry<C: SessionSubject>(subject: &C) -> Result<Session<SignedOut>, String> {
+    subject
+        .entry()
+        .ok_or_else(|| "the core gave no entry session".to_owned())
+}
+
 fn signed_out<C: SessionSubject>(subject: &C) -> Result<Session<SignedOut>, String> {
-    match subject.block_on(subject.restore()) {
+    match subject.block_on(subject.restore(entry(subject)?)) {
         SessionSlot::SignedOut(session) => Ok(session),
         SessionSlot::SignedIn(_) => Err("a fresh core restored a session".to_owned()),
     }
@@ -111,7 +122,8 @@ fn sso_sign_in<C: SessionSubject>(subject: &C) -> Result<(), String> {
 
 fn restore_after_sign_in<C: SessionSubject>(subject: &C) -> Result<(), String> {
     let first = signed_in(subject)?;
-    let SessionSlot::SignedIn(restored) = subject.block_on(subject.restore()) else {
+    let again = subject.restarted();
+    let SessionSlot::SignedIn(restored) = again.block_on(again.restore(entry(&again)?)) else {
         return Err("the saved session was not restored".to_owned());
     };
     expect_eq("user", &restored.user().user_id, &first.user().user_id)
@@ -127,7 +139,7 @@ fn sign_out<C: SessionSubject>(subject: &C) -> Result<(), String> {
         &SessionState::SignedOut,
     )?;
     expect_eq("user", &subject.session().snapshot().user, &None)?;
-    match subject.block_on(subject.restore()) {
+    match subject.block_on(subject.restore(done.session)) {
         SessionSlot::SignedOut(_) => Ok(()),
         SessionSlot::SignedIn(_) => Err("a signed-out core still restored a session".to_owned()),
     }
