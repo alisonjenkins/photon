@@ -74,7 +74,7 @@ fn a_message_row_has_the_formatted_time_and_the_sender_name() {
     assert_eq!(&*rows[0].sender, "alice");
     assert_eq!(&*rows[0].time, "22:13");
     assert_eq!(rows[0].kind, RowKind::Message);
-    assert_eq!(rows[0].event_id.as_ref().map(|id| id.as_str()), Some("$a"));
+    assert_eq!(rows[0].event_id.as_ref().map(photon_api::EventId::as_str), Some("$a"));
 }
 
 #[test]

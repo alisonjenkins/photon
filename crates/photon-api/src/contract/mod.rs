@@ -6,6 +6,7 @@
 //! reason. `photon-core` runs each suite against `FakeCore`; the lanes add the suites.
 
 pub mod session;
+pub mod timeline;
 
 use std::fmt;
 

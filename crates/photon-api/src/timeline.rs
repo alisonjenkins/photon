@@ -4,10 +4,94 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::capabilities::CanRedact;
-use crate::ids::{EventId, RoomId};
+use crate::ids::{EventId, Millis, RoomId};
+use crate::observable::Observable;
+use crate::session::{BoxFuture, Session, SignedIn};
 
-/// What the core offers for this area. Methods arrive with the lane that moves the area.
-pub trait TimelineApi {}
+/// Why a timeline action did not happen, in a form a GUI can match on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimelineError {
+    /// No room is open, so there is no timeline to act on.
+    NoRoomOpen,
+    /// The homeserver or client refused; the cause is in the core's log.
+    Failed { operation: &'static str },
+}
+
+impl fmt::Display for TimelineError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoRoomOpen => f.write_str("Open a room first."),
+            Self::Failed { operation } => write!(f, "{operation} failed. The log has details."),
+        }
+    }
+}
+
+impl std::error::Error for TimelineError {}
+
+/// What [`TimelineApi::mark_read`] decided.
+#[must_use = "a `Send` carries the future that sends the receipt"]
+pub enum MarkRead {
+    /// Nothing to send: no room is open, no event is there to mark, the latest is marked
+    /// already, or a receipt is on its way.
+    Nothing,
+    /// The last receipt failed. Ask again at this time, on the clock passed to `mark_read`.
+    Wait(Millis),
+    /// Run this to send the receipt. It records the outcome in the core.
+    Send(BoxFuture<()>),
+}
+
+impl fmt::Debug for MarkRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Wait(due) => f.debug_tuple("Wait").field(due).finish(),
+            Self::Send(_) => f.write_str("Send(..)"),
+        }
+    }
+}
+
+/// What the core offers for the open room's timeline, history, receipts and typing.
+///
+/// The room is the one the GUI told the core about with [`Self::show_room`]; once the rooms
+/// area moves, that becomes the core's own open room and the methods take ids the core handed
+/// out.
+pub trait TimelineApi {
+    /// The open room's rows, typing and history state.
+    fn timeline(&self) -> &Observable<TimelineVm>;
+
+    /// Follow the timeline of the room with Matrix id `room`, or none. Opening the same room
+    /// again starts its timeline afresh.
+    fn show_room(&self, room: Option<&str>);
+
+    /// Take what the client has for the open room since the last call: timeline updates and
+    /// typing notices. Never blocks; call it once per frame.
+    fn pump(&self);
+
+    /// Send a plain-text message to the open room. It shows up as a local echo; the future
+    /// resolves once it is queued.
+    fn send(&self, s: &Session<SignedIn>, text: String) -> BoxFuture<Result<(), TimelineError>>;
+
+    /// Load older history into the open room. `None` when there is nothing to ask: no room is
+    /// open, a request is running, or the start of the room is loaded. Older rows arrive in
+    /// [`Self::timeline`].
+    fn load_older(&self) -> Option<BoxFuture<()>>;
+
+    /// Delete a message the user may delete.
+    fn redact(
+        &self,
+        s: &Session<SignedIn>,
+        event: &EventId,
+        cap: &CanRedact,
+    ) -> BoxFuture<Result<(), TimelineError>>;
+
+    /// Mark the open room read up to its newest event the server has. `now` is a monotonic
+    /// clock that only the caller reads, so a failed receipt is retried after a growing wait.
+    fn mark_read(&self, now: Millis) -> MarkRead;
+
+    /// Tell the open room whether the user is typing. A notice is a hint: a failure is logged
+    /// and not retried.
+    fn set_typing(&self, typing: bool) -> BoxFuture<()>;
+}
 
 /// What a row is, which decides how it is drawn.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -157,6 +241,10 @@ impl fmt::Display for TimelineFailure {
 impl std::error::Error for TimelineFailure {}
 
 /// What the core publishes about the open room's timeline.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the room's state, each read on its own by a GUI"
+)]
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct TimelineVm {
     /// The open room; `None` before one is open.
@@ -169,6 +257,12 @@ pub struct TimelineVm {
     pub at_start: bool,
     /// Older history is being loaded.
     pub loading_older: bool,
+    /// The latest request for older history failed.
+    pub older_failed: bool,
+    /// The newest event the homeserver has taken a read receipt for from this account.
+    pub read_up_to: Option<EventId>,
+    /// The latest read receipt failed; it is sent again after a wait.
+    pub receipt_failed: bool,
     pub failure: Option<TimelineFailure>,
 }
 
@@ -181,6 +275,9 @@ impl fmt::Debug for TimelineVm {
             .field("typing", &self.typing.len())
             .field("at_start", &self.at_start)
             .field("loading_older", &self.loading_older)
+            .field("older_failed", &self.older_failed)
+            .field("read_up_to", &self.read_up_to)
+            .field("receipt_failed", &self.receipt_failed)
             .field("failure", &self.failure)
             .finish()
     }

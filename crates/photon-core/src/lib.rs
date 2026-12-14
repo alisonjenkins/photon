@@ -12,6 +12,7 @@ pub mod runtime;
 mod session;
 pub mod session_meta;
 pub mod settings;
+pub mod timeline;
 
 use std::sync::Arc;
 
@@ -30,7 +31,7 @@ use photon_api::session::{
 use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
-use photon_api::timeline::TimelineApi;
+
 use session::SessionShared;
 use settings::SettingsService;
 use tracing::Instrument;
@@ -49,6 +50,7 @@ pub struct Core<P> {
     port: P,
     settings: SettingsService,
     session: Arc<SessionShared>,
+    timeline: Arc<timeline::TimelineShared>,
 }
 
 impl<P> Core<P> {
@@ -58,6 +60,7 @@ impl<P> Core<P> {
             port,
             settings: SettingsService::in_memory(request_ui_wake),
             session: Arc::new(SessionShared::new()),
+            timeline: Arc::new(timeline::TimelineShared::new()),
         }
     }
 
@@ -70,6 +73,13 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn port(&self) -> &P {
         &self.port
+    }
+
+    /// The timeline service, for what has not moved behind the view-model yet: the open
+    /// room's raw items.
+    #[must_use]
+    pub fn timeline_service(&self) -> &timeline::TimelineShared {
+        &self.timeline
     }
 }
 
@@ -167,7 +177,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
     }
 }
 impl<P> RoomsApi for Core<P> {}
-impl<P> TimelineApi for Core<P> {}
+
 impl<P> DraftsApi for Core<P> {}
 impl<P> EncryptionApi for Core<P> {}
 impl<P> CallApi for Core<P> {}

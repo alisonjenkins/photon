@@ -65,6 +65,7 @@ mod tests {
         BoxFuture, PasswordSignIn, Session, SessionPoll, SessionSlot, SessionVm, SignInFailed,
         SignedIn, SignedOut, SignedOutAgain, SsoSignIn,
     };
+    use crate::timeline::{MarkRead, TimelineError, TimelineVm};
 
     struct Fake(crate::Observable<crate::settings::SettingsVm>);
     impl Sealed for Fake {}
@@ -101,7 +102,33 @@ mod tests {
         }
     }
     impl RoomsApi for Fake {}
-    impl TimelineApi for Fake {}
+    impl TimelineApi for Fake {
+        fn timeline(&self) -> &crate::Observable<TimelineVm> {
+            unimplemented!()
+        }
+        fn show_room(&self, _: Option<&str>) {}
+        fn pump(&self) {}
+        fn send(&self, _: &Session<SignedIn>, _: String) -> BoxFuture<Result<(), TimelineError>> {
+            unimplemented!()
+        }
+        fn load_older(&self) -> Option<BoxFuture<()>> {
+            None
+        }
+        fn redact(
+            &self,
+            _: &Session<SignedIn>,
+            _: &crate::EventId,
+            _: &crate::capabilities::CanRedact,
+        ) -> BoxFuture<Result<(), TimelineError>> {
+            unimplemented!()
+        }
+        fn mark_read(&self, _: crate::Millis) -> MarkRead {
+            MarkRead::Nothing
+        }
+        fn set_typing(&self, _: bool) -> BoxFuture<()> {
+            unimplemented!()
+        }
+    }
     impl DraftsApi for Fake {}
     impl EncryptionApi for Fake {}
     impl CallApi for Fake {}
