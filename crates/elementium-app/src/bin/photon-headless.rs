@@ -101,12 +101,14 @@ fn join_once_signed_in(
     }
 }
 
-/// Say on stdout when the call's state changes, so a measuring script can wait for it.
-fn report_call(status: Res<CallStatus>, mut last: Local<Option<CallState>>) {
-    if *last != Some(status.state.clone()) {
-        *last = Some(status.state.clone());
-        let state = format!("{:?}", status.state).to_lowercase();
-        println!("call {state} participants={}", status.participants);
+/// Say on stdout when the call's state or its remote participant count changes, so a measuring
+/// script can wait for either.
+fn report_call(status: Res<CallStatus>, mut last: Local<Option<(CallState, usize)>>) {
+    let now = (status.state.clone(), status.participants);
+    if last.as_ref() != Some(&now) {
+        let state = format!("{:?}", now.0).to_lowercase();
+        println!("call {state} participants={}", now.1);
+        *last = Some(now);
     }
 }
 
@@ -133,7 +135,14 @@ fn fake_handle() -> Result<ClientHandle, String> {
 /// The real client over the platform's secret store, and the call owner that joins over it.
 #[cfg(target_os = "linux")]
 fn real_app(app: &mut App) -> Result<ClientHandle, String> {
-    let backends = platform::PlatformBackends::builder().build();
+    let builder = platform::PlatformBackends::builder();
+    // A test build can open the encrypted-file secret store without a prompt, like the app does.
+    #[cfg(feature = "test-control")]
+    let builder = match elementium_app::test_control::secret_passphrase_from_env() {
+        Some(passphrase) => builder.secret_passphrase(passphrase),
+        None => builder,
+    };
+    let backends = builder.build();
     if backends.vault.is_some() {
         return Err(
             "the secret store needs a passphrase, and headless has no prompt to ask for it"

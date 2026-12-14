@@ -1,0 +1,66 @@
+{
+  "measured_at": "2026-12-14T13:11:33Z",
+  "rooms": 200,
+  "secs": 600,
+  "clk_tck": 100,
+  "interval_s": 10,
+  "warmup_s": 60,
+  "loadavg_1m_start": 1.1,
+  "headless": {
+    "started_utc": "2026-12-14T13:11:33Z",
+    "dev_snd_fds": [],
+    "child_pids": [],
+    "end_state": {},
+    "samples": 60,
+    "first_utc": "2026-12-14T13:12:33Z",
+    "last_utc": "2026-12-14T13:22:24Z",
+    "cpu_pct_whole_window": 2.99,
+    "rss_kb": {
+      "median": 111316.0,
+      "max": 111404
+    },
+    "pss_kb": {
+      "median": 105601.0,
+      "max": 105688
+    },
+    "threads": {
+      "median": 46.0,
+      "max": 46
+    },
+    "cpu_pct_interval": {
+      "median": 2.9,
+      "max": 4.0
+    }
+  },
+  "bevy": {
+    "started_utc": "2026-12-14T13:22:34Z",
+    "dev_snd_fds": [],
+    "child_pids": [],
+    "end_state": {
+      "auth": "signed_in",
+      "sync": "ready",
+      "rooms": 205
+    },
+    "samples": 60,
+    "first_utc": "2026-12-14T13:24:35Z",
+    "last_utc": "2026-12-14T13:34:26Z",
+    "cpu_pct_whole_window": 0.77,
+    "rss_kb": {
+      "median": 744422.0,
+      "max": 744472
+    },
+    "pss_kb": {
+      "median": 705896.0,
+      "max": 709858
+    },
+    "threads": {
+      "median": 90.0,
+      "max": 90
+    },
+    "cpu_pct_interval": {
+      "median": 0.5,
+      "max": 2.2
+    }
+  },
+  "loadavg_1m_end": 3.47
+}
