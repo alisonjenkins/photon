@@ -9,6 +9,7 @@ use photon_api::Frontend;
 use photon_api::frontend::{NotYetMoved, Unsupported};
 
 use crate::ui::sign_in::SignInPanel;
+use crate::ui::timeline::TimelinePanel;
 
 /// An area that still runs on the old Bevy-side logic.
 type Pending = Unsupported<NotYetMoved>;
@@ -18,7 +19,7 @@ type Pending = Unsupported<NotYetMoved>;
 pub struct BevyFrontend {
     sign_in: SignInPanel,
     room_list: Pending,
-    timeline: Pending,
+    timeline: TimelinePanel,
     composer: Pending,
     encryption: Pending,
     call: Pending,
@@ -30,11 +31,11 @@ pub struct BevyFrontend {
 
 impl BevyFrontend {
     #[must_use]
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             sign_in: SignInPanel::new(),
             room_list: Unsupported::new(),
-            timeline: Unsupported::new(),
+            timeline: TimelinePanel::new(),
             composer: Unsupported::new(),
             encryption: Unsupported::new(),
             call: Unsupported::new(),
@@ -49,7 +50,7 @@ impl BevyFrontend {
 impl Frontend for BevyFrontend {
     type SignIn = SignInPanel;
     type RoomList = Pending;
-    type Timeline = Pending;
+    type Timeline = TimelinePanel;
     type Composer = Pending;
     type Encryption = Pending;
     type Call = Pending;
@@ -135,14 +136,30 @@ mod tests {
     }
 
     #[test]
-    fn only_sign_in_has_moved_behind_the_contract() {
-        assert_eq!(supported_areas::<BevyFrontend>(), vec!["sign_in"]);
+    fn only_sign_in_and_timeline_have_moved_behind_the_contract() {
+        assert_eq!(
+            supported_areas::<BevyFrontend>(),
+            vec!["sign_in", "timeline"]
+        );
     }
 
     #[test]
     fn every_pending_view_says_why() {
         let mut gui = BevyFrontend::new();
         assert_eq!(gui.room_list().why(), <NotYetMoved as Reason>::WHY);
+    }
+
+    #[test]
+    fn the_timeline_panel_keeps_the_snapshot_it_is_shown() {
+        use photon_api::timeline::TimelineVm;
+
+        let mut gui = BevyFrontend::new();
+        let shown = TimelineVm {
+            at_start: true,
+            ..TimelineVm::default()
+        };
+        gui.timeline().show_timeline(&shown);
+        assert_eq!(gui.timeline().shown(), &shown);
     }
 
     #[test]
