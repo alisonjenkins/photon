@@ -101,12 +101,14 @@ fn join_once_signed_in(
     }
 }
 
-/// Say on stdout when the call's state changes, so a measuring script can wait for it.
-fn report_call(status: Res<CallStatus>, mut last: Local<Option<CallState>>) {
-    if *last != Some(status.state.clone()) {
-        *last = Some(status.state.clone());
-        let state = format!("{:?}", status.state).to_lowercase();
-        println!("call {state} participants={}", status.participants);
+/// Say on stdout when the call's state or its remote participant count changes, so a measuring
+/// script can wait for either.
+fn report_call(status: Res<CallStatus>, mut last: Local<Option<(CallState, usize)>>) {
+    let now = (status.state.clone(), status.participants);
+    if last.as_ref() != Some(&now) {
+        let state = format!("{:?}", now.0).to_lowercase();
+        println!("call {state} participants={}", now.1);
+        *last = Some(now);
     }
 }
 
