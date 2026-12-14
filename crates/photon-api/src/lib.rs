@@ -7,6 +7,7 @@ pub mod calls;
 mod core_api;
 pub mod drafts;
 pub mod encryption;
+pub mod frontend;
 pub mod ids;
 pub mod keymap;
 pub mod observable;
@@ -18,6 +19,7 @@ pub mod sounds;
 pub mod timeline;
 
 pub use core_api::PhotonCore;
+pub use frontend::{Frontend, Reason, Unsupported};
 pub use ids::{DeviceId, DraftId, EventId, Millis, RoomId, UserId, Volume};
 pub use observable::{ListDiff, ListError, ListOp, Observable, ObservableList};
 
