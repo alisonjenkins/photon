@@ -1,0 +1,199 @@
+# Research: Headless Core With Compiler-Enforced Frontend Contracts
+
+Decisions taken for spec 016, each with its rationale, the alternatives considered, and
+what would make it worth revisiting (constitution VI: hard-to-reverse choices are written
+down).
+
+## R1. Crate split: `photon-api` + `photon-core`
+
+- **Decision**: contracts (traits, view-model types, ids, typestates, `Unsupported`,
+  capability tokens, contract test suites) live in `photon-api`; the implementation lives
+  in `photon-core`. GUI crates depend on `photon-api` only; each GUI's binary is the single
+  wiring point that names `photon_core::Core`.
+- **Rationale**: a crate boundary is the only one the compiler enforces for other crates.
+  With one crate, a GUI could reach a concrete type and bypass the contract.
+- **Alternatives**: one crate with `pub(crate)` internals (rejected: GUIs could still name
+  `Core` and its inherent methods); per-feature crates (rejected for now: more manifests and
+  compile units for no extra enforcement; revisit if `photon-core` builds too slowly).
+- **Revisit when**: `photon-core` incremental builds exceed the 3 s rebuild target.
+
+## R2. Static dispatch by default
+
+- **Decision**: GUIs are generic over `C: PhotonCore` (`struct BevyFrontend<C>`,
+  `IcedApp<C>`), and `run<F: Frontend, C: PhotonCore>(f, c)` is monomorphised once per
+  binary. Async contract methods return `impl Future<Output = ..> + MaybeSend` (RPITIT).
+  `dyn` remains where a choice is made at run time: platform back-ends (`SecretStore`,
+  `SoundOutput`, `CallMediaBackend`) and `ClientPort` inside the core.
+- **Rationale**: Alison asked for zero-cost abstractions with compiler enforcement; static
+  dispatch inlines across the boundary (SC-006). Exactly one real core type per binary keeps
+  monomorphisation cost small.
+- **Alternatives**: `Arc<dyn Trait>` everywhere like `ClientPort` today (rejected: virtual
+  calls, and RPITIT is not object safe); an enum command bus as the contract (rejected: one
+  giant match, no per-feature compile errors, and not what Alison asked for; an internal
+  queue is still allowed behind the trait).
+- **Note on constitution VI** ("a value or a trait object passed in"): generics satisfy the
+  same intent (behaviour injected, not branched on).
+
+## R3. Typestate at the API edge, enum inside
+
+- **Decision**: lifecycles the GUI drives are typestates consumed by value:
+  `Session<SignedOut> -> sign_in(self, ..) -> Session<SigningIn>`, `Session<SignedIn>`,
+  `Call<Idle> -> join(self) -> Call<Joining>`, `Call<Joined>` (only it has `set_muted`,
+  `share_screen`, `leave(self) -> Call<Idle>`). Async transitions return
+  `impl Future<Output = Result<Session<SignedIn>, (Session<SignedOut>, SessionError)>>` so a
+  failure hands the previous state back. Inside the core, state is an enum, because the
+  async task must store whatever state it is in.
+- **Rationale**: turns "acting in the wrong state" into a compile error (FR-014) while
+  keeping the core's storage simple.
+- **Alternatives**: runtime state checks returning `Err(WrongState)` (rejected: that is
+  what the compiler should catch); typestate inside the core too (rejected: a value whose
+  type changes cannot sit in one field without boxing).
+- **GUI side**: a GUI holds `SessionSlot` (an enum of the typestates provided by
+  `photon-api`) and matches on it; the match is exhaustive, so a new state breaks it.
+
+## R4. State delivery: `Observable<T>`
+
+- **Decision**: one generic `Observable<T>` in `photon-api`: `snapshot(&self) -> Arc<T>`
+  (cheap `Arc` clone of the current value, replaced whole on change) and `version(&self) ->
+  u64`. Long lists use `ObservableList<T>`: `snapshot() -> Arc<[T]>` plus
+  `diffs_since(version) -> Option<Arc<[ListDiff<T>]>>`. The core calls `ui_wake::request()`
+  after any publish. Implementation: `std::sync::RwLock<Arc<T>>` plus an `AtomicU64`; no new
+  dependency.
+- **Rationale**: one mechanism for every feature (DRY, FR-026); zero copy (FR-022);
+  event-driven (FR-004). Today's `SharedStatus` in the call owner already works this way.
+- **Alternatives**: `arc-swap` (rejected for now: one more dependency for a lock that is
+  uncontended at UI rates; revisit if profiling shows contention); channels of full states
+  (rejected: copies, and a slow GUI queues stale states).
+
+## R5. Required view methods, enforced
+
+- **Decision**: `*View` traits in `photon-api/src/frontend.rs` have no default method
+  bodies. `scripts/check-view-traits.sh` (run by `just check`) fails if any `*View` trait
+  method has a body; it uses a tiny `syn`-based checker binary in `photon-api` (dev-only) so
+  it is exact, not a regex.
+- **Rationale**: Rust has no lint for "no default methods"; a default would let a GUI skip a
+  feature silently (User Story 3).
+- **Alternatives**: review only (rejected: constitution VI wants scripts, not review);
+  clippy custom lint (rejected: dylint needs nightly).
+- **Note**: the workspace already denies `todo!`, `unimplemented!`, `unreachable!` and
+  `panic!`, so stubs fail lints.
+
+## R6. Explicit opt-out: `Unsupported<R>`
+
+- **Decision**: `pub struct Unsupported<R: Reason>(PhantomData<R>)` implements every
+  `*View` trait; `trait Reason { const WHY: &'static str; }` with named reasons
+  (`NoCaptureOnPlatform`, `NotYetBuilt`). A blanket `const SUPPORTED: bool` on each view
+  trait (true for real views, false for `Unsupported`) tells the core to hide the feature.
+- **Rationale**: FR-010; greppable, reviewable, zero-sized.
+- **Alternatives**: `Option<View>` (rejected: runtime, invisible in types).
+- **Spike rule**: `photon-iced` uses `Unsupported<NotYetBuilt>` for every area it does not
+  build, so the list of gaps is the list of those lines.
+
+## R7. Sealing and capabilities
+
+- **Decision**: Rust cannot seal a trait to exactly one *other* crate, so sealing is the
+  compiler plus one script. `photon-api` defines `PhotonCore: sealed::Sealed`, and exports
+  the `sealed` module only under a cargo feature `implementor`; `check-crate-boundaries.sh`
+  fails if any crate other than `photon-core` enables that feature. Without the feature, no
+  crate can name `Sealed`, so no GUI can implement the core (FR-017). `FakeCore` is the real
+  `Core` over fakes, so there is no second implementation (FR-024). Capability tokens
+  (`CanRedact`, `CanModerate`, `CanEditRoom`) are zero-sized types whose constructor is also
+  behind `implementor`; the core creates them from room power levels and hands them out in
+  the room view-model.
+- **Alternatives**: unsealed traits (rejected: anything could implement the core and skip
+  its rules).
+
+## R8. Video frames and zero copy
+
+- **Decision**: `photon-api` exposes `FrameSink` with an associated `type Gpu`, and two
+  frame shapes: `LentPicture<'a>` (borrowed I420/NV12/RGBA planes, valid for one call) and
+  `GpuFrame` (Linux: DMA-BUF fds, fourcc, modifier, plane offsets and strides, as borrowed
+  `BorrowedFd`s; other OSes later). `photon-api` names no wgpu type, so each GUI imports
+  with its own wgpu version: Bevy 0.20 is on wgpu 30, iced 0.14 on wgpu 27
+  (crates.io dependency data, checked 2026-12-14).
+- **Today's baseline**: the Bevy GUI uploads decoded I420 from the CPU (`call/picture.rs`:
+  one single-channel texture, shader converts), and screen capture maps DMA-BUFs to the CPU
+  (`elementium-media` `DmaBufMapping`). So step 12 is zero-copy on the CPU side (lent, no
+  new allocation), and true GPU import is new work that needs new `unsafe` (wgpu-hal Vulkan
+  external memory) in each GUI. Spec 011 allowed new unsafe for GPU buffer import only if
+  genuinely safe.
+- **Alternatives**: an owned `Vec<u8>` frame (rejected: FR-020); a wgpu `Texture` in the
+  API (rejected: pins every GUI to one wgpu version).
+- **Update (Alison, 2026-12-14)**: GPU import goes into the contract now so it cannot be
+  forgotten. `FrameSink::show_gpu_frame` is required and returns
+  `GpuImport::{Imported, Refused(GpuRefusal)}`, where `GpuRefusal` is an enum of named
+  reasons (`NoExternalMemory`, `UnsupportedModifier`, `NotOnThisPlatform`); a bare `false`
+  is not allowed, so a GUI cannot skip it silently. The core counts refusals per reason.
+  Step 12b builds the decoder export and the Bevy import; the iced spike imports too. The
+  decoder sandbox (spec 010) passes DMA-BUF fds over its existing channel; the GUI process
+  never maps them on the CPU.
+
+## R9. Executor ownership
+
+- **Decision**: `photon-core::runtime` owns the executor (`elementium-app/src/platform.rs`
+  `Executor` moves: tokio natively, the page's event loop on wasm32). Completions update
+  core state and call `ui_wake::request()`; nothing receives `&mut World`.
+- **Rationale**: FR-003. `platform.rs` (1,325 lines) mixes Bevy wiring with platform
+  wiring and must be split: the Bevy half stays in the GUI.
+
+## R10. The Bevy adapter during migration
+
+- **Decision**: per area, one Bevy system (`sync_<area>`) reads `Observable::version()`
+  and, when it changed, copies the `Arc` snapshot into a Bevy resource the existing views
+  read. View code is untouched until step 14; request `Message`s become contract calls in
+  the same PR that removes their bridge systems.
+- **Rationale**: keeps the app working every step (FR-006) with the smallest diff.
+
+## R11. Measurement method (step 1)
+
+- **Decision**: `photon-core/src/bin/photon-headless.rs` signs in from the saved session,
+  syncs, optionally joins a named call, and idles. `scripts/measure-footprint.sh <pid>`
+  samples `/proc/<pid>/smaps_rollup` (RSS, PSS), `/proc/<pid>/status` (threads) and
+  `/proc/<pid>/stat` (CPU ticks) every 10 s for 10 minutes and writes CSV. Run on
+  ali-desktop for both the headless binary and the Bevy build (release profile), idle and in
+  a call. Long runs on ali-desktop follow the standing rule.
+- **Note**: until step 3, the headless binary links the existing `elementium-app` logic
+  with `MinimalPlugins` (no window, no render); that measures the same thing without waiting
+  for the move.
+
+## R12. Text drafts
+
+- **Decision**: the core owns draft text per field (`DraftId::Composer(RoomId)`,
+  `SignInHomeserver`, `SearchQuery`) and accepts edits as `DraftEdit` (insert, delete
+  range, replace all). GUIs keep their own widget for caret and selection and send edits.
+  Passwords never become drafts: the sign-in view hands a `Password` (single owner,
+  zeroised) straight to `Session::sign_in`.
+
+## R13. Test migration
+
+- **Decision**: the 52 integration tests that build a Bevy `App` move to `photon-core/tests`
+  and drive the contracts against `FakeCore`; view-specific tests (layout, screenshots,
+  focus order) stay with `photon-bevy`. SC-003 counts the moved share.
+
+## R14. iced for the spike
+
+- **Decision** (Alison, 2026-12-14): iced 0.14 (latest stable, released 2025-12-07). Its
+  Elm-style `update`/`view` maps to contract calls and snapshots; `shader::Primitive::prepare`
+  receives the `wgpu::Device` and `Queue`, which is where a GPU frame would be imported; it
+  builds for wasm32. Sources: iced 0.14 release notes; `iced_wgpu` 0.14 `primitive.rs`.
+- **Risk**: iced's last stable release is a year old; if a 0.15 lands during the work, the
+  spike moves to it only if it is a drop-in.
+
+## R15. Builds on ali-desktop with shared target directories
+
+- **Decision** (Alison, 2026-12-14: everything on ali-desktop, keep disk down, share target
+  dirs if possible, clean worktrees as changes merge): a pool of target directories, one
+  per build slot. `scripts/build-slot.sh` already leases slot *n* of `BUILD_SLOTS`; it will
+  also export `CARGO_TARGET_DIR=$HOME/.cache/photon-targets/slot-n`, so any worktree that
+  holds slot *n* builds into that directory. Disk is bounded by the slot count (default 3
+  slots, about 21 GB each) instead of growing with the number of worktrees, and sccache
+  still shares dependency builds across slots. Worktrees are removed with
+  `scripts/clean-merged-worktrees.sh` as soon as their PR merges.
+- **Rationale**: one shared `CARGO_TARGET_DIR` for everything would serialise every build
+  on cargo's directory lock and stop parallel lanes; a pool keeps up to N builds running
+  while sharing directories between worktrees. Workspace crates rebuild when a slot moves
+  to another worktree (paths differ), but registry dependencies stay built.
+- **Alternatives**: per-worktree `target/` (today; rejected by Alison's ask: disk grows with
+  worktrees); one shared dir (rejected: no parallelism).
+- **Revisit when**: cargo's fine-grained build-dir locking is stable, which would allow one
+  shared directory with parallel builds.
