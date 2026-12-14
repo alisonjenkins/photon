@@ -1,0 +1,434 @@
+//! The room list, opening rooms, creating them, direct messages and invites, served through
+//! `RoomsApi`.
+
+use std::error::Error as _;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use elementium_client::{
+    ListDiff, Membership as PortMembership, RoomKind as PortKind, RoomPrivacy as PortPrivacy,
+    RoomSummary, UnreadCounts, apply_diffs,
+};
+use photon_api::rooms::{
+    Activity, Membership, NewRoom, RoomKind, RoomRow, RoomsFailure, RoomsVm, UnreadBadge,
+};
+use photon_api::{Observable, ObservableList, RoomId};
+
+use photon_api::rooms::RoomsApi;
+use photon_api::session::{BoxFuture, Session, SignedIn};
+use tracing::Instrument;
+
+use crate::client_port::{ClientPortError, RoomsPort};
+use crate::{Core, request_ui_wake};
+
+/// The room list as the port reports it, for the app code that still reads whole summaries
+/// (avatars, call members, rail). Not part of the contract: `photon-api` cannot name them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RoomSummaries(pub Vec<RoomSummary>);
+
+#[derive(Debug, Default)]
+struct State {
+    rooms: Vec<RoomSummary>,
+    vm: RoomsVm,
+}
+
+/// What the rooms service shares with the futures it hands out.
+#[derive(Debug)]
+pub struct RoomsShared {
+    list: ObservableList<RoomRow>,
+    vm: Observable<RoomsVm>,
+    summaries: Observable<RoomSummaries>,
+    state: Mutex<State>,
+}
+
+impl RoomsShared {
+    pub fn new() -> Self {
+        Self {
+            list: ObservableList::new(Vec::new(), request_ui_wake),
+            vm: Observable::new(RoomsVm::default(), request_ui_wake),
+            summaries: Observable::new(RoomSummaries::default(), request_ui_wake),
+            state: Mutex::new(State::default()),
+        }
+    }
+
+    pub const fn list(&self) -> &ObservableList<RoomRow> {
+        &self.list
+    }
+
+    pub const fn vm(&self) -> &Observable<RoomsVm> {
+        &self.vm
+    }
+
+    pub const fn summaries(&self) -> &Observable<RoomSummaries> {
+        &self.summaries
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn edit_vm(&self, change: impl FnOnce(&mut RoomsVm)) {
+        let mut state = self.lock();
+        change(&mut state.vm);
+        self.vm.publish(state.vm.clone());
+    }
+
+    fn edit_rooms(&self, change: impl FnOnce(&mut Vec<RoomSummary>) -> bool) {
+        let mut state = self.lock();
+        if change(&mut state.rooms) {
+            self.publish_rooms(&state.rooms);
+        }
+    }
+
+    fn publish_rooms(&self, rooms: &[RoomSummary]) {
+        self.list.replace_all(rows_of(rooms));
+        self.summaries.publish(RoomSummaries(rooms.to_vec()));
+    }
+
+    /// Forget every room and result, so the next account starts clean.
+    pub fn clear(&self) {
+        let mut state = self.lock();
+        *state = State::default();
+        self.publish_rooms(&state.rooms);
+        self.vm.publish(state.vm.clone());
+    }
+
+    pub fn list_failed(&self, failure: RoomsFailure) {
+        self.edit_vm(|vm| vm.list_failure = Some(failure));
+    }
+
+    pub fn poll(&self, mut next: impl FnMut() -> Option<Vec<ListDiff<RoomSummary>>>) {
+        let mut state = self.lock();
+        let mut changed = false;
+        let mut failure = None;
+        while let Some(batch) = next() {
+            match apply_diffs(&mut state.rooms, batch) {
+                Ok(()) => {
+                    changed = true;
+                    state.vm.loaded = true;
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "room list diff did not fit; the list may be stale");
+                    failure = Some(RoomsFailure::Failed {
+                        operation: "Updating the room list",
+                    });
+                }
+            }
+        }
+        if changed {
+            self.publish_rooms(&state.rooms);
+        }
+        if changed || failure.is_some() {
+            if failure.is_some() {
+                state.vm.list_failure = failure;
+            }
+            self.vm.publish(state.vm.clone());
+        }
+    }
+
+    /// Mark one request of the user as running. `false` when one already is.
+    pub fn begin(&self, pick: fn(&mut RoomsVm) -> &mut Activity) -> bool {
+        let mut state = self.lock();
+        let activity = pick(&mut state.vm);
+        if activity.busy {
+            return false;
+        }
+        *activity = Activity {
+            busy: true,
+            ..Activity::default()
+        };
+        self.vm.publish(state.vm.clone());
+        true
+    }
+
+    /// Record how the request marked by [`Self::begin`] ended.
+    pub fn end(
+        &self,
+        pick: fn(&mut RoomsVm) -> &mut Activity,
+        result: &Result<RoomId, RoomsFailure>,
+    ) {
+        self.edit_vm(|vm| {
+            let activity = pick(vm);
+            activity.busy = false;
+            match result {
+                Ok(room) => activity.done = Some(room.clone()),
+                Err(failure) => activity.failure = Some(failure.clone()),
+            }
+        });
+    }
+
+    pub fn begin_invite(&self, accepting: bool) -> bool {
+        let mut state = self.lock();
+        if state.vm.invite.busy {
+            return false;
+        }
+        state.vm.invite = photon_api::rooms::InviteActivity {
+            busy: true,
+            accepting,
+            failure: None,
+        };
+        self.vm.publish(state.vm.clone());
+        true
+    }
+
+    pub fn end_invite(&self, room: &RoomId, accepted: bool, result: &Result<(), RoomsFailure>) {
+        if accepted && result.is_ok() {
+            // The list reports the join on a later sync; until then the room would still
+            // read as invited and open as an invite again.
+            self.edit_rooms(|rooms| {
+                rooms
+                    .iter_mut()
+                    .find(|summary| summary.room_id == room.as_str())
+                    .is_some_and(|summary| {
+                        summary.membership = PortMembership::Joined;
+                        true
+                    })
+            });
+        }
+        self.edit_vm(|vm| {
+            vm.invite.busy = false;
+            vm.invite.failure = result.as_ref().err().cloned();
+        });
+    }
+
+    pub fn forget_results(&self) {
+        self.edit_vm(|vm| {
+            vm.create = Activity::default();
+            vm.start_dm = Activity::default();
+            vm.invite.failure = None;
+        });
+    }
+}
+
+fn rows_of(rooms: &[RoomSummary]) -> Vec<RoomRow> {
+    rooms
+        .iter()
+        .enumerate()
+        .map(|(index, summary)| row_of(index, summary))
+        .collect()
+}
+
+fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
+    RoomRow {
+        id: RoomId::new(summary.room_id.as_str()),
+        name: Arc::from(summary.display_name.as_str()),
+        membership: match summary.membership {
+            PortMembership::Joined => Membership::Joined,
+            PortMembership::Invited => Membership::Invited,
+            PortMembership::Left => Membership::Left,
+        },
+        kind: match &summary.kind {
+            PortKind::Room => RoomKind::Room,
+            PortKind::Direct => RoomKind::Direct,
+            PortKind::Space { children } => RoomKind::Space {
+                children: children.iter().map(|id| RoomId::new(id.as_str())).collect(),
+            },
+        },
+        unread: badge_of(summary.unread),
+        mentions: saturate(summary.unread.highlights),
+        in_call: !summary.call.is_empty(),
+        order_key: u32::try_from(index).unwrap_or(u32::MAX),
+    }
+}
+
+fn saturate(count: u64) -> u32 {
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+fn badge_of(unread: UnreadCounts) -> UnreadBadge {
+    if unread.notifications > 0 {
+        UnreadBadge::Count(saturate(unread.notifications))
+    } else if unread.is_unread() {
+        UnreadBadge::Dot
+    } else {
+        UnreadBadge::None
+    }
+}
+
+/// Name the cause of `error` for a GUI. `operation` stands for the causes with no name of
+/// their own.
+pub fn failure_of(error: &ClientPortError, operation: &'static str) -> RoomsFailure {
+    tracing::warn!(%error, cause = ?error.source(), operation, "rooms request failed");
+    match error {
+        ClientPortError::InvalidUserId { user_id } => RoomsFailure::InvalidUserId {
+            user_id: user_id.clone(),
+        },
+        ClientPortError::OwnUserId => RoomsFailure::OwnUserId,
+        ClientPortError::UnknownRoom { room_id } => RoomsFailure::UnknownRoom {
+            room_id: room_id.clone(),
+        },
+        ClientPortError::NotSignedIn => RoomsFailure::NotSignedIn,
+        ClientPortError::SessionEnded => RoomsFailure::SessionEnded,
+        ClientPortError::Superseded => RoomsFailure::Superseded,
+        ClientPortError::Unsupported { operation } => RoomsFailure::Unsupported { operation },
+        ClientPortError::Failed { operation, .. } => RoomsFailure::Failed { operation },
+        _ => RoomsFailure::Failed { operation },
+    }
+}
+
+pub fn port_room(room: NewRoom) -> elementium_client::NewRoom {
+    elementium_client::NewRoom {
+        name: room.name,
+        topic: room.topic,
+        privacy: match room.privacy {
+            photon_api::rooms::RoomPrivacy::Private => PortPrivacy::Private,
+            photon_api::rooms::RoomPrivacy::Public => PortPrivacy::Public,
+        },
+        invite: room.invite,
+    }
+}
+
+/// Text that names a room: `!local:server`.
+pub fn parse_room_id(text: &str) -> Result<RoomId, RoomsFailure> {
+    let named = text
+        .strip_prefix('!')
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(local, server)| !local.is_empty() && !server.is_empty());
+    if named {
+        Ok(RoomId::new(text))
+    } else {
+        Err(RoomsFailure::UnknownRoom {
+            room_id: text.to_owned(),
+        })
+    }
+}
+
+impl<P: RoomsPort> RoomsApi for Core<P> {
+    fn room_list(&self) -> &ObservableList<RoomRow> {
+        self.rooms.list()
+    }
+
+    fn rooms(&self) -> &Observable<RoomsVm> {
+        self.rooms.vm()
+    }
+
+    fn parse_room_id(&self, text: &str) -> Result<RoomId, RoomsFailure> {
+        parse_room_id(text)
+    }
+
+    fn forget_results(&self) {
+        self.rooms.forget_results();
+    }
+
+    fn start_room_list(&self, _: &Session<SignedIn>) -> BoxFuture<Result<(), RoomsFailure>> {
+        let shared = Arc::clone(&self.rooms);
+        let attempt = self.port.start_room_list();
+        Box::pin(
+            async move {
+                attempt.await.map_err(|error| {
+                    let failure = failure_of(&error, "Opening the room list");
+                    shared.list_failed(failure.clone());
+                    failure
+                })
+            }
+            .instrument(tracing::info_span!("rooms.start_list")),
+        )
+    }
+
+    fn poll_room_list(&self, _: &Session<SignedIn>) {
+        self.rooms.poll(|| self.port.poll_room_list());
+    }
+
+    fn open_room(
+        &self,
+        _: &Session<SignedIn>,
+        room: RoomId,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+        let attempt = self.port.open_room(room.to_string());
+        Box::pin(
+            async move {
+                attempt
+                    .await
+                    .map(|opened| RoomId::new(opened.room_id))
+                    .map_err(|error| failure_of(&error, "Opening the room"))
+            }
+            .instrument(tracing::info_span!("rooms.open", %room)),
+        )
+    }
+
+    fn create_room(
+        &self,
+        _: &Session<SignedIn>,
+        room: NewRoom,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+        let shared = Arc::clone(&self.rooms);
+        if !shared.begin(|vm| &mut vm.create) {
+            return Box::pin(std::future::ready(Err(RoomsFailure::Busy)));
+        }
+        let attempt = self.port.create_room(port_room(room));
+        Box::pin(
+            async move {
+                let result = attempt
+                    .await
+                    .map(RoomId::new)
+                    .map_err(|error| failure_of(&error, "Creating the room"));
+                if let Ok(room) = &result {
+                    tracing::info!(%room, "room created");
+                }
+                shared.end(|vm| &mut vm.create, &result);
+                result
+            }
+            .instrument(tracing::info_span!("rooms.create")),
+        )
+    }
+
+    fn start_dm(
+        &self,
+        _: &Session<SignedIn>,
+        user_id: String,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+        let shared = Arc::clone(&self.rooms);
+        if !shared.begin(|vm| &mut vm.start_dm) {
+            return Box::pin(std::future::ready(Err(RoomsFailure::Busy)));
+        }
+        let attempt = self.port.start_dm(user_id);
+        Box::pin(
+            async move {
+                let result = attempt
+                    .await
+                    .map(RoomId::new)
+                    .map_err(|error| failure_of(&error, "Starting the direct message"));
+                if let Ok(room) = &result {
+                    tracing::info!(%room, "direct message opened");
+                }
+                shared.end(|vm| &mut vm.start_dm, &result);
+                result
+            }
+            .instrument(tracing::info_span!("rooms.start_dm")),
+        )
+    }
+
+    fn answer_invite(
+        &self,
+        _: &Session<SignedIn>,
+        room: RoomId,
+        accept: bool,
+    ) -> BoxFuture<Result<(), RoomsFailure>> {
+        let shared = Arc::clone(&self.rooms);
+        if !shared.begin_invite(accept) {
+            return Box::pin(std::future::ready(Err(RoomsFailure::Busy)));
+        }
+        let attempt = if accept {
+            self.port.accept_invite(room.to_string())
+        } else {
+            self.port.decline_invite(room.to_string())
+        };
+        let span = tracing::info_span!("rooms.answer_invite", %room, accept);
+        Box::pin(
+            async move {
+                let result = attempt.await.map_err(|error| {
+                    failure_of(
+                        &error,
+                        if accept {
+                            "Accepting the invite"
+                        } else {
+                            "Declining the invite"
+                        },
+                    )
+                });
+                shared.end_invite(&room, accept, &result);
+                result
+            }
+            .instrument(span),
+        )
+    }
+}

@@ -5,6 +5,7 @@
 //! checks cannot depend on each other, and a failing run names the area, the check and the
 //! reason. `photon-core` runs each suite against `FakeCore`; the lanes add the suites.
 
+pub mod rooms;
 pub mod session;
 
 use std::fmt;

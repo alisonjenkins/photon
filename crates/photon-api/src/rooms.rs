@@ -1,8 +1,214 @@
-//! Room list, invites, create room, DMs (step 6).
+//! Room list, invites, create room and direct messages (spec 016 step 6).
+//!
+//! The core owns the list, its order and the one-request-at-a-time rule of each action; a
+//! GUI draws what [`RoomsApi::room_list`] and [`RoomsApi::rooms`] hold and asks through the
+//! methods. Ids come from the core: a GUI that holds only text asks [`RoomsApi::parse_room_id`].
 
-/// What the core offers for this area. Methods arrive with the lane that moves the area.
-pub trait RoomsApi {}
+use std::fmt;
+use std::sync::Arc;
 
-/// Placeholder view-model; its fields arrive with the lane that moves this area.
+use crate::ids::RoomId;
+use crate::observable::{Observable, ObservableList};
+use crate::session::{BoxFuture, Session, SignedIn};
+
+/// How the user relates to a room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Membership {
+    Joined,
+    Invited,
+    Left,
+}
+
+/// What a room is for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RoomRow;
+pub enum RoomKind {
+    #[default]
+    Room,
+    /// A one-to-one chat.
+    Direct,
+    /// A space grouping other rooms, by the ids of its current children.
+    Space { children: Arc<[RoomId]> },
+}
+
+/// The unread marker a row draws.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum UnreadBadge {
+    #[default]
+    None,
+    /// Something is new, but nothing that notifies.
+    Dot,
+    /// This many messages notify.
+    Count(u32),
+}
+
+/// One row of the room list, ready to draw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoomRow {
+    pub id: RoomId,
+    pub name: Arc<str>,
+    pub membership: Membership,
+    pub kind: RoomKind,
+    pub unread: UnreadBadge,
+    pub mentions: u32,
+    /// Somebody is in the room's call.
+    pub in_call: bool,
+    /// The row's place in the list, from 0. The list is already in this order.
+    pub order_key: u32,
+}
+
+/// Who can find and join a new room.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RoomPrivacy {
+    /// Invite only, end-to-end encrypted.
+    #[default]
+    Private,
+    /// Anyone can join; not encrypted.
+    Public,
+}
+
+/// The room a user asked for. Text the user typed; the core validates it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NewRoom {
+    pub name: String,
+    /// Blank for none.
+    pub topic: String,
+    pub privacy: RoomPrivacy,
+    /// Matrix user ids to invite, such as `@alice:example.org`.
+    pub invite: Vec<String>,
+}
+
+/// Why a rooms request did not go through. The `Display` text is what the user reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RoomsFailure {
+    InvalidUserId {
+        user_id: String,
+    },
+    OwnUserId,
+    UnknownRoom {
+        room_id: String,
+    },
+    NotSignedIn,
+    SessionEnded,
+    /// A newer request of the same kind replaced this one. Not shown.
+    Superseded,
+    /// An earlier request of the same kind is still with the homeserver. Not shown.
+    Busy,
+    Unsupported {
+        operation: &'static str,
+    },
+    Failed {
+        operation: &'static str,
+    },
+}
+
+impl std::error::Error for RoomsFailure {}
+
+impl fmt::Display for RoomsFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidUserId { user_id } => write!(
+                f,
+                "{user_id} is not a Matrix user id. It looks like @name:server."
+            ),
+            Self::OwnUserId => {
+                f.write_str("A direct message needs someone other than you. Enter their user id.")
+            }
+            Self::UnknownRoom { room_id } => write!(f, "There is no room {room_id}."),
+            Self::NotSignedIn => f.write_str("Sign in first."),
+            Self::SessionEnded => f.write_str("Your session has ended. Sign in again."),
+            Self::Superseded => f.write_str("A newer request replaced this one."),
+            Self::Busy => f.write_str("An earlier request is still running."),
+            Self::Unsupported { operation } => {
+                write!(f, "{operation} is not available in this build yet.")
+            }
+            Self::Failed { operation } => write!(f, "{operation} failed. The log has details."),
+        }
+    }
+}
+
+/// Where one action of the user stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Activity {
+    /// A request is with the homeserver; further requests are ignored until it finishes.
+    pub busy: bool,
+    pub failure: Option<RoomsFailure>,
+    /// The room the last request made or opened.
+    pub done: Option<RoomId>,
+}
+
+/// Where answering an invite stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InviteActivity {
+    pub busy: bool,
+    /// The answer in flight joins the room.
+    pub accepting: bool,
+    pub failure: Option<RoomsFailure>,
+}
+
+/// The state of the rooms area besides the list itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RoomsVm {
+    /// The list is open and has delivered its first batch.
+    pub loaded: bool,
+    /// Why the list could not open or update.
+    pub list_failure: Option<RoomsFailure>,
+    pub create: Activity,
+    pub start_dm: Activity,
+    pub invite: InviteActivity,
+}
+
+/// What the core offers for rooms.
+pub trait RoomsApi {
+    /// The room list, in the order to draw it.
+    fn room_list(&self) -> &ObservableList<RoomRow>;
+
+    /// Whether the list is loaded, and where each action stands.
+    fn rooms(&self) -> &Observable<RoomsVm>;
+
+    /// Turn text (from a link or a test) into a room id, or say why it is not one.
+    ///
+    /// # Errors
+    ///
+    /// [`RoomsFailure::UnknownRoom`] when `text` is not a room id.
+    fn parse_room_id(&self, text: &str) -> Result<RoomId, RoomsFailure>;
+
+    /// Clear the failures and results of the last requests. A dialog calls it when it opens.
+    fn forget_results(&self);
+
+    /// Open the live room list. Rows arrive through [`Self::poll_room_list`].
+    fn start_room_list(&self, session: &Session<SignedIn>) -> BoxFuture<Result<(), RoomsFailure>>;
+
+    /// Move what the homeserver reported since the last call into the list. Never blocks.
+    fn poll_room_list(&self, session: &Session<SignedIn>);
+
+    /// Open `room` and its timeline, replacing the room opened before.
+    fn open_room(
+        &self,
+        session: &Session<SignedIn>,
+        room: RoomId,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>>;
+
+    /// Create `room` and report it through [`RoomsVm::create`]. Ignored while one is running.
+    fn create_room(
+        &self,
+        session: &Session<SignedIn>,
+        room: NewRoom,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>>;
+
+    /// Open a direct message with `user_id`, new or already there, and report it through
+    /// [`RoomsVm::start_dm`]. Ignored while one is running.
+    fn start_dm(
+        &self,
+        session: &Session<SignedIn>,
+        user_id: String,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>>;
+
+    /// Join (`accept`) or turn down the invite to `room`, reported through [`RoomsVm::invite`].
+    /// Ignored while one is running.
+    fn answer_invite(
+        &self,
+        session: &Session<SignedIn>,
+        room: RoomId,
+        accept: bool,
+    ) -> BoxFuture<Result<(), RoomsFailure>>;
+}
