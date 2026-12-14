@@ -22,7 +22,11 @@ impl<T> Observable<T> {
     /// A new observable at version 0. `wake` runs after every publish.
     #[must_use]
     pub fn new(initial: T, wake: fn()) -> Self {
-        Self { value: RwLock::new(Arc::new(initial)), version: AtomicU64::new(0), wake }
+        Self {
+            value: RwLock::new(Arc::new(initial)),
+            version: AtomicU64::new(0),
+            wake,
+        }
     }
 
     /// The current value. A pointer clone: the value itself is not copied.
@@ -43,7 +47,10 @@ impl<T> Observable<T> {
         let version = {
             let mut slot = self.value.write().unwrap_or_else(PoisonError::into_inner);
             *slot = Arc::new(value);
-            let version = self.version.fetch_add(1, Ordering::AcqRel).saturating_add(1);
+            let version = self
+                .version
+                .fetch_add(1, Ordering::AcqRel)
+                .saturating_add(1);
             drop(slot);
             version
         };
@@ -54,7 +61,9 @@ impl<T> Observable<T> {
 
 impl<T> std::fmt::Debug for Observable<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Observable").field("version", &self.version()).finish_non_exhaustive()
+        f.debug_struct("Observable")
+            .field("version", &self.version())
+            .finish_non_exhaustive()
     }
 }
 
@@ -65,11 +74,21 @@ pub const MAX_RETAINED_DIFFS: usize = 1024;
 /// One edit to an [`ObservableList`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListDiff<T> {
-    Insert { index: usize, item: T },
-    Remove { index: usize },
-    Set { index: usize, item: T },
+    Insert {
+        index: usize,
+        item: T,
+    },
+    Remove {
+        index: usize,
+    },
+    Set {
+        index: usize,
+        item: T,
+    },
     /// The whole list was replaced.
-    Reset { items: Vec<T> },
+    Reset {
+        items: Vec<T>,
+    },
 }
 
 /// The list edit that was refused.
@@ -93,7 +112,11 @@ impl std::fmt::Display for ListOp {
 /// Why a list edit was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListError {
-    IndexOutOfRange { op: ListOp, index: usize, len: usize },
+    IndexOutOfRange {
+        op: ListOp,
+        index: usize,
+        len: usize,
+    },
 }
 
 impl std::fmt::Display for ListError {
@@ -160,7 +183,10 @@ impl<T: Clone> ObservableList<T> {
         if version > inner.version {
             return None;
         }
-        let first_kept = inner.log.front().map_or(inner.version, |(v, _)| v.saturating_sub(1));
+        let first_kept = inner
+            .log
+            .front()
+            .map_or(inner.version, |(v, _)| v.saturating_sub(1));
         if version < first_kept {
             return None;
         }
@@ -208,7 +234,11 @@ impl<T: Clone> ObservableList<T> {
         let row = item.clone();
         self.edit(ListDiff::Insert { index, item }, move |rows| {
             if index > rows.len() {
-                return Err(ListError::IndexOutOfRange { op: ListOp::Insert, index, len: rows.len() });
+                return Err(ListError::IndexOutOfRange {
+                    op: ListOp::Insert,
+                    index,
+                    len: rows.len(),
+                });
             }
             rows.insert(index, row);
             Ok(())
@@ -224,7 +254,11 @@ impl<T: Clone> ObservableList<T> {
     pub fn remove(&self, index: usize) -> Result<u64, ListError> {
         self.edit(ListDiff::Remove { index }, move |rows| {
             if index >= rows.len() {
-                return Err(ListError::IndexOutOfRange { op: ListOp::Remove, index, len: rows.len() });
+                return Err(ListError::IndexOutOfRange {
+                    op: ListOp::Remove,
+                    index,
+                    len: rows.len(),
+                });
             }
             rows.remove(index);
             Ok(())
@@ -241,9 +275,11 @@ impl<T: Clone> ObservableList<T> {
         let row = item.clone();
         self.edit(ListDiff::Set { index, item }, move |rows| {
             let len = rows.len();
-            let slot = rows
-                .get_mut(index)
-                .ok_or(ListError::IndexOutOfRange { op: ListOp::Set, index, len })?;
+            let slot = rows.get_mut(index).ok_or(ListError::IndexOutOfRange {
+                op: ListOp::Set,
+                index,
+                len,
+            })?;
             *slot = row;
             Ok(())
         })
@@ -389,15 +425,27 @@ mod tests {
         let version = list.version();
         assert_eq!(
             list.remove(3),
-            Err(ListError::IndexOutOfRange { op: ListOp::Remove, index: 3, len: 1 })
+            Err(ListError::IndexOutOfRange {
+                op: ListOp::Remove,
+                index: 3,
+                len: 1
+            })
         );
         assert_eq!(
             list.insert(2, 0),
-            Err(ListError::IndexOutOfRange { op: ListOp::Insert, index: 2, len: 1 })
+            Err(ListError::IndexOutOfRange {
+                op: ListOp::Insert,
+                index: 2,
+                len: 1
+            })
         );
         assert_eq!(
             list.set(1, 0),
-            Err(ListError::IndexOutOfRange { op: ListOp::Set, index: 1, len: 1 })
+            Err(ListError::IndexOutOfRange {
+                op: ListOp::Set,
+                index: 1,
+                len: 1
+            })
         );
         assert_eq!(list.version(), version);
     }

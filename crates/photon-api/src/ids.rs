@@ -78,7 +78,11 @@ impl Volume {
     /// A volume of `percent`, clamped to [`Volume::MAX`].
     #[must_use]
     pub const fn new(percent: u8) -> Self {
-        Self(if percent > Self::MAX { Self::MAX } else { percent })
+        Self(if percent > Self::MAX {
+            Self::MAX
+        } else {
+            percent
+        })
     }
 
     #[must_use]

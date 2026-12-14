@@ -71,8 +71,18 @@ impl<'a> LentPicture<'a> {
     /// Lend a picture the core has already validated.
     #[cfg(any(test, feature = "implementor"))]
     #[must_use]
-    pub const fn new(format: PixelFormat, width: u32, height: u32, planes: &'a [Plane<'a>]) -> Self {
-        Self { format, width, height, planes }
+    pub const fn new(
+        format: PixelFormat,
+        width: u32,
+        height: u32,
+        planes: &'a [Plane<'a>],
+    ) -> Self {
+        Self {
+            format,
+            width,
+            height,
+            planes,
+        }
     }
 
     #[must_use]
@@ -129,7 +139,13 @@ impl<'a> GpuFrame<'a> {
         height: u32,
         planes: &'a [GpuPlane<'a>],
     ) -> Self {
-        Self { fourcc, modifier, width, height, planes }
+        Self {
+            fourcc,
+            modifier,
+            width,
+            height,
+            planes,
+        }
     }
 
     #[must_use]
@@ -222,7 +238,8 @@ mod tests {
 
         fn show_picture(&mut self, _: &FrameTarget, picture: LentPicture<'_>) {
             let bytes = picture.planes().iter().map(|plane| plane.data.len()).sum();
-            self.pictures.push((picture.format(), picture.width(), picture.height(), bytes));
+            self.pictures
+                .push((picture.format(), picture.width(), picture.height(), bytes));
         }
 
         fn show_gpu_frame(&mut self, _: &FrameTarget, frame: GpuFrame<'_>) -> GpuImport {
@@ -249,9 +266,18 @@ mod tests {
         let u = [0_u8; 4];
         let v = [0_u8; 4];
         let planes = [
-            Plane { data: &y, stride: 4 },
-            Plane { data: &u, stride: 2 },
-            Plane { data: &v, stride: 2 },
+            Plane {
+                data: &y,
+                stride: 4,
+            },
+            Plane {
+                data: &u,
+                stride: 2,
+            },
+            Plane {
+                data: &v,
+                stride: 2,
+            },
         ];
         let picture = LentPicture::new(PixelFormat::I420, 4, 4, &planes);
         assert_eq!(picture.planes().len(), PixelFormat::I420.plane_count());
@@ -275,13 +301,23 @@ mod tests {
         use std::os::fd::AsFd;
 
         let stdin = std::io::stdin();
-        let planes = [GpuPlane { fd: stdin.as_fd(), offset: 0, stride: 256 }];
+        let planes = [GpuPlane {
+            fd: stdin.as_fd(),
+            offset: 0,
+            stride: 256,
+        }];
         let frame = GpuFrame::new(0x3231_564e, 0, 64, 64, &planes);
 
         let mut accepting = Recorder::default();
-        assert_eq!(accepting.show_gpu_frame(&target(), frame), GpuImport::Imported);
+        assert_eq!(
+            accepting.show_gpu_frame(&target(), frame),
+            GpuImport::Imported
+        );
 
-        let mut refusing = Recorder { refuse: Some(GpuRefusal::UnsupportedModifier), ..Recorder::default() };
+        let mut refusing = Recorder {
+            refuse: Some(GpuRefusal::UnsupportedModifier),
+            ..Recorder::default()
+        };
         assert_eq!(
             refusing.show_gpu_frame(&target(), frame),
             GpuImport::Refused(GpuRefusal::UnsupportedModifier)
@@ -296,7 +332,8 @@ mod tests {
             GpuRefusal::UnsupportedModifier,
             GpuRefusal::NotOnThisPlatform,
         ];
-        let messages: std::collections::HashSet<String> = all.iter().map(ToString::to_string).collect();
+        let messages: std::collections::HashSet<String> =
+            all.iter().map(ToString::to_string).collect();
         assert_eq!(messages.len(), all.len());
     }
 

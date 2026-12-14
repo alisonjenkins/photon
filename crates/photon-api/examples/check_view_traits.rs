@@ -27,7 +27,11 @@ struct Violation {
 
 impl fmt::Display for Violation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "line {}: trait `{}` {}", self.line, self.trait_name, self.what)
+        write!(
+            f,
+            "line {}: trait `{}` {}",
+            self.line, self.trait_name, self.what
+        )
     }
 }
 
@@ -67,7 +71,8 @@ fn collect(items: &[Item], found: &mut Vec<Violation>) {
                 found.push(Violation {
                     line: item_macro.span().start().line,
                     trait_name: "(inside a macro)".to_owned(),
-                    what: "a view trait defined by a macro cannot be checked; write it out".to_owned(),
+                    what: "a view trait defined by a macro cannot be checked; write it out"
+                        .to_owned(),
                 });
             }
             _ => {}
@@ -83,7 +88,10 @@ fn member_violation(member: &TraitItem) -> Option<String> {
         TraitItem::Const(constant)
             if constant.default.is_some() && constant.ident != ALLOWED_DEFAULT_CONST =>
         {
-            Some(format!("const `{}` has a default; only `{ALLOWED_DEFAULT_CONST}` may", constant.ident))
+            Some(format!(
+                "const `{}` has a default; only `{ALLOWED_DEFAULT_CONST}` may",
+                constant.ident
+            ))
         }
         TraitItem::Type(assoc) if assoc.default.is_some() => {
             Some(format!("type `{}` has a default", assoc.ident))
@@ -114,8 +122,9 @@ fn defines_checked_trait(tokens: TokenStream) -> bool {
 
 fn rust_files(path: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
     if path.is_dir() {
-        let mut entries: Vec<PathBuf> =
-            std::fs::read_dir(path)?.map(|entry| entry.map(|e| e.path())).collect::<Result<_, _>>()?;
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(path)?
+            .map(|entry| entry.map(|e| e.path()))
+            .collect::<Result<_, _>>()?;
         entries.sort();
         for entry in entries {
             rust_files(&entry, out)?;
@@ -129,7 +138,9 @@ fn rust_files(path: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
 fn main() -> ExitCode {
     let roots: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     if roots.is_empty() {
-        eprintln!("check-view-traits: no path given; usage: check_view_traits <file or directory>...");
+        eprintln!(
+            "check-view-traits: no path given; usage: check_view_traits <file or directory>..."
+        );
         return ExitCode::from(2);
     }
     let mut files = Vec::new();
@@ -156,16 +167,24 @@ fn main() -> ExitCode {
                 }
             }
             Err(error) => {
-                eprintln!("check-view-traits: cannot parse {}: {error}", file.display());
+                eprintln!(
+                    "check-view-traits: cannot parse {}: {error}",
+                    file.display()
+                );
                 return ExitCode::from(2);
             }
         }
     }
     if failed {
-        eprintln!("check-view-traits: view traits may not have default bodies; only `const SUPPORTED` may be defaulted");
+        eprintln!(
+            "check-view-traits: view traits may not have default bodies; only `const SUPPORTED` may be defaulted"
+        );
         return ExitCode::FAILURE;
     }
-    eprintln!("check-view-traits: {} files, no default bodies in view traits", files.len());
+    eprintln!(
+        "check-view-traits: {} files, no default bodies in view traits",
+        files.len()
+    );
     ExitCode::SUCCESS
 }
 
@@ -178,7 +197,10 @@ mod tests {
     const FIXTURE: &str = include_str!("../tests/fixtures/view_trait_with_default.rs");
 
     fn names(found: &[Violation]) -> Vec<(&str, &str)> {
-        found.iter().map(|v| (v.trait_name.as_str(), v.what.as_str())).collect()
+        found
+            .iter()
+            .map(|v| (v.trait_name.as_str(), v.what.as_str()))
+            .collect()
     }
 
     #[test]
@@ -188,10 +210,16 @@ mod tests {
             names(&found),
             [
                 ("ProvidedMethodView", "method `show` has a default body"),
-                ("ProvidedConstView", "const `LIMIT` has a default; only `SUPPORTED` may"),
+                (
+                    "ProvidedConstView",
+                    "const `LIMIT` has a default; only `SUPPORTED` may"
+                ),
                 ("FrameSink", "method `clear` has a default body"),
                 ("NestedView", "method `show` has a default body"),
-                ("(inside a macro)", "a view trait defined by a macro cannot be checked; write it out"),
+                (
+                    "(inside a macro)",
+                    "a view trait defined by a macro cannot be checked; write it out"
+                ),
             ]
         );
     }

@@ -4,12 +4,12 @@
 //! and hands it to the GUI generically. This is the skeleton: one struct that is a
 //! `PhotonCore`, which each migration step fills in.
 
-use photon_api::sealed::Sealed;
 use photon_api::calls::CallApi;
 use photon_api::drafts::DraftsApi;
 use photon_api::encryption::EncryptionApi;
 use photon_api::keymap::KeymapApi;
 use photon_api::rooms::RoomsApi;
+use photon_api::sealed::Sealed;
 use photon_api::session::SessionApi;
 use photon_api::settings::SettingsApi;
 use photon_api::share::ShareApi;

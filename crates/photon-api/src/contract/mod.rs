@@ -23,7 +23,11 @@ pub struct Failure {
 
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} contract: check `{}` failed: {}", self.area, self.check, self.reason)
+        write!(
+            f,
+            "{} contract: check `{}` failed: {}",
+            self.area, self.check, self.reason
+        )
     }
 }
 
@@ -54,7 +58,10 @@ pub struct Contract<C> {
 impl<C> Contract<C> {
     #[must_use]
     pub const fn new(area: &'static str) -> Self {
-        Self { area, checks: Vec::new() }
+        Self {
+            area,
+            checks: Vec::new(),
+        }
     }
 
     #[must_use]
@@ -99,7 +106,11 @@ impl<C> Contract<C> {
                 })
             })
             .collect();
-        if failures.is_empty() { Ok(()) } else { Err(Failures(failures)) }
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(Failures(failures))
+        }
     }
 }
 
@@ -108,7 +119,11 @@ impl<C> Contract<C> {
 /// # Errors
 ///
 /// The reason, when they differ.
-pub fn expect_eq<T: PartialEq + fmt::Debug>(what: &str, actual: &T, expected: &T) -> Result<(), String> {
+pub fn expect_eq<T: PartialEq + fmt::Debug>(
+    what: &str,
+    actual: &T,
+    expected: &T,
+) -> Result<(), String> {
     if actual == expected {
         Ok(())
     } else {
@@ -147,7 +162,10 @@ mod tests {
 
     #[test]
     fn every_failure_is_collected_and_named() {
-        let suite = Contract::new("demo").check("ok", passes).check("bad", fails).check("worse", fails);
+        let suite = Contract::new("demo")
+            .check("ok", passes)
+            .check("bad", fails)
+            .check("worse", fails);
         let Err(failures) = suite.run(|| Cell::new(0)) else {
             panic!("a suite with failing checks must fail");
         };
@@ -179,6 +197,9 @@ mod tests {
     #[test]
     fn expect_eq_shows_both_sides() {
         assert_eq!(expect_eq("n", &1, &1), Ok(()));
-        assert_eq!(expect_eq("n", &1, &2), Err("n: expected 2, got 1".to_owned()));
+        assert_eq!(
+            expect_eq("n", &1, &2),
+            Err("n: expected 2, got 1".to_owned())
+        );
     }
 }

@@ -116,9 +116,15 @@ mod tests {
             ("composer", <F::Composer as ComposerView>::SUPPORTED),
             ("encryption", <F::Encryption as EncryptionView>::SUPPORTED),
             ("call", <F::Call as CallView>::SUPPORTED),
-            ("screen_share", <F::ScreenShare as ScreenShareView>::SUPPORTED),
+            (
+                "screen_share",
+                <F::ScreenShare as ScreenShareView>::SUPPORTED,
+            ),
             ("settings", <F::Settings as SettingsView>::SUPPORTED),
-            ("notifications", <F::Notifications as NotificationView>::SUPPORTED),
+            (
+                "notifications",
+                <F::Notifications as NotificationView>::SUPPORTED,
+            ),
             ("keymap", <F::Keymap as KeymapView>::SUPPORTED),
         ]
         .into_iter()

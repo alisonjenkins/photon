@@ -268,7 +268,10 @@ mod tests {
 
     #[test]
     fn a_frontend_can_mix_real_and_unsupported_views() {
-        let mut gui = Gui { call: RealCall, rest: Unsupported::new() };
+        let mut gui = Gui {
+            call: RealCall,
+            rest: Unsupported::new(),
+        };
         assert!(call_supported::<<Gui as Frontend>::Call>());
         let _ = gui.sign_in();
         let _ = gui.call();
