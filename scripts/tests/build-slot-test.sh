@@ -53,5 +53,18 @@ grep -q "over the 0G cap" "$tmp/log" || fail "log does not report the cap reset:
 got=$(CARGO_TARGET_DIR=$tmp/mine target_of_run)
 [ "$got" = "$tmp/mine" ] || fail "caller CARGO_TARGET_DIR: want $tmp/mine, got '$got'"
 
+# Under BUILD_MIN_FREE_GB, idle slot dirs are emptied; a slot in use keeps its dir.
+mkdir -p "$BUILD_TARGET_ROOT/slot-2" "$BUILD_TARGET_ROOT/slot-3"
+echo x >"$BUILD_TARGET_ROOT/slot-2/idle"
+echo x >"$BUILD_TARGET_ROOT/slot-3/busy"
+exec {h3}>"$BUILD_SLOT_DIR/slot-3.lock"
+flock -n "$h3"
+BUILD_MIN_FREE_GB=1000000 BUILD_CLEAN_WORKTREES=0 target_of_run >/dev/null
+[ ! -e "$BUILD_TARGET_ROOT/slot-2/idle" ] || fail "idle slot-2 not emptied under the free-space floor"
+[ -e "$BUILD_TARGET_ROOT/slot-3/busy" ] || fail "busy slot-3 emptied while its lock was held"
+grep -q "emptying idle $BUILD_TARGET_ROOT/slot-2" "$tmp/log" \
+  || fail "log does not report emptying slot-2: $(cat "$tmp/log")"
+exec {h3}>&-
+
 [ "$failures" -eq 0 ] && echo "build-slot tests: all passed"
 exit "$failures"
