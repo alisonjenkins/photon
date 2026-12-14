@@ -1,0 +1,139 @@
+//! The Bevy GUI as a `photon_api::Frontend` (spec 016).
+//!
+//! This is the registry each migration lane edits: a lane that moves an area behind the
+//! contract replaces that area's `Unsupported<NotYetMoved>` here with the real view, in the
+//! same change that deletes the Bevy-side logic it replaces. When no `NotYetMoved` is left
+//! (task T045), the reason is deleted so it cannot be reused.
+
+use photon_api::Frontend;
+use photon_api::frontend::{NotYetMoved, Unsupported};
+
+/// An area that still runs on the old Bevy-side logic.
+type Pending = Unsupported<NotYetMoved>;
+
+/// The Bevy GUI. Every view is [`Unsupported`] until its area moves.
+#[derive(Debug, Default)]
+pub struct BevyFrontend {
+    sign_in: Pending,
+    room_list: Pending,
+    timeline: Pending,
+    composer: Pending,
+    encryption: Pending,
+    call: Pending,
+    screen_share: Pending,
+    settings: Pending,
+    notifications: Pending,
+    keymap: Pending,
+}
+
+impl BevyFrontend {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            sign_in: Unsupported::new(),
+            room_list: Unsupported::new(),
+            timeline: Unsupported::new(),
+            composer: Unsupported::new(),
+            encryption: Unsupported::new(),
+            call: Unsupported::new(),
+            screen_share: Unsupported::new(),
+            settings: Unsupported::new(),
+            notifications: Unsupported::new(),
+            keymap: Unsupported::new(),
+        }
+    }
+}
+
+impl Frontend for BevyFrontend {
+    type SignIn = Pending;
+    type RoomList = Pending;
+    type Timeline = Pending;
+    type Composer = Pending;
+    type Encryption = Pending;
+    type Call = Pending;
+    type ScreenShare = Pending;
+    type Settings = Pending;
+    type Notifications = Pending;
+    type Keymap = Pending;
+
+    fn sign_in(&mut self) -> &mut Self::SignIn {
+        &mut self.sign_in
+    }
+
+    fn room_list(&mut self) -> &mut Self::RoomList {
+        &mut self.room_list
+    }
+
+    fn timeline(&mut self) -> &mut Self::Timeline {
+        &mut self.timeline
+    }
+
+    fn composer(&mut self) -> &mut Self::Composer {
+        &mut self.composer
+    }
+
+    fn encryption(&mut self) -> &mut Self::Encryption {
+        &mut self.encryption
+    }
+
+    fn call(&mut self) -> &mut Self::Call {
+        &mut self.call
+    }
+
+    fn screen_share(&mut self) -> &mut Self::ScreenShare {
+        &mut self.screen_share
+    }
+
+    fn settings(&mut self) -> &mut Self::Settings {
+        &mut self.settings
+    }
+
+    fn notifications(&mut self) -> &mut Self::Notifications {
+        &mut self.notifications
+    }
+
+    fn keymap(&mut self) -> &mut Self::Keymap {
+        &mut self.keymap
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use photon_api::Reason;
+    use photon_api::frontend::{
+        CallView, ComposerView, EncryptionView, KeymapView, NotificationView, RoomListView,
+        ScreenShareView, SettingsView, SignInView, TimelineView,
+    };
+
+    use super::*;
+
+    /// Which areas the Bevy GUI draws through the contract, by name.
+    fn supported_areas<F: Frontend>() -> Vec<&'static str> {
+        [
+            ("sign_in", <F::SignIn as SignInView>::SUPPORTED),
+            ("room_list", <F::RoomList as RoomListView>::SUPPORTED),
+            ("timeline", <F::Timeline as TimelineView>::SUPPORTED),
+            ("composer", <F::Composer as ComposerView>::SUPPORTED),
+            ("encryption", <F::Encryption as EncryptionView>::SUPPORTED),
+            ("call", <F::Call as CallView>::SUPPORTED),
+            ("screen_share", <F::ScreenShare as ScreenShareView>::SUPPORTED),
+            ("settings", <F::Settings as SettingsView>::SUPPORTED),
+            ("notifications", <F::Notifications as NotificationView>::SUPPORTED),
+            ("keymap", <F::Keymap as KeymapView>::SUPPORTED),
+        ]
+        .into_iter()
+        .filter_map(|(area, supported)| supported.then_some(area))
+        .collect()
+    }
+
+    #[test]
+    fn no_area_has_moved_behind_the_contract_yet() {
+        assert_eq!(supported_areas::<BevyFrontend>(), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn every_pending_view_says_why() {
+        let mut gui = BevyFrontend::new();
+        assert_eq!(gui.sign_in().why(), <NotYetMoved as Reason>::WHY);
+    }
+}

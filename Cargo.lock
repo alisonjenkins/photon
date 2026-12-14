@@ -4084,6 +4084,7 @@ dependencies = [
  "opentelemetry_sdk",
  "openxr",
  "parley",
+ "photon-api",
  "regex",
  "serde",
  "serde_json",
