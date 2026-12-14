@@ -1,0 +1,76 @@
+# Data Model: Headless Core With Compiler-Enforced Frontend Contracts
+
+All types live in `photon-api` unless noted. None names a GUI toolkit, matrix-sdk or wgpu
+type. Rules that apply to every type:
+
+- **Shared, not copied**: snapshots are `Arc<T>`; lists are `Arc<[T]>`; text is `Arc<str>`
+  or borrowed `&str` from a snapshot; media bytes are `bytes::Bytes` or `Arc<[u8]>`.
+- **No secrets in snapshots**: passwords, recovery keys, access tokens and key material
+  never appear in a view-model or `Debug` output.
+- **Exhaustive enums**: state enums have no `#[non_exhaustive]` inside the workspace, so a
+  new variant breaks every GUI `match` (FR-018).
+- **Newtype ids**: no bare `String`, `u32` or `u64` crosses a contract for an id or unit.
+
+## Identifiers and units (`ids.rs`)
+
+| Type | Wraps | Validation |
+| --- | --- | --- |
+| `RoomId`, `EventId`, `UserId`, `DeviceId` | `Arc<str>` | Parsed once from the SDK's typed ids in the core; constructors behind `implementor` so a GUI cannot invent one from a string |
+| `ParticipantId`, `TrackId` | existing `elementium-platform` ids | re-exported |
+| `DraftId` | enum: `Composer(RoomId)`, `SignInHomeserver`, `SignInUsername`, `SearchQuery`, `CreateRoomName` | |
+| `Volume` | `u8` 0..=100 | constructor clamps |
+| `Millis` | `u64` | |
+| `CorrelationId` | existing | for spans |
+
+## Typestates (`session.rs`, `calls.rs`)
+
+```text
+Session<SignedOut> --sign_in(Password|Sso)--> Session<SigningIn> --ok--> Session<SignedIn>
+        ^                                           |err (state handed back)
+        +-------------------------------------------+
+Session<SignedIn> --sign_out(self)--> Session<SignedOut>
+Session<SignedIn> --needs recovery--> carries RecoveryNeeded in its view-model (not a state)
+
+Call<Idle> --join(self, RoomId)--> Call<Joining> --ok--> Call<Joined> --leave(self)--> Call<Idle>
+Call<Joined> --connection lost--> stays Call<Joined>; CallVm.status = Reconnecting
+```
+
+Only `Session<SignedIn>` exposes rooms, timeline, send and encryption handles. Only
+`Call<Joined>` exposes mute, camera, screen share and per-participant volume. GUIs hold
+`SessionSlot` / `CallSlot`, enums over the states, provided by `photon-api`.
+
+## View-models (one per area, delivered through `Observable<T>`)
+
+| Type | Key fields | Notes |
+| --- | --- | --- |
+| `SessionVm` | `state: SessionState { SignedOut, SigningIn, SignedIn, NeedsRecovery, Failed(SessionFailure) }`, `user: Option<UserSummary>`, `sync: SyncStatus` | `SessionFailure` is an enum, not a string |
+| `RoomListVm` | `ObservableList<RoomRow>`; `RoomRow { id, name: Arc<str>, avatar, unread: UnreadBadge, mentions: u32, in_call: bool, order_key }` | sorting done in core (FR-025) |
+| `TimelineVm` | `room: RoomId`, `ObservableList<TimelineRow>`, `new_messages_line: Option<EventId>`, `typing: Arc<[UserSummary]>`, `at_start: bool` | rows carry formatted time and display names, ready to draw |
+| `DraftVm` | `text: Arc<str>`, `mentions: Arc<[MentionSpan]>` per `DraftId` | |
+| `EncryptionVm` | `status`, `verification: Option<VerificationVm>`, `recovery: RecoveryState` | no keys |
+| `CallVm` | `status: CallStatus { Idle, Joining, Connected, Reconnecting{retry_at}, Failed(CallFailure) }`, `participants: ObservableList<ParticipantRow>`, `mute: MuteVm`, `share_prompt: Option<SharePromptVm>`, `local_share: Option<ShareVm>` | |
+| `SettingsVm` | `pages: Arc<[PageInfo]>`, `rows: Arc<[Row]>` per page | today's `publish_rows` data, moved |
+| `KeymapVm` | `bindings: Arc<[(Action, KeyChord)]>` | `KeyChord` is photon-api's own key enum |
+| `Strings` | `fn text(&self, MessageId) -> &str` | one table (FR-025) |
+
+## Events (one-shot, not state)
+
+`Event { SignInFailed(SessionFailure), Notify(NotificationVm), PlaySound(SoundId),
+Toast(MessageId) }`, delivered to the GUI's `EventSink`; dropped if no GUI is attached.
+
+## Capabilities
+
+`CanRedact`, `CanModerate`, `CanEditRoom`: zero-sized, constructed only by the core
+(behind `implementor`), carried in `RoomRow` / `TimelineRow` when the user has the power
+level. Actions that need one take `&Cap` as an argument.
+
+## Frames (`frames.rs`)
+
+| Type | Fields | Lifetime |
+| --- | --- | --- |
+| `LentPicture<'a>` | `format: PixelFormat { I420, Nv12, Rgba }`, `width`, `height`, planes `&'a [u8]` with strides | one `FrameSink::show` call |
+| `GpuFrame<'a>` (Linux) | `fds: [BorrowedFd<'a>; N]`, `fourcc`, `modifier`, per-plane offset and stride, `width`, `height`, sync fence | one call; GUI imports or copies on GPU only |
+| `FrameTarget` | `ParticipantId` + `TrackKind` | |
+
+Validation stays where it is today: picture geometry from a remote sender is checked once
+(currently `call/picture.rs::upload`), moved to the core so every GUI gets checked frames.
