@@ -13,11 +13,14 @@
 //! and takes the keys. Which keys reach it is the focus model's business ([`UiFocus`]); this
 //! module only reads the keys while the composer has the focus.
 
+use std::collections::HashMap;
+
 use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle, TextEdit};
 use bevy::ui_widgets::TextInput;
 use photon_api::DraftId;
-use photon_api::drafts::DraftsApi;
+use photon_api::drafts::{DraftVm, DraftsApi};
+use photon_api::frontend::ComposerView;
 
 use crate::client_bridge::{
     ClientHandle, EditMessageRequested, OutgoingState, RoomOpenState, SendFileRequested,
@@ -58,6 +61,32 @@ struct SentText {
     text: Option<String>,
     to: Option<DraftId>,
     reply: Option<String>,
+}
+
+/// The composer as the contract sees it: it keeps the drafts the core last showed it. The
+/// field's text is kept in step by [`crate::ui::draft_sync`].
+#[derive(Debug, Default)]
+pub struct ComposerPanel {
+    shown: HashMap<DraftId, DraftVm>,
+}
+
+impl ComposerPanel {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The draft the core last showed for `id`.
+    #[must_use]
+    pub fn shown(&self, id: &DraftId) -> Option<&DraftVm> {
+        self.shown.get(id)
+    }
+}
+
+impl ComposerView for ComposerPanel {
+    fn show_draft(&mut self, id: &DraftId, draft: &DraftVm) {
+        self.shown.insert(id.clone(), draft.clone());
+    }
 }
 
 /// The room or thread whose draft the field shows.
