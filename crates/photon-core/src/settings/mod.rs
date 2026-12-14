@@ -1,0 +1,8 @@
+//! Settings: what the user chose, kept between launches (spec 016, step 4).
+
+mod store;
+
+pub use store::{
+    FsStorage, MemoryStorage, Setting, SettingsError, SettingsStorage, parse, read, setting_path,
+    write,
+};

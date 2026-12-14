@@ -9,6 +9,7 @@ pub mod client_port;
 pub mod links;
 pub mod runtime;
 pub mod session_meta;
+pub mod settings;
 
 use photon_api::calls::CallApi;
 use photon_api::drafts::DraftsApi;

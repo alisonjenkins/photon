@@ -14,6 +14,7 @@ fake = ["elementium-client/fake", "elementium-platform/fake"]
 # The only crate that enables `implementor` (scripts/check-crate-boundaries.sh enforces it).
 photon-api = { workspace = true, features = ["implementor"] }
 elementium-platform = { workspace = true }
+serde = { workspace = true }
 tracing = { workspace = true }
 elementium-client = { path = "../elementium-client" }
 elementium-types = { workspace = true }

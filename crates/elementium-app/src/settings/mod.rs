@@ -42,7 +42,7 @@ impl Plugin for SettingsPlugin {
 pub trait AppSettingsExt {
     /// Keep `T` between launches: read it from its file before start-up and write it back
     /// whenever it changes. Also adds `T` as a resource, at its default until read.
-    fn register_setting<T: Setting>(&mut self) -> &mut Self;
+    fn register_setting<T: store::ResourceSetting>(&mut self) -> &mut Self;
 
     /// Add a page to the settings screen. Its rows stay empty until the feature publishes
     /// them with [`publish_rows`].
@@ -50,7 +50,7 @@ pub trait AppSettingsExt {
 }
 
 impl AppSettingsExt for App {
-    fn register_setting<T: Setting>(&mut self) -> &mut Self {
+    fn register_setting<T: store::ResourceSetting>(&mut self) -> &mut Self {
         self.init_resource::<SettingsDir>()
             .init_resource::<T>()
             .add_systems(PreStartup, store::load::<T>)
