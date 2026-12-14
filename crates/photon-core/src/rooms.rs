@@ -190,12 +190,15 @@ impl RoomsShared {
         });
     }
 
-    pub fn forget_results(&self) {
+    pub fn forget_dialog_results(&self) {
         self.edit_vm(|vm| {
             vm.create = Activity::default();
             vm.start_dm = Activity::default();
-            vm.invite.failure = None;
         });
+    }
+
+    pub fn forget_invite_failure(&self) {
+        self.edit_vm(|vm| vm.invite.failure = None);
     }
 }
 
@@ -305,8 +308,12 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         parse_room_id(text)
     }
 
-    fn forget_results(&self) {
-        self.rooms.forget_results();
+    fn forget_dialog_results(&self) {
+        self.rooms.forget_dialog_results();
+    }
+
+    fn forget_invite_failure(&self) {
+        self.rooms.forget_invite_failure();
     }
 
     fn start_room_list(&self, _: &Session<SignedIn>) -> BoxFuture<Result<(), RoomsFailure>> {

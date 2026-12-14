@@ -172,8 +172,12 @@ pub trait RoomsApi {
     /// [`RoomsFailure::UnknownRoom`] when `text` is not a room id.
     fn parse_room_id(&self, text: &str) -> Result<RoomId, RoomsFailure>;
 
-    /// Clear the failures and results of the last requests. A dialog calls it when it opens.
-    fn forget_results(&self);
+    /// Clear what the last create-room and direct-message requests produced. A dialog calls
+    /// it when it opens.
+    fn forget_dialog_results(&self);
+
+    /// Clear the failure of the last invite answer, once another room is open.
+    fn forget_invite_failure(&self);
 
     /// Open the live room list. Rows arrive through [`Self::poll_room_list`].
     fn start_room_list(&self, session: &Session<SignedIn>) -> BoxFuture<Result<(), RoomsFailure>>;

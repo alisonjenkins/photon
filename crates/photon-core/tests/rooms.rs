@@ -89,8 +89,12 @@ impl RoomsApi for Subject {
         self.0.parse_room_id(text)
     }
 
-    fn forget_results(&self) {
-        self.0.forget_results();
+    fn forget_dialog_results(&self) {
+        self.0.forget_dialog_results();
+    }
+
+    fn forget_invite_failure(&self) {
+        self.0.forget_invite_failure();
     }
 
     fn start_room_list(&self, s: &Session<SignedIn>) -> BoxFuture<Result<(), RoomsFailure>> {
@@ -245,13 +249,13 @@ fn a_second_create_while_one_runs_is_ignored() {
 }
 
 #[test]
-fn forgetting_results_clears_the_last_room_and_failure() {
+fn forgetting_dialog_results_clears_the_last_room() {
     let core = core_over(&seeded());
     let session = signed_in(&core, USER, PASSWORD);
     block_on(core.start_dm(&session, FRIEND.to_owned())).expect("dm");
     assert!(core.rooms().snapshot().start_dm.done.is_some());
 
-    core.forget_results();
+    core.forget_dialog_results();
 
     assert_eq!(core.rooms().snapshot().start_dm.done, None);
 }

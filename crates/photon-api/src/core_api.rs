@@ -112,7 +112,8 @@ mod tests {
         fn parse_room_id(&self, _: &str) -> Result<RoomId, RoomsFailure> {
             unimplemented!()
         }
-        fn forget_results(&self) {}
+        fn forget_dialog_results(&self) {}
+    fn forget_invite_failure(&self) {}
         fn start_room_list(&self, _: &Session<SignedIn>) -> BoxFuture<Result<(), RoomsFailure>> {
             unimplemented!()
         }
