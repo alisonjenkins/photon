@@ -47,7 +47,7 @@ pub fn a_session_the_homeserver_ends_returns_to_sign_in_with_the_reason() {
     let world = app.world();
     assert!(matches!(
         world.resource::<SignInError>().0,
-        Some(ClientPortError::SessionEnded)
+        Some(photon_api::session::SessionFailure::SessionEnded)
     ));
     assert!(world.resource::<RoomsState>().rooms.is_empty());
     assert!(!world.resource::<RoomsState>().loaded);

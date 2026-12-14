@@ -22,7 +22,7 @@ use elementium_app::client_bridge::{
     AuthState, ClientHandle, OpenRoomRequested, RestoreRequested, RoomOpenState, RoomsState,
     SignInError, SignInRequested, SignOutRequested, TimelineState,
 };
-use elementium_app::client_port::{ClientPortError, FakePort, Password, PasswordSignIn};
+use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::focus::{FocusStop, OpenPanels, UiFocus};
@@ -131,7 +131,7 @@ fn signing_out_empties_the_chat_and_forgets_the_saved_session() {
         .is_some()));
     assert!(matches!(
         app.world().resource::<SignInError>().0,
-        Some(ClientPortError::NoSavedSession)
+        Some(photon_api::session::SessionFailure::NoSavedSession)
     ));
 }
 
@@ -146,7 +146,7 @@ fn a_failed_sign_out_still_signs_out_and_says_why() {
     assert!(run_until(&mut app, signed_out));
     assert!(matches!(
         app.world().resource::<SignInError>().0,
-        Some(ClientPortError::Failed { .. })
+        Some(photon_api::session::SessionFailure::Failed { .. })
     ));
     assert!(app.world().resource::<RoomsState>().rooms.is_empty());
 }
