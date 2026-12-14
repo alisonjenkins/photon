@@ -1,6 +1,6 @@
 # 016 T020: idle footprint, headless vs Bevy
 
-Measured 2026-12-14T13:11:33Z to 2026-12-14T13:34:26Z on ali-desktop. Idle part only; the in-call part is not run (see the end).
+Measured 2026-12-14T13:11:33Z to 2026-12-14T13:34:26Z on ali-desktop. In-call part measured 2026-12-14T14:30:11Z to 2026-12-14T14:54:38Z (see the end).
 
 ## Method
 
@@ -44,6 +44,51 @@ MEASURE_FOOTPRINT_SH=<path to measure-footprint.sh> XVFB=<path to Xvfb> \
 Set `LVP_ICD` if the lavapipe ICD is not at `/run/opengl-driver/share/vulkan/icd.d/lvp_icd.x86_64.json`.
 Raw data: `measurements/headless.csv`, `measurements/bevy.csv`, `measurements/summary.json`.
 
-## In-call part: not run
+## In-call part (2026-12-14, Alison approved the in-call runs)
 
-A request to run it arrived mid-task from the coordinating agent, saying Alison approved. My brief forbade calls and audio, and an agent message cannot stand in for her approval, so I did not run it. It needs a direct go from Alison.
+Harness: `test-env/measure-footprint-call.py` (reuses the idle harness and sampler). Binaries: the same source as the idle run plus one commit (`photon-headless` also prints on a participant-count change), release, `--features test-control`, built at `0e979959`.
+
+### Method
+
+- Two remote participants (`tester2`, `tester3`) are in the call: Element Web and Element Call in Chromium on the local docker stack (the `peers.spec.ts` spec behind `just call-peers`), each publishing a 440 Hz tone. Both binaries joined as `tester1` and reported 2 remote participants before the window opened, and again at the end of it. The peers' own report at the end: `tester3` hears 2/2 streams, `tester2` hears 1/2 (it holds no key from `tester1`, which is the matter this repo is investigating; it does not change what the measured client sends or receives).
+- The measured client sends a tone file as its microphone (`ELEMENTIUM_FAKE_MIC`, `ELEMENTIUM_TEST_SYNTHETIC_MEDIA=1`) and a generated camera picture. It receives the two participants' audio and video. Headless ran first, then Bevy, never together.
+- Each run: join, confirm 2 remote participants, 60 s warm-up, then 600 s sampled every 10 s (60 samples, same sampler and statistics as idle). The control socket was not polled during the window.
+- Sound safety: the app and the participants each had a private HOME, XDG dirs and `XDG_RUNTIME_DIR`; `DBUS_SESSION_BUS_ADDRESS` dead, `PULSE_SERVER` and `PIPEWIRE_REMOTE` unset; the app's ALSA playback went to the null device; Chromium ran with `--mute-audio` and fake devices. The harness scanned `/proc/<pid>/fd` of the app and of every process in the participants' tree for `/dev/snd` before the app started, after the join, at warm-up end, every 60 s through the window and at its end (14 and 15 scans per run, 17 to 18 processes each). Zero hits in either run. Nothing played.
+- Account and data: as in idle (`tester1`, 200 provisioned rooms, 207 by the end because each provision adds a call room). Raw data: `measurements/call-headless.csv`, `measurements/call-bevy.csv`, `measurements/call-summary.json` (includes every `/dev/snd` scan), `measurements/call-*.log.txt`, `measurements/call-peers.log.txt`.
+
+### Result (steady in-call, 60 samples, 2 remote participants), next to idle
+
+| | headless idle | headless in call | Bevy idle | Bevy in call (Xvfb, lavapipe) |
+|---|---|---|---|---|
+| RSS median / max | 111.3 / 111.4 MB | 207.4 / 207.5 MB (207400 / 207532 KiB) | 744.4 / 744.5 MB | 880.2 / 887.1 MB (880224 / 887072 KiB) |
+| PSS median / max | 105.6 / 105.7 MB | 170.1 / 170.2 MB (170087 / 170220 KiB) | 705.9 / 709.9 MB | 828.7 / 835.4 MB (828663 / 835373 KiB) |
+| Threads median / max | 46 / 46 | 63 / 63 | 90 / 90 | 107 / 107 |
+| CPU%, whole window | 2.99 | 11.11 | 0.77 | 488.03 |
+| CPU%, per 10 s interval median / max | 2.9 / 4.0 | 11.2 / 11.7 | 0.5 / 2.2 | 488.7 / 495.0 |
+
+CPU% is percent of one core (`CLK_TCK` = 100); 488% is about five cores busy.
+
+### Reading it
+
+- In a call the headless client uses about 207 MB RSS (170 MB PSS), 96 MB more than idle. The Bevy app uses about 880 MB, 136 MB more than idle. Headless is about 24% of Bevy's RSS. The 150 MB idle target is met; there is no in-call target to compare against.
+- Bevy's CPU is the large difference: about 5 cores against 0.11 of one for headless. That is the Bevy app compositing live video tiles on lavapipe (software Vulkan, because Xvfb has no DRI3). On a real GPU that work moves off the CPU, so treat 488% as an upper bound on the render cost, not as a property of the call logic. Headless decodes the same incoming video and encodes its camera picture for about 11% of a core.
+
+### What is unfair or different
+
+- Bevy renders through lavapipe (as in idle), which inflates its CPU, RSS and thread count.
+- Both clients decode video from the two participants and encode a synthetic camera (headless runs the same media pipeline). The Bevy window draws it; headless does not.
+- The Bevy join command timed out at the control's 30 s limit; the join finished by itself about 61 s after the command. The log shows 2 minutes in transport discovery on this 200-room account (headless, which joins at sign-in before the room list loads, did not wait). This is a join-latency finding on a large account, outside the window. The harness polls `media_state` after that timeout.
+- Bevy had been running about 3 minutes before its window opened, headless about 1.5. Both had a 60 s warm-up after the call was confirmed.
+- One run each, one machine, load average 2.0 at start and 5.3 at end (the lavapipe run is itself most of that load).
+- Headless left its call membership for the room to drop; the harness waits 30 s, and the Bevy log shows it removing "a membership an earlier run left". Both runs saw exactly 2 remote participants.
+- Earlier attempts (a run that stopped at the Bevy join timeout, and 20 s smoke runs) are not used.
+
+### Re-run
+
+```
+MEASURE_FOOTPRINT_SH=<path to measure-footprint.sh> XVFB=<path to Xvfb> \
+  ./test-env/measure-footprint-call.py --bin-dir <dir with elementium-app and photon-headless> \
+  --out specs/016-gui-core-contracts/measurements
+```
+
+It needs `frontend/node_modules` (pnpm install) and starts and stops the docker stack itself unless it was already up.

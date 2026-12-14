@@ -1,0 +1,261 @@
+{
+  "measured_at": "2026-12-14T14:30:11Z",
+  "rooms": 200,
+  "secs": 600,
+  "clk_tck": 100,
+  "interval_s": 10,
+  "warmup_s": 60,
+  "peers_expected": 2,
+  "loadavg_1m_start": 1.97,
+  "headless": {
+    "started_utc": "2026-12-14T14:30:11Z",
+    "participants_at_join": 2,
+    "join_command_to_ready_s": null,
+    "end_state": {
+      "state": "connected",
+      "participants": 2
+    },
+    "peers_hear_at_end": {
+      "@tester2": "1/2",
+      "@tester3": "2/2"
+    },
+    "child_pids": [],
+    "snd_checks": [
+      {
+        "at_utc": "2026-12-14T14:30:11Z",
+        "label": "headless before start",
+        "processes": 17,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:30:13Z",
+        "label": "headless joined",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:31:13Z",
+        "label": "headless warm-up end",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:32:13Z",
+        "label": "headless t+60s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:33:13Z",
+        "label": "headless t+120s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:34:13Z",
+        "label": "headless t+180s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:35:13Z",
+        "label": "headless t+240s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:36:13Z",
+        "label": "headless t+300s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:37:13Z",
+        "label": "headless t+360s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:38:13Z",
+        "label": "headless t+420s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:39:13Z",
+        "label": "headless t+480s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:40:13Z",
+        "label": "headless t+540s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:41:13Z",
+        "label": "headless t+600s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:41:14Z",
+        "label": "headless end",
+        "processes": 18,
+        "hits": []
+      }
+    ],
+    "snd_hits": [],
+    "samples": 60,
+    "first_utc": "2026-12-14T14:31:13Z",
+    "last_utc": "2026-12-14T14:41:04Z",
+    "cpu_pct_whole_window": 11.11,
+    "rss_kb": {
+      "median": 207400.0,
+      "max": 207532
+    },
+    "pss_kb": {
+      "median": 170087.0,
+      "max": 170220
+    },
+    "threads": {
+      "median": 63.0,
+      "max": 63
+    },
+    "cpu_pct_interval": {
+      "median": 11.2,
+      "max": 11.7
+    }
+  },
+  "bevy": {
+    "started_utc": "2026-12-14T14:41:44Z",
+    "participants_at_join": 2,
+    "join_command_to_ready_s": 61.2,
+    "end_state": {
+      "joined": true,
+      "call": "Connected",
+      "participants": 2,
+      "microphone": "published"
+    },
+    "peers_hear_at_end": {
+      "@tester2": "1/2",
+      "@tester3": "2/2"
+    },
+    "child_pids": [],
+    "snd_checks": [
+      {
+        "at_utc": "2026-12-14T14:41:44Z",
+        "label": "bevy before start",
+        "processes": 17,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:42:46Z",
+        "label": "bevy signed in",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:43:47Z",
+        "label": "bevy joined",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:44:47Z",
+        "label": "bevy warm-up end",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:45:47Z",
+        "label": "bevy t+60s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:46:47Z",
+        "label": "bevy t+120s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:47:47Z",
+        "label": "bevy t+180s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:48:47Z",
+        "label": "bevy t+240s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:49:47Z",
+        "label": "bevy t+300s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:50:47Z",
+        "label": "bevy t+360s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:51:47Z",
+        "label": "bevy t+420s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:52:47Z",
+        "label": "bevy t+480s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:53:47Z",
+        "label": "bevy t+540s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:54:47Z",
+        "label": "bevy t+600s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-14T14:54:48Z",
+        "label": "bevy end",
+        "processes": 18,
+        "hits": []
+      }
+    ],
+    "snd_hits": [],
+    "samples": 60,
+    "first_utc": "2026-12-14T14:44:47Z",
+    "last_utc": "2026-12-14T14:54:38Z",
+    "cpu_pct_whole_window": 488.03,
+    "rss_kb": {
+      "median": 880224.0,
+      "max": 887072
+    },
+    "pss_kb": {
+      "median": 828662.5,
+      "max": 835373
+    },
+    "threads": {
+      "median": 107.0,
+      "max": 107
+    },
+    "cpu_pct_interval": {
+      "median": 488.7,
+      "max": 495.0
+    }
+  },
+  "loadavg_1m_end": 5.25
+}
