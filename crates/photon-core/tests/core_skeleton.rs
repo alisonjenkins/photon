@@ -1,0 +1,42 @@
+//! The core skeleton: `Core` is a `PhotonCore`, `FakeCore` is the same core over the fake
+//! port, and publishing state requests a UI wake.
+
+use photon_api::{Observable, PhotonCore};
+use photon_core::Core;
+
+const fn is_photon_core<C: PhotonCore>() {}
+
+struct AnyPort;
+
+#[test]
+fn core_over_any_port_is_a_photon_core() {
+    is_photon_core::<Core<AnyPort>>();
+}
+
+#[cfg(feature = "fake")]
+#[test]
+fn fake_core_is_a_photon_core_over_the_fake_port() {
+    use photon_core::{FakeCore, FakePort};
+
+    is_photon_core::<FakeCore>();
+    let core: Core<FakePort> = FakeCore::new(FakePort);
+    assert_eq!(core.port(), &FakePort);
+}
+
+#[test]
+fn the_core_wake_reaches_the_ui_wake_hook() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    let seen = Arc::new(AtomicU64::new(0));
+    let hook = Arc::clone(&seen);
+    elementium_platform::ui_wake::install(move || {
+        hook.fetch_add(1, Ordering::SeqCst);
+    });
+
+    let state = Observable::new(0_u8, photon_core::request_ui_wake);
+    state.publish(1);
+
+    elementium_platform::ui_wake::uninstall();
+    assert_eq!(seen.load(Ordering::SeqCst), 1);
+}

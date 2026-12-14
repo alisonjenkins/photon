@@ -1,0 +1,33 @@
+[package]
+name = "photon-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Contracts between the Photon core and its GUIs (spec 016): traits, view-models, ids"
+
+[features]
+# Lets the one crate that implements the core (photon-core) name the sealed trait and build
+# ids, capability tokens and published state. No GUI enables it; check-crate-boundaries.sh
+# fails if any other crate does (spec 016, R7).
+implementor = []
+# The generic per-trait contract suites, run by photon-core's tests against its fake
+# (research: each trait ships `<area>_contract<C>(make)`).
+contract-tests = []
+
+[dependencies]
+elementium-types = { workspace = true }
+
+[dev-dependencies]
+trybuild = "1"
+# The view-trait checker (examples/check_view_traits.rs); dev-only, so photon-api itself stays
+# dependent on elementium-types alone.
+syn = { version = "2", default-features = false, features = ["full", "parsing", "printing", "proc-macro"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+
+[[example]]
+name = "check_view_traits"
+# Run the checker's own tests with the crate's tests.
+test = true
+
+[lints]
+workspace = true

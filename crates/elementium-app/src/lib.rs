@@ -7,6 +7,7 @@ pub mod client_bridge;
 pub mod client_port;
 pub mod diagnostics_buffer;
 pub mod diagnostics_export;
+pub mod frontend;
 pub mod logging;
 pub mod network;
 pub mod notifications;

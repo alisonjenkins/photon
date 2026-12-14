@@ -1,0 +1,33 @@
+//! The contract between the Photon core and every GUI (spec 016).
+//!
+//! This crate depends on `elementium-types` only: no async runtime, no GUI toolkit, no
+//! Matrix SDK. GUIs depend on it and never on `photon-core`.
+
+pub mod calls;
+#[cfg(any(test, feature = "contract-tests"))]
+pub mod contract;
+mod core_api;
+pub mod drafts;
+pub mod encryption;
+pub mod frames;
+pub mod frontend;
+pub mod ids;
+pub mod keymap;
+pub mod observable;
+pub mod rooms;
+pub mod session;
+pub mod settings;
+pub mod share;
+pub mod sounds;
+pub mod timeline;
+
+pub use core_api::PhotonCore;
+pub use frontend::{Frontend, Reason, Unsupported};
+pub use ids::{DeviceId, DraftId, EventId, Millis, RoomId, UserId, Volume};
+pub use observable::{ListDiff, ListError, ListOp, Observable, ObservableList};
+
+/// The seal on [`PhotonCore`]. Present only for the crate that implements the core.
+#[cfg(feature = "implementor")]
+pub mod sealed {
+    pub use crate::core_api::Sealed;
+}

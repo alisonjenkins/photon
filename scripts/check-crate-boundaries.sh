@@ -4,6 +4,11 @@
 #  - Only elementium-app may depend on bevy (or any bevy_* crate).
 #  - elementium-app must not depend on matrix-sdk (or matrix-sdk-*) directly; the SDK is
 #    reached through elementium-client.
+#  - photon-api and photon-core (spec 016) name no GUI toolkit: no bevy, winit, iced or wgpu.
+#  - Only GUI binaries (GUI_CRATES below) may depend on photon-core; a GUI otherwise reaches
+#    the core through photon-api's traits.
+#  - Only photon-core enables photon-api's `implementor` feature, directly or by forwarding
+#    it from a feature of its own: it is what lets a crate implement the sealed PhotonCore.
 #
 # Reads `cargo metadata --no-deps`, so it sees every dependency table (normal, dev, build
 # and target-specific). Pass a manifest path to check another workspace.
@@ -16,24 +21,53 @@ manifest="${1:-$root/Cargo.toml}"
 
 metadata="$(cargo metadata --format-version 1 --no-deps --manifest-path "$manifest")"
 
+# The crates that are GUI binaries: each is the single wiring point that names photon-core.
+gui_crates='["elementium-app", "photon-bevy", "photon-iced"]'
+
 violations="$(
-    jq -r '
+    jq -r --argjson gui "$gui_crates" '
         .packages[] as $pkg
-        | $pkg.dependencies[]
-        | select(
-            (.name | test("^bevy(_|$)") and ($pkg.name != "elementium-app"))
-            or (.name | test("^matrix-sdk(-|$)") and ($pkg.name == "elementium-app"))
+        | (
+            $pkg.dependencies[]
+            | select(
+                (.name | test("^bevy(_|$)") and ($pkg.name != "elementium-app"))
+                or (.name | test("^matrix-sdk(-|$)") and ($pkg.name == "elementium-app"))
+              )
+            | "\($pkg.name) depends on \(.name) (\(.kind // "normal"))"
+          ),
+          (
+            $pkg.dependencies[]
+            | select(
+                ($pkg.name | IN("photon-api", "photon-core"))
+                and (.name | test("^(bevy|iced|wgpu)(_|-|$)|^winit(-|$)"))
+              )
+            | "\($pkg.name) depends on \(.name) (\(.kind // "normal")); photon-api and photon-core name no GUI toolkit"
+          ),
+          (
+            $pkg.dependencies[]
+            | select(.name == "photon-core" and ($pkg.name | IN($gui[]) | not) and $pkg.name != "photon-core")
+            | "\($pkg.name) depends on photon-core; only GUI binaries (\($gui | join(", "))) may"
+          ),
+          (
+            $pkg.dependencies[]
+            | select(.name == "photon-api" and (.features | index("implementor")) and $pkg.name != "photon-core")
+            | "\($pkg.name) enables photon-api/implementor; only photon-core may"
+          ),
+          (
+            ($pkg.features | to_entries[]) as $feature
+            | $feature.value[]
+            | select(test("^photon-api\\??/implementor$") and $pkg.name != "photon-core")
+            | "\($pkg.name) enables photon-api/implementor through feature `\($feature.key)`; only photon-core may"
           )
-        | "\($pkg.name) depends on \(.name) (\(.kind // "normal"))"
-    ' <<<"$metadata"
+    ' <<<"$metadata" | sort -u
 )"
 
 if [[ -n "$violations" ]]; then
     while IFS= read -r line; do
         echo "check-crate-boundaries: $line" >&2
     done <<<"$violations"
-    echo "check-crate-boundaries: only elementium-app may use bevy; elementium-app reaches matrix-sdk through elementium-client" >&2
+    echo "check-crate-boundaries: see the rules at the top of scripts/check-crate-boundaries.sh" >&2
     exit 1
 fi
 
-echo "check-crate-boundaries: bevy stays in elementium-app, matrix-sdk stays behind elementium-client" >&2
+echo "check-crate-boundaries: bevy stays in elementium-app, matrix-sdk behind elementium-client, the core sealed to photon-core" >&2
