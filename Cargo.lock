@@ -8606,6 +8606,8 @@ name = "photon-api"
 version = "0.1.0"
 dependencies = [
  "elementium-types",
+ "proc-macro2",
+ "syn 2.0.119",
  "trybuild",
 ]
 
