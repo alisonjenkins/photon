@@ -11,7 +11,10 @@ use photon_api::DraftId;
 use photon_api::drafts::{DraftEdit, DraftsApi};
 
 use crate::client_bridge::ClientHandle;
+use crate::ui::create_room::CreateRoomField;
 use crate::ui::focus::FocusSet;
+use crate::ui::sign_in::SignInField;
+use crate::ui::start_dm::StartDmField;
 
 /// The draft an `EditableText` shows.
 #[derive(Component, Debug, Default)]
@@ -97,6 +100,36 @@ fn sync_drafts(
     }
 }
 
+/// Give the form fields their drafts. The composer gives its own field its draft.
+fn bind_form_fields(
+    mut commands: Commands,
+    create_room: Query<(Entity, &CreateRoomField), Added<CreateRoomField>>,
+    start_dm: Query<Entity, Added<StartDmField>>,
+    sign_in: Query<(Entity, &SignInField), Added<SignInField>>,
+) {
+    for (entity, field) in &create_room {
+        let id = match field {
+            CreateRoomField::Name => DraftId::CreateRoomName,
+            CreateRoomField::Topic => DraftId::CreateRoomTopic,
+        };
+        commands.entity(entity).insert(DraftField::new(id));
+    }
+    for entity in &start_dm {
+        commands
+            .entity(entity)
+            .insert(DraftField::new(DraftId::StartDmUser));
+    }
+    for (entity, field) in &sign_in {
+        // A password is never a draft: it goes straight from the field to the core's sign-in.
+        let id = match field {
+            SignInField::Homeserver => DraftId::SignInHomeserver,
+            SignInField::Username => DraftId::SignInUsername,
+            SignInField::Password => continue,
+        };
+        commands.entity(entity).insert(DraftField::new(id));
+    }
+}
+
 /// Binds fields to drafts and keeps them in step.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DraftSyncPlugin;
@@ -107,6 +140,12 @@ pub struct DraftSyncSet;
 
 impl Plugin for DraftSyncPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, sync_drafts.in_set(DraftSyncSet).after(FocusSet));
+        app.add_systems(
+            Update,
+            (bind_form_fields, sync_drafts)
+                .chain()
+                .in_set(DraftSyncSet)
+                .after(FocusSet),
+        );
     }
 }
