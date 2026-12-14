@@ -10,6 +10,7 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use crate::session::SessionVm;
+use crate::timeline::TimelineVm;
 
 /// Why a GUI does not draw an area. Greppable, reviewable, zero-sized.
 pub trait Reason {
@@ -99,6 +100,15 @@ pub trait RoomListView {
 pub trait TimelineView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
     const SUPPORTED: bool = true;
+
+    /// Show the open room: its rows, who is typing, and where loading older history stands.
+    fn show_timeline(&mut self, timeline: &TimelineVm);
+}
+
+impl<R: Reason> TimelineView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_timeline(&mut self, _: &TimelineVm) {}
 }
 
 /// The message composer.
@@ -153,7 +163,6 @@ macro_rules! unsupported_views {
 
 unsupported_views!(
     RoomListView,
-    TimelineView,
     ComposerView,
     EncryptionView,
     CallView,
