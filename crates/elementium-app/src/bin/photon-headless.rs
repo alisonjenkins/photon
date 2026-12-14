@@ -133,7 +133,14 @@ fn fake_handle() -> Result<ClientHandle, String> {
 /// The real client over the platform's secret store, and the call owner that joins over it.
 #[cfg(target_os = "linux")]
 fn real_app(app: &mut App) -> Result<ClientHandle, String> {
-    let backends = platform::PlatformBackends::builder().build();
+    let builder = platform::PlatformBackends::builder();
+    // A test build can open the encrypted-file secret store without a prompt, like the app does.
+    #[cfg(feature = "test-control")]
+    let builder = match elementium_app::test_control::secret_passphrase_from_env() {
+        Some(passphrase) => builder.secret_passphrase(passphrase),
+        None => builder,
+    };
+    let backends = builder.build();
     if backends.vault.is_some() {
         return Err(
             "the secret store needs a passphrase, and headless has no prompt to ask for it"
