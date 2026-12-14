@@ -100,7 +100,22 @@ mod tests {
     }
     impl RoomsApi for Fake {}
     impl TimelineApi for Fake {}
-    impl DraftsApi for Fake {}
+    impl DraftsApi for Fake {
+        fn draft(&self, _: &crate::DraftId) -> crate::drafts::DraftVm {
+            unimplemented!()
+        }
+        fn edit_draft(
+            &self,
+            _: &crate::DraftId,
+            _: crate::drafts::DraftEdit,
+        ) -> Result<crate::drafts::DraftVm, crate::drafts::DraftError> {
+            unimplemented!()
+        }
+        fn clear_draft(&self, _: &crate::DraftId) {}
+        fn composer_draft_id(&self, _: &str, _: Option<&str>) -> crate::DraftId {
+            unimplemented!()
+        }
+    }
     impl EncryptionApi for Fake {}
     impl CallApi for Fake {}
     impl ShareApi for Fake {}
