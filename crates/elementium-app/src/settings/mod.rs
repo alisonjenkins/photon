@@ -15,12 +15,14 @@
 //!
 //! The screen itself is [`crate::ui::settings`]. The first pages are in [`sections`].
 
+pub mod mirror;
 pub mod pages;
 pub mod sections;
 pub mod store;
 
 use bevy::prelude::*;
 
+pub use mirror::Mirror;
 pub use pages::{
     Control, Edit, Page, PageInfo, Row, RowAction, SettingEdited, SettingsPages, publish_rows,
 };

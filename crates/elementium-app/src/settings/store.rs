@@ -82,7 +82,11 @@ pub(super) fn load<T: ResourceSetting>(dir: Res<SettingsDir>, mut value: ResMut<
 /// writes nothing.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-pub(super) fn save<T: ResourceSetting>(dir: Res<SettingsDir>, value: Res<T>, mut saved: Local<Option<T>>) {
+pub(super) fn save<T: ResourceSetting>(
+    dir: Res<SettingsDir>,
+    value: Res<T>,
+    mut saved: Local<Option<T>>,
+) {
     if saved.as_ref() == Some(&*value) {
         return;
     }

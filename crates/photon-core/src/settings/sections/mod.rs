@@ -1,0 +1,4 @@
+//! The settings pages whose data lives in the core. A GUI shows them from the published
+//! pages; the pages still on the Bevy side move here one at a time.
+
+pub mod notifications;
