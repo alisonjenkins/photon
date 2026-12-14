@@ -354,3 +354,7 @@ required-features = ["fake"]
 [[test]]
 name = "network_reconnect"
 required-features = ["fake"]
+
+[[test]]
+name = "headless_smoke"
+required-features = ["fake"]
