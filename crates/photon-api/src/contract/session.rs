@@ -47,6 +47,10 @@ fn suite<C: SessionSubject>() -> Contract<C> {
         .check("sso_sign_in_signs_in", sso_sign_in)
         .check("restore_after_a_sign_in_signs_in", restore_after_sign_in)
         .check("sign_out_hands_back_a_signed_out_session", sign_out)
+        .check(
+            "replacing_a_sign_in_never_shows_signed_out",
+            replace_never_signed_out,
+        )
 }
 
 fn entry<C: SessionSubject>(subject: &C) -> Result<Session<SignedOut>, String> {
@@ -127,6 +131,36 @@ fn restore_after_sign_in<C: SessionSubject>(subject: &C) -> Result<(), String> {
         return Err("the saved session was not restored".to_owned());
     };
     expect_eq("user", &restored.user().user_id, &first.user().user_id)
+}
+
+fn replace_never_signed_out<C: SessionSubject>(subject: &C) -> Result<(), String> {
+    let session = signed_out(subject)?;
+    let mut seen = Vec::new();
+    let mut record = |step: &'static str| {
+        seen.push((step, subject.session().snapshot().state.clone()));
+    };
+    let first = subject.sign_in_sso(session, subject.sso());
+    record("first sign-in started");
+    subject.replace_sign_in();
+    record("replace asked");
+    let Err(failed) = subject.block_on(first) else {
+        return Err("the replaced sign-in still signed in".to_owned());
+    };
+    record("first sign-in ended");
+    expect_eq("failure", &failed.failure, &SessionFailure::Cancelled)?;
+    let second = subject.sign_in_sso(failed.session, subject.sso());
+    record("second sign-in started");
+    subject
+        .block_on(second)
+        .map_err(|failed| format!("the replacing sign-in failed: {}", failed.failure))?;
+    record("second sign-in ended");
+    match seen
+        .iter()
+        .find(|(_, state)| *state == SessionState::SignedOut)
+    {
+        Some((step, _)) => Err(format!("the state was SignedOut after: {step}")),
+        None => Ok(()),
+    }
 }
 
 fn sign_out<C: SessionSubject>(subject: &C) -> Result<(), String> {

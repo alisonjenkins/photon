@@ -157,7 +157,7 @@ pub fn handle_sso_sign_in(
             SsoPress::Replace => {
                 tracing::info!("single sign-on pressed again; cancelling the waiting attempt");
                 driver.replace_with = Some(request.clone());
-                client.1.cancel_sign_in();
+                client.1.replace_sign_in();
             }
             SsoPress::Start => start_sso(&mut driver, &client, &bridge, request.clone()),
         }
@@ -272,8 +272,6 @@ pub fn mirror_session(
     driver.mirrored = version;
     let vm = core.session().snapshot();
     let next = match &vm.state {
-        // The cancelled attempt ends before its replacement starts; the panel stays busy.
-        SessionState::SignedOut if driver.replace_with.is_some() => AuthState::SigningIn,
         SessionState::SignedOut | SessionState::Failed(_) => AuthState::SignedOut,
         SessionState::SigningIn => AuthState::SigningIn,
         SessionState::SigningOut => AuthState::SigningOut,

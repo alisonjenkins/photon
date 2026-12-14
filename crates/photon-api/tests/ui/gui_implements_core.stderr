@@ -1,16 +1,16 @@
 error[E0432]: unresolved import `photon_api::sealed`
- --> tests/ui/gui_implements_core.rs:9:17
-  |
-9 | use photon_api::sealed::Sealed;
-  |                 ^^^^^^ could not find `sealed` in `photon_api`
-  |
+  --> tests/ui/gui_implements_core.rs:10:17
+   |
+10 | use photon_api::sealed::Sealed;
+   |                 ^^^^^^ could not find `sealed` in `photon_api`
+   |
 note: found an item that was configured out
- --> src/lib.rs
-  |
-  | #[cfg(feature = "implementor")]
-  |       ----------------------- the item is gated behind the `implementor` feature
-  | pub mod sealed {
-  |         ^^^^^^
+  --> src/lib.rs
+   |
+   | #[cfg(feature = "implementor")]
+   |       ----------------------- the item is gated behind the `implementor` feature
+   | pub mod sealed {
+   |         ^^^^^^
 
 error[E0277]: the trait bound `Gui: photon_api::core_api::private::Sealed` is not satisfied
   --> tests/ui/gui_implements_core.rs:33:21

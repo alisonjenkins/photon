@@ -258,6 +258,13 @@ pub trait SessionApi {
     /// [`SessionFailure::Cancelled`]. Does nothing when none is waiting.
     fn cancel_sign_in(&self);
 
+    /// Stop a single sign-on that waits on the browser because another sign-in starts at
+    /// once. Its future resolves with [`SessionFailure::Cancelled`] and the view-model
+    /// stays [`SessionState::SigningIn`], never showing signed out in between. The caller
+    /// then starts the next sign-in with the session it gets back. Does nothing when none
+    /// is waiting.
+    fn replace_sign_in(&self);
+
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain>;
 
     /// Check whether the homeserver has ended the session. Never blocks.

@@ -96,6 +96,10 @@ impl SessionApi for Fake {
         self.core.cancel_sign_in();
     }
 
+    fn replace_sign_in(&self) {
+        self.core.replace_sign_in();
+    }
+
     fn sign_out(
         &self,
         session: Session<SignedIn>,

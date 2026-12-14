@@ -136,6 +136,10 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.session.cancel_sso();
     }
 
+    fn replace_sign_in(&self) {
+        self.session.replace_sso();
+    }
+
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
         let shared = Arc::clone(&self.session);
         shared.show(SessionState::SigningOut, None);

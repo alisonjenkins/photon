@@ -90,6 +90,7 @@ mod tests {
             unimplemented!()
         }
         fn cancel_sign_in(&self) {}
+        fn replace_sign_in(&self) {}
         fn sign_out(&self, _: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
             unimplemented!()
         }
