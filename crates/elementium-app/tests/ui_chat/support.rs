@@ -22,7 +22,7 @@ pub use elementium_app::client_bridge::{
     OpenRoomRequested, OpenThreadRequested, OutgoingState, ReactionState, ReadReceiptState,
     RestoreRequested, RoomOpenState, RoomsState, SendFileRequested, SendMessageRequested,
     SignInError, SignInRequested, ThreadRef, ThreadState, TimelineState, ToggleReactionRequested,
-    TypingState, latest_remote_event,
+    TypingState,
 };
 pub use elementium_app::client_port::{ClientPortError, FakePort, Password, PasswordSignIn};
 pub use elementium_app::runtime::RuntimePlugin;
