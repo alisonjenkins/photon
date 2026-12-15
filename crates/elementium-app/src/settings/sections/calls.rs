@@ -146,6 +146,7 @@ impl Plugin for CallsPagePlugin {
             .register_setting::<VideoPrefs>()
             .add_settings_page(PAGE)
             .init_resource::<CallStatus>()
+            .init_resource::<GpuJpegSwitch>()
             .add_message::<OpenDevicePickerRequested>()
             .add_systems(Update, (act, apply_video_prefs, publish).chain());
     }
@@ -169,15 +170,31 @@ fn publish(
     );
 }
 
+/// Where the GPU JPEG choice goes: the codec's process-wide switch.
+///
+/// A resource rather than a direct call so a test can watch its own app's choice; every app in
+/// a test binary shares the codec's switch, and another test's app starting up would overwrite
+/// it.
+#[derive(Resource, Clone)]
+pub struct GpuJpegSwitch(pub std::sync::Arc<dyn Fn(bool) + Send + Sync>);
+
+impl Default for GpuJpegSwitch {
+    fn default() -> Self {
+        #[cfg(target_os = "linux")]
+        return Self(std::sync::Arc::new(
+            elementium_codec::hardware::set_gpu_jpeg_decode_allowed,
+        ));
+        #[cfg(not(target_os = "linux"))]
+        Self(std::sync::Arc::new(|_| {}))
+    }
+}
+
 /// Tell the codec what the user chose, at start-up and whenever it changes. Takes effect on
 /// the next camera frame, in a running call too.
 #[allow(clippy::needless_pass_by_value)]
-fn apply_video_prefs(video: Res<VideoPrefs>) {
+fn apply_video_prefs(video: Res<VideoPrefs>, switch: Res<GpuJpegSwitch>) {
     if video.is_changed() {
-        #[cfg(target_os = "linux")]
-        elementium_codec::hardware::set_gpu_jpeg_decode_allowed(video.gpu_jpeg_decode);
-        #[cfg(not(target_os = "linux"))]
-        let _ = &video;
+        (switch.0)(video.gpu_jpeg_decode);
     }
 }
 
@@ -302,7 +319,12 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn turning_the_switch_off_stops_the_codec_taking_jpegs() {
+        let codec = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         let mut app = App::new();
+        app.insert_resource(GpuJpegSwitch(std::sync::Arc::new({
+            let codec = std::sync::Arc::clone(&codec);
+            move |allowed| codec.store(allowed, std::sync::atomic::Ordering::Relaxed)
+        })));
         app.add_plugins((crate::settings::SettingsPlugin, CallsPagePlugin));
         app.update();
         app.world_mut().write_message(SettingEdited {
@@ -312,7 +334,10 @@ mod tests {
         });
         app.update();
         assert!(!app.world().resource::<VideoPrefs>().gpu_jpeg_decode);
-        assert!(!elementium_codec::hardware::gpu_jpeg_decode_allowed());
+        assert!(
+            !codec.load(std::sync::atomic::Ordering::Relaxed),
+            "turning the switch off did not reach the codec"
+        );
 
         app.world_mut().write_message(SettingEdited {
             page: PAGE.id,
@@ -321,5 +346,9 @@ mod tests {
         });
         app.update();
         assert!(app.world().resource::<VideoPrefs>().gpu_jpeg_decode);
+        assert!(
+            codec.load(std::sync::atomic::Ordering::Relaxed),
+            "turning the switch back on did not reach the codec"
+        );
     }
 }
