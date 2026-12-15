@@ -249,5 +249,8 @@ down).
   Move everything call-related, back-ends included (rejected: it makes the core native-only
   and breaks the wasm build). Leave the owner task in the app (rejected: `CallApi` could
   then only forward to Bevy).
+- **Staged.** `call/media_pipeline.rs` stays in the app until T049a: it encodes, scales,
+  resamples and decodes MJPEG through `elementium-codec` and `elementium-media`, and the
+  platform has no trait for that yet.
 - **Revisit when**: a back-end needs a type the platform traits cannot express.
 
