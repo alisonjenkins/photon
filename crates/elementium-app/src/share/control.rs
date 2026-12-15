@@ -245,7 +245,7 @@ impl AppShare {
         else {
             return Ok(());
         };
-        if audio::scope_shown(&shown).unwrap_or(AudioScope::NoAudio) == scope {
+        if shown.audio.scope().unwrap_or(AudioScope::NoAudio) == scope {
             return Ok(());
         }
         if scope != AudioScope::NoAudio && !self.share_audio_choices.contains(&scope) {
@@ -319,8 +319,7 @@ impl ShareState for AppShare {
         else {
             return false;
         };
-        let Some(current) = audio::scope_shown(&shown).filter(|scope| key_of(scope).is_some())
-        else {
+        let Some(current) = shown.audio.scope().filter(|scope| key_of(scope).is_some()) else {
             self.follower.reset();
             return false;
         };

@@ -28,7 +28,7 @@ mod unread;
 use std::sync::Arc;
 
 use crate::call::controls::CallControlRequest;
-pub use calls::{CallShared, CallSpawn, vm_of};
+pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
 use futures_util::future::{AbortHandle, Abortable};
