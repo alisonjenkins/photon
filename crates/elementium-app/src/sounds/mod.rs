@@ -5,27 +5,26 @@
 //! clip to the platform's [`SoundOutput`] through [`SoundBackend`]. Without a back-end (the
 //! browser build today, and headless tests) nothing plays.
 //!
-//! What triggers a sound lives here too, as plain readers of other features' state:
-//! - [`CallMembers`] changing: this device joining or leaving a call, or another person doing
-//!   so while this device is in it.
-//! - [`Mentioned`], written by the notification watcher when a room's mention count rises in a
-//!   room the user is not reading.
+//! What triggers a sound:
+//! - the core pushing [`Event::PlaySound`]: this device joining or leaving a call, or another
+//!   person doing so while this device is in it.
+//! - [`Mentioned`], written by the notification plugin when the core pushes a mention notice.
 //!
 //! Everything runs on change only: no timer, no frame is asked for.
 
 pub mod page;
 
-use crate::call::members::CallMembersRes;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use elementium_platform::sound::{SoundClip, SoundOutput};
+use photon_api::events::Event;
 use photon_core::sounds::Gate;
-pub use photon_core::sounds::{REPEAT_GAP, SoundId as Sound, call_change, synth};
+pub use photon_core::sounds::{REPEAT_GAP, SoundId as Sound, synth};
 
-use crate::call::members::CallMembers;
+use crate::core_events::{CoreEvent, CoreEventsPlugin, CoreEventsSet};
 use crate::notifications::Mentioned;
 pub use page::{SoundPrefs, SoundsPagePlugin};
 
@@ -74,10 +73,6 @@ impl Default for Throttle {
     }
 }
 
-/// The call members as last seen, to tell who came and went.
-#[derive(Resource, Debug, Default)]
-struct LastMembers(CallMembers);
-
 /// Sound effects: the triggers, the settings page, and playing through [`SoundBackend`].
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SoundsPlugin;
@@ -88,37 +83,30 @@ pub struct SoundTriggers;
 
 impl Plugin for SoundsPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<CoreEventsPlugin>() {
+            app.add_plugins(CoreEventsPlugin);
+        }
         app.add_plugins(SoundsPagePlugin)
             .add_message::<PlaySound>()
             .add_message::<Mentioned>()
-            .init_resource::<CallMembersRes>()
-            .init_resource::<LastMembers>()
             .init_resource::<Throttle>()
             .init_resource::<Clips>()
             .add_systems(
                 Update,
                 (
-                    (call_sounds, mention_sounds).in_set(SoundTriggers),
+                    (core_sounds.after(CoreEventsSet), mention_sounds).in_set(SoundTriggers),
                     play.after(SoundTriggers),
                 ),
             );
     }
 }
 
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-fn call_sounds(
-    members: Res<CallMembersRes>,
-    mut last: ResMut<LastMembers>,
-    mut sounds: MessageWriter<PlaySound>,
-) {
-    if !members.is_changed() || last.0 == members.0 {
-        return;
+fn core_sounds(mut events: MessageReader<CoreEvent>, mut sounds: MessageWriter<PlaySound>) {
+    for CoreEvent(event) in events.read() {
+        if let Event::PlaySound(sound) = event {
+            sounds.write(PlaySound(*sound));
+        }
     }
-    if let Some(sound) = call_change(&last.0, &members) {
-        sounds.write(PlaySound(sound));
-    }
-    last.0.clone_from(&members);
 }
 
 fn mention_sounds(mut mentions: MessageReader<Mentioned>, mut sounds: MessageWriter<PlaySound>) {
@@ -161,25 +149,10 @@ fn play(
 mod tests {
     use std::sync::Mutex;
 
-    use elementium_platform::call_media::ParticipantId;
     use elementium_platform::sound::SoundError;
 
     use super::*;
     use crate::settings::{Edit, SettingEdited};
-
-    fn id(user: &str, device: &str) -> ParticipantId {
-        ParticipantId {
-            user_id: user.to_owned(),
-            device_id: device.to_owned(),
-        }
-    }
-
-    fn held(others: &[ParticipantId]) -> CallMembers {
-        CallMembers {
-            own: Some(id("@me:x", "ME")),
-            others: others.to_vec(),
-        }
-    }
 
     /// Keeps what it was asked to play.
     #[derive(Default)]
@@ -226,9 +199,10 @@ mod tests {
     }
 
     #[test]
-    fn joining_a_call_plays_a_sound_and_an_unchanged_call_does_not() {
+    fn a_sound_the_core_pushes_plays_once() {
         let (mut app, recorder) = app();
-        app.insert_resource(CallMembersRes(held(&[id("@a:x", "A")])));
+        app.world_mut()
+            .write_message(CoreEvent(Event::PlaySound(Sound::CallJoin)));
         app.update();
         app.update();
         assert_eq!(played(&recorder).len(), 1);
@@ -259,7 +233,8 @@ mod tests {
             edit: Edit::Toggle(false),
         });
         app.update();
-        app.insert_resource(CallMembersRes(held(&[])));
+        app.world_mut()
+            .write_message(CoreEvent(Event::PlaySound(Sound::CallJoin)));
         app.update();
         assert!(played(&recorder).is_empty(), "all sounds are off");
     }

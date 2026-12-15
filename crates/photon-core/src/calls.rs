@@ -7,6 +7,7 @@ use elementium_platform::share_audio::AudioScope;
 use futures_channel::mpsc::{self, UnboundedSender};
 use futures_channel::oneshot;
 use photon_api::calls::{CallFailure, CallStatus, CallVm, MuteVm, ParticipantRow};
+use photon_api::events::Event;
 use photon_api::share::{SharePromptVm, ShareVm, SharedAudio, SharedVideo};
 use photon_api::{Observable, RoomId, UserId};
 use tracing::Instrument as _;
@@ -16,7 +17,9 @@ use crate::call::indicator::{AudioIndicator, VideoIndicator};
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
+use crate::events::Events;
 use crate::request_ui_wake;
+use crate::sounds::call_change;
 
 /// What a running call reports beyond [`CallVm`], and how often it changed.
 #[derive(Debug, Default)]
@@ -58,6 +61,8 @@ pub struct CallShared {
     task: Mutex<TaskSlot>,
     /// The running call's tiles, members, controls and the rest; see [`CallDetail`].
     detail: Mutex<DetailSlot>,
+    /// Where the join and leave sounds go.
+    events: Arc<Events>,
 }
 
 impl std::fmt::Debug for CallShared {
@@ -76,13 +81,21 @@ impl Default for CallShared {
 }
 
 impl CallShared {
+    /// A service whose sounds go nowhere, for a frontend with no core of its own.
     #[must_use]
     pub fn new() -> Self {
+        Self::with_events(Arc::default())
+    }
+
+    /// A service that pushes the call's join and leave sounds to `events`.
+    #[must_use]
+    pub(crate) fn with_events(events: Arc<Events>) -> Self {
         Self {
             vm: Observable::new(CallVm::default(), request_ui_wake),
             wiring: OnceLock::new(),
             task: Mutex::new(TaskSlot::default()),
             detail: Mutex::new(DetailSlot::default()),
+            events,
         }
     }
 
@@ -101,7 +114,8 @@ impl CallShared {
     }
 
     /// Replaces what the running call reports, whole, derives the view model from it and
-    /// asks the UI for a frame. The one place a call's state is written.
+    /// asks the UI for a frame. The one place a call's state is written, so the one place
+    /// that hears who came and went and pushes the sound for it.
     pub fn publish_detail(&self, detail: CallDetail) {
         let outcome = match &detail.call.state {
             CallState::Connected => Some(Ok(())),
@@ -111,10 +125,14 @@ impl CallShared {
         let vm = vm_of(&detail);
         // A panic elsewhere cannot leave the detail half-written: it is replaced whole.
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
+        let sound = call_change(&slot.detail.members, &detail.members);
         slot.detail = detail;
         slot.revision = slot.revision.wrapping_add(1);
         drop(slot);
         self.vm.publish(vm);
+        if let Some(sound) = sound {
+            self.events.push(Event::PlaySound(sound));
+        }
         if let Some(outcome) = outcome
             && let Some(waiter) = lock(&self.task).connected.take()
         {

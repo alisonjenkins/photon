@@ -88,7 +88,7 @@ impl<P> Core<P> {
             port,
             settings: SettingsService::in_memory(request_ui_wake),
             session: Arc::new(SessionShared::new(Arc::clone(&events))),
-            calls: Arc::new(CallShared::new()),
+            calls: Arc::new(CallShared::with_events(Arc::clone(&events))),
             encryption: Arc::new(EncryptionShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             rooms: Arc::new(RoomsShared::new()),
