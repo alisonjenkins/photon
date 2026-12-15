@@ -5,6 +5,8 @@ pub mod diagnostics;
 pub mod frames;
 pub mod indicator;
 pub mod keys;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod media_pipeline;
 pub mod members;
 pub mod mic_muted;
 pub mod owner;

@@ -5,7 +5,7 @@
 
 mod support;
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use elementium_client::UnreadCounts;
 use elementium_client::fake::{FakeClient, Operation};
@@ -15,7 +15,7 @@ use photon_api::rooms::{
     Membership, NewRoom, RoomKind, RoomRow, RoomsApi, RoomsFailure, RoomsVm, UnreadBadge,
 };
 use photon_api::session::{BoxFuture, Session, SessionApi, SignedIn, SignedOut};
-use photon_api::{Observable, ObservableList, RoomId};
+use photon_api::{ListDiff, Observable, ObservableList, RoomId};
 use photon_core::{Core, FakeCore, FakePort};
 use support::{block_on, signed_in};
 
@@ -338,4 +338,57 @@ fn signing_out_empties_the_list_and_the_results() {
     assert!(core.room_list().snapshot().is_empty());
     assert_eq!(*core.rooms().snapshot(), RoomsVm::default());
     assert!(core.room_summaries().snapshot().0.is_empty());
+}
+
+fn many_rooms(count: usize) -> Vec<RoomSummary> {
+    (0..count)
+        .map(|n| {
+            summary(
+                &format!("!room{n}:example.org"),
+                &format!("Room {n}"),
+                PortMembership::Joined,
+            )
+        })
+        .collect()
+}
+
+/// US5 scenario 2: one room changing in a list of 500 reaches the GUI as that one change, and
+/// the other rows keep the strings they had rather than new copies.
+#[test]
+fn one_room_changing_in_500_arrives_as_one_set() {
+    let rooms = many_rooms(500);
+    let client = rooms.iter().cloned().fold(
+        FakeClient::new().with_account(USER, PASSWORD),
+        |client, room| client.with_room(room, vec![]),
+    );
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+    let before = core.room_list().snapshot();
+    let version = core.room_list().version();
+
+    let mut changed = rooms;
+    changed[42].unread.messages = 1;
+    core.port().report_rooms(changed);
+    core.poll_room_list(&session);
+
+    let diffs = core
+        .room_list()
+        .diffs_since(version)
+        .expect("the log reaches back");
+    let [ListDiff::Set { index: 42, item }] = &*diffs else {
+        panic!("expected one Set at 42, got {} diffs", diffs.len());
+    };
+    assert_eq!(item.unread, UnreadBadge::Dot);
+    let after = core.room_list().snapshot();
+    assert_eq!(after.len(), 500);
+    for (index, (old, new)) in before.iter().zip(after.iter()).enumerate() {
+        if index != 42 {
+            assert!(
+                Arc::ptr_eq(&old.name, &new.name)
+                    && old.id.as_str().as_ptr() == new.id.as_str().as_ptr(),
+                "row {index} was copied though it did not change"
+            );
+        }
+    }
 }

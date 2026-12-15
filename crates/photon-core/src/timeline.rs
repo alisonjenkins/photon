@@ -90,6 +90,8 @@ struct State {
     anchor: Anchor,
     /// How many messages the room list counted unread when the room was shown.
     unread_at_open: u64,
+    /// The rows last published, so an unchanged message keeps its strings.
+    rows: present::RowCache,
 }
 
 /// What the timeline service shares with the futures it hands out.
@@ -135,8 +137,8 @@ impl TimelineShared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn publish(&self, state: &State) {
-        let rows = present::rows(&state.items);
+    fn publish(&self, state: &mut State) {
+        let rows = present::rows_reusing(&state.items, &mut state.rows);
         let (new_messages_line, new_messages) = unread::line(&rows, &state.items, &state.anchor);
         self.vm.publish(TimelineVm {
             room: state.room.as_deref().map(RoomId::new),
@@ -179,7 +181,7 @@ impl TimelineShared {
             unread_at_open,
             ..State::default()
         };
-        self.publish(&state);
+        self.publish(&mut state);
     }
 
     fn showing(state: &State) -> Option<Showing> {
@@ -199,7 +201,7 @@ impl TimelineShared {
     pub fn pump(&self, port: &(impl MessagesPort + TypingPort)) {
         let mut state = self.lock();
         if Self::drain(&mut state, port) {
-            self.publish(&state);
+            self.publish(&mut state);
         }
     }
 
@@ -219,7 +221,7 @@ impl TimelineShared {
     pub fn apply_batch(&self, update: TimelineUpdate) {
         let mut state = self.lock();
         if Self::apply_timeline(&mut state, update) {
-            self.publish(&state);
+            self.publish(&mut state);
         }
     }
 
@@ -273,7 +275,7 @@ impl TimelineShared {
         let anchor = unread::on_blur(&state.anchor, &state.items);
         if anchor != state.anchor {
             state.anchor = anchor;
-            self.publish(&state);
+            self.publish(&mut state);
         }
     }
 
@@ -294,7 +296,7 @@ impl TimelineShared {
         let showing = Self::showing(&state)?;
         state.loading_older = true;
         state.older_failed = false;
-        self.publish(&state);
+        self.publish(&mut state);
         Some(showing)
     }
 
@@ -309,7 +311,7 @@ impl TimelineShared {
         let mut state = self.lock();
         Self::drain(&mut state, port);
         if state.generation != showing.generation {
-            self.publish(&state);
+            self.publish(&mut state);
             return;
         }
         state.loading_older = false;
@@ -323,7 +325,7 @@ impl TimelineShared {
                 tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "older history not loaded");
             }
         }
-        self.publish(&state);
+        self.publish(&mut state);
     }
 
     /// Decide whether a receipt goes out now.
@@ -378,7 +380,7 @@ impl TimelineShared {
                 receipt.failures = receipt.failures.saturating_add(1);
             }
         }
-        self.publish(&state);
+        self.publish(&mut state);
     }
 }
 

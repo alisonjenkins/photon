@@ -37,7 +37,9 @@ use crate::secret::{
 use crate::share_audio::{AudioScope, ShareAudioBackend, ShareAudioCaps, ShareAudioError};
 use crate::xr::{XrCaps, XrError, XrEvent, XrEventSink, XrRuntime};
 
+mod call_encoders;
 mod encoded_share;
+pub use call_encoders::{FakeCallEncoders, FakeVideoPacket};
 pub use encoded_share::{FakeEncodedShareProvider, FakeEncodedShareSource};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

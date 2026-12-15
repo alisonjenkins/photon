@@ -12,6 +12,7 @@ use elementium_app::call::controls::{
     ShareError,
 };
 use elementium_app::call::media_pipeline::MediaPipeline;
+use elementium_app::call::native_encoders::NativeCallEncoders;
 use elementium_app::call::session::{CallSession, CallSessionConfig, MembershipPort};
 use elementium_app::call::state::ReconnectPolicy;
 use elementium_app::share::indicator::AudioIndicator;
@@ -175,7 +176,8 @@ async fn captured_frames_are_encoded_and_written_to_the_transport() {
             reconnect: ReconnectPolicy::default(),
         },
     );
-    let pipeline = Arc::new(MediaPipeline::start().expect("encoder threads"));
+    let pipeline =
+        Arc::new(MediaPipeline::start(Arc::new(NativeCallEncoders)).expect("encoder threads"));
     let mut controls = CallControls::new(
         Microphone(FakeAudioDevices::default()),
         Camera,
@@ -226,7 +228,8 @@ async fn a_share_whose_source_ends_is_sent_then_unpublished_and_reported() {
             reconnect: ReconnectPolicy::default(),
         },
     );
-    let pipeline = Arc::new(MediaPipeline::start().expect("encoder threads"));
+    let pipeline =
+        Arc::new(MediaPipeline::start(Arc::new(NativeCallEncoders)).expect("encoder threads"));
     let tap: Arc<dyn MediaTap> = Arc::<MediaPipeline>::clone(&pipeline);
     let mut controls = CallControls::new(
         Microphone(FakeAudioDevices::default()),
@@ -289,7 +292,8 @@ async fn screen_share_frames_are_written_under_the_screen_track_keys() {
             reconnect: ReconnectPolicy::default(),
         },
     );
-    let pipeline = Arc::new(MediaPipeline::start().expect("encoder threads"));
+    let pipeline =
+        Arc::new(MediaPipeline::start(Arc::new(NativeCallEncoders)).expect("encoder threads"));
     session.join(Duration::ZERO).await.unwrap();
     pipeline.bind(session.media_writer());
 
@@ -364,7 +368,8 @@ async fn sharing_ready_with(
             reconnect: ReconnectPolicy::default(),
         },
     );
-    let pipeline = Arc::new(MediaPipeline::start().expect("encoder threads"));
+    let pipeline =
+        Arc::new(MediaPipeline::start(Arc::new(NativeCallEncoders)).expect("encoder threads"));
     let screen = Arc::new(FakeScreenCapture::default());
     let capture: Arc<dyn ScreenCaptureBackend> = Arc::<FakeScreenCapture>::clone(&screen);
     let backends = ScreenBackends {
@@ -516,7 +521,7 @@ async fn a_share_without_audio_backends_or_sinks_is_unavailable() {
             reconnect: ReconnectPolicy::default(),
         },
     );
-    let pipeline = MediaPipeline::start().expect("encoder threads");
+    let pipeline = MediaPipeline::start(Arc::new(NativeCallEncoders)).expect("encoder threads");
     let mut controls = CallControls::new(
         Microphone(FakeAudioDevices::default()),
         Camera,

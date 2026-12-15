@@ -2,6 +2,9 @@
 //! names, one sentence per room change. No GUI toolkit in here, so every GUI shows the same
 //! words.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use elementium_client::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, Reaction, ReplyQuote, RoomChange, SendState, Sender,
@@ -421,10 +424,24 @@ const SAME_CALL_MS: u64 = 2 * 60 * 1_000;
 /// (Element Call sends the current and the legacy event together) and is left out.
 #[must_use]
 pub fn rows(items: &[TimelineItem]) -> Vec<TimelineRow> {
-    let mut day = None;
+    rows_reusing(items, &mut RowCache::default())
+}
+
+/// The rows built for the last update, by item id, each with the event it was built from.
+///
+/// An event that has not changed since gets its row back, strings and all, so an update to
+/// one message does not copy the text of every other message in the room.
+#[derive(Debug, Default)]
+pub struct RowCache(HashMap<String, (Box<EventItem>, TimelineRow)>);
+
+/// [`rows`], taking back from `cache` the row of each event that has not changed, and leaving
+/// in it the rows built now.
+pub fn rows_reusing(items: &[TimelineItem], cache: &mut RowCache) -> Vec<TimelineRow> {
+    let mut previous = std::mem::take(&mut cache.0);
+    let mut day: Option<String> = None;
     let mut rows: Vec<TimelineRow> = Vec::new();
     // The sender and time of the last call notice shown, until a message comes between.
-    let mut last_call: Option<(String, u64)> = None;
+    let mut last_call: Option<(Arc<str>, u64)> = None;
     for item in items {
         match &item.body {
             ItemBody::Event(event)
@@ -432,43 +449,30 @@ pub fn rows(items: &[TimelineItem]) -> Vec<TimelineRow> {
                     || is_unknown_room_state(event)
                     || says_nothing(event) => {}
             ItemBody::Event(event) => {
-                let sender = sender_name(event);
-                let kind = row_kind(event);
-                if kind == RowKind::Call {
+                let (kept, mut row) = match previous.remove_entry(&item.id) {
+                    Some((id, (old, row))) if *old == **event => (Some((id, old)), row),
+                    _ => (None, build_row(&item.id, event)),
+                };
+                let timestamp_ms = event.timestamp_ms;
+                if row.kind == RowKind::Call {
                     let repeat = day.is_none()
                         && last_call.as_ref().is_some_and(|(who, when)| {
-                            *who == sender
-                                && event.timestamp_ms.saturating_sub(*when) <= SAME_CALL_MS
+                            *who == row.sender && timestamp_ms.saturating_sub(*when) <= SAME_CALL_MS
                         });
                     if repeat {
+                        keep(cache, item, kept, row);
                         continue;
                     }
-                    last_call = Some((sender.clone(), event.timestamp_ms));
-                } else if kind == RowKind::Message || day.is_some() {
+                    last_call = Some((Arc::clone(&row.sender), timestamp_ms));
+                } else if row.kind == RowKind::Message || day.is_some() {
                     last_call = None;
                 }
-                rows.push(TimelineRow {
-                    id: item.id.as_str().into(),
-                    body: body_text(event, &sender).into(),
-                    time: format_time(event.timestamp_ms).into(),
-                    status: status(event),
-                    thread: thread_link(event),
-                    event_id: remote_id(event).map(EventId::new),
-                    quote: event
-                        .in_reply_to
-                        .as_ref()
-                        .map(|quote| quote_text(quote).into()),
-                    reactions: event.reactions.iter().map(chip).collect(),
-                    edited: event.edited,
-                    editable: is_editable(event),
-                    redact: (is_deletable(event) && kind == RowKind::Message)
-                        .then(CanRedact::granted),
-                    attachment: attachment(event),
-                    sender: sender.into(),
-                    day: day.take().map(Into::into),
-                    kind,
-                    mentions_me: event.highlighted && event.send_state.is_none(),
-                });
+                let opens = day.take();
+                if row.day.as_deref() != opens.as_deref() {
+                    row.day = opens.map(Into::into);
+                }
+                rows.push(row.clone());
+                keep(cache, item, kept, row);
             }
             ItemBody::DateDivider { timestamp_ms } => {
                 day = Some(format_day(*timestamp_ms));
@@ -477,4 +481,47 @@ pub fn rows(items: &[TimelineItem]) -> Vec<TimelineRow> {
         }
     }
     rows
+}
+
+/// Put `row` back in `cache` under `item`, with the event it was built from: the one taken
+/// out of the cache when it was reused, a copy of `item`'s otherwise.
+fn keep(
+    cache: &mut RowCache,
+    item: &TimelineItem,
+    reused: Option<(String, Box<EventItem>)>,
+    row: TimelineRow,
+) {
+    let (id, event) = match (reused, &item.body) {
+        (Some(kept), _) => kept,
+        (None, ItemBody::Event(event)) => (item.id.clone(), event.clone()),
+        (None, _) => return,
+    };
+    cache.0.insert(id, (event, row));
+}
+
+/// The row of `event`, whose item is `id`, before it is placed after a date divider.
+fn build_row(id: &str, event: &EventItem) -> TimelineRow {
+    let sender = sender_name(event);
+    let kind = row_kind(event);
+    TimelineRow {
+        id: id.into(),
+        body: body_text(event, &sender).into(),
+        time: format_time(event.timestamp_ms).into(),
+        status: status(event),
+        thread: thread_link(event),
+        event_id: remote_id(event).map(EventId::new),
+        quote: event
+            .in_reply_to
+            .as_ref()
+            .map(|quote| quote_text(quote).into()),
+        reactions: event.reactions.iter().map(chip).collect(),
+        edited: event.edited,
+        editable: is_editable(event),
+        redact: (is_deletable(event) && kind == RowKind::Message).then(CanRedact::granted),
+        attachment: attachment(event),
+        sender: sender.into(),
+        day: None,
+        kind,
+        mentions_me: event.highlighted && event.send_state.is_none(),
+    }
 }
