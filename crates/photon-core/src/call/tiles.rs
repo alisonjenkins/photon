@@ -1,6 +1,11 @@
 //! A video track that should have a tile.
 
-use elementium_platform::call_media::{FrameSlot, ParticipantId, TrackId, TrackKind};
+use elementium_matrixrtc::sfu_grant::SfuGrantProvider;
+use elementium_platform::call_media::{
+    CallMediaBackend, FrameSlot, ParticipantId, TrackId, TrackKind,
+};
+
+use super::session::{CallSession, MembershipPort};
 
 /// A video track that should have a tile.
 #[derive(Debug, Clone)]
@@ -10,4 +15,45 @@ pub struct TileTrack {
     /// `None` for the local preview.
     pub participant: Option<ParticipantId>,
     pub slot: FrameSlot,
+}
+
+const fn is_video(kind: TrackKind) -> bool {
+    matches!(kind, TrackKind::Camera | TrackKind::Screen)
+}
+
+/// The session's video tracks that have a frame slot: published ones first, then subscribed.
+///
+/// A remote camera turned off is left out, so its owner shows as an avatar rather than as the
+/// last frame the camera sent.
+#[must_use]
+pub fn tracks_of<M, G, S>(session: &CallSession<M, G, S>) -> Vec<TileTrack>
+where
+    M: CallMediaBackend,
+    G: SfuGrantProvider,
+    S: MembershipPort,
+{
+    let local = session
+        .published()
+        .iter()
+        .map(|(kind, id)| (None, *kind, id));
+    let cameras_on = session.camera_senders();
+    let remote = session
+        .subscribed()
+        .iter()
+        .filter(|(who, kind, _)| {
+            *kind != TrackKind::Camera || cameras_on.as_ref().is_none_or(|on| on.contains(who))
+        })
+        .map(|(who, kind, id)| (Some(who.clone()), *kind, id));
+    local
+        .chain(remote)
+        .filter(|(_, kind, _)| is_video(*kind))
+        .filter_map(|(participant, kind, id)| {
+            Some(TileTrack {
+                track_id: id.clone(),
+                kind,
+                participant,
+                slot: session.frame_slot(id)?,
+            })
+        })
+        .collect()
 }

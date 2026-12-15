@@ -23,8 +23,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
 
-use super::session::{CallSession, CallSessionError, LeaveReport, MembershipPort};
 use super::indicator::ShareIndicator;
+use super::session::{CallSession, CallSessionError, LeaveReport, MembershipPort};
 
 /// What the user asked of the call controls. A UI writes these; whatever owns the
 /// [`CallControls`] applies them with [`CallControls::apply`].

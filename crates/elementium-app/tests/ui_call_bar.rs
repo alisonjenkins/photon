@@ -39,11 +39,11 @@ fn app_in(state: CallState) -> App {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<Sent>()
         .add_systems(Update, collect)
-        .insert_resource(CallStatus {
+        .insert_resource(CallStatus(elementium_app::call::CoreCallStatus {
             room_id: Some("!room:example.test".to_owned()),
             state,
             participants: 0,
-        });
+        }));
     app.update();
     app
 }
@@ -193,11 +193,11 @@ fn a_letter_without_ctrl_and_shift_sends_nothing() {
 
 #[test]
 fn the_buttons_show_the_state_the_controls_report() {
-    let call = CallStatus {
+    let call = CallStatus(elementium_app::call::CoreCallStatus {
         room_id: None,
         state: CallState::Connected,
         participants: 0,
-    };
+    });
     let mut controls = ControlsStatus::default();
     let labels = |controls: &ControlsStatus| -> Vec<(&'static str, bool)> {
         view_model(&call, controls)
@@ -231,11 +231,11 @@ fn the_buttons_show_the_state_the_controls_report() {
 
 #[test]
 fn each_button_shows_an_icon_and_a_tone_for_its_state() {
-    let call = CallStatus {
+    let call = CallStatus(elementium_app::call::CoreCallStatus {
         room_id: None,
         state: CallState::Connected,
         participants: 0,
-    };
+    });
     let looks = |controls: &ControlsStatus| -> Vec<(CallIcon, ButtonTone)> {
         view_model(&call, controls)
             .expect("a connected call has a bar")
@@ -271,10 +271,12 @@ fn each_button_shows_an_icon_and_a_tone_for_its_state() {
 #[test]
 fn before_the_call_is_up_only_leave_is_offered_and_without_a_call_nothing() {
     let controls = ControlsStatus::default();
-    let call = |state| CallStatus {
-        room_id: None,
-        state,
-        participants: 0,
+    let call = |state| {
+        CallStatus(elementium_app::call::CoreCallStatus {
+            room_id: None,
+            state,
+            participants: 0,
+        })
     };
     let only_leave = |state| {
         view_model(&call(state), &controls)
@@ -656,11 +658,11 @@ fn sharing_two_streams(status: &mut ControlsStatus, audio: AudioIndicator) {
 }
 
 fn actions(controls: &ControlsStatus) -> Vec<CallBarAction> {
-    let call = CallStatus {
+    let call = CallStatus(elementium_app::call::CoreCallStatus {
         room_id: None,
         state: CallState::Connected,
         participants: 0,
-    };
+    });
     view_model(&call, controls)
         .expect("a connected call has a bar")
         .buttons
@@ -740,11 +742,12 @@ fn ctrl_shift_a_does_nothing_while_the_button_is_not_offered() {
 }
 
 fn call_in(app: &mut App, room_id: &str, state: CallState) {
-    *app.world_mut().resource_mut::<CallStatus>() = CallStatus {
-        room_id: Some(room_id.to_owned()),
-        state,
-        participants: 2,
-    };
+    *app.world_mut().resource_mut::<CallStatus>() =
+        CallStatus(elementium_app::call::CoreCallStatus {
+            room_id: Some(room_id.to_owned()),
+            state,
+            participants: 2,
+        });
 }
 
 #[test]
@@ -950,11 +953,11 @@ fn enter_elsewhere_does_not_toggle_follow() {
 }
 
 fn bar_actions(controls: &ControlsStatus) -> Vec<(CallBarAction, &'static str, bool)> {
-    let call = CallStatus {
+    let call = CallStatus(elementium_app::call::CoreCallStatus {
         room_id: None,
         state: CallState::Connected,
         participants: 0,
-    };
+    });
     view_model(&call, controls)
         .expect("a connected call has a bar")
         .buttons
@@ -1023,11 +1026,11 @@ fn the_obs_button_waits_then_shares_and_a_press_stops_either() {
         share_buttons(&controls),
         vec![(CallBarAction::ShareObs, "Sharing OBS", true)]
     );
-    let call = CallStatus {
+    let call = CallStatus(elementium_app::call::CoreCallStatus {
         room_id: None,
         state: CallState::Connected,
         participants: 0,
-    };
+    });
     let obs_icon = |controls: &ControlsStatus| {
         view_model(&call, controls).and_then(|view| {
             view.buttons

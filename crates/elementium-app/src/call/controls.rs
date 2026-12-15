@@ -7,10 +7,10 @@
 use bevy::prelude::*;
 
 pub use crate::share::control::{AppShare, ScreenBackends, ShareControlsExt, ShareError};
+use photon_core::call::controls::ControlsStatus as CoreControlsStatus;
 pub use photon_core::call::controls::{
     CallControlRequest, MediaTap, ShareChange, ShareControl, ShareState, error_chain,
 };
-use photon_core::call::controls::ControlsStatus as CoreControlsStatus;
 
 /// The call controls with the app's share code behind them.
 pub type CallControls<A, C> = photon_core::call::controls::CallControls<A, C, AppShare>;

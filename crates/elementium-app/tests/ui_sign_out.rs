@@ -196,11 +196,12 @@ fn card_open(app: &App) -> bool {
 }
 
 fn in_a_call(app: &mut App) {
-    *app.world_mut().resource_mut::<CallStatus>() = CallStatus {
-        room_id: Some(ROOM.to_owned()),
-        state: CallState::Connected,
-        participants: 2,
-    };
+    *app.world_mut().resource_mut::<CallStatus>() =
+        CallStatus(elementium_app::call::CoreCallStatus {
+            room_id: Some(ROOM.to_owned()),
+            state: CallState::Connected,
+            participants: 2,
+        });
     app.update();
 }
 

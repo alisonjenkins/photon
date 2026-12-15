@@ -874,10 +874,10 @@ fn start_join(
         });
     }
     // Forget the last call outcome, so a stale Failed is not read as this join.
-    *world.resource_mut::<CallStatus>() = CallStatus {
+    *world.resource_mut::<CallStatus>() = CallStatus(crate::call::CoreCallStatus {
         room_id: Some(room_id.clone()),
-        ..CallStatus::default()
-    };
+        ..crate::call::CoreCallStatus::default()
+    });
     world.write_message(CallJoinRequested {
         room_id: room_id.clone(),
     });

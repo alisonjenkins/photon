@@ -852,11 +852,11 @@ fn fake_call(
         user_id: user.to_owned(),
         device_id: "PREVIEW".to_owned(),
     };
-    *call = CallStatus {
+    *call = CallStatus(elementium_app::call::CoreCallStatus {
         room_id: Some(room_id),
         state: CallState::Connected,
         participants: 2,
-    };
+    });
     controls.microphone_live = true;
     if std::env::var_os("PREVIEW_SHARE").is_some() {
         share_a_tab(&mut controls);

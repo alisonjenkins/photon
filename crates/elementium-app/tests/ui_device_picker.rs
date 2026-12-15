@@ -90,11 +90,12 @@ fn in_a_call() -> App {
         .rooms
         .len()
         == 1));
-    *app.world_mut().resource_mut::<CallStatus>() = CallStatus {
-        room_id: Some(CALL_ROOM.to_owned()),
-        state: CallState::Connected,
-        participants: 2,
-    };
+    *app.world_mut().resource_mut::<CallStatus>() =
+        CallStatus(elementium_app::call::CoreCallStatus {
+            room_id: Some(CALL_ROOM.to_owned()),
+            state: CallState::Connected,
+            participants: 2,
+        });
     app.update();
     app
 }

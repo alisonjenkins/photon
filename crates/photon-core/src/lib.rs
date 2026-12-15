@@ -17,7 +17,7 @@ pub mod settings;
 
 use std::sync::Arc;
 
-use calls::CallShared;
+pub use calls::CallShared;
 use drafts::DraftStore;
 use futures_util::future::{AbortHandle, Abortable};
 use photon_api::calls::{Call, CallApi, CallVm, Idle, JoinFailed, Joined};
