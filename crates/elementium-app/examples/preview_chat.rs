@@ -27,6 +27,7 @@
 //! saves one once the room has shown, then quits. With `PREVIEW_CALL=1`,
 //! `PREVIEW_LIVE_VIDEO=30` keeps the camera tile playing at 30 frames a second.
 
+use elementium_app::call::members::{CallMembersRes, SpeakingRes};
 use std::sync::Arc;
 
 use bevy::prelude::*;
@@ -834,8 +835,8 @@ fn fake_call(
     mut shown: Local<bool>,
     mut call: ResMut<CallStatus>,
     mut controls: ResMut<ControlsStatus>,
-    mut members: ResMut<CallMembers>,
-    mut speaking: ResMut<Speaking>,
+    mut members: ResMut<CallMembersRes>,
+    mut speaking: ResMut<SpeakingRes>,
     mut mic_muted: ResMut<MicMuted>,
     mut roster: ResMut<TileRoster>,
     mut remote: ResMut<RemoteMediaRes>,
@@ -864,11 +865,11 @@ fn fake_call(
         participant("@sam:example.org"),
     ];
     others.extend(more_people().iter().map(|user| participant(user)));
-    *members = CallMembers {
+    members.0 = CallMembers {
         own: Some(participant(USER)),
         others,
     };
-    *speaking = Speaking::new(vec![participant("@alex:example.org")]);
+    speaking.0 = Speaking::new(vec![participant("@alex:example.org")]);
     // sam, and every third extra person, have their microphone off.
     let mut muted = vec!["@sam:example.org".to_owned()];
     muted.extend(more_people().into_iter().step_by(3));

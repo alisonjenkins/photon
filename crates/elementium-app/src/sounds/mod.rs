@@ -16,6 +16,7 @@
 pub mod page;
 pub mod synth;
 
+use crate::call::members::CallMembersRes;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -163,7 +164,7 @@ impl Plugin for SoundsPlugin {
         app.add_plugins(SoundsPagePlugin)
             .add_message::<PlaySound>()
             .add_message::<Mentioned>()
-            .init_resource::<CallMembers>()
+            .init_resource::<CallMembersRes>()
             .init_resource::<LastMembers>()
             .init_resource::<Throttle>()
             .init_resource::<Clips>()
@@ -180,11 +181,11 @@ impl Plugin for SoundsPlugin {
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn call_sounds(
-    members: Res<CallMembers>,
+    members: Res<CallMembersRes>,
     mut last: ResMut<LastMembers>,
     mut sounds: MessageWriter<PlaySound>,
 ) {
-    if !members.is_changed() || last.0 == *members {
+    if !members.is_changed() || last.0 == members.0 {
         return;
     }
     if let Some(sound) = call_change(&last.0, &members) {
@@ -357,7 +358,7 @@ mod tests {
     #[test]
     fn joining_a_call_plays_a_sound_and_an_unchanged_call_does_not() {
         let (mut app, recorder) = app();
-        app.insert_resource(held(&[id("@a:x", "A")]));
+        app.insert_resource(CallMembersRes(held(&[id("@a:x", "A")])));
         app.update();
         app.update();
         assert_eq!(played(&recorder).len(), 1);
@@ -388,7 +389,7 @@ mod tests {
             edit: Edit::Toggle(false),
         });
         app.update();
-        app.insert_resource(held(&[]));
+        app.insert_resource(CallMembersRes(held(&[])));
         app.update();
         assert!(played(&recorder).is_empty(), "all sounds are off");
     }

@@ -2,6 +2,7 @@
 
 pub mod diagnostics;
 pub mod keys;
+pub mod members;
 pub mod remote;
 pub mod session;
 pub mod state;

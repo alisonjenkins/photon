@@ -7,6 +7,7 @@
     clippy::unwrap_used
 )]
 
+use elementium_app::call::members::SpeakingRes;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
@@ -60,7 +61,7 @@ fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
 }
 
 fn speaking(world: &World) -> &Speaking {
-    world.resource::<Speaking>()
+    world.resource::<SpeakingRes>()
 }
 
 #[test]

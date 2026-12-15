@@ -7,10 +7,10 @@
     clippy::unwrap_used
 )]
 
+use elementium_app::call::members::CallMembersRes;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_app::call::members::CallMembers;
 use elementium_app::call::owner::CallOwnerPlugin;
 use elementium_app::call::owner::fake::FakeCallHarness;
 use elementium_app::call::state::CallState;
@@ -51,7 +51,7 @@ fn has_camera_tile_of(w: &World, who: &ParticipantId) -> bool {
 }
 
 fn is_member(w: &World, who: &ParticipantId) -> bool {
-    w.resource::<CallMembers>().others.contains(who)
+    w.resource::<CallMembersRes>().others.contains(who)
 }
 
 fn connected(harness: &FakeCallHarness) -> App {

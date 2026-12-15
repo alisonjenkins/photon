@@ -23,6 +23,7 @@
 //! Decided overnight, review: a reconnect attempt runs inside one call of the loop, so a leave
 //! pressed during an attempt takes effect when the attempt ends (the connect has its own timeout).
 
+use crate::call::members::{CallMembersRes, SpeakingRes};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -948,8 +949,8 @@ impl Plugin for CallOwnerPlugin {
             app.add_plugins(ControlsPlugin);
         }
         app.init_resource::<TileRoster>()
-            .init_resource::<CallMembers>()
-            .init_resource::<Speaking>()
+            .init_resource::<CallMembersRes>()
+            .init_resource::<SpeakingRes>()
             .init_resource::<MicMuted>()
             .init_resource::<RemoteMediaRes>()
             .insert_resource(CallOwner::new(Arc::clone(&self.builder)))
@@ -1018,8 +1019,8 @@ fn publish_status(
     mut call: ResMut<CallStatus>,
     mut controls: ResMut<ControlsStatus>,
     mut roster: ResMut<TileRoster>,
-    mut members: ResMut<CallMembers>,
-    mut speaking: ResMut<Speaking>,
+    mut members: ResMut<CallMembersRes>,
+    mut speaking: ResMut<SpeakingRes>,
     mut mic_muted: ResMut<MicMuted>,
     mut remote: ResMut<RemoteMediaRes>,
     mut seen: Local<u64>,
@@ -1031,11 +1032,11 @@ fn publish_status(
     *seen = revision;
     *call = snapshot.call;
     *controls = snapshot.controls;
-    if *members != snapshot.members {
-        *members = snapshot.members;
+    if members.0 != snapshot.members {
+        members.0 = snapshot.members;
     }
-    if *speaking != snapshot.speaking {
-        *speaking = snapshot.speaking;
+    if speaking.0 != snapshot.speaking {
+        speaking.0 = snapshot.speaking;
     }
     mic_muted.set_if_neq(snapshot.mic_muted);
     if remote.0 != snapshot.remote {

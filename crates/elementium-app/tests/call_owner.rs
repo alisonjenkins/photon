@@ -9,11 +9,11 @@
     clippy::unwrap_used
 )]
 
+use elementium_app::call::members::CallMembersRes;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use elementium_app::call::controls::{CallControlRequest, ControlsStatus};
-use elementium_app::call::members::CallMembers;
 use elementium_app::call::owner::CallOwnerPlugin;
 use elementium_app::call::owner::fake::FakeCallBuilder;
 use elementium_app::call::state::CallState;
@@ -136,21 +136,26 @@ fn a_second_join_while_in_a_call_is_ignored() {
 #[test]
 fn the_members_list_this_device_and_the_peer_and_empties_on_leave() {
     let mut app = app();
-    assert_eq!(app.world().resource::<CallMembers>().lines().len(), 0);
+    assert_eq!(app.world().resource::<CallMembersRes>().lines().len(), 0);
     join(&mut app);
-    let listed = run_until(&mut app, |w| w.resource::<CallMembers>().lines().len() == 2);
+    let listed = run_until(&mut app, |w| {
+        w.resource::<CallMembersRes>().lines().len() == 2
+    });
     assert!(
         listed,
         "members: {:?}",
-        app.world().resource::<CallMembers>()
+        app.world().resource::<CallMembersRes>()
     );
-    let lines = app.world().resource::<CallMembers>().lines();
+    let lines = app.world().resource::<CallMembersRes>().lines();
     assert!(lines[0].ends_with("(you)"), "{lines:?}");
     assert_eq!(lines[1], "@peer:example.test");
 
     app.world_mut().write_message(CallControlRequest::Leave);
     assert!(
-        run_until(&mut app, |w| w.resource::<CallMembers>().lines().is_empty()),
+        run_until(&mut app, |w| w
+            .resource::<CallMembersRes>()
+            .lines()
+            .is_empty()),
         "members stayed after leaving"
     );
 }
