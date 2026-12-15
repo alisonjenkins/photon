@@ -7,7 +7,6 @@
 
 mod arrive;
 mod history;
-mod unread;
 mod view;
 
 use std::collections::HashSet;
@@ -21,7 +20,6 @@ use crate::client_bridge::{BridgeSet, RoomOpenState, RoomsState, ThreadState, Ti
 
 pub use photon_api::timeline::RowKind;
 pub use photon_core::present::{format_day, format_time, preview, quote_text, replies_label};
-pub use unread::{Anchor, UnreadDivider, anchor_at_open, mark_unread};
 pub use view::{
     LINK_TEXT, MENTION_ROW, MentionTint, MessageLink, MessageRow, OpenFolds, ReplyQuoteText,
     TimelineViewPlugin, UnreadLine, UnreadPill, UnreadPillText,
@@ -502,6 +500,21 @@ fn thread_view(title: String, thread: &ThreadState) -> TimelineView {
     }
 }
 
+/// Put the core's "New messages" line on the row it goes above, with its count. A thread
+/// has no line.
+fn mark_new_messages(view: &mut TimelineView, timeline: &TimelineState) {
+    if view.in_thread {
+        return;
+    }
+    let Some(line) = &timeline.new_messages_line else {
+        return;
+    };
+    for row in &mut view.rows {
+        row.first_unread = row.event_id.as_ref() == Some(line);
+    }
+    view.new_messages = timeline.new_messages;
+}
+
 /// Keeps [`TimelineView`] current. No rendering.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TimelineLogicPlugin;
@@ -509,13 +522,7 @@ pub struct TimelineLogicPlugin;
 impl Plugin for TimelineLogicPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TimelineView>()
-            .init_resource::<UnreadDivider>()
-            .add_systems(
-                Update,
-                (unread::track_divider, update_view)
-                    .chain()
-                    .after(BridgeSet),
-            );
+            .add_systems(Update, update_view.after(BridgeSet));
     }
 }
 
@@ -526,22 +533,74 @@ fn update_view(
     timeline: Res<TimelineState>,
     rooms: Res<RoomsState>,
     thread: Res<ThreadState>,
-    divider: Res<UnreadDivider>,
     mut view: ResMut<TimelineView>,
 ) {
-    if !(open.is_changed()
-        || timeline.is_changed()
-        || rooms.is_changed()
-        || thread.is_changed()
-        || divider.is_changed())
-    {
+    if !(open.is_changed() || timeline.is_changed() || rooms.is_changed() || thread.is_changed()) {
         return;
     }
     let mut wanted = view_model(&open, &timeline, &rooms, &thread);
-    if !wanted.in_thread && divider.room_id == timeline.room_id {
-        wanted.new_messages = mark_unread(&mut wanted.rows, &timeline.items, &divider.anchor);
-    }
+    mark_new_messages(&mut wanted, &timeline);
     if *view != wanted {
         *view = wanted;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TimelineRow, TimelineView, mark_new_messages};
+    use crate::client_bridge::TimelineState;
+
+    fn view(in_thread: bool) -> TimelineView {
+        TimelineView {
+            rows: (1..=3)
+                .map(|n| TimelineRow {
+                    id: format!("item-{n}"),
+                    event_id: Some(format!("$e{n}")),
+                    ..TimelineRow::default()
+                })
+                .collect(),
+            in_thread,
+            ..TimelineView::default()
+        }
+    }
+
+    fn lined(view: &TimelineView) -> Vec<&str> {
+        view.rows
+            .iter()
+            .filter(|row| row.first_unread)
+            .map(|row| row.id.as_str())
+            .collect()
+    }
+
+    fn timeline(line: Option<&str>, count: usize) -> TimelineState {
+        TimelineState {
+            new_messages_line: line.map(str::to_owned),
+            new_messages: count,
+            ..TimelineState::default()
+        }
+    }
+
+    #[test]
+    fn the_line_goes_on_the_row_the_core_named() {
+        let mut room = view(false);
+        mark_new_messages(&mut room, &timeline(Some("$e2"), 2));
+        assert_eq!((lined(&room), room.new_messages), (vec!["item-2"], 2));
+    }
+
+    #[test]
+    fn no_line_without_one_from_the_core() {
+        let mut room = view(false);
+        mark_new_messages(&mut room, &timeline(None, 0));
+        assert_eq!((lined(&room), room.new_messages), (Vec::<&str>::new(), 0));
+    }
+
+    #[test]
+    fn a_thread_has_no_line() {
+        let mut thread = view(true);
+        mark_new_messages(&mut thread, &timeline(Some("$e2"), 2));
+        assert_eq!(
+            (lined(&thread), thread.new_messages),
+            (Vec::<&str>::new(), 0)
+        );
     }
 }

@@ -240,6 +240,10 @@ pub struct TimelineState {
     /// from the timeline the room had before it was opened again: they describe a list this
     /// one no longer is.
     pub synced: bool,
+    /// The event the "New messages" line goes above, as the core placed it; `None` for no line.
+    pub new_messages_line: Option<String>,
+    /// How many messages came in from the line on.
+    pub new_messages: usize,
     /// The version of the core's timeline view-model the items were last copied at.
     pub mirrored: u64,
 }
@@ -356,6 +360,7 @@ impl Plugin for ClientBridgePlugin {
                     rooms::poll_room_list,
                     rooms::mirror_rooms,
                     handle_open_room,
+                    forward_focus,
                     poll_timeline,
                     handle_close_thread,
                     handle_open_thread,
@@ -482,6 +487,25 @@ fn handle_open_room(
     );
 }
 
+/// Tells the core when the user can or cannot see the app: some window has focus, or there
+/// are no windows to have it. Runs only when a window changed.
+// Bevy systems take their parameters by value.
+#[allow(clippy::needless_pass_by_value)]
+fn forward_focus(
+    windows: Query<&Window>,
+    changed: Query<(), Changed<Window>>,
+    client: Res<ClientHandle>,
+    mut told: Local<Option<bool>>,
+) {
+    if told.is_some() && changed.is_empty() {
+        return;
+    }
+    let focused = windows.is_empty() || windows.iter().any(|window| window.focused);
+    if told.replace(focused) != Some(focused) {
+        client.core().focus_changed(focused);
+    }
+}
+
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn poll_timeline(
@@ -502,14 +526,13 @@ fn poll_timeline(
     let service = core.timeline_service();
     timeline.items = service.items();
     timeline.synced = service.synced();
-    timeline.error = core
-        .timeline()
-        .snapshot()
-        .failure
-        .map(|failure| ClientPortError::Failed {
-            operation: "Updating the timeline",
-            source: Box::new(failure),
-        });
+    let vm = core.timeline().snapshot();
+    timeline.new_messages_line = vm.new_messages_line.as_ref().map(ToString::to_string);
+    timeline.new_messages = vm.new_messages;
+    timeline.error = vm.failure.map(|failure| ClientPortError::Failed {
+        operation: "Updating the timeline",
+        source: Box::new(failure),
+    });
 }
 
 // Bevy systems take their parameters by value.
