@@ -129,7 +129,7 @@ closes a PR; tasks between two PR markers land together.
 
 ## Phase 7: US5 - Nothing is copied on the way to the screen (P2)
 
-- [ ] T049 [US5] Step 12: tests first (dhat allocation test: no per-frame allocation in the contract; geometry validation moved to core); `FrameSink` wired in core; Bevy's `call/picture.rs` upload behind `BevyFrontend::frames()` **PR**
+- [x] T049 [US5] Step 12: tests first (dhat allocation test: no per-frame allocation in the contract; geometry validation moved to core); `FrameSink` wired in core; Bevy's `call/picture.rs` upload behind `BevyFrontend::frames()` **PR**
 - [ ] T049a [US5] After T049: `elementium-platform` trait for encode, scale, resample and MJPEG decode, then move `call/media_pipeline.rs` into photon-core (it stays in the app until then, because it links `elementium-codec` and `elementium-media`, which R17 bans from the core) **PR**
 - [ ] T050 [US5] Step 12b codec: VAAPI decode exports DMA-BUF (`elementium-codec`, existing FFI module, spec 011 bar: bounds checks, fuzz target, fallback); fds cross the decoder sandbox channel (spec 010)
 - [ ] T051 [US5] Step 12b Bevy: import `GpuFrame` into wgpu 30 via wgpu-hal Vulkan external memory in one `unsafe` module with `// SAFETY:`; refusal reasons for non-Vulkan; counters `frames_imported_gpu`, `frames_cpu_copied`

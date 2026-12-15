@@ -37,7 +37,10 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
 use elementium_app::call::picture::{self, TileMaterial, TilePicture};
+use elementium_app::call::tile_frames::TileFrames;
 use elementium_types::{I420Frame, VideoPicture};
+use photon_api::frames::{FrameTarget, VideoTrack};
+use photon_api::ids::{DeviceId, UserId};
 
 /// Odd-sized, with padded strides, so the shader's addressing is exercised where it is
 /// easiest to get wrong.
@@ -105,7 +108,15 @@ fn main() -> ExitCode {
     target.asset_usage = RenderAssetUsages::RENDER_WORLD;
     let target = world.resource_mut::<Assets<Image>>().add(target);
 
-    let upload = picture::upload(VideoPicture::I420(frame)).expect("uploadable");
+    let tile = FrameTarget {
+        user: UserId::new("@check:example.org"),
+        device: DeviceId::new("CHECK"),
+        track: VideoTrack::Camera,
+    };
+    let mut frames = TileFrames::default();
+    photon_core::call::frames::show(&mut frames, &tile, &VideoPicture::I420(frame))
+        .expect("the core accepts the test picture");
+    let upload = frames.take(&tile).expect("the sink packed the picture");
     let layout = upload.layout;
     let pixels = world
         .resource_mut::<Assets<Image>>()

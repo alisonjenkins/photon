@@ -125,7 +125,7 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
                 participants: distinct_participants(session),
             },
             controls,
-            tiles: visible_tiles(tracks_of(session), session.playback()),
+            tiles: visible_tiles(tracks_of(session, &own), session.playback()),
             members,
             speaking: Speaking::new(session.active_speakers()),
             mic_muted,

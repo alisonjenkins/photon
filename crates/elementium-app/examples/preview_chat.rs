@@ -65,6 +65,8 @@ use elementium_client::{
 use elementium_platform::AudioScope;
 use elementium_platform::call_media::{FrameSlot, ParticipantId, TrackId, TrackKind};
 use elementium_types::VideoFrame;
+use photon_api::frames::VideoTrack;
+use photon_core::call::frames::target;
 
 const USER: &str = "@preview:example.org";
 const PASSWORD: &str = "preview";
@@ -915,6 +917,7 @@ fn fake_call(
         track_id: TrackId("preview-camera".to_owned()),
         kind: TrackKind::Camera,
         participant: Some(participant("@alex:example.org")),
+        target: target(&participant("@alex:example.org"), VideoTrack::Camera),
         slot,
     }];
     // `PREVIEW_WATCH` puts the share being watched on the stage: a watch party.
@@ -925,6 +928,7 @@ fn fake_call(
             track_id: TrackId("preview-screen".to_owned()),
             kind: TrackKind::Screen,
             participant: Some(participant("@alex:example.org")),
+            target: target(&participant("@alex:example.org"), VideoTrack::Screen),
             slot,
         });
     }
@@ -940,6 +944,7 @@ fn fake_call(
             track_id: TrackId(format!("preview-camera-{user}")),
             kind: TrackKind::Camera,
             participant: Some(participant(user)),
+            target: target(&participant(user), VideoTrack::Camera),
             slot,
         });
     }
@@ -975,13 +980,15 @@ fn watch_or_stop(
             remote.watching.sort();
             let slot = FrameSlot::default();
             slot.put(game_frame());
+            let sharer = ParticipantId {
+                user_id: user_id.clone(),
+                device_id: "PREVIEW".to_owned(),
+            };
             tracks.push(TileTrack {
                 track_id: TrackId("preview-screen".to_owned()),
                 kind: TrackKind::Screen,
-                participant: Some(ParticipantId {
-                    user_id: user_id.clone(),
-                    device_id: "PREVIEW".to_owned(),
-                }),
+                target: target(&sharer, VideoTrack::Screen),
+                participant: Some(sharer),
                 slot,
             });
         }

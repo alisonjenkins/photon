@@ -2,10 +2,11 @@
 //!
 //! The frame path is the one the T012 spike measured. The decoder, on its own thread, puts
 //! each decoded picture (I420, as it decoded it) in the track's [`FrameSlot`], replacing a
-//! picture nobody took. A system on the main thread takes the newest one, if any, and moves
-//! its buffer into the tile's `Image`, which the renderer uploads; the tile's material
-//! converts it to RGB on the GPU (see [`super::picture`]). Nothing queues, so a render thread that falls behind
-//! skips frames, and the render thread only ever waits for a pointer swap.
+//! picture nobody took. A system on the main thread takes the newest one, if any, and has the
+//! core check it and lend it to the call view's frame sink, which copies it into the tile's
+//! `Image`; the renderer uploads that, and the tile's material converts it to RGB on the GPU
+//! (see [`super::picture`]). Nothing queues, so a render thread that falls behind skips
+//! frames, and the render thread only ever waits for a pointer swap.
 //!
 //! [`TileRoster`] says which tracks have a tile; [`sync_tiles`] spawns and despawns tile
 //! entities to match, and [`upload_frames`] feeds them. The scene places a tile's mesh and
@@ -13,8 +14,12 @@
 
 use bevy::prelude::*;
 use elementium_platform::call_media::{FrameSlot, ParticipantId, TrackId, TrackKind};
+use photon_api::Frontend;
+use photon_api::frames::FrameTarget;
+use photon_api::frontend::CallView;
 
 use super::picture::{self, PictureLayout};
+use crate::frontend::BevyFrontend;
 
 /// What a tile shows before its first frame arrives.
 const PLACEHOLDER_RGBA: [u8; 4] = [0, 0, 0, 255];
@@ -56,6 +61,8 @@ pub struct VideoTile {
     pub track_id: TrackId,
     pub kind: TrackKind,
     pub participant: Option<ParticipantId>,
+    /// Where the core lends this tile's pictures.
+    pub target: FrameTarget,
     /// The picture's bytes, laid out as [`VideoTile::layout`] says. Draw it with
     /// [`super::picture::TileMaterial`]; it is not an RGB image.
     pub image: Handle<Image>,
@@ -128,6 +135,7 @@ pub fn sync_tiles(
             track_id: track.track_id.clone(),
             kind: track.kind,
             participant: track.participant.clone(),
+            target: track.target.clone(),
             image: images.add(picture::image(shown)),
             layout,
             slot: track.slot.clone(),
@@ -136,26 +144,30 @@ pub fn sync_tiles(
     }
 }
 
-/// Put each tile's newest picture in its image. A picture that is malformed or too large is
-/// dropped and logged; the tile keeps its last picture.
-pub fn upload_frames(mut tiles: Query<&mut VideoTile>, mut images: ResMut<Assets<Image>>) {
+/// Put each tile's newest picture in its image. A picture the core rejects (malformed, too
+/// large, still compressed) is dropped and logged; the tile keeps its last picture.
+pub fn upload_frames(
+    mut tiles: Query<&mut VideoTile>,
+    mut frontend: ResMut<BevyFrontend>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let call = frontend.call();
     for mut tile in &mut tiles {
         let Some(frame) = tile.slot.take() else {
             continue;
         };
-        let (width, height) = (frame.width(), frame.height());
-        let upload = match picture::upload(frame) {
-            Ok(upload) => upload,
-            Err(reason) => {
-                tracing::warn!(
-                    track_id = ?tile.track_id,
-                    width,
-                    height,
-                    %reason,
-                    "dropped a video frame"
-                );
-                continue;
-            }
+        if let Err(reason) = photon_core::call::frames::show(call.frames(), &tile.target, &frame) {
+            tracing::warn!(
+                track_id = ?tile.track_id,
+                width = frame.width(),
+                height = frame.height(),
+                %reason,
+                "dropped a video frame"
+            );
+            continue;
+        }
+        let Some(upload) = call.tile_frames().take(&tile.target) else {
+            continue;
         };
         let Some(mut image) = images.get_mut(&tile.image) else {
             continue;
@@ -194,6 +206,7 @@ pub struct TilesPlugin;
 impl Plugin for TilesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TileRoster>()
+            .init_resource::<BevyFrontend>()
             .add_systems(Update, (sync_tiles, upload_frames, report_watched).chain());
     }
 }

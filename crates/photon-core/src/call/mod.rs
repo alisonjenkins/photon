@@ -2,6 +2,7 @@
 
 pub mod controls;
 pub mod diagnostics;
+pub mod frames;
 pub mod indicator;
 pub mod keys;
 pub mod members;

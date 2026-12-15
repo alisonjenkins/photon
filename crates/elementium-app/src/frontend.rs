@@ -5,6 +5,7 @@
 //! same change that deletes the Bevy-side logic it replaces. When no `NotYetMoved` is left
 //! (task T045), the reason is deleted so it cannot be reused.
 
+use bevy::prelude::Resource;
 use photon_api::Frontend;
 use photon_api::frontend::{NotYetMoved, Unsupported};
 
@@ -21,7 +22,7 @@ use crate::ui::timeline::TimelinePanel;
 type Pending = Unsupported<NotYetMoved>;
 
 /// The Bevy GUI. Every view is [`Unsupported`] until its area moves.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Resource)]
 pub struct BevyFrontend {
     sign_in: SignInPanel,
     room_list: RoomListPanel,

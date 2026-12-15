@@ -411,17 +411,22 @@ mod lifecycle {
             .add_message::<CursorMoved>()
             .add_plugins((TilesPlugin, StagePlugin));
         add(&mut app);
-        app.world_mut()
-            .resource_mut::<TileRoster>()
-            .set(vec![TileTrack {
+        app.world_mut().resource_mut::<TileRoster>().set(vec![{
+            let sam = ParticipantId {
+                user_id: "@sam:example.org".to_owned(),
+                device_id: "D".to_owned(),
+            };
+            TileTrack {
                 track_id: TrackId(SCREEN.to_owned()),
                 kind: TrackKind::Screen,
-                participant: Some(ParticipantId {
-                    user_id: "@sam:example.org".to_owned(),
-                    device_id: "D".to_owned(),
-                }),
+                target: photon_core::call::frames::target(
+                    &sam,
+                    photon_api::frames::VideoTrack::Screen,
+                ),
+                participant: Some(sam),
                 slot: FrameSlot::default(),
-            }]);
+            }
+        }]);
         app.update();
         app
     }
