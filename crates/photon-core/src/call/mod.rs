@@ -5,6 +5,7 @@ pub mod keys;
 pub mod members;
 pub mod mic_muted;
 pub mod participants;
+pub mod presence_feed;
 pub mod remote;
 pub mod session;
 pub mod state;

@@ -10,73 +10,18 @@
 //! A failed read keeps the last count. A store blip should not flip the hint to "start a call";
 //! the next good read replaces it.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError};
 
 use bevy::prelude::*;
-use elementium_platform::call_media::ParticipantId;
 use futures_util::future::{AbortHandle, abortable};
 
-use super::participants::{CallMemberSource, SyncParticipants};
-use super::presence::{CallPresence, people};
+pub use photon_core::call::presence_feed::{
+    ClientPresence, PresenceFeed, PresenceReading, PresenceSlot, RoomParticipants, watch,
+};
+
+use super::presence::CallPresence;
 use crate::client_bridge::RoomOpenState;
-use crate::client_port::ClientPort;
 use crate::runtime::AsyncBridge;
-
-/// The participants feed of one room, over any membership source.
-pub type RoomParticipants = SyncParticipants<Box<dyn CallMemberSource>>;
-
-/// Watches who is in the call of a room.
-pub trait PresenceFeed: Send + Sync + 'static {
-    /// The participants feed of `room_id`, this device left out.
-    ///
-    /// # Errors
-    /// Why the room cannot be watched, such as no signed-in account.
-    fn watch(&self, room_id: &str) -> Result<RoomParticipants, String>;
-}
-
-/// [`PresenceFeed`] over the signed-in client's synced room state.
-#[derive(Clone)]
-pub struct ClientPresence {
-    port: Arc<dyn ClientPort + Send + Sync>,
-}
-
-impl std::fmt::Debug for ClientPresence {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ClientPresence").finish_non_exhaustive()
-    }
-}
-
-impl ClientPresence {
-    #[must_use]
-    pub fn new(port: Arc<dyn ClientPort + Send + Sync>) -> Self {
-        Self { port }
-    }
-}
-
-impl PresenceFeed for ClientPresence {
-    fn watch(&self, room_id: &str) -> Result<RoomParticipants, String> {
-        let account = self
-            .port
-            .call_account()
-            .map_err(|error| error.to_string())?;
-        Ok(SyncParticipants {
-            source: Box::new(account.member_watch(room_id)),
-            own: ParticipantId {
-                user_id: account.user_id,
-                device_id: account.device_id,
-            },
-        })
-    }
-}
-
-/// One reading handed from the watch task to the Bevy side.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Reading {
-    room_id: String,
-    people: usize,
-}
-
-type Slot = Arc<Mutex<Option<Reading>>>;
 
 /// The watch task of the open room. Dropping it stops the task.
 struct Watcher {
@@ -93,7 +38,7 @@ impl Drop for Watcher {
 #[derive(Resource)]
 struct PresenceWatch {
     feed: Arc<dyn PresenceFeed>,
-    slot: Slot,
+    slot: PresenceSlot,
     active: Option<Watcher>,
 }
 
@@ -118,34 +63,10 @@ impl Plugin for CallPresencePlugin {
             .init_resource::<RoomOpenState>()
             .insert_resource(PresenceWatch {
                 feed: Arc::clone(&self.feed),
-                slot: Slot::default(),
+                slot: PresenceSlot::default(),
                 active: None,
             })
             .add_systems(Update, (follow_room, publish).chain());
-    }
-}
-
-/// Writes each change in `room_id`'s call to `slot`, until it is aborted.
-async fn watch(participants: RoomParticipants, room_id: String, slot: Slot) {
-    let mut known = participants.next(None).await;
-    loop {
-        let reading = Reading {
-            room_id: room_id.clone(),
-            people: people(&known),
-        };
-        // Only a different reading is worth a frame.
-        let changed = {
-            let mut held = slot.lock().unwrap_or_else(PoisonError::into_inner);
-            let changed = held.as_ref() != Some(&reading);
-            if changed {
-                *held = Some(reading);
-            }
-            changed
-        };
-        if changed {
-            elementium_platform::ui_wake::request();
-        }
-        known = participants.next(Some(&known)).await;
     }
 }
 
