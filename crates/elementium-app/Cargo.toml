@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Standalone 3D Matrix client on Bevy (spec 009)"
+# The app, not the photon-headless test client, for a bare `cargo run -p elementium-app`.
+default-run = "elementium-app"
 
 [dependencies]
 # Only the parts of Bevy the app uses. The default set adds audio, gamepads (two threads polling

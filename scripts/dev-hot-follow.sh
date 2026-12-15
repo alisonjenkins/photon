@@ -109,7 +109,7 @@ start_dx() {
         export CARGO_BUILD_JOBS="$jobs" CARGO_MANIFEST_DIR="$worktree/crates/elementium-app"
         export OTEL_EXPORTER_OTLP_ENDPOINT="$otlp_endpoint"
         exec dx serve --hot-patch --interactive false --platform linux -p elementium-app \
-            --features hot
+            --bin elementium-app --features hot
     ) >>"$log" 2>&1 &
     dx_pid=$!
     say "event=dx_start pid=$dx_pid log=$log"
