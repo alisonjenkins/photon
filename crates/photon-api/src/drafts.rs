@@ -1,4 +1,5 @@
-//! Text drafts the core owns per field (spec 016, step 9).
+//! Text drafts the core owns per field (spec 016, step 9), and the mention list for them
+//! (step 8).
 //!
 //! A GUI keeps its own widget for the caret and the selection. It sends every change as a
 //! [`DraftEdit`] and reads the text back as a [`DraftVm`]. Passwords never become drafts.
@@ -6,6 +7,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::observable::Observable;
+use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{DraftId, UserId};
 
 /// A mention inside a draft: the bytes `start..end` of the text name `user`.
@@ -74,6 +77,55 @@ impl fmt::Display for DraftError {
 
 impl std::error::Error for DraftError {}
 
+/// The most people the mention list offers at once.
+pub const MENTION_ROWS: usize = 8;
+
+/// Someone the mention list offers: whom, the name a pick inserts, and their picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MentionCandidate {
+    pub user: UserId,
+    /// Their display name, or their user id when they have none or share it with another member.
+    pub name: Arc<str>,
+    /// Their picture's `mxc://` URI, if they set one.
+    pub avatar: Option<Arc<str>>,
+}
+
+/// The `@` being typed: its byte offset, the caret's, and the text between them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MentionQuery {
+    pub start: usize,
+    pub end: usize,
+    pub text: Arc<str>,
+}
+
+/// The mention list: the draft the caret is in, the `@` being typed there, and the members
+/// matching it, best first, at most [`MENTION_ROWS`]. No query means no list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MentionsVm {
+    pub draft: Option<DraftId>,
+    pub query: Option<MentionQuery>,
+    pub results: Arc<[MentionCandidate]>,
+}
+
+impl Default for MentionsVm {
+    fn default() -> Self {
+        Self {
+            draft: None,
+            query: None,
+            results: Arc::from([]),
+        }
+    }
+}
+
+/// A pick the core took: put `text` over bytes `start..end` of the field. The core's draft
+/// already holds the result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MentionPick {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+}
+
 /// What the core offers for drafts.
 pub trait DraftsApi {
     /// The id of the composer draft of `room`, or of the thread under `thread_root` in it.
@@ -88,8 +140,34 @@ pub trait DraftsApi {
     /// # Errors
     ///
     /// [`DraftError`] when the edit does not fit the text; the draft is unchanged.
+    ///
+    /// An edit that leaves the draft empty also forgets its picked mentions.
     fn edit_draft(&self, id: &DraftId, edit: DraftEdit) -> Result<DraftVm, DraftError>;
 
-    /// Forget the draft for `id`: after it is sent, or when its form closes.
+    /// Forget the draft for `id`: after it is sent, or when its form closes. Its picked
+    /// mentions go with it.
     fn clear_draft(&self, id: &DraftId);
+
+    /// The mention list, for the draft the caret was last reported in.
+    fn mentions(&self) -> &Observable<MentionsVm>;
+
+    /// The caret of the field holding draft `id` is at byte `caret` of the draft's text. The
+    /// core works out the `@` being typed there and publishes what matches in
+    /// [`Self::mentions`]. When a list opens, the room's members need reading: the future does
+    /// that and updates the list when it ends. A failed read leaves the list empty.
+    fn mention_caret(
+        &self,
+        s: &Session<SignedIn>,
+        id: &DraftId,
+        caret: usize,
+    ) -> Option<BoxFuture<()>>;
+
+    /// Pick `user` from the open list of draft `id`: the core replaces the `@` being typed with
+    /// their name and a space, remembers whom the name means, and closes the list. `None` when
+    /// the list does not offer `user` or the text changed under it.
+    fn pick_mention(&self, id: &DraftId, user: &UserId) -> Option<MentionPick>;
+
+    /// The mentions to send with draft `id` as its text is now: every whole-word place a name
+    /// picked into it still appears, longer names first, not overlapping, in text order.
+    fn outgoing_mentions(&self, id: &DraftId) -> Vec<MentionSpan>;
 }

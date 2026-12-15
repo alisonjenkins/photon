@@ -5,8 +5,11 @@
 
 use elementium_client::fake::FakeClient;
 use photon_api::contract::drafts::{DraftsSubject, drafts_contract};
-use photon_api::drafts::{DraftEdit, DraftError, DraftVm, DraftsApi, MentionSpan};
-use photon_api::{DraftId, UserId};
+use photon_api::drafts::{
+    DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionsVm,
+};
+use photon_api::session::{BoxFuture, Session, SignedIn};
+use photon_api::{DraftId, Observable, UserId};
 use photon_core::{Core, FakeCore, FakePort};
 
 struct Fake(FakeCore);
@@ -33,6 +36,27 @@ impl DraftsApi for Fake {
 
     fn composer_draft_id(&self, room: &str, thread_root: Option<&str>) -> DraftId {
         self.0.composer_draft_id(room, thread_root)
+    }
+
+    fn mentions(&self) -> &Observable<MentionsVm> {
+        self.0.mentions()
+    }
+
+    fn mention_caret(
+        &self,
+        s: &Session<SignedIn>,
+        id: &DraftId,
+        caret: usize,
+    ) -> Option<BoxFuture<()>> {
+        self.0.mention_caret(s, id, caret)
+    }
+
+    fn pick_mention(&self, id: &DraftId, user: &UserId) -> Option<MentionPick> {
+        self.0.pick_mention(id, user)
+    }
+
+    fn outgoing_mentions(&self, id: &DraftId) -> Vec<MentionSpan> {
+        self.0.outgoing_mentions(id)
     }
 }
 

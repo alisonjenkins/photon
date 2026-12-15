@@ -176,7 +176,7 @@ fn shown(app: &App) -> Vec<String> {
     if !picker.is_open() {
         return Vec::new();
     }
-    picker.results.iter().map(|c| c.name.clone()).collect()
+    picker.results.iter().map(|c| c.name.to_string()).collect()
 }
 
 fn tap(app: &mut App, key: KeyCode) {

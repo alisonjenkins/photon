@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle, TextEdit};
 use bevy::ui_widgets::TextInput;
+use elementium_client::Mention;
 use photon_api::DraftId;
 use photon_api::drafts::{DraftVm, DraftsApi};
 use photon_api::frontend::ComposerView;
@@ -29,7 +30,6 @@ use crate::client_bridge::{
 use crate::ui::draft_sync::{DraftField, DraftSyncSet};
 use crate::ui::edit::EditDraft;
 use crate::ui::focus::{FocusSet, FocusStop, UiFocus};
-use crate::ui::mentions::MentionDraft;
 use crate::ui::paste::PendingAttachment;
 use crate::ui::reply::ReplyDraft;
 use crate::ui::style::{FIELD_BACKGROUND, MUTED_TEXT, rounded};
@@ -121,6 +121,28 @@ fn shown_room_and_thread(
 pub fn compose(text: &str) -> Option<String> {
     let trimmed = text.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+/// The people picked from the mention list whose names are still in the message, placed in
+/// `body`: the core's draft holds `text`, and `body` is `text` with its surrounding blank space
+/// removed. None when the draft does not hold `text`, as its spans would not line up.
+fn sent_mentions(client: &ClientHandle, draft: &DraftId, text: &str, body: &str) -> Vec<Mention> {
+    let core = client.core();
+    if *core.draft(draft).text != *text {
+        tracing::warn!("composer draft out of step at send; message sent without mentions");
+        return Vec::new();
+    }
+    let offset = text.len().saturating_sub(text.trim_start().len());
+    let body_end = offset.saturating_add(body.len());
+    core.outgoing_mentions(draft)
+        .into_iter()
+        .filter(|span| span.start >= offset && span.end <= body_end)
+        .map(|span| Mention {
+            user_id: span.user.as_str().to_owned(),
+            start: span.start.saturating_sub(offset),
+            end: span.end.saturating_sub(offset),
+        })
+        .collect()
 }
 
 /// The line under the field: that a send is in progress, or why the last one failed.
@@ -303,7 +325,6 @@ fn submit_composer(
     mut outgoing: ResMut<OutgoingState>,
     draft: Res<ReplyDraft>,
     mut editing: ResMut<EditDraft>,
-    mentions: Option<Res<MentionDraft>>,
     client: Option<Res<ClientHandle>>,
     attachment: Option<ResMut<PendingAttachment>>,
     mut sent: ResMut<SentText>,
@@ -363,18 +384,20 @@ fn submit_composer(
         .as_ref()
         .filter(|reply| thread_root.is_none() && reply.room_id == room.room_id)
         .map(|reply| reply.event_id.clone());
+    let to = client.as_ref().map(|client| {
+        client
+            .core()
+            .composer_draft_id(&room.room_id, thread_root.as_deref())
+    });
+    let mentions = match (&client, &to) {
+        (Some(client), Some(to)) => sent_mentions(client, to, &text, &body),
+        _ => Vec::new(),
+    };
     *sent = SentText {
         text: Some(text),
-        to: client.map(|client| {
-            client
-                .core()
-                .composer_draft_id(&room.room_id, thread_root.as_deref())
-        }),
+        to,
         reply: in_reply_to.clone(),
     };
-    let mentions = mentions
-        .map(|draft| draft.mentions_in(&room.room_id, &body))
-        .unwrap_or_default();
     requests.write(SendMessageRequested {
         room_id: room.room_id.clone(),
         body,

@@ -1,0 +1,127 @@
+//! The mention list through `DraftsApi`, with no Bevy: the contract suite over the fake port.
+#![cfg(feature = "fake")]
+#![allow(clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use std::cell::Cell;
+
+use elementium_client::RoomMember;
+use elementium_client::fake::FakeClient;
+use photon_api::contract::mentions::{MentionsSubject, mentions_contract};
+use photon_api::drafts::{
+    DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionsVm,
+};
+use photon_api::session::{BoxFuture, Session, SignedIn};
+use photon_api::{DraftId, Observable, UserId};
+use photon_core::FakeCore;
+use support::{USER, block_on, fake_client, fake_core, fresh_signed_in, room_summary};
+
+struct Fake {
+    core: FakeCore,
+    client: FakeClient,
+    rooms: Cell<u32>,
+}
+
+impl Fake {
+    fn new() -> Self {
+        let client = fake_client();
+        Self {
+            core: fake_core(&client),
+            client,
+            rooms: Cell::new(0),
+        }
+    }
+}
+
+impl DraftsApi for Fake {
+    fn draft(&self, id: &DraftId) -> DraftVm {
+        self.core.draft(id)
+    }
+
+    fn edit_draft(&self, id: &DraftId, edit: DraftEdit) -> Result<DraftVm, DraftError> {
+        self.core.edit_draft(id, edit)
+    }
+
+    fn clear_draft(&self, id: &DraftId) {
+        self.core.clear_draft(id);
+    }
+
+    fn composer_draft_id(&self, room: &str, thread_root: Option<&str>) -> DraftId {
+        self.core.composer_draft_id(room, thread_root)
+    }
+
+    fn mentions(&self) -> &Observable<MentionsVm> {
+        self.core.mentions()
+    }
+
+    fn mention_caret(
+        &self,
+        s: &Session<SignedIn>,
+        id: &DraftId,
+        caret: usize,
+    ) -> Option<BoxFuture<()>> {
+        self.core.mention_caret(s, id, caret)
+    }
+
+    fn pick_mention(&self, id: &DraftId, user: &UserId) -> Option<MentionPick> {
+        self.core.pick_mention(id, user)
+    }
+
+    fn outgoing_mentions(&self, id: &DraftId) -> Vec<MentionSpan> {
+        self.core.outgoing_mentions(id)
+    }
+}
+
+impl MentionsSubject for Fake {
+    fn block_on<T>(&self, future: BoxFuture<T>) -> T {
+        block_on(future)
+    }
+
+    fn signed_in(&self) -> Session<SignedIn> {
+        fresh_signed_in(&self.core)
+    }
+
+    fn own_user_id(&self) -> String {
+        USER.to_owned()
+    }
+
+    fn room_with(&self, members: &[(&str, Option<&str>)]) -> String {
+        let n = self.rooms.get().saturating_add(1);
+        self.rooms.set(n);
+        let id = format!("!room{n}:example.org");
+        let mut list: Vec<RoomMember> = members
+            .iter()
+            .map(|(user_id, name)| RoomMember {
+                user_id: (*user_id).to_owned(),
+                display_name: name.map(ToOwned::to_owned),
+                avatar: None,
+            })
+            .collect();
+        list.push(RoomMember {
+            user_id: USER.to_owned(),
+            display_name: Some("Me".to_owned()),
+            avatar: None,
+        });
+        let _ = self
+            .client
+            .clone()
+            .with_room(room_summary(&id), Vec::new())
+            .with_members(&id, list);
+        id
+    }
+
+    fn user(&self, id: &str) -> UserId {
+        UserId::new(id)
+    }
+}
+
+#[test]
+fn the_fake_core_passes_the_mentions_contract() {
+    let result = mentions_contract(Fake::new);
+    assert!(
+        result.is_ok(),
+        "{}",
+        result.err().map(|f| f.to_string()).unwrap_or_default()
+    );
+}

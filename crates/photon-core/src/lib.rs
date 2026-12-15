@@ -11,6 +11,7 @@ pub mod client_port;
 mod drafts;
 mod encryption;
 pub mod links;
+mod mentions;
 pub mod present;
 mod rooms;
 pub mod runtime;
@@ -27,8 +28,11 @@ pub use calls::{CallShared, CallSpawn, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
 use futures_util::future::{AbortHandle, Abortable};
+use mentions::{Caret, MentionsShared};
 use photon_api::calls::{Call, CallApi, CallFailure, CallVm, Idle, JoinFailed, Joined};
-use photon_api::drafts::{DraftEdit, DraftError, DraftVm, DraftsApi};
+use photon_api::drafts::{
+    DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionsVm,
+};
 use photon_api::keymap::KeymapApi;
 use photon_api::sealed::Sealed;
 use photon_api::session::{
@@ -45,7 +49,7 @@ use session::SessionShared;
 use settings::SettingsService;
 use tracing::Instrument;
 
-use crate::client_port::{CallsPort, SessionPort};
+use crate::client_port::{CallsPort, RoomsPort, SessionPort};
 
 /// Ask the UI for a frame. The `fn()` every `Observable` of the core is built with:
 /// `photon-api` cannot name `elementium_platform::ui_wake` itself.
@@ -64,6 +68,7 @@ pub struct Core<P> {
     timeline: Arc<timeline::TimelineShared>,
     rooms: Arc<RoomsShared>,
     drafts: DraftStore,
+    mentions: Arc<MentionsShared>,
 }
 
 impl<P> Core<P> {
@@ -79,6 +84,7 @@ impl<P> Core<P> {
             timeline: Arc::new(timeline::TimelineShared::new()),
             rooms: Arc::new(RoomsShared::new()),
             drafts: DraftStore::default(),
+            mentions: Arc::new(MentionsShared::new()),
         };
         (core, Session::signed_out())
     }
@@ -214,7 +220,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         }
     }
 }
-impl<P> DraftsApi for Core<P> {
+impl<P: RoomsPort> DraftsApi for Core<P> {
     fn composer_draft_id(&self, room: &str, thread_root: Option<&str>) -> DraftId {
         let room = RoomId::new(room);
         match thread_root {
@@ -232,12 +238,92 @@ impl<P> DraftsApi for Core<P> {
 
     #[tracing::instrument(name = "drafts.edit", skip_all)]
     fn edit_draft(&self, id: &DraftId, edit: DraftEdit) -> Result<DraftVm, DraftError> {
-        self.drafts.edit(id, edit)
+        let draft = self.drafts.edit(id, edit)?;
+        if draft.text.is_empty() {
+            self.mentions.forget_picks(id);
+        }
+        Ok(draft)
     }
 
     #[tracing::instrument(name = "drafts.clear", skip_all)]
     fn clear_draft(&self, id: &DraftId) {
         self.drafts.clear(id);
+        self.mentions.forget(id);
+    }
+
+    fn mentions(&self) -> &Observable<MentionsVm> {
+        self.mentions.vm()
+    }
+
+    #[tracing::instrument(name = "mentions.caret", skip_all)]
+    fn mention_caret(
+        &self,
+        s: &Session<SignedIn>,
+        id: &DraftId,
+        caret: usize,
+    ) -> Option<photon_api::session::BoxFuture<()>> {
+        let text = self.drafts.get(id).text;
+        let Caret::ReadMembers(room) = self.mentions.caret(id, text, caret) else {
+            return None;
+        };
+        let read = self.port.room_members(room.as_str().to_owned());
+        let shared = Arc::clone(&self.mentions);
+        let own = s.user().user_id.clone();
+        Some(Box::pin(
+            async move {
+                let result = read.await;
+                shared.members_read(&room, &own, result);
+            }
+            .instrument(tracing::info_span!("mentions.members")),
+        ))
+    }
+
+    #[tracing::instrument(name = "mentions.pick", skip_all)]
+    fn pick_mention(&self, id: &DraftId, user: &UserId) -> Option<MentionPick> {
+        let (query, candidate) = self.mentions.offered(id, user)?;
+        let typed = format!("@{}", query.text);
+        if self.drafts.get(id).text.get(query.start..query.end) != Some(typed.as_str()) {
+            tracing::warn!("the draft changed under the mention list; pick dropped");
+            return None;
+        }
+        let text = format!("{} ", candidate.name);
+        let replaced = self
+            .drafts
+            .edit(
+                id,
+                DraftEdit::DeleteRange {
+                    start: query.start,
+                    end: query.end,
+                },
+            )
+            .and_then(|_| {
+                self.drafts.edit(
+                    id,
+                    DraftEdit::Insert {
+                        at: query.start,
+                        text: text.clone(),
+                    },
+                )
+            });
+        let draft = match replaced {
+            Ok(draft) => draft,
+            Err(error) => {
+                tracing::warn!(%error, "mention not put into the draft");
+                return None;
+            }
+        };
+        let caret = query.start.saturating_add(text.len());
+        self.mentions.picked(id, candidate, draft.text, caret);
+        tracing::info!(query_len = query.text.len(), "mention picked");
+        Some(MentionPick {
+            start: query.start,
+            end: query.end,
+            text,
+        })
+    }
+
+    fn outgoing_mentions(&self, id: &DraftId) -> Vec<MentionSpan> {
+        self.mentions.outgoing(id, &self.drafts.get(id).text)
     }
 }
 impl<P: CallsPort> CallApi for Core<P> {

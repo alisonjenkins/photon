@@ -216,6 +216,31 @@ impl DraftsApi for Gui {
     fn composer_draft_id(&self, _: &str, _: Option<&str>) -> photon_api::DraftId {
         unimplemented!()
     }
+
+    fn mentions(&self) -> &photon_api::Observable<photon_api::drafts::MentionsVm> {
+        unimplemented!()
+    }
+
+    fn mention_caret(
+        &self,
+        _: &Session<SignedIn>,
+        _: &photon_api::DraftId,
+        _: usize,
+    ) -> Option<BoxFuture<()>> {
+        unimplemented!()
+    }
+
+    fn pick_mention(
+        &self,
+        _: &photon_api::DraftId,
+        _: &photon_api::UserId,
+    ) -> Option<photon_api::drafts::MentionPick> {
+        unimplemented!()
+    }
+
+    fn outgoing_mentions(&self, _: &photon_api::DraftId) -> Vec<photon_api::drafts::MentionSpan> {
+        unimplemented!()
+    }
 }
 
 impl CallApi for Gui {
