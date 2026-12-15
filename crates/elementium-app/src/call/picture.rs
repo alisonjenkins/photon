@@ -242,6 +242,27 @@ pub fn rgba_layout(width: u32, height: u32) -> PictureLayout {
     }
 }
 
+/// A new black image for a converted GPU picture of `extent` to be copied into.
+///
+/// It carries bytes, unlike an uninitialised image: Bevy skips re-extracting an image with
+/// none that last had some, so a tile switching from pictures would keep its old texture.
+/// The bytes are sent once per size; the pictures arrive by GPU copy.
+#[must_use]
+pub fn gpu_image(extent: UVec2) -> Image {
+    // The importer caps each side at the device's texture limit, so this cannot overflow.
+    let bytes = u64::from(extent.x)
+        .checked_mul(u64::from(extent.y))
+        .and_then(|pixels| pixels.checked_mul(4))
+        .and_then(|bytes| usize::try_from(bytes).ok())
+        .unwrap_or(0);
+    image(Upload {
+        layout: rgba_layout(extent.x, extent.y),
+        format: RGBA_FORMAT,
+        extent,
+        data: vec![0; bytes],
+    })
+}
+
 /// A one-pixel picture of one colour, for a tile with nothing to show yet.
 #[must_use]
 pub fn solid(rgba: [u8; 4]) -> Upload {
