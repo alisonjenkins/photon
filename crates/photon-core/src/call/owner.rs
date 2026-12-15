@@ -46,6 +46,7 @@ use super::session::{CallSession, CallSessionError, MembershipPort};
 use super::state::{CallError, CallState, JoiningProgress, ReconnectPhase};
 use super::status::{CallDetail, CallStatus};
 use super::tiles::tracks_of;
+use super::waiting::Waiting;
 use crate::calls::CallShared;
 
 /// How often the connected call checks whether the media transport lost the SFU. Decided
@@ -138,7 +139,7 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
 
     let (mut known, mut diagnostics) =
         (Vec::<ParticipantId>::new(), DiagnosticsReporter::default());
-    let mut waiting = Vec::<(ParticipantId, TrackKind)>::new();
+    let mut waiting = Waiting::default();
     // `known` with each device's join, so a device that left and came back is told apart.
     let mut joined = Vec::<Joined>::new();
     let mut speaking = Speaking::default();
@@ -153,7 +154,7 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
             _ => None,
         };
         let connected = matches!(session.state(), CallState::Connected);
-        retry_resubscribes(&mut session, &known, &mut waiting);
+        retry_resubscribes(&mut session, &known, &mut waiting, keys.now());
         let request = if let Some(retry_at) = waiting_until {
             if let Some(request) = wait_back_off(&mut requests, &keys, retry_at).await {
                 request
@@ -182,7 +183,14 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
                     // Media before keys: the key sends are one homeserver request per device,
                     // and a slow one must not hold back the newcomers' tiles.
                     let before = known.clone();
-                    subscribe_new(&mut session, &mut known, &mut waiting, now_in_call).await;
+                    subscribe_new(
+                        &mut session,
+                        &mut known,
+                        &mut waiting,
+                        now_in_call,
+                        keys.now(),
+                    )
+                    .await;
                     report(&session, &controls);
                     keys.participants_changed(&before, &known).await;
                     continue;
@@ -202,8 +210,8 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
                     session.renew_membership(keys.now()).await;
                     let mut changed = speakers_changed(&session, &mut speaking);
                     changed |= microphones_changed(&session, &mut microphones);
-                    changed |= drop_left_sfu(&mut session, &known, &mut waiting);
-                    changed |= retry_waiting(&mut session, &mut waiting).await;
+                    changed |= drop_left_sfu(&mut session, &known, &mut waiting, keys.now());
+                    changed |= retry_waiting(&mut session, &mut waiting, keys.now()).await;
                     changed |= controls.end_share_if_gone(&mut session).await;
                     changed |= controls.start_stream_share_if_ready(&mut session).await;
                     changed |= controls.follow_share_audio(keys.now()).await;
@@ -589,7 +597,7 @@ where
 fn forget_rejoined<M, G, S>(
     session: &mut CallSession<M, G, S>,
     known: &mut Vec<ParticipantId>,
-    waiting: &mut Vec<(ParticipantId, TrackKind)>,
+    waiting: &mut Waiting,
     before: &[Joined],
     now: &[Joined],
 ) -> Vec<ParticipantId>
@@ -608,7 +616,7 @@ where
         tracing::info!(participant = ?member.participant, "participant joined the call anew");
         session.forget(&member.participant);
         known.retain(|participant| *participant != member.participant);
-        waiting.retain(|(participant, _)| *participant != member.participant);
+        waiting.retain(|participant| *participant != member.participant);
     }
     now.iter()
         .map(|member| member.participant.clone())
@@ -617,20 +625,21 @@ where
 
 /// Subscribes to every participant in `now_in_call` not yet in `known`. A Matrix membership
 /// often lands before that device has joined the SFU; those tracks go to `waiting` and
-/// [`retry_waiting`] tries them again. Any other failure is logged and not retried, so it
+/// [`retry_waiting`] tries them again, backing off. Any other failure is logged and not retried, so it
 /// cannot loop. A participant missing from `now_in_call` has left: their tracks are dropped, so
 /// their tiles go.
 async fn subscribe_new<M, G, S>(
     session: &mut CallSession<M, G, S>,
     known: &mut Vec<ParticipantId>,
-    waiting: &mut Vec<(ParticipantId, TrackKind)>,
+    waiting: &mut Waiting,
     now_in_call: Vec<ParticipantId>,
+    now: Duration,
 ) where
     M: CallMediaBackend,
     G: SfuGrantProvider,
     S: MembershipPort,
 {
-    waiting.retain(|(participant, _)| now_in_call.contains(participant));
+    waiting.retain(|participant| now_in_call.contains(participant));
     for participant in known.iter().filter(|p| !now_in_call.contains(p)) {
         session.forget(participant);
     }
@@ -639,7 +648,9 @@ async fn subscribe_new<M, G, S>(
             continue;
         }
         for track in SUBSCRIBED_TRACKS {
-            subscribe_or_wait(session, waiting, participant.clone(), track).await;
+            if try_subscribe(session, participant.clone(), track).await == Tried::NotOnSfu {
+                waiting.add(participant.clone(), track, now);
+            }
         }
     }
     *known = now_in_call;
@@ -651,7 +662,8 @@ async fn subscribe_new<M, G, S>(
 fn drop_left_sfu<M, G, S>(
     session: &mut CallSession<M, G, S>,
     known: &[ParticipantId],
-    waiting: &mut Vec<(ParticipantId, TrackKind)>,
+    waiting: &mut Waiting,
+    now: Duration,
 ) -> bool
 where
     M: CallMediaBackend,
@@ -669,10 +681,7 @@ where
             continue;
         }
         for track in SUBSCRIBED_TRACKS {
-            let entry = (participant.clone(), track);
-            if !waiting.contains(&entry) {
-                waiting.push(entry);
-            }
+            waiting.add(participant.clone(), track, now);
         }
     }
     !gone.is_empty()
@@ -685,45 +694,61 @@ where
 fn retry_resubscribes<M, G, S>(
     session: &mut CallSession<M, G, S>,
     known: &[ParticipantId],
-    waiting: &mut Vec<(ParticipantId, TrackKind)>,
+    waiting: &mut Waiting,
+    now: Duration,
 ) where
     M: CallMediaBackend,
     G: SfuGrantProvider,
     S: MembershipPort,
 {
-    for entry in session.take_resubscribe_failed() {
-        if known.contains(&entry.0) && !waiting.contains(&entry) {
-            waiting.push(entry);
+    for (participant, track) in session.take_resubscribe_failed() {
+        if known.contains(&participant) {
+            waiting.add(participant, track, now);
         }
     }
 }
 
-/// Tries every track in `waiting` again. Returns whether any subscription went through, so
-/// the caller knows a new tile may be up.
+/// Tries again the tracks in `waiting` whose wait is over, and at once those of anyone the SFU
+/// reports present. Returns whether any left `waiting`, so the caller knows a new tile may be
+/// up.
 async fn retry_waiting<M, G, S>(
     session: &mut CallSession<M, G, S>,
-    waiting: &mut Vec<(ParticipantId, TrackKind)>,
+    waiting: &mut Waiting,
+    now: Duration,
 ) -> bool
 where
     M: CallMediaBackend,
     G: SfuGrantProvider,
     S: MembershipPort,
 {
-    let before = waiting.len();
-    for (participant, track) in std::mem::take(waiting) {
-        subscribe_or_wait(session, waiting, participant, track).await;
+    let due = waiting.take_due(now, |participant| session.on_sfu(participant) == Some(true));
+    let mut changed = false;
+    for entry in due {
+        match try_subscribe(session, entry.participant.clone(), entry.track).await {
+            Tried::NotOnSfu => waiting.again(entry, now),
+            Tried::Subscribed | Tried::Failed => changed = true,
+        }
     }
-    waiting.len() < before
+    changed
 }
 
-/// Subscribes to one track. A participant not on the SFU yet goes to `waiting`; any other
-/// failure is logged once and dropped.
-async fn subscribe_or_wait<M, G, S>(
+/// How one subscribe went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tried {
+    Subscribed,
+    /// The participant is not on the SFU yet: worth retrying.
+    NotOnSfu,
+    /// Any other failure, logged; not retried, so it cannot loop.
+    Failed,
+}
+
+/// Subscribes to one track.
+async fn try_subscribe<M, G, S>(
     session: &mut CallSession<M, G, S>,
-    waiting: &mut Vec<(ParticipantId, TrackKind)>,
     participant: ParticipantId,
     track: TrackKind,
-) where
+) -> Tried
+where
     M: CallMediaBackend,
     G: SfuGrantProvider,
     S: MembershipPort,
@@ -731,6 +756,7 @@ async fn subscribe_or_wait<M, G, S>(
     match session.subscribe(participant.clone(), track).await {
         Ok(_) => {
             tracing::debug!(?participant, ?track, "subscribed to a remote track");
+            Tried::Subscribed
         }
         Err(CallSessionError::Subscribe {
             source: SessionError::ParticipantNotFound { .. },
@@ -741,10 +767,11 @@ async fn subscribe_or_wait<M, G, S>(
                 ?track,
                 "participant not on the SFU yet; will retry"
             );
-            waiting.push((participant, track));
+            Tried::NotOnSfu
         }
         Err(error) => {
             tracing::warn!(?participant, ?track, %error, "subscribing to a remote track failed");
+            Tried::Failed
         }
     }
 }
