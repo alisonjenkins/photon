@@ -5,6 +5,8 @@ pub mod controls;
 pub mod devices;
 pub use photon_core::call::diagnostics;
 pub mod focused;
+#[cfg(target_os = "linux")]
+pub mod gpu_import;
 pub use photon_core::call::keys;
 #[cfg(target_os = "linux")]
 pub use photon_core::call::media_pipeline;
