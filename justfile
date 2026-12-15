@@ -131,13 +131,23 @@ clean-merged *args:
 # What the PR check runs (.github/workflows/ci.yml). Clippy builds every crate, so it also
 # covers `cargo check`. Not yet included: fmt-check (the tree is not rustfmt-clean),
 # check-no-platform-cfg (27 platform cfgs in elementium-app sit outside platform.rs), tests
-# other than smoke, and the release build in check-release-static.
+# outside elementium-app, and the release build in check-release-static.
 ci: check-crate-boundaries check-view-traits lint smoke
 
-# Start the app once, headless, over the client fake: catches start-up panics such as a bundle
-# holding two of one component. No D-Bus, so the keyring is never reached.
+# Every elementium-app test over the client fake, app_assembly (start the app once, headless)
+# included. No D-Bus, so the keyring is never reached; ALSA's default is a null sink, so no
+# test can make a sound.
 smoke:
-    DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent cargo test -p elementium-app --features fake --test app_assembly
+    #!/usr/bin/env bash
+    set -euo pipefail
+    asound=$(mktemp)
+    runtime=$(mktemp -d)
+    trap 'rm -rf "$asound" "$runtime"' EXIT
+    echo 'pcm.!default { type null }' > "$asound"
+    env -u PULSE_SERVER -u PIPEWIRE_REMOTE -u WAYLAND_DISPLAY -u DISPLAY \
+        DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent ALSA_CONFIG_PATH="$asound" \
+        XDG_RUNTIME_DIR="$runtime" \
+        cargo test -p elementium-app --features fake
 
 # Run clippy lints over every target, tests included; most UI tests need the client fake
 lint:
