@@ -40,6 +40,8 @@ mod fade;
 mod view;
 
 use crate::call::members::CallMembersRes;
+use photon_api::strings::MessageId;
+use photon_core::strings;
 use std::time::Duration;
 
 use bevy::prelude::*;
@@ -135,21 +137,21 @@ impl CallBarAction {
     #[must_use]
     pub fn label(self, controls: &ControlsStatus) -> &'static str {
         match self {
-            Self::Microphone if controls.microphone_live => "Mic on",
-            Self::Microphone => "Mic off",
-            Self::Camera if controls.camera_live => "Camera on",
-            Self::Camera => "Camera off",
-            Self::Share if controls.screen_live => "Sharing",
-            Self::Share => "Share screen",
-            Self::ShareObs if controls.stream_waiting => "Waiting for OBS",
-            Self::ShareObs if controls.stream_transcoded => "OBS, re-encoding",
-            Self::ShareObs if sharing_stream(controls) => "Sharing OBS",
-            Self::ShareObs => "Share OBS",
-            Self::ShareAudio if share_audio_on(controls) => "Audio on",
-            Self::ShareAudio => "Audio off",
-            Self::FollowTab if controls.follow_active_tab => "Following tab",
-            Self::FollowTab => "Follow tab",
-            Self::Leave => "Leave",
+            Self::Microphone if controls.microphone_live => strings::text(MessageId::MicOn),
+            Self::Microphone => strings::text(MessageId::MicOff),
+            Self::Camera if controls.camera_live => strings::text(MessageId::CameraOn),
+            Self::Camera => strings::text(MessageId::CameraOff),
+            Self::Share if controls.screen_live => strings::text(MessageId::Sharing),
+            Self::Share => strings::text(MessageId::ShareScreen),
+            Self::ShareObs if controls.stream_waiting => strings::text(MessageId::WaitingForObs),
+            Self::ShareObs if controls.stream_transcoded => strings::text(MessageId::ObsReencoding),
+            Self::ShareObs if sharing_stream(controls) => strings::text(MessageId::SharingObs),
+            Self::ShareObs => strings::text(MessageId::ShareObs),
+            Self::ShareAudio if share_audio_on(controls) => strings::text(MessageId::ShareAudioOn),
+            Self::ShareAudio => strings::text(MessageId::ShareAudioOff),
+            Self::FollowTab if controls.follow_active_tab => strings::text(MessageId::FollowingTab),
+            Self::FollowTab => strings::text(MessageId::FollowTab),
+            Self::Leave => strings::text(MessageId::Leave),
         }
     }
 
@@ -399,13 +401,13 @@ pub fn join_label(
     presence: &CallPresence,
 ) -> Option<&'static str> {
     if call_elsewhere(call, room).is_some() {
-        return Some("Back to call");
+        return Some(strings::text(MessageId::BackToCall));
     }
     joinable_room(call, room).map(|room_id| {
         if presence.people_in(room_id) == 0 {
-            "Start call"
+            strings::text(MessageId::StartCall)
         } else {
-            "Join call"
+            strings::text(MessageId::JoinCall)
         }
     })
 }
