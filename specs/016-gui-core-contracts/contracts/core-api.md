@@ -39,6 +39,20 @@ pub trait TimelineApi {
     fn focus_changed(&self, focused: bool);
 }
 
+pub trait DraftsApi {
+    fn composer_draft_id(&self, room: &str, thread_root: Option<&str>) -> DraftId;
+    fn draft(&self, id: &DraftId) -> DraftVm;
+    fn edit_draft(&self, id: &DraftId, edit: DraftEdit) -> Result<DraftVm, DraftError>;
+    fn clear_draft(&self, id: &DraftId);
+    // Mention autocomplete (step 8c): the GUI reports the caret, the core finds the `@`
+    // word, reads the room's members once per room and publishes the ranked list.
+    fn mentions(&self) -> &Observable<MentionsVm>;
+    fn mention_caret(&self, s: &Session<SignedIn>, id: &DraftId, caret: usize)
+        -> Option<BoxFuture<()>>;          // Some: a members read the GUI must run
+    fn pick_mention(&self, id: &DraftId, user: &UserId) -> Option<MentionPick>;
+    fn outgoing_mentions(&self, id: &DraftId) -> Vec<MentionSpan>;
+}
+
 pub trait CallApi {
     fn call(&self) -> &Observable<CallVm>;
     // join/leave/mute live on Call<S>

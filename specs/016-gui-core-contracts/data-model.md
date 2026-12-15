@@ -49,6 +49,7 @@ Only `Session<SignedIn>` exposes rooms, timeline, send and encryption handles. O
 | `RoomListVm` | `ObservableList<RoomRow>`; `RoomRow { id, name: Arc<str>, avatar, unread: UnreadBadge, mentions: u32, in_call: bool, order_key }` | sorting done in core (FR-025) |
 | `TimelineVm` | `room: RoomId`, `ObservableList<TimelineRow>`, `new_messages_line: Option<EventId>`, `typing: Arc<[UserSummary]>`, `at_start: bool` | rows carry formatted time and display names, ready to draw |
 | `DraftVm` | `text: Arc<str>`, `mentions: Arc<[MentionSpan]>` per `DraftId` | |
+| `MentionsVm` | `draft: Option<DraftId>`, `query: Option<MentionQuery { start, end, text }>`, `results: Arc<[MentionCandidate { user, name, avatar }]>` | one list, for the draft whose caret is in an `@` word; at most `MENTION_ROWS` results, the signed-in user left out. The highlight and Escape stay in the GUI |
 | `EncryptionVm` | `status`, `verification: Option<VerificationVm>`, `recovery: RecoveryState` | no keys |
 | `CallVm` | `status: CallStatus { Idle, Joining, Connected, Reconnecting{retry_at}, Failed(CallFailure) }`, `participants: ObservableList<ParticipantRow>`, `mute: MuteVm`, `share_prompt: Option<SharePromptVm>`, `local_share: Option<ShareVm>` | |
 | `SettingsVm` | `pages: Arc<[PageInfo]>`, `rows: Arc<[Row]>` per page | today's `publish_rows` data, moved |
