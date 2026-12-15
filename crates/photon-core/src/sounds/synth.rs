@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use elementium_platform::sound::SoundClip;
 
-use super::Sound;
+use photon_api::sounds::SoundId as Sound;
 
 /// The rate every sound is made at: the output's usual rate, so it plays without resampling.
 pub const SAMPLE_RATE: u32 = 48_000;

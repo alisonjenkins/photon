@@ -14,47 +14,20 @@
 //! Everything runs on change only: no timer, no frame is asked for.
 
 pub mod page;
-pub mod synth;
 
 use crate::call::members::CallMembersRes;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use elementium_platform::sound::{SoundClip, SoundOutput};
+use photon_core::sounds::Gate;
+pub use photon_core::sounds::{REPEAT_GAP, SoundId as Sound, call_change, synth};
 
 use crate::call::members::CallMembers;
 use crate::notifications::Mentioned;
 pub use page::{SoundPrefs, SoundsPagePlugin};
-
-/// Every sound the app plays.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Sound {
-    /// Someone joined the call, or this device did.
-    CallJoin,
-    /// Someone left the call, or this device did.
-    CallLeave,
-    /// Someone mentioned the user.
-    Mention,
-}
-
-impl Sound {
-    /// Which of the user's switches covers this sound.
-    const fn kind(self) -> Kind {
-        match self {
-            Self::CallJoin | Self::CallLeave => Kind::Call,
-            Self::Mention => Kind::Mention,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Call,
-    Mention,
-}
 
 /// Play `0`, if the user's settings allow it.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +50,7 @@ struct Clips(HashMap<Sound, SoundClip>);
 impl Default for Clips {
     fn default() -> Self {
         Self(
-            [Sound::CallJoin, Sound::CallLeave, Sound::Mention]
+            Sound::ALL
                 .into_iter()
                 .map(|sound| (sound, synth::clip(sound)))
                 .collect(),
@@ -85,64 +58,18 @@ impl Default for Clips {
     }
 }
 
-/// A sound played again sooner than this after itself is dropped: a burst of mentions as sync
-/// catches up, or a member whose tracks drop and come straight back, is one sound.
-pub const REPEAT_GAP: Duration = Duration::from_millis(800);
-
-/// When each sound last played.
-#[derive(Resource, Debug, Default)]
-pub struct Throttle {
-    last: HashMap<Sound, Instant>,
+/// The core's [`Gate`], timed from when the plugin was built.
+#[derive(Resource, Debug)]
+struct Throttle {
+    gate: Gate,
+    start: Instant,
 }
 
-impl Throttle {
-    /// Whether `sound` may play at `now`; if so, `now` is when it last played.
-    pub fn allow(&mut self, sound: Sound, now: Instant) -> bool {
-        let recent = self
-            .last
-            .get(&sound)
-            .is_some_and(|then| now.saturating_duration_since(*then) < REPEAT_GAP);
-        if recent {
-            return false;
-        }
-        self.last.insert(sound, now);
-        true
-    }
-}
-
-/// The sound for the held call going from `before` to `after`, if any.
-///
-/// This device joining or leaving is the sound on its own; the people already in the call it
-/// joined are not each announced. While the call is held, a person (counted once, however many
-/// devices they have, and never this user's own other devices) arriving plays the join sound
-/// and one going plays the leave sound. Arrivals win when both happen in one change.
-#[must_use]
-pub fn call_change(before: &CallMembers, after: &CallMembers) -> Option<Sound> {
-    match (&before.own, &after.own) {
-        (None, None) => None,
-        (None, Some(_)) => Some(Sound::CallJoin),
-        (Some(_), None) => Some(Sound::CallLeave),
-        (Some(_), Some(own)) => {
-            let people = |members: &CallMembers| -> Vec<String> {
-                let mut users: Vec<String> = members
-                    .others
-                    .iter()
-                    .filter(|other| other.user_id != own.user_id)
-                    .map(|other| other.user_id.clone())
-                    .collect();
-                users.sort_unstable();
-                users.dedup();
-                users
-            };
-            let was = people(before);
-            let now = people(after);
-            if now.iter().any(|user| !was.contains(user)) {
-                Some(Sound::CallJoin)
-            } else if was.iter().any(|user| !now.contains(user)) {
-                Some(Sound::CallLeave)
-            } else {
-                None
-            }
+impl Default for Throttle {
+    fn default() -> Self {
+        Self {
+            gate: Gate::default(),
+            start: Instant::now(),
         }
     }
 }
@@ -211,19 +138,15 @@ fn play(
     mut throttle: ResMut<Throttle>,
 ) {
     for PlaySound(sound) in requests.read().copied() {
-        let wanted = prefs.enabled
-            && match sound.kind() {
-                Kind::Call => prefs.calls,
-                Kind::Mention => prefs.mentions,
-            };
-        if !wanted || !throttle.allow(sound, Instant::now()) {
+        let now = throttle.start.elapsed();
+        let Some(gain) = throttle.gate.allow(sound, prefs.0, now) else {
             continue;
-        }
+        };
         let (Some(backend), Some(clip)) = (backend.as_ref(), clips.0.get(&sound)) else {
             continue;
         };
         tracing::debug!(?sound, "playing sound");
-        if let Err(error) = backend.0.play(clip.clone(), prefs.gain()) {
+        if let Err(error) = backend.0.play(clip.clone(), gain) {
             tracing::warn!(%error, ?sound, "could not play a sound");
         }
     }
@@ -256,59 +179,6 @@ mod tests {
             own: Some(id("@me:x", "ME")),
             others: others.to_vec(),
         }
-    }
-
-    #[test]
-    fn joining_a_call_is_one_join_sound_and_leaving_one_leave_sound() {
-        let full = held(&[id("@a:x", "A"), id("@b:x", "B")]);
-        assert_eq!(
-            call_change(&CallMembers::default(), &full),
-            Some(Sound::CallJoin)
-        );
-        assert_eq!(
-            call_change(&full, &CallMembers::default()),
-            Some(Sound::CallLeave)
-        );
-        assert_eq!(
-            call_change(&CallMembers::default(), &CallMembers::default()),
-            None
-        );
-    }
-
-    #[test]
-    fn someone_arriving_or_going_while_in_the_call_is_heard() {
-        let one = held(&[id("@a:x", "A")]);
-        let two = held(&[id("@a:x", "A"), id("@b:x", "B")]);
-        assert_eq!(call_change(&one, &two), Some(Sound::CallJoin));
-        assert_eq!(call_change(&two, &one), Some(Sound::CallLeave));
-        assert_eq!(call_change(&two, &two), None);
-    }
-
-    #[test]
-    fn a_second_device_of_someone_already_in_or_of_this_user_is_silent() {
-        let one = held(&[id("@a:x", "A")]);
-        let a_twice = held(&[id("@a:x", "A"), id("@a:x", "A2")]);
-        let own_other = held(&[id("@a:x", "A"), id("@me:x", "PHONE")]);
-        assert_eq!(call_change(&one, &a_twice), None);
-        assert_eq!(call_change(&a_twice, &one), None);
-        assert_eq!(call_change(&one, &own_other), None);
-    }
-
-    #[test]
-    fn a_swap_in_one_change_plays_the_join() {
-        let a = held(&[id("@a:x", "A")]);
-        let b = held(&[id("@b:x", "B")]);
-        assert_eq!(call_change(&a, &b), Some(Sound::CallJoin));
-    }
-
-    #[test]
-    fn a_repeat_too_soon_is_dropped_but_other_sounds_are_not() {
-        let mut throttle = Throttle::default();
-        let start = Instant::now();
-        assert!(throttle.allow(Sound::Mention, start));
-        assert!(!throttle.allow(Sound::Mention, start + REPEAT_GAP / 2));
-        assert!(throttle.allow(Sound::CallJoin, start + REPEAT_GAP / 2));
-        assert!(throttle.allow(Sound::Mention, start + REPEAT_GAP));
     }
 
     /// Keeps what it was asked to play.

@@ -102,6 +102,8 @@ closes a PR; tasks between two PR markers land together.
 - [ ] T038 [P] [US2] Step 10 encryption (lane G): `EncryptionApi`, `EncryptionView`; verification and recovery flows move **PR**
 - [ ] T039 [P] [US2] Step 11 calls part 1 (lane H): `CallApi`, typestate `Call<S>`, `CallView`; move `call/{session,media_pipeline,state,participants,screen,devices,real,web,diagnostics,keys,members,mic_muted,presence_feed}.rs` and the owner task; move the 25 `call_*` tests **PR**
 - [ ] T040 [US2] Step 13 share, OBS, sounds, keymap, strings (lane C, after T039 and T028): `ShareApi`, `SoundsApi`, `KeymapApi`, `Strings`; `ScreenShareView`, `SettingsView`, `KeymapView` **PR**
+  - Split into slices, one PR each: 13a sounds, 13b keymap (`KeyChord` in the API, the Bevy key mapping stays in the app), 13c strings (only the areas moved), 13d share and OBS (after checking the share seam is in core).
+- [ ] T040a [US2] After T040 (13d): the core pushes `Event`s (`SignInFailed`, `Notify`, `PlaySound`, `Toast`) to the frontend through an `EventSink`, as data-model.md describes; dropped when no GUI is attached. Notify moves from pulled to pushed in its own commit, and the call and mention sound triggers move from Bevy systems into the core. The UI reacts to events and never polls **PR**
 - [ ] T041 [US2] After each lane: incremental mutation testing on changed files (`scripts/mutants-changed.sh`); kill or justify survivors
 - [ ] T042 [US2] SC-003 check: count logic tests now in `photon-core/tests` vs the original 52 and compare suite run time
 
@@ -165,7 +167,7 @@ closes a PR; tasks between two PR markers land together.
 - Phase 1 before everything that builds on ali-desktop.
 - Phase 2 blocks US2 to US6. US1 (T017-T020) needs only Phase 1.
 - T033 (step 5) unblocks T034, T035, T037, T038, T039 in parallel.
-- T036 after T035; T040 after T039 and T028; T049 after T039; T050-T052 after T049.
+- T036 after T035; T040 after T039 and T028; T040a after T040; T049 after T039; T050-T052 after T049.
 - T054 after T034-T040 and T049; US6 after T054.
 
 ## Parallel execution plan
