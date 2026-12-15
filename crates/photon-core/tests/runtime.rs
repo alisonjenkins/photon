@@ -66,3 +66,35 @@ fn dropping_the_executor_does_not_wait_for_a_blocked_task() {
         "dropping the executor waited for a task that was still blocked"
     );
 }
+
+#[test]
+fn a_spawner_runs_work_on_its_executor_after_the_borrow_ends() {
+    let executor = Executor::new().expect("the executor starts");
+    let spawner = executor.spawner();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        spawner.spawn(async move {
+            let _ = done_tx.send(());
+        });
+    })
+    .join()
+    .expect("the spawning thread ran");
+    done_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the spawned work never ran");
+}
+
+#[test]
+fn a_spawner_outliving_its_executor_drops_new_work() {
+    let executor = Executor::new().expect("the executor starts");
+    let spawner = executor.spawner();
+    drop(executor);
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    spawner.spawn(async move {
+        let _ = done_tx.send(());
+    });
+    assert!(
+        done_rx.recv_timeout(Duration::from_millis(200)).is_err(),
+        "work spawned after the executor stopped ran"
+    );
+}

@@ -1,15 +1,26 @@
-//! Calls over no homeserver and no media: the fake records what the core asked and joins
-//! or fails as a test scripts, so no call touches a network or a sound device.
+//! Calls over no homeserver and no media: a fake call task that records what the core asked
+//! and joins, fails, drops and regains its connection as a test scripts, so no call touches
+//! a network or a sound device.
 
 #![allow(
     clippy::wildcard_imports,
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
-use std::sync::PoisonError;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use elementium_platform::BoxFuture;
+use futures_channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use futures_util::StreamExt as _;
+use futures_util::stream;
 
 use super::FakePort;
-use crate::client_port::{CallPortError, CallsPort};
+use crate::CallShared;
+use crate::call::controls::CallControlRequest;
+use crate::call::owner::{CallBuilder, joining};
+use crate::call::state::{CallError, CallState, LeavingProgress, ReconnectPhase};
+use crate::call::status::CallDetail;
+use crate::client_port::CallsPort;
 
 /// What the core asked of the fake call, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,78 +29,167 @@ pub enum FakeCallCommand {
     Leave,
     Microphone { muted: bool },
     Camera { on: bool },
-    Volume { user_id: String, percent: u8 },
+    Volume { user_id: String, percent: u16 },
 }
 
-/// The scripted call: the failure the next join gets, and the commands received.
+/// A change in the connection a test scripts while the fake call runs.
+#[derive(Debug, Clone, Copy)]
+enum ConnectionEvent {
+    Lost,
+    Restored,
+}
+
+/// The scripted call: the failure the next join gets, the commands received, and a line to
+/// the running fake call task.
 #[derive(Debug, Default)]
 pub struct FakeCalls {
-    fail_next_join: Option<CallPortError>,
+    fail_next_join: Option<CallError>,
     commands: Vec<FakeCallCommand>,
+    connection: Option<UnboundedSender<ConnectionEvent>>,
+}
+
+fn lock(calls: &Mutex<FakeCalls>) -> MutexGuard<'_, FakeCalls> {
+    calls.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl FakePort {
     /// Make the next join fail with `error`.
-    pub fn fail_next_call_join(&self, error: CallPortError) {
-        self.calls
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .fail_next_join = Some(error);
+    pub fn fail_next_call_join(&self, error: CallError) {
+        lock(&self.calls).fail_next_join = Some(error);
     }
 
-    /// Every call command the core sent, oldest first.
+    /// Every call command the fake call task received, oldest first.
     #[must_use]
     pub fn call_commands(&self) -> Vec<FakeCallCommand> {
-        self.calls
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .commands
-            .clone()
+        lock(&self.calls).commands.clone()
     }
 
-    fn record(&self, command: FakeCallCommand) {
-        self.calls
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .commands
-            .push(command);
+    /// The builder of fake call tasks that share this port's script and command record.
+    #[must_use]
+    pub fn call_builder(&self) -> FakeCallBuilder {
+        FakeCallBuilder {
+            calls: Arc::clone(&self.calls),
+        }
+    }
+
+    /// Drop the running call's connection: it reports reconnecting, first attempt.
+    pub fn lose_call_connection(&self) {
+        self.script(ConnectionEvent::Lost);
+    }
+
+    /// Give the running call its connection back: it reports connected again.
+    pub fn restore_call_connection(&self) {
+        self.script(ConnectionEvent::Restored);
+    }
+
+    fn script(&self, event: ConnectionEvent) {
+        if let Some(connection) = &lock(&self.calls).connection {
+            let _ = connection.unbounded_send(event);
+        }
     }
 }
 
-impl CallsPort for FakePort {
-    fn join_call(
+impl CallsPort for FakePort {}
+
+/// Runs fake call tasks; see [`FakePort::call_builder`].
+#[derive(Debug, Clone)]
+pub struct FakeCallBuilder {
+    calls: Arc<Mutex<FakeCalls>>,
+}
+
+impl CallBuilder for FakeCallBuilder {
+    fn run(
         &self,
-        room_id: &str,
-    ) -> elementium_platform::BoxFuture<'static, Result<(), CallPortError>> {
-        self.record(FakeCallCommand::Join {
-            room_id: room_id.to_owned(),
+        room_id: String,
+        requests: UnboundedReceiver<CallControlRequest>,
+        status: Arc<CallShared>,
+    ) -> BoxFuture<'static, ()> {
+        Box::pin(run_fake_call(
+            Arc::clone(&self.calls),
+            room_id,
+            requests,
+            status,
+        ))
+    }
+}
+
+/// What the fake call task hears: a control from the user, a scripted connection change, or
+/// the end of the controls channel.
+enum Input {
+    Request(CallControlRequest),
+    Connection(ConnectionEvent),
+    Closed,
+}
+
+async fn run_fake_call(
+    calls: Arc<Mutex<FakeCalls>>,
+    room_id: String,
+    requests: UnboundedReceiver<CallControlRequest>,
+    status: Arc<CallShared>,
+) {
+    let (connection, events) = mpsc::unbounded();
+    let failure = {
+        let mut calls = lock(&calls);
+        calls.commands.push(FakeCallCommand::Join {
+            room_id: room_id.clone(),
         });
-        let failure = self
-            .calls
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .fail_next_join
-            .take();
-        Box::pin(async move { failure.map_or(Ok(()), Err) })
-    }
+        calls.connection = Some(connection);
+        calls.fail_next_join.take()
+    };
+    let record = |command| lock(&calls).commands.push(command);
+    let mut detail: CallDetail = joining(&room_id);
+    let failed = failure.is_some();
+    detail.call.state = failure.map_or(CallState::Connected, CallState::Failed);
+    detail.controls.microphone_live = !failed;
+    status.publish_detail(detail.clone());
 
-    fn leave_call(&self) -> elementium_platform::BoxFuture<'static, ()> {
-        self.record(FakeCallCommand::Leave);
-        Box::pin(async {})
+    let mut inputs = stream::select(
+        requests
+            .map(Input::Request)
+            .chain(stream::iter([Input::Closed])),
+        events.map(Input::Connection),
+    );
+    while let Some(input) = inputs.next().await {
+        match input {
+            Input::Request(CallControlRequest::Leave) => {
+                if !failed {
+                    record(FakeCallCommand::Leave);
+                    detail.call.state = CallState::Leaving(LeavingProgress::default());
+                    status.publish_detail(detail.clone());
+                }
+                break;
+            }
+            Input::Closed => break,
+            Input::Request(_) | Input::Connection(_) if failed => {}
+            Input::Request(CallControlRequest::SetMuted(muted)) => {
+                record(FakeCallCommand::Microphone { muted });
+                detail.controls.microphone_live = !muted;
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::SetCameraOn(on)) => {
+                record(FakeCallCommand::Camera { on });
+                detail.controls.camera_live = on;
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::SetVolume { user_id, percent }) => {
+                record(FakeCallCommand::Volume { user_id, percent });
+            }
+            Input::Request(other) => {
+                tracing::debug!(?other, "the fake call ignores this control");
+            }
+            Input::Connection(ConnectionEvent::Lost) => {
+                detail.call.state = CallState::Reconnecting {
+                    attempt: 1,
+                    phase: ReconnectPhase::InFlight,
+                };
+                status.publish_detail(detail.clone());
+            }
+            Input::Connection(ConnectionEvent::Restored) => {
+                detail.call.state = CallState::Connected;
+                status.publish_detail(detail.clone());
+            }
+        }
     }
-
-    fn set_call_microphone_muted(&self, muted: bool) {
-        self.record(FakeCallCommand::Microphone { muted });
-    }
-
-    fn set_call_camera_on(&self, on: bool) {
-        self.record(FakeCallCommand::Camera { on });
-    }
-
-    fn set_call_participant_volume(&self, user_id: &str, percent: u8) {
-        self.record(FakeCallCommand::Volume {
-            user_id: user_id.to_owned(),
-            percent,
-        });
-    }
+    lock(&calls).connection = None;
+    status.publish_detail(CallDetail::default());
 }

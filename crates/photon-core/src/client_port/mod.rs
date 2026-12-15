@@ -30,7 +30,7 @@ mod session;
 mod threads;
 mod typing;
 
-pub use calls::{CallPortError, CallsPort};
+pub use calls::CallsPort;
 pub use encryption::EncryptionPort;
 pub use messages::MessagesPort;
 pub use receipts::ReceiptsPort;
@@ -40,7 +40,7 @@ pub use threads::ThreadsPort;
 pub use typing::TypingPort;
 
 #[cfg(feature = "fake")]
-pub use fake::{FakeCallCommand, FakePort};
+pub use fake::{FakeCallBuilder, FakeCallCommand, FakePort};
 pub use real::{RealPort, RealPortConfig};
 
 pub use photon_api::encryption::VerificationCommand;

@@ -71,6 +71,13 @@ impl AsyncBridge {
         self.executor.spawn(task);
     }
 
+    /// A handle that spawns onto this bridge's executor, for work that reports back through
+    /// its own state rather than a completion, such as a call task.
+    #[must_use]
+    pub fn spawner(&self) -> photon_core::runtime::Spawner {
+        self.executor.spawner()
+    }
+
     /// Listen on `addr` for newline-delimited requests, answered by `handler` on the executor.
     /// Returns the address bound.
     ///

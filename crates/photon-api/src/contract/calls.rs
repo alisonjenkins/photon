@@ -16,6 +16,10 @@ pub trait CallSubject: CallApi + Sized {
     fn room(&self, n: u8) -> RoomId;
     /// Make the next join fail with `failure`.
     fn fail_next_join(&self, failure: CallFailure);
+    /// Wait until the call has applied every control sent so far. A core whose call runs as
+    /// a task of its own applies a control after the setter returns; one that applies it in
+    /// the setter keeps this default.
+    fn settle(&self) {}
 }
 
 /// Run the checks every `CallApi` must pass, each on its own `make()`.
@@ -112,10 +116,12 @@ fn controls_show<C: CallSubject>(subject: &C) -> Result<(), String> {
         .map_err(|failed| format!("the join failed: {}", failed.failure))?;
     subject.set_microphone_muted(&joined, true);
     subject.set_camera_on(&joined, true);
+    subject.settle();
     let mute = subject.call().snapshot().mute;
     expect_eq("microphone muted", &mute.microphone_muted, &true)?;
     expect_eq("camera on", &mute.camera_on, &true)?;
     subject.set_microphone_muted(&joined, false);
+    subject.settle();
     expect_eq(
         "microphone muted",
         &subject.call().snapshot().mute.microphone_muted,
