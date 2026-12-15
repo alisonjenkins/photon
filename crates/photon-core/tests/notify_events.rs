@@ -13,6 +13,7 @@ use photon_api::contract::events::Recorder;
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{Session, SessionApi, SignedIn};
+use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm, TimelineApi};
 use photon_core::notifications::{INVITED, MENTIONED, unread_line};
 use photon_core::{FakeCore, FakePort};
@@ -76,6 +77,17 @@ impl World {
             .into_iter()
             .filter_map(|event| match event {
                 Event::Notify(notice) => Some(notice),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn sounds(&self) -> Vec<SoundId> {
+        self.recorder
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::PlaySound(sound) => Some(sound),
                 _ => None,
             })
             .collect()
@@ -206,4 +218,33 @@ fn signing_out_resets_the_baseline_for_the_next_account() {
         Vec::new(),
         "the next account's first list is its baseline"
     );
+}
+
+#[test]
+fn mentions_arriving_together_push_one_mention_sound() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 0, 0), joined(RELEASES, 0, 0)]);
+    world.list(vec![joined(GENERAL, 1, 1), joined(RELEASES, 2, 1)]);
+    assert_eq!(
+        world.sounds(),
+        vec![SoundId::Mention],
+        "a burst of mentions is one sound"
+    );
+    world.list(vec![joined(GENERAL, 2, 2), joined(RELEASES, 2, 1)]);
+    assert_eq!(
+        world.sounds(),
+        vec![SoundId::Mention, SoundId::Mention],
+        "a later mention is a sound of its own"
+    );
+}
+
+#[test]
+fn a_plain_message_or_a_mention_being_read_pushes_no_sound() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 0, 0), joined(RELEASES, 0, 0)]);
+    world.list(vec![joined(GENERAL, 0, 0), joined(RELEASES, 3, 0)]);
+    world.core.show_room(Some(GENERAL));
+    world.core.focus_changed(true);
+    world.list(vec![joined(GENERAL, 1, 1), joined(RELEASES, 3, 0)]);
+    assert_eq!(world.sounds(), Vec::new());
 }

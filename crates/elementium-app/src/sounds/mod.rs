@@ -5,10 +5,9 @@
 //! clip to the platform's [`SoundOutput`] through [`SoundBackend`]. Without a back-end (the
 //! browser build today, and headless tests) nothing plays.
 //!
-//! What triggers a sound:
-//! - the core pushing [`Event::PlaySound`]: this device joining or leaving a call, or another
-//!   person doing so while this device is in it.
-//! - [`Mentioned`], written by the notification plugin when the core pushes a mention notice.
+//! What triggers a sound is the core's: it pushes [`Event::PlaySound`] when this device joins or
+//! leaves a call, when another person does so while this device is in it, and once for each
+//! burst of mentions in rooms the user is not reading.
 //!
 //! Everything runs on change only: no timer, no frame is asked for.
 
@@ -25,7 +24,6 @@ use photon_core::sounds::Gate;
 pub use photon_core::sounds::{REPEAT_GAP, SoundId as Sound, synth};
 
 use crate::core_events::{CoreEvent, CoreEventsPlugin, CoreEventsSet};
-use crate::notifications::Mentioned;
 pub use page::{SoundPrefs, SoundsPagePlugin};
 
 /// Play `0`, if the user's settings allow it.
@@ -88,13 +86,12 @@ impl Plugin for SoundsPlugin {
         }
         app.add_plugins(SoundsPagePlugin)
             .add_message::<PlaySound>()
-            .add_message::<Mentioned>()
             .init_resource::<Throttle>()
             .init_resource::<Clips>()
             .add_systems(
                 Update,
                 (
-                    (core_sounds.after(CoreEventsSet), mention_sounds).in_set(SoundTriggers),
+                    core_sounds.after(CoreEventsSet).in_set(SoundTriggers),
                     play.after(SoundTriggers),
                 ),
             );
@@ -106,13 +103,6 @@ fn core_sounds(mut events: MessageReader<CoreEvent>, mut sounds: MessageWriter<P
         if let Event::PlaySound(sound) = event {
             sounds.write(PlaySound(*sound));
         }
-    }
-}
-
-fn mention_sounds(mut mentions: MessageReader<Mentioned>, mut sounds: MessageWriter<PlaySound>) {
-    // However many came in at once, one sound.
-    if mentions.read().count() > 0 {
-        sounds.write(PlaySound(Sound::Mention));
     }
 }
 
@@ -183,14 +173,10 @@ mod tests {
     }
 
     #[test]
-    fn a_mention_plays_the_mention_sound_once_per_burst() {
+    fn a_pushed_mention_plays_the_mention_sound_at_the_set_volume() {
         let (mut app, recorder) = app();
-        app.world_mut().write_message(Mentioned {
-            room_id: "!a:x".to_owned(),
-        });
-        app.world_mut().write_message(Mentioned {
-            room_id: "!b:x".to_owned(),
-        });
+        app.world_mut()
+            .write_message(CoreEvent(Event::PlaySound(Sound::Mention)));
         app.update();
         let played = played(&recorder);
         assert_eq!(played.len(), 1);
@@ -221,9 +207,8 @@ mod tests {
             edit: Edit::Toggle(false),
         });
         app.update();
-        app.world_mut().write_message(Mentioned {
-            room_id: "!a:x".to_owned(),
-        });
+        app.world_mut()
+            .write_message(CoreEvent(Event::PlaySound(Sound::Mention)));
         app.update();
         assert!(played(&recorder).is_empty(), "mention sound is off");
 

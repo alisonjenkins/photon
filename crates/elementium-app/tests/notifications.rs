@@ -16,14 +16,15 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use elementium_app::client_bridge::{ClientHandle, RoomsState, SignInRequested};
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
-use elementium_app::notifications::{
-    MENTIONED, Mentioned, NotificationPlugin, ShowNotification, unread_line,
-};
+use elementium_app::core_events::CoreEvent;
+use elementium_app::notifications::{MENTIONED, NotificationPlugin, ShowNotification, unread_line};
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::settings::sections::notifications::NotificationPrefs;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_client::fake::FakeClient;
 use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_api::events::Event;
+use photon_api::sounds::SoundId;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -61,14 +62,19 @@ fn collect(mut reader: MessageReader<ShowNotification>, mut shown: ResMut<Shown>
     shown.0.extend(reader.read().cloned());
 }
 
-/// Every mention written, in order.
+/// Every sound the core pushed, in order.
 #[derive(Resource, Default)]
-struct Mentions(Vec<Mentioned>);
+struct Sounds(Vec<SoundId>);
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn collect_mentions(mut reader: MessageReader<Mentioned>, mut seen: ResMut<Mentions>) {
-    seen.0.extend(reader.read().cloned());
+fn collect_sounds(mut reader: MessageReader<CoreEvent>, mut sounds: ResMut<Sounds>) {
+    sounds
+        .0
+        .extend(reader.read().filter_map(|CoreEvent(event)| match event {
+            Event::PlaySound(sound) => Some(*sound),
+            _ => None,
+        }));
 }
 
 fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
@@ -99,8 +105,8 @@ fn signed_in_app() -> (App, FakePort) {
     ))
     .insert_resource(ClientHandle::new(Arc::new(port.clone())))
     .init_resource::<Shown>()
-    .init_resource::<Mentions>()
-    .add_systems(PostUpdate, (collect, collect_mentions));
+    .init_resource::<Sounds>()
+    .add_systems(PostUpdate, (collect, collect_sounds));
     app.world_mut()
         .write_message(SignInRequested(PasswordSignIn {
             homeserver: "https://example.org".to_owned(),
@@ -164,7 +170,7 @@ fn a_mention_says_so() {
 }
 
 #[test]
-fn a_mention_is_announced_for_the_mention_sound_even_with_notifications_off() {
+fn a_mention_reaches_the_app_as_the_mention_sound_even_with_notifications_off() {
     let (mut app, port) = signed_in_app();
     app.world_mut().resource_mut::<NotificationPrefs>().desktop = false;
     report(
@@ -174,12 +180,7 @@ fn a_mention_is_announced_for_the_mention_sound_even_with_notifications_off() {
         room(RELEASES, "Releases", 3),
     );
     assert!(shown(&app).is_empty(), "{:?}", shown(&app));
-    assert_eq!(
-        app.world().resource::<Mentions>().0,
-        [Mentioned {
-            room_id: GENERAL.to_owned()
-        }]
-    );
+    assert_eq!(app.world().resource::<Sounds>().0, [SoundId::Mention]);
 
     report(
         &mut app,
@@ -188,7 +189,7 @@ fn a_mention_is_announced_for_the_mention_sound_even_with_notifications_off() {
         room(RELEASES, "Releases", 5),
     );
     assert_eq!(
-        app.world().resource::<Mentions>().0.len(),
+        app.world().resource::<Sounds>().0.len(),
         1,
         "a plain message is not a mention"
     );

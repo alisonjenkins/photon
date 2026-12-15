@@ -11,7 +11,8 @@ use elementium_client::{
 use photon_api::rooms::{
     Activity, Membership, NewRoom, RoomKind, RoomRow, RoomsFailure, RoomsVm, UnreadBadge,
 };
-use photon_api::timeline::NotificationVm;
+use photon_api::sounds::SoundId;
+use photon_api::timeline::{NotificationKind, NotificationVm};
 use photon_api::{Observable, ObservableList, RoomId};
 
 use photon_api::events::Event;
@@ -357,8 +358,15 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         let notices = self
             .rooms
             .poll(|| self.port.poll_room_list(), reading.as_deref());
+        let mentioned = notices
+            .iter()
+            .any(|notice| notice.kind == NotificationKind::Mention);
         for notice in notices {
             self.events.push(Event::Notify(notice));
+        }
+        // However many mentions came in at once, one sound.
+        if mentioned {
+            self.events.push(Event::PlaySound(SoundId::Mention));
         }
     }
 

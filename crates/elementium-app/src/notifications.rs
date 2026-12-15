@@ -13,7 +13,6 @@ mod desktop;
 
 use bevy::prelude::*;
 use photon_api::events::Event;
-use photon_api::timeline::NotificationKind;
 
 use crate::core_events::{CoreEvent, CoreEventsPlugin, CoreEventsSet};
 use crate::settings::sections::notifications::NotificationPrefs;
@@ -31,13 +30,6 @@ pub struct ShowNotification {
     pub body: String,
 }
 
-/// Someone mentioned the user in `room_id`, a room they are not reading. Written whether or not
-/// desktop notifications are on, for anything else that reacts to a mention (the mention sound).
-#[derive(Message, Debug, Clone, PartialEq, Eq)]
-pub struct Mentioned {
-    pub room_id: String,
-}
-
 /// Shows the core's notices. No rendering, no platform calls.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NotificationPlugin;
@@ -48,7 +40,6 @@ impl Plugin for NotificationPlugin {
             app.add_plugins(CoreEventsPlugin);
         }
         app.add_message::<ShowNotification>()
-            .add_message::<Mentioned>()
             .add_systems(Update, show_notices.after(CoreEventsSet));
     }
 }
@@ -61,22 +52,15 @@ fn show_notices(
     mut events: MessageReader<CoreEvent>,
     prefs: Option<Res<NotificationPrefs>>,
     mut shows: MessageWriter<ShowNotification>,
-    mut mentions: MessageWriter<Mentioned>,
 ) {
     let enabled = prefs.is_none_or(|prefs| prefs.desktop);
     for CoreEvent(event) in events.read() {
         let Event::Notify(notice) = event else {
             continue;
         };
-        let room_id = notice.room.as_str().to_owned();
-        if notice.kind == NotificationKind::Mention {
-            mentions.write(Mentioned {
-                room_id: room_id.clone(),
-            });
-        }
         if enabled {
             shows.write(ShowNotification {
-                room_id,
+                room_id: notice.room.as_str().to_owned(),
                 title: notice.title.clone(),
                 body: notice.body.clone(),
             });
