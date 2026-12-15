@@ -1,5 +1,5 @@
 //! The contract of [`TimelineApi`]: rows follow the open room, sending, older history,
-//! receipts, typing and deleting.
+//! receipts, typing, deleting and the "New messages" line.
 
 use super::{Contract, Failures, expect_eq};
 use crate::Millis;
@@ -20,6 +20,12 @@ pub trait TimelineSubject: TimelineApi {
     /// Make a room whose only message, `body`, is the signed-in user's own and delivered, open
     /// it at the client, and return its Matrix id.
     fn open_room_with_own_message(&self, body: &str) -> String;
+    /// Like [`Self::open_room`], with the homeserver counting `unread` messages in the room
+    /// and the core's room list already showing it.
+    fn open_unread_room(&self, messages: &[&str], unread: u64) -> String;
+    /// Deliver `body`, a message from someone else, into `room` at the client. The core sees
+    /// it on its next [`TimelineApi::pump`].
+    fn others_say(&self, room: &str, body: &str);
     /// Make the people in `names` typing in `room`.
     fn others_typing(&self, room: &str, names: &[&str]);
     /// How many read receipts the homeserver has taken for `room`.
@@ -53,6 +59,24 @@ fn suite<C: TimelineSubject>() -> Contract<C> {
             one_history_request_at_a_time,
         )
         .check("an_own_message_can_be_deleted", own_message_deleted)
+        .check("a_read_room_has_no_new_messages_line", no_line_when_read)
+        .check(
+            "an_unread_room_lines_its_first_message_from_someone_else",
+            unread_room_lined,
+        )
+        .check(
+            "the_line_stays_once_the_room_is_marked_read",
+            line_kept_when_read,
+        )
+        .check(
+            "messages_that_arrive_while_unfocused_are_new",
+            arrivals_while_unfocused,
+        )
+        .check("losing_focus_keeps_a_line_already_showing", blur_keeps_line)
+        .check(
+            "another_room_starts_without_the_line",
+            another_room_starts_again,
+        )
 }
 
 fn bodies(vm: &[TimelineRow]) -> Vec<&str> {
@@ -219,4 +243,71 @@ fn own_message_deleted<C: TimelineSubject>(subject: &C) -> Result<(), String> {
         return Err("a deleted message can be deleted again".to_owned());
     }
     Ok(())
+}
+
+/// The body of the row the "New messages" line goes above, and how many are new.
+fn line<C: TimelineSubject>(subject: &C) -> (Option<String>, usize) {
+    let vm = subject.timeline().snapshot();
+    let body = vm.new_messages_line.as_ref().map(|line| {
+        vm.rows
+            .iter()
+            .find(|row| row.event_id.as_ref() == Some(line))
+            .map_or_else(|| format!("<no row {line}>"), |row| row.body.to_string())
+    });
+    (body, vm.new_messages)
+}
+
+fn no_line_when_read<C: TimelineSubject>(subject: &C) -> Result<(), String> {
+    show(subject, &["one", "two"], &[]);
+    expect_eq("line", &line(subject), &(None, 0))
+}
+
+fn show_unread<C: TimelineSubject>(subject: &C, messages: &[&str], unread: u64) -> String {
+    let room = subject.open_unread_room(messages, unread);
+    subject.show_room(Some(&room));
+    subject.pump();
+    room
+}
+
+fn unread_room_lined<C: TimelineSubject>(subject: &C) -> Result<(), String> {
+    show_unread(subject, &["one", "two"], 2);
+    expect_eq("line", &line(subject), &(Some("one".to_owned()), 2))
+}
+
+fn line_kept_when_read<C: TimelineSubject>(subject: &C) -> Result<(), String> {
+    show_unread(subject, &["one", "two"], 2);
+    let MarkRead::Send(sending) = subject.mark_read(Millis(0)) else {
+        return Err("mark_read did not send a receipt for an unread room".to_owned());
+    };
+    subject.block_on(sending);
+    subject.pump();
+    expect_eq("line", &line(subject), &(Some("one".to_owned()), 2))
+}
+
+fn arrivals_while_unfocused<C: TimelineSubject>(subject: &C) -> Result<(), String> {
+    let room = show(subject, &["one"], &[]);
+    subject.focus_changed(false);
+    expect_eq("line on blur", &line(subject), &(None, 0))?;
+    subject.others_say(&room, "two");
+    subject.pump();
+    expect_eq("line after", &line(subject), &(Some("two".to_owned()), 1))?;
+    subject.focus_changed(true);
+    expect_eq(
+        "line on focus",
+        &line(subject),
+        &(Some("two".to_owned()), 1),
+    )
+}
+
+fn blur_keeps_line<C: TimelineSubject>(subject: &C) -> Result<(), String> {
+    show_unread(subject, &["one", "two"], 2);
+    subject.focus_changed(false);
+    subject.focus_changed(true);
+    expect_eq("line", &line(subject), &(Some("one".to_owned()), 2))
+}
+
+fn another_room_starts_again<C: TimelineSubject>(subject: &C) -> Result<(), String> {
+    show_unread(subject, &["one", "two"], 2);
+    show(subject, &["three"], &[]);
+    expect_eq("line", &line(subject), &(None, 0))
 }

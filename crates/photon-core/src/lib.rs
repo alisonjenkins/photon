@@ -18,6 +18,7 @@ mod session;
 pub mod session_meta;
 pub mod settings;
 pub mod timeline;
+mod unread;
 
 use std::sync::Arc;
 

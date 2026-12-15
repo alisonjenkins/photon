@@ -47,7 +47,7 @@ Only `Session<SignedIn>` exposes rooms, timeline, send and encryption handles. O
 | --- | --- | --- |
 | `SessionVm` | `state: SessionState { SignedOut, SigningIn, SignedIn, SigningOut, Failed(SessionFailure) }`, `user: Option<UserSummary>` | `NeedsRecovery` and `sync` come with the encryption and rooms lanes (research R16). `SessionFailure` is an enum, not a string |
 | `RoomListVm` | `ObservableList<RoomRow>`; `RoomRow { id, name: Arc<str>, avatar, unread: UnreadBadge, mentions: u32, in_call: bool, order_key }` | sorting done in core (FR-025) |
-| `TimelineVm` | `room: RoomId`, `ObservableList<TimelineRow>`, `new_messages_line: Option<EventId>`, `typing: Arc<[UserSummary]>`, `at_start: bool` | rows carry formatted time and display names, ready to draw |
+| `TimelineVm` | `room: RoomId`, `ObservableList<TimelineRow>`, `new_messages_line: Option<EventId>`, `new_messages: usize`, `typing: Arc<[UserSummary]>`, `at_start: bool` | rows carry formatted time and display names, ready to draw |
 | `DraftVm` | `text: Arc<str>`, `mentions: Arc<[MentionSpan]>` per `DraftId` | |
 | `EncryptionVm` | `status`, `verification: Option<VerificationVm>`, `recovery: RecoveryState` | no keys |
 | `CallVm` | `status: CallStatus { Idle, Joining, Connected, Reconnecting{retry_at}, Failed(CallFailure) }`, `participants: ObservableList<ParticipantRow>`, `mute: MuteVm`, `share_prompt: Option<SharePromptVm>`, `local_share: Option<ShareVm>` | |

@@ -173,6 +173,7 @@ mod tests {
         fn set_typing(&self, _: bool) -> BoxFuture<()> {
             unimplemented!()
         }
+        fn focus_changed(&self, _: bool) {}
     }
     impl DraftsApi for Fake {
         fn draft(&self, _: &crate::DraftId) -> crate::drafts::DraftVm {

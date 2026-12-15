@@ -83,6 +83,12 @@ impl FakePort {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+
+    /// Deliver `item`, an event someone else sent, as the next diff of `room_id`, as sync
+    /// does when it arrives. Nothing happens unless that room is the open one.
+    pub fn deliver(&self, room_id: &str, item: TimelineItem) {
+        push_own_echo(&self.timeline, room_id, Some(item));
+    }
 }
 
 fn account(session: FakeSession) -> AccountInfo {
@@ -92,8 +98,8 @@ fn account(session: FakeSession) -> AccountInfo {
     }
 }
 
-/// Report the echo the fake appended for an own message as the next diff of `room_id`, when
-/// that room is still the open one.
+/// Report `echo`, the item the fake appended for an own message or delivered from someone
+/// else, as the next diff of `room_id`, when that room is still the open one.
 fn push_own_echo(timeline: &Mutex<OpenTimeline>, room_id: &str, echo: Option<TimelineItem>) {
     let mut open = timeline.lock().unwrap_or_else(PoisonError::into_inner);
     if open.room_id.as_deref() == Some(room_id)
