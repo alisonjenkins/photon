@@ -458,8 +458,8 @@ mod tests {
         let a = router.slot("@a:x:A", TrackSource::Camera);
         let b = router.slot("@b:x:B", TrackSource::Camera);
         assert!(!a.is_same_slot(&b));
-        assert_eq!(a.take().map(|f| f.timestamp_us()), Some(10));
-        assert_eq!(b.take().map(|f| f.timestamp_us()), Some(20));
+        assert_eq!(a.take_picture().map(|f| f.timestamp_us()), Some(10));
+        assert_eq!(b.take_picture().map(|f| f.timestamp_us()), Some(20));
     }
 
     #[test]
@@ -479,7 +479,7 @@ mod tests {
         assert_eq!(
             router
                 .slot("@a:x:A", TrackSource::ScreenShare)
-                .take()
+                .take_picture()
                 .map(|f| f.timestamp_us()),
             Some(7)
         );
@@ -496,7 +496,7 @@ mod tests {
 
         let after = router.slot("@a:x:A", TrackSource::Camera);
         assert!(before.is_same_slot(&after));
-        assert_eq!(before.take().map(|f| f.timestamp_us()), Some(1));
+        assert_eq!(before.take_picture().map(|f| f.timestamp_us()), Some(1));
     }
 
     #[test]
@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(
             router
                 .slot("@a:x:A", TrackSource::Camera)
-                .take()
+                .take_picture()
                 .map(|f| f.timestamp_us()),
             Some(2)
         );

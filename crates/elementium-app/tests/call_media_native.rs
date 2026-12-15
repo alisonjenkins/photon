@@ -112,7 +112,7 @@ fn jpeg(width: u32, height: u32) -> MjpegFrame {
 fn next_shown(preview: &FrameSlot) -> Option<VideoPicture> {
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(5) {
-        if let Some(shown) = preview.take() {
+        if let Some(shown) = preview.take_picture() {
             return Some(shown);
         }
         std::thread::sleep(Duration::from_millis(5));

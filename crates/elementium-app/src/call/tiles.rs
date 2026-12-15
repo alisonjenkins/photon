@@ -153,7 +153,8 @@ pub fn upload_frames(
 ) {
     let call = frontend.call();
     for mut tile in &mut tiles {
-        let Some(frame) = tile.slot.take() else {
+        // Tiles draw pixels only: a GPU frame is dropped, handing its surface back.
+        let Some(frame) = tile.slot.take_picture() else {
             continue;
         };
         if let Err(reason) = photon_core::call::frames::show(call.frames(), &tile.target, &frame) {

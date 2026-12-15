@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use elementium_types::dmabuf::DmaBufLease;
 use elementium_types::{PlaintextMedia, VideoPicture};
 
 use crate::codec::{CodecImpl, VideoCodec};
@@ -224,6 +225,26 @@ pub struct TransportStats {
     pub call: CallStats,
 }
 
+/// A decoded frame waiting in a [`FrameSlot`].
+#[derive(Debug)]
+pub enum SlotFrame {
+    /// Pixels in memory.
+    Picture(VideoPicture),
+    /// A picture still on the GPU, lent by its decoder. Dropping it hands the surface back.
+    Gpu(DmaBufLease),
+}
+
+impl SlotFrame {
+    /// The pixels, or `None` for a GPU frame, whose lease is then handed back.
+    #[must_use]
+    pub fn into_picture(self) -> Option<VideoPicture> {
+        match self {
+            Self::Picture(picture) => Some(picture),
+            Self::Gpu(_) => None,
+        }
+    }
+}
+
 /// The newest decoded frame of one video track.
 ///
 /// The decoder overwrites the slot, so a reader that falls behind loses the stale frames
@@ -237,7 +258,7 @@ pub struct FrameSlot(Arc<SlotInner>);
 
 #[derive(Debug)]
 struct SlotInner {
-    picture: Mutex<Option<VideoPicture>>,
+    frame: Mutex<Option<SlotFrame>>,
     /// Cleared while the pictures cannot be seen: no tile shows them, or the window is hidden.
     watched: AtomicBool,
 }
@@ -245,7 +266,7 @@ struct SlotInner {
 impl Default for SlotInner {
     fn default() -> Self {
         Self {
-            picture: Mutex::new(None),
+            frame: Mutex::new(None),
             watched: AtomicBool::new(true),
         }
     }
@@ -254,11 +275,23 @@ impl Default for SlotInner {
 impl FrameSlot {
     /// Replace whatever frame is waiting.
     pub fn put(&self, frame: impl Into<VideoPicture>) {
-        *self
+        self.replace(SlotFrame::Picture(frame.into()));
+    }
+
+    /// Replace whatever frame is waiting with one still on the GPU.
+    pub fn put_gpu(&self, lease: DmaBufLease) {
+        self.replace(SlotFrame::Gpu(lease));
+    }
+
+    fn replace(&self, frame: SlotFrame) {
+        let stale = self
             .0
-            .picture
+            .frame
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(frame.into());
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace(frame);
+        // Dropped outside the lock: a stale lease goes back to its decoder from here.
+        drop(stale);
         // The UI draws only when something changed; a new picture is a change.
         crate::ui_wake::request();
     }
@@ -271,12 +304,19 @@ impl FrameSlot {
 
     /// Take the waiting frame, if a new one arrived since the last take.
     #[must_use]
-    pub fn take(&self) -> Option<VideoPicture> {
+    pub fn take(&self) -> Option<SlotFrame> {
         self.0
-            .picture
+            .frame
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
+    }
+
+    /// Take the waiting frame as pixels, for a reader that cannot import GPU frames. A GPU
+    /// frame waiting is taken and dropped, so its surface goes back to the decoder.
+    #[must_use]
+    pub fn take_picture(&self) -> Option<VideoPicture> {
+        self.take().and_then(SlotFrame::into_picture)
     }
 
     /// Say whether the pictures can be seen now.
@@ -748,5 +788,93 @@ mod publish_spec_tests {
                 codec: VideoCodec::H264
             })
         ));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod frame_slot_tests {
+    #![allow(clippy::expect_used, clippy::panic)]
+
+    use std::fs::File;
+    use std::os::fd::OwnedFd;
+
+    use elementium_types::dmabuf::{
+        DmaBufLayout, DmaBufLease, DmaBufPlane, LeaseKey, LeaseReturns,
+    };
+    use elementium_types::{VideoFrame, VideoPicture};
+
+    use super::{FrameSlot, SlotFrame};
+
+    fn lease(returns: &LeaseReturns, surface: u32) -> DmaBufLease {
+        let fd = OwnedFd::from(File::open("/dev/null").expect("open /dev/null"));
+        returns
+            .lend(
+                LeaseKey {
+                    generation: 1,
+                    surface,
+                },
+                DmaBufLayout {
+                    fourcc: 0,
+                    modifier: 0,
+                    width: 2,
+                    height: 2,
+                },
+                vec![fd],
+                &[DmaBufPlane {
+                    object: 0,
+                    offset: 0,
+                    pitch: 2,
+                }],
+            )
+            .expect("lend")
+    }
+
+    fn picture() -> VideoFrame {
+        VideoFrame {
+            width: 1,
+            height: 1,
+            data: vec![0; 4],
+            timestamp_us: 0,
+        }
+    }
+
+    #[test]
+    fn a_gpu_frame_is_taken_as_one() {
+        let returns = LeaseReturns::default();
+        let slot = FrameSlot::default();
+        slot.put_gpu(lease(&returns, 3));
+        let Some(SlotFrame::Gpu(taken)) = slot.take() else {
+            panic!("the lease should come out as a GPU frame");
+        };
+        assert_eq!(taken.key().surface, 3);
+        assert_eq!(
+            returns.returned().count(),
+            0,
+            "the reader holds the lease now"
+        );
+    }
+
+    #[test]
+    fn a_newer_frame_hands_the_waiting_lease_back() {
+        let returns = LeaseReturns::default();
+        let slot = FrameSlot::default();
+        slot.put_gpu(lease(&returns, 3));
+        slot.put(picture());
+        assert_eq!(
+            returns.returned().map(|k| k.surface).collect::<Vec<_>>(),
+            vec![3],
+            "a frame nobody will draw must not keep its surface"
+        );
+        assert!(matches!(slot.take_picture(), Some(VideoPicture::Rgba(_))));
+    }
+
+    #[test]
+    fn a_reader_of_pictures_only_drops_a_lease_rather_than_keeping_it() {
+        let returns = LeaseReturns::default();
+        let slot = FrameSlot::default();
+        slot.put_gpu(lease(&returns, 5));
+        assert!(slot.take_picture().is_none());
+        assert_eq!(returns.returned().count(), 1);
+        assert!(slot.take().is_none(), "the frame was taken once");
     }
 }
