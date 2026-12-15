@@ -305,6 +305,62 @@ impl<T: Clone> ObservableList<T> {
     }
 }
 
+impl<T: Clone + PartialEq> ObservableList<T> {
+    /// Make the list equal `items`, logging as few diffs as it can: nothing when they are
+    /// equal, one `Set` per changed row when the length holds and at most half the rows
+    /// changed, otherwise one `Reset`. Unchanged rows keep the values they had, so a reader
+    /// holding the old snapshot shares them. Wakes the UI once. Returns the new version.
+    #[cfg(any(test, feature = "implementor"))]
+    pub fn reconcile(&self, items: Vec<T>) -> u64 {
+        let mut inner = self.lock();
+        let changed: Vec<usize> = if inner.items.len() == items.len() {
+            inner
+                .items
+                .iter()
+                .zip(&items)
+                .enumerate()
+                .filter(|(_, (old, new))| old != new)
+                .map(|(index, _)| index)
+                .collect()
+        } else {
+            (0..items.len().max(1)).collect()
+        };
+        if changed.is_empty() {
+            return inner.version;
+        }
+        let diffs = if changed.len() > items.len() / 2 {
+            let next: Arc<[T]> = items.clone().into();
+            inner.items = next;
+            vec![ListDiff::Reset { items }]
+        } else {
+            let mut next = inner.items.to_vec();
+            let mut diffs = Vec::with_capacity(changed.len());
+            for (index, item) in items.into_iter().enumerate() {
+                if changed.binary_search(&index).is_ok() {
+                    if let Some(slot) = next.get_mut(index) {
+                        *slot = item.clone();
+                    }
+                    diffs.push(ListDiff::Set { index, item });
+                }
+            }
+            inner.items = next.into();
+            diffs
+        };
+        for diff in diffs {
+            inner.version = inner.version.saturating_add(1);
+            let version = inner.version;
+            inner.log.push_back((version, diff));
+        }
+        while inner.log.len() > MAX_RETAINED_DIFFS {
+            inner.log.pop_front();
+        }
+        let version = inner.version;
+        drop(inner);
+        (self.wake)();
+        version
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::arithmetic_side_effects)]
@@ -424,6 +480,85 @@ mod tests {
         assert_eq!(
             list.diffs_since(seen).as_deref(),
             Some(&[ListDiff::Reset { items: vec![4, 5] }][..])
+        );
+    }
+
+    #[test]
+    fn reconciling_one_changed_row_is_one_set_and_keeps_the_other_rows() {
+        let list =
+            ObservableList::new(vec![Arc::<str>::from("a"), "b".into(), "c".into()], no_wake);
+        let before = list.snapshot();
+        let seen = list.version();
+        list.reconcile(vec!["a".into(), "B".into(), "c".into()]);
+        assert_eq!(
+            list.diffs_since(seen).as_deref(),
+            Some(
+                &[ListDiff::Set {
+                    index: 1,
+                    item: Arc::from("B")
+                }][..]
+            )
+        );
+        let after = list.snapshot();
+        let kept: Vec<bool> = before
+            .iter()
+            .zip(after.iter())
+            .map(|(old, new)| Arc::ptr_eq(old, new))
+            .collect();
+        assert_eq!(kept, [true, false, true]);
+    }
+
+    #[test]
+    fn reconciling_an_equal_list_changes_nothing_and_does_not_wake() {
+        let list = ObservableList::new(vec![1_u8, 2], wake_list);
+        let before = list.snapshot();
+        let wakes = WAKES_LIST.load(Ordering::SeqCst);
+        assert_eq!(list.reconcile(vec![1, 2]), 0);
+        assert!(Arc::ptr_eq(&before, &list.snapshot()));
+        assert_eq!(WAKES_LIST.load(Ordering::SeqCst), wakes);
+    }
+
+    #[test]
+    fn reconciling_several_changes_wakes_once_and_replays() {
+        let list = ObservableList::new(vec![1_u8, 2, 3, 4, 5], wake_list);
+        let seen = list.version();
+        let wakes = WAKES_LIST.load(Ordering::SeqCst);
+        assert_eq!(list.reconcile(vec![1, 20, 3, 40, 5]), 2);
+        assert_eq!(WAKES_LIST.load(Ordering::SeqCst), wakes + 1);
+        assert_eq!(
+            list.diffs_since(seen).as_deref(),
+            Some(
+                &[
+                    ListDiff::Set { index: 1, item: 20 },
+                    ListDiff::Set { index: 3, item: 40 },
+                ][..]
+            )
+        );
+        assert_eq!(&*list.snapshot(), &[1, 20, 3, 40, 5]);
+    }
+
+    #[test]
+    fn reconciling_a_new_length_or_mostly_new_rows_is_one_reset() {
+        let list = ObservableList::new(vec![1_u8, 2], no_wake);
+        let seen = list.version();
+        list.reconcile(vec![1, 2, 3]);
+        assert_eq!(
+            list.diffs_since(seen).as_deref(),
+            Some(
+                &[ListDiff::Reset {
+                    items: vec![1, 2, 3]
+                }][..]
+            )
+        );
+        let seen = list.version();
+        list.reconcile(vec![7, 8, 3]);
+        assert_eq!(
+            list.diffs_since(seen).as_deref(),
+            Some(
+                &[ListDiff::Reset {
+                    items: vec![7, 8, 3]
+                }][..]
+            )
         );
     }
 
