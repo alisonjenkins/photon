@@ -582,6 +582,13 @@ where
         dropped
     }
 
+    /// Whether `participant` is on the SFU now. `None` while there is no media session or the
+    /// transport does not say who is present.
+    #[must_use]
+    pub fn on_sfu(&self, participant: &ParticipantId) -> Option<bool> {
+        self.media.as_ref()?.on_sfu(participant)
+    }
+
     /// The subscribed participants the SFU reports gone. Empty while there is no media session
     /// or the transport does not say who is present.
     #[must_use]

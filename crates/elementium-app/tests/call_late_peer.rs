@@ -132,3 +132,75 @@ fn a_peer_who_leaves_before_reaching_the_sfu_is_not_retried() {
         "a peer who left was retried"
     );
 }
+
+/// Updates for `wait` of real time.
+fn run_for(app: &mut App, wait: Duration) {
+    let end = Instant::now() + wait;
+    while Instant::now() < end {
+        app.update();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn connected_app(harness: &FakeCallHarness) -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        RuntimePlugin,
+        CallOwnerPlugin::new(harness.clone()),
+    ));
+    app.update();
+    app.world_mut().write_message(CallJoinRequested {
+        room_id: ROOM.to_owned(),
+    });
+    assert!(run_until(&mut app, |w| {
+        w.resource::<CallStatus>().state == CallState::Connected
+    }));
+    app
+}
+
+#[test]
+fn a_peer_who_never_reaches_the_sfu_is_retried_less_and_less() {
+    // A device replaced by a new sign-in keeps its call membership for hours; retrying it
+    // every tick for all that time costs battery for nothing.
+    let harness = FakeCallHarness::new(Vec::new());
+    let mut app = connected_app(&harness);
+    harness.set_off_sfu(vec![late()]);
+    harness.set_participants(vec![late()]);
+    assert!(run_until(&mut app, |_| camera_attempts(&harness) >= 1));
+    let first = camera_attempts(&harness);
+
+    run_for(&mut app, Duration::from_millis(4500));
+    let retries = camera_attempts(&harness) - first;
+    assert!(
+        retries <= 3,
+        "{retries} retries in 4.5 s: the retries do not back off"
+    );
+}
+
+#[test]
+fn a_peer_backed_off_for_long_gets_a_tile_as_soon_as_they_reach_the_sfu() {
+    let harness = FakeCallHarness::new(Vec::new());
+    let mut app = connected_app(&harness);
+    harness.set_off_sfu(vec![late()]);
+    harness.set_participants(vec![late()]);
+    assert!(run_until(&mut app, |_| camera_attempts(&harness) >= 1));
+    // Back off to the longest wait: each skip outlasts it, so a retry falls due and fails.
+    for _ in 0..7 {
+        let before = camera_attempts(&harness);
+        harness.advance_clock(Duration::from_secs(31));
+        assert!(run_until(&mut app, |_| camera_attempts(&harness) > before));
+    }
+
+    harness.set_off_sfu(Vec::new());
+    let reached = Instant::now();
+    assert!(
+        run_until(&mut app, |w| has_camera_of(w, &late())),
+        "no camera tile after the peer reached the SFU"
+    );
+    assert!(
+        reached.elapsed() < Duration::from_secs(3),
+        "the tile took {:?}: the backoff held back a peer who is on the SFU",
+        reached.elapsed()
+    );
+}
