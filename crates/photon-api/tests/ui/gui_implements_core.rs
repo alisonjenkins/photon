@@ -23,8 +23,7 @@ impl Sealed for Gui {}
 // SessionApi is implemented at the end of the file.
 impl RoomsApi for Gui {}
 impl TimelineApi for Gui {}
-// DraftsApi is implemented at the end of the file.
-impl EncryptionApi for Gui {}
+// DraftsApi and EncryptionApi are implemented at the end of the file.
 impl CallApi for Gui {}
 impl ShareApi for Gui {}
 // SettingsApi is implemented at the end of the file.
@@ -78,6 +77,47 @@ impl SessionApi for Gui {
     fn poll_session_ended(&self, _: Session<SignedIn>) -> SessionPoll {
         unimplemented!()
     }
+}
+
+impl EncryptionApi for Gui {
+    fn encryption(&self) -> &photon_api::Observable<photon_api::encryption::EncryptionVm> {
+        unimplemented!()
+    }
+    fn refresh_encryption(&self, _: &Session<SignedIn>) -> BoxFuture<()> {
+        unimplemented!()
+    }
+    fn poll_encryption(&self, _: &Session<SignedIn>) {}
+    fn start_verification(
+        &self,
+        _: &Session<SignedIn>,
+        _: photon_api::encryption::VerifyWith,
+    ) -> BoxFuture<()> {
+        unimplemented!()
+    }
+    fn verification_step(
+        &self,
+        _: &Session<SignedIn>,
+        _: photon_api::encryption::VerificationCommand,
+    ) -> BoxFuture<()> {
+        unimplemented!()
+    }
+    fn setup_recovery(
+        &self,
+        _: &Session<SignedIn>,
+        _: Option<photon_api::encryption::RecoveryKey>,
+    ) -> BoxFuture<
+        Result<photon_api::encryption::RecoveryKey, photon_api::encryption::EncryptionFailure>,
+    > {
+        unimplemented!()
+    }
+    fn restore_recovery(
+        &self,
+        _: &Session<SignedIn>,
+        _: photon_api::encryption::RecoveryKey,
+    ) -> BoxFuture<Result<(), photon_api::encryption::EncryptionFailure>> {
+        unimplemented!()
+    }
+    fn forget_encryption(&self) {}
 }
 
 impl DraftsApi for Gui {

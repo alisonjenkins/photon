@@ -1,11 +1,13 @@
 //! The core skeleton: `Core` is a `PhotonCore`, `FakeCore` is the same core over the fake
 //! port, and publishing state requests a UI wake.
 
+use elementium_client::{EncryptionStatus, RecoveryKey};
 use elementium_platform::BoxFuture;
 use photon_api::{Observable, PhotonCore};
 use photon_core::Core;
 use photon_core::client_port::{
-    AccountInfo, ClientPortError, PasswordSignIn, SessionPort, SsoSignIn,
+    AccountInfo, ClientPortError, EncryptionPort, PasswordSignIn, SessionPort, SsoSignIn,
+    VerificationCommand, VerificationUpdate,
 };
 
 const fn is_photon_core<C: PhotonCore>() {}
@@ -29,6 +31,38 @@ impl SessionPort for AnyPort {
 
     fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         Box::pin(async { Err(ClientPortError::NoSavedSession) })
+    }
+}
+
+impl EncryptionPort for AnyPort {
+    fn encryption_status(&self) -> BoxFuture<'static, Result<EncryptionStatus, ClientPortError>> {
+        Box::pin(async { Err(ClientPortError::NotSignedIn) })
+    }
+
+    fn start_verification(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async { Err(ClientPortError::NotSignedIn) })
+    }
+
+    fn verification_command(
+        &self,
+        _: VerificationCommand,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async { Err(ClientPortError::NoVerification) })
+    }
+
+    fn poll_verification(&self) -> Option<VerificationUpdate> {
+        None
+    }
+
+    fn setup_recovery(
+        &self,
+        _: Option<RecoveryKey>,
+    ) -> BoxFuture<'static, Result<RecoveryKey, ClientPortError>> {
+        Box::pin(async { Err(ClientPortError::NotSignedIn) })
+    }
+
+    fn restore_recovery(&self, _: RecoveryKey) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async { Err(ClientPortError::NotSignedIn) })
     }
 }
 

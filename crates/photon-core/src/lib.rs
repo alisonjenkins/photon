@@ -7,6 +7,7 @@
 
 pub mod client_port;
 mod drafts;
+mod encryption;
 pub mod links;
 pub mod runtime;
 mod session;
@@ -16,11 +17,11 @@ pub mod settings;
 use std::sync::Arc;
 
 use drafts::DraftStore;
+use encryption::EncryptionShared;
 use futures_util::future::{AbortHandle, Abortable};
 use photon_api::Observable;
 use photon_api::calls::CallApi;
 use photon_api::drafts::{DraftEdit, DraftError, DraftVm, DraftsApi};
-use photon_api::encryption::EncryptionApi;
 use photon_api::keymap::KeymapApi;
 use photon_api::rooms::RoomsApi;
 use photon_api::sealed::Sealed;
@@ -51,6 +52,7 @@ pub struct Core<P> {
     port: P,
     settings: SettingsService,
     session: Arc<SessionShared>,
+    encryption: Arc<EncryptionShared>,
     drafts: DraftStore,
 }
 
@@ -62,6 +64,7 @@ impl<P> Core<P> {
             port,
             settings: SettingsService::in_memory(request_ui_wake),
             session: Arc::new(SessionShared::new()),
+            encryption: Arc::new(EncryptionShared::new()),
             drafts: DraftStore::default(),
         };
         (core, Session::signed_out())
@@ -200,7 +203,6 @@ impl<P> DraftsApi for Core<P> {
         self.drafts.clear(id);
     }
 }
-impl<P> EncryptionApi for Core<P> {}
 impl<P> CallApi for Core<P> {}
 impl<P> ShareApi for Core<P> {}
 impl<P> SettingsApi for Core<P> {

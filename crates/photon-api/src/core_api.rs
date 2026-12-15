@@ -116,7 +116,45 @@ mod tests {
             unimplemented!()
         }
     }
-    impl EncryptionApi for Fake {}
+    impl EncryptionApi for Fake {
+        fn encryption(&self) -> &crate::Observable<crate::encryption::EncryptionVm> {
+            unimplemented!()
+        }
+        fn refresh_encryption(&self, _: &Session<SignedIn>) -> BoxFuture<()> {
+            unimplemented!()
+        }
+        fn poll_encryption(&self, _: &Session<SignedIn>) {}
+        fn start_verification(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::encryption::VerifyWith,
+        ) -> BoxFuture<()> {
+            unimplemented!()
+        }
+        fn verification_step(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::encryption::VerificationCommand,
+        ) -> BoxFuture<()> {
+            unimplemented!()
+        }
+        fn setup_recovery(
+            &self,
+            _: &Session<SignedIn>,
+            _: Option<crate::encryption::RecoveryKey>,
+        ) -> BoxFuture<Result<crate::encryption::RecoveryKey, crate::encryption::EncryptionFailure>>
+        {
+            unimplemented!()
+        }
+        fn restore_recovery(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::encryption::RecoveryKey,
+        ) -> BoxFuture<Result<(), crate::encryption::EncryptionFailure>> {
+            unimplemented!()
+        }
+        fn forget_encryption(&self) {}
+    }
     impl CallApi for Fake {}
     impl ShareApi for Fake {}
     impl SettingsApi for Fake {

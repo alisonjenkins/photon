@@ -10,6 +10,9 @@ use std::fmt;
 
 use zeroize::Zeroizing;
 
+use crate::Observable;
+use crate::session::{BoxFuture, Session, SignedIn};
+
 /// A recovery key, or the passphrase typed in its place. Shown once, never stored or logged:
 /// no `Display`, no `Clone`, a redacting `Debug`, and the text is wiped on drop.
 pub struct RecoveryKey(Zeroizing<String>);
@@ -255,5 +258,43 @@ impl fmt::Display for EncryptionFailure {
 
 impl std::error::Error for EncryptionFailure {}
 
-/// What the core offers for this area. Methods arrive with the core's service.
-pub trait EncryptionApi {}
+/// Verification and recovery. Every method needs the signed-in session token.
+pub trait EncryptionApi {
+    fn encryption(&self) -> &Observable<EncryptionVm>;
+
+    /// Read the encryption status again.
+    fn refresh_encryption(&self, session: &Session<SignedIn>) -> BoxFuture<()>;
+
+    /// Take what the client reported since the last call: a status change, a verification
+    /// request from another session or person, a step of the running flow. Never blocks.
+    fn poll_encryption(&self, session: &Session<SignedIn>);
+
+    /// Ask for a verification. The flow then shows up in the view-model; a request that
+    /// could not be made shows up as its `error`. Does nothing while a flow is running.
+    fn start_verification(&self, session: &Session<SignedIn>, with: VerifyWith) -> BoxFuture<()>;
+
+    /// Take a step in the running verification. A failure shows up as the flow's `error`.
+    fn verification_step(
+        &self,
+        session: &Session<SignedIn>,
+        command: VerificationCommand,
+    ) -> BoxFuture<()>;
+
+    /// Turn on recovery and key backup, optionally behind a passphrase. The key returned is
+    /// the only copy.
+    fn setup_recovery(
+        &self,
+        session: &Session<SignedIn>,
+        passphrase: Option<RecoveryKey>,
+    ) -> BoxFuture<Result<RecoveryKey, EncryptionFailure>>;
+
+    /// Restore secrets and room keys from a recovery key or the passphrase set with it.
+    fn restore_recovery(
+        &self,
+        session: &Session<SignedIn>,
+        key: RecoveryKey,
+    ) -> BoxFuture<Result<(), EncryptionFailure>>;
+
+    /// Forget everything about the account, after signing out.
+    fn forget_encryption(&self);
+}
