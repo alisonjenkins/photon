@@ -184,6 +184,12 @@ pub enum GpuRefusal {
     UnsupportedModifier,
     /// GPU import is not built for this platform.
     NotOnThisPlatform,
+    /// The GUI cannot draw this pixel layout (fourcc, or its plane count).
+    UnsupportedFormat,
+    /// The planes do not fit their buffers, or the frame is larger than the device allows.
+    BadLayout,
+    /// The GUI's GPU did not finish drawing the frame while it was lent.
+    GpuTimeout,
 }
 
 impl fmt::Display for GpuRefusal {
@@ -192,6 +198,9 @@ impl fmt::Display for GpuRefusal {
             Self::NoExternalMemory => "the GPU device cannot import external memory",
             Self::UnsupportedModifier => "the GPU device cannot import this buffer modifier",
             Self::NotOnThisPlatform => "GPU frame import is not built for this platform",
+            Self::UnsupportedFormat => "the GUI cannot draw this GPU frame's pixel format",
+            Self::BadLayout => "the GPU frame's planes do not fit their buffers or the device",
+            Self::GpuTimeout => "the GPU did not finish drawing the frame in time",
         })
     }
 }
@@ -331,6 +340,9 @@ mod tests {
             GpuRefusal::NoExternalMemory,
             GpuRefusal::UnsupportedModifier,
             GpuRefusal::NotOnThisPlatform,
+            GpuRefusal::UnsupportedFormat,
+            GpuRefusal::BadLayout,
+            GpuRefusal::GpuTimeout,
         ];
         let messages: std::collections::HashSet<String> =
             all.iter().map(ToString::to_string).collect();
