@@ -283,7 +283,13 @@ mod tests {
         ) {
         }
     }
-    impl ShareApi for Fake {}
+    impl ShareApi for Fake {
+        fn start_screen_share(&self, _: &crate::calls::Call<crate::calls::Joined>) {}
+        fn start_stream_share(&self, _: &crate::calls::Call<crate::calls::Joined>) {}
+        fn stop_share(&self, _: &crate::calls::Call<crate::calls::Joined>) {}
+        fn next_share_audio(&self, _: &crate::calls::Call<crate::calls::Joined>) {}
+        fn set_follow_active_tab(&self, _: &crate::calls::Call<crate::calls::Joined>, _: bool) {}
+    }
     impl SettingsApi for Fake {
         fn settings(&self) -> &crate::Observable<crate::settings::SettingsVm> {
             &self.0

@@ -57,6 +57,15 @@ pub trait CallApi {
     fn call(&self) -> &Observable<CallVm>;
     // join/leave/mute live on Call<S>
 }
+
+pub trait ShareApi {
+    // each takes the joined call; the outcome shows in CallVm::local_share / share_prompt
+    fn start_screen_share(&self, call: &Call<Joined>);
+    fn start_stream_share(&self, call: &Call<Joined>);
+    fn stop_share(&self, call: &Call<Joined>);
+    fn next_share_audio(&self, call: &Call<Joined>);           // the choice after the one carried
+    fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool);
+}
 ```
 
 `Ticket` is `#[must_use]`: dropping it without reading it is a lint error. Argument types

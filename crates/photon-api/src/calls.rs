@@ -10,6 +10,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::session::{BoxFuture, Session, SignedIn};
+use crate::share::{SharePromptVm, ShareVm};
 use crate::{Observable, RoomId, UserId, Volume};
 
 /// Why a call failed, in a form a GUI can match on. The `Display` text is for the user; the
@@ -90,6 +91,10 @@ pub struct CallVm {
     pub room: Option<RoomId>,
     pub participants: Arc<[ParticipantRow]>,
     pub mute: MuteVm,
+    /// The screen share this device sends; `None` while nothing is shared.
+    pub local_share: Option<ShareVm>,
+    /// What the user is shown about a share that is not live.
+    pub share_prompt: Option<SharePromptVm>,
 }
 
 /// Typestate: no call is running.

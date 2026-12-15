@@ -51,11 +51,9 @@ use crate::call::presence::{CallPresence, hint_text};
 use crate::call::state::CallState;
 use crate::call::{CallJoinRequested, CallStatus};
 use crate::client_bridge::{OpenRoomRequested, RoomOpenState};
-use crate::share::audio::scope_shown;
 use crate::share::indicator::{AudioIndicator, ShareIndicatorState, VideoIndicator};
 use crate::ui::focus::{FocusSet, FocusStop, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
-use elementium_platform::AudioScope;
 
 pub use view::CallBarViewPlugin;
 
@@ -211,7 +209,9 @@ impl CallBarAction {
             Self::Share => CallControlRequest::StartScreenShare,
             Self::ShareObs if sharing_stream(controls) => CallControlRequest::StopScreenShare,
             Self::ShareObs => CallControlRequest::StartStreamShare,
-            Self::ShareAudio => CallControlRequest::SetShareAudio(next_share_audio(controls)),
+            Self::ShareAudio => {
+                CallControlRequest::SetShareAudio(photon_core::next_share_audio(controls))
+            }
             Self::FollowTab => CallControlRequest::SetFollowActiveTab(!controls.follow_active_tab),
             Self::Leave => CallControlRequest::Leave,
         }
@@ -234,25 +234,6 @@ fn share_audio_on(controls: &ControlsStatus) -> bool {
         .screen_indicator
         .as_ref()
         .is_some_and(|indicator| !matches!(indicator.audio, AudioIndicator::None))
-}
-
-/// The entry of `screen_audio_choices` after the one the share carries, wrapping. "No audio"
-/// when there is nothing to choose.
-fn next_share_audio(controls: &ControlsStatus) -> AudioScope {
-    let choices = &controls.screen_audio_choices;
-    let current = controls
-        .screen_indicator
-        .as_ref()
-        .and_then(scope_shown)
-        .unwrap_or(AudioScope::NoAudio);
-    let after = choices
-        .iter()
-        .position(|choice| *choice == current)
-        .and_then(|at| choices.get(at.checked_add(1)?));
-    after
-        .or_else(|| choices.first())
-        .cloned()
-        .unwrap_or(AudioScope::NoAudio)
 }
 
 /// Whether the bar offers the audio button: a share runs and there is more than "no audio".

@@ -1,12 +1,90 @@
 //! Screen share, OBS and WHIP (step 13).
+//!
+//! The core publishes the local share as part of [`crate::calls::CallVm`], because the call
+//! task is the one owner of what is shared: [`crate::calls::CallVm::local_share`] while a
+//! share is live, [`crate::calls::CallVm::share_prompt`] while the user has something to see
+//! about a share that is not live. A GUI shows both through
+//! [`crate::frontend::ScreenShareView`].
+//!
+//! Neither view-model carries a stream key, a URL or anything built from one: the OBS page
+//! that shows those stays with the platform that serves it.
 
-/// What the core offers for this area. Methods arrive with the lane that moves the area.
-pub trait ShareApi {}
+use std::sync::Arc;
 
-/// Placeholder view-model; its fields arrive with the lane that moves this area.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SharePromptVm;
+use crate::calls::{Call, Joined};
 
-/// Placeholder view-model; its fields arrive with the lane that moves this area.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ShareVm;
+/// Starting and stopping the local share of a joined call, and what it carries.
+///
+/// Each takes the joined call, so no share can be asked for outside one; the outcome shows in
+/// [`crate::calls::CallVm::local_share`] and [`crate::calls::CallVm::share_prompt`].
+pub trait ShareApi {
+    /// Ask the platform for a monitor or window and share it, with its audio when it has any.
+    fn start_screen_share(&self, call: &Call<Joined>);
+
+    /// Share the stream another app sends (OBS over WHIP): listen for it, and go live once it
+    /// sends a picture. Until then the call shows [`SharePromptVm::WaitingForStream`].
+    fn start_stream_share(&self, call: &Call<Joined>);
+
+    /// Stop the live share, or the wait for a stream.
+    fn stop_share(&self, call: &Call<Joined>);
+
+    /// Switch the live share's audio to the next of what it may carry, wrapping round to
+    /// none. The core keeps the choices; [`ShareVm::audio_can_change`] says whether there
+    /// is more than one.
+    fn next_share_audio(&self, call: &Call<Joined>);
+
+    /// Turn "Follow active tab" on or off. Kept across shares.
+    fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool);
+}
+
+/// Which picture the local share sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SharedVideo {
+    Monitor {
+        name: Arc<str>,
+    },
+    Window {
+        title: Arc<str>,
+    },
+    /// A stream another app sends already encoded, such as OBS over WHIP.
+    Stream {
+        name: Arc<str>,
+    },
+}
+
+/// What audio goes with the local share.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SharedAudio {
+    /// Only this application's audio.
+    Application { name: Arc<str> },
+    /// Everything the desktop plays.
+    SystemMix,
+    /// The audio the streaming app sends with its picture.
+    Stream { name: Arc<str> },
+    /// No audio goes with the share.
+    None,
+}
+
+/// The local share while it is live: what the user is told goes out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShareVm {
+    pub video: SharedVideo,
+    pub audio: SharedAudio,
+    /// "Follow active tab" is on: the share's audio moves to whichever stream of the same
+    /// application is playing.
+    pub follow_active_tab: bool,
+    /// The stream is decoded and encoded again because the call refused its codec.
+    pub transcoded: bool,
+    /// The share's audio can be switched to something else with
+    /// [`ShareApi::next_share_audio`].
+    pub audio_can_change: bool,
+}
+
+/// What the user is shown about a share that is not live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SharePromptVm {
+    /// A stream share was asked for; the streaming app has not sent a picture yet.
+    WaitingForStream,
+    /// The last start of a share did not happen. The cause is in the core's log, never here.
+    StartFailed,
+}

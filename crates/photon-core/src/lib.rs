@@ -19,8 +19,8 @@ mod rooms;
 pub mod runtime;
 mod session;
 pub mod session_meta;
-pub mod sounds;
 pub mod settings;
+pub mod sounds;
 pub mod strings;
 pub mod timeline;
 mod unread;
@@ -28,7 +28,7 @@ mod unread;
 use std::sync::Arc;
 
 use crate::call::controls::CallControlRequest;
-pub use calls::{CallShared, CallSpawn, vm_of};
+pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
 use futures_util::future::{AbortHandle, Abortable};
@@ -403,7 +403,44 @@ impl<P: CallsPort> CallApi for Core<P> {
         });
     }
 }
-impl<P> ShareApi for Core<P> {}
+impl<P> ShareApi for Core<P> {
+    #[tracing::instrument(name = "share.start_screen", skip_all)]
+    fn start_screen_share(&self, _call: &Call<Joined>) {
+        self.calls.send(CallControlRequest::StartScreenShare);
+    }
+
+    #[tracing::instrument(name = "share.start_stream", skip_all)]
+    fn start_stream_share(&self, _call: &Call<Joined>) {
+        self.calls.send(CallControlRequest::StartStreamShare);
+    }
+
+    #[tracing::instrument(name = "share.stop", skip_all)]
+    fn stop_share(&self, _call: &Call<Joined>) {
+        self.calls.send(CallControlRequest::StopScreenShare);
+    }
+
+    #[tracing::instrument(name = "share.next_audio", skip_all)]
+    fn next_share_audio(&self, _call: &Call<Joined>) {
+        let (_, detail) = self.calls.detail();
+        let scope = calls::next_share_audio(&detail.controls);
+        tracing::debug!(choice = scope_kind(&scope), "share audio chosen");
+        self.calls.send(CallControlRequest::SetShareAudio(scope));
+    }
+
+    #[tracing::instrument(name = "share.follow_active_tab", skip_all, fields(on = on))]
+    fn set_follow_active_tab(&self, _call: &Call<Joined>, on: bool) {
+        self.calls.send(CallControlRequest::SetFollowActiveTab(on));
+    }
+}
+
+/// The kind of audio scope, for the log: an application's name stays out of it.
+const fn scope_kind(scope: &elementium_platform::AudioScope) -> &'static str {
+    match scope {
+        elementium_platform::AudioScope::Application { .. } => "application",
+        elementium_platform::AudioScope::SystemMix => "system_mix",
+        elementium_platform::AudioScope::NoAudio => "none",
+    }
+}
 impl<P> SettingsApi for Core<P> {
     fn settings(&self) -> &Observable<SettingsVm> {
         self.settings.vm()
@@ -419,7 +456,7 @@ impl<P> KeymapApi for Core<P> {}
 
 /// The in-memory back-end for tests: it has no network, no disk and no devices.
 #[cfg(feature = "fake")]
-pub use client_port::{FakeCallBuilder, FakeCallCommand, FakePort};
+pub use client_port::{FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand, FakePort};
 
 /// The real core over fakes. There is no second implementation of the contracts (FR-024).
 #[cfg(feature = "fake")]

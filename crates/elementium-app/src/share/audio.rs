@@ -19,7 +19,7 @@ use elementium_platform::{
 use thiserror::Error;
 use tracing::Instrument as _;
 
-use super::indicator::{AudioIndicator, ShareIndicator, ShareIndicatorState};
+use super::indicator::ShareIndicatorState;
 use super::publish::ShareTransport;
 use crate::call::session::CallSessionError;
 
@@ -132,19 +132,6 @@ impl ShareAudio {
     }
 }
 
-/// The scope the indicator promised, or `None` when it promised no audio.
-#[must_use]
-pub fn scope_shown(indicator: &ShareIndicator) -> Option<AudioScope> {
-    match &indicator.audio {
-        AudioIndicator::Application { name, stream } => Some(AudioScope::Application {
-            name: name.clone(),
-            stream: stream.clone(),
-        }),
-        AudioIndicator::SystemMix => Some(AudioScope::SystemMix),
-        AudioIndicator::Stream { .. } | AudioIndicator::None => None,
-    }
-}
-
 /// Start capturing and publishing the share audio the indicator is showing, delivering frames
 /// to `sink`. `Ok(None)` when the share carries no audio.
 ///
@@ -167,7 +154,7 @@ where
     if !indicator.audio_may_publish() {
         return Err(ShareAudioStartError::IndicatorNotShown);
     }
-    let Some(scope) = indicator.current().and_then(scope_shown) else {
+    let Some(scope) = indicator.current().and_then(|shown| shown.audio.scope()) else {
         return Ok(None);
     };
     let call_id = transport.call_id().to_string();

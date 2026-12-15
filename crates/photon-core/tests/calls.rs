@@ -7,10 +7,12 @@ mod support;
 
 use photon_api::calls::{Call, CallApi, CallFailure, CallStatus, CallVm, Idle, JoinFailed, Joined};
 use photon_api::contract::calls::{CallSubject, calls_contract};
+use photon_api::contract::share::{ShareSubject, share_contract};
 use photon_api::session::{BoxFuture, Session, SignedIn};
+use photon_api::share::ShareApi;
 use photon_api::{Observable, RoomId, UserId, Volume};
 use photon_core::call::state::CallError;
-use photon_core::{FakeCallCommand, FakeCore, FakePort};
+use photon_core::{FAKE_SHARE_AUDIO, FakeCallCommand, FakeCore, FakePort};
 use support::{block_on, settle, signed_in_call_core};
 
 struct Fake {
@@ -60,6 +62,30 @@ impl CallApi for Fake {
     }
 }
 
+impl ShareApi for Fake {
+    fn start_screen_share(&self, call: &Call<Joined>) {
+        self.core.start_screen_share(call);
+    }
+
+    fn start_stream_share(&self, call: &Call<Joined>) {
+        self.core.start_stream_share(call);
+    }
+
+    fn stop_share(&self, call: &Call<Joined>) {
+        self.core.stop_share(call);
+    }
+
+    fn next_share_audio(&self, call: &Call<Joined>) {
+        self.core.next_share_audio(call);
+    }
+
+    fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool) {
+        self.core.set_follow_active_tab(call, on);
+    }
+}
+
+impl ShareSubject for Fake {}
+
 impl CallSubject for Fake {
     fn signed_in(&self) -> Session<SignedIn> {
         signed_in_call_core().2
@@ -94,6 +120,52 @@ fn the_core_passes_the_calls_contract() {
     if let Err(failures) = calls_contract(Fake::new) {
         panic!("{failures}");
     }
+}
+
+#[test]
+fn the_core_passes_the_share_contract() {
+    if let Err(failures) = share_contract(Fake::new) {
+        panic!("{failures}");
+    }
+}
+
+#[test]
+fn the_port_hears_each_share_command_in_order() {
+    let (core, port, session) = signed_in_call_core();
+    let room = RoomId::new("!room:example.org");
+    let joined =
+        block_on(core.join(&session, core.idle_call(), room)).expect("the fake call joins");
+    core.start_screen_share(&joined);
+    settle();
+    core.next_share_audio(&joined);
+    settle();
+    core.next_share_audio(&joined);
+    core.set_follow_active_tab(&joined, true);
+    core.stop_share(&joined);
+    core.start_stream_share(&joined);
+    let _idle = block_on(core.leave(joined));
+    let shares: Vec<_> = port
+        .call_commands()
+        .into_iter()
+        .filter(|command| {
+            !matches!(
+                command,
+                FakeCallCommand::Join { .. } | FakeCallCommand::Leave
+            )
+        })
+        .collect();
+    let [_, player, mix] = &*FAKE_SHARE_AUDIO;
+    assert_eq!(
+        shares,
+        vec![
+            FakeCallCommand::ShareScreen,
+            FakeCallCommand::ShareAudio(player.clone()),
+            FakeCallCommand::ShareAudio(mix.clone()),
+            FakeCallCommand::FollowActiveTab { on: true },
+            FakeCallCommand::StopShare,
+            FakeCallCommand::ShareStream,
+        ]
+    );
 }
 
 #[test]

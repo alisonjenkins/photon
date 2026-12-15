@@ -7,9 +7,9 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
-use elementium_platform::BoxFuture;
+use elementium_platform::{AudioScope, BoxFuture, ShareSource};
 use futures_channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures_util::StreamExt as _;
 use futures_util::stream;
@@ -17,6 +17,7 @@ use futures_util::stream;
 use super::FakePort;
 use crate::CallShared;
 use crate::call::controls::CallControlRequest;
+use crate::call::indicator::ShareIndicator;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::state::{CallError, CallState, LeavingProgress, ReconnectPhase};
 use crate::call::status::CallDetail;
@@ -30,7 +31,25 @@ pub enum FakeCallCommand {
     Microphone { muted: bool },
     Camera { on: bool },
     Volume { user_id: String, percent: u16 },
+    ShareScreen,
+    ShareStream,
+    StopShare,
+    ShareAudio(AudioScope),
+    FollowActiveTab { on: bool },
 }
+
+/// The audio a fake screen share may carry, in the order the core steps through them; the
+/// share starts with the first.
+pub static FAKE_SHARE_AUDIO: LazyLock<[AudioScope; 3]> = LazyLock::new(|| {
+    [
+        AudioScope::NoAudio,
+        AudioScope::Application {
+            name: "Fake player".to_owned(),
+            stream: Some("1".to_owned()),
+        },
+        AudioScope::SystemMix,
+    ]
+});
 
 /// A change in the connection a test scripts while the fake call runs.
 #[derive(Debug, Clone, Copy)]
@@ -121,6 +140,17 @@ enum Input {
     Closed,
 }
 
+/// A live share of the fake monitor carrying `audio`, with every fake audio choice offered.
+fn share_screen(detail: &mut CallDetail, audio: AudioScope) {
+    let monitor = ShareSource::Monitor {
+        id: "1".to_owned(),
+        name: "Fake monitor".to_owned(),
+    };
+    detail.controls.screen_live = true;
+    detail.controls.screen_indicator = Some(ShareIndicator::for_share(monitor, audio));
+    detail.controls.screen_audio_choices = FAKE_SHARE_AUDIO.to_vec();
+}
+
 async fn run_fake_call(
     calls: Arc<Mutex<FakeCalls>>,
     room_id: String,
@@ -173,6 +203,36 @@ async fn run_fake_call(
             }
             Input::Request(CallControlRequest::SetVolume { user_id, percent }) => {
                 record(FakeCallCommand::Volume { user_id, percent });
+            }
+            Input::Request(CallControlRequest::StartScreenShare) => {
+                record(FakeCallCommand::ShareScreen);
+                share_screen(&mut detail, AudioScope::NoAudio);
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::StartStreamShare) => {
+                record(FakeCallCommand::ShareStream);
+                detail.controls.stream_waiting = true;
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::StopScreenShare) => {
+                record(FakeCallCommand::StopShare);
+                detail.controls.screen_live = false;
+                detail.controls.screen_indicator = None;
+                detail.controls.screen_audio_choices.clear();
+                detail.controls.stream_waiting = false;
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::SetShareAudio(scope)) => {
+                record(FakeCallCommand::ShareAudio(scope.clone()));
+                if detail.controls.screen_live {
+                    share_screen(&mut detail, scope);
+                    status.publish_detail(detail.clone());
+                }
+            }
+            Input::Request(CallControlRequest::SetFollowActiveTab(on)) => {
+                record(FakeCallCommand::FollowActiveTab { on });
+                detail.controls.follow_active_tab = on;
+                status.publish_detail(detail.clone());
             }
             Input::Request(other) => {
                 tracing::debug!(?other, "the fake call ignores this control");

@@ -15,7 +15,7 @@ use super::{
     ThreadUpdate, TimelineUpdate, TypingUpdate, VerificationCommand, VerificationUpdate,
 };
 mod calls;
-pub use calls::{FakeCallBuilder, FakeCallCommand};
+pub use calls::{FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand};
 mod encryption;
 mod messages;
 mod receipts;

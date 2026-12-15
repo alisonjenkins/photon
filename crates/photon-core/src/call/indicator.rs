@@ -46,6 +46,20 @@ impl AudioIndicator {
             AudioScope::NoAudio => Self::None,
         }
     }
+
+    /// The capture scope this audio was started with; `None` for a stream's own audio and
+    /// for no audio, which no capture scope describes.
+    #[must_use]
+    pub fn scope(&self) -> Option<AudioScope> {
+        match self {
+            Self::Application { name, stream } => Some(AudioScope::Application {
+                name: name.clone(),
+                stream: stream.clone(),
+            }),
+            Self::SystemMix => Some(AudioScope::SystemMix),
+            Self::Stream { .. } | Self::None => None,
+        }
+    }
 }
 
 /// What the user is told while a share is active.

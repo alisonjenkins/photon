@@ -28,9 +28,14 @@ pub trait Frontend {
 pub trait CallView {
     const SUPPORTED: bool = true;           // the only allowed associated default
     fn show_call(&mut self, call: &CallVm);
-    fn show_share_prompt(&mut self, prompt: Option<&SharePromptVm>);
     fn show_mute(&mut self, mute: &MuteVm);
     fn frames(&mut self) -> &mut impl FrameSink;
+}
+
+pub trait ScreenShareView {
+    const SUPPORTED: bool = true;
+    fn show_share(&mut self, share: Option<&ShareVm>);          // None while nothing is shared
+    fn show_share_prompt(&mut self, prompt: Option<&SharePromptVm>);
 }
 
 pub struct Unsupported<R: Reason>(PhantomData<R>);
