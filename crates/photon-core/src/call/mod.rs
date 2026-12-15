@@ -2,3 +2,4 @@
 
 pub mod diagnostics;
 pub mod state;
+pub mod tiles;
