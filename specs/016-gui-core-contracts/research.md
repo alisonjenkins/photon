@@ -197,3 +197,30 @@ down).
   worktrees); one shared dir (rejected: no parallelism).
 - **Revisit when**: cargo's fine-grained build-dir locking is stable, which would allow one
   shared directory with parallel builds.
+
+## R16. Step 5 (sign-in and session): where the code differs from the spec docs
+
+- **Transitions are `SessionApi` methods, not methods on `Session<S>`.** Each takes the
+  `Session<S>` by value and hands the next one back. `photon-api` cannot reach the client
+  port, so a method on `Session<S>` could not do the work. The typestate still holds: a GUI
+  that gave up its session cannot call anything with it.
+- **Methods return a boxed `'static` future (`BoxFuture`).** The Bevy executor spawns a
+  future and needs it to own everything. `impl Future + MaybeSend` borrowed `&self` and
+  could not be spawned. `BoxFuture` is `Send` except on wasm32.
+- **`cancel_sign_in`, `replace_sign_in` and `poll_session_ended` were added.** The
+  sketches had no way to stop a single sign-on that waits on the browser, or to learn that
+  the homeserver ended a session. `replace_sign_in` stops a waiting attempt because another
+  starts at once. The view-model then stays `SigningIn` and never shows `SignedOut`, so a
+  panel does not flicker. `cancel_sign_in` is the plain cancel and ends at `SignedOut`.
+- **`SessionState` gains `SigningOut`.** Sign-out takes time, and nothing may sign in while
+  it runs. `NeedsRecovery` is left to the encryption lane, which owns the recovery flow.
+  `SessionVm` has no `sync` field yet: sync status arrives with the rooms lane.
+- **One linear entry token.** `Core::new` returns `(Core, Session<SignedOut>)`, and
+  `restore` takes that session. There is no `start()`, so no second signed-out session can
+  be made. The constructors of `Session<S>` stay behind the `implementor` feature, which
+  only `photon-core` enables. The `gui_builds_session` compile-fail case checks that a
+  crate without the feature cannot build one. Cargo unifies features in one build, so
+  `scripts/check-crate-boundaries.sh` is what keeps `elementium-app` from enabling it.
+- **`AuthState` and the sign-in request messages stay for now.** They are a Bevy mirror of
+  `SessionVm`, because many files still read them. Step 14 removes the mirror and renames
+  or completes them.

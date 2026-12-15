@@ -9,7 +9,7 @@
 //! The system that takes it owns it, moves it into the future, and the port drops (and so
 //! zeroes) it as soon as the client has it.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy::prelude::*;
 use elementium_client::{
@@ -20,7 +20,7 @@ use crate::client_port::{
     AccountInfo, ClientPort, ClientPortError, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
 };
 use crate::runtime::AsyncBridge;
-use photon_api::session::SessionFailure;
+use photon_api::session::{Session, SessionFailure, SignedOut};
 use photon_api::timeline::TimelineApi;
 use photon_core::Core;
 
@@ -47,7 +47,11 @@ pub use typing::{SetTypingRequested, TypingBridgePlugin, TypingState};
 
 /// The port the app talks to. `Send + Sync` because Bevy stores resources across threads.
 #[derive(Resource, Clone)]
-pub struct ClientHandle(Arc<dyn ClientPort + Send + Sync>, Arc<AppCore>);
+pub struct ClientHandle(
+    Arc<dyn ClientPort + Send + Sync>,
+    Arc<AppCore>,
+    Arc<Mutex<Option<Session<SignedOut>>>>,
+);
 
 /// The core the app signs in through, over the same port as [`ClientHandle`].
 pub type AppCore = Core<Arc<dyn ClientPort + Send + Sync>>;
@@ -55,8 +59,13 @@ pub type AppCore = Core<Arc<dyn ClientPort + Send + Sync>>;
 impl ClientHandle {
     #[must_use]
     pub fn new(port: Arc<dyn ClientPort + Send + Sync>) -> Self {
-        let core = Arc::new(Core::new(Arc::clone(&port)));
-        Self(port, core)
+        let (core, entry) = Core::new(Arc::clone(&port));
+        Self(port, Arc::new(core), Arc::new(Mutex::new(Some(entry))))
+    }
+
+    /// The signed-out session the core was built with: `Some` once, for the driver.
+    fn take_entry(&self) -> Option<Session<SignedOut>> {
+        self.2.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     /// The core, for what has moved behind `photon_api`.

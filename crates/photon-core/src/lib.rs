@@ -6,6 +6,7 @@
 //! `PhotonCore`, which each migration step fills in.
 
 pub mod client_port;
+mod drafts;
 pub mod links;
 pub mod present;
 pub mod runtime;
@@ -16,10 +17,11 @@ pub mod timeline;
 
 use std::sync::Arc;
 
+use drafts::DraftStore;
 use futures_util::future::{AbortHandle, Abortable};
 use photon_api::Observable;
 use photon_api::calls::CallApi;
-use photon_api::drafts::DraftsApi;
+use photon_api::drafts::{DraftEdit, DraftError, DraftVm, DraftsApi};
 use photon_api::encryption::EncryptionApi;
 use photon_api::keymap::KeymapApi;
 use photon_api::rooms::RoomsApi;
@@ -31,7 +33,7 @@ use photon_api::session::{
 use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
-
+use photon_api::{DraftId, EventId, RoomId};
 use session::SessionShared;
 use settings::SettingsService;
 use tracing::Instrument;
@@ -51,17 +53,21 @@ pub struct Core<P> {
     settings: SettingsService,
     session: Arc<SessionShared>,
     timeline: Arc<timeline::TimelineShared>,
+    drafts: DraftStore,
 }
 
 impl<P> Core<P> {
+    /// The core, and the one signed-out session a GUI starts from.
     #[must_use]
-    pub fn new(port: P) -> Self {
-        Self {
+    pub fn new(port: P) -> (Self, Session<SignedOut>) {
+        let core = Self {
             port,
             settings: SettingsService::in_memory(request_ui_wake),
             session: Arc::new(SessionShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
-        }
+            drafts: DraftStore::default(),
+        };
+        (core, Session::signed_out())
     }
 
     /// The core with `settings` as its settings service, instead of an empty in-memory one.
@@ -89,13 +95,9 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.session.vm()
     }
 
-    fn start(&self) -> Session<SignedOut> {
-        Session::signed_out()
-    }
-
-    fn restore(&self) -> BoxFuture<SessionSlot> {
+    fn restore(&self, session: Session<SignedOut>) -> BoxFuture<SessionSlot> {
         let shared = Arc::clone(&self.session);
-        let signing = Session::signed_out().begin();
+        let signing = session.begin();
         shared.show(SessionState::SigningIn, None);
         let attempt = self.port.restore_session();
         Box::pin(
@@ -149,6 +151,10 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.session.cancel_sso();
     }
 
+    fn replace_sign_in(&self) {
+        self.session.replace_sso();
+    }
+
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
         let shared = Arc::clone(&self.session);
         shared.show(SessionState::SigningOut, None);
@@ -177,8 +183,32 @@ impl<P: SessionPort> SessionApi for Core<P> {
     }
 }
 impl<P> RoomsApi for Core<P> {}
+impl<P> DraftsApi for Core<P> {
+    fn composer_draft_id(&self, room: &str, thread_root: Option<&str>) -> DraftId {
+        let room = RoomId::new(room);
+        match thread_root {
+            Some(event) => DraftId::Thread {
+                room,
+                root: EventId::new(event),
+            },
+            None => DraftId::Composer(room),
+        }
+    }
 
-impl<P> DraftsApi for Core<P> {}
+    fn draft(&self, id: &DraftId) -> DraftVm {
+        self.drafts.get(id)
+    }
+
+    #[tracing::instrument(name = "drafts.edit", skip_all)]
+    fn edit_draft(&self, id: &DraftId, edit: DraftEdit) -> Result<DraftVm, DraftError> {
+        self.drafts.edit(id, edit)
+    }
+
+    #[tracing::instrument(name = "drafts.clear", skip_all)]
+    fn clear_draft(&self, id: &DraftId) {
+        self.drafts.clear(id);
+    }
+}
 impl<P> EncryptionApi for Core<P> {}
 impl<P> CallApi for Core<P> {}
 impl<P> ShareApi for Core<P> {}

@@ -45,9 +45,9 @@ fn every_method_runs_in_its_own_span_and_none_shows_the_password() {
     let capture = LogCapture::new();
     capture.install_global();
     let client = FakeClient::new().with_account("alice", SECRET);
-    let core: FakeCore = Core::new(FakePort::new(client.clone()));
+    let (core, entry): (FakeCore, _) = Core::new(FakePort::new(client.clone()));
 
-    let SessionSlot::SignedOut(session) = block_on(core.restore()) else {
+    let SessionSlot::SignedOut(session) = block_on(core.restore(entry)) else {
         panic!("a fresh core restored a session");
     };
     let wrong = PasswordSignIn {

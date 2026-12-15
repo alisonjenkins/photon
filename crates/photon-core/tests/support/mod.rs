@@ -34,18 +34,18 @@ pub fn fake_client() -> FakeClient {
 }
 
 pub fn fake_core(client: &FakeClient) -> FakeCore {
-    Core::new(FakePort::new(client.clone()))
+    Core::new(FakePort::new(client.clone())).0
 }
 
-/// The only place the timeline tests obtain a session; the session constructor changes
-/// shape in a later step.
+/// The only place the timeline tests obtain a session. The tests sign in more than once per
+/// core, so each sign-in starts from a fresh signed-out token rather than the core's one.
 pub fn signed_in(core: &FakeCore) -> Session<SignedIn> {
     let request = PasswordSignIn {
         homeserver: "example.org".to_owned(),
         username: USER.to_owned(),
         password: Password::new(SECRET.to_owned()),
     };
-    block_on(core.sign_in_password(core.start(), request)).expect("the account signs in")
+    block_on(core.sign_in_password(Session::signed_out(), request)).expect("the account signs in")
 }
 
 pub fn room_summary(id: &str) -> RoomSummary {
