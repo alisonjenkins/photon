@@ -91,6 +91,11 @@ pub trait TimelineApi {
     /// Tell the open room whether the user is typing. A notice is a hint: a failure is logged
     /// and not retried.
     fn set_typing(&self, typing: bool) -> BoxFuture<()>;
+
+    /// Tell the core whether the user can see the app. While they cannot, they read nothing:
+    /// losing focus with no "New messages" line showing moves the line after the newest
+    /// message, so what arrives meanwhile shows as new.
+    fn focus_changed(&self, focused: bool);
 }
 
 /// What a row is, which decides how it is drawn.
@@ -263,6 +268,11 @@ pub struct TimelineVm {
     pub read_up_to: Option<EventId>,
     /// The latest read receipt failed; it is sent again after a wait.
     pub receipt_failed: bool,
+    /// The message the "New messages" line goes above: the first one from someone else
+    /// after where the user had read up to when the room opened. `None` when nothing is new.
+    pub new_messages_line: Option<EventId>,
+    /// How many messages from someone else came in from the line on.
+    pub new_messages: usize,
     pub failure: Option<TimelineFailure>,
 }
 
@@ -278,6 +288,8 @@ impl fmt::Debug for TimelineVm {
             .field("older_failed", &self.older_failed)
             .field("read_up_to", &self.read_up_to)
             .field("receipt_failed", &self.receipt_failed)
+            .field("new_messages_line", &self.new_messages_line)
+            .field("new_messages", &self.new_messages)
             .field("failure", &self.failure)
             .finish()
     }

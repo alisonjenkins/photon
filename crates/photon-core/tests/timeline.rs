@@ -11,13 +11,15 @@ use elementium_client::fake::{FakeClient, Operation};
 use elementium_client::{ItemBody, ListDiff, TimelineItem};
 use photon_api::Millis;
 use photon_api::contract::timeline::{TimelineSubject, timeline_contract};
+use photon_api::rooms::RoomsApi;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::timeline::{MarkRead, TimelineApi};
 use photon_core::FakeCore;
 use photon_core::client_port::{RoomsPort, TimelineUpdate};
 use photon_core::timeline::{latest_remote_event, retry_delay};
 use support::{
-    block_on, fake_client, fake_core, message_from_other, own_message, room_summary, fresh_signed_in,
+    block_on, fake_client, fake_core, fresh_signed_in, message_from_other, own_message,
+    room_summary,
 };
 
 struct Fake {
@@ -71,6 +73,10 @@ impl TimelineApi for Fake {
     fn set_typing(&self, typing: bool) -> BoxFuture<()> {
         self.core.set_typing(typing)
     }
+
+    fn focus_changed(&self, focused: bool) {
+        self.core.focus_changed(focused);
+    }
 }
 
 impl TimelineSubject for Fake {
@@ -114,6 +120,34 @@ impl TimelineSubject for Fake {
         );
         block_on(self.core.port().open_room(id.clone())).expect("the room opens");
         id
+    }
+
+    fn open_unread_room(&self, messages: &[&str], unread: u64) -> String {
+        let session = fresh_signed_in(&self.core);
+        let n = self.rooms.get().saturating_add(1);
+        self.rooms.set(n);
+        let id = format!("!room{n}:example.org");
+        let mut summary = room_summary(&id);
+        summary.unread.messages = unread;
+        summary.unread.notifications = unread;
+        let items = messages
+            .iter()
+            .enumerate()
+            .map(|(at, body)| message_from_other(&format!("{id}-n{at}"), body))
+            .collect();
+        let _ = self.client.clone().with_room(summary, items);
+        block_on(self.core.start_room_list(&session)).expect("the room list opens");
+        self.core.poll_room_list(&session);
+        block_on(self.core.port().open_room(id.clone())).expect("the room opens");
+        id
+    }
+
+    fn others_say(&self, room: &str, body: &str) {
+        let n = self.rooms.get().saturating_add(1);
+        self.rooms.set(n);
+        self.core
+            .port()
+            .deliver(room, message_from_other(&format!("{room}-said{n}"), body));
     }
 
     fn others_typing(&self, room: &str, names: &[&str]) {

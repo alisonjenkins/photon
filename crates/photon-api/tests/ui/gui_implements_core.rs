@@ -195,6 +195,7 @@ impl TimelineApi for Gui {
     fn set_typing(&self, _: bool) -> BoxFuture<()> {
         unimplemented!()
     }
+    fn focus_changed(&self, _: bool) {}
 }
 
 impl DraftsApi for Gui {

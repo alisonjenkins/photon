@@ -6,6 +6,7 @@
 //! The futures it hands out record their outcome here, so a GUI keeps no state of its own
 //! about a request that is running or a receipt that failed.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -19,6 +20,7 @@ use tracing::Instrument;
 use crate::client_port::{
     ClientPortError, MessagesPort, ReceiptsPort, TimelineUpdate, TypingPort, TypingUpdate,
 };
+use crate::unread::{self, Anchor};
 use crate::{Core, present, request_ui_wake};
 
 /// The wait before the first retry of a failed receipt; each later one doubles it, up to
@@ -84,6 +86,10 @@ struct State {
     older_failed: bool,
     at_start: bool,
     receipt: Receipt,
+    /// Where the user had read up to, for the "New messages" line.
+    anchor: Anchor,
+    /// How many messages the room list counted unread when the room was shown.
+    unread_at_open: u64,
 }
 
 /// What the timeline service shares with the futures it hands out.
@@ -91,6 +97,8 @@ struct State {
 pub struct TimelineShared {
     vm: Observable<TimelineVm>,
     state: Mutex<State>,
+    /// The user can see the app. Kept across rooms.
+    focused: AtomicBool,
 }
 
 /// A ticket for a request that is running: the room it is about, and which showing of it.
@@ -115,6 +123,7 @@ impl TimelineShared {
         Self {
             vm: Observable::new(TimelineVm::default(), request_ui_wake),
             state: Mutex::new(State::default()),
+            focused: AtomicBool::new(true),
         }
     }
 
@@ -127,9 +136,11 @@ impl TimelineShared {
     }
 
     fn publish(&self, state: &State) {
+        let rows = present::rows(&state.items);
+        let (new_messages_line, new_messages) = unread::line(&rows, &state.items, &state.anchor);
         self.vm.publish(TimelineVm {
             room: state.room.as_deref().map(RoomId::new),
-            rows: present::rows(&state.items).into(),
+            rows: rows.into(),
             typing: state
                 .typing
                 .iter()
@@ -140,6 +151,8 @@ impl TimelineShared {
             older_failed: state.older_failed,
             read_up_to: state.receipt.marked.as_deref().map(EventId::new),
             receipt_failed: state.receipt.failures > 0,
+            new_messages_line,
+            new_messages,
             failure: state.failure,
         });
     }
@@ -156,12 +169,14 @@ impl TimelineShared {
         self.lock().synced
     }
 
-    pub fn show_room(&self, room: Option<&str>) {
+    /// Show `room`, which the room list counted `unread_at_open` messages unread in, or none.
+    pub fn show_room(&self, room: Option<&str>, unread_at_open: u64) {
         let mut state = self.lock();
         let generation = state.generation.saturating_add(1);
         *state = State {
             generation,
             room: room.map(str::to_owned),
+            unread_at_open,
             ..State::default()
         };
         self.publish(&state);
@@ -221,7 +236,32 @@ impl TimelineShared {
             tracing::warn!(%error, room_id = %room_id, "timeline diff did not fit; the timeline may be stale");
             state.failure = Some(TimelineFailure::OutOfSync);
         }
+        state.anchor = unread::settle(&state.anchor, &state.items, state.unread_at_open);
         true
+    }
+
+    /// Whether the user can see the app, as the frontend last said.
+    #[must_use]
+    pub fn focused(&self) -> bool {
+        self.focused.load(Ordering::Relaxed)
+    }
+
+    /// The user can or cannot see the app now. Losing focus with no line showing moves the
+    /// line after the newest message.
+    pub fn focus_changed(&self, focused: bool) {
+        let was = self.focused.swap(focused, Ordering::Relaxed);
+        if focused || !was {
+            return;
+        }
+        let mut state = self.lock();
+        if !state.synced {
+            return;
+        }
+        let anchor = unread::on_blur(&state.anchor, &state.items);
+        if anchor != state.anchor {
+            state.anchor = anchor;
+            self.publish(&state);
+        }
     }
 
     fn apply_typing(state: &mut State, update: TypingUpdate) -> bool {
@@ -366,7 +406,18 @@ impl<P: TimelinePort> TimelineApi for Core<P> {
 
     #[tracing::instrument(name = "timeline.show_room", skip(self))]
     fn show_room(&self, room: Option<&str>) {
-        self.timeline.show_room(room);
+        let unread = room.map_or(0, |room| {
+            self.rooms
+                .summaries()
+                .snapshot()
+                .0
+                .iter()
+                .find(|summary| summary.room_id == room)
+                .map_or(0, |summary| {
+                    summary.unread.messages.max(summary.unread.notifications)
+                })
+        });
+        self.timeline.show_room(room, unread);
     }
 
     #[tracing::instrument(name = "timeline.pump", skip_all)]
@@ -460,5 +511,10 @@ impl<P: TimelinePort> TimelineApi for Core<P> {
             }
             .instrument(tracing::info_span!("timeline.set_typing")),
         )
+    }
+
+    #[tracing::instrument(name = "timeline.focus_changed", skip(self))]
+    fn focus_changed(&self, focused: bool) {
+        self.timeline.focus_changed(focused);
     }
 }
