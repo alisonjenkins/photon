@@ -1018,7 +1018,11 @@ mod mjpeg_frame_tests {
         let frame = MjpegFrame::new(64, 48, jpeg, 7);
         let copy = frame.clone();
         assert!(frame.shares_bytes_with(&copy));
-        assert_eq!(frame.bytes().as_ptr(), address, "the buffer was adopted, not copied");
+        assert_eq!(
+            frame.bytes().as_ptr(),
+            address,
+            "the buffer was adopted, not copied"
+        );
         assert_eq!(copy.bytes(), &[0xFF, 0xD8, 1, 2, 3, 0xFF, 0xD9]);
     }
 
@@ -1036,5 +1040,75 @@ mod mjpeg_frame_tests {
         let picture = VideoPicture::from(MjpegFrame::new(1920, 1080, vec![0xFF, 0xD8], 42));
         assert_eq!((picture.width(), picture.height()), (1920, 1080));
         assert_eq!(picture.timestamp_us(), 42);
+    }
+}
+
+/// The frame size that results from dividing `width`x`height` by `scale`.
+///
+/// Even in both axes, because VP8 cannot encode odd geometry and an encoder handed it fails
+/// at construction rather than rounding for you. Never below 2x2: a scale factor large enough
+/// to round a dimension to zero would otherwise produce a frame nothing can encode, from a
+/// request that merely asked for something very small.
+///
+/// `scale` is the divisor WebRTC's `scaleResolutionDownBy` uses -- 2.0 means half as wide and
+/// half as tall, a quarter of the pixels -- and values at or below 1.0 mean no downscale.
+#[must_use]
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::as_conversions
+)]
+pub fn scaled_dimensions(width: u32, height: u32, scale: f32) -> (u32, u32) {
+    if !scale.is_finite() || scale <= 1.0 {
+        return (width, height);
+    }
+    let round_even = |n: u32| -> u32 {
+        let scaled = ((n as f32) / scale).round() as u32;
+        scaled.max(2) & !1
+    };
+    (round_even(width), round_even(height))
+}
+
+#[cfg(test)]
+mod scaled_dimensions_tests {
+    use super::scaled_dimensions;
+
+    /// The geometry a `scaleResolutionDownBy` produces has to be encodable, and VP8 refuses
+    /// odd dimensions -- `ensure_encoder` logs an error and builds nothing for them, so an
+    /// odd result here would be a black call rather than a slightly smaller picture.
+    #[test]
+    fn scaled_dimensions_are_always_even_and_never_degenerate() {
+        assert_eq!(scaled_dimensions(1920, 1080, 2.0), (960, 540));
+        assert_eq!(
+            scaled_dimensions(1920, 1080, 2.666_666_7),
+            (720, 404),
+            "the awkward ratio livekit actually asks for, rounded to even"
+        );
+        assert_eq!(
+            scaled_dimensions(640, 480, 1000.0),
+            (2, 2),
+            "never smaller than 2x2"
+        );
+        for scale in [1.5_f32, 2.3, 3.7, 7.9] {
+            let (w, h) = scaled_dimensions(1280, 720, scale);
+            assert_eq!(w % 2, 0, "width must be even at scale {scale}");
+            assert_eq!(h % 2, 0, "height must be even at scale {scale}");
+        }
+    }
+
+    /// A scale of 1 or less is not a downscale, and a nonsense one must not be treated as a
+    /// very large one: livekit sends this value, and an infinity or a NaN reaching the
+    /// geometry calculation would otherwise produce a 2x2 stream nobody asked for.
+    #[test]
+    fn a_scale_at_or_below_one_or_not_a_number_changes_nothing() {
+        assert_eq!(scaled_dimensions(1280, 720, 1.0), (1280, 720));
+        assert_eq!(
+            scaled_dimensions(1280, 720, 0.5),
+            (1280, 720),
+            "upscaling is not our job"
+        );
+        assert_eq!(scaled_dimensions(1280, 720, f32::NAN), (1280, 720));
+        assert_eq!(scaled_dimensions(1280, 720, f32::INFINITY), (1280, 720));
     }
 }

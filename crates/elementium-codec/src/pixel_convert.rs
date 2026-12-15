@@ -1,3 +1,4 @@
+pub use elementium_types::scaled_dimensions;
 use elementium_types::{I420Frame, VideoFrame};
 use yuv::{
     BufferStoreMut, YuvConversionMode, YuvPlanarImage, YuvPlanarImageMut, YuvRange,
@@ -276,7 +277,8 @@ impl PackedReducer {
             self.sums
                 .extend(first.iter().zip(second).map(|(a, b)| pair_sum(*a, *b)));
         } else {
-            self.sums.extend(first.iter().map(|sample| u16::from(*sample)));
+            self.sums
+                .extend(first.iter().map(|sample| u16::from(*sample)));
             for row in source {
                 for (sum, sample) in self.sums.iter_mut().zip(row?) {
                     *sum = sum.saturating_add(u16::from(*sample));
@@ -878,33 +880,6 @@ mod odd_geometry_tests {
     }
 }
 
-/// The frame size that results from dividing `width`x`height` by `scale`.
-///
-/// Even in both axes, because VP8 cannot encode odd geometry and an encoder handed it fails
-/// at construction rather than rounding for you. Never below 2x2: a scale factor large enough
-/// to round a dimension to zero would otherwise produce a frame nothing can encode, from a
-/// request that merely asked for something very small.
-///
-/// `scale` is the divisor WebRTC's `scaleResolutionDownBy` uses -- 2.0 means half as wide and
-/// half as tall, a quarter of the pixels -- and values at or below 1.0 mean no downscale.
-#[must_use]
-#[allow(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::as_conversions
-)]
-pub fn scaled_dimensions(width: u32, height: u32, scale: f32) -> (u32, u32) {
-    if !scale.is_finite() || scale <= 1.0 {
-        return (width, height);
-    }
-    let round_even = |n: u32| -> u32 {
-        let scaled = ((n as f32) / scale).round() as u32;
-        scaled.max(2) & !1
-    };
-    (round_even(width), round_even(height))
-}
-
 /// Scale an I420 frame to `out_width`x`out_height`, averaging the source area each output
 /// sample covers.
 ///
@@ -1010,7 +985,9 @@ fn scale_plane(
     let mut out = Vec::with_capacity(out_w.checked_mul(out_h)?);
     for oy in 0..out_h {
         let y0 = oy * height / out_h;
-        let y1 = (((oy + 1) * height).div_ceil(out_h)).max(y0 + 1).min(height);
+        let y1 = (((oy + 1) * height).div_ceil(out_h))
+            .max(y0 + 1)
+            .min(height);
         let rows = y1 - y0;
         for &(x0, x1) in &columns {
             let mut total: u32 = 0;
@@ -1032,7 +1009,12 @@ fn scale_plane(
 #[cfg(test)]
 // A test fixture builds plane buffers from literal dimensions, where a `try_from` dance for
 // each would obscure what the fixture is: a frame of a stated size filled with a stated value.
-#[allow(clippy::expect_used, clippy::indexing_slicing, clippy::as_conversions, clippy::arithmetic_side_effects)]
+#[allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::as_conversions,
+    clippy::arithmetic_side_effects
+)]
 mod scale_tests {
     use super::{scale_i420, scaled_dimensions};
     use elementium_types::I420Frame;
@@ -1050,36 +1032,6 @@ mod scale_tests {
             0,
         )
         .expect("a flat frame is valid")
-    }
-
-    /// The geometry a `scaleResolutionDownBy` produces has to be encodable, and VP8 refuses
-    /// odd dimensions -- `ensure_encoder` logs an error and builds nothing for them, so an
-    /// odd result here would be a black call rather than a slightly smaller picture.
-    #[test]
-    fn scaled_dimensions_are_always_even_and_never_degenerate() {
-        assert_eq!(scaled_dimensions(1920, 1080, 2.0), (960, 540));
-        assert_eq!(
-            scaled_dimensions(1920, 1080, 2.666_666_7),
-            (720, 404),
-            "the awkward ratio livekit actually asks for, rounded to even"
-        );
-        assert_eq!(scaled_dimensions(640, 480, 1000.0), (2, 2), "never smaller than 2x2");
-        for scale in [1.5_f32, 2.3, 3.7, 7.9] {
-            let (w, h) = scaled_dimensions(1280, 720, scale);
-            assert_eq!(w % 2, 0, "width must be even at scale {scale}");
-            assert_eq!(h % 2, 0, "height must be even at scale {scale}");
-        }
-    }
-
-    /// A scale of 1 or less is not a downscale, and a nonsense one must not be treated as a
-    /// very large one: livekit sends this value, and an infinity or a NaN reaching the
-    /// geometry calculation would otherwise produce a 2x2 stream nobody asked for.
-    #[test]
-    fn a_scale_at_or_below_one_or_not_a_number_changes_nothing() {
-        assert_eq!(scaled_dimensions(1280, 720, 1.0), (1280, 720));
-        assert_eq!(scaled_dimensions(1280, 720, 0.5), (1280, 720), "upscaling is not our job");
-        assert_eq!(scaled_dimensions(1280, 720, f32::NAN), (1280, 720));
-        assert_eq!(scaled_dimensions(1280, 720, f32::INFINITY), (1280, 720));
     }
 
     /// Averaging a constant picture must give back that constant. Trivial, and it is what
@@ -1102,7 +1054,11 @@ mod scale_tests {
         let (w, h) = scaled_dimensions(1920, 1080, 2.666_666_7);
         let scaled = scale_i420(&flat(1920, 1080, 77), w, h).expect("a valid downscale");
         assert_eq!((scaled.width(), scaled.height()), (720, 404));
-        assert_eq!(scaled.y().len(), 720 * 404, "the luma plane must cover the frame");
+        assert_eq!(
+            scaled.y().len(),
+            720 * 404,
+            "the luma plane must cover the frame"
+        );
         assert!(scaled.y().iter().all(|&s| s == 77));
     }
 
@@ -1143,10 +1099,19 @@ mod scale_tests {
     #[test]
     fn an_upscale_or_a_degenerate_target_is_refused() {
         let frame = flat(64, 48, 10);
-        assert!(scale_i420(&frame, 128, 96).is_none(), "upscaling is refused");
-        assert!(scale_i420(&frame, 64, 96).is_none(), "so is a taller output");
+        assert!(
+            scale_i420(&frame, 128, 96).is_none(),
+            "upscaling is refused"
+        );
+        assert!(
+            scale_i420(&frame, 64, 96).is_none(),
+            "so is a taller output"
+        );
         assert!(scale_i420(&frame, 0, 0).is_none());
-        assert!(scale_i420(&frame, 1, 1).is_none(), "below 2x2 there is no chroma to carry");
+        assert!(
+            scale_i420(&frame, 1, 1).is_none(),
+            "below 2x2 there is no chroma to carry"
+        );
     }
 
     /// Same size in, same size out, without going through the averaging path at all -- a
@@ -1330,8 +1295,13 @@ mod strided_tests {
         reducer.begin(4, 4, PackedLayout::Bgrx, 2).expect("begins");
         assert_eq!(reducer.rows_wanted(), 2);
         reducer.push_rows(&src, 16).expect("first pair");
-        assert!(reducer.finish().is_none(), "half a picture is not a picture");
-        reducer.begin(4, 4, PackedLayout::Bgrx, 2).expect("begins again");
+        assert!(
+            reducer.finish().is_none(),
+            "half a picture is not a picture"
+        );
+        reducer
+            .begin(4, 4, PackedLayout::Bgrx, 2)
+            .expect("begins again");
         reducer.push_rows(&src, 16).expect("first pair");
         reducer.push_rows(&src[32..], 16).expect("second pair");
         assert_eq!(reducer.rows_wanted(), 0);

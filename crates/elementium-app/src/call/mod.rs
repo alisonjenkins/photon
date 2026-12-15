@@ -7,9 +7,11 @@ pub use photon_core::call::diagnostics;
 pub mod focused;
 pub use photon_core::call::keys;
 #[cfg(target_os = "linux")]
-pub mod media_pipeline;
+pub use photon_core::call::media_pipeline;
 pub mod members;
 pub mod mic_muted;
+#[cfg(target_os = "linux")]
+pub mod native_encoders;
 pub mod owner;
 pub mod panel;
 pub use photon_core::call::participants;
