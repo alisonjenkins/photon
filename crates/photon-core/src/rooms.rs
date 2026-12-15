@@ -87,7 +87,7 @@ impl RoomsShared {
     }
 
     fn publish_rooms(&self, rooms: &[RoomSummary]) {
-        self.list.replace_all(rows_of(rooms));
+        self.list.reconcile(rows_of(rooms));
         self.summaries.publish(RoomSummaries(rooms.to_vec()));
     }
 
