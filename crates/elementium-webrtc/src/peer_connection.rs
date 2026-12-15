@@ -1517,7 +1517,7 @@ pub fn poll_once(
                 // function is now instrumented to measure. Per-packet media logging would
                 // perturb the measurement it exists to support.
                 if pc.transmit_log_count <= 20 || pc.transmit_log_count.is_multiple_of(500) {
-                    tracing::info!(
+                    tracing::debug!(
                         pc_id = %pc.id,
                         dest = %transmit.destination,
                         len = transmit.contents.len(),
@@ -2019,7 +2019,7 @@ fn record_audio_send(pc: &mut PeerConnectionInner, contents: &[u8], now: Instant
         return;
     }
     if let Some(r) = pc.audio_send_pacing.record(now) {
-        tracing::info!(
+        tracing::debug!(
             pc_id = %pc.id,
             packets = r.packets,
             clumped = r.clumped,

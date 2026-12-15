@@ -257,7 +257,7 @@ fn log_decoded_frame(
         .iter()
         .fold(0.0_f32, |acc, s| acc.max(s.abs()));
     let clipped = decoded_frame.data.iter().filter(|s| s.abs() >= 1.0).count();
-    tracing::info!(
+    tracing::debug!(
         pc_id,
         mid,
         count,

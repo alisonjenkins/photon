@@ -165,7 +165,7 @@ impl VideoPipeline {
                     let report = (tally.0 > 0 && tally.0.is_multiple_of(30))
                         || (tally.1 > 0 && tally.1.is_multiple_of(100));
                     if report {
-                        tracing::info!(
+                        tracing::debug!(
                             mid,
                             ?codec,
                             frames_decoded = tally.0,

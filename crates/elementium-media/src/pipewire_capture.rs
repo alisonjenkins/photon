@@ -698,7 +698,7 @@ struct CaptureReport {
 
 impl CaptureReport {
     fn log(&self) {
-        tracing::info!(
+        tracing::debug!(
             window_secs = self.window_secs,
             frames = self.frames,
             mean_ms = self.mean_ms,

@@ -107,7 +107,7 @@ fn note_outbound_video_framing(data: &PlaintextMedia, kind: E2eeMediaKind) {
         return;
     }
     let bytes = data.as_bytes();
-    tracing::info!(
+    tracing::debug!(
         frame = n,
         frame_len = bytes.len(),
         header_size = elementium_e2ee::unencrypted_header_size(bytes, kind),
