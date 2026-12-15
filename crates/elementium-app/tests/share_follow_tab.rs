@@ -7,7 +7,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use elementium_app::call::controls::{CallControlRequest, CallControls, ScreenBackends};
+use elementium_app::call::controls::{
+    CallControlRequest, CallControls, ScreenBackends, ShareControlsExt,
+};
 use elementium_app::call::session::{CallSession, CallSessionConfig, MembershipPort};
 use elementium_app::call::state::ReconnectPolicy;
 use elementium_app::share::indicator::AudioIndicator;

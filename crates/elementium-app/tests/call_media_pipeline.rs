@@ -8,7 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use elementium_app::call::controls::{
-    CallControlRequest, CallControls, ControlsError, MediaTap, ScreenBackends,
+    CallControlRequest, CallControls, ControlsError, MediaTap, ScreenBackends, ShareControlsExt,
+    ShareError,
 };
 use elementium_app::call::media_pipeline::MediaPipeline;
 use elementium_app::call::session::{CallSession, CallSessionConfig, MembershipPort};
@@ -468,7 +469,10 @@ async fn a_cancelled_picker_starts_nothing_and_says_why() {
             Duration::ZERO,
         )
         .await;
-    assert!(matches!(result, Err(ControlsError::ScreenCancelled)));
+    assert!(matches!(
+        result,
+        Err(ControlsError::Share(ShareError::ScreenCancelled))
+    ));
     let status = controls.status();
     assert!(!status.screen_live);
     assert!(
@@ -527,5 +531,8 @@ async fn a_share_without_audio_backends_or_sinks_is_unavailable() {
             Duration::ZERO,
         )
         .await;
-    assert!(matches!(result, Err(ControlsError::ScreenUnavailable)));
+    assert!(matches!(
+        result,
+        Err(ControlsError::Share(ShareError::ScreenUnavailable))
+    ));
 }

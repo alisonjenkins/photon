@@ -7,7 +7,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use elementium_app::call::controls::{CallControlRequest, CallControls, ScreenBackends};
+use elementium_app::call::controls::{
+    CallControlRequest, CallControls, ScreenBackends, ShareControlsExt,
+};
 use elementium_app::call::session::{CallSession, CallSessionConfig, MembershipPort};
 use elementium_app::call::state::{CallState, ReconnectPolicy};
 use elementium_matrixrtc::membership_send::SendError;

@@ -41,7 +41,7 @@ use futures_util::StreamExt as _;
 use futures_util::future::{Either, select};
 
 use super::controls::{
-    CallControlMsg, CallControlRequest, CallControls, ControlsPlugin, ControlsStatus,
+    CallControlMsg, CallControlRequest, CallControls, ControlsPlugin, ControlsStatus, ShareControl,
 };
 use super::diagnostics::DiagnosticsReporter;
 use super::keys::{KeyExchange, KeyState};
@@ -112,9 +112,9 @@ impl SharedStatus {
 }
 
 /// Everything one call runs on.
-pub struct CallParts<M, G, S, A, C, P, T> {
+pub struct CallParts<M, G, S, A, C, X, P, T> {
     pub session: CallSession<M, G, S>,
-    pub controls: CallControls<A, C>,
+    pub controls: CallControls<A, C, X>,
     pub participants: P,
     /// The frame key exchange with the other participants (contract section 4).
     pub keys: KeyExchange<T>,
@@ -136,8 +136,8 @@ pub trait CallBuilder: Send + Sync + 'static {
 /// until the call is left.
 // One loop over what the connected call can hear; splitting it would only move the arms.
 #[allow(clippy::too_many_lines)]
-pub async fn run_call<M, G, S, A, C, P, T>(
-    parts: CallParts<M, G, S, A, C, P, T>,
+pub async fn run_call<M, G, S, A, C, X, P, T>(
+    parts: CallParts<M, G, S, A, C, X, P, T>,
     room_id: String,
     mut requests: UnboundedReceiver<CallControlRequest>,
     status: SharedStatus,
@@ -147,6 +147,7 @@ pub async fn run_call<M, G, S, A, C, P, T>(
     S: MembershipPort,
     A: AudioDevices,
     C: CameraBackend,
+    X: ShareControl<M, G, S>,
     P: ParticipantsPort,
     T: ToDevicePort + MaybeSend,
 {
@@ -162,7 +163,7 @@ pub async fn run_call<M, G, S, A, C, P, T>(
     keys.tag(session.call_id().clone());
     // The camera senders the last report drew tiles for, so a tick spots a change since then.
     let shown_cameras = Mutex::new(None);
-    let report = |session: &CallSession<M, G, S>, controls: &CallControls<A, C>| {
+    let report = |session: &CallSession<M, G, S>, controls: &CallControls<A, C, X>| {
         *shown_cameras.lock().unwrap_or_else(PoisonError::into_inner) = camera_senders(session);
         let (controls, members) = (controls.status(), members_of(session, &own));
         let mic_muted = MicMuted::of(
@@ -315,9 +316,9 @@ pub async fn run_call<M, G, S, A, C, P, T>(
 
 /// The connected call's periodic work that needs no await: key switch, media binding and
 /// the diagnostics line. Not async so the controls are never held across a suspension.
-fn tick_media<M, G, S, A, C, T>(
+fn tick_media<M, G, S, A, C, X, T>(
     session: &CallSession<M, G, S>,
-    controls: &CallControls<A, C>,
+    controls: &CallControls<A, C, X>,
     keys: &mut KeyState<T>,
     diagnostics: &mut DiagnosticsReporter,
 ) where
@@ -326,6 +327,7 @@ fn tick_media<M, G, S, A, C, T>(
     S: MembershipPort,
     A: AudioDevices,
     C: CameraBackend,
+    X: ShareControl<M, G, S>,
     T: ToDevicePort,
 {
     keys.switch_if_due(session);
@@ -457,9 +459,9 @@ where
     true
 }
 
-fn call_stats<M, G, S, A, C>(
+fn call_stats<M, G, S, A, C, X>(
     session: &CallSession<M, G, S>,
-    controls: &CallControls<A, C>,
+    controls: &CallControls<A, C, X>,
 ) -> TransportStats
 where
     M: CallMediaBackend,
@@ -467,6 +469,7 @@ where
     S: MembershipPort,
     A: AudioDevices,
     C: CameraBackend,
+    X: ShareControl<M, G, S>,
 {
     let mut stats = session.transport_stats();
     controls.add_media_stats(&mut stats);
@@ -475,9 +478,9 @@ where
 
 /// Joins, then starts local capture. A failed join leaves the session `Failed`; the user leaves
 /// to clean up and try again.
-async fn join_and_begin<M, G, S, A, C, T>(
+async fn join_and_begin<M, G, S, A, C, X, T>(
     session: &mut CallSession<M, G, S>,
-    controls: &mut CallControls<A, C>,
+    controls: &mut CallControls<A, C, X>,
     keys: &KeyState<T>,
     room_id: &str,
 ) where
@@ -486,6 +489,7 @@ async fn join_and_begin<M, G, S, A, C, T>(
     S: MembershipPort,
     A: AudioDevices,
     C: CameraBackend,
+    X: ShareControl<M, G, S>,
     T: ToDevicePort,
 {
     // Our key goes on the media session between the SFU connect and the first publish.

@@ -49,7 +49,8 @@ use elementium_types::CorrelationId;
 use elementium_webrtc::LiveKitCallMedia;
 use futures_channel::mpsc::UnboundedReceiver;
 
-use super::controls::{CallControlRequest, CallControls};
+use super::controls::{CallControlRequest, CallControls, ShareControlsExt};
+use crate::share::control::AppShare;
 use super::devices::{CallAudio, CallCamera, synthetic_requested};
 use super::keys::KeyExchange;
 use super::media_pipeline::MediaPipeline;
@@ -174,6 +175,7 @@ type Parts = CallParts<
     HttpMembership<elementium_client::ClientHttp>,
     Traced<CallAudio>,
     Traced<CallCamera>,
+    AppShare,
     SyncParticipants<elementium_client::CallMemberWatch>,
     elementium_client::ClientToDevice,
 >;

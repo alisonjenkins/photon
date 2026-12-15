@@ -894,6 +894,7 @@ mod call {
     use super::*;
     use elementium_app::call::controls::{
         CallControlRequest, CallControls, ControlsPlugin, ControlsStatus, ScreenBackends,
+        ShareControlsExt,
     };
     use elementium_app::call::session::{CallSession, CallSessionConfig, MembershipPort};
     use elementium_app::call::state::ReconnectPolicy;

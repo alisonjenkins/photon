@@ -41,7 +41,8 @@ use elementium_web::e2ee::E2eeOptions;
 use elementium_web::screen::web_screen_backends;
 use futures_channel::mpsc::UnboundedReceiver;
 
-use super::controls::{CallControlRequest, CallControls, ScreenBackends};
+use super::controls::{CallControlRequest, CallControls, ScreenBackends, ShareControlsExt};
+use crate::share::control::AppShare;
 use super::keys::KeyExchange;
 use super::owner::{CallBuilder, CallParts, SharedStatus, fail_until_left, run_call};
 use super::participants::SyncParticipants;
@@ -180,6 +181,7 @@ type Parts = CallParts<
     HttpMembership<elementium_client::ClientHttp>,
     Traced<CallCapture>,
     Traced<CallCapture>,
+    AppShare,
     SyncParticipants<elementium_client::CallMemberWatch>,
     elementium_client::ClientToDevice,
 >;
