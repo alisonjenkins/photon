@@ -3,6 +3,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use elementium_platform::BoxFuture;
+use elementium_platform::share_audio::AudioScope;
 use futures_channel::mpsc::{self, UnboundedSender};
 use futures_channel::oneshot;
 use photon_api::calls::{CallFailure, CallStatus, CallVm, MuteVm, ParticipantRow};
@@ -314,7 +315,28 @@ fn share_of(controls: &ControlsStatus) -> Option<ShareVm> {
         },
         follow_active_tab: controls.follow_active_tab,
         transcoded: controls.stream_transcoded,
+        audio_can_change: controls.screen_audio_choices.len() > 1,
     })
+}
+
+/// The entry of `screen_audio_choices` after the one the share carries, wrapping. "No audio"
+/// when there is nothing to choose.
+#[must_use]
+pub fn next_share_audio(controls: &ControlsStatus) -> AudioScope {
+    let choices = &controls.screen_audio_choices;
+    let current = controls
+        .screen_indicator
+        .as_ref()
+        .and_then(|indicator| indicator.audio.scope())
+        .unwrap_or(AudioScope::NoAudio);
+    let after = choices
+        .iter()
+        .position(|choice| *choice == current)
+        .and_then(|at| choices.get(at.checked_add(1)?));
+    after
+        .or_else(|| choices.first())
+        .cloned()
+        .unwrap_or(AudioScope::NoAudio)
 }
 
 /// A failed start outranks the wait: the wait is over once the start failed. The error's
@@ -592,6 +614,7 @@ mod tests {
                 },
                 follow_active_tab: true,
                 transcoded: false,
+                audio_can_change: false,
             })
         );
     }
@@ -610,8 +633,74 @@ mod tests {
                 audio: SharedAudio::Stream { name: "OBS".into() },
                 follow_active_tab: false,
                 transcoded: true,
+                audio_can_change: false,
             })
         );
+    }
+
+    fn player() -> AudioScope {
+        AudioScope::Application {
+            name: "Player".to_owned(),
+            stream: Some("42".to_owned()),
+        }
+    }
+
+    fn monitor() -> ShareSource {
+        ShareSource::Monitor {
+            id: "1".to_owned(),
+            name: "DP-1".to_owned(),
+        }
+    }
+
+    fn sharing_with_choices(carried: AudioScope) -> CallDetail {
+        let mut detail = sharing(ShareIndicator::for_share(monitor(), carried));
+        detail.controls.screen_audio_choices =
+            vec![AudioScope::NoAudio, player(), AudioScope::SystemMix];
+        detail
+    }
+
+    #[test]
+    fn a_share_with_audio_to_choose_from_says_its_audio_can_change() {
+        let detail = sharing_with_choices(AudioScope::NoAudio);
+        assert!(matches!(vm_of(&detail).local_share, Some(share) if share.audio_can_change));
+    }
+
+    #[test]
+    fn a_share_with_only_no_audio_cannot_change_its_audio() {
+        let mut detail = sharing_with_choices(AudioScope::NoAudio);
+        detail.controls.screen_audio_choices = vec![AudioScope::NoAudio];
+        assert!(matches!(vm_of(&detail).local_share, Some(share) if !share.audio_can_change));
+    }
+
+    #[test]
+    fn the_next_share_audio_is_the_choice_after_the_one_carried() {
+        let detail = sharing_with_choices(player());
+        assert_eq!(next_share_audio(&detail.controls), AudioScope::SystemMix);
+    }
+
+    #[test]
+    fn the_next_share_audio_after_the_last_choice_wraps_to_the_first() {
+        let detail = sharing_with_choices(AudioScope::SystemMix);
+        assert_eq!(next_share_audio(&detail.controls), AudioScope::NoAudio);
+    }
+
+    #[test]
+    fn the_next_share_audio_after_none_is_the_first_with_sound() {
+        let detail = sharing_with_choices(AudioScope::NoAudio);
+        assert_eq!(next_share_audio(&detail.controls), player());
+    }
+
+    #[test]
+    fn a_stream_share_counts_as_carrying_no_audio() {
+        let mut detail = sharing(ShareIndicator::for_stream("OBS"));
+        detail.controls.screen_audio_choices = vec![AudioScope::NoAudio, player()];
+        assert_eq!(next_share_audio(&detail.controls), player());
+    }
+
+    #[test]
+    fn with_no_choices_the_next_share_audio_is_none() {
+        let detail = detail_in("!room:example.org");
+        assert_eq!(next_share_audio(&detail.controls), AudioScope::NoAudio);
     }
 
     #[test]
