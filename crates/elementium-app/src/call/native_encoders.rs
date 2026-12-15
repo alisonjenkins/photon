@@ -254,4 +254,17 @@ mod tests {
         let jpeg = MjpegFrame::new(8, 8, vec![0xFF, 0xD8], 0);
         assert!(NativeCallEncoders.decode_mjpeg(&jpeg).is_none());
     }
+
+    #[test]
+    fn a_jpeg_decodes_to_its_own_size() {
+        let rgb = vec![0x80_u8; 640 * 480 * 3];
+        let mut bytes = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 85)
+            .encode(&rgb, 640, 480, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        let decoded = NativeCallEncoders
+            .decode_mjpeg(&MjpegFrame::new(640, 480, bytes, 0))
+            .unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (640, 480));
+    }
 }
