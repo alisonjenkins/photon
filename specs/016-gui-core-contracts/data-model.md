@@ -68,6 +68,19 @@ pushes one `Notify` per new notice. The first list after sign-in only sets the b
 signing out resets it. Whether to show a notice (the desktop notifications setting) is the
 GUI's; the core pushes every one, so turning the setting back on does not replay a backlog.
 
+`PlaySound` is pushed by the core for what the sound triggers used to watch in the GUI:
+- the call's members changing, from the one place the call's state is written
+  (`CallShared::publish_detail`): this device joining or leaving, or another person doing so
+  while this device is in the call. A control change or the user's own other device is not
+  a sound.
+- one `Mention` for each room list poll that pushed any mention `Notify`, whatever the
+  notifications setting says.
+
+Whether a sound plays (the sound settings, the repeat throttle) is the GUI's.
+
+`SignInFailed` is pushed when a sign-in or restore fails; the session view model keeps the
+reason. `Toast` has no producer yet.
+
 ## Capabilities
 
 `CanRedact`, `CanModerate`, `CanEditRoom`: zero-sized, constructed only by the core

@@ -54,3 +54,9 @@ Rules (checked by `scripts/check-view-traits.sh`, FR-009):
 The core drives views: when an area's `Observable` version changes, `run` calls that area's
 `show_*` methods with the new snapshot, then the GUI draws. With no change, no method is
 called and no frame is requested (FR-004).
+
+One-shot events (a notification, a sound, a failed sign-in) are not state, so no view shows
+them. The GUI attaches one `EventSink` through `EventsApi::attach_events`; the core pushes
+each `Event` to it from whichever thread the change happened on and then asks for a frame.
+The sink only hands the event to the GUI's own thread, which drains what came in when it
+wakes. The GUI never polls for events, and one pushed while no sink is attached is dropped.
