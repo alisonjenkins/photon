@@ -5,78 +5,12 @@ use futures_util::{Stream, StreamExt, stream};
 use matrix_sdk::Client;
 use matrix_sdk::encryption::backups::BackupState;
 use matrix_sdk::ruma::api::client::backup::get_latest_backup_info;
-use zeroize::ZeroizeOnDrop;
 
 use crate::{CorrelationId, RecoveryRestoreError, RecoverySetupError};
 
-/// A recovery key, or the passphrase typed in its place. Shown once, never stored or logged:
-/// no `Display`, no `Clone`, a redacting `Debug`, and the text is wiped on drop.
-#[derive(ZeroizeOnDrop)]
-pub struct RecoveryKey(String);
-
-impl RecoveryKey {
-    #[must_use]
-    pub const fn new(text: String) -> Self {
-        Self(text)
-    }
-
-    /// The secret text. Hand it to the user or to the SDK; do not log it.
-    #[must_use]
-    pub fn expose(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Debug for RecoveryKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("RecoveryKey(<redacted>)")
-    }
-}
-
-/// Secret storage, as far as this device is concerned.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecoveryStatus {
-    /// Not yet synced; unknown.
-    Unknown,
-    Disabled,
-    /// Set up, but this device lacks the secrets: restore with the key.
-    Incomplete,
-    Enabled,
-}
-
-/// The server-side key backup, as far as this device is concerned.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BackupStatus {
-    Disabled,
-    Enabled {
-        /// `None` when the server could not be asked.
-        version: Option<String>,
-    },
-    /// Room keys are being downloaded. The SDK does not report progress; the counts are
-    /// `None` until it does.
-    Restoring {
-        done: Option<u64>,
-        total: Option<u64>,
-    },
-}
-
-/// Whether messages from before this device existed can be decrypted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OlderHistory {
-    Unknown,
-    Available,
-    /// A recovery key would unlock it.
-    NeedsKey,
-    /// No key and no backup: the older history cannot be read, now or after a restore.
-    Unavailable,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EncryptionStatus {
-    pub recovery: RecoveryStatus,
-    pub backup: BackupStatus,
-    pub older_history: OlderHistory,
-}
+pub use photon_api::encryption::{
+    BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus,
+};
 
 /// Pure mappings from the SDK's states to ours. Public for the tests only.
 #[doc(hidden)]

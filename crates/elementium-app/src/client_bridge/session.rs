@@ -37,14 +37,6 @@ pub struct SessionDriver {
 }
 
 impl SessionDriver {
-    /// The signed-in token, unless a call to the core holds it. What a rooms request needs.
-    pub(super) fn signed_in(&self) -> Option<&Session<SignedIn>> {
-        match self.slot.as_ref()? {
-            SessionSlot::SignedIn(session) => Some(session),
-            SessionSlot::SignedOut(_) => None,
-        }
-    }
-
     fn take_signed_out(&mut self) -> Option<Session<SignedOut>> {
         match self.slot.take()? {
             SessionSlot::SignedOut(session) => Some(session),
@@ -52,6 +44,15 @@ impl SessionDriver {
                 self.slot = Some(other);
                 None
             }
+        }
+    }
+
+    /// The signed-in token, for the calls that only borrow it. `None` while a call that
+    /// takes it holds it.
+    pub(super) const fn signed_in(&self) -> Option<&Session<SignedIn>> {
+        match &self.slot {
+            Some(SessionSlot::SignedIn(session)) => Some(session),
+            _ => None,
         }
     }
 

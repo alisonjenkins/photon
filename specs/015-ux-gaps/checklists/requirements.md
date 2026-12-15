@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,9 +31,8 @@
 
 ## Notes
 
-- Two clarifications are open for Alison: FR-014 (where the encrypted-room search index
-  lives, given the RAM target) and FR-024 (QR login now or with the Steam Frame work).
-  Resolve them with `/speckit-clarify` before `/speckit-plan`.
+- Clarifications resolved by Alison on 2026-12-15: FR-014 search index is a hybrid (encrypted
+  on-disk index plus a small in-memory cache), and FR-024 QR sign-in is in scope.
 - The spec names project constraints that are decisions, not implementation (pure-Rust
   preference, the decoder sandbox, constitution VII). They stay because they bound scope.
 - The spec is large (17 stories). `/speckit-plan` may split it into one plan per priority

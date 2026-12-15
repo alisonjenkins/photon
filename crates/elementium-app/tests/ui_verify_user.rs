@@ -18,12 +18,13 @@ use elementium_app::client_bridge::{
     ClientHandle, RoomOpenState, RoomsState, SignInRequested, StartDmRequested,
     StartVerificationRequested, VerificationFlow,
 };
-use elementium_app::client_port::{ClientPortError, FakePort, Password, PasswordSignIn};
+use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::verification::{self, DirectPerson, VerificationAction};
 use elementium_client::VerificationState;
 use elementium_client::fake::FakeClient;
+use photon_api::encryption::EncryptionFailure;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -221,7 +222,7 @@ fn a_room_that_is_not_a_direct_message_is_refused() {
         .is_some()));
     let flow = app.world().resource::<VerificationFlow>();
     assert!(
-        matches!(flow.error, Some(ClientPortError::NotDirect { .. })),
+        matches!(flow.error, Some(EncryptionFailure::NotDirect { .. })),
         "{:?}",
         flow.error
     );
