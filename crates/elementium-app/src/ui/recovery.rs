@@ -23,6 +23,8 @@ use bevy::text::EditableText;
 use elementium_client::{BackupStatus, OlderHistory, RecoveryKey, RecoveryStatus};
 use photon_api::encryption::{EncryptionFailure, EncryptionVm};
 use photon_api::frontend::EncryptionView;
+use photon_api::strings::MessageId;
+use photon_core::strings;
 
 use crate::client_bridge::{
     AuthState, EncryptionMirrorSet, RecoveryBusy, RecoveryFlow, RefreshEncryptionRequested,
@@ -81,10 +83,10 @@ impl RecoveryAction {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::SetUp => "Set up key backup",
-            Self::Restore => "Restore from recovery key",
-            Self::Done => "I have written the key down",
-            Self::Close => "Close",
+            Self::SetUp => strings::text(MessageId::SetUpBackup),
+            Self::Restore => strings::text(MessageId::RestoreFromKey),
+            Self::Done => strings::text(MessageId::KeyWrittenDown),
+            Self::Close => strings::text(MessageId::Close),
         }
     }
 }
@@ -118,49 +120,43 @@ pub struct RecoveryActionPicked(pub RecoveryAction);
 
 const fn headline(flow: &RecoveryFlow) -> &'static str {
     if flow.new_key.is_some() {
-        return "Save your new recovery key";
+        return strings::text(MessageId::SaveNewKeyHeadline);
     }
     match flow.busy {
-        Some(RecoveryBusy::SettingUp) => return "Setting up key backup",
-        Some(RecoveryBusy::Restoring) => return "Restoring your keys",
+        Some(RecoveryBusy::SettingUp) => return strings::text(MessageId::SettingUpHeadline),
+        Some(RecoveryBusy::Restoring) => return strings::text(MessageId::RestoringHeadline),
         None => {}
     }
     let Some(status) = &flow.status else {
-        return "Checking your encryption";
+        return strings::text(MessageId::CheckingHeadline);
     };
     match status.recovery {
-        RecoveryStatus::Unknown => "Recovery key",
-        RecoveryStatus::Disabled => "Protect your message history",
-        RecoveryStatus::Incomplete => "Unlock your message history",
-        RecoveryStatus::Enabled => "Your keys are backed up",
+        RecoveryStatus::Unknown => strings::text(MessageId::RecoveryKeyHeadline),
+        RecoveryStatus::Disabled => strings::text(MessageId::ProtectHistoryHeadline),
+        RecoveryStatus::Incomplete => strings::text(MessageId::UnlockHistoryHeadline),
+        RecoveryStatus::Enabled => strings::text(MessageId::BackedUpHeadline),
     }
 }
 
 fn status_lines(status: &elementium_client::EncryptionStatus) -> Vec<String> {
     let recovery = match status.recovery {
-        RecoveryStatus::Unknown => "Recovery key: checking.",
-        RecoveryStatus::Disabled => "Recovery key: not set up.",
-        RecoveryStatus::Incomplete => {
-            "Recovery key: set up, but this device lacks the keys. \
-             Type your recovery key or passphrase to restore them."
-        }
-        RecoveryStatus::Enabled => "Recovery key: set up, and this device has the keys.",
+        RecoveryStatus::Unknown => strings::text(MessageId::RecoveryChecking),
+        RecoveryStatus::Disabled => strings::text(MessageId::RecoveryNotSetUp),
+        RecoveryStatus::Incomplete => strings::text(MessageId::RecoveryIncomplete),
+        RecoveryStatus::Enabled => strings::text(MessageId::RecoveryEnabled),
     }
     .to_owned();
     let backup = match &status.backup {
-        BackupStatus::Disabled => "Key backup: off.".to_owned(),
+        BackupStatus::Disabled => strings::text(MessageId::BackupOff).to_owned(),
         BackupStatus::Enabled { version: Some(v) } => format!("Key backup: on (version {v})."),
-        BackupStatus::Enabled { version: None } => "Key backup: on.".to_owned(),
-        BackupStatus::Restoring { .. } => "Key backup: downloading keys...".to_owned(),
+        BackupStatus::Enabled { version: None } => strings::text(MessageId::BackupOn).to_owned(),
+        BackupStatus::Restoring { .. } => strings::text(MessageId::BackupDownloading).to_owned(),
     };
     let history = match status.older_history {
-        OlderHistory::Unknown => "Older messages: checking.",
-        OlderHistory::Available => "Older messages can be read.",
-        OlderHistory::NeedsKey => "Older messages need your recovery key.",
-        OlderHistory::Unavailable => {
-            "Older messages are unavailable: there is no recovery key or backup for them. \
-             New messages are not affected."
-        }
+        OlderHistory::Unknown => strings::text(MessageId::OlderChecking),
+        OlderHistory::Available => strings::text(MessageId::OlderReadable),
+        OlderHistory::NeedsKey => strings::text(MessageId::OlderNeedKey),
+        OlderHistory::Unavailable => strings::text(MessageId::OlderUnavailable),
     }
     .to_owned();
     vec![recovery, backup, history]
@@ -170,23 +166,25 @@ fn status_lines(status: &elementium_client::EncryptionStatus) -> Vec<String> {
 #[must_use]
 pub fn view_model(flow: &RecoveryFlow) -> RecoveryView {
     let mut lines = flow.status.as_ref().map_or_else(
-        || vec!["Checking your encryption status...".to_owned()],
+        || vec![strings::text(MessageId::CheckingStatus).to_owned()],
         status_lines,
     );
     match flow.busy {
-        Some(RecoveryBusy::SettingUp) => lines.push("Setting up the key backup...".to_owned()),
-        Some(RecoveryBusy::Restoring) => lines.push("Restoring keys...".to_owned()),
+        Some(RecoveryBusy::SettingUp) => {
+            lines.push(strings::text(MessageId::SettingUpBackup).to_owned());
+        }
+        Some(RecoveryBusy::Restoring) => {
+            lines.push(strings::text(MessageId::RestoringKeys).to_owned());
+        }
         None => {}
     }
     if flow.restored > 0 {
-        lines.push("Keys restored.".to_owned());
+        lines.push(strings::text(MessageId::KeysRestored).to_owned());
     }
     let error = flow.error.as_ref().map(ToString::to_string);
     let headline = headline(flow);
     if flow.new_key.is_some() {
-        lines.push(
-            "Your new recovery key is below. Write it down now: it is shown only once.".to_owned(),
-        );
+        lines.push(strings::text(MessageId::NewKeyBelow).to_owned());
         return RecoveryView {
             headline,
             lines,

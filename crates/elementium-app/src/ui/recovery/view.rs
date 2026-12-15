@@ -9,6 +9,8 @@ use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle};
 use bevy::ui::UiTargetCamera;
 use bevy::ui_widgets::{Activate, Button, TextInput};
+use photon_api::strings::MessageId;
+use photon_core::strings;
 
 use super::{RecoveryAction, RecoveryActionPicked, RecoveryInput, RecoverySelection, view_model};
 use crate::client_bridge::{AuthState, RecoveryFlow};
@@ -138,7 +140,7 @@ fn spawn_view(
         .id();
     commands.entity(root).with_children(|root| {
         root.spawn((
-            Text::new("ENCRYPTION"),
+            Text::new(strings::text(MessageId::EncryptionEyebrow)),
             font(EYEBROW_FONT),
             TextColor(ACCENT),
         ));
@@ -198,7 +200,7 @@ fn spawn_view(
             ActionRow,
         ));
         root.spawn((
-            Text::new("Up and Down choose, Enter picks, Tab moves on, Ctrl+Alt+Shift+R closes."),
+            Text::new(strings::text(MessageId::RecoveryHint)),
             font(HINT_FONT),
             TextColor(MUTED_TEXT),
         ));
@@ -330,9 +332,9 @@ fn show_text(
     texts.p1().0 = view.lines.join("\n");
     texts.p2().0 = view.error.clone().unwrap_or_default();
     let label = if view.actions.contains(&RecoveryAction::Restore) {
-        "Recovery key or passphrase"
+        strings::text(MessageId::KeyOrPassphrase)
     } else {
-        "Passphrase (optional)"
+        strings::text(MessageId::PassphraseOptional)
     };
     label.clone_into(&mut texts.p3().0);
     boxes.p0().display = shown(view.shows_input);
