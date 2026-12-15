@@ -4,11 +4,34 @@
 //! [`FrameSink`] for one call. Nothing on this path allocates: the planes are slices of the
 //! decoder's buffer and the plane table lives on the stack.
 
+use elementium_platform::call_media::{ParticipantId, TrackKind};
 use elementium_types::{I420Frame, VideoFrame, VideoPicture};
-use photon_api::frames::{FrameSink, FrameTarget, LentPicture, PixelFormat, Plane};
+use photon_api::frames::{FrameSink, FrameTarget, LentPicture, PixelFormat, Plane, VideoTrack};
+use photon_api::ids::{DeviceId, UserId};
 
 /// The largest texture side every GUI can allocate (the wgpu default limit).
 pub const MAX_TEXTURE_SIDE: u32 = 8192;
+
+/// The tile `who`'s `kind` of video is shown on; `None` for audio.
+#[must_use]
+pub fn target_of(who: &ParticipantId, kind: TrackKind) -> Option<FrameTarget> {
+    let track = match kind {
+        TrackKind::Camera => VideoTrack::Camera,
+        TrackKind::Screen => VideoTrack::Screen,
+        TrackKind::Microphone | TrackKind::ScreenAudio => return None,
+    };
+    Some(target(who, track))
+}
+
+/// The tile `who`'s `track` is shown on.
+#[must_use]
+pub fn target(who: &ParticipantId, track: VideoTrack) -> FrameTarget {
+    FrameTarget {
+        user: UserId::new(who.user_id.as_str()),
+        device: DeviceId::new(who.device_id.as_str()),
+        track,
+    }
+}
 
 /// Why a picture was not shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -135,8 +158,7 @@ fn i420(
 )]
 mod tests {
     use super::*;
-    use photon_api::frames::{GpuFrame, GpuImport, GpuRefusal, VideoTrack};
-    use photon_api::ids::{DeviceId, UserId};
+    use photon_api::frames::{GpuFrame, GpuImport, GpuRefusal};
 
     /// Each plane's length and stride.
     type Planes = Vec<(usize, usize)>;

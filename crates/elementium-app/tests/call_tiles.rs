@@ -87,6 +87,14 @@ fn session(fake: &Arc<FakeCallMedia>) -> Session {
     )
 }
 
+/// This device, which sends the local preview.
+fn me() -> ParticipantId {
+    ParticipantId {
+        user_id: "@me:example.test".to_owned(),
+        device_id: "MEDEV".to_owned(),
+    }
+}
+
 fn bob() -> ParticipantId {
     ParticipantId {
         user_id: "@bob:example.test".to_owned(),
@@ -105,7 +113,7 @@ fn app() -> App {
 fn show(app: &mut App, session: &Session) {
     app.world_mut()
         .resource_mut::<TileRoster>()
-        .set(tracks_of(session));
+        .set(tracks_of(session, &me()));
     app.update();
 }
 
@@ -212,7 +220,7 @@ async fn a_tile_goes_when_its_track_leaves_the_roster_and_the_others_stay() {
     show(&mut app, &session);
     assert_eq!(tiles(&mut app).len(), 2);
 
-    let mut roster = tracks_of(&session);
+    let mut roster = tracks_of(&session, &me());
     roster.retain(|track| track.track_id != remote);
     app.world_mut().resource_mut::<TileRoster>().set(roster);
     app.update();
@@ -231,7 +239,7 @@ async fn a_tile_that_comes_back_does_not_show_the_frame_left_when_it_went() {
     show(&mut app, &session);
 
     assert!(fake.push_frame(&remote, frame(4, 2, 0x40)));
-    let mut roster = tracks_of(&session);
+    let mut roster = tracks_of(&session, &me());
     roster.retain(|track| track.track_id != remote);
     app.world_mut().resource_mut::<TileRoster>().set(roster);
     app.update();
@@ -496,7 +504,7 @@ async fn a_tile_follows_its_track_to_a_new_frame_slot() {
     show(&mut app, &session);
 
     let fresh = elementium_platform::FrameSlot::default();
-    let mut roster = tracks_of(&session);
+    let mut roster = tracks_of(&session, &me());
     for track in &mut roster {
         track.slot = fresh.clone();
     }

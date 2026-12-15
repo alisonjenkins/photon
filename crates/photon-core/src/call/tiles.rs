@@ -5,6 +5,9 @@ use elementium_platform::call_media::{
     CallMediaBackend, FrameSlot, ParticipantId, TrackId, TrackKind,
 };
 
+use photon_api::frames::FrameTarget;
+
+use super::frames::target_of;
 use super::session::{CallSession, MembershipPort};
 
 /// A video track that should have a tile.
@@ -14,6 +17,8 @@ pub struct TileTrack {
     pub kind: TrackKind,
     /// `None` for the local preview.
     pub participant: Option<ParticipantId>,
+    /// The tile the GUI shows this track's pictures on.
+    pub target: FrameTarget,
     pub slot: FrameSlot,
 }
 
@@ -22,11 +27,12 @@ const fn is_video(kind: TrackKind) -> bool {
 }
 
 /// The session's video tracks that have a frame slot: published ones first, then subscribed.
+/// `own` is this device, which sends the local preview.
 ///
 /// A remote camera turned off is left out, so its owner shows as an avatar rather than as the
 /// last frame the camera sent.
 #[must_use]
-pub fn tracks_of<M, G, S>(session: &CallSession<M, G, S>) -> Vec<TileTrack>
+pub fn tracks_of<M, G, S>(session: &CallSession<M, G, S>, own: &ParticipantId) -> Vec<TileTrack>
 where
     M: CallMediaBackend,
     G: SfuGrantProvider,
@@ -51,6 +57,7 @@ where
             Some(TileTrack {
                 track_id: id.clone(),
                 kind,
+                target: target_of(participant.as_ref().unwrap_or(own), kind)?,
                 participant,
                 slot: session.frame_slot(id)?,
             })

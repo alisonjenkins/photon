@@ -1082,9 +1082,18 @@ mod tests {
     }
 
     fn track(id: &str, kind: TrackKind, participant: Option<ParticipantId>) -> TileTrack {
+        let sender = participant.clone().unwrap_or_else(|| person("@me:x", "A"));
         TileTrack {
             track_id: TrackId(id.to_owned()),
             kind,
+            target: photon_core::call::frames::target(
+                &sender,
+                if kind == TrackKind::Screen {
+                    photon_api::frames::VideoTrack::Screen
+                } else {
+                    photon_api::frames::VideoTrack::Camera
+                },
+            ),
             participant,
             slot: FrameSlot::default(),
         }

@@ -213,18 +213,30 @@ mod tests {
         FULL_VOLUME_PERCENT, MAX_VOLUME_PERCENT, RemoteMedia, RemotePlayback, gain_of,
         visible_tiles,
     };
+    use crate::call::frames::target;
     use crate::call::tiles::TileTrack;
     use elementium_platform::call_media::{FrameSlot, ParticipantId, TrackId, TrackKind};
+    use photon_api::frames::VideoTrack;
 
     fn track(id: &str, kind: TrackKind, user: Option<&str>) -> TileTrack {
+        let sender = |user: &str| ParticipantId {
+            user_id: user.to_owned(),
+            device_id: "D".to_owned(),
+        };
         TileTrack {
             track_id: TrackId(id.to_owned()),
             kind,
-            participant: user.map(|user| ParticipantId {
-                user_id: user.to_owned(),
-                device_id: "D".to_owned(),
-            }),
+            participant: user.map(sender),
+            target: target(&sender(user.unwrap_or("@own:x")), video(kind)),
             slot: FrameSlot::default(),
+        }
+    }
+
+    fn video(kind: TrackKind) -> VideoTrack {
+        if kind == TrackKind::Screen {
+            VideoTrack::Screen
+        } else {
+            VideoTrack::Camera
         }
     }
 
