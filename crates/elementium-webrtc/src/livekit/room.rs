@@ -1756,13 +1756,24 @@ fn decode_and_show_subscriber_video(
         }
     };
 
-    let refused = match decoder.map(|d| elementium_codec::VideoDecoder::decode(d, video_data)) {
-        Some(Ok(frames)) => {
-            for i420_frame in frames {
+    // Asked before decoding: a slot whose GUI refused a GPU frame gets pixels from then on,
+    // and a hardware decoder lends its picture only to a slot that takes it.
+    let slot = video_router.slot_for_mid(mid);
+    let on_gpu = slot
+        .as_ref()
+        .is_some_and(elementium_platform::FrameSlot::takes_gpu_frames);
+    let refused = match decoder.map(|d| d.decode_for_slot(video_data, on_gpu)) {
+        Some(Ok(frame)) => {
+            if let Some(frame) = frame {
                 tally.0 = tally.0.saturating_add(1);
-                // Moved as I420: the tile converts it to RGB on the GPU, so no CPU colour
-                // conversion and no copy sits between the decoder and the screen.
-                video_router.route(mid, i420_frame);
+                // Pixels move as I420, converted to RGB on the GPU by the tile; a GPU frame
+                // never leaves the GPU at all.
+                if let Some(slot) = slot {
+                    match frame {
+                        elementium_platform::SlotFrame::Picture(picture) => slot.put(picture),
+                        elementium_platform::SlotFrame::Gpu(lease) => slot.put_gpu(lease),
+                    }
+                }
             }
             false
         }
