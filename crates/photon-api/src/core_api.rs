@@ -26,6 +26,9 @@ mod private {
 pub use private::Sealed;
 
 /// Everything the core offers a GUI.
+///
+/// Every area trait is `Sized`, so no GUI can hold the core or an area as `dyn`: a GUI is
+/// generic over `C: PhotonCore` and each call is direct (SC-006).
 pub trait PhotonCore:
     private::Sealed
     + SessionApi

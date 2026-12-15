@@ -17,7 +17,7 @@ use crate::calls::{Call, Joined};
 ///
 /// Each takes the joined call, so no share can be asked for outside one; the outcome shows in
 /// [`crate::calls::CallVm::local_share`] and [`crate::calls::CallVm::share_prompt`].
-pub trait ShareApi {
+pub trait ShareApi: Sized {
     /// Ask the platform for a monitor or window and share it, with its audio when it has any.
     fn start_screen_share(&self, call: &Call<Joined>);
 

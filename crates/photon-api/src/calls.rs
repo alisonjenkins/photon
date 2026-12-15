@@ -160,7 +160,7 @@ pub struct JoinFailed {
 }
 
 /// Joining and leaving a call, and its controls.
-pub trait CallApi {
+pub trait CallApi: Sized {
     fn call(&self) -> &Observable<CallVm>;
 
     /// An idle call to join with. More than one may exist; the core refuses a join while

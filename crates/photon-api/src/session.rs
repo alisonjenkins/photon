@@ -234,7 +234,7 @@ pub enum SessionPoll {
 }
 
 /// Signing in and out, and the session's life.
-pub trait SessionApi {
+pub trait SessionApi: Sized {
     fn session(&self) -> &Observable<SessionVm>;
 
     /// Sign in again from the saved session. With none saved the session comes back signed

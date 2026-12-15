@@ -176,7 +176,7 @@ pub enum Edit {
 }
 
 /// What the core offers for settings.
-pub trait SettingsApi {
+pub trait SettingsApi: Sized {
     /// Every page and its rows, as last published.
     fn settings(&self) -> &Observable<SettingsVm>;
 

@@ -35,7 +35,7 @@ pub trait EventSink: Send + Sync {
 }
 
 /// Attaching the frontend that takes the core's [`Event`]s.
-pub trait EventsApi {
+pub trait EventsApi: Sized {
     /// Deliver every later event to `sink`, in place of the sink attached before.
     fn attach_events(&self, sink: Arc<dyn EventSink>);
 

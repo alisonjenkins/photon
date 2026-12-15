@@ -55,7 +55,7 @@ impl fmt::Debug for MarkRead {
 /// The room is the one the GUI told the core about with [`Self::show_room`]; once the rooms
 /// area moves, that becomes the core's own open room and the methods take ids the core handed
 /// out.
-pub trait TimelineApi {
+pub trait TimelineApi: Sized {
     /// The open room's rows, typing and history state.
     fn timeline(&self) -> &Observable<TimelineVm>;
 

@@ -1,0 +1,132 @@
+error[E0038]: the trait `PhotonCore` is not dyn compatible
+  --> tests/ui/gui_holds_dyn_core.rs:18:13
+   |
+18 | fn core(_: &dyn PhotonCore) {}
+   |             ^^^^^^^^^^^^^^ `PhotonCore` is not dyn compatible
+   |
+   = note: the trait is not dyn compatible because it requires `Self: Sized`
+   = note: for a trait to be dyn compatible it needs to allow building a vtable
+           for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+
+error[E0038]: the trait `CallApi` is not dyn compatible
+  --> tests/ui/gui_holds_dyn_core.rs:19:14
+   |
+19 | fn calls(_: &dyn CallApi) {}
+   |              ^^^^^^^^^^^ `CallApi` is not dyn compatible
+   |
+   = note: the trait is not dyn compatible because it requires `Self: Sized`
+   = note: for a trait to be dyn compatible it needs to allow building a vtable
+           for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+
+error[E0038]: the trait `DraftsApi` is not dyn compatible
+  --> tests/ui/gui_holds_dyn_core.rs:20:15
+   |
+20 | fn drafts(_: &dyn DraftsApi) {}
+   |               ^^^^^^^^^^^^^ `DraftsApi` is not dyn compatible
+   |
+   = note: the trait is not dyn compatible because it requires `Self: Sized`
+   = note: for a trait to be dyn compatible it needs to allow building a vtable
+           for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+
+error[E0038]: the trait `EncryptionApi` is not dyn compatible
+  --> tests/ui/gui_holds_dyn_core.rs:21:19
+   |
+21 | fn encryption(_: &dyn EncryptionApi) {}
+   |                   ^^^^^^^^^^^^^^^^^ `EncryptionApi` is not dyn compatible
+   |
+   = note: the trait is not dyn compatible because it requires `Self: Sized`
+   = note: for a trait to be dyn compatible it needs to allow building a vtable
+           for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+
+error[E0038]: the trait `EventsApi` is not dyn compatible
+  --> tests/ui/gui_holds_dyn_core.rs:22:15
+   |
+22 | fn events(_: &dyn EventsApi) {}
+   |               ^^^^^^^^^^^^^ `EventsApi` is not dyn compatible
+   |
+   = note: the trait is not dyn compatible because it requires `Self: Sized`
+   = note: for a trait to be dyn compatible it needs to allow building a vtable
+           for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+
+error[E0038]: the trait `KeymapApi` is not dyn compatible
+  --> tests/ui/gui_holds_dyn_core.rs:23:15
+   |
+23 | fn keymap(_: &dyn KeymapApi) {}
+   |               ^^^^^^^^^^^^^ `KeymapApi` is not dyn compatible
+   |
+   = note: the trait is not dyn compatible because it requires `Self: Sized`
+   = note: for a trait to be dyn compatible it needs to allow building a vtable
+           for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+
+error[E0038]: the trait `RoomsApi` is not dyn compatible
+  --> tests/ui/gui_holds_dyn_core.rs:24:14
+   |
+24 | fn rooms(_: &dyn RoomsApi) {}
+   |              ^^^^^^^^^^^^ `RoomsApi` is not dyn compatible
+   |
+   = note: the trait is not dyn compatible because it requires `Self: Sized`
+   = note: for a trait to be dyn compatible it needs to allow building a vtable
+           for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+
+error[E0038]: the trait `SessionApi` is not dyn compatible
+  --> tests/ui/gui_holds_dyn_core.rs:25:16
+   |
+25 | fn session(_: &dyn SessionApi) {}
+   |                ^^^^^^^^^^^^^^ `SessionApi` is not dyn compatible
+   |
+   = note: the trait is not dyn compatible because it requires `Self: Sized`
+   = note: for a trait to be dyn compatible it needs to allow building a vtable
+           for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+
+error[E0038]: the trait `SettingsApi` is not dyn compatible
+  --> tests/ui/gui_holds_dyn_core.rs:26:17
+   |
+26 | fn settings(_: &dyn SettingsApi) {}
+   |                 ^^^^^^^^^^^^^^^ `SettingsApi` is not dyn compatible
+   |
+   = note: the trait is not dyn compatible because it requires `Self: Sized`
+   = note: for a trait to be dyn compatible it needs to allow building a vtable
+           for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+
+error[E0038]: the trait `ShareApi` is not dyn compatible
+  --> tests/ui/gui_holds_dyn_core.rs:27:14
+   |
+27 | fn share(_: &dyn ShareApi) {}
+   |              ^^^^^^^^^^^^ `ShareApi` is not dyn compatible
+   |
+   = note: the trait is not dyn compatible because it requires `Self: Sized`
+   = note: for a trait to be dyn compatible it needs to allow building a vtable
+           for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+
+error[E0038]: the trait `SoundsApi` is not dyn compatible
+  --> tests/ui/gui_holds_dyn_core.rs:28:15
+   |
+28 | fn sounds(_: &dyn SoundsApi) {}
+   |               ^^^^^^^^^^^^^ `SoundsApi` is not dyn compatible
+   |
+   = note: the trait is not dyn compatible because it requires `Self: Sized`
+   = note: for a trait to be dyn compatible it needs to allow building a vtable
+           for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+
+error[E0038]: the trait `TimelineApi` is not dyn compatible
+  --> tests/ui/gui_holds_dyn_core.rs:29:17
+   |
+29 | fn timeline(_: &dyn TimelineApi) {}
+   |                 ^^^^^^^^^^^^^^^ `TimelineApi` is not dyn compatible
+   |
+   = note: the trait is not dyn compatible because it requires `Self: Sized`
+   = note: for a trait to be dyn compatible it needs to allow building a vtable
+           for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+
+error[E0038]: the trait `TimelineView` is not dyn compatible
+  --> tests/ui/gui_holds_dyn_core.rs:31:17
+   |
+31 | fn view(_: &mut dyn TimelineView) {}
+   |                 ^^^^^^^^^^^^^^^^ `TimelineView` is not dyn compatible
+   |
+note: for a trait to be dyn compatible it needs to allow building a vtable
+      for more information, visit <https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility>
+  --> src/frontend.rs
+   |
+   |     const SUPPORTED: bool = true;
+   |           ^^^^^^^^^ the trait is not dyn compatible because it contains associated const `SUPPORTED`

@@ -127,7 +127,7 @@ pub struct MentionPick {
 }
 
 /// What the core offers for drafts.
-pub trait DraftsApi {
+pub trait DraftsApi: Sized {
     /// The id of the composer draft of `room`, or of the thread under `thread_root` in it.
     /// The same arguments always give the same id.
     fn composer_draft_id(&self, room: &str, thread_root: Option<&str>) -> DraftId;

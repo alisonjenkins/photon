@@ -158,7 +158,7 @@ pub struct RoomsVm {
 }
 
 /// What the core offers for rooms.
-pub trait RoomsApi {
+pub trait RoomsApi: Sized {
     /// The room list, in the order to draw it.
     fn room_list(&self) -> &ObservableList<RoomRow>;
 
