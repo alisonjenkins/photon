@@ -53,6 +53,7 @@ use super::controls::{CallControlRequest, CallControls, ShareControlsExt};
 use super::devices::{CallAudio, CallCamera, synthetic_requested};
 use super::keys::KeyExchange;
 use super::media_pipeline::MediaPipeline;
+use super::native_encoders::NativeCallEncoders;
 use super::owner::{CallBuilder, CallParts, CallShared, fail_until_left, run_call};
 use super::participants::SyncParticipants;
 use super::screen;
@@ -259,6 +260,7 @@ fn assemble(
     let camera_preview = FrameSlot::default();
     let screen_preview = FrameSlot::default();
     let pipeline = match MediaPipeline::start_with_previews(
+        Arc::new(NativeCallEncoders),
         Some(camera_preview.clone()),
         Some(screen_preview.clone()),
     ) {
