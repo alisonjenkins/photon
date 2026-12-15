@@ -119,6 +119,49 @@ impl Executor {
     }
 }
 
+/// A cloneable handle that spawns onto an [`Executor`], for code that outlives the borrow of
+/// the executor itself, such as a call task started from the core.
+#[derive(Debug, Clone)]
+pub struct Spawner {
+    #[cfg(not(target_arch = "wasm32"))]
+    handle: Option<tokio::runtime::Handle>,
+}
+
+impl Spawner {
+    /// Run `task` to completion in the background. Natively, a task spawned after the
+    /// executor stopped is dropped without running.
+    pub fn spawn(&self, task: impl Future<Output = ()> + MaybeSend + 'static) {
+        let task = task.instrument(tracing::debug_span!("core.runtime.task"));
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(handle) = &self.handle {
+            handle.spawn(task);
+        }
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(task);
+    }
+}
+
+impl Executor {
+    /// A handle that spawns onto this executor.
+    #[must_use]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(
+            clippy::missing_const_for_fn,
+            reason = "the native body clones the runtime handle, so only the browser body is const-able"
+        )
+    )]
+    pub fn spawner(&self) -> Spawner {
+        Spawner {
+            #[cfg(not(target_arch = "wasm32"))]
+            handle: self
+                .runtime
+                .as_ref()
+                .map(|runtime| runtime.handle().clone()),
+        }
+    }
+}
+
 /// What a line server answers with: the reply line (without its newline) for a request line.
 pub type LineHandler =
     Arc<dyn Fn(String) -> Pin<Box<dyn Future<Output = String> + Send>> + Send + Sync>;
