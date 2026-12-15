@@ -2,9 +2,10 @@
 
 use std::error::Error as _;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use futures_util::future::AbortHandle;
+use photon_api::events::Event;
 use photon_api::session::{
     Session, SessionFailure, SessionSlot, SessionState, SessionVm, SignInFailed, SignedIn,
     SignedOutAgain, SigningIn, UserSummary,
@@ -12,6 +13,7 @@ use photon_api::session::{
 use photon_api::{Observable, UserId};
 
 use crate::client_port::{AccountInfo, ClientPortError};
+use crate::events::Events;
 use crate::request_ui_wake;
 
 /// What the session service shares with the futures it hands out.
@@ -25,15 +27,17 @@ pub struct SessionShared {
     /// The waiting attempt was stopped to make way for another sign-in, so its end must not
     /// show signed out.
     replacing: AtomicBool,
+    events: Arc<Events>,
 }
 
 impl SessionShared {
-    pub fn new() -> Self {
+    pub fn new(events: Arc<Events>) -> Self {
         Self {
             vm: Observable::new(SessionVm::default(), request_ui_wake),
             sso: Mutex::new(None),
             attempts: AtomicU64::new(0),
             replacing: AtomicBool::new(false),
+            events,
         }
     }
 
@@ -104,6 +108,7 @@ impl SessionShared {
                 let failure = failure_of(&error, operation);
                 tracing::warn!(%error, cause = ?error.source(), operation, "sign-in failed");
                 self.show(SessionState::Failed(failure.clone()), None);
+                self.events.push(Event::SignInFailed(failure.clone()));
                 Err(SignInFailed {
                     session: signing.failed(),
                     failure,
