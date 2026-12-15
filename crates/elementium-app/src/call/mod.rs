@@ -5,7 +5,7 @@ pub mod controls;
 pub mod devices;
 pub use photon_core::call::diagnostics;
 pub mod focused;
-pub mod keys;
+pub use photon_core::call::keys;
 #[cfg(target_os = "linux")]
 pub mod media_pipeline;
 pub mod members;

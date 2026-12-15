@@ -1,6 +1,7 @@
 //! The call machinery that has moved out of the Bevy app (spec 016 step 11).
 
 pub mod diagnostics;
+pub mod keys;
 pub mod remote;
 pub mod session;
 pub mod state;

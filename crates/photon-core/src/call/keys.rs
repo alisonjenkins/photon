@@ -25,7 +25,7 @@ use futures_util::future::{Either, select};
 
 use super::session::{CallSession, MembershipPort};
 
-pub use photon_core::runtime::KeyClock;
+pub use crate::runtime::KeyClock;
 
 /// Everything one call needs to exchange keys.
 pub struct KeyExchange<T> {

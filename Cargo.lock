@@ -8624,6 +8624,7 @@ dependencies = [
  "elementium-platform",
  "elementium-types",
  "elementium-web",
+ "futures-channel",
  "futures-util",
  "photon-api",
  "serde",

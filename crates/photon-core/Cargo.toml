@@ -24,6 +24,7 @@ thiserror = { workspace = true }
 serde_json = { workspace = true }
 # Polls the verification state stream without blocking (client_port/real.rs).
 futures-util = { workspace = true }
+futures-channel = "0.3"
 # Clears a request line that may carry a password (runtime::Executor::serve_lines).
 zeroize = "1"
 
