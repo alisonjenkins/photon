@@ -183,15 +183,8 @@ pub fn pack(picture: &LentPicture<'_>) -> Result<Upload, Unpackable> {
     let (width, height) = (picture.width(), picture.height());
     match (picture.format(), picture.planes()) {
         (PixelFormat::Rgba, [pixels]) => Ok(Upload {
-            layout: PictureLayout {
-                width,
-                height,
-                y_stride: width,
-                rows: height,
-                format: PictureLayout::RGBA,
-                ..default()
-            },
-            format: TextureFormat::Rgba8UnormSrgb,
+            layout: rgba_layout(width, height),
+            format: RGBA_FORMAT,
             extent: UVec2::new(width, height),
             data: pixels.data.to_vec(),
         }),
@@ -233,19 +226,28 @@ pub fn pack(picture: &LentPicture<'_>) -> Result<Upload, Unpackable> {
     }
 }
 
+/// The texture format of an RGBA picture: what the GPU path converts to as well.
+pub const RGBA_FORMAT: TextureFormat = TextureFormat::Rgba8UnormSrgb;
+
+/// The layout of a `width` x `height` RGBA picture filling its texture.
+#[must_use]
+pub fn rgba_layout(width: u32, height: u32) -> PictureLayout {
+    PictureLayout {
+        width,
+        height,
+        y_stride: width,
+        rows: height,
+        format: PictureLayout::RGBA,
+        ..default()
+    }
+}
+
 /// A one-pixel picture of one colour, for a tile with nothing to show yet.
 #[must_use]
 pub fn solid(rgba: [u8; 4]) -> Upload {
     Upload {
-        layout: PictureLayout {
-            width: 1,
-            height: 1,
-            y_stride: 1,
-            rows: 1,
-            format: PictureLayout::RGBA,
-            ..default()
-        },
-        format: TextureFormat::Rgba8UnormSrgb,
+        layout: rgba_layout(1, 1),
+        format: RGBA_FORMAT,
         extent: UVec2::ONE,
         data: rgba.to_vec(),
     }
