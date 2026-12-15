@@ -8,6 +8,8 @@
 //!
 //! Spaces never show as rows: they are not chats.
 
+use photon_api::strings::MessageId;
+use photon_core::strings;
 use std::collections::HashSet;
 
 use bevy::prelude::*;
@@ -135,8 +137,8 @@ pub fn rail_unread(rooms: &[RoomSummary], entry: &RailEntry) -> UnreadCounts {
 #[must_use]
 pub fn rail_title(rooms: &[RoomSummary], entry: &RailEntry) -> String {
     match entry {
-        RailEntry::People => "People".to_owned(),
-        RailEntry::Home => "Home".to_owned(),
+        RailEntry::People => strings::text(MessageId::RailPeople).to_owned(),
+        RailEntry::Home => strings::text(MessageId::RailHome).to_owned(),
         RailEntry::Space(id) => rooms
             .iter()
             .find(|room| room.room_id == *id)
