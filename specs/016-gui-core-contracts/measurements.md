@@ -92,3 +92,65 @@ MEASURE_FOOTPRINT_SH=<path to measure-footprint.sh> XVFB=<path to Xvfb> \
 ```
 
 It needs `frontend/node_modules` (pnpm install) and starts and stops the docker stack itself unless it was already up.
+
+## GPU call part (T052, SC-007; 2026-12-15, Alison approved the run)
+
+Harness: `test-env/measure-gpu-call.py` (reuses the in-call harness: same peers, account, sampler and sound safety). Binary: `elementium-app` at `f57ee0bb` (T051 b2), release, `--features test-control`. One run, Bevy only.
+
+### Method
+
+- Display: a private headless sway (`WLR_BACKENDS=headless`) rendering on the RX 9070 XT's render node (`/dev/dri/renderD128`), one 1280x800 output at 60 Hz, no input devices, no Xwayland. The app ran on it through Wayland with the hardware Vulkan driver (no lavapipe). wgpu picked "AMD Radeon RX 9070 XT (RADV GFX1201)".
+- Codec: the SFU was started H.264-only (a compose override sets LiveKit's `room.enabled_codecs` to Opus, RED and H.264), because H.264 is the only codec the VA-API decoder takes. With VP8 allowed the peers' video would decode in software and say nothing about the GPU path. The app logged "H.264 will be decoded on the GPU" for both remote tracks.
+- Peers, account, warm-up and window as in the in-call part: `tester2` and `tester3` in Chromium, `tester1` with 200 rooms, join, 2 remote participants confirmed, 60 s warm-up, then 600 s sampled every 10 s. The harness stops after the warm-up if no GPU import decision was logged or the sink refused; it was not stopped.
+- Frame times: `frames clear` at the start of the window and `frames` at its end (Bevy's frame-time diagnostic, main-thread frames).
+- Per-tile counters come from the app's "video tile removed" line, logged on `leave` after the window.
+- Sound safety as in the in-call part, plus the sway process tree: 16 `/dev/snd` scans, zero hits. Nothing played.
+- Raw data: `measurements/gpu-call-bevy.csv`, `measurements/gpu-call-summary.json`, `measurements/gpu-call-bevy.log.txt` (last 300 lines), `measurements/gpu-call-peers.log.txt`.
+
+### Result
+
+GPU import decision, logged once: renderer and decoder on the same PCI device (`1002:7550`), refusal none.
+
+| Tile | Frames shown | Imported on the GPU | Copied through the CPU |
+|---|---|---|---|
+| Remote camera 1 | 13220 | 13220 | 0 |
+| Remote camera 2 | 13221 | 13221 | 0 |
+| Own camera preview | 10028 | 0 | 10028 |
+
+The two remote tiles cover the whole call, not only the window. The own preview is the app's generated camera picture: it is never decoded, so it has no DMA-BUF to import and is drawn from pixels by design. SC-007 is about decoded remote video: **0 of 26441 remote frames were copied through the CPU.**
+
+No warning from the call's video path (tiles, lent frames, GPU import) in the run. The only warnings were the keyring being unavailable in the private environment, the fake microphone notice, and 20 Bevy "No previous asset to copy from for image" lines (an image created without pixel data; worth a look, it did not stop any tile).
+
+| | Bevy in call, Xvfb + lavapipe (2026-12-14) | Bevy in call, headless sway + RX 9070 XT |
+|---|---|---|
+| RSS median / max | 880.2 / 887.1 MB | 549.8 / 551.4 MB (549800 / 551440 KiB) |
+| PSS median / max | 828.7 / 835.4 MB | 480.3 / 481.9 MB (480268 / 481929 KiB) |
+| Threads median / max | 107 / 107 | 50 / 50 |
+| CPU%, whole window | 488.03 | 49.29 |
+| CPU%, per 10 s interval median / max | 488.7 / 495.0 | 49.3 / 52.4 |
+
+Frame times over the window (31494 frames): mean 19.1 ms, median 13.3 ms, p99 50.5 ms, max 62.4 ms; 52.4 fps mean, 16.0 fps worst. There is no frame-time figure from the lavapipe run to compare with.
+
+### Reading it
+
+- SC-007 holds on this machine: with hardware H.264 decode, every remote frame reached the screen as an imported DMA-BUF.
+- Against the lavapipe run, RSS drops by about 330 MB and CPU by about 10x (488% to 49% of one core). Most of that is rendering moving from the CPU to the GPU, not the import alone; this run has no "GPU without import" leg to split the two.
+- The p99 frame time (50.5 ms) is about three 60 Hz frames. Main-thread frames waiting on a lease (the blocking wait the b2 PR describes) are one candidate; the run does not show which.
+
+### What is unfair or different
+
+- Different display stacks: Xvfb + lavapipe before, headless sway + RADV now. The CPU and memory columns are not like for like.
+- The 2026-12-14 run had both codecs allowed; this one was H.264-only.
+- One run, one machine, with other work on it: load average 18.4 at start, 12.7 at end.
+- The peers' own report at the end matches the in-call part: `tester3` hears 2/2 streams, `tester2` 1/2.
+- The join finished 0.3 s after the command (the 2-minute transport discovery seen on 2026-12-14 did not recur).
+
+### Re-run
+
+```
+SWAY=<path to sway> MEASURE_FOOTPRINT_SH=<path to measure-footprint.sh> \
+  ./test-env/measure-gpu-call.py --bin-dir <dir with elementium-app> \
+  --out specs/016-gui-core-contracts/measurements [--render-node /dev/dri/renderD128]
+```
+
+It needs `frontend/node_modules` (pnpm install) and a stopped docker stack: it starts the stack with the H.264-only override and stops it at the end.
