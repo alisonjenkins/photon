@@ -70,20 +70,6 @@ pub fn a_receipt_that_fails_is_kept_as_the_error_and_the_count_stays() {
     assert_eq!(client.receipts_sent("!a:example.org"), 0);
 }
 
-#[test]
-pub fn the_latest_event_to_mark_skips_messages_still_sending() {
-    let mut sending = message("3", "tester1", "on my way");
-    if let ItemBody::Event(event) = &mut sending.body {
-        event.event_ref = EventRef::LocalEcho {
-            transaction_id: "t1".to_owned(),
-        };
-    }
-    let items = vec![message("1", "alice", "hello"), sending];
-
-    assert_eq!(latest_remote_event(&items), Some("$1"));
-    assert_eq!(latest_remote_event(&[]), None);
-}
-
 pub fn set_composer(app: &mut App, composer: Entity, text: &str) {
     let mut input = app
         .world_mut()

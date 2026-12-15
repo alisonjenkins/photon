@@ -33,3 +33,17 @@ pub trait TypingPort {
         None
     }
 }
+
+impl<T: TypingPort + ?Sized> TypingPort for std::sync::Arc<T> {
+    fn set_typing(
+        &self,
+        room_id: String,
+        typing: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_typing(room_id, typing)
+    }
+
+    fn poll_typing(&self) -> Option<TypingUpdate> {
+        (**self).poll_typing()
+    }
+}

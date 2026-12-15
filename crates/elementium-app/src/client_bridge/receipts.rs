@@ -1,45 +1,28 @@
-//! The bridge for read receipts: while a room is open and the app has focus, its latest event
-//! is marked read, so the room's unread counts clear in the room list.
+//! The bridge for read receipts, through the core's `TimelineApi`: while a room is open and the
+//! app has focus, the core marks its latest event read, so the room's unread counts clear in
+//! the room list. The core decides what to send and when to retry; this bridge only asks, once
+//! per frame, with the real clock, and mirrors the outcome into [`ReadReceiptState`].
 
 use std::time::Duration;
 
 use bevy::prelude::*;
-use elementium_client::{EventRef, ItemBody, TimelineItem};
+use photon_api::Millis;
+use photon_api::timeline::{MarkRead, TimelineApi, TimelineError};
 
-use super::{AuthState, BridgeSet, ClientHandle, TimelineState};
+use super::{AuthState, BridgeSet, ClientHandle};
 use crate::client_port::ClientPortError;
 use crate::runtime::AsyncBridge;
 
-/// Where marking the open room read stands.
+/// Where marking the open room read stands, as the core's `TimelineVm` says.
 #[derive(Resource, Debug, Default)]
 pub struct ReadReceiptState {
     /// The room this state is about; it starts afresh whenever another room opens.
     pub room_id: Option<String>,
-    /// The latest event the homeserver took a receipt for, so the same one is not sent twice.
-    /// A receipt that failed is not recorded here: it is sent again after a wait.
+    /// The latest event the homeserver took a receipt for.
     pub marked: Option<String>,
-    /// A receipt is with the homeserver; the next waits until it finishes.
-    pub sending: bool,
     pub error: Option<ClientPortError>,
-    /// Receipts that failed in a row; each one makes the wait before the next try longer.
-    pub failures: u32,
     /// When a failed receipt may be tried again, on the real clock; `None` when none failed.
     pub retry_due: Option<Duration>,
-}
-
-/// The wait before the first retry of a failed receipt; each later one doubles it, up to
-/// [`MAX_RETRY_DELAY`].
-const FIRST_RETRY_DELAY: Duration = Duration::from_secs(1);
-
-/// The longest wait between two tries: a homeserver that stays down is asked once a minute.
-const MAX_RETRY_DELAY: Duration = Duration::from_mins(1);
-
-/// How long to wait after `failures` failed receipts in a row (counted from 0).
-fn retry_delay(failures: u32) -> Duration {
-    1_u32
-        .checked_shl(failures)
-        .and_then(|factor| FIRST_RETRY_DELAY.checked_mul(factor))
-        .map_or(MAX_RETRY_DELAY, |delay| delay.min(MAX_RETRY_DELAY))
 }
 
 /// The read receipt bridge's systems. Run after [`BridgeSet`].
@@ -53,16 +36,8 @@ impl Plugin for ReadReceiptBridgePlugin {
     }
 }
 
-/// The event id of the newest event in `items` that the homeserver knows about.
-#[must_use]
-pub fn latest_remote_event(items: &[TimelineItem]) -> Option<&str> {
-    items.iter().rev().find_map(|item| match &item.body {
-        ItemBody::Event(event) => match &event.event_ref {
-            EventRef::Remote { event_id } => Some(event_id.as_str()),
-            EventRef::LocalEcho { .. } => None,
-        },
-        _ => None,
-    })
+fn millis(elapsed: Duration) -> Millis {
+    Millis(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
 }
 
 // Bevy systems take their parameters by value.
@@ -70,7 +45,6 @@ pub fn latest_remote_event(items: &[TimelineItem]) -> Option<&str> {
 #[tracing::instrument(name = "client_bridge.mark_read", skip_all)]
 fn mark_open_room_read(
     auth: Res<AuthState>,
-    timeline: Res<TimelineState>,
     windows: Query<&Window>,
     mut receipts: ResMut<ReadReceiptState>,
     client: Res<ClientHandle>,
@@ -79,75 +53,56 @@ fn mark_open_room_read(
     next: Option<ResMut<crate::redraw::NextFrame>>,
 ) {
     let signed_in = matches!(*auth, AuthState::SignedIn(_));
-    let room_id = timeline.room_id.as_ref().filter(|_| signed_in);
-    if receipts.room_id.as_ref() != room_id {
+    let core = client.core();
+    let vm = core.timeline().snapshot();
+    let room_id = vm
+        .room
+        .as_ref()
+        .map(|room| room.as_str().to_owned())
+        .filter(|_| signed_in);
+    let marked = vm
+        .read_up_to
+        .as_ref()
+        .map(|event| event.as_str().to_owned());
+    if receipts.room_id != room_id {
         *receipts = ReadReceiptState {
-            room_id: room_id.cloned(),
+            room_id: room_id.clone(),
             ..ReadReceiptState::default()
         };
     }
-    let Some(room_id) = room_id else {
-        return;
-    };
-    // Messages that arrive while the app is in the background stay unread until it is back.
-    let seen = windows.is_empty() || windows.iter().any(|window| window.focused);
-    let Some(latest) = latest_remote_event(&timeline.items) else {
-        return;
-    };
-    if !seen || receipts.sending || receipts.marked.as_deref() == Some(latest) {
+    if receipts.marked != marked {
+        receipts.marked = marked;
+    }
+    if receipts.error.is_some() != vm.receipt_failed {
+        receipts.error = vm.receipt_failed.then(|| ClientPortError::Failed {
+            operation: "Marking a room read",
+            source: Box::new(TimelineError::Failed {
+                operation: "Marking a room read",
+            }),
+        });
+    }
+    if room_id.is_none() {
         return;
     }
-    // After a failure the next try waits, so a homeserver that is down is not asked on
-    // every frame.
-    if let Some(due) = receipts.retry_due {
-        let now = time.elapsed();
-        if now < due {
+    // Messages that arrive while the app is in the background stay unread until it is back.
+    let seen = windows.is_empty() || windows.iter().any(|window| window.focused);
+    if !seen {
+        return;
+    }
+    let now = time.elapsed();
+    match core.mark_read(millis(now)) {
+        MarkRead::Nothing => {}
+        MarkRead::Wait(due) => {
+            let due = Duration::from_millis(due.0);
+            receipts.retry_due = Some(due);
             if let Some(mut next) = next {
                 // Wake for the retry even if nothing else happens until then.
                 next.within(due.saturating_sub(now));
             }
-            return;
         }
-    }
-    receipts.sending = true;
-    let asked_for = room_id.clone();
-    let event_id = latest.to_owned();
-    bridge.spawn(
-        client.0.mark_read(room_id.clone()),
-        move |result, world: &mut World| {
-            let now = world.resource::<Time<Real>>().elapsed();
-            let mut receipts = world.resource_mut::<ReadReceiptState>();
-            if receipts.room_id.as_deref() != Some(asked_for.as_str()) {
-                return;
-            }
-            receipts.sending = false;
-            match result {
-                Ok(()) => {
-                    // Only now is the event marked: a failed receipt must go out again.
-                    receipts.marked = Some(event_id);
-                    receipts.error = None;
-                    receipts.failures = 0;
-                    receipts.retry_due = None;
-                }
-                Err(error) => {
-                    tracing::warn!(room_id = %asked_for, %error, cause = ?std::error::Error::source(&error), "room not marked read");
-                    receipts.error = Some(error);
-                    receipts.retry_due = Some(now.saturating_add(retry_delay(receipts.failures)));
-                    receipts.failures = receipts.failures.saturating_add(1);
-                }
-            }
-        },
-    );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_wait_after_a_failed_receipt_doubles_up_to_a_minute() {
-        let waits: Vec<u64> = (0..8).map(|n| retry_delay(n).as_secs()).collect();
-        assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60]);
-        assert_eq!(retry_delay(u32::MAX), MAX_RETRY_DELAY);
+        MarkRead::Send(sending) => {
+            receipts.retry_due = None;
+            bridge.spawn(sending, |(), _| {});
+        }
     }
 }
