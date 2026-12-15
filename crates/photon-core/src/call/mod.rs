@@ -2,5 +2,6 @@
 
 pub mod diagnostics;
 pub mod remote;
+pub mod session;
 pub mod state;
 pub mod tiles;

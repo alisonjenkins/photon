@@ -22,7 +22,7 @@ pub mod real;
 pub mod remote;
 #[cfg(target_os = "linux")]
 pub mod screen;
-pub mod session;
+pub use photon_core::call::session;
 pub mod stage;
 pub use photon_core::call::state;
 pub mod stream_share;
