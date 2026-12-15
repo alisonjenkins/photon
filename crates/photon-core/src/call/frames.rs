@@ -186,7 +186,7 @@ mod tests {
             ));
         }
 
-        fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame<'_>) -> GpuImport {
+        fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame) -> GpuImport {
             GpuImport::Refused(GpuRefusal::NotOnThisPlatform)
         }
 
@@ -240,7 +240,7 @@ mod tests {
             fn show_picture(&mut self, _: &FrameTarget, picture: LentPicture<'_>) {
                 self.0 = picture.planes().first().map(|plane| plane.data.as_ptr());
             }
-            fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame<'_>) -> GpuImport {
+            fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame) -> GpuImport {
                 GpuImport::Refused(GpuRefusal::NotOnThisPlatform)
             }
             fn clear(&mut self, _: &FrameTarget) {}

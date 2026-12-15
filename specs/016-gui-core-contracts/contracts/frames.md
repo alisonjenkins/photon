@@ -7,8 +7,9 @@ pub trait FrameSink {
     fn show_picture(&mut self, target: &FrameTarget, picture: LentPicture<'_>);
     /// Hardware path. Required: a GUI must import the buffer on its own device or refuse
     /// with a named reason. On a refusal the core counts it and sends `show_picture`
-    /// frames for this track from then on.
-    fn show_gpu_frame(&mut self, target: &FrameTarget, frame: GpuFrame<'_>) -> GpuImport;
+    /// frames for this track from then on. The GUI owns `frame`, a lease on a decoder
+    /// surface, and drops it once its GPU work on the buffer completes.
+    fn show_gpu_frame(&mut self, target: &FrameTarget, frame: GpuFrame) -> GpuImport;
     fn clear(&mut self, target: &FrameTarget);
 }
 ```
@@ -17,8 +18,11 @@ pub trait FrameSink {
   (`NoExternalMemory`, `UnsupportedModifier`, `NotOnThisPlatform`, `UnsupportedFormat`,
   `BadLayout`, `GpuTimeout`). There is no bare
   boolean, so skipping GPU import is visible in code and in telemetry.
-- No owned frame type exists in the contract (FR-020). A GUI that wants to keep a frame
-  must upload it to its GPU during the call.
+- CPU pictures are lent for one call (FR-020): a GUI that wants to keep one uploads it
+  during the call. A `GpuFrame` is a lease instead (R8): duplicated DMA-BUF fds, the
+  layout and the decoder surface's `LeaseKey`. The decoder will not reuse the surface until
+  the frame is dropped, so a GUI holds it until the GPU has read the buffer and may key an
+  import cache on `key()`.
 - Geometry is validated by the core before any call (sizes, strides, buffer lengths,
   `MAX_TEXTURE_SIDE` 8192).
 - Counters per track: `frames_shown`, `frames_imported_gpu`, `frames_cpu_copied`

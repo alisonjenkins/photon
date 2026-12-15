@@ -1,12 +1,16 @@
 //! Video frames and zero copy (contracts/frames.md, research R8).
 //!
-//! No owned frame type exists: a frame is lent for one call. A GUI that wants to keep it
-//! uploads it to its GPU during the call. The core validates geometry (sizes, strides,
-//! buffer lengths) before any call, which is why only the core can build these types.
+//! A CPU picture is lent for one call: a GUI that wants to keep it uploads it during the
+//! call. A GPU frame is a lease on a decoder surface instead: the GUI owns it until its GPU
+//! work on the buffer completes, and dropping it hands the surface back. The core validates
+//! geometry (sizes, strides, buffer lengths) first, which is why only the core can build
+//! these types.
 //!
 //! `photon-api` names no wgpu type: each GUI imports on its own wgpu version.
 
 use std::fmt;
+
+use elementium_types::dmabuf::{DmaBufLease, LeaseKey};
 
 use crate::ids::{DeviceId, UserId};
 
@@ -109,7 +113,7 @@ impl<'a> LentPicture<'a> {
 /// One plane of a GPU buffer.
 #[derive(Debug, Clone, Copy)]
 pub struct GpuPlane<'a> {
-    /// The DMA-BUF, borrowed: the GUI imports it or copies on the GPU, never keeps the fd.
+    /// The DMA-BUF, borrowed from its [`GpuFrame`]: dup it to keep it past the frame.
     #[cfg(unix)]
     pub fd: std::os::fd::BorrowedFd<'a>,
     pub offset: u32,
@@ -118,59 +122,65 @@ pub struct GpuPlane<'a> {
     pub marker: std::marker::PhantomData<&'a ()>,
 }
 
-/// A decoded picture in GPU memory, valid for one [`FrameSink::show_gpu_frame`] call.
-#[derive(Debug, Clone, Copy)]
-pub struct GpuFrame<'a> {
-    fourcc: u32,
-    modifier: u64,
-    width: u32,
-    height: u32,
-    planes: &'a [GpuPlane<'a>],
+/// A decoded picture in GPU memory, leased from its decoder.
+///
+/// The decoder does not reuse the surface while the frame lives. Drop it once the GPU has
+/// finished reading the buffer, not when the read is submitted.
+#[derive(Debug)]
+pub struct GpuFrame {
+    lease: DmaBufLease,
 }
 
-impl<'a> GpuFrame<'a> {
-    /// Lend a buffer the core has already validated.
+impl GpuFrame {
+    /// Hand on a lease the core has already validated.
     #[cfg(any(test, feature = "implementor"))]
     #[must_use]
-    pub const fn new(
-        fourcc: u32,
-        modifier: u64,
-        width: u32,
-        height: u32,
-        planes: &'a [GpuPlane<'a>],
-    ) -> Self {
-        Self {
-            fourcc,
-            modifier,
-            width,
-            height,
-            planes,
-        }
+    pub const fn new(lease: DmaBufLease) -> Self {
+        Self { lease }
     }
 
     #[must_use]
     pub const fn fourcc(&self) -> u32 {
-        self.fourcc
+        self.lease.layout().fourcc
     }
 
     #[must_use]
     pub const fn modifier(&self) -> u64 {
-        self.modifier
+        self.lease.layout().modifier
     }
 
     #[must_use]
     pub const fn width(&self) -> u32 {
-        self.width
+        self.lease.layout().width
     }
 
     #[must_use]
     pub const fn height(&self) -> u32 {
-        self.height
+        self.lease.layout().height
+    }
+
+    /// The decoder surface and session this frame holds; a GUI can key an import cache on
+    /// it, since the decoder re-lends the same buffers.
+    #[must_use]
+    pub const fn key(&self) -> LeaseKey {
+        self.lease.key()
     }
 
     #[must_use]
-    pub const fn planes(&self) -> &'a [GpuPlane<'a>] {
-        self.planes
+    pub fn plane_count(&self) -> usize {
+        self.lease.planes().len()
+    }
+
+    /// The planes, in order.
+    #[cfg(unix)]
+    pub fn planes(&self) -> impl Iterator<Item = GpuPlane<'_>> + '_ {
+        self.lease.planes().iter().filter_map(|plane| {
+            Some(GpuPlane {
+                fd: self.lease.fd(plane.object)?,
+                offset: plane.offset,
+                stride: plane.pitch,
+            })
+        })
     }
 }
 
@@ -222,15 +232,19 @@ pub trait FrameSink {
     fn show_picture(&mut self, target: &FrameTarget, picture: LentPicture<'_>);
 
     /// Hardware path: import the buffer on the GUI's own device, or refuse with a reason.
-    fn show_gpu_frame(&mut self, target: &FrameTarget, frame: GpuFrame<'_>) -> GpuImport;
+    /// The GUI owns `frame` and drops it once its GPU work on the buffer completes.
+    fn show_gpu_frame(&mut self, target: &FrameTarget, frame: GpuFrame) -> GpuImport;
 
     /// The track ended; drop whatever is shown for it.
     fn clear(&mut self, target: &FrameTarget);
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::indexing_slicing)]
+pub(crate) mod tests {
+    #![allow(clippy::indexing_slicing, clippy::expect_used)]
+
+    #[cfg(unix)]
+    use elementium_types::dmabuf::LeaseReturns;
 
     use super::*;
 
@@ -251,7 +265,7 @@ mod tests {
                 .push((picture.format(), picture.width(), picture.height(), bytes));
         }
 
-        fn show_gpu_frame(&mut self, _: &FrameTarget, frame: GpuFrame<'_>) -> GpuImport {
+        fn show_gpu_frame(&mut self, _: &FrameTarget, frame: GpuFrame) -> GpuImport {
             self.gpu.push((frame.fourcc(), frame.modifier()));
             self.refuse.map_or(GpuImport::Imported, GpuImport::Refused)
         }
@@ -305,21 +319,67 @@ mod tests {
     }
 
     #[cfg(unix)]
+    pub fn lease(returns: &LeaseReturns, surface: u32) -> GpuFrame {
+        use elementium_types::dmabuf::{DmaBufLayout, DmaBufPlane};
+
+        let fd = std::fs::File::open("/dev/null").expect("open /dev/null");
+        let lease = returns
+            .lend(
+                LeaseKey {
+                    generation: 1,
+                    surface,
+                },
+                DmaBufLayout {
+                    fourcc: 0x3231_564e,
+                    modifier: 0,
+                    width: 64,
+                    height: 64,
+                },
+                vec![fd.into()],
+                &[
+                    DmaBufPlane {
+                        object: 0,
+                        offset: 0,
+                        pitch: 256,
+                    },
+                    DmaBufPlane {
+                        object: 0,
+                        offset: 16_384,
+                        pitch: 256,
+                    },
+                ],
+            )
+            .expect("a valid lease");
+        GpuFrame::new(lease)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_gpu_frame_shows_its_leased_layout() {
+        let returns = LeaseReturns::default();
+        let frame = lease(&returns, 7);
+        assert_eq!(
+            (
+                frame.fourcc(),
+                frame.width(),
+                frame.height(),
+                frame.key().surface
+            ),
+            (0x3231_564e, 64, 64, 7)
+        );
+        let offsets: Vec<u32> = frame.planes().map(|plane| plane.offset).collect();
+        assert_eq!(offsets, [0, 16_384]);
+        assert_eq!(frame.plane_count(), 2);
+    }
+
+    #[cfg(unix)]
     #[test]
     fn a_gpu_frame_is_imported_or_refused_with_a_named_reason() {
-        use std::os::fd::AsFd;
-
-        let stdin = std::io::stdin();
-        let planes = [GpuPlane {
-            fd: stdin.as_fd(),
-            offset: 0,
-            stride: 256,
-        }];
-        let frame = GpuFrame::new(0x3231_564e, 0, 64, 64, &planes);
+        let returns = LeaseReturns::default();
 
         let mut accepting = Recorder::default();
         assert_eq!(
-            accepting.show_gpu_frame(&target(), frame),
+            accepting.show_gpu_frame(&target(), lease(&returns, 1)),
             GpuImport::Imported
         );
 
@@ -328,10 +388,21 @@ mod tests {
             ..Recorder::default()
         };
         assert_eq!(
-            refusing.show_gpu_frame(&target(), frame),
+            refusing.show_gpu_frame(&target(), lease(&returns, 2)),
             GpuImport::Refused(GpuRefusal::UnsupportedModifier)
         );
         assert_eq!(refusing.gpu, [(0x3231_564e, 0)]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dropping_a_gpu_frame_hands_its_surface_back() {
+        let returns = LeaseReturns::default();
+        let frame = lease(&returns, 3);
+        assert_eq!(returns.returned().count(), 0, "the frame still holds it");
+        drop(frame);
+        let back: Vec<u32> = returns.returned().map(|key| key.surface).collect();
+        assert_eq!(back, [3]);
     }
 
     #[test]

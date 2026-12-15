@@ -186,7 +186,7 @@ impl<R: Reason> FrameSink for Unsupported<R> {
 
     fn show_picture(&mut self, _: &FrameTarget, _: LentPicture<'_>) {}
 
-    fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame<'_>) -> GpuImport {
+    fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame) -> GpuImport {
         GpuImport::Refused(GpuRefusal::NotOnThisPlatform)
     }
 
@@ -316,9 +316,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_unsupported_call_shows_no_frames_and_refuses_gpu_ones() {
-        use std::os::fd::AsFd;
+        use elementium_types::dmabuf::LeaseReturns;
 
-        use crate::frames::{GpuPlane, PixelFormat, Plane, VideoTrack};
+        use crate::frames::{PixelFormat, Plane, VideoTrack};
         use crate::ids::{DeviceId, UserId};
 
         let target = FrameTarget {
@@ -331,20 +331,20 @@ mod tests {
             data: &pixel,
             stride: 4,
         }];
-        let stdin = std::io::stdin();
-        let gpu_planes = [GpuPlane {
-            fd: stdin.as_fd(),
-            offset: 0,
-            stride: 256,
-        }];
+        let returns = LeaseReturns::default();
 
         let mut call = Unsupported::<NoCaptureOnPlatform>::new();
         let frames = call.frames();
         frames.show_picture(&target, LentPicture::new(PixelFormat::Rgba, 1, 1, &planes));
         frames.clear(&target);
         assert_eq!(
-            frames.show_gpu_frame(&target, GpuFrame::new(0x3231_564e, 0, 64, 64, &gpu_planes)),
+            frames.show_gpu_frame(&target, crate::frames::tests::lease(&returns, 1)),
             GpuImport::Refused(GpuRefusal::NotOnThisPlatform)
+        );
+        assert_eq!(
+            returns.returned().count(),
+            1,
+            "the refused frame's surface came back"
         );
     }
 
