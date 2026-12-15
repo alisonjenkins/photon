@@ -24,6 +24,7 @@ use libva_sys::va_display_drm as va;
 use super::display::Display;
 use super::h264_params::{Pps, SliceHeader, Sps, nal_type, parse_pps, parse_slice_header, parse_sps, unescape_rbsp};
 use super::image::SurfaceDownload;
+use super::prime::{Exported, MEM_TYPE_DRM_PRIME_2, PrimeError, RawDescriptor};
 use super::resource::{Buffer, Config, Context, SurfaceId, SurfacePool};
 use super::status::{Status, check};
 use crate::codec_error::{Codec, CodecError, CodecErrorKind};
@@ -74,7 +75,7 @@ pub struct H264Decoder {
     display: Arc<Display>,
     /// Built on the first keyframe, because the geometry comes from the stream rather than
     /// from the caller. A stream that changes resolution rebuilds it.
-    session: Option<Session>,
+    session: Option<Box<Session>>,
     sps: Option<Sps>,
     pps: Option<Pps>,
 }
@@ -93,6 +94,15 @@ struct Session {
     /// `prev_poc_lsb` for the type-0 picture order count, which is only used to keep the
     /// reference list ordered.
     prev_poc_lsb: u32,
+    /// Pictures the last decode call returned. Not handed out again until the next call, so
+    /// a picture being shown or read back is never overwritten underneath its reader.
+    held: Vec<SurfaceId>,
+    /// Each pool surface's DMA-BUFs, exported once and kept for the session: the surfaces
+    /// never move, so neither do their buffers.
+    exports: Vec<(SurfaceId, Exported)>,
+    /// Set when the driver could not export a surface. It will not manage the next one either,
+    /// so every later picture goes straight to the CPU copy.
+    export_refused: bool,
 }
 
 impl H264Decoder {
@@ -150,7 +160,7 @@ impl H264Decoder {
         let mut surfaces = SurfacePool::new_nv12(&self.display, width, height, SURFACE_COUNT)?;
         let context = Context::new(config, width, height, surfaces.raw())?;
         let download = SurfaceDownload::new(&self.display, width, height)?;
-        self.session = Some(Session {
+        self.session = Some(Box::new(Session {
             context,
             surfaces,
             download,
@@ -160,7 +170,10 @@ impl H264Decoder {
             references: Vec::new(),
             max_references: usize::try_from(sps.max_num_ref_frames.max(1)).unwrap_or(1).min(SURFACE_COUNT.saturating_sub(2)),
             prev_poc_lsb: 0,
-        });
+            held: Vec::new(),
+            exports: Vec::new(),
+            export_refused: false,
+        }));
         tracing::info!(width, height, "VAAPI H.264 decode session started");
         Ok(())
     }
@@ -174,7 +187,9 @@ impl Session {
             let slot = self.next.checked_rem(all.len().max(1)).unwrap_or(0);
             self.next = self.next.wrapping_add(1);
             let candidate = *all.get(slot)?;
-            if !self.references.iter().any(|r| r.surface == candidate) {
+            if !self.references.iter().any(|r| r.surface == candidate)
+                && !self.held.contains(&candidate)
+            {
                 return Some(candidate);
             }
         }
@@ -199,7 +214,39 @@ impl H264Decoder {
     /// support is skipped rather than failing the packet -- the caller falls back to
     /// software for the stream, and a single odd unit must not lose the ones around it.
     pub fn decode_packet(&mut self, data: &[u8]) -> Result<Vec<I420Frame>, Status> {
-        let mut frames = Vec::new();
+        let surfaces = self.decode_surfaces(data)?;
+        let Some(session) = self.session.as_mut() else {
+            return Ok(Vec::new());
+        };
+        surfaces
+            .into_iter()
+            .map(|surface| session.read_back(surface))
+            .collect()
+    }
+
+    /// Decode one packet and keep its pictures on the GPU, to be exported or read back.
+    ///
+    /// The pictures borrow the decoder, so no later packet can overwrite them while they
+    /// are being shown.
+    ///
+    /// # Errors
+    ///
+    /// As [`H264Decoder::decode_packet`].
+    pub fn decode_packet_on_gpu(&mut self, data: &[u8]) -> Result<GpuPictures<'_>, Status> {
+        let surfaces = self.decode_surfaces(data)?;
+        Ok(GpuPictures {
+            display: &self.display,
+            session: self.session.as_deref_mut(),
+            surfaces,
+        })
+    }
+
+    /// Decode one packet, returning the surfaces of the pictures it completed.
+    fn decode_surfaces(&mut self, data: &[u8]) -> Result<Vec<SurfaceId>, Status> {
+        if let Some(session) = self.session.as_mut() {
+            session.held.clear();
+        }
+        let mut surfaces = Vec::new();
         for nal in nal_units(data) {
             let Some((&header, payload)) = nal.split_first() else {
                 continue;
@@ -232,22 +279,25 @@ impl H264Decoder {
                     self.pps = Some(pps);
                 }
                 nal_type::IDR_SLICE | nal_type::NON_IDR_SLICE => {
-                    if let Some(frame) =
+                    if let Some(surface) =
                         self.decode_slice(nal, &rbsp, nal_unit_type, nal_ref_idc)?
                     {
-                        frames.push(frame);
+                        if let Some(session) = self.session.as_mut() {
+                            session.held.push(surface);
+                        }
+                        surfaces.push(surface);
                     }
                 }
                 // SEI, access unit delimiters, filler. Nothing here needs them.
                 _ => {}
             }
         }
-        Ok(frames)
+        Ok(surfaces)
     }
 
     /// Decode one slice, which for a WebRTC stream is one whole picture.
     ///
-    /// Returns the decoded frame. Multi-slice pictures would need the slices accumulated
+    /// Returns the surface holding the decoded picture. Multi-slice pictures would need the slices accumulated
     /// before `vaEndPicture`; no WebRTC encoder emits them at these sizes, and a stream
     /// that did would be decoded wrongly here rather than slowly, so it is refused.
     fn decode_slice(
@@ -256,7 +306,7 @@ impl H264Decoder {
         rbsp: &[u8],
         nal_unit_type: u8,
         nal_ref_idc: u8,
-    ) -> Result<Option<I420Frame>, Status> {
+    ) -> Result<Option<SurfaceId>, Status> {
         let (Some(sps), Some(pps)) = (self.sps, self.pps) else {
             // Slices before the parameter sets. Normal at the start of a stream joined
             // mid-flight, and not something to fail on.
@@ -328,11 +378,173 @@ impl H264Decoder {
             });
         }
 
-        let nv12 = session.download.read(surface)?;
-        let layout = session.download.layout().ok_or(Status::detected("the decoded image does not describe two planes"))?;
-        nv12_to_i420(&nv12, &layout, session.width, session.height)
-            .map(Some)
-            .ok_or(Status::detected("the decoded image is smaller than its own geometry"))
+        Ok(Some(surface))
+    }
+}
+
+impl Session {
+    /// Copy a decoded picture to the CPU as packed I420.
+    fn read_back(&mut self, surface: SurfaceId) -> Result<I420Frame, Status> {
+        let nv12 = self.download.read(surface)?;
+        let layout = self.download.layout().ok_or(Status::detected(
+            "the decoded image does not describe two planes",
+        ))?;
+        nv12_to_i420(&nv12, &layout, self.width, self.height).ok_or(Status::detected(
+            "the decoded image is smaller than its own geometry",
+        ))
+    }
+
+    /// The DMA-BUFs of `surface`, exported on first use and cached for the session.
+    fn export(&mut self, display: &Display, surface: SurfaceId) -> Result<&Exported, ExportError> {
+        if self.export_refused {
+            return Err(ExportError::RefusedEarlier);
+        }
+        if let Some(index) = self.exports.iter().position(|(s, _)| *s == surface) {
+            return self
+                .exports
+                .get(index)
+                .map(|(_, e)| e)
+                .ok_or(ExportError::NoSuchPicture);
+        }
+        let _span = tracing::debug_span!("vaapi_export_surface", surface = surface.raw()).entered();
+        match export_surface(display, surface, self.width, self.height) {
+            Ok(exported) => {
+                if self.exports.is_empty() {
+                    let layout = exported.layout();
+                    tracing::info!(
+                        width = layout.width,
+                        height = layout.height,
+                        modifier = layout.modifier,
+                        "VAAPI exports decoded pictures as DMA-BUFs"
+                    );
+                }
+                self.exports.push((surface, exported));
+                self.exports
+                    .last()
+                    .map(|(_, e)| e)
+                    .ok_or(ExportError::NoSuchPicture)
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "VAAPI cannot export decoded pictures; copying them on the CPU");
+                self.export_refused = true;
+                Err(e)
+            }
+        }
+    }
+}
+
+/// Ask the driver for `surface` as DMA-BUFs, then own and check what it returns.
+fn export_surface(
+    display: &Display,
+    surface: SurfaceId,
+    width: u32,
+    height: u32,
+) -> Result<Exported, ExportError> {
+    let mut raw = RawDescriptor::default();
+    check(
+        // SAFETY: the surface belongs to a live pool on this display and was synced by
+        // `submit`; `raw` is a `repr(C)` copy of `VADRMPRIMESurfaceDescriptor`, which is what
+        // this memory type writes, and it outlives the call.
+        unsafe {
+            va::vaExportSurfaceHandle(
+                display.handle(),
+                surface.raw(),
+                MEM_TYPE_DRM_PRIME_2,
+                va::VA_EXPORT_SURFACE_READ_ONLY | va::VA_EXPORT_SURFACE_COMPOSED_LAYERS,
+                std::ptr::from_mut(&mut raw).cast(),
+            )
+        },
+        "vaExportSurfaceHandle",
+    )
+    .map_err(ExportError::Driver)?;
+    // SAFETY: the export just succeeded, so its fds are open and ours to close.
+    unsafe { Exported::take(&raw, width, height) }.map_err(ExportError::Layout)
+}
+
+/// Why a decoded picture could not be handed over as DMA-BUFs. It can still be read back.
+#[derive(Debug)]
+pub enum ExportError {
+    /// The driver refused the export.
+    Driver(Status),
+    /// The driver's description of the buffers failed a bounds check.
+    Layout(PrimeError),
+    /// An earlier export failed, so this one was not tried.
+    RefusedEarlier,
+    /// The index is not a picture of this packet.
+    NoSuchPicture,
+}
+
+impl std::fmt::Display for ExportError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Driver(e) => write!(f, "the driver refused to export the picture: {e}"),
+            Self::Layout(e) => write!(f, "the driver's export is malformed: {e}"),
+            Self::RefusedEarlier => f.write_str("an earlier export on this stream failed"),
+            Self::NoSuchPicture => f.write_str("no such decoded picture"),
+        }
+    }
+}
+
+impl std::error::Error for ExportError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Driver(e) => Some(e),
+            Self::Layout(e) => Some(e),
+            Self::RefusedEarlier | Self::NoSuchPicture => None,
+        }
+    }
+}
+
+/// The pictures one packet completed, still on the GPU.
+///
+/// Each can be exported as DMA-BUFs for the GUI to import, or read back to the CPU when that
+/// import is refused. Holding this keeps the decoder from reusing their surfaces.
+pub struct GpuPictures<'a> {
+    display: &'a Display,
+    session: Option<&'a mut Session>,
+    surfaces: Vec<SurfaceId>,
+}
+
+impl GpuPictures<'_> {
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.surfaces.len()
+    }
+
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.surfaces.is_empty()
+    }
+
+    /// Picture `index` as DMA-BUFs. The fds stay owned by the decoder.
+    ///
+    /// # Errors
+    ///
+    /// [`ExportError`] when the driver cannot export it; [`GpuPictures::read_back`] still works then.
+    pub fn export(&mut self, index: usize) -> Result<&Exported, ExportError> {
+        let surface = *self.surfaces.get(index).ok_or(ExportError::NoSuchPicture)?;
+        let session = self
+            .session
+            .as_deref_mut()
+            .ok_or(ExportError::NoSuchPicture)?;
+        session.export(self.display, surface)
+    }
+
+    /// Picture `index` copied to the CPU as packed I420.
+    ///
+    /// # Errors
+    ///
+    /// [`Status`] if the copy fails, or `index` is not a picture of this packet.
+    pub fn read_back(&mut self, index: usize) -> Result<I420Frame, Status> {
+        let surface = *self
+            .surfaces
+            .get(index)
+            .ok_or(Status::detected("no such decoded picture"))?;
+        let session = self
+            .session
+            .as_deref_mut()
+            .ok_or(Status::detected("no decode session"))?;
+        session.read_back(surface)
     }
 }
 

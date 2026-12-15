@@ -19,6 +19,7 @@ pub mod h264_params;
 pub mod image;
 pub mod jpeg;
 pub mod jpeg_headers;
+pub mod prime;
 pub mod resource;
 pub use crate::h264_slice_header as slice_header;
 pub mod status;
