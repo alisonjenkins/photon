@@ -9,6 +9,7 @@ use photon_api::Frontend;
 use photon_api::frontend::{NotYetMoved, Unsupported};
 
 use crate::call::panel::CallPanel;
+use crate::share::panel::ScreenSharePanel;
 use crate::ui::composer::ComposerPanel;
 use crate::ui::keymap::panel::KeymapPanel;
 use crate::ui::recovery::EncryptionPanel;
@@ -28,7 +29,7 @@ pub struct BevyFrontend {
     composer: ComposerPanel,
     encryption: EncryptionPanel,
     call: CallPanel,
-    screen_share: Pending,
+    screen_share: ScreenSharePanel,
     settings: Pending,
     notifications: Pending,
     keymap: KeymapPanel,
@@ -44,7 +45,7 @@ impl BevyFrontend {
             composer: ComposerPanel::new(),
             encryption: EncryptionPanel::new(),
             call: CallPanel::new(),
-            screen_share: Unsupported::new(),
+            screen_share: ScreenSharePanel::new(),
             settings: Unsupported::new(),
             notifications: Unsupported::new(),
             keymap: KeymapPanel::new(),
@@ -59,7 +60,7 @@ impl Frontend for BevyFrontend {
     type Composer = ComposerPanel;
     type Encryption = EncryptionPanel;
     type Call = CallPanel;
-    type ScreenShare = Pending;
+    type ScreenShare = ScreenSharePanel;
     type Settings = Pending;
     type Notifications = Pending;
     type Keymap = KeymapPanel;
@@ -141,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn only_sign_in_the_room_list_timeline_composer_encryption_call_and_keymap_have_moved_behind_the_contract()
+    fn only_sign_in_the_room_list_timeline_composer_encryption_call_screen_share_and_keymap_have_moved_behind_the_contract()
      {
         assert_eq!(
             supported_areas::<BevyFrontend>(),
@@ -152,6 +153,7 @@ mod tests {
                 "composer",
                 "encryption",
                 "call",
+                "screen_share",
                 "keymap"
             ]
         );
@@ -227,6 +229,32 @@ mod tests {
         };
         gui.call().show_call(&failed);
         assert_eq!(gui.call().shown(), &failed);
+    }
+
+    #[test]
+    fn the_screen_share_panel_keeps_the_share_and_prompt_it_is_shown() {
+        use photon_api::share::{SharePromptVm, ShareVm, SharedAudio, SharedVideo};
+
+        let mut gui = BevyFrontend::new();
+        let share = ShareVm {
+            video: SharedVideo::Window {
+                title: "Notes".into(),
+            },
+            audio: SharedAudio::SystemMix,
+            follow_active_tab: false,
+            transcoded: false,
+            audio_can_change: true,
+        };
+        gui.screen_share().show_share(Some(&share));
+        gui.screen_share()
+            .show_share_prompt(Some(&SharePromptVm::WaitingForStream));
+        assert_eq!(gui.screen_share().shown_share(), Some(&share));
+        assert_eq!(
+            gui.screen_share().shown_prompt(),
+            Some(&SharePromptVm::WaitingForStream)
+        );
+        gui.screen_share().show_share(None);
+        assert_eq!(gui.screen_share().shown_share(), None);
     }
 
     #[test]
