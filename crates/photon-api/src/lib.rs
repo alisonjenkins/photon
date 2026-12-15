@@ -4,6 +4,7 @@
 //! Matrix SDK. GUIs depend on it and never on `photon-core`.
 
 pub mod calls;
+pub mod capabilities;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod contract;
 mod core_api;

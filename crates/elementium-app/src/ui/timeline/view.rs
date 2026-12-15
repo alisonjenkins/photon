@@ -20,8 +20,8 @@ use super::{
 use crate::call::presence::CallPresence;
 use crate::call::{CallJoinRequested, CallStatus};
 use crate::client_bridge::{
-    AnswerInviteRequested, AuthState, CloseThreadRequested, HistoryState, InviteFlow,
-    LoadOlderRequested, OpenRoomRequested, OpenThreadRequested, OutgoingState, RoomOpenState,
+    AnswerInviteRequested, AuthState, CloseThreadRequested, HistoryState, LoadOlderRequested,
+    OpenRoomRequested, OpenThreadRequested, OutgoingState, RoomOpenState, RoomsActivity,
     RoomsState, TimelineState, ToggleReactionRequested, TypingState,
 };
 use crate::ui::attach::OpenAttachRequested;
@@ -56,6 +56,7 @@ use crate::ui::text_select::CopyTextRequested;
 use crate::ui::typing::typing_line;
 use crate::ui::wheel_scroll::{max_scroll, scroll_with_wheel};
 use bevy::text::FontWeight;
+use photon_api::rooms::InviteActivity;
 
 mod links;
 mod unread;
@@ -165,37 +166,41 @@ pub struct TimelineViewPlugin;
 
 impl Plugin for TimelineViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((ArrivePlugin, links::LinkViewPlugin, unread::UnreadViewPlugin))
-            .add_message::<ToggleRoomsRequested>()
-            .init_resource::<OpenFolds>()
-            .add_systems(Startup, (ensure_scene_camera, spawn_view).chain())
-            .add_systems(
-                Update,
-                (
-                    scroll_rows_with_wheel,
-                    (ask_for_older, rebuild_rows).chain(),
-                    show_title_and_notice,
-                    show_room_avatar,
-                    collapse_empty_notes,
-                    (show_send_notice, show_typing),
-                    show_diagnostics_status,
-                    show_only_with_a_room,
-                    show_header_call_button,
-                    join_from_the_header,
-                    show_composer_placeholder,
-                    show_reply_pill,
-                    cancel_from_the_pill,
-                    show_thread_back,
-                    close_thread_from_the_header,
-                    show_the_invite_card,
-                    show_invite_status,
-                    answer_from_the_card,
-                    show_message_images,
-                    show_call_notice_join.after(rebuild_rows),
-                ),
-            )
-            .add_systems(PostUpdate, keep_from_bottom.after(UiSystems::Layout))
-            .add_plugins(crate::redraw::DrawWhile::<KeepFromBottom>::default());
+        app.add_plugins((
+            ArrivePlugin,
+            links::LinkViewPlugin,
+            unread::UnreadViewPlugin,
+        ))
+        .add_message::<ToggleRoomsRequested>()
+        .init_resource::<OpenFolds>()
+        .add_systems(Startup, (ensure_scene_camera, spawn_view).chain())
+        .add_systems(
+            Update,
+            (
+                scroll_rows_with_wheel,
+                (ask_for_older, rebuild_rows).chain(),
+                show_title_and_notice,
+                show_room_avatar,
+                collapse_empty_notes,
+                (show_send_notice, show_typing),
+                show_diagnostics_status,
+                show_only_with_a_room,
+                show_header_call_button,
+                join_from_the_header,
+                show_composer_placeholder,
+                show_reply_pill,
+                cancel_from_the_pill,
+                show_thread_back,
+                close_thread_from_the_header,
+                show_the_invite_card,
+                show_invite_status,
+                answer_from_the_card,
+                show_message_images,
+                show_call_notice_join.after(rebuild_rows),
+            ),
+        )
+        .add_systems(PostUpdate, keep_from_bottom.after(UiSystems::Layout))
+        .add_plugins(crate::redraw::DrawWhile::<KeepFromBottom>::default());
     }
 }
 
@@ -688,8 +693,8 @@ fn show_the_invite_card(
 
 /// What the card says under its buttons.
 #[must_use]
-fn invite_status(flow: &InviteFlow) -> String {
-    match (&flow.error, flow.busy, flow.accepting) {
+fn invite_status(flow: &InviteActivity) -> String {
+    match (&flow.failure, flow.busy, flow.accepting) {
         (_, true, true) => "Joining\u{2026}".to_owned(),
         (_, true, false) => "Declining\u{2026}".to_owned(),
         (Some(error), false, _) => format!("The invite was not answered: {error}"),
@@ -699,8 +704,11 @@ fn invite_status(flow: &InviteFlow) -> String {
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn show_invite_status(flow: Res<InviteFlow>, mut text: Single<&mut Text, With<InviteStatusText>>) {
-    let wanted = invite_status(&flow);
+fn show_invite_status(
+    flow: Res<RoomsActivity>,
+    mut text: Single<&mut Text, With<InviteStatusText>>,
+) {
+    let wanted = invite_status(&flow.invite);
     if text.0 != wanted {
         text.0 = wanted;
     }

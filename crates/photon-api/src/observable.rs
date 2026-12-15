@@ -147,6 +147,14 @@ pub struct ObservableList<T> {
     wake: fn(),
 }
 
+impl<T: Clone> std::fmt::Debug for ObservableList<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ObservableList")
+            .field("version", &self.version())
+            .finish_non_exhaustive()
+    }
+}
+
 impl<T: Clone> ObservableList<T> {
     #[must_use]
     pub fn new(initial: Vec<T>, wake: fn()) -> Self {

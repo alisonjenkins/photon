@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::text::EditableText;
 use elementium_app::client_bridge::{
-    ClientHandle, CreateRoomFlow, RoomOpenState, RoomsState, SignInRequested,
+    ClientHandle, RoomOpenState, RoomsActivity, RoomsState, SignInRequested,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
 use elementium_app::runtime::RuntimePlugin;
@@ -25,8 +25,8 @@ use elementium_app::ui::create_room::{
     CreateRoomField, CreateRoomForm, CreateRoomFormError, OpenCreateRoomRequested,
 };
 use elementium_app::ui::focus::{FocusStop, OpenPanels, UiFocus, stops_with};
-use elementium_client::RoomPrivacy;
 use elementium_client::fake::{FakeClient, Operation};
+use photon_api::rooms::RoomPrivacy;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -181,10 +181,12 @@ fn enter_creates_the_room_opens_it_and_closes_the_dialog() {
     )));
     let created = app
         .world()
-        .resource::<CreateRoomFlow>()
-        .created
+        .resource::<RoomsActivity>()
+        .create
+        .done
         .clone()
-        .expect("created");
+        .expect("created")
+        .to_string();
     let RoomOpenState::Open(opened) = app.world().resource::<RoomOpenState>() else {
         panic!("not open");
     };
@@ -219,8 +221,8 @@ fn a_blank_name_sends_nothing() {
         app.world().resource::<CreateRoomForm>().error,
         Some(CreateRoomFormError::MissingName)
     );
-    let flow = app.world().resource::<CreateRoomFlow>();
-    assert!(!flow.busy && flow.created.is_none());
+    let flow = &app.world().resource::<RoomsActivity>().create;
+    assert!(!flow.busy && flow.done.is_none());
     assert_eq!(app.world().resource::<RoomsState>().rooms.len(), before);
     assert!(is_open(&app));
 }
@@ -236,8 +238,9 @@ fn a_refused_create_keeps_the_dialog_and_what_was_typed() {
     tap(&mut app, &[KeyCode::Enter]);
 
     assert!(run_until(&mut app, |w| w
-        .resource::<CreateRoomFlow>()
-        .error
+        .resource::<RoomsActivity>()
+        .create
+        .failure
         .is_some()));
     assert!(is_open(&app));
     assert_eq!(typed(&mut app, CreateRoomField::Name), "Plans");
@@ -245,10 +248,17 @@ fn a_refused_create_keeps_the_dialog_and_what_was_typed() {
     // Trying again works, and opening the dialog afresh clears the old error.
     tap(&mut app, &[KeyCode::Enter]);
     assert!(run_until(&mut app, |w| w
-        .resource::<CreateRoomFlow>()
-        .created
+        .resource::<RoomsActivity>()
+        .create
+        .done
         .is_some()));
-    assert!(app.world().resource::<CreateRoomFlow>().error.is_none());
+    assert!(
+        app.world()
+            .resource::<RoomsActivity>()
+            .create
+            .failure
+            .is_none()
+    );
 }
 
 #[test]

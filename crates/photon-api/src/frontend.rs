@@ -12,7 +12,9 @@ use std::marker::PhantomData;
 use crate::DraftId;
 use crate::calls::CallVm;
 use crate::drafts::DraftVm;
+use crate::rooms::{RoomRow, RoomsVm};
 use crate::session::SessionVm;
+use crate::timeline::TimelineVm;
 
 /// Why a GUI does not draw an area. Greppable, reviewable, zero-sized.
 pub trait Reason {
@@ -96,12 +98,30 @@ impl<R: Reason> SignInView for Unsupported<R> {
 pub trait RoomListView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
     const SUPPORTED: bool = true;
+
+    /// Show the rooms in the order given, and where the list and the user's requests stand.
+    fn show_rooms(&mut self, rows: &[RoomRow], state: &RoomsVm);
+}
+
+impl<R: Reason> RoomListView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_rooms(&mut self, _: &[RoomRow], _: &RoomsVm) {}
 }
 
 /// The open room's timeline.
 pub trait TimelineView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
     const SUPPORTED: bool = true;
+
+    /// Show the open room: its rows, who is typing, and where loading older history stands.
+    fn show_timeline(&mut self, timeline: &TimelineVm);
+}
+
+impl<R: Reason> TimelineView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_timeline(&mut self, _: &TimelineVm) {}
 }
 
 /// The message composer.
@@ -173,8 +193,6 @@ macro_rules! unsupported_views {
 }
 
 unsupported_views!(
-    RoomListView,
-    TimelineView,
     EncryptionView,
     ScreenShareView,
     SettingsView,

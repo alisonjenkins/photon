@@ -19,9 +19,9 @@ error[E0277]: the trait bound `Gui: photon_api::core_api::private::Sealed` is no
    |                     ^^^ unsatisfied trait bound
    |
 help: the trait `photon_api::core_api::private::Sealed` is not implemented for `Gui`
-  --> tests/ui/gui_implements_core.rs:20:1
+  --> tests/ui/gui_implements_core.rs:21:1
    |
-20 | struct Gui;
+21 | struct Gui;
    | ^^^^^^^^^^
 note: required by a bound in `PhotonCore`
   --> src/core_api.rs
