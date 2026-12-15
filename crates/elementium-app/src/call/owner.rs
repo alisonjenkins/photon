@@ -1,10 +1,11 @@
 //! The owner of the call session in the running app (US1, T107 driver).
 //!
-//! [`CallOwnerPlugin`] reads [`CallJoinRequested`] and [`CallControlMsg`] and runs each call
-//! as one task on the [`AsyncBridge`] executor. The task itself, [`run_call`], lives in the
-//! core; Bevy talks to it by message passing only: an unbounded channel carries control
-//! requests in, and the call's [`CallShared`] carries [`CallStatus`] and [`ControlsStatus`]
-//! out. `publish_status` only mirrors what the core published into Bevy resources.
+//! [`CallOwnerPlugin`] reads [`CallJoinRequested`] and [`CallControlMsg`] and hands each to
+//! the core's call service, [`CallShared`], which runs each call as one task on the
+//! [`AsyncBridge`] executor. The task itself, [`run_call`], lives in the core; Bevy talks to
+//! it by message passing only: controls go in through the service, and the service carries
+//! [`CallStatus`] and [`ControlsStatus`] out. `publish_status` only mirrors what the core
+//! published into Bevy resources.
 //!
 //! What each call is built from is a [`CallBuilder`]. The real one needs a homeserver HTTP
 //! adapter and a room-membership feed that the client does not expose yet, so the app runs
@@ -14,34 +15,31 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use futures_channel::mpsc::{UnboundedSender, unbounded};
+use photon_api::calls::CallFailure;
 
-use super::controls::{CallControlMsg, CallControlRequest, ControlsPlugin, ControlsStatus};
+use super::controls::{CallControlMsg, ControlsPlugin, ControlsStatus};
 use super::members::{CallMembersRes, SpeakingRes};
 use super::mic_muted::MicMutedRes;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::RemoteMediaRes;
 use super::tiles::TileRoster;
 use super::{CallJoinRequested, CallPlugin, CallStatus};
+use crate::client_bridge::ClientHandle;
 use crate::runtime::AsyncBridge;
 pub use photon_core::CallShared;
 pub use photon_core::call::owner::{
     CallBuilder, CallParts, UnwiredCallBuilder, fail_until_left, joining, run_call,
 };
 
-struct ActiveCall {
-    /// Tells the completion callback which call ended.
-    generation: u64,
-    requests: UnboundedSender<CallControlRequest>,
-}
-
-/// The Bevy side of the call owner.
+/// The Bevy side of the call owner: the builder of each call task and the call service that
+/// runs it.
+///
+/// Once the app has a [`ClientHandle`], that service is the core's own, so a call started
+/// here and one started through the core's `CallApi` are the same call.
 #[derive(Resource)]
 pub struct CallOwner {
     builder: Arc<dyn CallBuilder>,
     status: Arc<CallShared>,
-    active: Option<ActiveCall>,
-    generation: u64,
 }
 
 impl CallOwner {
@@ -50,8 +48,6 @@ impl CallOwner {
         Self {
             builder,
             status: Arc::new(CallShared::new()),
-            active: None,
-            generation: 0,
         }
     }
 }
@@ -87,60 +83,58 @@ impl Plugin for CallOwnerPlugin {
             .insert_resource(CallOwner::new(Arc::clone(&self.builder)))
             .add_systems(
                 Update,
-                (start_calls, forward_requests, publish_status).chain(),
+                (wire_calls, start_calls, forward_requests, publish_status).chain(),
             );
     }
 }
 
+/// Adopt the core's call service once the app has a client, and wire whichever service the
+/// owner holds to run call tasks on the async bridge. An app with no client, as in headless
+/// call tests, keeps a service of its own.
 #[allow(clippy::needless_pass_by_value)]
-fn start_calls(
-    mut joins: MessageReader<CallJoinRequested>,
+fn wire_calls(
     mut owner: ResMut<CallOwner>,
     bridge: Option<Res<AsyncBridge>>,
+    client: Option<Res<ClientHandle>>,
 ) {
+    if let Some(client) = client
+        && !Arc::ptr_eq(&owner.status, client.core().calls())
+    {
+        tracing::debug!("the call owner adopts the core's call service");
+        owner.status = Arc::clone(client.core().calls());
+    }
+    if owner.status.is_wired() {
+        return;
+    }
+    let Some(bridge) = bridge else {
+        return;
+    };
+    let spawner = bridge.spawner();
+    owner.status.wire(
+        Arc::clone(&owner.builder),
+        Arc::new(move |task| spawner.spawn(task)),
+    );
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn start_calls(mut joins: MessageReader<CallJoinRequested>, owner: Res<CallOwner>) {
     for join in joins.read() {
-        if owner.active.is_some() {
-            tracing::warn!(room_id = %join.room_id, "ignoring join: a call is already held; leave it first");
-            continue;
-        }
-        let Some(bridge) = bridge.as_deref() else {
-            tracing::warn!(room_id = %join.room_id, "ignoring join: the async bridge is not running");
-            continue;
-        };
-        owner.generation = owner.generation.wrapping_add(1);
-        let generation = owner.generation;
-        let (sender, receiver) = unbounded();
-        owner.status.publish_detail(joining(&join.room_id));
-        let call = owner
-            .builder
-            .run(join.room_id.clone(), receiver, Arc::clone(&owner.status));
-        owner.active = Some(ActiveCall {
-            generation,
-            requests: sender,
-        });
-        bridge.spawn(call, move |(), world| {
-            if let Some(mut owner) = world.get_resource_mut::<CallOwner>()
-                && owner
-                    .active
-                    .as_ref()
-                    .is_some_and(|active| active.generation == generation)
-            {
-                owner.active = None;
+        match owner.status.start(&join.room_id) {
+            Ok(()) => {}
+            Err(CallFailure::Busy) => {
+                tracing::warn!(room_id = %join.room_id, "ignoring join: a call is already held; leave it first");
             }
-        });
+            Err(failure) => {
+                tracing::warn!(room_id = %join.room_id, %failure, "ignoring join");
+            }
+        }
     }
 }
 
 #[allow(clippy::needless_pass_by_value)]
 fn forward_requests(mut requests: MessageReader<CallControlMsg>, owner: Res<CallOwner>) {
     for request in requests.read() {
-        let Some(active) = &owner.active else {
-            tracing::debug!(?request, "no call to apply the control to");
-            continue;
-        };
-        if active.requests.unbounded_send(request.0.clone()).is_err() {
-            tracing::debug!(?request, "the call ended before the control reached it");
-        }
+        owner.status.send(request.0.clone());
     }
 }
 
@@ -154,13 +148,15 @@ fn publish_status(
     mut speaking: ResMut<SpeakingRes>,
     mut mic_muted: ResMut<MicMutedRes>,
     mut remote: ResMut<RemoteMediaRes>,
-    mut seen: Local<u64>,
+    mut seen: Local<(usize, u64)>,
 ) {
     let (revision, detail) = owner.status.detail();
-    if revision == *seen {
+    // The service changes once, when the owner adopts the core's; its revisions start over.
+    let seen_now = (Arc::as_ptr(&owner.status).addr(), revision);
+    if seen_now == *seen {
         return;
     }
-    *seen = revision;
+    *seen = seen_now;
     *call = CallStatus(detail.call);
     *controls = detail.controls.into();
     if members.0 != detail.members {
@@ -187,6 +183,7 @@ pub mod fake {
         GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError,
     };
     use elementium_platform::capture::{AudioFrameSink, VideoFrameSink};
+    use futures_channel::mpsc::{UnboundedSender, unbounded};
     use std::sync::{Arc, Mutex, PoisonError};
 
     use elementium_matrixrtc::keys::{CallKeyRing, KeySource, OsKeySource};
@@ -196,7 +193,6 @@ pub mod fake {
         MediaSession, SessionError, SfuGrant, TrackId, TransportStats,
     };
     use elementium_platform::fake::{FakeAudioDevices, FakeCallMedia, FakeCamera, PlaybackChange};
-    use futures_channel::mpsc::{UnboundedSender, unbounded};
 
     use super::{
         CallBuilder, CallParts, CallShared, JoinEpoch, Joined, ParticipantsPort, run_call,

@@ -91,6 +91,12 @@ impl CallShared {
         }
     }
 
+    /// Whether [`Self::wire`] gave the service what runs a call.
+    #[must_use]
+    pub fn is_wired(&self) -> bool {
+        self.wiring.get().is_some()
+    }
+
     /// Replaces what the running call reports, whole, derives the view model from it and
     /// asks the UI for a frame. The one place a call's state is written.
     pub fn publish_detail(&self, detail: CallDetail) {

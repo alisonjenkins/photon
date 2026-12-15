@@ -10,6 +10,7 @@
 )]
 
 use elementium_app::call::members::CallMembersRes;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
@@ -19,8 +20,13 @@ use elementium_app::call::owner::fake::FakeCallBuilder;
 use elementium_app::call::state::CallState;
 use elementium_app::call::tiles::TileRoster;
 use elementium_app::call::{CallJoinRequested, CallStatus};
+use elementium_app::client_bridge::ClientHandle;
+use elementium_app::client_port::FakePort;
 use elementium_app::runtime::RuntimePlugin;
+use elementium_client::fake::FakeClient;
 use elementium_platform::call_media::TrackKind;
+use photon_api::RoomId;
+use photon_api::calls::CallStatus as CallVmStatus;
 
 const ROOM: &str = "!call:example.test";
 
@@ -213,5 +219,47 @@ fn the_tile_roster_follows_the_call_and_empties_on_leave() {
         run_until(&mut app, |w| w.resource::<TileRoster>().tracks().is_empty()),
         "roster kept tracks after leaving: {:?}",
         app.world().resource::<TileRoster>().tracks()
+    );
+}
+
+/// The app's call and the core's `CallApi` are one call: a join from the Bevy side runs in
+/// the core's call task, so the core's view model shows it and a second join through either
+/// side is busy.
+#[test]
+fn a_call_joined_in_the_app_is_the_core_s_call() {
+    let mut app = App::new();
+    let handle = ClientHandle::new(Arc::new(FakePort::new(FakeClient::new())));
+    let core = Arc::clone(handle.core());
+    app.add_plugins((
+        MinimalPlugins,
+        RuntimePlugin,
+        CallOwnerPlugin::new(FakeCallBuilder),
+    ))
+    .insert_resource(handle);
+    app.update();
+    join(&mut app);
+    let connected = run_until(&mut app, |_| {
+        core.calls().vm().snapshot().status == CallVmStatus::Connected
+    });
+    assert!(
+        connected,
+        "the core never saw the call connect: {:?}",
+        core.calls().vm().snapshot()
+    );
+    assert_eq!(core.calls().vm().snapshot().room, Some(RoomId::new(ROOM)));
+    assert!(
+        !core.calls().can_start(),
+        "the core would start a second call beside the app's"
+    );
+
+    app.world_mut()
+        .write_message(CallControlMsg(CallControlRequest::Leave));
+    let idle = run_until(&mut app, |_| {
+        core.calls().vm().snapshot().status == CallVmStatus::Idle && core.calls().can_start()
+    });
+    assert!(
+        idle,
+        "the core never saw the call end: {:?}",
+        core.calls().vm().snapshot()
     );
 }
