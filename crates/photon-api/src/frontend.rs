@@ -10,6 +10,7 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use crate::DraftId;
+use crate::calls::CallVm;
 use crate::drafts::DraftVm;
 use crate::encryption::EncryptionVm;
 use crate::rooms::{RoomRow, RoomsVm};
@@ -158,6 +159,15 @@ impl<R: Reason> EncryptionView for Unsupported<R> {
 pub trait CallView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
     const SUPPORTED: bool = true;
+
+    /// Show where the call stands: status, who is in it, and the local controls.
+    fn show_call(&mut self, call: &CallVm);
+}
+
+impl<R: Reason> CallView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_call(&mut self, _: &CallVm) {}
 }
 
 /// Screen share prompts and status.
@@ -192,13 +202,7 @@ macro_rules! unsupported_views {
     )+};
 }
 
-unsupported_views!(
-    CallView,
-    ScreenShareView,
-    SettingsView,
-    NotificationView,
-    KeymapView,
-);
+unsupported_views!(ScreenShareView, SettingsView, NotificationView, KeymapView,);
 
 /// One GUI: an implementation of every view. Each associated type is a real view or
 /// `Unsupported<SomeReason>`.
@@ -231,7 +235,9 @@ mod tests {
     use super::*;
 
     struct RealCall;
-    impl CallView for RealCall {}
+    impl CallView for RealCall {
+        fn show_call(&mut self, _: &CallVm) {}
+    }
 
     #[test]
     fn a_real_view_is_supported_by_default() {

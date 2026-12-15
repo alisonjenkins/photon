@@ -5,6 +5,8 @@
 //! and hands it to the GUI generically. This is the skeleton: one struct that is a
 //! `PhotonCore`, which each migration step fills in.
 
+pub mod call;
+mod calls;
 pub mod client_port;
 mod drafts;
 mod encryption;
@@ -19,11 +21,11 @@ pub mod timeline;
 
 use std::sync::Arc;
 
+use calls::CallShared;
 use drafts::DraftStore;
 use encryption::EncryptionShared;
 use futures_util::future::{AbortHandle, Abortable};
-use photon_api::Observable;
-use photon_api::calls::CallApi;
+use photon_api::calls::{Call, CallApi, CallVm, Idle, JoinFailed, Joined};
 use photon_api::drafts::{DraftEdit, DraftError, DraftVm, DraftsApi};
 use photon_api::keymap::KeymapApi;
 use photon_api::sealed::Sealed;
@@ -34,14 +36,14 @@ use photon_api::session::{
 use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
-use photon_api::{DraftId, EventId, RoomId};
+use photon_api::{DraftId, EventId, Observable, RoomId, UserId, Volume};
 pub use rooms::RoomSummaries;
 use rooms::RoomsShared;
 use session::SessionShared;
 use settings::SettingsService;
 use tracing::Instrument;
 
-use crate::client_port::SessionPort;
+use crate::client_port::{CallsPort, SessionPort};
 
 /// Ask the UI for a frame. The `fn()` every `Observable` of the core is built with:
 /// `photon-api` cannot name `elementium_platform::ui_wake` itself.
@@ -55,6 +57,7 @@ pub struct Core<P> {
     port: P,
     settings: SettingsService,
     session: Arc<SessionShared>,
+    calls: Arc<CallShared>,
     encryption: Arc<EncryptionShared>,
     timeline: Arc<timeline::TimelineShared>,
     rooms: Arc<RoomsShared>,
@@ -69,6 +72,7 @@ impl<P> Core<P> {
             port,
             settings: SettingsService::in_memory(request_ui_wake),
             session: Arc::new(SessionShared::new()),
+            calls: Arc::new(CallShared::new()),
             encryption: Arc::new(EncryptionShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             rooms: Arc::new(RoomsShared::new()),
@@ -227,7 +231,62 @@ impl<P> DraftsApi for Core<P> {
         self.drafts.clear(id);
     }
 }
-impl<P> CallApi for Core<P> {}
+impl<P: CallsPort> CallApi for Core<P> {
+    fn call(&self) -> &Observable<CallVm> {
+        self.calls.vm()
+    }
+
+    fn idle_call(&self) -> Call<Idle> {
+        Call::idle()
+    }
+
+    fn join(
+        &self,
+        _session: &Session<SignedIn>,
+        call: Call<Idle>,
+        room: RoomId,
+    ) -> BoxFuture<Result<Call<Joined>, JoinFailed>> {
+        let shared = Arc::clone(&self.calls);
+        let span = tracing::info_span!("call.join", %room);
+        let joining = match shared.begin(call, &room) {
+            Ok(joining) => joining,
+            Err(busy) => return Box::pin(async move { Err(busy) }.instrument(span)),
+        };
+        let attempt = self.port.join_call(room.as_str());
+        Box::pin(async move { shared.join_finished(joining, room, attempt.await) }.instrument(span))
+    }
+
+    fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>> {
+        let shared = Arc::clone(&self.calls);
+        shared.leaving();
+        let attempt = self.port.leave_call();
+        Box::pin(
+            async move {
+                attempt.await;
+                shared.left(call)
+            }
+            .instrument(tracing::info_span!("call.leave")),
+        )
+    }
+
+    #[tracing::instrument(name = "call.set_microphone_muted", skip_all, fields(muted = muted))]
+    fn set_microphone_muted(&self, _call: &Call<Joined>, muted: bool) {
+        self.port.set_call_microphone_muted(muted);
+        self.calls.microphone_muted(muted);
+    }
+
+    #[tracing::instrument(name = "call.set_camera_on", skip_all, fields(on = on))]
+    fn set_camera_on(&self, _call: &Call<Joined>, on: bool) {
+        self.port.set_call_camera_on(on);
+        self.calls.camera_on(on);
+    }
+
+    #[tracing::instrument(name = "call.set_participant_volume", skip_all, fields(%user, percent = volume.percent()))]
+    fn set_participant_volume(&self, _call: &Call<Joined>, user: &UserId, volume: Volume) {
+        self.port
+            .set_call_participant_volume(user.as_str(), volume.percent());
+    }
+}
 impl<P> ShareApi for Core<P> {}
 impl<P> SettingsApi for Core<P> {
     fn settings(&self) -> &Observable<SettingsVm> {
@@ -244,7 +303,7 @@ impl<P> KeymapApi for Core<P> {}
 
 /// The in-memory back-end for tests: it has no network, no disk and no devices.
 #[cfg(feature = "fake")]
-pub use client_port::FakePort;
+pub use client_port::{FakeCallCommand, FakePort};
 
 /// The real core over fakes. There is no second implementation of the contracts (FR-024).
 #[cfg(feature = "fake")]

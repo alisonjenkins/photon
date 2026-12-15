@@ -1,0 +1,141 @@
+//! The contract of [`CallApi`]: joining, a failed join that hands the idle call back, one
+//! call at a time, the controls, and leaving.
+
+use super::{Contract, Failures, expect_eq};
+use crate::RoomId;
+use crate::calls::{CallApi, CallFailure, CallStatus};
+use crate::session::{BoxFuture, Session, SignedIn};
+
+/// A core to test, plus what a suite needs that the contract cannot say.
+pub trait CallSubject: CallApi + Sized {
+    /// A signed-in session on this core.
+    fn signed_in(&self) -> Session<SignedIn>;
+    /// Run `future` to completion. The subject's futures need no timers or I/O.
+    fn block_on<T>(&self, future: BoxFuture<T>) -> T;
+    /// A room to call in; the same `n` gives the same room, different `n` different rooms.
+    fn room(&self, n: u8) -> RoomId;
+    /// Make the next join fail with `failure`.
+    fn fail_next_join(&self, failure: CallFailure);
+}
+
+/// Run the checks every `CallApi` must pass, each on its own `make()`.
+///
+/// # Errors
+///
+/// [`Failures`] listing each check that failed.
+pub fn calls_contract<C: CallSubject>(make: impl Fn() -> C) -> Result<(), Failures> {
+    suite().run(make)
+}
+
+fn suite<C: CallSubject>() -> Contract<C> {
+    Contract::new("calls")
+        .check("a_new_core_has_no_call", starts_idle)
+        .check("join_connects_and_names_the_room", join_connects)
+        .check(
+            "a_failed_join_hands_the_idle_call_back",
+            failed_join_hands_back,
+        )
+        .check("a_second_join_is_busy", second_join_is_busy)
+        .check("the_controls_show_in_the_view_model", controls_show)
+        .check("leave_goes_idle_and_allows_a_new_join", leave_goes_idle)
+}
+
+fn starts_idle<C: CallSubject>(subject: &C) -> Result<(), String> {
+    let vm = subject.call().snapshot();
+    expect_eq("status", &vm.status, &CallStatus::Idle)?;
+    expect_eq("room", &vm.room, &None)
+}
+
+fn join_connects<C: CallSubject>(subject: &C) -> Result<(), String> {
+    let session = subject.signed_in();
+    let joined = subject
+        .block_on(subject.join(&session, subject.idle_call(), subject.room(0)))
+        .map_err(|failed| format!("the join failed: {}", failed.failure))?;
+    expect_eq("joined room", joined.room(), &subject.room(0))?;
+    let vm = subject.call().snapshot();
+    expect_eq("status", &vm.status, &CallStatus::Connected)?;
+    expect_eq("room", &vm.room, &Some(subject.room(0)))
+}
+
+fn failed_join_hands_back<C: CallSubject>(subject: &C) -> Result<(), String> {
+    let session = subject.signed_in();
+    subject.fail_next_join(CallFailure::TokenRefused);
+    let Err(failed) =
+        subject.block_on(subject.join(&session, subject.idle_call(), subject.room(0)))
+    else {
+        return Err("a join the back-end refused connected".to_owned());
+    };
+    expect_eq("failure", &failed.failure, &CallFailure::TokenRefused)?;
+    expect_eq(
+        "status",
+        &subject.call().snapshot().status,
+        &CallStatus::Failed(CallFailure::TokenRefused),
+    )?;
+    subject
+        .block_on(subject.join(&session, failed.call, subject.room(0)))
+        .map(|_| ())
+        .map_err(|again| {
+            format!(
+                "the idle call handed back could not join: {}",
+                again.failure
+            )
+        })
+}
+
+fn second_join_is_busy<C: CallSubject>(subject: &C) -> Result<(), String> {
+    let session = subject.signed_in();
+    let _joined = subject
+        .block_on(subject.join(&session, subject.idle_call(), subject.room(0)))
+        .map_err(|failed| format!("the join failed: {}", failed.failure))?;
+    let Err(failed) =
+        subject.block_on(subject.join(&session, subject.idle_call(), subject.room(1)))
+    else {
+        return Err("a second call joined while the first ran".to_owned());
+    };
+    expect_eq("failure", &failed.failure, &CallFailure::Busy)?;
+    expect_eq(
+        "status",
+        &subject.call().snapshot().status,
+        &CallStatus::Connected,
+    )?;
+    expect_eq(
+        "room",
+        &subject.call().snapshot().room,
+        &Some(subject.room(0)),
+    )
+}
+
+fn controls_show<C: CallSubject>(subject: &C) -> Result<(), String> {
+    let session = subject.signed_in();
+    let joined = subject
+        .block_on(subject.join(&session, subject.idle_call(), subject.room(0)))
+        .map_err(|failed| format!("the join failed: {}", failed.failure))?;
+    subject.set_microphone_muted(&joined, true);
+    subject.set_camera_on(&joined, true);
+    let mute = subject.call().snapshot().mute;
+    expect_eq("microphone muted", &mute.microphone_muted, &true)?;
+    expect_eq("camera on", &mute.camera_on, &true)?;
+    subject.set_microphone_muted(&joined, false);
+    expect_eq(
+        "microphone muted",
+        &subject.call().snapshot().mute.microphone_muted,
+        &false,
+    )
+}
+
+fn leave_goes_idle<C: CallSubject>(subject: &C) -> Result<(), String> {
+    let session = subject.signed_in();
+    let joined = subject
+        .block_on(subject.join(&session, subject.idle_call(), subject.room(0)))
+        .map_err(|failed| format!("the join failed: {}", failed.failure))?;
+    let idle = subject.block_on(subject.leave(joined));
+    expect_eq(
+        "status",
+        &subject.call().snapshot().status,
+        &CallStatus::Idle,
+    )?;
+    subject
+        .block_on(subject.join(&session, idle, subject.room(0)))
+        .map(|_| ())
+        .map_err(|failed| format!("a join after leaving failed: {}", failed.failure))
+}

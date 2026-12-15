@@ -229,7 +229,38 @@ mod tests {
         }
         fn forget_encryption(&self) {}
     }
-    impl CallApi for Fake {}
+    impl CallApi for Fake {
+        fn call(&self) -> &crate::Observable<crate::calls::CallVm> {
+            unimplemented!()
+        }
+        fn idle_call(&self) -> crate::calls::Call<crate::calls::Idle> {
+            unimplemented!()
+        }
+        fn join(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::calls::Call<crate::calls::Idle>,
+            _: crate::RoomId,
+        ) -> BoxFuture<Result<crate::calls::Call<crate::calls::Joined>, crate::calls::JoinFailed>>
+        {
+            unimplemented!()
+        }
+        fn leave(
+            &self,
+            _: crate::calls::Call<crate::calls::Joined>,
+        ) -> BoxFuture<crate::calls::Call<crate::calls::Idle>> {
+            unimplemented!()
+        }
+        fn set_microphone_muted(&self, _: &crate::calls::Call<crate::calls::Joined>, _: bool) {}
+        fn set_camera_on(&self, _: &crate::calls::Call<crate::calls::Joined>, _: bool) {}
+        fn set_participant_volume(
+            &self,
+            _: &crate::calls::Call<crate::calls::Joined>,
+            _: &crate::UserId,
+            _: crate::Volume,
+        ) {
+        }
+    }
     impl ShareApi for Fake {}
     impl SettingsApi for Fake {
         fn settings(&self) -> &crate::Observable<crate::settings::SettingsVm> {

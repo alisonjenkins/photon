@@ -8,6 +8,7 @@
 use photon_api::Frontend;
 use photon_api::frontend::{NotYetMoved, Unsupported};
 
+use crate::call::panel::CallPanel;
 use crate::ui::composer::ComposerPanel;
 use crate::ui::recovery::EncryptionPanel;
 use crate::ui::room_list::RoomListPanel;
@@ -25,7 +26,7 @@ pub struct BevyFrontend {
     timeline: TimelinePanel,
     composer: ComposerPanel,
     encryption: EncryptionPanel,
-    call: Pending,
+    call: CallPanel,
     screen_share: Pending,
     settings: Pending,
     notifications: Pending,
@@ -41,7 +42,7 @@ impl BevyFrontend {
             timeline: TimelinePanel::new(),
             composer: ComposerPanel::new(),
             encryption: EncryptionPanel::new(),
-            call: Unsupported::new(),
+            call: CallPanel::new(),
             screen_share: Unsupported::new(),
             settings: Unsupported::new(),
             notifications: Unsupported::new(),
@@ -56,7 +57,7 @@ impl Frontend for BevyFrontend {
     type Timeline = TimelinePanel;
     type Composer = ComposerPanel;
     type Encryption = EncryptionPanel;
-    type Call = Pending;
+    type Call = CallPanel;
     type ScreenShare = Pending;
     type Settings = Pending;
     type Notifications = Pending;
@@ -139,18 +140,25 @@ mod tests {
     }
 
     #[test]
-    fn only_sign_in_the_room_list_timeline_composer_and_encryption_have_moved_behind_the_contract()
-    {
+    fn only_sign_in_the_room_list_timeline_composer_encryption_and_call_have_moved_behind_the_contract()
+     {
         assert_eq!(
             supported_areas::<BevyFrontend>(),
-            vec!["sign_in", "room_list", "timeline", "composer", "encryption"]
+            vec![
+                "sign_in",
+                "room_list",
+                "timeline",
+                "composer",
+                "encryption",
+                "call"
+            ]
         );
     }
 
     #[test]
     fn every_pending_view_says_why() {
         let mut gui = BevyFrontend::new();
-        assert_eq!(gui.call().why(), <NotYetMoved as Reason>::WHY);
+        assert_eq!(gui.settings().why(), <NotYetMoved as Reason>::WHY);
     }
 
     #[test]
@@ -191,6 +199,19 @@ mod tests {
         };
         gui.composer().show_draft(&DraftId::SearchQuery, &draft);
         assert_eq!(gui.composer().shown(&DraftId::SearchQuery), Some(&draft));
+    }
+
+    #[test]
+    fn the_call_panel_keeps_the_snapshot_it_is_shown() {
+        use photon_api::calls::{CallFailure, CallStatus, CallVm};
+
+        let mut gui = BevyFrontend::new();
+        let failed = CallVm {
+            status: CallStatus::Failed(CallFailure::MediaServerUnreachable),
+            ..CallVm::default()
+        };
+        gui.call().show_call(&failed);
+        assert_eq!(gui.call().shown(), &failed);
     }
 
     #[test]
