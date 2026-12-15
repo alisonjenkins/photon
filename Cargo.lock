@@ -4121,6 +4121,7 @@ dependencies = [
  "matrix-sdk-test",
  "matrix-sdk-ui",
  "mime",
+ "photon-api",
  "reqwest",
  "serde",
  "serde_json",

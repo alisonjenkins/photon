@@ -43,6 +43,7 @@ pub use typing::TypingPort;
 pub use fake::FakePort;
 pub use real::{RealPort, RealPortConfig};
 
+pub use photon_api::encryption::VerificationCommand;
 pub use photon_api::session::{Password, PasswordSignIn, SsoSignIn};
 
 /// The signed-in account, as the UI shows it.
@@ -83,20 +84,6 @@ pub struct ThreadUpdate {
     pub room_id: String,
     pub root: String,
     pub diffs: Vec<ListDiff<TimelineItem>>,
-}
-
-/// A step the user takes in a verification flow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VerificationCommand {
-    /// Accept a request the other side made.
-    Accept,
-    /// Compare emoji.
-    StartSas,
-    /// The emoji match.
-    Confirm,
-    /// The emoji differ.
-    Mismatch,
-    Cancel,
 }
 
 /// What [`ClientPort::poll_verification`] reports.
