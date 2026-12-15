@@ -21,7 +21,7 @@ use elementium_app::ui::call_bar::{
     join_label, view_model,
 };
 use elementium_app::ui::focus::{FocusPlugin, FocusStop, UiFocus};
-use elementium_app::ui::keymap::{Keymap, ModifierStyle, Shortcut};
+use elementium_app::ui::keymap::{Keymap, ModifierStyle, Shortcut, key_code};
 use elementium_platform::AudioScope;
 use elementium_types::CorrelationId;
 
@@ -86,7 +86,7 @@ fn chord_keys(shortcut: Shortcut) -> Vec<KeyCode> {
     if chord.shift {
         keys.push(KeyCode::ShiftLeft);
     }
-    keys.push(chord.key);
+    keys.push(key_code(chord.key));
     keys
 }
 
