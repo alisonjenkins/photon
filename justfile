@@ -116,6 +116,11 @@ check-crate-boundaries:
 check-view-traits:
     ./scripts/check-view-traits.sh
 
+# Prove a contract change breaks every GUI at compile time (spec 016 SC-004): edits photon-api
+# in place, checks each GUI fails with the expected error, puts the files back
+prove-view-contract *cases:
+    ./scripts/prove-view-contract.sh {{cases}}
+
 # Run a build command in a shared build slot (RAM, disk and slot-count gated), logging to <log>.
 # Each slot leases a pooled target dir, ~/.cache/photon-targets/slot-<n> (3 slots by default,
 # each emptied when over 25G), so worktrees share build output instead of each keeping a
