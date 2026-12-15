@@ -7,13 +7,15 @@
     clippy::expect_used,
     clippy::as_conversions,
     clippy::arithmetic_side_effects,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::panic
 )]
 
 use elementium_codec::vaapi::H264Encoder;
 use elementium_codec::vaapi::h264_decode::{H264Decoder, LendError, MAX_LEASES};
 use elementium_codec::vaapi::prime::NV12;
 use elementium_codec::video::VideoEncoder;
+use elementium_platform::SlotFrame;
 use elementium_types::dmabuf::{DmaBufLease, LeaseKey};
 use elementium_types::media::I420Frame;
 
@@ -155,4 +157,68 @@ fn leases_beyond_the_limit_are_refused_until_one_comes_back() {
     let mut lent = false;
     stream.next(|result| lent |= result.is_ok());
     assert!(lent, "a returned lease makes room for the next picture");
+}
+
+/// Encode one picture and decode it the way the call's decode loop does.
+fn decode_for_slot(stream: &mut Stream) -> Option<SlotFrame> {
+    let packets =
+        VideoEncoder::encode(&mut stream.encoder, &moving_frame(stream.step)).expect("encode");
+    stream.step += 1;
+    let mut newest = None;
+    for packet in packets {
+        if let Some(frame) = stream
+            .decoder
+            .decode_packet_for_slot(packet.data.as_bytes())
+            .expect("decode")
+        {
+            newest = Some(frame);
+        }
+    }
+    newest
+}
+
+#[test]
+fn a_slot_decode_lends_the_newest_picture() {
+    let Some(mut stream) = Stream::open() else {
+        eprintln!("skipping: no VAAPI H.264 on this machine");
+        return;
+    };
+    if stream.first_lease().is_none() {
+        return;
+    }
+    let frame = decode_for_slot(&mut stream).expect("every packet decodes to a picture");
+    let SlotFrame::Gpu(lease) = frame else {
+        panic!("a driver that lends gave a CPU picture with every lease free");
+    };
+    assert_eq!(
+        (lease.layout().width, lease.layout().height),
+        (WIDTH, HEIGHT)
+    );
+}
+
+#[test]
+fn a_slot_decode_reads_the_picture_back_when_every_lease_is_out() {
+    let Some(mut stream) = Stream::open() else {
+        eprintln!("skipping: no VAAPI H.264 on this machine");
+        return;
+    };
+    let Some(first) = stream.first_lease() else {
+        return;
+    };
+    let mut held = vec![first];
+    while held.len() < MAX_LEASES {
+        stream.next(|result| held.push(result.expect("lend within the limit")));
+    }
+
+    let frame = decode_for_slot(&mut stream).expect("decoding goes on with every lease out");
+    let SlotFrame::Picture(picture) = frame else {
+        panic!("lent past the limit");
+    };
+    assert_eq!((picture.width(), picture.height()), (WIDTH, HEIGHT));
+
+    held.pop();
+    assert!(
+        matches!(decode_for_slot(&mut stream), Some(SlotFrame::Gpu(_))),
+        "a returned lease puts the next picture back on the GPU"
+    );
 }

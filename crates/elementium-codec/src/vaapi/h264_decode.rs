@@ -18,6 +18,7 @@
 
 use std::sync::Arc;
 
+use elementium_platform::SlotFrame;
 use elementium_types::dmabuf::{DmaBufLayout, DmaBufLease, DmaBufPlane, LeaseError, LeaseKey, LeaseReturns};
 use elementium_types::media::{I420Frame, PlaintextMedia};
 use libva_sys::va_display_drm as va;
@@ -262,6 +263,29 @@ impl H264Decoder {
             returns: &self.returns,
             surfaces,
         })
+    }
+
+    /// Decode one packet for a frame slot, which only ever shows the newest picture.
+    ///
+    /// The newest picture is lent to the GUI when it can be. When every lease is still out,
+    /// or the picture cannot be exported, it is read back instead: the decode loop must
+    /// never wait for the GUI to finish with a surface.
+    ///
+    /// # Errors
+    ///
+    /// As [`H264Decoder::decode_packet`], or [`Status`] if the read-back fails.
+    pub fn decode_packet_for_slot(&mut self, data: &[u8]) -> Result<Option<SlotFrame>, Status> {
+        let mut pictures = self.decode_packet_on_gpu(data)?;
+        let Some(newest) = pictures.len().checked_sub(1) else {
+            return Ok(None);
+        };
+        match pictures.lease(newest) {
+            Ok(lease) => return Ok(Some(SlotFrame::Gpu(lease))),
+            Err(LendError::AllLent) => {}
+            Err(e) => tracing::debug!(error = %e, "reading a decoded picture back instead of lending it"),
+        }
+        let picture = pictures.read_back(newest)?;
+        Ok(Some(SlotFrame::Picture(picture.into())))
     }
 
     /// Decode one packet, returning the surfaces of the pictures it completed.
