@@ -23,6 +23,8 @@
 //! Decided overnight, review: a reconnect attempt runs inside one call of the loop, so a leave
 //! pressed during an attempt takes effect when the attempt ends (the connect has its own timeout).
 
+use crate::call::members::{CallMembersRes, SpeakingRes};
+use crate::call::mic_muted::MicMutedRes;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -33,7 +35,7 @@ use elementium_platform::call_media::{
     CallMediaBackend, ParticipantId, SessionError, TrackKind, TransportStats,
 };
 use elementium_platform::devices::{AudioDevices, CameraBackend};
-use elementium_platform::{BoxFuture, MaybeSend, MaybeSync};
+use elementium_platform::{BoxFuture, MaybeSend};
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use futures_util::future::{Either, select};
@@ -43,7 +45,8 @@ use super::diagnostics::DiagnosticsReporter;
 use super::keys::{KeyExchange, KeyState};
 use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
-use super::remote::{RemoteMedia, visible_tiles};
+pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
+use super::remote::{RemoteMedia, RemoteMediaRes, visible_tiles};
 use super::session::{CallSession, CallSessionError, MembershipPort};
 use super::state::{CallError, CallState, JoiningProgress, ReconnectPhase};
 use super::tiles::{TileRoster, TileTrack, tracks_of};
@@ -103,41 +106,6 @@ impl SharedStatus {
     #[must_use]
     pub fn snapshot(&self) -> CallSnapshot {
         self.read().1
-    }
-}
-
-/// Which of a device's joins a membership is. A device that leaves and joins again (a reload,
-/// a crash) is the same device with a different epoch.
-#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub struct JoinEpoch {
-    /// When this join was made, in Unix milliseconds. 0 when the membership does not say.
-    pub created_ts_ms: u64,
-    /// The member id this join was announced under, when sent.
-    pub member_id: Option<String>,
-}
-
-/// One other device in the call, as its membership stands now.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Joined {
-    pub participant: ParticipantId,
-    pub epoch: JoinEpoch,
-    /// The SFU identities this join may use. Sorted.
-    pub identities: Vec<String>,
-}
-
-/// Learns who else is in the call. The real source reads the room's call membership; it is not
-/// wired yet (see [`UnwiredCallBuilder`]).
-pub trait ParticipantsPort: MaybeSend + MaybeSync {
-    /// Resolves with the participants once they differ from `known`: someone joined or left,
-    /// a device joined anew, or its SFU identities changed. Stateless, so dropping the future
-    /// loses nothing.
-    fn changed<'a>(&'a self, known: &'a [Joined]) -> BoxFuture<'a, Vec<Joined>>;
-
-    /// The SFU identities the participants may join under, with whose each is. A client that
-    /// joins under a hashed identity (MSC4195) is found only through these. Empty when the
-    /// source cannot tell.
-    fn identities(&self) -> BoxFuture<'_, Vec<(String, ParticipantId)>> {
-        Box::pin(async { Vec::new() })
     }
 }
 
@@ -948,10 +916,10 @@ impl Plugin for CallOwnerPlugin {
             app.add_plugins(ControlsPlugin);
         }
         app.init_resource::<TileRoster>()
-            .init_resource::<CallMembers>()
-            .init_resource::<Speaking>()
-            .init_resource::<MicMuted>()
-            .init_resource::<RemoteMedia>()
+            .init_resource::<CallMembersRes>()
+            .init_resource::<SpeakingRes>()
+            .init_resource::<MicMutedRes>()
+            .init_resource::<RemoteMediaRes>()
             .insert_resource(CallOwner::new(Arc::clone(&self.builder)))
             .add_systems(
                 Update,
@@ -1018,10 +986,10 @@ fn publish_status(
     mut call: ResMut<CallStatus>,
     mut controls: ResMut<ControlsStatus>,
     mut roster: ResMut<TileRoster>,
-    mut members: ResMut<CallMembers>,
-    mut speaking: ResMut<Speaking>,
-    mut mic_muted: ResMut<MicMuted>,
-    mut remote: ResMut<RemoteMedia>,
+    mut members: ResMut<CallMembersRes>,
+    mut speaking: ResMut<SpeakingRes>,
+    mut mic_muted: ResMut<MicMutedRes>,
+    mut remote: ResMut<RemoteMediaRes>,
     mut seen: Local<u64>,
 ) {
     let (revision, snapshot) = owner.status.read();
@@ -1031,15 +999,15 @@ fn publish_status(
     *seen = revision;
     *call = snapshot.call;
     *controls = snapshot.controls;
-    if *members != snapshot.members {
-        *members = snapshot.members;
+    if members.0 != snapshot.members {
+        members.0 = snapshot.members;
     }
-    if *speaking != snapshot.speaking {
-        *speaking = snapshot.speaking;
+    if speaking.0 != snapshot.speaking {
+        speaking.0 = snapshot.speaking;
     }
-    mic_muted.set_if_neq(snapshot.mic_muted);
-    if *remote != snapshot.remote {
-        *remote = snapshot.remote;
+    mic_muted.set_if_neq(MicMutedRes(snapshot.mic_muted));
+    if remote.0 != snapshot.remote {
+        remote.0 = snapshot.remote;
     }
     // `set` marks the roster changed, so it runs only when the tracks differ.
     if !roster.matches(&snapshot.tiles) {

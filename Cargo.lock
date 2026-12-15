@@ -8620,10 +8620,12 @@ name = "photon-core"
 version = "0.1.0"
 dependencies = [
  "elementium-client",
+ "elementium-matrixrtc",
  "elementium-observability-test",
  "elementium-platform",
  "elementium-types",
  "elementium-web",
+ "futures-channel",
  "futures-util",
  "photon-api",
  "serde",

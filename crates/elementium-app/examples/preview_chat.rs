@@ -27,6 +27,8 @@
 //! saves one once the room has shown, then quits. With `PREVIEW_CALL=1`,
 //! `PREVIEW_LIVE_VIDEO=30` keeps the camera tile playing at 30 frames a second.
 
+use elementium_app::call::members::{CallMembersRes, SpeakingRes};
+use elementium_app::call::mic_muted::MicMutedRes;
 use std::sync::Arc;
 
 use bevy::prelude::*;
@@ -34,7 +36,7 @@ use elementium_app::call::CallStatus;
 use elementium_app::call::controls::{CallControlRequest, ControlsStatus};
 use elementium_app::call::members::{CallMembers, Speaking};
 use elementium_app::call::mic_muted::MicMuted;
-use elementium_app::call::remote::{RemoteMedia, RemotePlayback};
+use elementium_app::call::remote::{RemoteMedia, RemoteMediaRes, RemotePlayback};
 use elementium_app::call::state::CallState;
 use elementium_app::call::tiles::{TileRoster, TileTrack};
 use elementium_app::client_bridge::{
@@ -834,11 +836,11 @@ fn fake_call(
     mut shown: Local<bool>,
     mut call: ResMut<CallStatus>,
     mut controls: ResMut<ControlsStatus>,
-    mut members: ResMut<CallMembers>,
-    mut speaking: ResMut<Speaking>,
-    mut mic_muted: ResMut<MicMuted>,
+    mut members: ResMut<CallMembersRes>,
+    mut speaking: ResMut<SpeakingRes>,
+    mut mic_muted: ResMut<MicMutedRes>,
     mut roster: ResMut<TileRoster>,
-    mut remote: ResMut<RemoteMedia>,
+    mut remote: ResMut<RemoteMediaRes>,
 ) {
     let Some(room_id) = selection.room_id.clone() else {
         return;
@@ -864,15 +866,15 @@ fn fake_call(
         participant("@sam:example.org"),
     ];
     others.extend(more_people().iter().map(|user| participant(user)));
-    *members = CallMembers {
+    members.0 = CallMembers {
         own: Some(participant(USER)),
         others,
     };
-    *speaking = Speaking::new(vec![participant("@alex:example.org")]);
+    speaking.0 = Speaking::new(vec![participant("@alex:example.org")]);
     // sam, and every third extra person, have their microphone off.
     let mut muted = vec!["@sam:example.org".to_owned()];
     muted.extend(more_people().into_iter().step_by(3));
-    *mic_muted = MicMuted::new(muted);
+    mic_muted.0 = MicMuted::new(muted);
     let mut playback = RemotePlayback::default();
     playback.set_volume("@alex:example.org", 150);
     // Without `PREVIEW_WATCH` the shares are only offered, so the stage announces them.
@@ -880,7 +882,7 @@ fn fake_call(
         playback.set_watching("@alex:example.org", true);
     }
     playback.set_share_volume("@alex:example.org", 75);
-    *remote = RemoteMedia::new(
+    remote.0 = RemoteMedia::new(
         vec![
             "@alex:example.org".to_owned(),
             "@sam:example.org".to_owned(),
@@ -900,7 +902,11 @@ fn fake_call(
         std::thread::spawn(move || {
             let frame = camera_frame();
             loop {
-                std::thread::sleep(std::time::Duration::from_secs(1).checked_div(fps).unwrap_or_default());
+                std::thread::sleep(
+                    std::time::Duration::from_secs(1)
+                        .checked_div(fps)
+                        .unwrap_or_default(),
+                );
                 live.put(frame.clone());
             }
         });
@@ -948,7 +954,7 @@ fn fake_call(
 fn watch_or_stop(
     mut requests: MessageReader<CallControlRequest>,
     mut roster: ResMut<TileRoster>,
-    mut remote: ResMut<RemoteMedia>,
+    mut remote: ResMut<RemoteMediaRes>,
 ) {
     for request in requests.read() {
         let CallControlRequest::WatchShare { user_id, watched } = request else {

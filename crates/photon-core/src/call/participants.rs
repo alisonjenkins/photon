@@ -14,7 +14,42 @@ use elementium_platform::{BoxFuture, MaybeSend, MaybeSync};
 use futures_util::future::{Either, select};
 use serde_json::Value;
 
-use super::owner::{JoinEpoch, Joined, ParticipantsPort};
+use crate::runtime::{sleep, unix_now_ms};
+
+/// Which of a device's joins a membership is. A device that leaves and joins again (a reload,
+/// a crash) is the same device with a different epoch.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct JoinEpoch {
+    /// When this join was made, in Unix milliseconds. 0 when the membership does not say.
+    pub created_ts_ms: u64,
+    /// The member id this join was announced under, when sent.
+    pub member_id: Option<String>,
+}
+
+/// One other device in the call, as its membership stands now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Joined {
+    pub participant: ParticipantId,
+    pub epoch: JoinEpoch,
+    /// The SFU identities this join may use. Sorted.
+    pub identities: Vec<String>,
+}
+
+/// Learns who else is in the call. The real source reads the room's call membership; it is not
+/// wired yet (see [`UnwiredCallBuilder`]).
+pub trait ParticipantsPort: MaybeSend + MaybeSync {
+    /// Resolves with the participants once they differ from `known`: someone joined or left,
+    /// a device joined anew, or its SFU identities changed. Stateless, so dropping the future
+    /// loses nothing.
+    fn changed<'a>(&'a self, known: &'a [Joined]) -> BoxFuture<'a, Vec<Joined>>;
+
+    /// The SFU identities the participants may join under, with whose each is. A client that
+    /// joins under a hashed identity (MSC4195) is found only through these. Empty when the
+    /// source cannot tell.
+    fn identities(&self) -> BoxFuture<'_, Vec<(String, ParticipantId)>> {
+        Box::pin(async { Vec::new() })
+    }
+}
 
 /// One event as the membership reader wants it. An event missing a field is skipped: the
 /// homeserver always sends them, so only a broken one lacks them.
@@ -186,11 +221,7 @@ impl<S: CallMemberSource> SyncParticipants<S> {
     /// The source's reason when its events cannot be read.
     pub async fn read(&self) -> Result<InCall, String> {
         let events = self.source.events().await?;
-        Ok(participants_from(
-            &events,
-            crate::platform::unix_now_ms(),
-            &self.own,
-        ))
+        Ok(participants_from(&events, unix_now_ms(), &self.own))
     }
 
     /// The others in the call once they differ from `known`. With no `known`, the first read
@@ -248,8 +279,8 @@ impl<S: CallMemberSource> SyncParticipants<S> {
             }
             return;
         };
-        let until = deadline_ms.saturating_sub(crate::platform::unix_now_ms());
-        let expiry = Box::pin(crate::platform::sleep(Duration::from_millis(until)));
+        let until = deadline_ms.saturating_sub(unix_now_ms());
+        let expiry = Box::pin(sleep(Duration::from_millis(until)));
         if let Either::Left((false, expiry)) = select(changed, expiry).await {
             expiry.await;
         }

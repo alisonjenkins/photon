@@ -5,14 +5,14 @@ pub mod controls;
 pub mod devices;
 pub use photon_core::call::diagnostics;
 pub mod focused;
-pub mod keys;
+pub use photon_core::call::keys;
 #[cfg(target_os = "linux")]
 pub mod media_pipeline;
 pub mod members;
 pub mod mic_muted;
 pub mod owner;
 pub mod panel;
-pub mod participants;
+pub use photon_core::call::participants;
 pub mod picture;
 pub mod pop_out;
 pub mod presence;
@@ -22,7 +22,7 @@ pub mod real;
 pub mod remote;
 #[cfg(target_os = "linux")]
 pub mod screen;
-pub mod session;
+pub use photon_core::call::session;
 pub mod stage;
 pub use photon_core::call::state;
 pub mod stream_share;

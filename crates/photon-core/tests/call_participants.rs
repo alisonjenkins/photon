@@ -6,11 +6,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use elementium_app::call::owner::{Joined, ParticipantsPort};
-use elementium_app::call::participants::{CallMemberSource, SyncParticipants, participants_from};
 use elementium_matrixrtc::membership_send::{JoinParams, join_content};
 use elementium_platform::BoxFuture;
 use elementium_platform::call_media::ParticipantId;
+use photon_core::call::participants::{CallMemberSource, SyncParticipants, participants_from};
+use photon_core::call::participants::{Joined, ParticipantsPort};
 use serde_json::{Value, json};
 
 const TYPE: &str = "org.matrix.msc3401.call.member";

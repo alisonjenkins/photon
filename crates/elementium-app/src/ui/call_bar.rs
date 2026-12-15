@@ -39,12 +39,12 @@
 mod fade;
 mod view;
 
+use crate::call::members::CallMembersRes;
 use std::time::Duration;
 
 use bevy::prelude::*;
 
 use crate::call::controls::{CallControlRequest, ControlsStatus};
-use crate::call::members::CallMembers;
 use crate::call::presence::{CallPresence, hint_text};
 use crate::call::state::CallState;
 use crate::call::{CallJoinRequested, CallStatus};
@@ -516,7 +516,7 @@ impl Plugin for CallBarPlugin {
             .init_resource::<RoomOpenState>()
             .init_resource::<CallStatus>()
             .init_resource::<CallPresence>()
-            .init_resource::<CallMembers>()
+            .init_resource::<CallMembersRes>()
             .init_resource::<ControlsStatus>()
             .init_resource::<ShareIndicatorState>()
             .init_resource::<CallBarNotice>()

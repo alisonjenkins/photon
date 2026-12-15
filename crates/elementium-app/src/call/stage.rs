@@ -8,6 +8,7 @@
 //! A person with no camera in the call still gets a cell: [`StageSlots`] lists the video tiles
 //! first, then one avatar per such person, and the UI draws the avatars in their cells.
 
+use crate::call::members::{CallMembersRes, SpeakingRes};
 use bevy::prelude::*;
 use elementium_platform::call_media::{ParticipantId, TrackId, TrackKind};
 
@@ -579,7 +580,7 @@ impl StageSlots {
 #[allow(clippy::needless_pass_by_value)]
 fn update_slots(
     roster: Res<TileRoster>,
-    members: Res<CallMembers>,
+    members: Res<CallMembersRes>,
     mut current: ResMut<StageSlots>,
 ) {
     if !roster.is_changed() && !members.is_changed() {
@@ -769,7 +770,7 @@ fn drop_stale_focus(slots: Res<StageSlots>, mut focus: ResMut<StageFocus>) {
 #[allow(clippy::needless_pass_by_value)]
 fn update_shown_focus(
     (slots, pin): (Res<StageSlots>, Res<StageFocus>),
-    (roster, members, speaking): (Res<TileRoster>, Res<CallMembers>, Res<Speaking>),
+    (roster, members, speaking): (Res<TileRoster>, Res<CallMembersRes>, Res<SpeakingRes>),
     popped: Res<PoppedShares>,
     mut speaker: Local<Option<StageSlot>>,
     mut shown: ResMut<ShownFocus>,
@@ -862,11 +863,11 @@ pub struct StagePlugin;
 impl Plugin for StagePlugin {
     fn build(&self, app: &mut App) {
         super::picture::add_material(app);
-        app.init_resource::<CallMembers>()
+        app.init_resource::<CallMembersRes>()
             .init_resource::<StageSlots>()
             .init_resource::<StageFocus>()
             .init_resource::<ShownFocus>()
-            .init_resource::<Speaking>()
+            .init_resource::<SpeakingRes>()
             .init_resource::<ShareZoom>()
             .init_resource::<ZoomedShare>()
             .init_resource::<PoppedShares>()

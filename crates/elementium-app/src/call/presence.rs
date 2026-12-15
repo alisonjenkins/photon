@@ -5,7 +5,7 @@
 //! target; a target without a feed keeps the default, which says nobody is in a call.
 
 use bevy::prelude::*;
-use elementium_platform::call_media::ParticipantId;
+pub use photon_core::call::presence_feed::people;
 
 /// The people in the call of `room_id`, other than this device.
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
@@ -25,16 +25,6 @@ impl CallPresence {
             0
         }
     }
-}
-
-/// Distinct people among `devices`. Decided overnight, review: a person with two devices in the
-/// call counts once; the hint says "people", not "devices".
-#[must_use]
-pub fn people(devices: &[ParticipantId]) -> usize {
-    let mut users: Vec<&str> = devices.iter().map(|d| d.user_id.as_str()).collect();
-    users.sort_unstable();
-    users.dedup();
-    users.len()
 }
 
 /// What the join hint says for a room with `people` in its call, naming the chord `keys` that

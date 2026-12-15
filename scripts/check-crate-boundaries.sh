@@ -7,6 +7,9 @@
 #  - photon-api and photon-core (spec 016) name no GUI toolkit: no bevy, winit, iced or wgpu.
 #  - Only GUI binaries (GUI_CRATES below) may depend on photon-core; a GUI otherwise reaches
 #    the core through photon-api's traits.
+#  - photon-core may depend on elementium-matrixrtc and elementium-platform, but not on the
+#    concrete call back-ends elementium-webrtc, elementium-media or elementium-codec: each
+#    binary's wiring point injects those through the elementium-platform traits (R17).
 #  - Only photon-core enables photon-api's `implementor` feature, directly or by forwarding
 #    it from a feature of its own: it is what lets a crate implement the sealed PhotonCore.
 #
@@ -42,6 +45,14 @@ violations="$(
                 and (.name | test("^(bevy|iced|wgpu)(_|-|$)|^winit(-|$)"))
               )
             | "\($pkg.name) depends on \(.name) (\(.kind // "normal")); photon-api and photon-core name no GUI toolkit"
+          ),
+          (
+            $pkg.dependencies[]
+            | select(
+                $pkg.name == "photon-core"
+                and (.name | IN("elementium-webrtc", "elementium-media", "elementium-codec"))
+              )
+            | "\($pkg.name) depends on \(.name) (\(.kind // "normal")); the core takes call back-ends through elementium-platform traits"
           ),
           (
             $pkg.dependencies[]

@@ -12,10 +12,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use elementium_app::call::session::{
-    CallSession, CallSessionConfig, CallSessionError, LeaveFailure, MembershipPort,
-};
-use elementium_app::call::state::{CallError, CallState, LeaveStep, ReconnectPolicy};
 use elementium_matrixrtc::membership_send::SendError;
 use elementium_matrixrtc::sfu_grant::{
     GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError, SfuGrantProvider,
@@ -26,6 +22,10 @@ use elementium_platform::call_media::{
     ParticipantId, SessionError, SfuGrant, TrackId, TrackKind, TransportStats,
 };
 use elementium_platform::fake::FakeCallMedia;
+use photon_core::call::session::{
+    CallSession, CallSessionConfig, CallSessionError, LeaveFailure, MembershipPort,
+};
+use photon_core::call::state::{CallError, CallState, LeaveStep, ReconnectPolicy};
 
 const NOW: Duration = Duration::ZERO;
 

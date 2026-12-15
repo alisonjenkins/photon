@@ -23,15 +23,7 @@ use super::session::{CallSession, MembershipPort};
 /// What a tile shows before its first frame arrives.
 const PLACEHOLDER_RGBA: [u8; 4] = [0, 0, 0, 255];
 
-/// A video track that should have a tile.
-#[derive(Debug, Clone)]
-pub struct TileTrack {
-    pub track_id: TrackId,
-    pub kind: TrackKind,
-    /// `None` for the local preview.
-    pub participant: Option<ParticipantId>,
-    pub slot: FrameSlot,
-}
+pub use photon_core::call::tiles::TileTrack;
 
 /// The tracks that have a tile, local preview first.
 #[derive(Resource, Debug, Default)]

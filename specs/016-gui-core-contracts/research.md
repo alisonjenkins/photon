@@ -224,3 +224,30 @@ down).
 - **`AuthState` and the sign-in request messages stay for now.** They are a Bevy mirror of
   `SessionVm`, because many files still read them. Step 14 removes the mirror and renames
   or completes them.
+
+## R17. Step 11 (calls): what the core may depend on, and how the app is split
+
+- **Decision.** `photon-core` may depend on `elementium-matrixrtc` and `elementium-platform`
+  (traits and types). It must not depend on the concrete back-ends `elementium-webrtc`,
+  `elementium-media` or `elementium-codec`. Each binary injects those at its single wiring
+  point (`elementium-app`'s assembly) through the existing `elementium-platform` traits
+  (`CallMediaBackend`, the capture and device traits). A new port trait is added only where
+  no platform trait exists. The core does not route calls through `elementium-client`.
+  `scripts/check-crate-boundaries.sh` enforces the dependency rule.
+- **Bevy-free logic moves, Bevy glue stays.** `remote.rs`, `controls.rs` and `owner.rs`
+  are split: the logic goes to the core, and the Bevy resources and messages stay in the
+  app as thin adapters that mirror core state. Where `controls.rs` reaches into
+  `crate::share`, only what calls need now moves. The rest waits for T040, which plugs the
+  share code into a seam the core leaves.
+- **Rationale.** A second front end (iced, headless) must run a call without Bevy and
+  without linking a media stack it did not choose. Traits and wire types are cheap and
+  already shared with the wasm build; the back-ends are heavy, native-only and a choice per
+  binary. Keeping `elementium-client` out of the call path avoids a second route to the
+  homeserver beside the `CallAccount` and `ToDevicePort` ports the calls already use.
+- **Alternatives.** Let the core depend on the back-ends behind cargo features (rejected:
+  features unify across the workspace, so a GUI that wanted no codec would still build it).
+  Move everything call-related, back-ends included (rejected: it makes the core native-only
+  and breaks the wasm build). Leave the owner task in the app (rejected: `CallApi` could
+  then only forward to Bevy).
+- **Revisit when**: a back-end needs a type the platform traits cannot express.
+

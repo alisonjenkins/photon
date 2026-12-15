@@ -7,12 +7,12 @@
     clippy::unwrap_used
 )]
 
+use elementium_app::call::members::CallMembersRes;
+use elementium_app::call::mic_muted::MicMutedRes;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use elementium_app::call::controls::CallControlRequest;
-use elementium_app::call::members::CallMembers;
-use elementium_app::call::mic_muted::MicMuted;
 use elementium_app::call::owner::CallOwnerPlugin;
 use elementium_app::call::owner::fake::FakeCallHarness;
 use elementium_app::call::state::CallState;
@@ -44,7 +44,7 @@ fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
 }
 
 fn muted(w: &World, user: &str) -> bool {
-    w.resource::<MicMuted>().user_is_muted(user)
+    w.resource::<MicMutedRes>().user_is_muted(user)
 }
 
 fn connected(harness: &FakeCallHarness) -> App {
@@ -72,7 +72,7 @@ fn someone_who_mutes_shows_muted_until_they_unmute() {
 
     harness.set_participants(vec![alex.clone(), sam.clone()]);
     assert!(run_until(&mut app, |w| {
-        w.resource::<CallMembers>().others.len() == 2
+        w.resource::<CallMembersRes>().others.len() == 2
     }));
     assert!(!muted(app.world(), &alex.user_id));
     assert!(!muted(app.world(), &sam.user_id));
