@@ -5,6 +5,7 @@
 //! and hands it to the GUI generically. This is the skeleton: one struct that is a
 //! `PhotonCore`, which each migration step fills in.
 
+pub mod call;
 mod calls;
 pub mod client_port;
 mod drafts;
