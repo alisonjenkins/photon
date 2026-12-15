@@ -276,6 +276,8 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             microphone_muted: !detail.controls.microphone_live,
             camera_on: detail.controls.camera_live,
         },
+        local_share: None,
+        share_prompt: None,
     }
 }
 

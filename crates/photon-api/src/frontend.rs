@@ -16,6 +16,7 @@ use crate::encryption::EncryptionVm;
 use crate::keymap::KeymapVm;
 use crate::rooms::{RoomRow, RoomsVm};
 use crate::session::SessionVm;
+use crate::share::{SharePromptVm, ShareVm};
 use crate::timeline::TimelineVm;
 
 /// Why a GUI does not draw an area. Greppable, reviewable, zero-sized.
@@ -175,6 +176,20 @@ impl<R: Reason> CallView for Unsupported<R> {
 pub trait ScreenShareView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
     const SUPPORTED: bool = true;
+
+    /// Show what the local share sends; `None` while nothing is shared.
+    fn show_share(&mut self, share: Option<&ShareVm>);
+
+    /// Show what the user needs to know about a share that is not live; `None` clears it.
+    fn show_share_prompt(&mut self, prompt: Option<&SharePromptVm>);
+}
+
+impl<R: Reason> ScreenShareView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_share(&mut self, _: Option<&ShareVm>) {}
+
+    fn show_share_prompt(&mut self, _: Option<&SharePromptVm>) {}
 }
 
 /// Settings pages.
@@ -213,7 +228,7 @@ macro_rules! unsupported_views {
     )+};
 }
 
-unsupported_views!(ScreenShareView, SettingsView, NotificationView,);
+unsupported_views!(SettingsView, NotificationView,);
 
 /// One GUI: an implementation of every view. Each associated type is a real view or
 /// `Unsupported<SomeReason>`.
