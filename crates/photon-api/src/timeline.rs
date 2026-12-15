@@ -295,9 +295,32 @@ impl fmt::Debug for TimelineVm {
     }
 }
 
-/// Placeholder view-model; its fields arrive with the lane that moves this area.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct NotificationVm;
+/// One notification to show: a room the user is not reading has something new.
+///
+/// The core decides what notifies (from the homeserver's unread counts) and writes the words;
+/// the frontend shows it however its platform does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotificationVm {
+    /// The room to open when the notification is clicked.
+    pub room: RoomId,
+    /// The room's name.
+    pub title: String,
+    /// What happened, ready to show.
+    pub body: String,
+    /// What happened, for frontends that react beyond showing it (a mention sound).
+    pub kind: NotificationKind,
+}
+
+/// What a [`NotificationVm`] is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotificationKind {
+    /// Someone mentioned the user.
+    Mention,
+    /// The user was invited to the room.
+    Invite,
+    /// This many messages are unread that notify.
+    Messages(u64),
+}
 
 #[cfg(test)]
 mod tests {
