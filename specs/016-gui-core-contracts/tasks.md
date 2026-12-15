@@ -134,7 +134,7 @@ closes a PR; tasks between two PR markers land together.
 - [ ] T050 [US5] Step 12b codec: VAAPI decode exports DMA-BUF (`elementium-codec`, existing FFI module, spec 011 bar: bounds checks, fuzz target, fallback); fds cross the decoder sandbox channel (spec 010)
 - [ ] T051 [US5] Step 12b Bevy: import `GpuFrame` into wgpu 30 via wgpu-hal Vulkan external memory in one `unsafe` module with `// SAFETY:`; refusal reasons for non-Vulkan; counters `frames_imported_gpu`, `frames_cpu_copied`
 - [ ] T052 [US5] GPU tests on ali-desktop (RX 9070 XT): VAAPI call, `frames_cpu_copied == 0` (SC-007) **PR**
-- [ ] T053 [P] [US5] Text and list zero-copy: accessors return `&str`/`Arc<str>`; 500-room list change delivers one diff and an `Arc<[T]>` (test from US5 scenario 2)
+- [x] T053 [P] [US5] Text and list zero-copy: accessors return `&str`/`Arc<str>`; 500-room list change delivers one diff and an `Arc<[T]>` (test from US5 scenario 2)
 
 ---
 
