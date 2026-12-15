@@ -17,6 +17,7 @@
 )]
 
 use elementium_app::call::gpu_import::{GpuImporter, NV12, Nv12, Plane, TARGET_FORMAT};
+use elementium_app::call::tile_gpu::decoder_gpu;
 use elementium_codec::vaapi::H264Encoder;
 use elementium_codec::vaapi::h264_decode::H264Decoder;
 use elementium_codec::video::VideoEncoder;
@@ -55,31 +56,16 @@ fn fixture() -> I420Frame {
     I420Frame::from_planes(WIDTH, HEIGHT, &luma, &cb, &cr, 0).expect("fixture frame")
 }
 
-/// The render node the decoder opens: the first one there is, as `Display::open_any` tries.
-fn decoder_gpu() -> Option<(u32, u32)> {
-    elementium_codec::vaapi::display::RENDER_NODES
-        .iter()
-        .find_map(|node| {
-            let name = node.rsplit('/').next()?;
-            let read = |file| {
-                let text =
-                    std::fs::read_to_string(format!("/sys/class/drm/{name}/device/{file}")).ok()?;
-                u32::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok()
-            };
-            Some((read("vendor")?, read("device")?))
-        })
-}
-
 /// A Vulkan device on the decoder's GPU, with DMA-BUF import.
 fn vulkan_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let (vendor, device) = decoder_gpu()?;
+    let gpu = decoder_gpu()?;
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = wgpu::Backends::VULKAN;
     let instance = wgpu::Instance::new(desc);
     let adapters = bevy::tasks::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
     let adapter = adapters.into_iter().find(|adapter| {
         let info = adapter.get_info();
-        info.vendor == vendor && info.device == device
+        info.vendor == gpu.vendor && info.device == gpu.device
     })?;
     let import = wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF;
     if !adapter.features().contains(import) {

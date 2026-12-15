@@ -31,6 +31,8 @@ pub mod stage;
 pub use photon_core::call::state;
 pub mod stream_share;
 pub mod tile_frames;
+#[cfg(target_os = "linux")]
+pub mod tile_gpu;
 pub mod tiles;
 pub mod unsupported;
 #[cfg(target_arch = "wasm32")]
