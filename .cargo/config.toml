@@ -1,3 +1,10 @@
+# A machine-wide `incremental = false` (often set so sccache can cache everything) makes
+# every edit-rebuild of a workspace crate ~3x slower. Dependencies are never built
+# incrementally, so sccache still caches them. CI turns it off through the environment
+# (crane's CARGO_BUILD_INCREMENTAL, rust-cache's CARGO_INCREMENTAL), which wins over this.
+[build]
+incremental = true
+
 [target.x86_64-unknown-linux-gnu]
 linker = "scripts/cc-lld.sh"
 
