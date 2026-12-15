@@ -14,7 +14,8 @@ pub trait FrameSink {
 ```
 
 - `GpuImport` is `Imported` or `Refused(GpuRefusal)`; `GpuRefusal` names the reason
-  (`NoExternalMemory`, `UnsupportedModifier`, `NotOnThisPlatform`). There is no bare
+  (`NoExternalMemory`, `UnsupportedModifier`, `NotOnThisPlatform`, `UnsupportedFormat`,
+  `BadLayout`, `GpuTimeout`). There is no bare
   boolean, so skipping GPU import is visible in code and in telemetry.
 - No owned frame type exists in the contract (FR-020). A GUI that wants to keep a frame
   must upload it to its GPU during the call.
