@@ -23,6 +23,16 @@ Element, Discord and Slack users expect. Gap numbers from the review are given a
 - Each story lands as its own small PRs; none waits for another unless listed under
   Dependencies.
 
+## Clarifications
+
+### Session 2026-12-15
+
+- Q: Keep the encrypted-room search index on disk or only in memory? -> A: Either or a
+  hybrid, whichever makes sense. Chosen: hybrid, an encrypted on-disk index plus a small
+  in-memory cache (FR-014, SC-010).
+- Q: Is QR sign-in part of this spec or deferred to the Steam Frame work? -> A: In this
+  spec (FR-024, US15, SC-009).
+
 ## User Scenarios & Testing *(mandatory)*
 
 Priorities: **P1** blocks friends using Photon as their daily client; **P2** is what users
@@ -311,7 +321,7 @@ public read receipts.
 
 I enter my user ID or server first, and Photon shows only the sign-in ways that server
 offers. A new friend without an account is sent to the server's sign-up. On a headset or a
-phone I can sign in by scanning a code from a signed-in device. After first sign-in, a short
+phone I can sign in by showing a code that my phone scans, without typing a password. After first sign-in, a short
 welcome helps me set up recovery and join or start a room.
 
 **Acceptance Scenarios**:
@@ -320,6 +330,10 @@ welcome helps me set up recovery and join or start a room.
 2. **Given** I type `@me:example.org`, **Then** the server is found from it.
 3. **Given** an empty room list, **Then** it offers Start a chat, Join a room and Create a
    room.
+4. **Given** a homeserver that offers QR sign-in, **When** I choose "Sign in with another
+   device" on the Steam Frame, **Then** it shows a code, my phone's Element X scans it, both
+   show a matching check, and the Frame signs in already verified with my message keys.
+5. **Given** a homeserver without QR sign-in, **Then** the option is not shown.
 
 ---
 
@@ -362,7 +376,10 @@ Photon's strings can be translated, and a high-contrast variant of the theme exi
 - No microphone or camera present, or permission denied: the device page says so.
 - Push-to-talk key held when the call ends or Photon loses focus without global keys.
 - Text size at its largest on the smallest supported window.
-- Search in an encrypted room before history has been decrypted.
+- Search in an encrypted room before history has been decrypted: say how far back the
+  index reaches, and offer to index older history.
+- A QR code scanned by the wrong device, expired, or refused by the server: the new device
+  says why and returns to the code or the other sign-in methods; nothing is half signed in.
 - A voice message or video that fails to decode in the sandbox: show a file card instead.
 - Notifications for a muted room still arrive for direct mentions only if the user's
   push rules say so.
@@ -405,9 +422,12 @@ Photon's strings can be translated, and a high-contrast variant of the theme exi
 - **FR-013**: Read receipts of others MUST be shown, and users MUST be able to send private
   receipts instead of public ones.
 - **FR-014**: Users MUST be able to search the open room's messages, including decrypted
-  messages of encrypted rooms. [NEEDS CLARIFICATION: may the local search index of
-  encrypted messages be kept on disk (encrypted, like the store), or only in memory for the
-  session, given the RAM target?]
+  messages of encrypted rooms. The index is hybrid: an on-disk index, encrypted at rest with
+  the same protection as the message store, holds what this device has decrypted, so search
+  works after a restart without decrypting history again; only a small cache of recent
+  results and the open room's newest messages is kept in memory. The index MUST stay within
+  a size the user can see and clear in Settings, MUST be built in the background without
+  idle cost, and MUST be deleted with the store on sign-out.
 
 **Calls setup and gaming (US5, US7)**
 
@@ -429,9 +449,11 @@ Photon's strings can be translated, and a high-contrast variant of the theme exi
   sign them out.
 - **FR-023**: Sign-in MUST discover the server from a user ID and show only the methods the
   server offers, and MUST link to the server's sign-up when it has one.
-- **FR-024**: Users MUST be able to sign in by scanning a code from a signed-in device.
-  [NEEDS CLARIFICATION: is QR login wanted in this spec, given it needs the homeserver to
-  support the rendezvous proposal, or deferred to the Steam Frame work?]
+- **FR-024**: Users MUST be able to sign in a new Photon device by scanning a code shown on
+  it with an already signed-in device (Element X, or Photon with a camera), and a signed-in
+  Photon MUST be able to approve another device's code. The option MUST only show when the
+  homeserver offers QR sign-in, and MUST fall back to the normal sign-in otherwise. The new
+  device MUST arrive verified, with its keys, as a cross-signed session.
 
 **Input, accessibility and layout (US6, US10, US16, US17)**
 
@@ -471,6 +493,10 @@ Photon's strings can be translated, and a high-contrast variant of the theme exi
 - **Formatted message**: a message's plain body plus its sanitised formatted body.
 - **Device choice**: preferred microphone, camera and speaker, and push-to-talk and noise
   settings, kept per device.
+- **Search index**: per-device, encrypted at rest, built from decrypted messages; its size,
+  how far back it reaches, and a clear action.
+- **QR sign-in session**: a short-lived pairing between a new and a signed-in device, with
+  its check code, expiry and outcome.
 - **Shortcut binding**: an action and its chord, user-overridable.
 - **Room notification mode**: All, Mentions and keywords, or Mute, held on the homeserver.
 
@@ -491,7 +517,11 @@ Photon's strings can be translated, and a high-contrast variant of the theme exi
 - **SC-007**: At 150% text size no panel clips text at the smallest supported window.
 - **SC-008**: With Photon idle and no animation on screen, idle CPU and GPU use is
   unchanged from before this feature, and memory stays within the 300 MB target.
-- **SC-009**: Alison's friends can use Photon for a week as their only Matrix client
+- **SC-009**: The Steam Frame can be signed in by QR in under a minute without typing,
+  where the homeserver offers it.
+- **SC-010**: Searching an encrypted room returns results in under a second for 10,000
+  indexed messages, and the index adds no more than 20 MB to resident memory.
+- **SC-011**: Alison's friends can use Photon for a week as their only Matrix client
   without needing another client for any task.
 
 ## Assumptions
@@ -505,6 +535,13 @@ Photon's strings can be translated, and a high-contrast variant of the theme exi
   in-process.
 - Global push-to-talk on Wayland depends on the desktop's global shortcuts portal; where it
   is missing, push-to-talk works only while Photon is focused.
+- QR sign-in uses the Matrix QR login proposal as Element X and the Matrix Rust SDK
+  implement it; the SDK's QR support is already built into Photon. It needs a homeserver
+  using next-generation (OAuth) authentication with the rendezvous endpoint enabled, as MAS
+  provides; checking that Alison's server has it enabled is part of the plan.
+- Logic for these stories goes into the headless core and its contracts from spec 016 once
+  that is ready, so each frontend gets it; frontend-specific work (touch, layout) is done in
+  the frontend that ships on that device.
 - Translations: the string catalogue is in scope; translating into other languages is not.
 - Known items from the 2026-12 bug audit (keyboard access to timeline controls, multi-SFU,
   keyed timeline diffing, unsent messages after restart, delayed leave) are tracked
