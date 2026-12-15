@@ -1,6 +1,7 @@
 //! The call machinery that has moved out of the Bevy app (spec 016 step 11).
 
 pub mod diagnostics;
+pub mod indicator;
 pub mod keys;
 pub mod members;
 pub mod mic_muted;
