@@ -374,3 +374,27 @@ fn showing_the_same_room_again_starts_its_history_afresh() {
     let vm = subject.timeline().snapshot();
     assert!(!vm.at_start && !vm.loading_older && vm.rows.is_empty());
 }
+
+#[test]
+fn a_finished_page_of_older_history_is_shown_with_the_news_that_it_finished() {
+    let subject = Fake::new();
+    let room = subject.open_room(&["three"], &["one", "two"]);
+    subject.show_room(Some(&room));
+    subject.pump();
+    let loading = subject.load_older().expect("history can be asked for");
+
+    block_on(loading);
+
+    // No pump between: a GUI that reads the snapshot as the load finishes must see the
+    // page, or it takes "at the start" to mean the rows it has are all there is.
+    let vm = subject.timeline().snapshot();
+    assert!(vm.at_start && !vm.loading_older);
+    assert_eq!(
+        item_ids(&subject.core),
+        [
+            format!("{room}-o0"),
+            format!("{room}-o1"),
+            format!("{room}-n0")
+        ]
+    );
+}
