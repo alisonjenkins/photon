@@ -6,10 +6,12 @@ use elementium_platform::BoxFuture;
 use futures_channel::mpsc::{self, UnboundedSender};
 use futures_channel::oneshot;
 use photon_api::calls::{CallFailure, CallStatus, CallVm, MuteVm, ParticipantRow};
+use photon_api::share::{SharePromptVm, ShareVm, SharedAudio, SharedVideo};
 use photon_api::{Observable, RoomId, UserId};
 use tracing::Instrument as _;
 
-use crate::call::controls::CallControlRequest;
+use crate::call::controls::{CallControlRequest, ControlsStatus};
+use crate::call::indicator::{AudioIndicator, VideoIndicator};
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
@@ -276,8 +278,54 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             microphone_muted: !detail.controls.microphone_live,
             camera_on: detail.controls.camera_live,
         },
-        local_share: None,
-        share_prompt: None,
+        local_share: share_of(&detail.controls),
+        share_prompt: share_prompt_of(&detail.controls),
+    }
+}
+
+/// The live share, as the user is told. An indicator outlives its share by a moment while
+/// the controls tear it down, so only a live share is shown.
+fn share_of(controls: &ControlsStatus) -> Option<ShareVm> {
+    let indicator = controls
+        .screen_indicator
+        .as_ref()
+        .filter(|_| controls.screen_live)?;
+    Some(ShareVm {
+        video: match &indicator.video {
+            VideoIndicator::Monitor { name } => SharedVideo::Monitor {
+                name: name.as_str().into(),
+            },
+            VideoIndicator::Window { title } => SharedVideo::Window {
+                title: title.as_str().into(),
+            },
+            VideoIndicator::Stream { name } => SharedVideo::Stream {
+                name: name.as_str().into(),
+            },
+        },
+        audio: match &indicator.audio {
+            AudioIndicator::Application { name, .. } => SharedAudio::Application {
+                name: name.as_str().into(),
+            },
+            AudioIndicator::SystemMix => SharedAudio::SystemMix,
+            AudioIndicator::Stream { name } => SharedAudio::Stream {
+                name: name.as_str().into(),
+            },
+            AudioIndicator::None => SharedAudio::None,
+        },
+        follow_active_tab: controls.follow_active_tab,
+        transcoded: controls.stream_transcoded,
+    })
+}
+
+/// A failed start outranks the wait: the wait is over once the start failed. The error's
+/// text stays in the controls and the log; the GUI is told only that it failed.
+const fn share_prompt_of(controls: &ControlsStatus) -> Option<SharePromptVm> {
+    if controls.screen_error.is_some() {
+        Some(SharePromptVm::StartFailed)
+    } else if controls.stream_waiting {
+        Some(SharePromptVm::WaitingForStream)
+    } else {
+        None
     }
 }
 
@@ -324,11 +372,13 @@ fn participants_of(detail: &CallDetail) -> Arc<[ParticipantRow]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::call::indicator::ShareIndicator;
     use crate::call::members::{CallMembers, Speaking};
     use crate::call::mic_muted::MicMuted;
     use crate::call::state::{JoiningProgress, LeavingProgress, ReconnectPhase};
     use crate::call::status::CallStatus as CallStatusDetail;
     use elementium_platform::call_media::ParticipantId;
+    use elementium_platform::{AudioScope, ShareSource};
 
     fn detail_in(room: &str) -> CallDetail {
         CallDetail {
@@ -498,5 +548,99 @@ mod tests {
 
         assert_ne!(first, second);
         assert_eq!(detail.call.room_id.as_deref(), Some("!two:example.org"));
+    }
+
+    fn sharing(indicator: ShareIndicator) -> CallDetail {
+        let mut detail = detail_in("!room:example.org");
+        detail.controls.screen_live = true;
+        detail.controls.screen_indicator = Some(indicator);
+        detail
+    }
+
+    #[test]
+    fn nothing_is_shared_or_prompted_with_no_share() {
+        let vm = vm_of(&detail_in("!room:example.org"));
+        assert_eq!(vm.local_share, None);
+        assert_eq!(vm.share_prompt, None);
+    }
+
+    #[test]
+    fn a_live_share_names_its_picture_and_audio() {
+        let indicator = ShareIndicator::for_share(
+            ShareSource::Monitor {
+                id: "1".to_owned(),
+                name: "DP-1".to_owned(),
+            },
+            AudioScope::Application {
+                name: "Player".to_owned(),
+                stream: Some("42".to_owned()),
+            },
+        );
+        let mut detail = sharing(indicator);
+        detail.controls.follow_active_tab = true;
+
+        let share = vm_of(&detail).local_share;
+
+        assert_eq!(
+            share,
+            Some(ShareVm {
+                video: SharedVideo::Monitor {
+                    name: "DP-1".into()
+                },
+                audio: SharedAudio::Application {
+                    name: "Player".into()
+                },
+                follow_active_tab: true,
+                transcoded: false,
+            })
+        );
+    }
+
+    #[test]
+    fn a_stream_share_says_whether_it_is_transcoded() {
+        let mut detail = sharing(ShareIndicator::for_stream("OBS"));
+        detail.controls.stream_transcoded = true;
+
+        let share = vm_of(&detail).local_share;
+
+        assert_eq!(
+            share,
+            Some(ShareVm {
+                video: SharedVideo::Stream { name: "OBS".into() },
+                audio: SharedAudio::Stream { name: "OBS".into() },
+                follow_active_tab: false,
+                transcoded: true,
+            })
+        );
+    }
+
+    #[test]
+    fn an_indicator_left_over_after_the_share_ended_is_not_shown() {
+        let mut detail = sharing(ShareIndicator::for_stream("OBS"));
+        detail.controls.screen_live = false;
+        assert_eq!(vm_of(&detail).local_share, None);
+    }
+
+    #[test]
+    fn a_stream_share_with_no_picture_yet_prompts_the_wait() {
+        let mut detail = detail_in("!room:example.org");
+        detail.controls.stream_waiting = true;
+
+        let vm = vm_of(&detail);
+
+        assert_eq!(vm.local_share, None);
+        assert_eq!(vm.share_prompt, Some(SharePromptVm::WaitingForStream));
+    }
+
+    #[test]
+    fn a_failed_start_prompts_without_its_cause() {
+        let mut detail = detail_in("!room:example.org");
+        detail.controls.stream_waiting = true;
+        detail.controls.screen_error = Some("portal refused: /run/user/1000".to_owned());
+
+        let vm = vm_of(&detail);
+
+        assert_eq!(vm.share_prompt, Some(SharePromptVm::StartFailed));
+        assert!(!format!("{vm:?}").contains("portal"));
     }
 }
