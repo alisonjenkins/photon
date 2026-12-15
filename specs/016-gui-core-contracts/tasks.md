@@ -113,8 +113,8 @@ closes a PR; tasks between two PR markers land together.
 
 (Grows with every lane; these tasks make the guarantee explicit.)
 
-- [ ] T043 [US3] CI test branch script `scripts/prove-view-contract.sh`: adds a required method to `TimelineView` in a temp copy and asserts every GUI crate fails `cargo check` (SC-004)
-- [ ] T044 [P] [US3] Same for a new `CallStatus` variant (exhaustive enums)
+- [x] T043 [US3] CI test branch script `scripts/prove-view-contract.sh`: adds a required method to `TimelineView` in a temp copy and asserts every GUI crate fails `cargo check` (SC-004)
+- [ ] T044 [P] [US3] Same for a new `CallStatus` variant (exhaustive enums). Open: the case is `prove-view-contract.sh status-variant`; it fails until the Bevy call bar draws `CallVm::status` with an exhaustive match (moves with the call owner, T039)
 - [ ] T045 [US3] After T040: `BevyFrontend` has no `Unsupported<NotYetMoved>` left; `NotYetMoved` deleted so it cannot be reused **PR**
 
 ---
