@@ -89,6 +89,15 @@ impl FakePort {
     pub fn deliver(&self, room_id: &str, item: TimelineItem) {
         push_own_echo(&self.timeline, room_id, Some(item));
     }
+
+    /// Report `rooms` as the whole room list, as sync does when a room's counts or membership
+    /// change.
+    pub fn report_rooms(&self, rooms: Vec<RoomSummary>) {
+        self.diffs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(vec![ListDiff::Reset { values: rooms }]);
+    }
 }
 
 fn account(session: FakeSession) -> AccountInfo {

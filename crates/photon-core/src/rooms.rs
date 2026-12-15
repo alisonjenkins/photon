@@ -11,13 +11,17 @@ use elementium_client::{
 use photon_api::rooms::{
     Activity, Membership, NewRoom, RoomKind, RoomRow, RoomsFailure, RoomsVm, UnreadBadge,
 };
+use photon_api::sounds::SoundId;
+use photon_api::timeline::{NotificationKind, NotificationVm};
 use photon_api::{Observable, ObservableList, RoomId};
 
+use photon_api::events::Event;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use tracing::Instrument;
 
 use crate::client_port::{ClientPortError, RoomsPort};
+use crate::notifications::NotificationWatch;
 use crate::{Core, request_ui_wake};
 
 /// The room list as the port reports it, for the app code that still reads whole summaries
@@ -29,6 +33,9 @@ pub struct RoomSummaries(pub Vec<RoomSummary>);
 struct State {
     rooms: Vec<RoomSummary>,
     vm: RoomsVm,
+    /// The rooms as last seen for notifications; cleared with the rest at sign-out, so the
+    /// next account's first list only sets the baseline.
+    watch: NotificationWatch,
 }
 
 /// What the rooms service shares with the futures it hands out.
@@ -96,7 +103,13 @@ impl RoomsShared {
         self.edit_vm(|vm| vm.list_failure = Some(failure));
     }
 
-    pub fn poll(&self, mut next: impl FnMut() -> Option<Vec<ListDiff<RoomSummary>>>) {
+    /// Apply every pending batch of `next`, and return what is new in a room other than the one
+    /// the user is `reading`. The first list after a [`Self::clear`] only sets the baseline.
+    pub fn poll(
+        &self,
+        mut next: impl FnMut() -> Option<Vec<ListDiff<RoomSummary>>>,
+        reading: Option<&str>,
+    ) -> Vec<NotificationVm> {
         let mut state = self.lock();
         let mut changed = false;
         let mut failure = None;
@@ -123,6 +136,15 @@ impl RoomsShared {
             }
             self.vm.publish(state.vm.clone());
         }
+        if !changed {
+            return Vec::new();
+        }
+        let notices = {
+            let State { rooms, watch, .. } = &mut *state;
+            watch.observe(rooms, reading)
+        };
+        drop(state);
+        notices
     }
 
     /// Mark one request of the user as running. `false` when one already is.
@@ -332,7 +354,20 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
     }
 
     fn poll_room_list(&self, _: &Session<SignedIn>) {
-        self.rooms.poll(|| self.port.poll_room_list());
+        let reading = self.timeline.reading();
+        let notices = self
+            .rooms
+            .poll(|| self.port.poll_room_list(), reading.as_deref());
+        let mentioned = notices
+            .iter()
+            .any(|notice| notice.kind == NotificationKind::Mention);
+        for notice in notices {
+            self.events.push(Event::Notify(notice));
+        }
+        // However many mentions came in at once, one sound.
+        if mentioned {
+            self.events.push(Event::PlaySound(SoundId::Mention));
+        }
     }
 
     fn open_room(

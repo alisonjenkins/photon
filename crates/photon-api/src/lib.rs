@@ -10,6 +10,7 @@ pub mod contract;
 mod core_api;
 pub mod drafts;
 pub mod encryption;
+pub mod events;
 pub mod frames;
 pub mod frontend;
 pub mod ids;

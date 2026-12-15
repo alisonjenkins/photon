@@ -8,6 +8,7 @@
 pub mod calls;
 pub mod drafts;
 pub mod encryption;
+pub mod events;
 pub mod mentions;
 pub mod rooms;
 pub mod session;

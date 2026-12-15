@@ -10,6 +10,7 @@ mod calls;
 pub mod client_port;
 mod drafts;
 mod encryption;
+mod events;
 pub mod keymap;
 pub mod links;
 mod mentions;
@@ -31,12 +32,14 @@ use crate::call::controls::CallControlRequest;
 pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
+use events::Events;
 use futures_util::future::{AbortHandle, Abortable};
 use mentions::{Caret, MentionsShared};
 use photon_api::calls::{Call, CallApi, CallFailure, CallVm, Idle, JoinFailed, Joined};
 use photon_api::drafts::{
     DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionsVm,
 };
+use photon_api::events::{EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
 use photon_api::sealed::Sealed;
 use photon_api::session::{
@@ -73,22 +76,25 @@ pub struct Core<P> {
     rooms: Arc<RoomsShared>,
     drafts: DraftStore,
     mentions: Arc<MentionsShared>,
+    events: Arc<Events>,
 }
 
 impl<P> Core<P> {
     /// The core, and the one signed-out session a GUI starts from.
     #[must_use]
     pub fn new(port: P) -> (Self, Session<SignedOut>) {
+        let events = Arc::new(Events::default());
         let core = Self {
             port,
             settings: SettingsService::in_memory(request_ui_wake),
-            session: Arc::new(SessionShared::new()),
-            calls: Arc::new(CallShared::new()),
+            session: Arc::new(SessionShared::new(Arc::clone(&events))),
+            calls: Arc::new(CallShared::with_events(Arc::clone(&events))),
             encryption: Arc::new(EncryptionShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             rooms: Arc::new(RoomsShared::new()),
             drafts: DraftStore::default(),
             mentions: Arc::new(MentionsShared::new()),
+            events,
         };
         (core, Session::signed_out())
     }
@@ -453,6 +459,17 @@ impl<P> SettingsApi for Core<P> {
 }
 impl<P> SoundsApi for Core<P> {}
 impl<P> KeymapApi for Core<P> {}
+impl<P> EventsApi for Core<P> {
+    #[tracing::instrument(name = "events.attach", skip_all)]
+    fn attach_events(&self, sink: Arc<dyn EventSink>) {
+        self.events.attach(sink);
+    }
+
+    #[tracing::instrument(name = "events.detach", skip_all)]
+    fn detach_events(&self) {
+        self.events.detach();
+    }
+}
 
 /// The in-memory back-end for tests: it has no network, no disk and no devices.
 #[cfg(feature = "fake")]

@@ -6,6 +6,7 @@ use photon_api::RoomId;
 use photon_api::calls::CallApi;
 use photon_api::drafts::DraftsApi;
 use photon_api::encryption::EncryptionApi;
+use photon_api::events::{EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
 use photon_api::rooms::{NewRoom, RoomRow, RoomsApi, RoomsFailure, RoomsVm};
 use photon_api::sealed::Sealed;
@@ -27,6 +28,10 @@ impl ShareApi for Gui {}
 // SettingsApi is implemented at the end of the file.
 impl SoundsApi for Gui {}
 impl KeymapApi for Gui {}
+impl EventsApi for Gui {
+    fn attach_events(&self, _: std::sync::Arc<dyn EventSink>) {}
+    fn detach_events(&self) {}
+}
 impl PhotonCore for Gui {}
 
 fn main() {}

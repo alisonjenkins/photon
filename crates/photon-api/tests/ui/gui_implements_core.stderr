@@ -1,7 +1,7 @@
 error[E0432]: unresolved import `photon_api::sealed`
-  --> tests/ui/gui_implements_core.rs:11:17
+  --> tests/ui/gui_implements_core.rs:12:17
    |
-11 | use photon_api::sealed::Sealed;
+12 | use photon_api::sealed::Sealed;
    |                 ^^^^^^ could not find `sealed` in `photon_api`
    |
 note: found an item that was configured out
@@ -12,16 +12,28 @@ note: found an item that was configured out
    | pub mod sealed {
    |         ^^^^^^
 
-error[E0277]: the trait bound `Gui: photon_api::core_api::private::Sealed` is not satisfied
-  --> tests/ui/gui_implements_core.rs:30:21
+error[E0046]: not all trait items implemented, missing: `start_screen_share`, `start_stream_share`, `stop_share`, `next_share_audio`, `set_follow_active_tab`
+  --> tests/ui/gui_implements_core.rs:27:1
    |
-30 | impl PhotonCore for Gui {}
+27 | impl ShareApi for Gui {}
+   | ^^^^^^^^^^^^^^^^^^^^^ missing `start_screen_share`, `start_stream_share`, `stop_share`, `next_share_audio`, `set_follow_active_tab` in implementation
+   |
+   = help: implement the missing item: `fn start_screen_share(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) { todo!() }`
+   = help: implement the missing item: `fn start_stream_share(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) { todo!() }`
+   = help: implement the missing item: `fn stop_share(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) { todo!() }`
+   = help: implement the missing item: `fn next_share_audio(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) { todo!() }`
+   = help: implement the missing item: `fn set_follow_active_tab(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>, _: bool) { todo!() }`
+
+error[E0277]: the trait bound `Gui: photon_api::core_api::private::Sealed` is not satisfied
+  --> tests/ui/gui_implements_core.rs:35:21
+   |
+35 | impl PhotonCore for Gui {}
    |                     ^^^ unsatisfied trait bound
    |
 help: the trait `photon_api::core_api::private::Sealed` is not implemented for `Gui`
-  --> tests/ui/gui_implements_core.rs:21:1
+  --> tests/ui/gui_implements_core.rs:22:1
    |
-21 | struct Gui;
+22 | struct Gui;
    | ^^^^^^^^^^
 note: required by a bound in `PhotonCore`
   --> src/core_api.rs

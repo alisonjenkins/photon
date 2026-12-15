@@ -1,0 +1,250 @@
+//! Notifications pushed as `Event::Notify` when the room list changes, with no Bevy and no
+//! window: the core decides what notifies and pushes it to the attached frontend.
+#![cfg(feature = "fake")]
+#![allow(clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use std::sync::Arc;
+
+use elementium_client::{Membership, RoomSummary, UnreadCounts};
+use photon_api::RoomId;
+use photon_api::contract::events::Recorder;
+use photon_api::events::{Event, EventSink, EventsApi};
+use photon_api::rooms::RoomsApi;
+use photon_api::session::{Session, SessionApi, SignedIn};
+use photon_api::sounds::SoundId;
+use photon_api::timeline::{NotificationKind, NotificationVm, TimelineApi};
+use photon_core::notifications::{INVITED, MENTIONED, unread_line};
+use photon_core::{FakeCore, FakePort};
+use support::{SECRET, USER, block_on, fake_client, room_summary, signed_in};
+
+const GENERAL: &str = "!general:example.org";
+const RELEASES: &str = "!releases:example.org";
+
+fn joined(id: &str, notifications: u64, highlights: u64) -> RoomSummary {
+    RoomSummary {
+        unread: UnreadCounts {
+            messages: notifications,
+            notifications,
+            highlights,
+        },
+        ..room_summary(id)
+    }
+}
+
+fn invited(id: &str) -> RoomSummary {
+    RoomSummary {
+        membership: Membership::Invited,
+        ..room_summary(id)
+    }
+}
+
+/// A signed-in core with a recorder attached, its port, and its room list open.
+struct World {
+    core: FakeCore,
+    port: FakePort,
+    session: Session<SignedIn>,
+    recorder: Arc<Recorder>,
+}
+
+impl World {
+    fn new() -> Self {
+        let port = FakePort::new(fake_client());
+        let (core, entry) = photon_core::Core::new(port.clone());
+        let session = signed_in(&core, entry, USER, SECRET);
+        let recorder = Arc::new(Recorder::default());
+        let sink: Arc<dyn EventSink> = Arc::<Recorder>::clone(&recorder);
+        core.attach_events(sink);
+        block_on(core.start_room_list(&session)).expect("the room list opens");
+        Self {
+            core,
+            port,
+            session,
+            recorder,
+        }
+    }
+
+    /// Sync reports `rooms` as the whole list, and the frontend polls it.
+    fn list(&self, rooms: Vec<RoomSummary>) {
+        self.port.report_rooms(rooms);
+        self.core.poll_room_list(&self.session);
+    }
+
+    fn notices(&self) -> Vec<NotificationVm> {
+        self.recorder
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Notify(notice) => Some(notice),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn sounds(&self) -> Vec<SoundId> {
+        self.recorder
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::PlaySound(sound) => Some(sound),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+fn notice(room: &str, body: String, kind: NotificationKind) -> NotificationVm {
+    NotificationVm {
+        room: RoomId::new(room),
+        title: room.to_owned(),
+        body,
+        kind,
+    }
+}
+
+#[test]
+fn rooms_already_unread_at_sign_in_do_not_notify() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 4, 1), invited(RELEASES)]);
+    assert_eq!(
+        world.notices(),
+        Vec::new(),
+        "the first list is the baseline"
+    );
+}
+
+#[test]
+fn a_new_message_pushes_a_notice_with_the_room_name_and_count() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 1, 0)]);
+    world.list(vec![joined(GENERAL, 3, 0)]);
+    assert_eq!(
+        world.notices(),
+        vec![notice(
+            GENERAL,
+            unread_line(3),
+            NotificationKind::Messages(3)
+        )]
+    );
+}
+
+#[test]
+fn a_mention_and_an_invite_say_so() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 0, 0)]);
+    world.list(vec![joined(GENERAL, 1, 1), invited(RELEASES)]);
+    assert_eq!(
+        world.notices(),
+        vec![
+            notice(GENERAL, MENTIONED.to_owned(), NotificationKind::Mention),
+            notice(RELEASES, INVITED.to_owned(), NotificationKind::Invite),
+        ]
+    );
+}
+
+#[test]
+fn the_room_being_read_in_a_focused_window_does_not_notify() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 0, 0), joined(RELEASES, 0, 0)]);
+    world.core.show_room(Some(GENERAL));
+    world.core.focus_changed(true);
+    world.list(vec![joined(GENERAL, 2, 0), joined(RELEASES, 0, 0)]);
+    assert_eq!(world.notices(), Vec::new(), "the user is reading it");
+}
+
+#[test]
+fn an_invite_being_previewed_in_a_focused_window_does_not_notify_again() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 0, 0)]);
+    world.core.show_room(Some(RELEASES));
+    world.core.focus_changed(true);
+    world.list(vec![joined(GENERAL, 0, 0), invited(RELEASES)]);
+    assert_eq!(
+        world.notices(),
+        Vec::new(),
+        "the user is looking at the invite"
+    );
+}
+
+#[test]
+fn the_open_room_notifies_once_the_window_loses_focus() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 0, 0)]);
+    world.core.show_room(Some(GENERAL));
+    world.core.focus_changed(false);
+    world.list(vec![joined(GENERAL, 1, 0)]);
+    assert_eq!(
+        world.notices(),
+        vec![notice(
+            GENERAL,
+            unread_line(1),
+            NotificationKind::Messages(1)
+        )]
+    );
+}
+
+#[test]
+fn a_list_that_did_not_change_pushes_nothing() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 0, 0)]);
+    world.list(vec![joined(GENERAL, 2, 0)]);
+    world.core.poll_room_list(&world.session);
+    assert_eq!(world.notices().len(), 1, "one change, one notice");
+}
+
+#[test]
+fn signing_out_resets_the_baseline_for_the_next_account() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 0, 0)]);
+    let World {
+        core,
+        port,
+        session,
+        recorder,
+    } = world;
+    block_on(core.sign_out(session));
+    let session = support::fresh_signed_in(&core);
+    block_on(core.start_room_list(&session)).expect("the room list opens again");
+    let world = World {
+        core,
+        port,
+        session,
+        recorder,
+    };
+    world.list(vec![joined(GENERAL, 5, 0)]);
+    assert_eq!(
+        world.notices(),
+        Vec::new(),
+        "the next account's first list is its baseline"
+    );
+}
+
+#[test]
+fn mentions_arriving_together_push_one_mention_sound() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 0, 0), joined(RELEASES, 0, 0)]);
+    world.list(vec![joined(GENERAL, 1, 1), joined(RELEASES, 2, 1)]);
+    assert_eq!(
+        world.sounds(),
+        vec![SoundId::Mention],
+        "a burst of mentions is one sound"
+    );
+    world.list(vec![joined(GENERAL, 2, 2), joined(RELEASES, 2, 1)]);
+    assert_eq!(
+        world.sounds(),
+        vec![SoundId::Mention, SoundId::Mention],
+        "a later mention is a sound of its own"
+    );
+}
+
+#[test]
+fn a_plain_message_or_a_mention_being_read_pushes_no_sound() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 0, 0), joined(RELEASES, 0, 0)]);
+    world.list(vec![joined(GENERAL, 0, 0), joined(RELEASES, 3, 0)]);
+    world.core.show_room(Some(GENERAL));
+    world.core.focus_changed(true);
+    world.list(vec![joined(GENERAL, 1, 1), joined(RELEASES, 3, 0)]);
+    assert_eq!(world.sounds(), Vec::new());
+}

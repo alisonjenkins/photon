@@ -4,6 +4,7 @@
 pub mod assembly;
 pub mod call;
 pub mod client_bridge;
+pub mod core_events;
 pub use photon_core::client_port;
 pub mod diagnostics_buffer;
 pub mod diagnostics_export;

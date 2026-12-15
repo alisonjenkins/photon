@@ -8,6 +8,7 @@
 use crate::calls::CallApi;
 use crate::drafts::DraftsApi;
 use crate::encryption::EncryptionApi;
+use crate::events::EventsApi;
 use crate::keymap::KeymapApi;
 use crate::rooms::RoomsApi;
 use crate::session::SessionApi;
@@ -37,6 +38,7 @@ pub trait PhotonCore:
     + SettingsApi
     + SoundsApi
     + KeymapApi
+    + EventsApi
 {
 }
 
@@ -52,6 +54,7 @@ impl<T> PhotonCore for T where
         + SettingsApi
         + SoundsApi
         + KeymapApi
+        + EventsApi
 {
 }
 
@@ -306,6 +309,10 @@ mod tests {
     }
     impl SoundsApi for Fake {}
     impl KeymapApi for Fake {}
+    impl EventsApi for Fake {
+        fn attach_events(&self, _: std::sync::Arc<dyn crate::events::EventSink>) {}
+        fn detach_events(&self) {}
+    }
 
     const fn needs_core<C: PhotonCore>() {}
 

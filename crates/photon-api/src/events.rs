@@ -1,0 +1,44 @@
+//! One-shot events: what the core tells a frontend once, as it happens, rather than as state
+//! the frontend shows until it changes.
+//!
+//! The core holds at most one [`EventSink`] at a time, attached through [`EventsApi`]. An event
+//! pushed while none is attached is dropped: a frontend that was not there does not replay what
+//! it missed. After each push the core asks the UI for a frame, so a frontend drains what came
+//! in when it wakes and never polls for it.
+
+use std::sync::Arc;
+
+use crate::session::SessionFailure;
+use crate::sounds::SoundId;
+use crate::strings::MessageId;
+use crate::timeline::NotificationVm;
+
+/// Something the core tells a frontend once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// A sign-in or restore just failed. The session view model keeps showing why; this marks
+    /// the moment, for a frontend that reacts to it beyond showing the state.
+    SignInFailed(SessionFailure),
+    /// A room the user is not reading has something new.
+    Notify(NotificationVm),
+    /// Play this sound, if the user's settings allow it.
+    PlaySound(SoundId),
+    /// Show this line briefly.
+    Toast(MessageId),
+}
+
+/// Where the core delivers [`Event`]s. The core pushes from whichever thread the change
+/// happened on, so a sink only hands the event to the frontend's own thread.
+pub trait EventSink: Send + Sync {
+    /// Take `event`. Called once per event, in the order the core pushed them.
+    fn push(&self, event: Event);
+}
+
+/// Attaching the frontend that takes the core's [`Event`]s.
+pub trait EventsApi {
+    /// Deliver every later event to `sink`, in place of the sink attached before.
+    fn attach_events(&self, sink: Arc<dyn EventSink>);
+
+    /// Deliver no more events; until a sink is attached again they are dropped.
+    fn detach_events(&self);
+}

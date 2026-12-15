@@ -5,9 +5,10 @@ Actions return at once or return a future; outcomes appear in the area's `Observ
 
 ```rust
 pub trait PhotonCore: sealed::Sealed + SessionApi + RoomsApi + TimelineApi + DraftsApi
-    + EncryptionApi + CallApi + ShareApi + SettingsApi + SoundsApi + KeymapApi {}
+    + EncryptionApi + CallApi + ShareApi + SettingsApi + SoundsApi + KeymapApi + EventsApi {}
 impl<T> PhotonCore for T where T: sealed::Sealed + SessionApi + RoomsApi + TimelineApi
-    + DraftsApi + EncryptionApi + CallApi + ShareApi + SettingsApi + SoundsApi + KeymapApi {}
+    + DraftsApi + EncryptionApi + CallApi + ShareApi + SettingsApi + SoundsApi + KeymapApi
+    + EventsApi {}
 
 pub trait SessionApi {
     fn session(&self) -> &Observable<SessionVm>;
@@ -65,6 +66,11 @@ pub trait ShareApi {
     fn stop_share(&self, call: &Call<Joined>);
     fn next_share_audio(&self, call: &Call<Joined>);           // the choice after the one carried
     fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool);
+}
+
+pub trait EventsApi {
+    fn attach_events(&self, sink: Arc<dyn EventSink>);   // replaces the sink attached before
+    fn detach_events(&self);                             // later events are dropped
 }
 ```
 
