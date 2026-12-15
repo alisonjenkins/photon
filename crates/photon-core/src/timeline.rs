@@ -250,6 +250,15 @@ impl TimelineShared {
         self.focused.load(Ordering::Relaxed)
     }
 
+    /// The room the user is reading: the one shown, while the app has focus.
+    #[must_use]
+    pub fn reading(&self) -> Option<String> {
+        if !self.focused() {
+            return None;
+        }
+        self.lock().room.clone()
+    }
+
     /// The user can or cannot see the app now. Losing focus with no line showing moves the
     /// line after the newest message.
     pub fn focus_changed(&self, focused: bool) {
