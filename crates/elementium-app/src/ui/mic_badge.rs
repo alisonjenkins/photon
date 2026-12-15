@@ -5,12 +5,12 @@
 //! spawns gets a badge beside it, and a change to [`MicMuted`] shows or hides the badges
 //! without rebuilding the tiles.
 
+use crate::call::mic_muted::MicMutedRes;
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
 
-use crate::call::mic_muted::MicMuted;
 use crate::ui::stage_chrome::PillDot;
 
 /// The badge's side, in stage pixels: a hair larger than the name's x-height.
@@ -34,7 +34,7 @@ pub struct MicBadgePlugin;
 
 impl Plugin for MicBadgePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<MicMuted>()
+        app.init_resource::<MicMutedRes>()
             .add_systems(Startup, decode_icon)
             .add_systems(
                 PostUpdate,
@@ -90,7 +90,7 @@ fn add_badges(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_muted(
-    muted: Res<MicMuted>,
+    muted: Res<MicMutedRes>,
     added: Query<(), Added<MicBadge>>,
     mut badges: Query<(&MicBadge, &mut Node), Without<PillDot>>,
     mut dots: Query<(&PillDot, &mut Node), Without<MicBadge>>,

@@ -8,11 +8,11 @@
 )]
 
 use elementium_app::call::members::CallMembersRes;
+use elementium_app::call::mic_muted::MicMutedRes;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use elementium_app::call::controls::CallControlRequest;
-use elementium_app::call::mic_muted::MicMuted;
 use elementium_app::call::owner::CallOwnerPlugin;
 use elementium_app::call::owner::fake::FakeCallHarness;
 use elementium_app::call::state::CallState;
@@ -44,7 +44,7 @@ fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
 }
 
 fn muted(w: &World, user: &str) -> bool {
-    w.resource::<MicMuted>().user_is_muted(user)
+    w.resource::<MicMutedRes>().user_is_muted(user)
 }
 
 fn connected(harness: &FakeCallHarness) -> App {

@@ -28,6 +28,7 @@
 //! `PREVIEW_LIVE_VIDEO=30` keeps the camera tile playing at 30 frames a second.
 
 use elementium_app::call::members::{CallMembersRes, SpeakingRes};
+use elementium_app::call::mic_muted::MicMutedRes;
 use std::sync::Arc;
 
 use bevy::prelude::*;
@@ -837,7 +838,7 @@ fn fake_call(
     mut controls: ResMut<ControlsStatus>,
     mut members: ResMut<CallMembersRes>,
     mut speaking: ResMut<SpeakingRes>,
-    mut mic_muted: ResMut<MicMuted>,
+    mut mic_muted: ResMut<MicMutedRes>,
     mut roster: ResMut<TileRoster>,
     mut remote: ResMut<RemoteMediaRes>,
 ) {
@@ -873,7 +874,7 @@ fn fake_call(
     // sam, and every third extra person, have their microphone off.
     let mut muted = vec!["@sam:example.org".to_owned()];
     muted.extend(more_people().into_iter().step_by(3));
-    *mic_muted = MicMuted::new(muted);
+    mic_muted.0 = MicMuted::new(muted);
     let mut playback = RemotePlayback::default();
     playback.set_volume("@alex:example.org", 150);
     // Without `PREVIEW_WATCH` the shares are only offered, so the stage announces them.

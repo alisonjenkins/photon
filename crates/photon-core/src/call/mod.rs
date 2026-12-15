@@ -3,6 +3,7 @@
 pub mod diagnostics;
 pub mod keys;
 pub mod members;
+pub mod mic_muted;
 pub mod remote;
 pub mod session;
 pub mod state;
