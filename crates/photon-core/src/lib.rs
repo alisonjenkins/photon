@@ -9,6 +9,7 @@ pub mod call;
 mod calls;
 pub mod client_port;
 mod drafts;
+mod encryption;
 pub mod links;
 pub mod present;
 mod rooms;
@@ -22,10 +23,10 @@ use std::sync::Arc;
 
 pub use calls::CallShared;
 use drafts::DraftStore;
+use encryption::EncryptionShared;
 use futures_util::future::{AbortHandle, Abortable};
 use photon_api::calls::{Call, CallApi, CallVm, Idle, JoinFailed, Joined};
 use photon_api::drafts::{DraftEdit, DraftError, DraftVm, DraftsApi};
-use photon_api::encryption::EncryptionApi;
 use photon_api::keymap::KeymapApi;
 use photon_api::sealed::Sealed;
 use photon_api::session::{
@@ -57,6 +58,7 @@ pub struct Core<P> {
     settings: SettingsService,
     session: Arc<SessionShared>,
     calls: Arc<CallShared>,
+    encryption: Arc<EncryptionShared>,
     timeline: Arc<timeline::TimelineShared>,
     rooms: Arc<RoomsShared>,
     drafts: DraftStore,
@@ -71,6 +73,7 @@ impl<P> Core<P> {
             settings: SettingsService::in_memory(request_ui_wake),
             session: Arc::new(SessionShared::new()),
             calls: Arc::new(CallShared::new()),
+            encryption: Arc::new(EncryptionShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             rooms: Arc::new(RoomsShared::new()),
             drafts: DraftStore::default(),
@@ -228,7 +231,6 @@ impl<P> DraftsApi for Core<P> {
         self.drafts.clear(id);
     }
 }
-impl<P> EncryptionApi for Core<P> {}
 impl<P: CallsPort> CallApi for Core<P> {
     fn call(&self) -> &Observable<CallVm> {
         self.calls.vm()

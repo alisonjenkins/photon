@@ -12,13 +12,13 @@ use elementium_observability_test::LogCapture;
 use photon_api::calls::CallApi;
 use photon_api::{RoomId, UserId, Volume};
 use photon_core::client_port::CallPortError;
-use support::{SECRET, block_on, signed_in_core};
+use support::{SECRET, block_on, signed_in_call_core};
 
 #[test]
 fn every_method_runs_in_its_own_span_and_none_shows_the_session_secret() {
     let capture = LogCapture::new();
     capture.install_global();
-    let (core, port, session) = signed_in_core();
+    let (core, port, session) = signed_in_call_core();
 
     port.fail_next_call_join(CallPortError::TokenRefused);
     let idle = block_on(core.join(&session, core.idle_call(), RoomId::new("!r:example.org")))

@@ -7,6 +7,7 @@
 
 pub mod calls;
 pub mod drafts;
+pub mod encryption;
 pub mod rooms;
 pub mod session;
 pub mod timeline;

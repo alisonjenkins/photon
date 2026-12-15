@@ -11,7 +11,7 @@ use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::{Observable, RoomId, UserId, Volume};
 use photon_core::client_port::CallPortError;
 use photon_core::{FakeCallCommand, FakeCore, FakePort};
-use support::{block_on, signed_in_core};
+use support::{block_on, signed_in_call_core};
 
 struct Fake {
     core: FakeCore,
@@ -20,7 +20,7 @@ struct Fake {
 
 impl Fake {
     fn new() -> Self {
-        let (core, port, _session) = signed_in_core();
+        let (core, port, _session) = signed_in_call_core();
         Self { core, port }
     }
 }
@@ -62,7 +62,7 @@ impl CallApi for Fake {
 
 impl CallSubject for Fake {
     fn signed_in(&self) -> Session<SignedIn> {
-        signed_in_core().2
+        signed_in_call_core().2
     }
 
     fn block_on<T>(&self, future: BoxFuture<T>) -> T {
@@ -93,7 +93,7 @@ fn the_core_passes_the_calls_contract() {
 
 #[test]
 fn the_port_hears_each_command_in_order() {
-    let (core, port, session) = signed_in_core();
+    let (core, port, session) = signed_in_call_core();
     let room = RoomId::new("!room:example.org");
     let joined =
         block_on(core.join(&session, core.idle_call(), room)).expect("the fake call joins");
@@ -120,7 +120,7 @@ fn the_port_hears_each_command_in_order() {
 
 #[test]
 fn a_busy_join_never_reaches_the_port() {
-    let (core, port, session) = signed_in_core();
+    let (core, port, session) = signed_in_call_core();
     let _joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!a:example.org")))
         .expect("the fake call joins");
     let busy = block_on(core.join(&session, core.idle_call(), RoomId::new("!b:example.org")))
