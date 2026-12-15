@@ -271,6 +271,16 @@ impl RemoteVideoRouter {
     ///
     /// Returns whether the frame reached a slot.
     pub fn route(&self, mid: &str, frame: impl Into<VideoPicture>) -> bool {
+        self.slot_for_mid(mid).is_some_and(|slot| {
+            slot.put(frame);
+            true
+        })
+    }
+
+    /// The slot of the participant that owns `mid`, for a decoder that must know before
+    /// decoding whether the slot takes GPU frames. `None`, counted as one unrouted frame,
+    /// when the owner is not yet known: see [`RemoteVideoRouter::route`].
+    pub fn slot_for_mid(&self, mid: &str) -> Option<FrameSlot> {
         let mut inner = self.lock();
         let owner = inner.mids.get(mid).and_then(|(participant, track)| {
             let identity = inner.identities.get(participant)?;
@@ -284,10 +294,7 @@ impl RemoteVideoRouter {
             None
         };
         drop(inner);
-        slot.is_some_and(|slot| {
-            slot.put(frame);
-            true
-        })
+        slot
     }
 
     /// Count one inbound frame of `mid`, decoded or not. Decided overnight, review: counted
@@ -458,8 +465,8 @@ mod tests {
         let a = router.slot("@a:x:A", TrackSource::Camera);
         let b = router.slot("@b:x:B", TrackSource::Camera);
         assert!(!a.is_same_slot(&b));
-        assert_eq!(a.take().map(|f| f.timestamp_us()), Some(10));
-        assert_eq!(b.take().map(|f| f.timestamp_us()), Some(20));
+        assert_eq!(a.take_picture().map(|f| f.timestamp_us()), Some(10));
+        assert_eq!(b.take_picture().map(|f| f.timestamp_us()), Some(20));
     }
 
     #[test]
@@ -479,7 +486,7 @@ mod tests {
         assert_eq!(
             router
                 .slot("@a:x:A", TrackSource::ScreenShare)
-                .take()
+                .take_picture()
                 .map(|f| f.timestamp_us()),
             Some(7)
         );
@@ -496,7 +503,7 @@ mod tests {
 
         let after = router.slot("@a:x:A", TrackSource::Camera);
         assert!(before.is_same_slot(&after));
-        assert_eq!(before.take().map(|f| f.timestamp_us()), Some(1));
+        assert_eq!(before.take_picture().map(|f| f.timestamp_us()), Some(1));
     }
 
     #[test]
@@ -519,6 +526,22 @@ mod tests {
     }
 
     #[test]
+    fn a_mid_resolves_to_its_owners_slot_or_counts_as_unrouted() {
+        let router = RemoteVideoRouter::default();
+        let slot = router.slot("@a:x:A", TrackSource::Camera);
+        router.note_participant(&participant("PA_a", "@a:x:A", &[("TR_a", camera())]));
+        router.note_mid("0", Some("PA_a|TR_a"));
+
+        assert!(
+            router
+                .slot_for_mid("0")
+                .is_some_and(|resolved| resolved.is_same_slot(&slot))
+        );
+        assert!(router.slot_for_mid("1").is_none());
+        assert_eq!(router.unrouted_frames(), 1);
+    }
+
+    #[test]
     fn frames_route_once_the_participant_update_arrives_after_the_track() {
         let router = RemoteVideoRouter::default();
         router.note_mid("0", Some("PA_a|TR_a"));
@@ -529,7 +552,7 @@ mod tests {
         assert_eq!(
             router
                 .slot("@a:x:A", TrackSource::Camera)
-                .take()
+                .take_picture()
                 .map(|f| f.timestamp_us()),
             Some(2)
         );

@@ -1756,7 +1756,7 @@ mod tests {
         pipeline.video_sink()(frame.into());
         assert!(wait_for_packets(&recorder, 1), "no first packet");
         let shown = preview
-            .take()
+            .take_picture()
             .and_then(|shown| match shown {
                 VideoPicture::Rgba(frame) => Some(frame),
                 VideoPicture::I420(_) | VideoPicture::Mjpeg(_) => None,
@@ -1774,7 +1774,7 @@ mod tests {
     fn next_shown(preview: &FrameSlot) -> Option<VideoPicture> {
         let started = Instant::now();
         while started.elapsed() < Duration::from_secs(5) {
-            if let Some(shown) = preview.take() {
+            if let Some(shown) = preview.take_picture() {
                 return Some(shown);
             }
             std::thread::sleep(Duration::from_millis(5));
@@ -1944,7 +1944,7 @@ mod tests {
             "capped to 1080p"
         );
         let shown = preview
-            .take()
+            .take_picture()
             .and_then(|shown| match shown {
                 VideoPicture::I420(frame) => Some(frame),
                 VideoPicture::Rgba(_) | VideoPicture::Mjpeg(_) => None,
@@ -1965,7 +1965,7 @@ mod tests {
         pipeline.bind(Some(writer));
         pipeline.video_sink()(planes(320, 240).into());
         assert!(wait_for_packets(&recorder, 1), "no first packet");
-        let shown = preview.take();
+        let shown = preview.take_picture();
         assert!(matches!(shown, Some(VideoPicture::I420(ref f)) if f.width() == 320));
     }
 
@@ -2000,7 +2000,7 @@ mod tests {
         pipeline.screen_sink()(picture(64, 48).into());
         let started = Instant::now();
         let shown = loop {
-            if let Some(frame) = preview.take() {
+            if let Some(frame) = preview.take_picture() {
                 break Some(frame);
             }
             if started.elapsed() > Duration::from_secs(5) {

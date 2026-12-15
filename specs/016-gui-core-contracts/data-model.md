@@ -92,7 +92,7 @@ level. Actions that need one take `&Cap` as an argument.
 | Type | Fields | Lifetime |
 | --- | --- | --- |
 | `LentPicture<'a>` | `format: PixelFormat { I420, Nv12, Rgba }`, `width`, `height`, planes `&'a [u8]` with strides | one `FrameSink::show` call |
-| `GpuFrame<'a>` (Linux) | `fds: [BorrowedFd<'a>; N]`, `fourcc`, `modifier`, per-plane offset and stride, `width`, `height`, sync fence | one call; GUI imports or copies on GPU only |
+| `GpuFrame` (Linux) | a `DmaBufLease`: owned dup'd fds, `fourcc`, `modifier`, per-plane offset and stride, `width`, `height`, `LeaseKey` | until the GUI drops it after its GPU work; the decoder skips the surface meanwhile |
 | `FrameTarget` | `ParticipantId` + `TrackKind` | |
 
 Validation stays where it is today: picture geometry from a remote sender is checked once

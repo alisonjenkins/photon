@@ -1,4 +1,5 @@
 pub mod audio_mix;
+pub mod dmabuf;
 pub mod media;
 pub mod network_quality;
 pub mod observability;

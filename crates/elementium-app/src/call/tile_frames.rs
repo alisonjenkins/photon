@@ -43,7 +43,7 @@ impl FrameSink for TileFrames {
     }
 
     /// Tiles import no GPU frames yet; the core falls back to lending the decoded picture.
-    fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame<'_>) -> GpuImport {
+    fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame) -> GpuImport {
         GpuImport::Refused(GpuRefusal::NotOnThisPlatform)
     }
 

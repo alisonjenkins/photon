@@ -639,7 +639,7 @@ async fn a_remote_video_track_reaches_its_participants_frame_slot() {
     .await;
     let mut frame = None;
     wait_for("a decoded frame in the slot", || {
-        frame = frame.take().or_else(|| slot.take());
+        frame = frame.take().or_else(|| slot.take_picture());
         frame.is_some()
     })
     .await;

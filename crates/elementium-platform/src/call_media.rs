@@ -1,9 +1,10 @@
 //! The seam between call logic (`MatrixRTC`, keys, participants) and the media transport.
 
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use elementium_types::dmabuf::DmaBufLease;
 use elementium_types::{PlaintextMedia, VideoPicture};
 
 use crate::codec::{CodecImpl, VideoCodec};
@@ -224,6 +225,26 @@ pub struct TransportStats {
     pub call: CallStats,
 }
 
+/// A decoded frame waiting in a [`FrameSlot`].
+#[derive(Debug)]
+pub enum SlotFrame {
+    /// Pixels in memory.
+    Picture(VideoPicture),
+    /// A picture still on the GPU, lent by its decoder. Dropping it hands the surface back.
+    Gpu(DmaBufLease),
+}
+
+impl SlotFrame {
+    /// The pixels, or `None` for a GPU frame, whose lease is then handed back.
+    #[must_use]
+    pub fn into_picture(self) -> Option<VideoPicture> {
+        match self {
+            Self::Picture(picture) => Some(picture),
+            Self::Gpu(_) => None,
+        }
+    }
+}
+
 /// The newest decoded frame of one video track.
 ///
 /// The decoder overwrites the slot, so a reader that falls behind loses the stale frames
@@ -232,21 +253,39 @@ pub struct TransportStats {
 ///
 /// The reader also says whether anyone is looking at the pictures ([`FrameSlot::set_watched`]),
 /// so a decoder whose only job is this slot can rest while nobody is. A new slot is watched.
+/// It says too whether it can take GPU frames ([`FrameSlot::refuse_gpu_frames`]), so the
+/// decoder sends pixels instead once the reader has refused one.
 #[derive(Debug, Clone, Default)]
 pub struct FrameSlot(Arc<SlotInner>);
 
+/// How a slot's frames reached the reader.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FrameCounts {
+    /// GPU frames the reader imported without a copy.
+    pub imported_gpu: u64,
+    /// Pictures the reader copied from CPU memory.
+    pub cpu_copied: u64,
+}
+
 #[derive(Debug)]
 struct SlotInner {
-    picture: Mutex<Option<VideoPicture>>,
+    frame: Mutex<Option<SlotFrame>>,
     /// Cleared while the pictures cannot be seen: no tile shows them, or the window is hidden.
     watched: AtomicBool,
+    /// Cleared, for good, once the reader refuses a GPU frame.
+    takes_gpu: AtomicBool,
+    imported_gpu: AtomicU64,
+    cpu_copied: AtomicU64,
 }
 
 impl Default for SlotInner {
     fn default() -> Self {
         Self {
-            picture: Mutex::new(None),
+            frame: Mutex::new(None),
             watched: AtomicBool::new(true),
+            takes_gpu: AtomicBool::new(true),
+            imported_gpu: AtomicU64::new(0),
+            cpu_copied: AtomicU64::new(0),
         }
     }
 }
@@ -254,11 +293,23 @@ impl Default for SlotInner {
 impl FrameSlot {
     /// Replace whatever frame is waiting.
     pub fn put(&self, frame: impl Into<VideoPicture>) {
-        *self
+        self.replace(SlotFrame::Picture(frame.into()));
+    }
+
+    /// Replace whatever frame is waiting with one still on the GPU.
+    pub fn put_gpu(&self, lease: DmaBufLease) {
+        self.replace(SlotFrame::Gpu(lease));
+    }
+
+    fn replace(&self, frame: SlotFrame) {
+        let stale = self
             .0
-            .picture
+            .frame
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(frame.into());
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace(frame);
+        // Dropped outside the lock: a stale lease goes back to its decoder from here.
+        drop(stale);
         // The UI draws only when something changed; a new picture is a change.
         crate::ui_wake::request();
     }
@@ -271,12 +322,19 @@ impl FrameSlot {
 
     /// Take the waiting frame, if a new one arrived since the last take.
     #[must_use]
-    pub fn take(&self) -> Option<VideoPicture> {
+    pub fn take(&self) -> Option<SlotFrame> {
         self.0
-            .picture
+            .frame
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
+    }
+
+    /// Take the waiting frame as pixels, for a reader that cannot import GPU frames. A GPU
+    /// frame waiting is taken and dropped, so its surface goes back to the decoder.
+    #[must_use]
+    pub fn take_picture(&self) -> Option<VideoPicture> {
+        self.take().and_then(SlotFrame::into_picture)
     }
 
     /// Say whether the pictures can be seen now.
@@ -288,6 +346,33 @@ impl FrameSlot {
     #[must_use]
     pub fn is_watched(&self) -> bool {
         self.0.watched.load(Ordering::Relaxed)
+    }
+
+    /// The reader cannot import GPU frames for this track: send pixels from now on.
+    pub fn refuse_gpu_frames(&self) {
+        self.0.takes_gpu.store(false, Ordering::Relaxed);
+    }
+
+    /// Whether a decoder may put GPU frames here.
+    #[must_use]
+    pub fn takes_gpu_frames(&self) -> bool {
+        self.0.takes_gpu.load(Ordering::Relaxed)
+    }
+
+    pub fn count_gpu_import(&self) {
+        self.0.imported_gpu.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn count_cpu_copy(&self) {
+        self.0.cpu_copied.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn frame_counts(&self) -> FrameCounts {
+        FrameCounts {
+            imported_gpu: self.0.imported_gpu.load(Ordering::Relaxed),
+            cpu_copied: self.0.cpu_copied.load(Ordering::Relaxed),
+        }
     }
 }
 
@@ -748,5 +833,118 @@ mod publish_spec_tests {
                 codec: VideoCodec::H264
             })
         ));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod frame_slot_tests {
+    #![allow(clippy::expect_used, clippy::panic)]
+
+    use std::fs::File;
+    use std::os::fd::OwnedFd;
+
+    use elementium_types::dmabuf::{
+        DmaBufLayout, DmaBufLease, DmaBufPlane, LeaseKey, LeaseReturns,
+    };
+    use elementium_types::{VideoFrame, VideoPicture};
+
+    use super::{FrameSlot, SlotFrame};
+
+    fn lease(returns: &LeaseReturns, surface: u32) -> DmaBufLease {
+        let fd = OwnedFd::from(File::open("/dev/null").expect("open /dev/null"));
+        returns
+            .lend(
+                LeaseKey {
+                    generation: 1,
+                    surface,
+                },
+                DmaBufLayout {
+                    fourcc: 0,
+                    modifier: 0,
+                    width: 2,
+                    height: 2,
+                },
+                vec![fd],
+                &[DmaBufPlane {
+                    object: 0,
+                    offset: 0,
+                    pitch: 2,
+                }],
+            )
+            .expect("lend")
+    }
+
+    fn picture() -> VideoFrame {
+        VideoFrame {
+            width: 1,
+            height: 1,
+            data: vec![0; 4],
+            timestamp_us: 0,
+        }
+    }
+
+    #[test]
+    fn a_gpu_frame_is_taken_as_one() {
+        let returns = LeaseReturns::default();
+        let slot = FrameSlot::default();
+        slot.put_gpu(lease(&returns, 3));
+        let Some(SlotFrame::Gpu(taken)) = slot.take() else {
+            panic!("the lease should come out as a GPU frame");
+        };
+        assert_eq!(taken.key().surface, 3);
+        assert_eq!(
+            returns.returned().count(),
+            0,
+            "the reader holds the lease now"
+        );
+    }
+
+    #[test]
+    fn a_newer_frame_hands_the_waiting_lease_back() {
+        let returns = LeaseReturns::default();
+        let slot = FrameSlot::default();
+        slot.put_gpu(lease(&returns, 3));
+        slot.put(picture());
+        assert_eq!(
+            returns.returned().map(|k| k.surface).collect::<Vec<_>>(),
+            vec![3],
+            "a frame nobody will draw must not keep its surface"
+        );
+        assert!(matches!(slot.take_picture(), Some(VideoPicture::Rgba(_))));
+    }
+
+    #[test]
+    fn a_reader_of_pictures_only_drops_a_lease_rather_than_keeping_it() {
+        let returns = LeaseReturns::default();
+        let slot = FrameSlot::default();
+        slot.put_gpu(lease(&returns, 5));
+        assert!(slot.take_picture().is_none());
+        assert_eq!(returns.returned().count(), 1);
+        assert!(slot.take().is_none(), "the frame was taken once");
+    }
+
+    #[test]
+    fn a_new_slot_takes_gpu_frames_until_the_reader_refuses_one() {
+        let (slot, reader) = (FrameSlot::default(), FrameSlot::default());
+        assert!(slot.takes_gpu_frames());
+        let decoder = slot.clone();
+        slot.refuse_gpu_frames();
+        assert!(!decoder.takes_gpu_frames(), "clones share the refusal");
+        assert!(reader.takes_gpu_frames(), "another track still takes them");
+    }
+
+    #[test]
+    fn the_slot_counts_frames_by_the_path_they_took() {
+        let slot = FrameSlot::default();
+        slot.count_gpu_import();
+        slot.count_cpu_copy();
+        slot.count_cpu_copy();
+        assert_eq!(
+            slot.frame_counts(),
+            super::FrameCounts {
+                imported_gpu: 1,
+                cpu_copied: 2,
+            }
+        );
     }
 }

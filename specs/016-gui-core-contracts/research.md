@@ -128,6 +128,40 @@ down).
   decoder sandbox (spec 010) passes DMA-BUF fds over its existing channel; the GUI process
   never maps them on the CPU.
 
+- **Update (T051, 2026-12-15): GPU frames are leased, not lent for one call.** The
+  VAAPI decoder exports each pool surface's DMA-BUFs once per session, so the fds outlive
+  a decode call. What a decode call bounds is the picture's *contents*: once the call
+  returns, the decoder may decode into that surface again. A GPU frame is therefore a
+  lease on a surface:
+  - **What a lease holds.** Duplicated fds (`OwnedFd`), the plane layout, the surface id
+    with the decode session's generation, and a release guard. No wgpu type and no
+    `dyn`; the type lives in `elementium-types` so the decoder crates need no
+    `photon-api` dependency.
+  - **Lifetime.** From hand-out until the GUI's GPU has finished reading the surface. The
+    GUI drops the lease after its conversion's GPU work completes, never at submit. While
+    a lease is live the decoder will not decode into that surface; dropping it sends the
+    surface id back, and the decoder takes returns at the start of each decode call.
+  - **One per track, latest wins.** The lease travels through the track's existing frame
+    slot. A newer frame replaces an unshown one, which drops the older lease, so a slow
+    GUI costs frames, never pool surfaces. The pool is sized so references, the decode
+    target, the last-returned picture and one lease always fit.
+  - **No GPU wait on the decode thread.** Audio and video decode share one loop, so the
+    decode thread only dups fds and hands the lease on. The import and its GPU wait run on
+    the GUI's side.
+  - **`show_gpu_frame` takes the lease by value**, so a GUI can release it when its GPU work
+    finishes rather than inside the call. This is the shape the sandboxed decoder of spec
+    010 needs, so moving decode out of process changes no contract:
+    - the fds cross the boundary over `SCM_RIGHTS`;
+    - the release guard becomes an IPC message naming the surface and generation;
+    - a release for an old generation is ignored;
+    - if the GUI process goes away, the decoder treats every lease as released.
+  - **Refusals.** A refusal is counted per reason. That track reads its pictures back to
+    the CPU (`read_back`) and goes through `show_picture` until its sender changes: the
+    latch is keyed by mid and cleared when the mid is forgotten, because the SFU reuses
+    mids. `frames_imported_gpu` and `frames_cpu_copied` are counted per track.
+  - **Import cache.** Surfaces are stable within a session, so the GUI may import each
+    surface once, keyed by surface id and generation, and reuse that import.
+
 ## R9. Executor ownership
 
 - **Decision**: `photon-core::runtime` owns the executor (`elementium-app/src/platform.rs`

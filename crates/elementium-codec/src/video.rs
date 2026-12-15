@@ -482,6 +482,31 @@ impl NegotiatedDecoder {
             VideoCodec::Av1 => Err(CodecError::new(Codec::Av1, CodecErrorKind::Unsupported)),
         }
     }
+
+    /// Decode one packet for a frame slot, which shows only the newest picture.
+    ///
+    /// With `on_gpu`, a hardware decoder lends that picture to the GUI where it can.
+    /// Every other picture, and every picture of a software decoder, comes back as pixels.
+    ///
+    /// # Errors
+    ///
+    /// As [`VideoDecoder::decode`].
+    pub fn decode_for_slot(
+        &mut self,
+        data: &PlaintextMedia,
+        on_gpu: bool,
+    ) -> Result<Option<elementium_platform::SlotFrame>, CodecError> {
+        #[cfg(all(target_os = "linux", feature = "vaapi"))]
+        if on_gpu && let Self::VaapiH264(d) = self {
+            return d
+                .decode_packet_for_slot(data.as_bytes())
+                .map_err(|e| CodecError::new(Codec::H264Vaapi, CodecErrorKind::Vaapi(e)));
+        }
+        #[cfg(not(all(target_os = "linux", feature = "vaapi")))]
+        let _ = on_gpu;
+        let newest = VideoDecoder::decode(self, data)?.pop();
+        Ok(newest.map(|frame| elementium_platform::SlotFrame::Picture(frame.into())))
+    }
 }
 
 impl VideoDecoder for NegotiatedDecoder {
@@ -689,6 +714,25 @@ mod tests {
         assert_eq!(VideoCodec::from_mime("VP8"), Some(VideoCodec::Vp8));
         assert_eq!(VideoCodec::from_mime("audio/opus"), None);
         assert_eq!(VideoCodec::from_mime(""), None);
+    }
+
+    /// A software decoder has nothing to lend, so a GPU-taking slot still gets pixels.
+    #[test]
+    fn a_software_decoder_gives_a_gpu_slot_the_newest_picture_as_pixels() {
+        let mut encoder =
+            NegotiatedEncoder::new(VideoCodec::Vp8, config(320, 240)).expect("encoder");
+        let mut decoder = NegotiatedDecoder::new(VideoCodec::Vp8).expect("VP8 decoder");
+        let packets = drive(&mut encoder, &frame(320, 240));
+        let mut newest = None;
+        for packet in packets {
+            if let Some(slot_frame) = decoder.decode_for_slot(&packet.data, true).expect("decode") {
+                newest = Some(slot_frame);
+            }
+        }
+        let Some(elementium_platform::SlotFrame::Picture(picture)) = newest else {
+            panic!("a VP8 key frame decodes to pixels");
+        };
+        assert_eq!((picture.width(), picture.height()), (320, 240));
     }
 }
 

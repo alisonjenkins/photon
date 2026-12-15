@@ -53,28 +53,28 @@ impl<'a> Nv12<'a> {
     /// # Errors
     ///
     /// [`ImportError::Format`] unless the frame is NV12 in exactly two planes.
-    pub fn from_frame(frame: &GpuFrame<'a>) -> Result<Self, ImportError> {
+    pub fn from_frame(frame: &'a GpuFrame) -> Result<Self, ImportError> {
         let format = ImportError::Format {
             fourcc: frame.fourcc(),
-            planes: frame.planes().len(),
+            planes: frame.plane_count(),
         };
-        let [luma, chroma] = frame.planes() else {
-            return Err(format);
-        };
-        if frame.fourcc() != NV12 {
+        if frame.fourcc() != NV12 || frame.plane_count() != 2 {
             return Err(format);
         }
-        let plane = |p: &photon_api::frames::GpuPlane<'a>| Plane {
+        let mut planes = frame.planes().map(|p| Plane {
             fd: p.fd,
             offset: p.offset,
             stride: p.stride,
+        });
+        let (Some(luma), Some(chroma)) = (planes.next(), planes.next()) else {
+            return Err(format);
         };
         Ok(Self {
             modifier: frame.modifier(),
             width: frame.width(),
             height: frame.height(),
-            luma: plane(luma),
-            chroma: plane(chroma),
+            luma,
+            chroma,
         })
     }
 

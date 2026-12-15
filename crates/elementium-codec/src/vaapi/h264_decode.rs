@@ -18,6 +18,8 @@
 
 use std::sync::Arc;
 
+use elementium_platform::SlotFrame;
+use elementium_types::dmabuf::{DmaBufLayout, DmaBufLease, DmaBufPlane, LeaseError, LeaseKey, LeaseReturns};
 use elementium_types::media::{I420Frame, PlaintextMedia};
 use libva_sys::va_display_drm as va;
 
@@ -30,11 +32,18 @@ use super::status::{Status, check};
 use crate::codec_error::{Codec, CodecError, CodecErrorKind};
 use crate::video::{VideoCodec, VideoDecoder};
 
-/// Surfaces in the pool: the picture being decoded, plus the reference window, plus slack.
-///
-/// Baseline allows up to 16 references but a WebRTC encoder uses one. Sized for a handful
-/// rather than the maximum, because every surface is a full picture of GPU memory.
-const SURFACE_COUNT: usize = 8;
+/// Most pictures lent to the GUI at once: one waiting in the track's frame slot and one the
+/// GUI's GPU is reading. A newer picture replaces the waiting one, so two is enough.
+pub const MAX_LEASES: usize = 2;
+
+/// Most reference pictures kept. Baseline allows up to 16 but a WebRTC encoder uses one;
+/// sized for a handful rather than the maximum, because every surface is a full picture of
+/// GPU memory.
+const MAX_REFERENCES: usize = 6;
+
+/// Surfaces in the pool: the reference window, the picture being decoded, the picture the
+/// last call returned, and every lease. With all of those taken, a surface is still free.
+const SURFACE_COUNT: usize = MAX_REFERENCES + 2 + MAX_LEASES;
 
 /// An unused entry in a reference list. `flags` of `INVALID` is how VAAPI reads "no picture
 /// here", and `picture_id` must be `VA_INVALID_SURFACE` alongside it.
@@ -78,6 +87,10 @@ pub struct H264Decoder {
     session: Option<Box<Session>>,
     sps: Option<Sps>,
     pps: Option<Pps>,
+    /// Where lent pictures come back. Outlives sessions, so a late return is still heard.
+    returns: LeaseReturns,
+    /// Bumped per session.
+    generation: u64,
 }
 
 /// Everything that depends on the picture size, and so cannot exist before the first SPS.
@@ -97,6 +110,10 @@ struct Session {
     /// Pictures the last decode call returned. Not handed out again until the next call, so
     /// a picture being shown or read back is never overwritten underneath its reader.
     held: Vec<SurfaceId>,
+    /// Surfaces lent to the GUI. Not decoded into until their lease comes back.
+    leased: Vec<SurfaceId>,
+    /// Which session this is, so a lease returned after a size change frees nothing.
+    generation: u64,
     /// Each pool surface's DMA-BUFs, exported once and kept for the session: the surfaces
     /// never move, so neither do their buffers.
     exports: Vec<(SurfaceId, Exported)>,
@@ -118,6 +135,8 @@ impl H264Decoder {
             session: None,
             sps: None,
             pps: None,
+            returns: LeaseReturns::default(),
+            generation: 0,
         })
     }
 
@@ -157,6 +176,7 @@ impl H264Decoder {
             va::VAProfile_VAProfileH264ConstrainedBaseline,
             attributes.as_mut_slice(),
         )?;
+        self.generation = self.generation.wrapping_add(1);
         let mut surfaces = SurfacePool::new_nv12(&self.display, width, height, SURFACE_COUNT)?;
         let context = Context::new(config, width, height, surfaces.raw())?;
         let download = SurfaceDownload::new(&self.display, width, height)?;
@@ -168,9 +188,11 @@ impl H264Decoder {
             height,
             next: 0,
             references: Vec::new(),
-            max_references: usize::try_from(sps.max_num_ref_frames.max(1)).unwrap_or(1).min(SURFACE_COUNT.saturating_sub(2)),
+            max_references: usize::try_from(sps.max_num_ref_frames.max(1)).unwrap_or(1).min(MAX_REFERENCES),
             prev_poc_lsb: 0,
             held: Vec::new(),
+            leased: Vec::new(),
+            generation: self.generation,
             exports: Vec::new(),
             export_refused: false,
         }));
@@ -189,6 +211,7 @@ impl Session {
             let candidate = *all.get(slot)?;
             if !self.references.iter().any(|r| r.surface == candidate)
                 && !self.held.contains(&candidate)
+                && !self.leased.contains(&candidate)
             {
                 return Some(candidate);
             }
@@ -237,14 +260,45 @@ impl H264Decoder {
         Ok(GpuPictures {
             display: &self.display,
             session: self.session.as_deref_mut(),
+            returns: &self.returns,
             surfaces,
         })
+    }
+
+    /// Decode one packet for a frame slot, which only ever shows the newest picture.
+    ///
+    /// The newest picture is lent to the GUI when it can be. When every lease is still out,
+    /// or the picture cannot be exported, it is read back instead: the decode loop must
+    /// never wait for the GUI to finish with a surface.
+    ///
+    /// # Errors
+    ///
+    /// As [`H264Decoder::decode_packet`], or [`Status`] if the read-back fails.
+    pub fn decode_packet_for_slot(&mut self, data: &[u8]) -> Result<Option<SlotFrame>, Status> {
+        let mut pictures = self.decode_packet_on_gpu(data)?;
+        let Some(newest) = pictures.len().checked_sub(1) else {
+            return Ok(None);
+        };
+        match pictures.lease(newest) {
+            Ok(lease) => return Ok(Some(SlotFrame::Gpu(lease))),
+            Err(LendError::AllLent) => {}
+            Err(e) => tracing::debug!(error = %e, "reading a decoded picture back instead of lending it"),
+        }
+        let picture = pictures.read_back(newest)?;
+        Ok(Some(SlotFrame::Picture(picture.into())))
     }
 
     /// Decode one packet, returning the surfaces of the pictures it completed.
     fn decode_surfaces(&mut self, data: &[u8]) -> Result<Vec<SurfaceId>, Status> {
         if let Some(session) = self.session.as_mut() {
             session.held.clear();
+            for key in self.returns.returned() {
+                if key.generation == session.generation
+                    && let Some(at) = session.leased.iter().position(|s| s.raw() == key.surface)
+                {
+                    session.leased.swap_remove(at);
+                }
+            }
         }
         let mut surfaces = Vec::new();
         for nal in nal_units(data) {
@@ -495,6 +549,39 @@ impl std::error::Error for ExportError {
     }
 }
 
+/// Why a decoded picture could not be lent to the GUI. It can still be read back.
+#[derive(Debug)]
+pub enum LendError {
+    Export(ExportError),
+    /// Every lease the pool allows is out: the GUI has not finished with earlier pictures.
+    AllLent,
+    /// The exported fds could not be duplicated for the lease.
+    Duplicate(std::io::Error),
+    Layout(LeaseError),
+}
+
+impl std::fmt::Display for LendError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Export(e) => write!(f, "cannot export the picture to lend it: {e}"),
+            Self::AllLent => write!(f, "all {MAX_LEASES} lendable pictures are still with the GUI"),
+            Self::Duplicate(e) => write!(f, "cannot duplicate the picture's DMA-BUF fds: {e}"),
+            Self::Layout(e) => write!(f, "the exported picture does not fit a lease: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for LendError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Export(e) => Some(e),
+            Self::Duplicate(e) => Some(e),
+            Self::Layout(e) => Some(e),
+            Self::AllLent => None,
+        }
+    }
+}
+
 /// The pictures one packet completed, still on the GPU.
 ///
 /// Each can be exported as DMA-BUFs for the GUI to import, or read back to the CPU when that
@@ -502,6 +589,7 @@ impl std::error::Error for ExportError {
 pub struct GpuPictures<'a> {
     display: &'a Display,
     session: Option<&'a mut Session>,
+    returns: &'a LeaseReturns,
     surfaces: Vec<SurfaceId>,
 }
 
@@ -528,6 +616,52 @@ impl GpuPictures<'_> {
             .as_deref_mut()
             .ok_or(ExportError::NoSuchPicture)?;
         session.export(self.display, surface)
+    }
+
+    /// Lend picture `index` to the GUI. The decoder will not decode into its surface until
+    /// the lease is dropped, so the GUI may read it after this packet's call has returned.
+    ///
+    /// # Errors
+    ///
+    /// [`LendError`] when the picture cannot be exported or [`MAX_LEASES`] are already out;
+    /// [`GpuPictures::read_back`] still works then.
+    pub fn lease(&mut self, index: usize) -> Result<DmaBufLease, LendError> {
+        let surface = *self.surfaces.get(index).ok_or(LendError::Export(ExportError::NoSuchPicture))?;
+        let session = self
+            .session
+            .as_deref_mut()
+            .ok_or(LendError::Export(ExportError::NoSuchPicture))?;
+        if session.leased.len() >= MAX_LEASES {
+            return Err(LendError::AllLent);
+        }
+        let (width, height, generation) = (session.width, session.height, session.generation);
+        let exported = session.export(self.display, surface).map_err(LendError::Export)?;
+        let layout = *exported.layout();
+        let fds = exported.try_clone_fds().map_err(LendError::Duplicate)?;
+        let planes = layout.planes.map(|p| DmaBufPlane {
+            object: p.object,
+            offset: p.offset,
+            pitch: p.pitch,
+        });
+        let lease = self
+            .returns
+            .lend(
+                LeaseKey {
+                    generation,
+                    surface: surface.raw(),
+                },
+                DmaBufLayout {
+                    fourcc: layout.drm_format,
+                    modifier: layout.modifier,
+                    width,
+                    height,
+                },
+                fds,
+                &planes,
+            )
+            .map_err(LendError::Layout)?;
+        session.leased.push(surface);
+        Ok(lease)
     }
 
     /// Picture `index` copied to the CPU as packed I420.

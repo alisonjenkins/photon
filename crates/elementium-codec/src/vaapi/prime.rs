@@ -334,6 +334,16 @@ impl Exported {
     pub fn fd(&self, object: usize) -> Option<BorrowedFd<'_>> {
         self.fds.get(object).map(AsFd::as_fd)
     }
+
+    /// Duplicates of every fd, in object order, for a holder that outlives this export's
+    /// borrow.
+    ///
+    /// # Errors
+    ///
+    /// The `dup` failed, typically because the process is out of descriptors.
+    pub fn try_clone_fds(&self) -> std::io::Result<Vec<OwnedFd>> {
+        self.fds.iter().map(OwnedFd::try_clone).collect()
+    }
 }
 
 #[cfg(test)]

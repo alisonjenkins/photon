@@ -36,7 +36,7 @@ impl FrameSink for Summing {
         }
     }
 
-    fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame<'_>) -> GpuImport {
+    fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame) -> GpuImport {
         GpuImport::Refused(GpuRefusal::NotOnThisPlatform)
     }
 
