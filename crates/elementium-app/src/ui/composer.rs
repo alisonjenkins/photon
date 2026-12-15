@@ -13,6 +13,8 @@
 //! and takes the keys. Which keys reach it is the focus model's business ([`UiFocus`]); this
 //! module only reads the keys while the composer has the focus.
 
+use photon_api::strings::MessageId;
+use photon_core::strings;
 use std::collections::HashMap;
 
 use bevy::prelude::*;
@@ -149,7 +151,7 @@ fn sent_mentions(client: &ClientHandle, draft: &DraftId, text: &str, body: &str)
 #[must_use]
 pub fn composer_notice(outgoing: &OutgoingState) -> String {
     if outgoing.in_flight {
-        "Sending...".to_owned()
+        strings::text(MessageId::Sending).to_owned()
     } else {
         outgoing
             .error
@@ -174,7 +176,7 @@ pub fn placeholder(title: &str, typed: &str) -> String {
 #[must_use]
 pub fn thread_placeholder(typed: &str) -> String {
     if typed.is_empty() {
-        "Reply in thread".to_owned()
+        strings::text(MessageId::ReplyInThread).to_owned()
     } else {
         String::new()
     }
