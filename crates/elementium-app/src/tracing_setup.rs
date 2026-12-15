@@ -1,5 +1,7 @@
 //! Assembles the app's `tracing` subscriber (research R13).
 
+pub mod log_file;
+
 use std::fs::{File, OpenOptions};
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
