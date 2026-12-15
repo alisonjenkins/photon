@@ -105,3 +105,55 @@ pub trait RoomsPort {
         Box::pin(async { Ok(Vec::new()) })
     }
 }
+
+impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
+    fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).start_room_list()
+    }
+
+    fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>> {
+        (**self).poll_room_list()
+    }
+
+    fn open_room(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<OpenedRoom, ClientPortError>> {
+        (**self).open_room(room_id)
+    }
+
+    fn paginate_back(&self, room_id: String) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        (**self).paginate_back(room_id)
+    }
+
+    fn event_permalink(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).event_permalink(room_id, event_id)
+    }
+
+    fn create_room(&self, room: NewRoom) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).create_room(room)
+    }
+
+    fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).start_dm(user_id)
+    }
+
+    fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).accept_invite(room_id)
+    }
+
+    fn decline_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).decline_invite(room_id)
+    }
+
+    fn room_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        (**self).room_members(room_id)
+    }
+}

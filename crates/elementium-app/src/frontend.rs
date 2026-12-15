@@ -8,6 +8,7 @@
 use photon_api::Frontend;
 use photon_api::frontend::{NotYetMoved, Unsupported};
 
+use crate::ui::room_list::RoomListPanel;
 use crate::ui::composer::ComposerPanel;
 use crate::ui::sign_in::SignInPanel;
 
@@ -18,7 +19,7 @@ type Pending = Unsupported<NotYetMoved>;
 #[derive(Debug, Default)]
 pub struct BevyFrontend {
     sign_in: SignInPanel,
-    room_list: Pending,
+    room_list: RoomListPanel,
     timeline: Pending,
     composer: ComposerPanel,
     encryption: Pending,
@@ -34,7 +35,7 @@ impl BevyFrontend {
     pub fn new() -> Self {
         Self {
             sign_in: SignInPanel::new(),
-            room_list: Unsupported::new(),
+            room_list: RoomListPanel::new(),
             timeline: Unsupported::new(),
             composer: ComposerPanel::new(),
             encryption: Unsupported::new(),
@@ -49,7 +50,7 @@ impl BevyFrontend {
 
 impl Frontend for BevyFrontend {
     type SignIn = SignInPanel;
-    type RoomList = Pending;
+    type RoomList = RoomListPanel;
     type Timeline = Pending;
     type Composer = ComposerPanel;
     type Encryption = Pending;
@@ -136,17 +137,17 @@ mod tests {
     }
 
     #[test]
-    fn only_sign_in_and_composer_have_moved_behind_the_contract() {
+    fn only_sign_in_the_room_list_and_composer_have_moved_behind_the_contract() {
         assert_eq!(
             supported_areas::<BevyFrontend>(),
-            vec!["sign_in", "composer"]
+            vec!["sign_in", "room_list", "composer"]
         );
     }
 
     #[test]
     fn every_pending_view_says_why() {
         let mut gui = BevyFrontend::new();
-        assert_eq!(gui.room_list().why(), <NotYetMoved as Reason>::WHY);
+        assert_eq!(gui.timeline().why(), <NotYetMoved as Reason>::WHY);
     }
 
     #[test]
