@@ -9,6 +9,7 @@ use photon_api::Frontend;
 use photon_api::frontend::{NotYetMoved, Unsupported};
 
 use crate::ui::composer::ComposerPanel;
+use crate::ui::recovery::EncryptionPanel;
 use crate::ui::sign_in::SignInPanel;
 
 /// An area that still runs on the old Bevy-side logic.
@@ -21,7 +22,7 @@ pub struct BevyFrontend {
     room_list: Pending,
     timeline: Pending,
     composer: ComposerPanel,
-    encryption: Pending,
+    encryption: EncryptionPanel,
     call: Pending,
     screen_share: Pending,
     settings: Pending,
@@ -37,7 +38,7 @@ impl BevyFrontend {
             room_list: Unsupported::new(),
             timeline: Unsupported::new(),
             composer: ComposerPanel::new(),
-            encryption: Unsupported::new(),
+            encryption: EncryptionPanel::new(),
             call: Unsupported::new(),
             screen_share: Unsupported::new(),
             settings: Unsupported::new(),
@@ -52,7 +53,7 @@ impl Frontend for BevyFrontend {
     type RoomList = Pending;
     type Timeline = Pending;
     type Composer = ComposerPanel;
-    type Encryption = Pending;
+    type Encryption = EncryptionPanel;
     type Call = Pending;
     type ScreenShare = Pending;
     type Settings = Pending;
@@ -136,10 +137,10 @@ mod tests {
     }
 
     #[test]
-    fn only_sign_in_and_composer_have_moved_behind_the_contract() {
+    fn only_sign_in_composer_and_encryption_have_moved_behind_the_contract() {
         assert_eq!(
             supported_areas::<BevyFrontend>(),
-            vec!["sign_in", "composer"]
+            vec!["sign_in", "composer", "encryption"]
         );
     }
 
@@ -174,5 +175,16 @@ mod tests {
         };
         gui.composer().show_draft(&DraftId::SearchQuery, &draft);
         assert_eq!(gui.composer().shown(&DraftId::SearchQuery), Some(&draft));
+    }
+
+    #[test]
+    fn the_encryption_panel_keeps_the_snapshot_it_is_shown() {
+        use photon_api::encryption::{EncryptionFailure, EncryptionVm};
+
+        let mut gui = BevyFrontend::new();
+        let mut shown = EncryptionVm::default();
+        shown.recovery.error = Some(EncryptionFailure::InvalidRecoveryKey);
+        gui.encryption().show_encryption(&shown);
+        assert_eq!(gui.encryption().shown(), &shown);
     }
 }

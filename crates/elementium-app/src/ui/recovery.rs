@@ -21,7 +21,8 @@ use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::text::EditableText;
 use elementium_client::{BackupStatus, OlderHistory, RecoveryKey, RecoveryStatus};
-use photon_api::encryption::EncryptionFailure;
+use photon_api::encryption::{EncryptionFailure, EncryptionVm};
+use photon_api::frontend::EncryptionView;
 
 use crate::client_bridge::{
     AuthState, EncryptionMirrorSet, RecoveryBusy, RecoveryFlow, RefreshEncryptionRequested,
@@ -31,6 +32,34 @@ use crate::ui::focus::{FocusSet, FocusStop, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
 
 pub use view::RecoveryViewPlugin;
+
+/// The Bevy GUI's encryption area behind the contract.
+///
+/// It keeps the snapshot the core last handed over. The verification and recovery panels still
+/// draw from the flows in [`crate::client_bridge`], which mirror the same snapshot.
+#[derive(Debug, Default)]
+pub struct EncryptionPanel {
+    shown: EncryptionVm,
+}
+
+impl EncryptionPanel {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The snapshot the core last handed over.
+    #[must_use]
+    pub const fn shown(&self) -> &EncryptionVm {
+        &self.shown
+    }
+}
+
+impl EncryptionView for EncryptionPanel {
+    fn show_encryption(&mut self, encryption: &EncryptionVm) {
+        self.shown = encryption.clone();
+    }
+}
 
 /// Marks the panel's text field, where the user types a recovery key or passphrase.
 #[derive(Component, Debug, Clone, Copy, Default)]
