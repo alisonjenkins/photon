@@ -6,7 +6,8 @@ use photon_api::calls::CallApi;
 use photon_api::drafts::DraftsApi;
 use photon_api::encryption::EncryptionApi;
 use photon_api::keymap::KeymapApi;
-use photon_api::rooms::RoomsApi;
+use photon_api::rooms::{NewRoom, RoomRow, RoomsApi, RoomsFailure, RoomsVm};
+use photon_api::RoomId;
 use photon_api::sealed::Sealed;
 use photon_api::session::{
     BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionVm,
@@ -21,8 +22,6 @@ struct Gui;
 
 impl Sealed for Gui {}
 // SessionApi is implemented at the end of the file.
-impl RoomsApi for Gui {}
-// TimelineApi is implemented at the end of the file.
 // DraftsApi is implemented at the end of the file.
 impl EncryptionApi for Gui {}
 impl CallApi for Gui {}
@@ -76,6 +75,36 @@ impl SessionApi for Gui {
         unimplemented!()
     }
     fn poll_session_ended(&self, _: Session<SignedIn>) -> SessionPoll {
+        unimplemented!()
+    }
+}
+
+impl RoomsApi for Gui {
+    fn room_list(&self) -> &photon_api::ObservableList<RoomRow> {
+        unimplemented!()
+    }
+    fn rooms(&self) -> &photon_api::Observable<RoomsVm> {
+        unimplemented!()
+    }
+    fn parse_room_id(&self, _: &str) -> Result<RoomId, RoomsFailure> {
+        unimplemented!()
+    }
+    fn forget_dialog_results(&self) {}
+    fn forget_invite_failure(&self) {}
+    fn start_room_list(&self, _: &Session<SignedIn>) -> BoxFuture<Result<(), RoomsFailure>> {
+        unimplemented!()
+    }
+    fn poll_room_list(&self, _: &Session<SignedIn>) {}
+    fn open_room(&self, _: &Session<SignedIn>, _: RoomId) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+        unimplemented!()
+    }
+    fn create_room(&self, _: &Session<SignedIn>, _: NewRoom) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+        unimplemented!()
+    }
+    fn start_dm(&self, _: &Session<SignedIn>, _: String) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+        unimplemented!()
+    }
+    fn answer_invite(&self, _: &Session<SignedIn>, _: RoomId, _: bool) -> BoxFuture<Result<(), RoomsFailure>> {
         unimplemented!()
     }
 }

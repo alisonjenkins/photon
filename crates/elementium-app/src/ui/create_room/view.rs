@@ -6,10 +6,10 @@ use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle};
 use bevy::ui::UiTargetCamera;
 use bevy::ui_widgets::{Activate, Button, TextInput};
-use elementium_client::RoomPrivacy;
+use photon_api::rooms::RoomPrivacy;
 
 use super::{CancelCreateRoom, CreateRoomField, CreateRoomForm, SubmitCreateRoom, flipped};
-use crate::client_bridge::{AuthState, CreateRoomFlow};
+use crate::client_bridge::{AuthState, RoomsActivity};
 use crate::ui::fit::FitToView;
 use crate::ui::focus::{FocusStop, OpenPanels, UiFocus};
 use crate::ui::focus_ring::{focus_on, ring};
@@ -290,10 +290,10 @@ fn show_privacy(
 }
 
 /// The line under the buttons: the form's problem, then progress, then the server's refusal.
-fn status_line(form: &CreateRoomForm, flow: &CreateRoomFlow) -> String {
-    match (form.error, &flow.error) {
+fn status_line(form: &CreateRoomForm, flow: &RoomsActivity) -> String {
+    match (form.error, &flow.create.failure) {
         (Some(error), _) => error.to_string(),
-        _ if flow.busy => "Creating the room...".to_owned(),
+        _ if flow.create.busy => "Creating the room...".to_owned(),
         (None, Some(error)) => error.to_string(),
         (None, None) => String::new(),
     }
@@ -303,7 +303,7 @@ fn status_line(form: &CreateRoomForm, flow: &CreateRoomFlow) -> String {
 #[allow(clippy::needless_pass_by_value)]
 fn show_status(
     form: Res<CreateRoomForm>,
-    flow: Res<CreateRoomFlow>,
+    flow: Res<RoomsActivity>,
     mut text: Single<&mut Text, With<StatusText>>,
 ) {
     let wanted = status_line(&form, &flow);

@@ -61,6 +61,8 @@ mod tests {
     #![allow(clippy::unimplemented)]
 
     use super::*;
+    use crate::RoomId;
+    use crate::rooms::{NewRoom, RoomRow, RoomsFailure, RoomsVm};
     use crate::session::{
         BoxFuture, PasswordSignIn, Session, SessionPoll, SessionSlot, SessionVm, SignInFailed,
         SignedIn, SignedOut, SignedOutAgain, SsoSignIn,
@@ -99,7 +101,52 @@ mod tests {
             unimplemented!()
         }
     }
-    impl RoomsApi for Fake {}
+    impl RoomsApi for Fake {
+        fn room_list(&self) -> &crate::ObservableList<RoomRow> {
+            unimplemented!()
+        }
+        fn rooms(&self) -> &crate::Observable<RoomsVm> {
+            unimplemented!()
+        }
+        fn parse_room_id(&self, _: &str) -> Result<RoomId, RoomsFailure> {
+            unimplemented!()
+        }
+        fn forget_dialog_results(&self) {}
+        fn forget_invite_failure(&self) {}
+        fn start_room_list(&self, _: &Session<SignedIn>) -> BoxFuture<Result<(), RoomsFailure>> {
+            unimplemented!()
+        }
+        fn poll_room_list(&self, _: &Session<SignedIn>) {}
+        fn open_room(
+            &self,
+            _: &Session<SignedIn>,
+            _: RoomId,
+        ) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+            unimplemented!()
+        }
+        fn create_room(
+            &self,
+            _: &Session<SignedIn>,
+            _: NewRoom,
+        ) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+            unimplemented!()
+        }
+        fn start_dm(
+            &self,
+            _: &Session<SignedIn>,
+            _: String,
+        ) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+            unimplemented!()
+        }
+        fn answer_invite(
+            &self,
+            _: &Session<SignedIn>,
+            _: RoomId,
+            _: bool,
+        ) -> BoxFuture<Result<(), RoomsFailure>> {
+            unimplemented!()
+        }
+    }
     impl TimelineApi for Fake {
         fn timeline(&self) -> &crate::Observable<TimelineVm> {
             unimplemented!()

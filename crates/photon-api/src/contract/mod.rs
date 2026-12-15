@@ -6,6 +6,7 @@
 //! reason. `photon-core` runs each suite against `FakeCore`; the lanes add the suites.
 
 pub mod drafts;
+pub mod rooms;
 pub mod session;
 pub mod timeline;
 

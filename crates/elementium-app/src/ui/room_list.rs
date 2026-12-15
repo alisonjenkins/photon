@@ -15,8 +15,43 @@
 pub mod rail;
 mod view;
 
+/// The Bevy GUI's room list as a [`RoomListView`]: it keeps what the core last showed it.
+#[derive(Debug, Default)]
+pub struct RoomListPanel {
+    rows: Vec<RoomRow>,
+    state: RoomsVm,
+}
+
+impl RoomListPanel {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The rows the core last handed over.
+    #[must_use]
+    pub fn rows(&self) -> &[RoomRow] {
+        &self.rows
+    }
+
+    /// The state the core last handed over.
+    #[must_use]
+    pub const fn state(&self) -> &RoomsVm {
+        &self.state
+    }
+}
+
+impl RoomListView for RoomListPanel {
+    fn show_rooms(&mut self, rows: &[RoomRow], state: &RoomsVm) {
+        rows.clone_into(&mut self.rows);
+        self.state.clone_from(state);
+    }
+}
+
 use bevy::prelude::*;
 use elementium_client::RoomSummary;
+use photon_api::frontend::RoomListView;
+use photon_api::rooms::{RoomRow, RoomsVm};
 
 use crate::call::CallStatus;
 use crate::call::controls::ControlsStatus;

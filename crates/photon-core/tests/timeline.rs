@@ -17,7 +17,7 @@ use photon_core::FakeCore;
 use photon_core::client_port::{RoomsPort, TimelineUpdate};
 use photon_core::timeline::{latest_remote_event, retry_delay};
 use support::{
-    block_on, fake_client, fake_core, message_from_other, own_message, room_summary, signed_in,
+    block_on, fake_client, fake_core, message_from_other, own_message, room_summary, fresh_signed_in,
 };
 
 struct Fake {
@@ -79,11 +79,11 @@ impl TimelineSubject for Fake {
     }
 
     fn signed_in(&self) -> Session<SignedIn> {
-        signed_in(&self.core)
+        fresh_signed_in(&self.core)
     }
 
     fn open_room(&self, messages: &[&str], older: &[&str]) -> String {
-        let _ = signed_in(&self.core);
+        let _ = fresh_signed_in(&self.core);
         let n = self.rooms.get().saturating_add(1);
         self.rooms.set(n);
         let id = format!("!room{n}:example.org");
@@ -104,7 +104,7 @@ impl TimelineSubject for Fake {
     }
 
     fn open_room_with_own_message(&self, body: &str) -> String {
-        let _ = signed_in(&self.core);
+        let _ = fresh_signed_in(&self.core);
         let n = self.rooms.get().saturating_add(1);
         self.rooms.set(n);
         let id = format!("!room{n}:example.org");

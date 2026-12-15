@@ -1,12 +1,13 @@
 //! The core skeleton: `Core` is a `PhotonCore`, `FakeCore` is the same core over the fake
 //! port, and publishing state requests a UI wake.
 
+use elementium_client::{ListDiff, RoomSummary};
 use elementium_platform::BoxFuture;
 use photon_api::{Observable, PhotonCore};
 use photon_core::Core;
 use photon_core::client_port::{
-    AccountInfo, ClientPortError, MessagesPort, PasswordSignIn, ReceiptsPort, SessionPort,
-    SsoSignIn, TimelineUpdate, TypingPort,
+    AccountInfo, ClientPortError, MessagesPort, OpenedRoom, PasswordSignIn, ReceiptsPort,
+    RoomsPort, SessionPort, SsoSignIn, TimelineUpdate, TypingPort,
 };
 use photon_core::timeline::TimelinePort;
 
@@ -31,6 +32,23 @@ impl SessionPort for AnyPort {
 
     fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         Box::pin(async { Err(ClientPortError::NoSavedSession) })
+    }
+}
+
+impl RoomsPort for AnyPort {
+    fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>> {
+        None
+    }
+
+    fn open_room(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<OpenedRoom, ClientPortError>> {
+        Box::pin(async move { Ok(OpenedRoom { room_id }) })
     }
 }
 

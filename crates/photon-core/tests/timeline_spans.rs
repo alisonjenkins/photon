@@ -12,7 +12,7 @@ use elementium_observability_test::LogCapture;
 use photon_api::Millis;
 use photon_api::timeline::{MarkRead, TimelineApi};
 use photon_core::client_port::RoomsPort;
-use support::{block_on, fake_client, fake_core, message_from_other, room_summary, signed_in};
+use support::{block_on, fake_client, fake_core, message_from_other, room_summary, fresh_signed_in};
 
 const SECRET_BODY: &str = "the-secret-message-text";
 
@@ -28,7 +28,7 @@ fn every_method_runs_in_its_own_span_and_none_shows_message_text() {
         )
         .with_history(room, vec![message_from_other("z", SECRET_BODY)]);
     let core = fake_core(&client);
-    let session = signed_in(&core);
+    let session = fresh_signed_in(&core);
     block_on(core.port().open_room(room.to_owned())).expect("the room opens");
 
     core.show_room(Some(room));

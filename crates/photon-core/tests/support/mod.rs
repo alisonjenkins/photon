@@ -1,7 +1,7 @@
-//! Helpers the timeline tests share: running futures, a fake client with an account, and the
-//! one place that turns a core into a signed-in session.
+//! Shared by the integration tests: running futures, a fake client with an account, and the
+//! places that turn a core into a signed-in session.
 #![cfg(feature = "fake")]
-#![allow(dead_code, clippy::expect_used)]
+#![allow(dead_code, clippy::expect_used, clippy::panic)]
 
 use std::future::Future;
 use std::pin::pin;
@@ -12,7 +12,9 @@ use elementium_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomKind, RoomSummary,
     SendState, Sender, TimelineItem, UnreadCounts,
 };
-use photon_api::session::{Password, PasswordSignIn, Session, SessionApi, SignedIn};
+use photon_api::session::{
+    Password, PasswordSignIn, Session, SessionApi, SessionSlot, SignedIn, SignedOut,
+};
 use photon_core::{Core, FakeCore, FakePort};
 
 pub const USER: &str = "@alice:example.org";
@@ -29,6 +31,27 @@ pub fn block_on<T>(future: impl Future<Output = T>) -> T {
     }
 }
 
+/// A signed-in session of `core`, from the entry token `Core::new` handed out with it. The
+/// one place the tests obtain a session, so a change to how sessions are built touches this
+/// function only.
+pub fn signed_in(
+    core: &FakeCore,
+    entry: Session<SignedOut>,
+    user: &str,
+    password: &str,
+) -> Session<SignedIn> {
+    let SessionSlot::SignedOut(session) = block_on(core.restore(entry)) else {
+        panic!("a fresh core restored a session");
+    };
+    let request = PasswordSignIn {
+        homeserver: "example.org".to_owned(),
+        username: user.to_owned(),
+        password: Password::new(password.to_owned()),
+    };
+    block_on(core.sign_in_password(session, request))
+        .unwrap_or_else(|failed| panic!("sign-in refused: {}", failed.failure))
+}
+
 pub fn fake_client() -> FakeClient {
     FakeClient::new().with_account(USER, SECRET)
 }
@@ -37,9 +60,9 @@ pub fn fake_core(client: &FakeClient) -> FakeCore {
     Core::new(FakePort::new(client.clone())).0
 }
 
-/// The only place the timeline tests obtain a session. The tests sign in more than once per
-/// core, so each sign-in starts from a fresh signed-out token rather than the core's one.
-pub fn signed_in(core: &FakeCore) -> Session<SignedIn> {
+/// The timeline tests' way to obtain a session. They sign in more than once per core, so each
+/// sign-in starts from a fresh signed-out token rather than the entry token `Core::new` gave.
+pub fn fresh_signed_in(core: &FakeCore) -> Session<SignedIn> {
     let request = PasswordSignIn {
         homeserver: "example.org".to_owned(),
         username: USER.to_owned(),
