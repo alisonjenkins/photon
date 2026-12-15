@@ -35,7 +35,7 @@ use elementium_platform::call_media::{
     CallMediaBackend, ParticipantId, SessionError, TrackKind, TransportStats,
 };
 use elementium_platform::devices::{AudioDevices, CameraBackend};
-use elementium_platform::{BoxFuture, MaybeSend, MaybeSync};
+use elementium_platform::{BoxFuture, MaybeSend};
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use futures_util::future::{Either, select};
@@ -45,6 +45,7 @@ use super::diagnostics::DiagnosticsReporter;
 use super::keys::{KeyExchange, KeyState};
 use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
+pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::{RemoteMedia, RemoteMediaRes, visible_tiles};
 use super::session::{CallSession, CallSessionError, MembershipPort};
 use super::state::{CallError, CallState, JoiningProgress, ReconnectPhase};
@@ -105,41 +106,6 @@ impl SharedStatus {
     #[must_use]
     pub fn snapshot(&self) -> CallSnapshot {
         self.read().1
-    }
-}
-
-/// Which of a device's joins a membership is. A device that leaves and joins again (a reload,
-/// a crash) is the same device with a different epoch.
-#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub struct JoinEpoch {
-    /// When this join was made, in Unix milliseconds. 0 when the membership does not say.
-    pub created_ts_ms: u64,
-    /// The member id this join was announced under, when sent.
-    pub member_id: Option<String>,
-}
-
-/// One other device in the call, as its membership stands now.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Joined {
-    pub participant: ParticipantId,
-    pub epoch: JoinEpoch,
-    /// The SFU identities this join may use. Sorted.
-    pub identities: Vec<String>,
-}
-
-/// Learns who else is in the call. The real source reads the room's call membership; it is not
-/// wired yet (see [`UnwiredCallBuilder`]).
-pub trait ParticipantsPort: MaybeSend + MaybeSync {
-    /// Resolves with the participants once they differ from `known`: someone joined or left,
-    /// a device joined anew, or its SFU identities changed. Stateless, so dropping the future
-    /// loses nothing.
-    fn changed<'a>(&'a self, known: &'a [Joined]) -> BoxFuture<'a, Vec<Joined>>;
-
-    /// The SFU identities the participants may join under, with whose each is. A client that
-    /// joins under a hashed identity (MSC4195) is found only through these. Empty when the
-    /// source cannot tell.
-    fn identities(&self) -> BoxFuture<'_, Vec<(String, ParticipantId)>> {
-        Box::pin(async { Vec::new() })
     }
 }
 

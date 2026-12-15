@@ -12,7 +12,7 @@ pub mod members;
 pub mod mic_muted;
 pub mod owner;
 pub mod panel;
-pub mod participants;
+pub use photon_core::call::participants;
 pub mod picture;
 pub mod pop_out;
 pub mod presence;
