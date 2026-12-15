@@ -57,7 +57,7 @@ use elementium_platform::encoded_share::EncodedShareOpenError;
 
 /// What the user asked of the call controls. A UI writes these; whatever owns the
 /// [`CallControls`] applies them with [`CallControls::apply`].
-#[derive(Message, Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallControlRequest {
     SetMuted(bool),
     SetCameraOn(bool),
@@ -101,6 +101,23 @@ pub enum CallControlRequest {
     Leave,
 }
 
+/// A [`CallControlRequest`] as a Bevy message: the plain request is what the call task takes,
+/// and this wrapper is what a UI writes.
+#[derive(Message, Debug, Clone, PartialEq, Eq, Deref)]
+pub struct CallControlMsg(pub CallControlRequest);
+
+impl From<CallControlRequest> for CallControlMsg {
+    fn from(request: CallControlRequest) -> Self {
+        Self(request)
+    }
+}
+
+impl From<CallControlMsg> for CallControlRequest {
+    fn from(message: CallControlMsg) -> Self {
+        message.0
+    }
+}
+
 /// What the controls show right now.
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
@@ -140,7 +157,7 @@ pub struct ControlsPlugin;
 
 impl Plugin for ControlsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<CallControlRequest>()
+        app.add_message::<CallControlMsg>()
             .init_resource::<ControlsStatus>();
     }
 }

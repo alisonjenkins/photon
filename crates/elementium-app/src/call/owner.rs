@@ -40,7 +40,9 @@ use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use futures_util::future::{Either, select};
 
-use super::controls::{CallControlRequest, CallControls, ControlsPlugin, ControlsStatus};
+use super::controls::{
+    CallControlMsg, CallControlRequest, CallControls, ControlsPlugin, ControlsStatus,
+};
 use super::diagnostics::DiagnosticsReporter;
 use super::keys::{KeyExchange, KeyState};
 use super::members::{CallMembers, Speaking};
@@ -968,13 +970,13 @@ fn start_calls(
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn forward_requests(mut requests: MessageReader<CallControlRequest>, owner: Res<CallOwner>) {
+fn forward_requests(mut requests: MessageReader<CallControlMsg>, owner: Res<CallOwner>) {
     for request in requests.read() {
         let Some(active) = &owner.active else {
             tracing::debug!(?request, "no call to apply the control to");
             continue;
         };
-        if active.requests.unbounded_send(request.clone()).is_err() {
+        if active.requests.unbounded_send(request.0.clone()).is_err() {
             tracing::debug!(?request, "the call ended before the control reached it");
         }
     }

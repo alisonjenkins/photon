@@ -12,7 +12,7 @@
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_app::call::controls::CallControlRequest;
+use elementium_app::call::controls::{CallControlMsg, CallControlRequest};
 use elementium_app::call::owner::CallOwnerPlugin;
 use elementium_app::call::owner::fake::FakeCallHarness;
 use elementium_app::call::state::{CallError, CallState};
@@ -189,7 +189,7 @@ fn a_network_change_reconnects_a_connected_call_at_once() {
     let published_before = harness.published().len();
 
     app.world_mut()
-        .write_message(CallControlRequest::NetworkChanged);
+        .write_message(CallControlMsg::from(CallControlRequest::NetworkChanged));
 
     assert!(
         run_until(&mut app, |w| harness.connects() == 2
@@ -212,7 +212,7 @@ fn a_call_that_gave_up_reconnects_when_the_network_comes_back() {
     )));
 
     app.world_mut()
-        .write_message(CallControlRequest::NetworkChanged);
+        .write_message(CallControlMsg::from(CallControlRequest::NetworkChanged));
 
     assert!(
         run_until(&mut app, |w| harness.connects() == 2

@@ -11,7 +11,7 @@
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_app::call::controls::CallControlRequest;
+use elementium_app::call::controls::{CallControlMsg, CallControlRequest};
 use elementium_app::call::owner::CallOwnerPlugin;
 use elementium_app::call::owner::fake::FakeCallHarness;
 use elementium_app::call::remote::{RemoteMedia, RemoteMediaRes};
@@ -88,10 +88,10 @@ fn a_share_is_offered_and_only_watched_once_chosen() {
     assert_eq!(screen_subscribes(&harness), 0, "subscribed before watching");
 
     app.world_mut()
-        .write_message(CallControlRequest::WatchShare {
+        .write_message(CallControlMsg::from(CallControlRequest::WatchShare {
             user_id: PEER.to_owned(),
             watched: true,
-        });
+        }));
     assert!(
         run_until(&mut app, |w| remote(w).is_watching(PEER)),
         "watching never took"
@@ -130,10 +130,10 @@ fn a_volume_reaches_the_media_as_a_gain() {
     let mut app = connected(&harness);
 
     app.world_mut()
-        .write_message(CallControlRequest::SetVolume {
+        .write_message(CallControlMsg::from(CallControlRequest::SetVolume {
             user_id: PEER.to_owned(),
             percent: 150,
-        });
+        }));
     assert!(
         run_until(&mut app, |w| remote(w).volume(PEER) == 150),
         "the volume never showed: {:?}",
@@ -155,10 +155,10 @@ fn a_share_volume_reaches_the_media_apart_from_the_voice() {
     let mut app = connected(&harness);
 
     app.world_mut()
-        .write_message(CallControlRequest::SetShareVolume {
+        .write_message(CallControlMsg::from(CallControlRequest::SetShareVolume {
             user_id: PEER.to_owned(),
             percent: 50,
-        });
+        }));
     assert!(
         run_until(&mut app, |w| remote(w).share_volume(PEER) == 50),
         "the share volume never showed: {:?}",

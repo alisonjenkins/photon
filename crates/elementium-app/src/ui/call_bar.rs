@@ -44,7 +44,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 
-use crate::call::controls::{CallControlRequest, ControlsStatus};
+use crate::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use crate::call::presence::{CallPresence, hint_text};
 use crate::call::state::CallState;
 use crate::call::{CallJoinRequested, CallStatus};
@@ -510,7 +510,7 @@ pub struct CallBarPlugin;
 
 impl Plugin for CallBarPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<CallControlRequest>()
+        app.add_message::<CallControlMsg>()
             .add_message::<CallJoinRequested>()
             .add_message::<OpenRoomRequested>()
             .init_resource::<RoomOpenState>()
@@ -549,7 +549,7 @@ fn shortcuts(
     keymap: Res<Keymap>,
     call: Res<CallStatus>,
     controls: Res<ControlsStatus>,
-    mut requests: MessageWriter<CallControlRequest>,
+    mut requests: MessageWriter<CallControlMsg>,
 ) {
     for action in CallBarAction::ALL {
         // Leave goes with joining, in `join_shortcut`.
@@ -557,7 +557,7 @@ fn shortcuts(
             && keymap.just_pressed(action.shortcut(), &keys)
             && let Some(request) = press_request(action, &call, &controls)
         {
-            requests.write(request);
+            requests.write(request.into());
         }
     }
 }
@@ -570,7 +570,7 @@ fn join_shortcut(
     (call, room, controls): (Res<CallStatus>, Res<RoomOpenState>, Res<ControlsStatus>),
     mut joins: MessageWriter<CallJoinRequested>,
     mut opens: MessageWriter<OpenRoomRequested>,
-    mut requests: MessageWriter<CallControlRequest>,
+    mut requests: MessageWriter<CallControlMsg>,
 ) {
     if !keymap.just_pressed(Shortcut::JoinOrLeaveCall, &keys) {
         return;
@@ -583,7 +583,7 @@ fn join_shortcut(
             opens.write(back);
         }
         Some(CallShortcut::Leave(leave)) => {
-            requests.write(leave);
+            requests.write(leave.into());
         }
         None => {}
     }
@@ -611,7 +611,7 @@ fn press_the_focused_button(
     focus: Res<UiFocus>,
     call: Res<CallStatus>,
     controls: Res<ControlsStatus>,
-    mut requests: MessageWriter<CallControlRequest>,
+    mut requests: MessageWriter<CallControlMsg>,
 ) {
     if focus.stop != FocusStop::FollowTab
         || !keys.any_just_pressed([KeyCode::Enter, KeyCode::Space])
@@ -619,7 +619,7 @@ fn press_the_focused_button(
         return;
     }
     if let Some(request) = press_request(CallBarAction::FollowTab, &call, &controls) {
-        requests.write(request);
+        requests.write(request.into());
     }
 }
 
@@ -631,7 +631,7 @@ fn clicks(
     call: Res<CallStatus>,
     controls: Res<ControlsStatus>,
     room: Res<RoomOpenState>,
-    mut requests: MessageWriter<CallControlRequest>,
+    mut requests: MessageWriter<CallControlMsg>,
     mut joins: MessageWriter<CallJoinRequested>,
 ) {
     for CallBarClick(point) in clicks.read() {
@@ -639,7 +639,7 @@ fn clicks(
             Some(CallBarTarget::Button(action)) => {
                 if let Some(request) = press_request(action, &call, &controls) {
                     tracing::info!(?action, ?request, "call bar button pressed");
-                    requests.write(request);
+                    requests.write(request.into());
                 }
             }
             Some(CallBarTarget::JoinHint) => {

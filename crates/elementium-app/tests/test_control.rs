@@ -958,7 +958,7 @@ mod call {
 
     fn drive(
         mut joins: MessageReader<CallJoinRequested>,
-        mut requests: MessageReader<CallControlRequest>,
+        mut requests: MessageReader<CallControlMsg>,
         mut owner: NonSendMut<Owner>,
         mut call: ResMut<CallStatus>,
         mut controls: ResMut<ControlsStatus>,
@@ -976,7 +976,7 @@ mod call {
         for request in requests.read() {
             let applied = owner.runtime.block_on(owner.controls.apply(
                 &mut owner.session,
-                request.clone(),
+                request.0.clone(),
                 NOW,
             ));
             // A share that does not start is reported in the status, not a failure of the owner.
@@ -1158,7 +1158,7 @@ mod call {
         let mut app = app_with_call(false);
         run(&mut app, join_command()).unwrap();
         app.world_mut()
-            .write_message(CallControlRequest::SetMuted(true));
+            .write_message(CallControlMsg::from(CallControlRequest::SetMuted(true)));
         app.update();
         let state = media(&mut app);
         assert_eq!(state["call"], json!("Connected"));

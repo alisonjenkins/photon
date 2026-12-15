@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use elementium_app::call::CallStatus;
-use elementium_app::call::controls::{CallControlRequest, ControlsStatus};
+use elementium_app::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use elementium_app::call::members::{CallMembers, Speaking};
 use elementium_app::call::mic_muted::MicMuted;
 use elementium_app::call::remote::{RemoteMedia, RemoteMediaRes, RemotePlayback};
@@ -952,12 +952,12 @@ fn fake_call(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn watch_or_stop(
-    mut requests: MessageReader<CallControlRequest>,
+    mut requests: MessageReader<CallControlMsg>,
     mut roster: ResMut<TileRoster>,
     mut remote: ResMut<RemoteMediaRes>,
 ) {
     for request in requests.read() {
-        let CallControlRequest::WatchShare { user_id, watched } = request else {
+        let CallControlRequest::WatchShare { user_id, watched } = &request.0 else {
             continue;
         };
         remote.watching.retain(|user| user != user_id);

@@ -11,7 +11,7 @@ use elementium_app::call::members::SpeakingRes;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_app::call::controls::CallControlRequest;
+use elementium_app::call::controls::{CallControlMsg, CallControlRequest};
 use elementium_app::call::members::Speaking;
 use elementium_app::call::owner::CallOwnerPlugin;
 use elementium_app::call::owner::fake::FakeCallHarness;
@@ -88,7 +88,8 @@ fn speakers_reach_the_app_follow_changes_and_clear_on_leave() {
         speaking(app.world())
     );
 
-    app.world_mut().write_message(CallControlRequest::Leave);
+    app.world_mut()
+        .write_message(CallControlMsg::from(CallControlRequest::Leave));
     assert!(
         run_until(&mut app, |w| speaking(w).participants().is_empty()),
         "speakers stayed after leaving: {:?}",

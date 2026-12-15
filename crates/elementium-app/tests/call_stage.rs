@@ -15,7 +15,7 @@ use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use elementium_app::call::CallJoinRequested;
-use elementium_app::call::controls::CallControlRequest;
+use elementium_app::call::controls::{CallControlMsg, CallControlRequest};
 use elementium_app::call::owner::CallOwnerPlugin;
 use elementium_app::call::owner::fake::FakeCallBuilder;
 use elementium_app::call::picture::TileMaterial;
@@ -125,7 +125,8 @@ fn the_quad_shows_the_tiles_image_and_only_the_local_one_is_mirrored() {
 #[test]
 fn leaving_the_call_removes_the_tiles_and_their_quads() {
     let mut app = in_call();
-    app.world_mut().write_message(CallControlRequest::Leave);
+    app.world_mut()
+        .write_message(CallControlMsg::from(CallControlRequest::Leave));
     assert!(
         run_until(&mut app, |w| w.query::<&VideoTile>().iter(w).count() == 0
             && w.query::<&Mesh3d>().iter(w).count() == 0),
@@ -139,9 +140,7 @@ fn material_modified(
     cursor: &mut MessageCursor<AssetEvent<TileMaterial>>,
     id: AssetId<TileMaterial>,
 ) -> bool {
-    let messages = app
-        .world()
-        .resource::<Messages<AssetEvent<TileMaterial>>>();
+    let messages = app.world().resource::<Messages<AssetEvent<TileMaterial>>>();
     cursor
         .read(messages)
         .fold(false, |seen, event| seen | event.is_modified(id))

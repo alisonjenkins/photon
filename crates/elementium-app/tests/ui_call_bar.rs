@@ -6,7 +6,7 @@
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use elementium_app::call::controls::{CallControlRequest, ControlsStatus};
+use elementium_app::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use elementium_app::call::presence::CallPresence;
 use elementium_app::call::state::{CallState, JoiningProgress, LeavingProgress};
 use elementium_app::call::{CallJoinRequested, CallStatus};
@@ -28,8 +28,9 @@ use elementium_types::CorrelationId;
 #[derive(Resource, Default)]
 struct Sent(Vec<CallControlRequest>);
 
-fn collect(mut requests: MessageReader<CallControlRequest>, mut sent: ResMut<Sent>) {
-    sent.0.extend(requests.read().cloned());
+fn collect(mut requests: MessageReader<CallControlMsg>, mut sent: ResMut<Sent>) {
+    sent.0
+        .extend(requests.read().map(|message| message.0.clone()));
 }
 
 fn app_in(state: CallState) -> App {

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_app::call::controls::CallControlRequest;
+use elementium_app::call::controls::{CallControlMsg, CallControlRequest};
 use elementium_app::call::owner::CallOwnerPlugin;
 use elementium_app::call::real::RealCallBuilder;
 use elementium_app::call::state::{CallError, CallState};
@@ -64,7 +64,8 @@ fn a_port_with_no_homeserver_fails_the_join_with_a_reason_and_leaving_clears_it(
     };
     assert!(reason.contains("Calling"), "{reason}");
 
-    app.world_mut().write_message(CallControlRequest::Leave);
+    app.world_mut()
+        .write_message(CallControlMsg::from(CallControlRequest::Leave));
     let idle = run_until(&mut app, |world| {
         world.resource::<CallStatus>().state == CallState::Idle
     });

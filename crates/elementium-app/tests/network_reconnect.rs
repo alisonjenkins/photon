@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use elementium_app::call::controls::CallControlRequest;
+use elementium_app::call::controls::{CallControlMsg, CallControlRequest};
 use elementium_app::client_bridge::{AuthState, ClientHandle, SignInRequested};
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
 use elementium_app::network::{NetworkChanges, NetworkPlugin, SETTLE};
@@ -31,10 +31,11 @@ const TICK: Duration = Duration::from_millis(250);
 struct CallRequests(Vec<CallControlRequest>);
 
 fn record_call_requests(
-    mut requests: MessageReader<CallControlRequest>,
+    mut requests: MessageReader<CallControlMsg>,
     mut seen: ResMut<CallRequests>,
 ) {
-    seen.0.extend(requests.read().cloned());
+    seen.0
+        .extend(requests.read().map(|message| message.0.clone()));
 }
 
 fn app(client: &FakeClient, watch: &FakeNetworkWatch) -> App {

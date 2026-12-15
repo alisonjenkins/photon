@@ -16,7 +16,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use elementium_platform::{BoxAny, NetworkWatch};
 
-use crate::call::controls::CallControlRequest;
+use crate::call::controls::{CallControlMsg, CallControlRequest};
 use crate::client_bridge::{AuthState, BridgeSet, ClientHandle};
 use crate::runtime::AsyncBridge;
 
@@ -54,7 +54,7 @@ impl NetworkPlugin {
             }
         }
         app.insert_resource(changes)
-            .add_message::<CallControlRequest>()
+            .add_message::<CallControlMsg>()
             .add_systems(Update, react_to_network_change.after(BridgeSet));
     }
 }
@@ -97,7 +97,7 @@ fn react_to_network_change(
     auth: Option<Res<AuthState>>,
     client: Option<Res<ClientHandle>>,
     bridge: Option<Res<AsyncBridge>>,
-    mut calls: MessageWriter<CallControlRequest>,
+    mut calls: MessageWriter<CallControlMsg>,
     next: Option<ResMut<crate::redraw::NextFrame>>,
 ) {
     let now = time.elapsed();
@@ -127,5 +127,5 @@ fn react_to_network_change(
         bridge.spawn(client.port().restart_sync(), |(), _world: &mut World| {});
     }
     // Reaches the call only while there is one; otherwise it is dropped.
-    calls.write(CallControlRequest::NetworkChanged);
+    calls.write(CallControlMsg::from(CallControlRequest::NetworkChanged));
 }

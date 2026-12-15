@@ -18,7 +18,7 @@ use bevy::ui::UiTargetCamera;
 use elementium_platform::call_media::{TrackId, TrackKind};
 
 use crate::call::CallStatus;
-use crate::call::controls::{CallControlRequest, ControlsStatus};
+use crate::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use crate::call::remote::{RemoteMedia, RemoteMediaRes};
 use crate::call::stage::{
     CellKind, ShownFocus, StageFocus, StageSlot, StageSlots, cell_in_pixels, chip_in, fit,
@@ -623,10 +623,10 @@ fn spawn_watch_button<'a>(
     button.observe(
         move |mut click: On<PointerClick>,
               remote: Res<RemoteMediaRes>,
-              mut requests: MessageWriter<CallControlRequest>| {
+              mut requests: MessageWriter<CallControlMsg>| {
             click.propagate(false);
             if click.button == PointerButton::Primary {
-                requests.write(chip_request(&remote, &user, ChipAction::ToggleWatch));
+                requests.write(chip_request(&remote, &user, ChipAction::ToggleWatch).into());
             }
         },
     );
@@ -948,9 +948,9 @@ fn volume_bar(row: &mut ChildSpawnerCommands, percent: u16, user: &str, of: Volu
                 )],
             ))
             .observe(
-                move |_: On<PointerClick>, mut requests: MessageWriter<CallControlRequest>| {
+                move |_: On<PointerClick>, mut requests: MessageWriter<CallControlMsg>| {
                     let percent = step_percent(step);
-                    requests.write(match of {
+                    requests.write(CallControlMsg::from(match of {
                         VolumeOf::Voice => CallControlRequest::SetVolume {
                             user_id: user.clone(),
                             percent,
@@ -959,7 +959,7 @@ fn volume_bar(row: &mut ChildSpawnerCommands, percent: u16, user: &str, of: Volu
                             user_id: user.clone(),
                             percent,
                         },
-                    });
+                    }));
                 },
             );
         }
@@ -981,22 +981,18 @@ const fn percent_of_parent() -> Val {
 
 fn mute_clicked(
     user: String,
-) -> impl FnMut(
-    On<PointerClick>,
-    Res<RemoteMediaRes>,
-    ResMut<MutedForMe>,
-    MessageWriter<CallControlRequest>,
-) {
+) -> impl FnMut(On<PointerClick>, Res<RemoteMediaRes>, ResMut<MutedForMe>, MessageWriter<CallControlMsg>)
+{
     move |_, remote, mut muted, mut requests| {
-        requests.write(toggle_mute(&remote, &mut muted, &user));
+        requests.write(toggle_mute(&remote, &mut muted, &user).into());
     }
 }
 
 fn watch_clicked(
     user: String,
-) -> impl FnMut(On<PointerClick>, Res<RemoteMediaRes>, MessageWriter<CallControlRequest>) {
+) -> impl FnMut(On<PointerClick>, Res<RemoteMediaRes>, MessageWriter<CallControlMsg>) {
     move |_, remote, mut requests| {
-        requests.write(chip_request(&remote, &user, ChipAction::ToggleWatch));
+        requests.write(chip_request(&remote, &user, ChipAction::ToggleWatch).into());
     }
 }
 

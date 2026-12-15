@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use elementium_client::{BackupStatus, EncryptionStatus, RecoveryStatus};
 
 use crate::call::CallStatus;
-use crate::call::controls::CallControlRequest;
+use crate::call::controls::{CallControlMsg, CallControlRequest};
 use crate::client_bridge::{AuthState, SignOutRequested};
 use crate::ui::call_bar::held_call_room;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
@@ -69,7 +69,7 @@ impl Plugin for SignOutPlugin {
             .add_message::<CloseSignOut>()
             .add_message::<ConfirmSignOut>()
             .add_message::<SignOutRequested>()
-            .add_message::<CallControlRequest>()
+            .add_message::<CallControlMsg>()
             .init_resource::<Keymap>()
             .init_resource::<SignOutCard>()
             .init_resource::<CallStatus>()
@@ -195,7 +195,7 @@ fn confirm(
     call: Res<CallStatus>,
     time: Res<Time>,
     mut card: ResMut<SignOutCard>,
-    mut leaves: MessageWriter<CallControlRequest>,
+    mut leaves: MessageWriter<CallControlMsg>,
     mut sign_outs: MessageWriter<SignOutRequested>,
 ) {
     if confirms.read().count() == 0 || !panels.sign_out || *card != SignOutCard::Asking {
@@ -203,7 +203,7 @@ fn confirm(
     }
     if let Some(room_id) = held_call_room(&call) {
         tracing::info!(%room_id, "leaving the call before signing out");
-        leaves.write(CallControlRequest::Leave);
+        leaves.write(CallControlMsg::from(CallControlRequest::Leave));
         *card = SignOutCard::LeavingCall {
             since: time.elapsed(),
         };

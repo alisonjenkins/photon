@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use elementium_app::call::controls::{
-    CallControlRequest, CallControls, ControlsError, ControlsPlugin, ControlsStatus,
+    CallControlMsg, CallControlRequest, CallControls, ControlsError, ControlsPlugin, ControlsStatus,
 };
 use elementium_app::call::session::{CallSession, CallSessionConfig, LeaveReport, MembershipPort};
 use elementium_app::call::state::{CallState, ReconnectPolicy};
@@ -201,7 +201,7 @@ struct Rig {
 
 /// Applies each request message to the call, as the app's call scene will.
 fn drive(
-    mut requests: MessageReader<CallControlRequest>,
+    mut requests: MessageReader<CallControlMsg>,
     mut harness: NonSendMut<Harness>,
     mut status: ResMut<ControlsStatus>,
 ) {
@@ -209,7 +209,7 @@ fn drive(
     for request in requests.read() {
         let outcome = harness.runtime.block_on(harness.controls.apply(
             &mut harness.session,
-            request.clone(),
+            request.0.clone(),
             NOW,
         ));
         match outcome {
@@ -293,7 +293,7 @@ fn joined_call() -> (App, Rig) {
 }
 
 fn send(app: &mut App, request: CallControlRequest) {
-    app.world_mut().write_message(request);
+    app.world_mut().write_message(CallControlMsg::from(request));
     app.update();
 }
 
