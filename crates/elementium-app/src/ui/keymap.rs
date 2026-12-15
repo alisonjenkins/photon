@@ -684,6 +684,138 @@ mod tests {
         assert!(!keymap.just_pressed(Shortcut::SignOut, &keys));
     }
 
+    /// Every default chord as each platform writes it. Pinned so moving the table out of the
+    /// app cannot change what the help card and settings page show.
+    #[test]
+    fn every_default_label_is_pinned() {
+        use Shortcut as S;
+        let expected: [(Shortcut, &str, &str); 24] = [
+            (S::QuickSwitcher, "Ctrl+K", "\u{2318}K"),
+            (S::PreviousRoom, "Alt+\u{2191}", "\u{2325}\u{2191}"),
+            (S::NextRoom, "Alt+\u{2193}", "\u{2325}\u{2193}"),
+            (
+                S::PreviousUnreadRoom,
+                "Alt+Shift+\u{2191}",
+                "\u{2325}\u{21e7}\u{2191}",
+            ),
+            (
+                S::NextUnreadRoom,
+                "Alt+Shift+\u{2193}",
+                "\u{2325}\u{21e7}\u{2193}",
+            ),
+            (S::ShortcutsHelp, "Ctrl+/", "\u{2318}/"),
+            (S::OpenSettings, "Ctrl+,", "\u{2318},"),
+            (S::StartChat, "Ctrl+Shift+K", "\u{21e7}\u{2318}K"),
+            (S::CreateRoom, "Ctrl+Shift+N", "\u{21e7}\u{2318}N"),
+            (S::Upload, "Ctrl+Shift+U", "\u{21e7}\u{2318}U"),
+            (S::ToggleMicrophone, "Ctrl+Shift+M", "\u{21e7}\u{2318}M"),
+            (S::ToggleCamera, "Ctrl+Shift+O", "\u{21e7}\u{2318}O"),
+            (S::ToggleScreenShare, "Ctrl+Shift+E", "\u{21e7}\u{2318}E"),
+            (
+                S::ToggleObsShare,
+                "Ctrl+Alt+Shift+E",
+                "\u{2325}\u{21e7}\u{2318}E",
+            ),
+            (S::ToggleShareAudio, "Ctrl+Shift+A", "\u{21e7}\u{2318}A"),
+            (S::FollowActiveTab, "Ctrl+Shift+F", "\u{21e7}\u{2318}F"),
+            (S::JoinOrLeaveCall, "Ctrl+Shift+H", "\u{21e7}\u{2318}H"),
+            (S::DevicePicker, "Ctrl+Shift+G", "\u{21e7}\u{2318}G"),
+            (S::ToggleRoomList, "Ctrl+Shift+B", "\u{21e7}\u{2318}B"),
+            (S::ToggleWatchChat, "Ctrl+.", "\u{2318}."),
+            (
+                S::VerifyDevice,
+                "Ctrl+Alt+Shift+V",
+                "\u{2325}\u{21e7}\u{2318}V",
+            ),
+            (S::Recovery, "Ctrl+Alt+Shift+R", "\u{2325}\u{21e7}\u{2318}R"),
+            (S::SignOut, "Ctrl+Alt+Shift+O", "\u{2325}\u{21e7}\u{2318}O"),
+            (
+                S::SaveDiagnostics,
+                "Ctrl+Alt+Shift+D",
+                "\u{2325}\u{21e7}\u{2318}D",
+            ),
+        ];
+        let pc = Keymap::with_style(ModifierStyle::Pc);
+        let mac = Keymap::with_style(ModifierStyle::Mac);
+        for (shortcut, on_pc, on_mac) in expected {
+            assert_eq!(pc.label(shortcut).as_deref(), Some(on_pc), "{shortcut:?}");
+            assert_eq!(mac.label(shortcut).as_deref(), Some(on_mac), "{shortcut:?}");
+        }
+        let listed: std::collections::HashSet<Shortcut> =
+            expected.iter().map(|&(shortcut, _, _)| shortcut).collect();
+        assert_eq!(listed.len(), Shortcut::ALL.len());
+    }
+
+    /// The name of every key a chord can use today.
+    #[test]
+    fn every_key_name_is_pinned() {
+        use KeyCode as K;
+        let letters = [
+            K::KeyA,
+            K::KeyB,
+            K::KeyC,
+            K::KeyD,
+            K::KeyE,
+            K::KeyF,
+            K::KeyG,
+            K::KeyH,
+            K::KeyI,
+            K::KeyJ,
+            K::KeyK,
+            K::KeyL,
+            K::KeyM,
+            K::KeyN,
+            K::KeyO,
+            K::KeyP,
+            K::KeyQ,
+            K::KeyR,
+            K::KeyS,
+            K::KeyT,
+            K::KeyU,
+            K::KeyV,
+            K::KeyW,
+            K::KeyX,
+            K::KeyY,
+            K::KeyZ,
+        ];
+        for (key, name) in letters.into_iter().zip('A'..='Z') {
+            assert_eq!(key_name(key), name.to_string());
+        }
+        let digits = [
+            K::Digit0,
+            K::Digit1,
+            K::Digit2,
+            K::Digit3,
+            K::Digit4,
+            K::Digit5,
+            K::Digit6,
+            K::Digit7,
+            K::Digit8,
+            K::Digit9,
+        ];
+        for (key, name) in digits.into_iter().zip('0'..='9') {
+            assert_eq!(key_name(key), name.to_string());
+        }
+        for (key, name) in [
+            (K::ArrowUp, "\u{2191}"),
+            (K::ArrowDown, "\u{2193}"),
+            (K::ArrowLeft, "\u{2190}"),
+            (K::ArrowRight, "\u{2192}"),
+            (K::Slash, "/"),
+            (K::Period, "."),
+            (K::Comma, ","),
+            (K::Equal, "="),
+            (K::Minus, "-"),
+            (K::Escape, "Esc"),
+            (K::Enter, "Enter"),
+            (K::Space, "Space"),
+            (K::Tab, "Tab"),
+            (K::F11, "F11"),
+        ] {
+            assert_eq!(key_name(key), name, "{key:?}");
+        }
+    }
+
     #[test]
     fn every_shortcut_is_listed_once_and_grouped() {
         let seen: std::collections::HashSet<Shortcut> = Shortcut::ALL.into_iter().collect();
