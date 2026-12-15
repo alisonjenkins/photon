@@ -20,6 +20,7 @@ pub mod session;
 pub mod settings;
 pub mod share;
 pub mod sounds;
+pub mod strings;
 pub mod timeline;
 
 pub use core_api::PhotonCore;
