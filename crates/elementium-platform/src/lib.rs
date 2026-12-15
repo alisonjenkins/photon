@@ -8,6 +8,7 @@
 // flat and read better there.
 #![allow(clippy::module_name_repetitions)]
 
+pub mod call_encode;
 pub mod call_media;
 pub mod capture;
 pub mod codec;
@@ -30,6 +31,9 @@ pub mod xr;
 /// The source carried by an error variant. `Send + Sync` so errors cross threads natively.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
+pub use call_encode::{
+    CallAudioEncoder, CallEncoders, CallPacket, CallVideoConfig, CallVideoEncoder,
+};
 pub use call_media::{
     CallMediaBackend, CallMediaCaps, ConnectError, FrameSlot, KeyframeRequests, MediaSession,
     MediaWriter, PublishSpec, SessionError, SfuGrant, TransportStats, WriteError,
