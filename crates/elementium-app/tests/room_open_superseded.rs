@@ -10,10 +10,10 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use elementium_app::client_bridge::{
-    ClientBridgePlugin, ClientHandle, OpenRoomRequested, RoomOpenState,
+    AuthState, ClientBridgePlugin, ClientHandle, OpenRoomRequested, RoomOpenState, SignInRequested,
 };
 use elementium_app::client_port::{
-    AccountInfo, ClientPort, ClientPortError, OpenedRoom, PasswordSignIn, SsoSignIn,
+    AccountInfo, ClientPort, ClientPortError, OpenedRoom, Password, PasswordSignIn, SsoSignIn,
     TimelineUpdate, VerificationCommand, VerificationUpdate,
 };
 use elementium_app::client_port::{
@@ -21,7 +21,7 @@ use elementium_app::client_port::{
     TypingPort,
 };
 use elementium_app::runtime::RuntimePlugin;
-use elementium_client::{EncryptionStatus, ListDiff, RecoveryKey, RoomSummary};
+use elementium_client::{CorrelationId, EncryptionStatus, ListDiff, RecoveryKey, RoomSummary};
 use elementium_platform::BoxFuture;
 use tokio::sync::oneshot;
 
@@ -29,7 +29,8 @@ const ROOM: &str = "!a:example.org";
 
 type Opened = Result<OpenedRoom, ClientPortError>;
 
-/// A port whose `open_room` answers when the test says so. Nothing else is used.
+/// A port whose `open_room` answers when the test says so. It also signs in, because only a
+/// signed-in session opens rooms. Nothing else is used.
 #[derive(Default)]
 struct HeldOpens {
     answers: Mutex<VecDeque<oneshot::Sender<Opened>>>,
@@ -61,7 +62,12 @@ impl SessionPort for HeldOpens {
         &self,
         _request: PasswordSignIn,
     ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
-        unused()
+        Box::pin(async {
+            Ok(AccountInfo {
+                user_id: "@me:example.org".to_owned(),
+                session_id: CorrelationId::new(),
+            })
+        })
     }
 
     fn sign_in_sso(
@@ -158,6 +164,22 @@ fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
     true
 }
 
+fn sign_in(app: &mut App) {
+    app.world_mut()
+        .write_message(SignInRequested(PasswordSignIn {
+            homeserver: "https://example.org".to_owned(),
+            username: "me".to_owned(),
+            password: Password::new("not-a-real-password".to_owned()),
+        }));
+    assert!(
+        run_until(app, |world| matches!(
+            world.resource::<AuthState>(),
+            AuthState::SignedIn(_)
+        )),
+        "the session signed in"
+    );
+}
+
 fn ask_for_room(app: &mut App, port: &HeldOpens, opens_so_far: usize) {
     app.world_mut().write_message(OpenRoomRequested {
         room_id: ROOM.to_owned(),
@@ -175,6 +197,7 @@ fn a_superseded_open_leaves_the_room_opening_until_the_later_open_answers() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, RuntimePlugin, ClientBridgePlugin))
         .insert_resource(ClientHandle::new(handle));
+    sign_in(&mut app);
     ask_for_room(&mut app, &port, 0);
     ask_for_room(&mut app, &port, 1);
 

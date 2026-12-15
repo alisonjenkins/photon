@@ -67,8 +67,10 @@ fn every_backend_it_returns_is_traced() {
 }
 
 // Tests run with the session bus pointed nowhere, so Secret Service is unreachable here.
+// An unreachable keyring is a backend failure with its cause, not "locked": calling it
+// locked hid the real cause from the log.
 #[test]
-fn without_secret_service_the_secret_store_stays_closed_until_it_has_a_passphrase() {
+fn without_secret_service_the_secret_store_reports_the_keyring_as_unavailable() {
     let backends = PlatformBackends::builder()
         .correlation_id(CorrelationId::new())
         .build();
@@ -81,8 +83,8 @@ fn without_secret_service_the_secret_store_stays_closed_until_it_has_a_passphras
     let result = capture.run(|| runtime.block_on(secrets.get("session")));
 
     assert!(
-        matches!(result, Err(SecretGetError::Locked)),
-        "expected Locked, got {result:?}"
+        matches!(result, Err(SecretGetError::Backend { .. })),
+        "expected a backend failure, got {result:?}"
     );
     assert!(capture.find_span("secret.get").is_some());
 }
