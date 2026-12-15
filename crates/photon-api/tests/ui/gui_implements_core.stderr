@@ -1,7 +1,7 @@
 error[E0432]: unresolved import `photon_api::sealed`
-  --> tests/ui/gui_implements_core.rs:10:17
+  --> tests/ui/gui_implements_core.rs:11:17
    |
-10 | use photon_api::sealed::Sealed;
+11 | use photon_api::sealed::Sealed;
    |                 ^^^^^^ could not find `sealed` in `photon_api`
    |
 note: found an item that was configured out
@@ -13,9 +13,9 @@ note: found an item that was configured out
    |         ^^^^^^
 
 error[E0277]: the trait bound `Gui: photon_api::core_api::private::Sealed` is not satisfied
-  --> tests/ui/gui_implements_core.rs:33:21
+  --> tests/ui/gui_implements_core.rs:30:21
    |
-33 | impl PhotonCore for Gui {}
+30 | impl PhotonCore for Gui {}
    |                     ^^^ unsatisfied trait bound
    |
 help: the trait `photon_api::core_api::private::Sealed` is not implemented for `Gui`
