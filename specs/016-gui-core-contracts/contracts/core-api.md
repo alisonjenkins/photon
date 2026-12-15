@@ -11,8 +11,16 @@ impl<T> PhotonCore for T where T: sealed::Sealed + SessionApi + RoomsApi + Timel
 
 pub trait SessionApi {
     fn session(&self) -> &Observable<SessionVm>;
-    fn restore(&self) -> impl Future<Output = SessionSlot> + MaybeSend;
-    // typestate transitions are methods on Session<S>, see data-model.md
+    fn restore(&self, s: Session<SignedOut>) -> BoxFuture<SessionSlot>;
+    fn sign_in_password(&self, s: Session<SignedOut>, r: PasswordSignIn)
+        -> BoxFuture<Result<Session<SignedIn>, SignInFailed>>;
+    fn sign_in_sso(&self, s: Session<SignedOut>, r: SsoSignIn)
+        -> BoxFuture<Result<Session<SignedIn>, SignInFailed>>;
+    fn cancel_sign_in(&self);
+    fn replace_sign_in(&self);
+    fn sign_out(&self, s: Session<SignedIn>) -> BoxFuture<SignedOutAgain>;
+    fn poll_session_ended(&self, s: Session<SignedIn>) -> SessionPoll;
+    // Core::new returns (Core, Session<SignedOut>); see research R16
 }
 
 pub trait RoomsApi {

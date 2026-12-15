@@ -5,7 +5,9 @@ use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
-use photon_api::session::{Password, PasswordSignIn, Session, SessionApi, SessionSlot, SignedIn};
+use photon_api::session::{
+    Password, PasswordSignIn, Session, SessionApi, SessionSlot, SignedIn, SignedOut,
+};
 use photon_core::FakeCore;
 
 pub fn block_on<T>(future: impl Future<Output = T>) -> T {
@@ -19,10 +21,16 @@ pub fn block_on<T>(future: impl Future<Output = T>) -> T {
     }
 }
 
-/// A signed-in session of `core`. The one place the tests obtain a session, so a change to
-/// how sessions are built touches this function only.
-pub fn signed_in(core: &FakeCore, user: &str, password: &str) -> Session<SignedIn> {
-    let SessionSlot::SignedOut(session) = block_on(core.restore()) else {
+/// A signed-in session of `core`, from the entry token `Core::new` handed out with it. The
+/// one place the tests obtain a session, so a change to how sessions are built touches this
+/// function only.
+pub fn signed_in(
+    core: &FakeCore,
+    entry: Session<SignedOut>,
+    user: &str,
+    password: &str,
+) -> Session<SignedIn> {
+    let SessionSlot::SignedOut(session) = block_on(core.restore(entry)) else {
         panic!("a fresh core restored a session");
     };
     let request = PasswordSignIn {

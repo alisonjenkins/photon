@@ -35,8 +35,8 @@ fn every_request_runs_in_its_own_span() {
     let client = FakeClient::new()
         .with_account(USER, SECRET)
         .with_room(invited, vec![]);
-    let core: FakeCore = Core::new(FakePort::new(client));
-    let session = signed_in(&core, USER, SECRET);
+    let (core, entry): (FakeCore, _) = Core::new(FakePort::new(client));
+    let session = signed_in(&core, entry, USER, SECRET);
 
     block_on(core.start_room_list(&session)).expect("the list opens");
     core.poll_room_list(&session);

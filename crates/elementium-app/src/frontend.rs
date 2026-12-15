@@ -9,6 +9,7 @@ use photon_api::Frontend;
 use photon_api::frontend::{NotYetMoved, Unsupported};
 
 use crate::ui::room_list::RoomListPanel;
+use crate::ui::composer::ComposerPanel;
 use crate::ui::sign_in::SignInPanel;
 
 /// An area that still runs on the old Bevy-side logic.
@@ -20,7 +21,7 @@ pub struct BevyFrontend {
     sign_in: SignInPanel,
     room_list: RoomListPanel,
     timeline: Pending,
-    composer: Pending,
+    composer: ComposerPanel,
     encryption: Pending,
     call: Pending,
     screen_share: Pending,
@@ -36,7 +37,7 @@ impl BevyFrontend {
             sign_in: SignInPanel::new(),
             room_list: RoomListPanel::new(),
             timeline: Unsupported::new(),
-            composer: Unsupported::new(),
+            composer: ComposerPanel::new(),
             encryption: Unsupported::new(),
             call: Unsupported::new(),
             screen_share: Unsupported::new(),
@@ -51,7 +52,7 @@ impl Frontend for BevyFrontend {
     type SignIn = SignInPanel;
     type RoomList = RoomListPanel;
     type Timeline = Pending;
-    type Composer = Pending;
+    type Composer = ComposerPanel;
     type Encryption = Pending;
     type Call = Pending;
     type ScreenShare = Pending;
@@ -136,10 +137,10 @@ mod tests {
     }
 
     #[test]
-    fn only_sign_in_and_the_room_list_have_moved_behind_the_contract() {
+    fn only_sign_in_the_room_list_and_composer_have_moved_behind_the_contract() {
         assert_eq!(
             supported_areas::<BevyFrontend>(),
-            vec!["sign_in", "room_list"]
+            vec!["sign_in", "room_list", "composer"]
         );
     }
 
@@ -160,5 +161,19 @@ mod tests {
         };
         gui.sign_in().show_session(&failed);
         assert_eq!(gui.sign_in().shown(), &failed);
+    }
+
+    #[test]
+    fn the_composer_panel_keeps_the_draft_it_is_shown() {
+        use photon_api::DraftId;
+        use photon_api::drafts::DraftVm;
+
+        let mut gui = BevyFrontend::new();
+        let draft = DraftVm {
+            text: "half a thought".into(),
+            mentions: [].into(),
+        };
+        gui.composer().show_draft(&DraftId::SearchQuery, &draft);
+        assert_eq!(gui.composer().shown(&DraftId::SearchQuery), Some(&draft));
     }
 }

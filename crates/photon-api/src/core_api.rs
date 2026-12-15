@@ -74,10 +74,7 @@ mod tests {
         fn session(&self) -> &crate::Observable<SessionVm> {
             unimplemented!()
         }
-        fn start(&self) -> Session<SignedOut> {
-            Session::signed_out()
-        }
-        fn restore(&self) -> BoxFuture<SessionSlot> {
+        fn restore(&self, _: Session<SignedOut>) -> BoxFuture<SessionSlot> {
             unimplemented!()
         }
         fn sign_in_password(
@@ -95,6 +92,7 @@ mod tests {
             unimplemented!()
         }
         fn cancel_sign_in(&self) {}
+        fn replace_sign_in(&self) {}
         fn sign_out(&self, _: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
             unimplemented!()
         }
@@ -149,7 +147,22 @@ mod tests {
         }
     }
     impl TimelineApi for Fake {}
-    impl DraftsApi for Fake {}
+    impl DraftsApi for Fake {
+        fn draft(&self, _: &crate::DraftId) -> crate::drafts::DraftVm {
+            unimplemented!()
+        }
+        fn edit_draft(
+            &self,
+            _: &crate::DraftId,
+            _: crate::drafts::DraftEdit,
+        ) -> Result<crate::drafts::DraftVm, crate::drafts::DraftError> {
+            unimplemented!()
+        }
+        fn clear_draft(&self, _: &crate::DraftId) {}
+        fn composer_draft_id(&self, _: &str, _: Option<&str>) -> crate::DraftId {
+            unimplemented!()
+        }
+    }
     impl EncryptionApi for Fake {}
     impl CallApi for Fake {}
     impl ShareApi for Fake {}

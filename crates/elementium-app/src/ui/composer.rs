@@ -6,23 +6,27 @@
 //! as text under the field.
 //!
 //! There is one field, shared by every room and thread. What is typed and not yet sent stays
-//! with the room or thread it was written in ([`ComposerDrafts`]): opening another one puts
-//! its own text in the field, so a draft never goes to the wrong room.
+//! with the room or thread it was written in, as a draft the core owns: opening another one
+//! points the field at that draft ([`DraftField`]), so a draft never goes to the wrong room.
 //!
-//! The field is a Bevy `EditableText` marked [`ComposerInput`]. Which keys reach it is the
-//! focus model's business ([`UiFocus`]); this module only reads the keys while the composer
-//! has the focus.
+//! The field is a Bevy `EditableText` marked [`ComposerInput`]: an editor that draws the text
+//! and takes the keys. Which keys reach it is the focus model's business ([`UiFocus`]); this
+//! module only reads the keys while the composer has the focus.
 
 use std::collections::HashMap;
 
 use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle, TextEdit};
 use bevy::ui_widgets::TextInput;
+use photon_api::DraftId;
+use photon_api::drafts::{DraftVm, DraftsApi};
+use photon_api::frontend::ComposerView;
 
 use crate::client_bridge::{
-    EditMessageRequested, OutgoingState, RoomOpenState, SendFileRequested, SendMessageRequested,
-    ThreadState,
+    ClientHandle, EditMessageRequested, OutgoingState, RoomOpenState, SendFileRequested,
+    SendMessageRequested, ThreadState,
 };
+use crate::ui::draft_sync::{DraftField, DraftSyncSet};
 use crate::ui::edit::EditDraft;
 use crate::ui::focus::{FocusSet, FocusStop, UiFocus};
 use crate::ui::mentions::MentionDraft;
@@ -55,45 +59,60 @@ pub struct SubmitComposer;
 #[derive(Resource, Debug, Default)]
 struct SentText {
     text: Option<String>,
-    to: Option<DraftKey>,
+    to: Option<DraftId>,
     reply: Option<String>,
 }
 
-/// Where the composer's text goes: a room, or a thread in it.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct DraftKey {
-    room_id: String,
-    thread_root: Option<String>,
+/// The composer as the contract sees it: it keeps the drafts the core last showed it. The
+/// field's text is kept in step by [`crate::ui::draft_sync`].
+#[derive(Debug, Default)]
+pub struct ComposerPanel {
+    shown: HashMap<DraftId, DraftVm>,
 }
 
-impl DraftKey {
-    /// The room shown now, open or still opening, and the thread open in it, if any.
-    fn shown(open: &RoomOpenState, thread: &ThreadState) -> Option<Self> {
-        let room_id = match open {
-            RoomOpenState::Idle => return None,
-            RoomOpenState::Open(room) => &room.room_id,
-            RoomOpenState::Opening { room_id }
-            | RoomOpenState::Failed { room_id, .. }
-            | RoomOpenState::Invited { room_id } => room_id,
-        };
-        let thread_root = thread
-            .open
-            .as_ref()
-            .filter(|open| &open.room_id == room_id)
-            .map(|open| open.root.clone());
-        Some(Self {
-            room_id: room_id.clone(),
-            thread_root,
-        })
+impl ComposerPanel {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The draft the core last showed for `id`.
+    #[must_use]
+    pub fn shown(&self, id: &DraftId) -> Option<&DraftVm> {
+        self.shown.get(id)
     }
 }
 
-/// Unsent text per room and thread. The field holds the one for what is shown; the others
-/// wait here until their room or thread is opened again.
+impl ComposerView for ComposerPanel {
+    fn show_draft(&mut self, id: &DraftId, draft: &DraftVm) {
+        self.shown.insert(id.clone(), draft.clone());
+    }
+}
+
+/// The room or thread whose draft the field shows.
 #[derive(Resource, Debug, Default)]
 pub struct ComposerDrafts {
-    shown: Option<DraftKey>,
-    saved: HashMap<DraftKey, String>,
+    shown: Option<DraftId>,
+}
+
+/// The room shown now, open or still opening, and the thread open in it, if any.
+fn shown_room_and_thread(
+    open: &RoomOpenState,
+    thread: &ThreadState,
+) -> Option<(String, Option<String>)> {
+    let room_id = match open {
+        RoomOpenState::Idle => return None,
+        RoomOpenState::Open(room) => &room.room_id,
+        RoomOpenState::Opening { room_id }
+        | RoomOpenState::Failed { room_id, .. }
+        | RoomOpenState::Invited { room_id } => room_id,
+    };
+    let thread_root = thread
+        .open
+        .as_ref()
+        .filter(|open| &open.room_id == room_id)
+        .map(|open| open.root.clone());
+    Some((room_id.clone(), thread_root))
 }
 
 /// The message to send for what the user typed: surrounding blank space removed, `None` when
@@ -199,51 +218,57 @@ impl Plugin for ComposerPlugin {
             .add_systems(
                 Update,
                 (
-                    swap_drafts,
-                    enter_submits.run_if(resource_exists::<ButtonInput<KeyCode>>),
-                    submit_composer,
-                    clear_when_sent,
+                    point_at_draft.before(DraftSyncSet),
+                    (
+                        enter_submits.run_if(resource_exists::<ButtonInput<KeyCode>>),
+                        submit_composer,
+                        clear_when_sent,
+                    )
+                        .chain()
+                        .after(DraftSyncSet),
                 )
-                    .chain()
                     .after(FocusSet),
             );
     }
 }
 
-/// Another room or thread is shown: keep the field's text for the one left, and put back
-/// what was left unsent in the one shown.
+/// Another room or thread is shown: point the field at its draft. The sync puts that draft's
+/// text in the field and keeps what was typed in the one left.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn swap_drafts(
+fn point_at_draft(
+    client: Option<Res<ClientHandle>>,
     open: Res<RoomOpenState>,
     thread: Res<ThreadState>,
     mut drafts: ResMut<ComposerDrafts>,
-    mut inputs: Query<&mut EditableText, With<ComposerInput>>,
+    mut commands: Commands,
+    mut fields: Query<(Entity, Option<&mut DraftField>), With<ComposerInput>>,
 ) {
-    if !open.is_changed() && !thread.is_changed() {
+    let Some(client) = client else {
         return;
-    }
+    };
     // With no room shown the field is not shown either: it keeps its text for the next one.
-    let Some(shown) = DraftKey::shown(&open, &thread) else {
+    let Some((room, thread_root)) = shown_room_and_thread(&open, &thread) else {
         return;
     };
-    if drafts.shown.as_ref() == Some(&shown) {
-        return;
+    let shown = client
+        .core()
+        .composer_draft_id(&room, thread_root.as_deref());
+    for (entity, field) in &mut fields {
+        match field {
+            Some(mut field) if field.want.as_ref() != Some(&shown) => {
+                field.want = Some(shown.clone());
+            }
+            Some(_) => {}
+            None => {
+                commands
+                    .entity(entity)
+                    .insert(DraftField::new(shown.clone()));
+            }
+        }
     }
-    let left = drafts.shown.replace(shown.clone());
-    let Some(mut input) = inputs.iter_mut().next() else {
-        return;
-    };
-    let text = input.value().to_string();
-    if let Some(left) = left
-        && !text.is_empty()
-    {
-        drafts.saved.insert(left, text);
-    }
-    input.clear();
-    if let Some(draft) = drafts.saved.remove(&shown) {
-        input.editor_mut().set_text(&draft);
-        input.queue_edit(TextEdit::TextEnd(false));
+    if drafts.shown.as_ref() != Some(&shown) {
+        drafts.shown = Some(shown);
     }
 }
 
@@ -279,6 +304,7 @@ fn submit_composer(
     draft: Res<ReplyDraft>,
     mut editing: ResMut<EditDraft>,
     mentions: Option<Res<MentionDraft>>,
+    client: Option<Res<ClientHandle>>,
     attachment: Option<ResMut<PendingAttachment>>,
     mut sent: ResMut<SentText>,
     mut requests: MessageWriter<SendMessageRequested>,
@@ -339,9 +365,10 @@ fn submit_composer(
         .map(|reply| reply.event_id.clone());
     *sent = SentText {
         text: Some(text),
-        to: Some(DraftKey {
-            room_id: room.room_id.clone(),
-            thread_root: thread_root.clone(),
+        to: client.map(|client| {
+            client
+                .core()
+                .composer_draft_id(&room.room_id, thread_root.as_deref())
         }),
         reply: in_reply_to.clone(),
     };
@@ -360,9 +387,10 @@ fn submit_composer(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn clear_when_sent(
+    client: Option<Res<ClientHandle>>,
     outgoing: Res<OutgoingState>,
     mut sent: ResMut<SentText>,
-    mut drafts: ResMut<ComposerDrafts>,
+    drafts: Res<ComposerDrafts>,
     mut draft: ResMut<ReplyDraft>,
     mut seen: Local<u64>,
     mut inputs: Query<&mut EditableText, With<ComposerInput>>,
@@ -383,9 +411,10 @@ fn clear_when_sent(
         // Sent from a room or thread left since: its kept draft is the sent text, unless
         // the user typed on before leaving.
         if let Some(to) = to
-            && drafts.saved.get(&to) == Some(&text)
+            && let Some(client) = client
+            && *client.core().draft(&to).text == *text
         {
-            drafts.saved.remove(&to);
+            client.core().clear_draft(&to);
         }
         return;
     }

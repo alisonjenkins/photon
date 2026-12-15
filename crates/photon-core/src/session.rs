@@ -1,7 +1,7 @@
 //! Sign-in and the session's life, served through `SessionApi`.
 
 use std::error::Error as _;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use futures_util::future::AbortHandle;
@@ -22,6 +22,9 @@ pub struct SessionShared {
     /// finished attempt never clears a newer one.
     sso: Mutex<Option<(u64, AbortHandle)>>,
     attempts: AtomicU64,
+    /// The waiting attempt was stopped to make way for another sign-in, so its end must not
+    /// show signed out.
+    replacing: AtomicBool,
 }
 
 impl SessionShared {
@@ -30,6 +33,7 @@ impl SessionShared {
             vm: Observable::new(SessionVm::default(), request_ui_wake),
             sso: Mutex::new(None),
             attempts: AtomicU64::new(0),
+            replacing: AtomicBool::new(false),
         }
     }
 
@@ -59,12 +63,21 @@ impl SessionShared {
     }
 
     pub fn cancel_sso(&self) {
+        self.stop_sso(false);
+    }
+
+    pub fn replace_sso(&self) {
+        self.stop_sso(true);
+    }
+
+    fn stop_sso(&self, replacing: bool) {
         let handle = self
             .sso
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         if let Some((_, handle)) = handle {
+            self.replacing.store(replacing, Ordering::Release);
             handle.abort();
         }
     }
@@ -125,7 +138,9 @@ impl SessionShared {
 
     pub fn cancelled(&self, signing: Session<SigningIn>) -> SignInFailed {
         tracing::info!("single sign-on cancelled while waiting on the browser");
-        self.show(SessionState::SignedOut, None);
+        if !self.replacing.swap(false, Ordering::AcqRel) {
+            self.show(SessionState::SignedOut, None);
+        }
         SignInFailed {
             session: signing.failed(),
             failure: SessionFailure::Cancelled,

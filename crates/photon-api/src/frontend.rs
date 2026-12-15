@@ -9,6 +9,8 @@
 use std::fmt;
 use std::marker::PhantomData;
 
+use crate::DraftId;
+use crate::drafts::DraftVm;
 use crate::rooms::{RoomRow, RoomsVm};
 use crate::session::SessionVm;
 
@@ -115,6 +117,15 @@ pub trait TimelineView {
 pub trait ComposerView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
     const SUPPORTED: bool = true;
+
+    /// Show the text of a draft: the composer of a room or thread, or a form field.
+    fn show_draft(&mut self, id: &DraftId, draft: &DraftVm);
+}
+
+impl<R: Reason> ComposerView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_draft(&mut self, _: &DraftId, _: &DraftVm) {}
 }
 
 /// Verification and recovery.
@@ -163,7 +174,6 @@ macro_rules! unsupported_views {
 
 unsupported_views!(
     TimelineView,
-    ComposerView,
     EncryptionView,
     CallView,
     ScreenShareView,

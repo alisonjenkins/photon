@@ -17,7 +17,11 @@ impl LatestWins {
     /// Begin a request. Every ticket handed out before this one is stale from now on.
     #[must_use]
     pub fn begin(&self) -> Ticket {
-        Ticket(self.generation.fetch_add(1, Ordering::SeqCst).wrapping_add(1))
+        Ticket(
+            self.generation
+                .fetch_add(1, Ordering::SeqCst)
+                .wrapping_add(1),
+        )
     }
 
     /// Make every ticket handed out so far stale: what they asked for is no longer wanted.
@@ -51,7 +55,10 @@ mod tests {
         // B finishes first and installs; then A, the slow one, finishes.
         assert!(opens.is_latest(room_b));
         assert!(!opens.is_latest(room_a), "A must not replace B");
-        assert!(opens.is_latest(room_b), "B stays the latest after A is dropped");
+        assert!(
+            opens.is_latest(room_b),
+            "B stays the latest after A is dropped"
+        );
     }
 
     #[test]
@@ -61,7 +68,11 @@ mod tests {
         let winners: Vec<usize> = (0..5)
             .rev()
             .chain(0..5)
-            .filter(|&index| tickets.get(index).is_some_and(|&ticket| opens.is_latest(ticket)))
+            .filter(|&index| {
+                tickets
+                    .get(index)
+                    .is_some_and(|&ticket| opens.is_latest(ticket))
+            })
             .collect();
         assert_eq!(winners, [4, 4]);
     }
@@ -71,7 +82,10 @@ mod tests {
         let opens = LatestWins::default();
         let thread = opens.begin();
         opens.cancel();
-        assert!(!opens.is_latest(thread), "a closed thread must not come back");
+        assert!(
+            !opens.is_latest(thread),
+            "a closed thread must not come back"
+        );
         let again = opens.begin();
         assert!(opens.is_latest(again));
     }

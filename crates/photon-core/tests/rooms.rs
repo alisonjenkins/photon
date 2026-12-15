@@ -5,6 +5,8 @@
 
 mod support;
 
+use std::sync::{Mutex, PoisonError};
+
 use elementium_client::UnreadCounts;
 use elementium_client::fake::{FakeClient, Operation};
 use elementium_client::{Membership as PortMembership, RoomKind as PortKind, RoomSummary};
@@ -12,7 +14,7 @@ use photon_api::contract::rooms::{RoomsSubject, rooms_contract};
 use photon_api::rooms::{
     Membership, NewRoom, RoomKind, RoomRow, RoomsApi, RoomsFailure, RoomsVm, UnreadBadge,
 };
-use photon_api::session::{BoxFuture, Session, SessionApi, SignedIn};
+use photon_api::session::{BoxFuture, Session, SessionApi, SignedIn, SignedOut};
 use photon_api::{Observable, ObservableList, RoomId};
 use photon_core::{Core, FakeCore, FakePort};
 use support::{block_on, signed_in};
@@ -46,7 +48,7 @@ fn seeded() -> FakeClient {
         )
 }
 
-fn core_over(client: &FakeClient) -> FakeCore {
+fn core_over(client: &FakeClient) -> (FakeCore, Session<SignedOut>) {
     Core::new(FakePort::new(client.clone()))
 }
 
@@ -74,7 +76,14 @@ fn membership(core: &FakeCore, room: &str) -> Option<Membership> {
         .map(|row| row.membership)
 }
 
-struct Subject(FakeCore);
+/// The core under the contract, with the entry token it has not handed out yet.
+struct Subject(FakeCore, Mutex<Option<Session<SignedOut>>>);
+
+impl Subject {
+    fn new((core, entry): (FakeCore, Session<SignedOut>)) -> Self {
+        Self(core, Mutex::new(Some(entry)))
+    }
+}
 
 impl RoomsApi for Subject {
     fn room_list(&self) -> &ObservableList<RoomRow> {
@@ -145,7 +154,13 @@ impl RoomsSubject for Subject {
     }
 
     fn signed_in(&self) -> Session<SignedIn> {
-        signed_in(&self.0, USER, PASSWORD)
+        let entry = self
+            .1
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .expect("the contract signs in once per core");
+        signed_in(&self.0, entry, USER, PASSWORD)
     }
 
     fn joined_room(&self) -> &'static str {
@@ -167,7 +182,7 @@ impl RoomsSubject for Subject {
 
 #[test]
 fn the_fake_core_passes_the_rooms_contract() {
-    let result = rooms_contract(|| Subject(core_over(&seeded())));
+    let result = rooms_contract(|| Subject::new(core_over(&seeded())));
     assert!(
         result.is_ok(),
         "{}",
@@ -194,8 +209,8 @@ fn rows_carry_what_the_list_draws() {
         .with_room(busy, vec![])
         .with_room(quiet, vec![])
         .with_room(space, vec![]);
-    let core = core_over(&client);
-    let session = signed_in(&core, USER, PASSWORD);
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
 
     open_list(&core, &session);
 
@@ -210,8 +225,8 @@ fn rows_carry_what_the_list_draws() {
 fn a_refused_create_says_why_and_keeps_nothing() {
     let client = seeded();
     client.fail_next(Operation::CreateRoom, "secret-internal-detail");
-    let core = core_over(&client);
-    let session = signed_in(&core, USER, PASSWORD);
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
     open_list(&core, &session);
 
     let result = block_on(core.create_room(
@@ -231,8 +246,8 @@ fn a_refused_create_says_why_and_keeps_nothing() {
 
 #[test]
 fn a_second_create_while_one_runs_is_ignored() {
-    let core = core_over(&seeded());
-    let session = signed_in(&core, USER, PASSWORD);
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
     open_list(&core, &session);
     let named = || NewRoom {
         name: "Planning".to_owned(),
@@ -250,8 +265,8 @@ fn a_second_create_while_one_runs_is_ignored() {
 
 #[test]
 fn forgetting_dialog_results_clears_the_last_room() {
-    let core = core_over(&seeded());
-    let session = signed_in(&core, USER, PASSWORD);
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
     block_on(core.start_dm(&session, FRIEND.to_owned())).expect("dm");
     assert!(core.rooms().snapshot().start_dm.done.is_some());
 
@@ -264,8 +279,8 @@ fn forgetting_dialog_results_clears_the_last_room() {
 fn a_refused_dm_says_why_without_internals() {
     let client = FakeClient::new().with_account(USER, PASSWORD);
     client.fail_next(Operation::StartDm, "secret-internal-detail");
-    let core = core_over(&client);
-    let session = signed_in(&core, USER, PASSWORD);
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
 
     let failure = block_on(core.start_dm(&session, FRIEND.to_owned())).expect_err("refused");
 
@@ -276,8 +291,8 @@ fn a_refused_dm_says_why_without_internals() {
 #[test]
 fn a_new_dm_is_listed_and_a_second_start_reuses_the_room() {
     let client = FakeClient::new().with_account(USER, PASSWORD);
-    let core = core_over(&client);
-    let session = signed_in(&core, USER, PASSWORD);
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
     open_list(&core, &session);
 
     let first = block_on(core.start_dm(&session, FRIEND.to_owned())).expect("dm");
@@ -296,8 +311,8 @@ fn a_new_dm_is_listed_and_a_second_start_reuses_the_room() {
 fn a_refused_answer_keeps_the_invite_and_says_why() {
     let client = seeded();
     client.fail_next(Operation::AcceptInvite, "secret-internal-detail");
-    let core = core_over(&client);
-    let session = signed_in(&core, USER, PASSWORD);
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
     open_list(&core, &session);
 
     let failure =
@@ -312,8 +327,8 @@ fn a_refused_answer_keeps_the_invite_and_says_why() {
 
 #[test]
 fn signing_out_empties_the_list_and_the_results() {
-    let core = core_over(&seeded());
-    let session = signed_in(&core, USER, PASSWORD);
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
     open_list(&core, &session);
     block_on(core.start_dm(&session, FRIEND.to_owned())).expect("dm");
     assert!(!core.room_list().snapshot().is_empty());

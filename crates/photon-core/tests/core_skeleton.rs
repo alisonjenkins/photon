@@ -62,7 +62,7 @@ fn fake_core_is_a_photon_core_over_the_fake_port() {
     use photon_core::{FakeCore, FakePort};
 
     is_photon_core::<FakeCore>();
-    let core: Core<FakePort> = FakeCore::new(FakePort::new(FakeClient::new()));
+    let (core, _entry): (Core<FakePort>, _) = FakeCore::new(FakePort::new(FakeClient::new()));
     // The port the core holds is the one handed in, and a clone shares its state.
     let _shared: FakePort = core.port().clone();
 }
