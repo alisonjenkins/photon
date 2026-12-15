@@ -20,46 +20,7 @@ pub type IncomingRequests = mpsc::UnboundedReceiver<VerificationHandle>;
 
 use crate::{CorrelationId, VerificationError};
 
-/// Where a verification is, as the UI should show it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum VerificationState {
-    /// Waiting for the other side to accept, or for us to accept theirs.
-    Requested,
-    /// Both sides agreed to verify; pick a method.
-    Ready {
-        /// Compare emoji.
-        sas: bool,
-        /// We can show a QR code for them to scan.
-        qr_show: bool,
-        /// We can scan a QR code they show.
-        qr_scan: bool,
-    },
-    /// A method was chosen and is exchanging messages; nothing to show yet.
-    Waiting,
-    /// Compare these seven (symbol, description) pairs with the other device.
-    ShowingEmoji(Vec<(String, String)>),
-    /// Compare these numbers when the device cannot show emoji.
-    ShowingDecimals([u16; 3]),
-    /// Show this QR code (its bytes) for the other device to scan.
-    ShowingQr(Vec<u8>),
-    /// The other device scanned our code, or we scanned theirs; confirm to finish.
-    QrScanned,
-    /// We confirmed; waiting for the other side.
-    Confirmed,
-    Done,
-    Cancelled {
-        reason: String,
-        by_us: bool,
-    },
-}
-
-impl VerificationState {
-    /// No further state follows this one.
-    #[must_use]
-    pub const fn is_terminal(&self) -> bool {
-        matches!(self, Self::Done | Self::Cancelled { .. })
-    }
-}
+pub use photon_api::encryption::VerificationState;
 
 /// Pure mappings from the SDK's states to ours. Public for the tests only.
 #[doc(hidden)]

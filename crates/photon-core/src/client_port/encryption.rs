@@ -62,3 +62,49 @@ pub trait EncryptionPort {
     fn restore_recovery(&self, key: RecoveryKey)
     -> BoxFuture<'static, Result<(), ClientPortError>>;
 }
+
+impl<T: EncryptionPort + ?Sized> EncryptionPort for std::sync::Arc<T> {
+    fn poll_encryption_status(&self) -> Option<EncryptionStatus> {
+        (**self).poll_encryption_status()
+    }
+
+    fn encryption_status(&self) -> BoxFuture<'static, Result<EncryptionStatus, ClientPortError>> {
+        (**self).encryption_status()
+    }
+
+    fn start_verification(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).start_verification()
+    }
+
+    fn start_user_verification(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).start_user_verification(room_id)
+    }
+
+    fn verification_command(
+        &self,
+        command: VerificationCommand,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).verification_command(command)
+    }
+
+    fn poll_verification(&self) -> Option<VerificationUpdate> {
+        (**self).poll_verification()
+    }
+
+    fn setup_recovery(
+        &self,
+        passphrase: Option<RecoveryKey>,
+    ) -> BoxFuture<'static, Result<RecoveryKey, ClientPortError>> {
+        (**self).setup_recovery(passphrase)
+    }
+
+    fn restore_recovery(
+        &self,
+        key: RecoveryKey,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).restore_recovery(key)
+    }
+}

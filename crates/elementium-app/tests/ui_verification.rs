@@ -20,7 +20,7 @@ use elementium_app::client_bridge::{
     ClientHandle, RecoveryFlow, SetupRecoveryRequested, SignInRequested, VerificationFlow,
     VerificationSession,
 };
-use elementium_app::client_port::{ClientPortError, FakePort, Password, PasswordSignIn};
+use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::focus::{FocusStop, OpenPanels, UiFocus, stops_with};
@@ -30,6 +30,7 @@ use elementium_client::fake::{FakeClient, Operation};
 use elementium_client::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, VerificationState,
 };
+use photon_api::encryption::EncryptionFailure;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -651,7 +652,7 @@ fn a_wrong_key_is_reported_as_text_and_the_field_is_still_cleared() {
     let flow = app.world().resource::<RecoveryFlow>();
     assert!(matches!(
         flow.error,
-        Some(ClientPortError::InvalidRecoveryKey)
+        Some(EncryptionFailure::InvalidRecoveryKey)
     ));
     assert_eq!(flow.restored, 0);
     assert_eq!(input_text(&mut app), "");
@@ -667,7 +668,7 @@ fn restoring_with_nothing_typed_says_what_is_missing() {
     let flow = app.world().resource::<RecoveryFlow>();
     assert!(matches!(
         flow.error,
-        Some(ClientPortError::EmptyRecoveryKey)
+        Some(EncryptionFailure::EmptyRecoveryKey)
     ));
     assert!(flow.busy.is_none());
 }

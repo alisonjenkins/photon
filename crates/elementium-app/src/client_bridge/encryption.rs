@@ -1,18 +1,24 @@
 //! The bridge for verification and recovery: messages the panels write, state they read.
 //!
-//! Same shape as the rest of the bridge: a request message becomes a future on the
-//! [`AsyncBridge`](crate::runtime::AsyncBridge); its completion updates a state resource.
+//! The logic lives in the core's `EncryptionApi`. Each system here hands a request to the
+//! core with the session token the session driver holds; [`mirror_encryption`] copies every
+//! new `EncryptionVm` into [`VerificationFlow`] and [`RecoveryFlow`], which the panels and
+//! the tests still read.
 //!
 //! Secrets: a recovery key or passphrase travels only as a [`RecoveryKey`] (wiped on drop,
 //! `Debug` redacted, not `Clone`). The new key a setup returns sits in
 //! [`RecoveryFlow::new_key`] until the user dismisses it; nothing here logs it.
 
 use bevy::prelude::*;
-use elementium_client::{EncryptionStatus, RecoveryKey, VerificationState};
+use elementium_client::{EncryptionStatus, RecoveryKey};
+use photon_api::encryption::{EncryptionApi, EncryptionFailure, EncryptionVm, VerifyWith};
 
+use super::session::SessionDriver;
 use super::{AuthState, BridgeSet, ClientHandle};
-use crate::client_port::{ClientPortError, VerificationCommand, VerificationUpdate};
-use crate::runtime::AsyncBridge;
+use crate::client_port::VerificationCommand;
+use crate::runtime::{AsyncBridge, apply_completions};
+
+pub use photon_api::encryption::{RecoveryBusy, VerificationSession};
 
 /// Start a verification. The default asks this account's other sessions to verify this one.
 #[derive(Message, Debug, Clone, Default)]
@@ -39,16 +45,6 @@ pub struct SetupRecoveryRequested {
 #[derive(Message, Debug)]
 pub struct RestoreRecoveryRequested(pub RecoveryKey);
 
-/// A verification the user is in, as the panel shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VerificationSession {
-    /// Empty for self-verification.
-    pub other_user_id: String,
-    pub we_started: bool,
-    pub is_self: bool,
-    pub state: VerificationState,
-}
-
 /// Where verification stands.
 #[derive(Resource, Debug, Default)]
 pub struct VerificationFlow {
@@ -59,14 +55,7 @@ pub struct VerificationFlow {
     pub starting_room: Option<String>,
     /// A step is in flight; further steps wait for it.
     pub busy: bool,
-    pub error: Option<ClientPortError>,
-}
-
-/// What a recovery operation in flight is doing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecoveryBusy {
-    SettingUp,
-    Restoring,
+    pub error: Option<EncryptionFailure>,
 }
 
 /// Where recovery and key backup stand.
@@ -79,8 +68,18 @@ pub struct RecoveryFlow {
     pub new_key: Option<RecoveryKey>,
     /// How many restores have succeeded.
     pub restored: u64,
-    pub error: Option<ClientPortError>,
+    pub error: Option<EncryptionFailure>,
 }
+
+/// The view-model version the flows last copied. Both mirror systems share it, so a change is
+/// copied once and never over what a panel wrote since.
+#[derive(Resource, Debug, Default)]
+struct MirroredVersion(u64);
+
+/// The systems that copy the core's encryption view-model into the flows. A system that acts
+/// on a change of the flows once (the prompt for a device missing its keys) runs after it.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct EncryptionMirrorSet;
 
 /// The encryption bridge's systems. Run after [`BridgeSet`].
 #[derive(Debug, Default, Clone, Copy)]
@@ -95,20 +94,31 @@ impl Plugin for EncryptionBridgePlugin {
             .add_message::<RestoreRecoveryRequested>()
             .init_resource::<VerificationFlow>()
             .init_resource::<RecoveryFlow>()
+            .init_resource::<MirroredVersion>()
             .add_systems(
                 Update,
                 (
                     refresh_on_sign_in,
-                    follow_status,
                     handle_start_verification,
                     handle_verification_command,
-                    poll_verification,
                     handle_refresh,
                     handle_setup,
                     handle_restore,
+                    mirror_encryption.in_set(EncryptionMirrorSet),
                 )
                     .chain()
                     .after(BridgeSet),
+            )
+            // First, behind the completions: what a call finished is in the flows before any
+            // panel looks at them this frame, as when the completion wrote them itself.
+            .add_systems(
+                First,
+                (
+                    poll_encryption,
+                    mirror_encryption.in_set(EncryptionMirrorSet),
+                )
+                    .chain()
+                    .after(apply_completions),
             );
     }
 }
@@ -121,6 +131,7 @@ const fn signed_in(auth: &AuthState) -> bool {
 #[allow(clippy::needless_pass_by_value)]
 fn refresh_on_sign_in(
     auth: Res<AuthState>,
+    client: Res<ClientHandle>,
     mut was: Local<bool>,
     mut refresh: MessageWriter<RefreshEncryptionRequested>,
     mut verification: ResMut<VerificationFlow>,
@@ -130,24 +141,21 @@ fn refresh_on_sign_in(
     if now && !*was {
         refresh.write(RefreshEncryptionRequested);
     } else if !now && *was {
+        client.core().forget_encryption();
         *verification = VerificationFlow::default();
         *recovery = RecoveryFlow::default();
     }
     *was = now;
 }
 
-/// Take each status change the client reports. Sign-in reads the status once, often before
-/// the SDK has settled it (`Unknown`); a device found missing its keys a moment later must
-/// still be prompted.
+/// Take what the client reported: each status change, each step of a verification. Sign-in
+/// reads the status once, often before the SDK has settled it (`Unknown`); a device found
+/// missing its keys a moment later must still be prompted.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn follow_status(auth: Res<AuthState>, client: Res<ClientHandle>, mut flow: ResMut<RecoveryFlow>) {
-    if !signed_in(&auth) {
-        return;
-    }
-    if let Some(status) = client.0.poll_encryption_status() {
-        tracing::info!(?status, "encryption.status");
-        flow.status = Some(status);
+fn poll_encryption(driver: Res<SessionDriver>, client: Res<ClientHandle>) {
+    if let Some(token) = driver.signed_in() {
+        client.core().poll_encryption(token);
     }
 }
 
@@ -156,41 +164,25 @@ fn follow_status(auth: Res<AuthState>, client: Res<ClientHandle>, mut flow: ResM
 #[tracing::instrument(name = "client_bridge.start_verification", skip_all)]
 fn handle_start_verification(
     mut requests: MessageReader<StartVerificationRequested>,
-    mut flow: ResMut<VerificationFlow>,
+    driver: Res<SessionDriver>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
     let Some(request) = requests.read().last().cloned() else {
         return;
     };
-    if flow.starting {
+    let Some(token) = driver.signed_in() else {
         return;
-    }
-    // A running flow keeps going; only a finished one is replaced.
-    if flow
-        .session
-        .as_ref()
-        .is_some_and(|session| !session.state.is_terminal())
-    {
-        return;
-    }
-    flow.starting = true;
-    flow.error = None;
-    flow.session = None;
-    let started = request.direct_room.as_ref().map_or_else(
-        || client.0.start_verification(),
-        |room_id| client.0.start_user_verification(room_id.clone()),
+    };
+    let with = request
+        .direct_room
+        .map_or(VerifyWith::OwnSessions, |room_id| {
+            VerifyWith::DirectMessage { room_id }
+        });
+    bridge.spawn(
+        client.core().start_verification(token, with),
+        |(), _: &mut World| {},
     );
-    flow.starting_room = request.direct_room;
-    bridge.spawn(started, |result, world: &mut World| {
-        if let Err(error) = result {
-            tracing::warn!(%error, cause = ?std::error::Error::source(&error), "verification not started");
-            let mut flow = world.resource_mut::<VerificationFlow>();
-            flow.starting = false;
-            flow.starting_room = None;
-            flow.error = Some(error);
-        }
-    });
 }
 
 // Bevy systems take their parameters by value.
@@ -198,100 +190,44 @@ fn handle_start_verification(
 #[tracing::instrument(name = "client_bridge.verification_command", skip_all)]
 fn handle_verification_command(
     mut requests: MessageReader<VerificationCommandRequested>,
-    mut flow: ResMut<VerificationFlow>,
+    driver: Res<SessionDriver>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
     for request in requests.read() {
-        if flow.busy || flow.session.is_none() {
+        let Some(token) = driver.signed_in() else {
             continue;
-        }
-        flow.busy = true;
-        flow.error = None;
+        };
         bridge.spawn(
-            client.0.verification_command(request.0),
-            |result, world: &mut World| {
-                let mut flow = world.resource_mut::<VerificationFlow>();
-                flow.busy = false;
-                if let Err(error) = result {
-                    tracing::warn!(%error, cause = ?std::error::Error::source(&error), "verification step failed");
-                    flow.error = Some(error);
-                }
-            },
+            client.core().verification_step(token, request.0),
+            |(), _: &mut World| {},
         );
     }
 }
 
-/// QR bytes carry a one-time secret and this build does not draw them, so they are dropped
-/// here and only the fact that a code is ready is kept.
-fn without_qr_bytes(state: VerificationState) -> VerificationState {
-    match state {
-        VerificationState::ShowingQr(_) => VerificationState::ShowingQr(Vec::new()),
-        other => other,
-    }
-}
-
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-fn poll_verification(
-    auth: Res<AuthState>,
-    client: Res<ClientHandle>,
-    mut flow: ResMut<VerificationFlow>,
-) {
-    if !signed_in(&auth) {
-        return;
-    }
-    while let Some(update) = client.0.poll_verification() {
-        match update {
-            VerificationUpdate::Began {
-                other_user_id,
-                we_started,
-                is_self,
-            } => {
-                flow.starting = false;
-                flow.starting_room = None;
-                flow.error = None;
-                flow.session = Some(VerificationSession {
-                    other_user_id,
-                    we_started,
-                    is_self,
-                    state: VerificationState::Requested,
-                });
-            }
-            VerificationUpdate::State(state) => {
-                if let Some(session) = flow.session.as_mut() {
-                    session.state = without_qr_bytes(state);
-                }
-            }
-        }
-    }
-}
-
+/// A refresh asked for before the session token is back from the sign-in waits for it.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn handle_refresh(
     mut requests: MessageReader<RefreshEncryptionRequested>,
+    mut pending: Local<bool>,
+    driver: Res<SessionDriver>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
-    if requests.read().count() == 0 {
+    if requests.read().count() > 0 {
+        *pending = true;
+    }
+    if !*pending {
         return;
     }
+    let Some(token) = driver.signed_in() else {
+        return;
+    };
+    *pending = false;
     bridge.spawn(
-        client.0.encryption_status(),
-        |result, world: &mut World| {
-            let mut flow = world.resource_mut::<RecoveryFlow>();
-            match result {
-                Ok(status) => {
-                    tracing::info!(?status, "encryption.status");
-                    flow.status = Some(status);
-                }
-                Err(error) => {
-                    tracing::warn!(%error, cause = ?std::error::Error::source(&error), "encryption status not read");
-                    flow.error = Some(error);
-                }
-            }
-        },
+        client.core().refresh_encryption(token),
+        |(), _: &mut World| {},
     );
 }
 
@@ -300,31 +236,20 @@ fn handle_refresh(
 #[tracing::instrument(name = "client_bridge.setup_recovery", skip_all)]
 fn handle_setup(
     mut requests: ResMut<Messages<SetupRecoveryRequested>>,
-    mut flow: ResMut<RecoveryFlow>,
+    driver: Res<SessionDriver>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
     // Drained so each passphrase has one owner and is wiped when the future is done with it.
     for request in requests.drain() {
-        if flow.busy.is_some() {
+        let Some(token) = driver.signed_in() else {
             continue;
-        }
-        flow.busy = Some(RecoveryBusy::SettingUp);
-        flow.error = None;
+        };
         bridge.spawn(
-            client.0.setup_recovery(request.passphrase),
+            client.core().setup_recovery(token, request.passphrase),
             |result, world: &mut World| {
-                let mut flow = world.resource_mut::<RecoveryFlow>();
-                flow.busy = None;
-                match result {
-                    Ok(key) => {
-                        flow.new_key = Some(key);
-                        world.write_message(RefreshEncryptionRequested);
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, cause = ?std::error::Error::source(&error), "key backup not set up");
-                        flow.error = Some(error);
-                    }
+                if let Ok(key) = result {
+                    world.resource_mut::<RecoveryFlow>().new_key = Some(key);
                 }
             },
         );
@@ -336,32 +261,48 @@ fn handle_setup(
 #[tracing::instrument(name = "client_bridge.restore_recovery", skip_all)]
 fn handle_restore(
     mut requests: ResMut<Messages<RestoreRecoveryRequested>>,
-    mut flow: ResMut<RecoveryFlow>,
+    driver: Res<SessionDriver>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
     for RestoreRecoveryRequested(key) in requests.drain() {
-        if flow.busy.is_some() {
+        let Some(token) = driver.signed_in() else {
             continue;
-        }
-        flow.busy = Some(RecoveryBusy::Restoring);
-        flow.error = None;
+        };
         bridge.spawn(
-            client.0.restore_recovery(key),
-            |result, world: &mut World| {
-                let mut flow = world.resource_mut::<RecoveryFlow>();
-                flow.busy = None;
-                match result {
-                    Ok(()) => {
-                        flow.restored = flow.restored.saturating_add(1);
-                        world.write_message(RefreshEncryptionRequested);
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, cause = ?std::error::Error::source(&error), "restore from recovery key failed");
-                        flow.error = Some(error);
-                    }
-                }
-            },
+            client.core().restore_recovery(token, key),
+            |_, _: &mut World| {},
         );
     }
+}
+
+/// Copy the core's encryption view-model into the two flows when it changed. The flows keep
+/// what only the app holds: the key a setup just made. Runs at the start of the frame, for
+/// what finished meanwhile, and after the handlers, for what they published.
+// Bevy systems take their parameters by value.
+#[allow(clippy::needless_pass_by_value)]
+fn mirror_encryption(
+    client: Res<ClientHandle>,
+    mut seen: ResMut<MirroredVersion>,
+    mut verification: ResMut<VerificationFlow>,
+    mut recovery: ResMut<RecoveryFlow>,
+) {
+    let shown = client.core().encryption();
+    let version = shown.version();
+    if seen.0 == version {
+        return;
+    }
+    seen.0 = version;
+    let vm: std::sync::Arc<EncryptionVm> = shown.snapshot();
+    verification.session.clone_from(&vm.verification.session);
+    verification.starting = vm.verification.starting;
+    verification
+        .starting_room
+        .clone_from(&vm.verification.starting_room);
+    verification.busy = vm.verification.busy;
+    verification.error.clone_from(&vm.verification.error);
+    recovery.status.clone_from(&vm.status);
+    recovery.busy = vm.recovery.busy;
+    recovery.restored = vm.recovery.restored;
+    recovery.error.clone_from(&vm.recovery.error);
 }

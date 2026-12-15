@@ -154,15 +154,14 @@ fn tracks_survive_a_failed_attempt_and_go_out_on_the_attempt_that_connects() {
     harness.refuse_connects(1);
     harness.drop_transport();
 
+    // The fake counts a connect when it starts, and the retry publishes later on the call task,
+    // while the app can still show the first session's Connected. So the end state is awaited
+    // whole: the second session connected and everything published again.
     assert!(
         run_until(&mut app, |w| harness.connects() == 2
-            && state(w) == CallState::Connected),
-        "the second attempt connects"
-    );
-    assert_eq!(
-        harness.published().len(),
-        published_before * 2,
-        "the retry publishes what the first attempt had to give up"
+            && state(w) == CallState::Connected
+            && harness.published().len() == published_before * 2),
+        "the retry connects and publishes what the first attempt had to give up"
     );
 }
 
@@ -191,12 +190,13 @@ fn a_network_change_reconnects_a_connected_call_at_once() {
     app.world_mut()
         .write_message(CallControlRequest::NetworkChanged);
 
+    // As above: Connected and the connect count arrive before the republish does.
     assert!(
         run_until(&mut app, |w| harness.connects() == 2
-            && state(w) == CallState::Connected),
-        "the call should be on a second media session"
+            && state(w) == CallState::Connected
+            && harness.published().len() == published_before * 2),
+        "the call should be on a second media session with its tracks published again"
     );
-    assert_eq!(harness.published().len(), published_before * 2);
 }
 
 #[test]
