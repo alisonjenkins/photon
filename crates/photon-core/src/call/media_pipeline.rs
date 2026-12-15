@@ -3,6 +3,8 @@
 //!
 //! The microphone is Opus. Video is in the codec its track was published with
 //! ([`MediaWriter::video_codec`]): H.264 where this machine encodes it in hardware, else VP8.
+//! The encoders, scaling, resampling and JPEG decoding come through the [`CallEncoders`]
+//! port, so this module links no codec: the app passes its native adapter.
 //!
 //! Decided overnight, review: one worker thread per track, fed by a bounded queue that drops
 //! its oldest item when full. A capture callback must never wait on an encoder, and a stale
@@ -71,9 +73,8 @@ use elementium_platform::{
 use elementium_types::audio_mix::{downmix_to_mono, downmix_to_stereo};
 use elementium_types::scaled_dimensions;
 use elementium_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia, VideoPicture};
-use photon_core::call::controls::error_chain;
 
-use super::controls::MediaTap;
+use super::controls::{MediaTap, error_chain};
 
 /// Opus is fed 48 kHz mono, whatever the device runs at.
 const OPUS_RATE: u32 = 48_000;
@@ -1436,11 +1437,12 @@ impl MediaTap for MediaPipeline {
 mod tests {
     use elementium_types::VideoFrame;
 
-    use super::*;
-    use crate::call::native_encoders::NativeCallEncoders;
+    use elementium_platform::fake::{FakeCallEncoders, FakeVideoPacket};
 
-    fn native() -> Arc<dyn CallEncoders> {
-        Arc::new(NativeCallEncoders)
+    use super::*;
+
+    fn fake() -> Arc<dyn CallEncoders> {
+        Arc::new(FakeCallEncoders::new())
     }
 
     #[test]
@@ -1554,7 +1556,7 @@ mod tests {
     #[test]
     fn every_picture_a_60_fps_capture_delivers_is_sent() {
         for profile in [CAMERA_VIDEO, SCREEN_VIDEO] {
-            let mut stage = VideoStage::new(profile, native());
+            let mut stage = VideoStage::new(profile, fake());
             let start = Instant::now();
             for frame in 0..10_u64 {
                 let at = start + Duration::from_millis(16 * frame);
@@ -1581,7 +1583,7 @@ mod tests {
     fn a_receiver_ask_forces_a_keyframe_before_the_timed_one() {
         for profile in [CAMERA_VIDEO, SCREEN_VIDEO] {
             let start = Instant::now();
-            let mut stage = VideoStage::new(profile, native());
+            let mut stage = VideoStage::new(profile, fake());
             assert!(sent_keyframe(&mut stage, start, false), "the first picture");
             assert!(
                 !sent_keyframe(&mut stage, start + Duration::from_secs(1), false),
@@ -1599,7 +1601,7 @@ mod tests {
     #[test]
     fn a_storm_of_asks_yields_one_keyframe_per_gap() {
         let start = Instant::now();
-        let mut stage = VideoStage::new(CAMERA_VIDEO, native());
+        let mut stage = VideoStage::new(CAMERA_VIDEO, fake());
         sent_keyframe(&mut stage, start, false);
         let at = |ms| start + Duration::from_millis(ms);
         assert!(sent_keyframe(&mut stage, at(1_000), true));
@@ -1630,10 +1632,10 @@ mod tests {
 
     #[test]
     fn screen_audio_stays_stereo_and_the_microphone_stays_mono() {
-        let mut screen = AudioStage::new(SCREEN_AUDIO, native());
+        let mut screen = AudioStage::new(SCREEN_AUDIO, fake());
         assert_eq!(screen.push(&buffer(2)).packets.len(), 1);
         assert_eq!(screen.channels, 2);
-        let mut microphone = AudioStage::new(MICROPHONE_AUDIO, native());
+        let mut microphone = AudioStage::new(MICROPHONE_AUDIO, fake());
         assert_eq!(microphone.push(&buffer(2)).packets.len(), 1);
         assert_eq!(microphone.channels, 1);
     }
@@ -1641,10 +1643,10 @@ mod tests {
     #[test]
     fn surround_screen_audio_is_sent_as_stereo_and_surround_microphones_as_mono() {
         for channels in [4, 6, 8] {
-            let mut screen = AudioStage::new(SCREEN_AUDIO, native());
+            let mut screen = AudioStage::new(SCREEN_AUDIO, fake());
             assert_eq!(screen.push(&buffer(channels)).packets.len(), 1);
             assert_eq!(screen.channels, 2, "{channels}-channel share audio");
-            let mut microphone = AudioStage::new(MICROPHONE_AUDIO, native());
+            let mut microphone = AudioStage::new(MICROPHONE_AUDIO, fake());
             assert_eq!(microphone.push(&buffer(channels)).packets.len(), 1);
             assert_eq!(microphone.channels, 1, "{channels}-channel microphone");
         }
@@ -1652,14 +1654,14 @@ mod tests {
 
     #[test]
     fn screen_audio_with_an_unknown_channel_order_is_sent_as_mono() {
-        let mut screen = AudioStage::new(SCREEN_AUDIO, native());
+        let mut screen = AudioStage::new(SCREEN_AUDIO, fake());
         assert_eq!(screen.push(&buffer(3)).packets.len(), 1);
         assert_eq!(screen.channels, 1);
     }
 
     #[test]
     fn the_screen_audio_encoder_follows_a_change_of_channel_count() {
-        let mut stage = AudioStage::new(SCREEN_AUDIO, native());
+        let mut stage = AudioStage::new(SCREEN_AUDIO, fake());
         assert_eq!(stage.push(&buffer(2)).packets.len(), 1);
         assert_eq!(stage.push(&buffer(1)).packets.len(), 1);
         assert_eq!(stage.channels, 1);
@@ -1704,20 +1706,14 @@ mod tests {
         }
     }
 
-    /// The size a VP8 keyframe says it is: 14 bits each, after the 3-byte tag and start code.
-    fn keyframe_size(frame: &[u8]) -> Option<(u32, u32)> {
-        let header = frame.get(..10)?;
-        (header.get(3..6)? == [0x9d, 0x01, 0x2a]).then_some(())?;
-        let field = |at: usize| -> Option<u32> {
-            let raw = u16::from_le_bytes(header.get(at..at.checked_add(2)?)?.try_into().ok()?);
-            Some(u32::from(raw & 0x3fff))
-        };
-        Some((field(6)?, field(8)?))
+    /// The size a fake video packet says it was encoded at.
+    fn sent_size(packet: &[u8]) -> Option<(u32, u32)> {
+        FakeVideoPacket::parse(packet).map(|sent| (sent.width, sent.height))
     }
 
     /// The size announced for `track` equals the size its first encoded picture declares.
     fn announced_equals_encoded(track: TrackKind, sent: (u32, u32), expected: (u32, u32)) {
-        let pipeline = MediaPipeline::start(native()).unwrap();
+        let pipeline = MediaPipeline::start(fake()).unwrap();
         let recorder = Arc::new(Recorder::default());
         let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
         pipeline.bind(Some(writer));
@@ -1733,7 +1729,7 @@ mod tests {
         let written = lock(&recorder.written).clone();
         let (_, first) = written.first().unwrap();
         assert_eq!(
-            keyframe_size(first),
+            sent_size(first),
             Some(expected),
             "what the encoder declares"
         );
@@ -1751,7 +1747,7 @@ mod tests {
     fn the_preview_gets_the_captured_buffer_itself_once_converted() {
         let preview = FrameSlot::default();
         let pipeline =
-            MediaPipeline::start_with_previews(native(), Some(preview.clone()), None).unwrap();
+            MediaPipeline::start_with_previews(fake(), Some(preview.clone()), None).unwrap();
         let recorder = Arc::new(Recorder::default());
         let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
         pipeline.bind(Some(writer));
@@ -1770,15 +1766,8 @@ mod tests {
         assert_eq!(shown.data.as_ptr(), sent, "the captured buffer, not a copy");
     }
 
-    /// A camera's JPEG of a flat grey picture, 4:2:2 as most webcams send.
     fn jpeg(width: u32, height: u32) -> MjpegFrame {
-        let rgb =
-            vec![0x80_u8; usize::try_from(width.saturating_mul(height).saturating_mul(3)).unwrap()];
-        let mut bytes = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 85)
-            .encode(&rgb, width, height, image::ExtendedColorType::Rgb8)
-            .unwrap();
-        MjpegFrame::new(width, height, bytes, 0)
+        FakeCallEncoders::jpeg(width, height)
     }
 
     /// Waits up to 5 s for the self-view's next picture.
@@ -1797,9 +1786,14 @@ mod tests {
     /// its own size, and the self-view gets those decoded pixels, never compressed bytes.
     #[test]
     fn a_camera_jpeg_is_decoded_once_when_the_encoder_needs_pixels() {
+        let encoders = FakeCallEncoders::new();
         let preview = FrameSlot::default();
-        let pipeline =
-            MediaPipeline::start_with_previews(native(), Some(preview.clone()), None).unwrap();
+        let pipeline = MediaPipeline::start_with_previews(
+            Arc::new(encoders.clone()),
+            Some(preview.clone()),
+            None,
+        )
+        .unwrap();
         let recorder = Arc::new(Recorder::default());
         let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
         pipeline.bind(Some(writer));
@@ -1809,11 +1803,16 @@ mod tests {
             .first()
             .map(|(_, p)| p.clone())
             .unwrap();
-        assert_eq!(keyframe_size(&first), Some((640, 480)));
+        assert_eq!(sent_size(&first), Some((640, 480)));
         let shown = next_shown(&preview);
         assert!(
             matches!(shown, Some(VideoPicture::I420(ref f)) if (f.width(), f.height()) == (640, 480)),
             "the self-view shows decoded pixels: {shown:?}"
+        );
+        assert_eq!(
+            encoders.decodes(),
+            1,
+            "decoded once for the encoder and the self-view"
         );
     }
 
@@ -1823,7 +1822,7 @@ mod tests {
     fn a_big_camera_jpeg_is_sent_and_shown_at_the_track_size() {
         let preview = FrameSlot::default();
         let pipeline =
-            MediaPipeline::start_with_previews(native(), Some(preview.clone()), None).unwrap();
+            MediaPipeline::start_with_previews(fake(), Some(preview.clone()), None).unwrap();
         let recorder = Arc::new(Recorder::default());
         let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
         pipeline.bind(Some(writer));
@@ -1845,7 +1844,7 @@ mod tests {
     fn a_camera_jpeg_is_shown_decoded_while_no_transport_is_bound() {
         let preview = FrameSlot::default();
         let pipeline =
-            MediaPipeline::start_with_previews(native(), Some(preview.clone()), None).unwrap();
+            MediaPipeline::start_with_previews(fake(), Some(preview.clone()), None).unwrap();
         pipeline.video_sink()(jpeg(64, 48).into());
         let shown = next_shown(&preview);
         assert!(
@@ -1857,7 +1856,7 @@ mod tests {
     /// A corrupt JPEG is a failed frame, not a crash, and the next good one is sent.
     #[test]
     fn a_corrupt_camera_jpeg_is_skipped() {
-        let pipeline = MediaPipeline::start(native()).unwrap();
+        let pipeline = MediaPipeline::start(fake()).unwrap();
         let recorder = Arc::new(Recorder::default());
         let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
         pipeline.bind(Some(writer));
@@ -1901,13 +1900,13 @@ mod tests {
     /// corrupt JPEG gives nothing rather than half a picture.
     #[test]
     fn a_jpeg_decodes_to_the_size_it_is_sent_at() {
-        let pixels = decode_to_fit(&NativeCallEncoders, &jpeg(640, 480), (320, 240)).unwrap();
+        let pixels = decode_to_fit(&FakeCallEncoders::new(), &jpeg(640, 480), (320, 240)).unwrap();
         assert_eq!((pixels.width(), pixels.height()), (320, 240));
-        let same = decode_to_fit(&NativeCallEncoders, &jpeg(640, 480), (640, 480)).unwrap();
+        let same = decode_to_fit(&FakeCallEncoders::new(), &jpeg(640, 480), (640, 480)).unwrap();
         assert_eq!((same.width(), same.height()), (640, 480));
         assert!(
             decode_to_fit(
-                &NativeCallEncoders,
+                &FakeCallEncoders::new(),
                 &MjpegFrame::new(8, 8, vec![0xFF, 0xD8], 0),
                 (8, 8)
             )
@@ -1931,7 +1930,7 @@ mod tests {
     fn a_big_i420_screen_is_scaled_from_its_planes_and_previewed_without_a_copy() {
         let preview = FrameSlot::default();
         let pipeline =
-            MediaPipeline::start_with_previews(native(), None, Some(preview.clone())).unwrap();
+            MediaPipeline::start_with_previews(fake(), None, Some(preview.clone())).unwrap();
         let recorder = Arc::new(Recorder::default());
         let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
         pipeline.bind(Some(writer));
@@ -1960,7 +1959,7 @@ mod tests {
     fn an_i420_camera_picture_is_encoded_and_shown() {
         let preview = FrameSlot::default();
         let pipeline =
-            MediaPipeline::start_with_previews(native(), Some(preview.clone()), None).unwrap();
+            MediaPipeline::start_with_previews(fake(), Some(preview.clone()), None).unwrap();
         let recorder = Arc::new(Recorder::default());
         let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
         pipeline.bind(Some(writer));
@@ -1970,11 +1969,10 @@ mod tests {
         assert!(matches!(shown, Some(VideoPicture::I420(ref f)) if f.width() == 320));
     }
 
-    /// A track published as H.264 is sent as H.264 (an Annex B stream that decodes), never
-    /// as VP8, whichever encoder this machine has.
+    /// A track published as H.264 gets an H.264 encoder, never a VP8 one.
     #[test]
     fn a_track_published_as_h264_is_sent_as_h264() {
-        let pipeline = MediaPipeline::start(native()).unwrap();
+        let pipeline = MediaPipeline::start(fake()).unwrap();
         let recorder = Arc::new(Recorder::default());
         recorder.h264.store(true, Ordering::Relaxed);
         let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
@@ -1985,19 +1983,10 @@ mod tests {
             .first()
             .map(|(_, p)| p.clone())
             .unwrap();
-        assert!(
-            first.starts_with(&[0, 0, 0, 1]) || first.starts_with(&[0, 0, 1]),
-            "not an Annex B stream"
-        );
-        let mut decoder = elementium_codec::h264_codec::H264Decoder::new().unwrap();
-        let pictures = elementium_codec::VideoDecoder::decode(
-            &mut decoder,
-            &PlaintextMedia::from_decrypted(first),
-        )
-        .unwrap();
+        let sent = FakeVideoPacket::parse(&first).unwrap();
         assert_eq!(
-            pictures.first().map(|p| (p.width(), p.height())),
-            Some((320, 240))
+            (sent.codec, sent.width, sent.height),
+            (VideoCodec::H264, 320, 240)
         );
     }
 
@@ -2007,7 +1996,7 @@ mod tests {
     fn the_preview_shows_pictures_while_no_transport_is_bound() {
         let preview = FrameSlot::default();
         let pipeline =
-            MediaPipeline::start_with_previews(native(), None, Some(preview.clone())).unwrap();
+            MediaPipeline::start_with_previews(fake(), None, Some(preview.clone())).unwrap();
         pipeline.screen_sink()(picture(64, 48).into());
         let started = Instant::now();
         let shown = loop {
@@ -2024,7 +2013,7 @@ mod tests {
 
     /// Starts a bound pipeline, gives `track` one picture, and waits for its first packet.
     fn one_picture(track: TrackKind) -> (MediaPipeline, Arc<Recorder>) {
-        let pipeline = MediaPipeline::start(native()).unwrap();
+        let pipeline = MediaPipeline::start(fake()).unwrap();
         let recorder = Arc::new(Recorder::default());
         let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
         pipeline.bind(Some(writer));
@@ -2103,7 +2092,7 @@ mod tests {
             if written
                 .iter()
                 .skip(before)
-                .any(|(_, packet)| keyframe_size(packet).is_some())
+                .any(|(_, packet)| sent_size(packet).is_some())
             {
                 break asked.elapsed();
             }
@@ -2128,7 +2117,7 @@ mod tests {
             if written
                 .iter()
                 .skip(before)
-                .any(|(_, packet)| keyframe_size(packet).is_some())
+                .any(|(_, packet)| sent_size(packet).is_some())
             {
                 break asked.elapsed();
             }
@@ -2203,7 +2192,7 @@ mod tests {
 
     #[test]
     fn a_repeat_sends_the_last_picture_again_and_nothing_before_one() {
-        let mut stage = VideoStage::new(SCREEN_VIDEO, native());
+        let mut stage = VideoStage::new(SCREEN_VIDEO, fake());
         let start = Instant::now();
         assert!(stage.repeat(start, false).packets.is_empty());
         stage.push(picture(64, 48).into(), start, false, None);
