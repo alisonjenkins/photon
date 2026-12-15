@@ -18,6 +18,7 @@ pub mod runtime;
 mod session;
 pub mod session_meta;
 pub mod settings;
+pub mod strings;
 pub mod timeline;
 mod unread;
 
