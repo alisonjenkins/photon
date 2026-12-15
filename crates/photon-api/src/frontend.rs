@@ -13,6 +13,7 @@ use crate::DraftId;
 use crate::calls::CallVm;
 use crate::drafts::DraftVm;
 use crate::encryption::EncryptionVm;
+use crate::frames::{FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture};
 use crate::keymap::KeymapVm;
 use crate::rooms::{RoomRow, RoomsVm};
 use crate::session::SessionVm;
@@ -164,12 +165,32 @@ pub trait CallView {
 
     /// Show where the call stands: status, who is in it, and the local controls.
     fn show_call(&mut self, call: &CallVm);
+
+    /// Where the call's decoded video goes.
+    fn frames(&mut self) -> &mut impl FrameSink;
 }
 
 impl<R: Reason> CallView for Unsupported<R> {
     const SUPPORTED: bool = false;
 
     fn show_call(&mut self, _: &CallVm) {}
+
+    fn frames(&mut self) -> &mut impl FrameSink {
+        self
+    }
+}
+
+/// A GUI without calls shows no video and imports no GPU buffer.
+impl<R: Reason> FrameSink for Unsupported<R> {
+    type Gpu = ();
+
+    fn show_picture(&mut self, _: &FrameTarget, _: LentPicture<'_>) {}
+
+    fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame<'_>) -> GpuImport {
+        GpuImport::Refused(GpuRefusal::NotOnThisPlatform)
+    }
+
+    fn clear(&mut self, _: &FrameTarget) {}
 }
 
 /// Screen share prompts and status.
@@ -260,9 +281,13 @@ pub trait Frontend {
 mod tests {
     use super::*;
 
-    struct RealCall;
+    struct RealCall(Unsupported<NotYetBuilt>);
     impl CallView for RealCall {
         fn show_call(&mut self, _: &CallVm) {}
+
+        fn frames(&mut self) -> &mut impl FrameSink {
+            &mut self.0
+        }
     }
 
     #[test]
@@ -286,6 +311,41 @@ mod tests {
             <U as KeymapView>::SUPPORTED,
         ];
         assert!(all.iter().all(|supported| !supported), "{all:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unsupported_call_shows_no_frames_and_refuses_gpu_ones() {
+        use std::os::fd::AsFd;
+
+        use crate::frames::{GpuPlane, PixelFormat, Plane, VideoTrack};
+        use crate::ids::{DeviceId, UserId};
+
+        let target = FrameTarget {
+            user: UserId::new("@a:example.org"),
+            device: DeviceId::new("DEVICE"),
+            track: VideoTrack::Screen,
+        };
+        let pixel = [0_u8; 4];
+        let planes = [Plane {
+            data: &pixel,
+            stride: 4,
+        }];
+        let stdin = std::io::stdin();
+        let gpu_planes = [GpuPlane {
+            fd: stdin.as_fd(),
+            offset: 0,
+            stride: 256,
+        }];
+
+        let mut call = Unsupported::<NoCaptureOnPlatform>::new();
+        let frames = call.frames();
+        frames.show_picture(&target, LentPicture::new(PixelFormat::Rgba, 1, 1, &planes));
+        frames.clear(&target);
+        assert_eq!(
+            frames.show_gpu_frame(&target, GpuFrame::new(0x3231_564e, 0, 64, 64, &gpu_planes)),
+            GpuImport::Refused(GpuRefusal::NotOnThisPlatform)
+        );
     }
 
     #[test]
@@ -348,7 +408,7 @@ mod tests {
     #[test]
     fn a_frontend_can_mix_real_and_unsupported_views() {
         let mut gui = Gui {
-            call: RealCall,
+            call: RealCall(Unsupported::new()),
             rest: Unsupported::new(),
         };
         assert!(call_supported::<<Gui as Frontend>::Call>());

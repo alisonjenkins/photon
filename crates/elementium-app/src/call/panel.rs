@@ -5,12 +5,15 @@
 //! core; this panel is where they will read the core's view-model from.
 
 use photon_api::calls::CallVm;
-use photon_api::frontend::CallView;
+use photon_api::frames::FrameSink;
+use photon_api::frontend::{CallView, NotYetMoved, Unsupported};
 
 /// The Bevy GUI's call view.
 #[derive(Debug, Default)]
 pub struct CallPanel {
     shown: CallVm,
+    /// The tiles still upload their own pictures until they show them through the contract.
+    frames: Unsupported<NotYetMoved>,
 }
 
 impl CallPanel {
@@ -29,5 +32,9 @@ impl CallPanel {
 impl CallView for CallPanel {
     fn show_call(&mut self, call: &CallVm) {
         self.shown = call.clone();
+    }
+
+    fn frames(&mut self) -> &mut impl FrameSink {
+        &mut self.frames
     }
 }
