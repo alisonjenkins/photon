@@ -11,6 +11,7 @@ pub mod media_pipeline;
 pub mod members;
 pub mod mic_muted;
 pub mod owner;
+pub mod panel;
 pub mod participants;
 pub mod picture;
 pub mod pop_out;

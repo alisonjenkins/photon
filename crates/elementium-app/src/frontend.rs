@@ -8,6 +8,7 @@
 use photon_api::Frontend;
 use photon_api::frontend::{NotYetMoved, Unsupported};
 
+use crate::call::panel::CallPanel;
 use crate::ui::composer::ComposerPanel;
 use crate::ui::sign_in::SignInPanel;
 
@@ -22,7 +23,7 @@ pub struct BevyFrontend {
     timeline: Pending,
     composer: ComposerPanel,
     encryption: Pending,
-    call: Pending,
+    call: CallPanel,
     screen_share: Pending,
     settings: Pending,
     notifications: Pending,
@@ -38,7 +39,7 @@ impl BevyFrontend {
             timeline: Unsupported::new(),
             composer: ComposerPanel::new(),
             encryption: Unsupported::new(),
-            call: Unsupported::new(),
+            call: CallPanel::new(),
             screen_share: Unsupported::new(),
             settings: Unsupported::new(),
             notifications: Unsupported::new(),
@@ -53,7 +54,7 @@ impl Frontend for BevyFrontend {
     type Timeline = Pending;
     type Composer = ComposerPanel;
     type Encryption = Pending;
-    type Call = Pending;
+    type Call = CallPanel;
     type ScreenShare = Pending;
     type Settings = Pending;
     type Notifications = Pending;
@@ -136,10 +137,10 @@ mod tests {
     }
 
     #[test]
-    fn only_sign_in_and_composer_have_moved_behind_the_contract() {
+    fn only_sign_in_composer_and_call_have_moved_behind_the_contract() {
         assert_eq!(
             supported_areas::<BevyFrontend>(),
-            vec!["sign_in", "composer"]
+            vec!["sign_in", "composer", "call"]
         );
     }
 
@@ -174,5 +175,18 @@ mod tests {
         };
         gui.composer().show_draft(&DraftId::SearchQuery, &draft);
         assert_eq!(gui.composer().shown(&DraftId::SearchQuery), Some(&draft));
+    }
+
+    #[test]
+    fn the_call_panel_keeps_the_snapshot_it_is_shown() {
+        use photon_api::calls::{CallFailure, CallStatus, CallVm};
+
+        let mut gui = BevyFrontend::new();
+        let failed = CallVm {
+            status: CallStatus::Failed(CallFailure::MediaServerUnreachable),
+            ..CallVm::default()
+        };
+        gui.call().show_call(&failed);
+        assert_eq!(gui.call().shown(), &failed);
     }
 }
