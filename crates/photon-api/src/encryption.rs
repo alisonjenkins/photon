@@ -1,8 +1,300 @@
-//! Verification and recovery (step 10).
+//! Verification and recovery (spec 016 step 10).
+//!
+//! The core publishes one [`EncryptionVm`]: what recovery and key backup look like on this
+//! device, and the verification the user is in. A GUI draws it and calls the methods of
+//! [`EncryptionApi`] with the signed-in session token. A recovery key never enters the
+//! view-model: the one a setup makes comes back from [`EncryptionApi::setup_recovery`] and
+//! the caller shows it once.
 
-/// What the core offers for this area. Methods arrive with the lane that moves the area.
-pub trait EncryptionApi {}
+use std::fmt;
 
-/// Placeholder view-model; its fields arrive with the lane that moves this area.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EncryptionVm;
+use zeroize::Zeroizing;
+
+use crate::Observable;
+use crate::session::{BoxFuture, Session, SignedIn};
+
+/// A recovery key, or the passphrase typed in its place. Shown once, never stored or logged:
+/// no `Display`, no `Clone`, a redacting `Debug`, and the text is wiped on drop.
+pub struct RecoveryKey(Zeroizing<String>);
+
+impl RecoveryKey {
+    #[must_use]
+    pub fn new(text: String) -> Self {
+        Self(Zeroizing::new(text))
+    }
+
+    /// The secret text. Hand it to the user or to the SDK; do not log it.
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl fmt::Debug for RecoveryKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("RecoveryKey(<redacted>)")
+    }
+}
+
+/// Secret storage, as far as this device is concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecoveryStatus {
+    /// Not yet synced; unknown.
+    Unknown,
+    Disabled,
+    /// Set up, but this device lacks the secrets: restore with the key.
+    Incomplete,
+    Enabled,
+}
+
+/// The server-side key backup, as far as this device is concerned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BackupStatus {
+    Disabled,
+    Enabled {
+        /// `None` when the server could not be asked.
+        version: Option<String>,
+    },
+    /// Room keys are being downloaded. The SDK does not report progress; the counts are
+    /// `None` until it does.
+    Restoring {
+        done: Option<u64>,
+        total: Option<u64>,
+    },
+}
+
+/// Whether messages from before this device existed can be decrypted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OlderHistory {
+    Unknown,
+    Available,
+    /// A recovery key would unlock it.
+    NeedsKey,
+    /// No key and no backup: the older history cannot be read, now or after a restore.
+    Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncryptionStatus {
+    pub recovery: RecoveryStatus,
+    pub backup: BackupStatus,
+    pub older_history: OlderHistory,
+}
+
+/// Where a verification is, as a GUI should show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VerificationState {
+    /// Waiting for the other side to accept, or for us to accept theirs.
+    Requested,
+    /// Both sides agreed to verify; pick a method.
+    Ready {
+        /// Compare emoji.
+        sas: bool,
+        /// We can show a QR code for them to scan.
+        qr_show: bool,
+        /// We can scan a QR code they show.
+        qr_scan: bool,
+    },
+    /// A method was chosen and is exchanging messages; nothing to show yet.
+    Waiting,
+    /// Compare these seven (symbol, description) pairs with the other device.
+    ShowingEmoji(Vec<(String, String)>),
+    /// Compare these numbers when the device cannot show emoji.
+    ShowingDecimals([u16; 3]),
+    /// Show this QR code (its bytes) for the other device to scan.
+    ShowingQr(Vec<u8>),
+    /// The other device scanned our code, or we scanned theirs; confirm to finish.
+    QrScanned,
+    /// We confirmed; waiting for the other side.
+    Confirmed,
+    Done,
+    Cancelled {
+        reason: String,
+        by_us: bool,
+    },
+}
+
+impl VerificationState {
+    /// No further state follows this one.
+    #[must_use]
+    pub const fn is_terminal(&self) -> bool {
+        matches!(self, Self::Done | Self::Cancelled { .. })
+    }
+}
+
+/// A step the user takes in a verification flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerificationCommand {
+    /// Accept a request the other side made.
+    Accept,
+    /// Compare emoji.
+    StartSas,
+    /// The emoji match.
+    Confirm,
+    /// The emoji differ.
+    Mismatch,
+    Cancel,
+}
+
+/// Who to verify.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VerifyWith {
+    /// This account's other sessions.
+    OwnSessions,
+    /// The other person in this direct message.
+    DirectMessage { room_id: String },
+}
+
+/// A verification the user is in, as the panel shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerificationSession {
+    /// Empty for self-verification.
+    pub other_user_id: String,
+    pub we_started: bool,
+    pub is_self: bool,
+    /// Never carries QR bytes: they hold a one-time secret and are dropped by the core.
+    pub state: VerificationState,
+}
+
+/// Where verification stands.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct VerificationVm {
+    pub session: Option<VerificationSession>,
+    /// The request went out and no flow has begun yet.
+    pub starting: bool,
+    /// The direct message whose person was asked, while `starting`.
+    pub starting_room: Option<String>,
+    /// A step is in flight; further steps wait for it.
+    pub busy: bool,
+    pub error: Option<EncryptionFailure>,
+}
+
+/// What a recovery operation in flight is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecoveryBusy {
+    SettingUp,
+    Restoring,
+}
+
+/// Where recovery and key backup stand.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RecoveryVm {
+    pub busy: Option<RecoveryBusy>,
+    /// How many restores have succeeded.
+    pub restored: u64,
+    pub error: Option<EncryptionFailure>,
+}
+
+/// What the core publishes about encryption. Holds no key.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct EncryptionVm {
+    /// `None` until the first read finishes.
+    pub status: Option<EncryptionStatus>,
+    pub verification: VerificationVm,
+    pub recovery: RecoveryVm,
+}
+
+/// Why a verification or recovery call failed, in a form a GUI can match on. The `Display`
+/// text is what to show the user; the cause is in the core's log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EncryptionFailure {
+    InvalidRecoveryKey,
+    EmptyRecoveryKey,
+    NoRecovery,
+    BackupExists,
+    NoVerification,
+    NotDirect {
+        room_id: String,
+    },
+    InvalidUserId {
+        user_id: String,
+    },
+    OwnUserId,
+    UnknownRoom {
+        room_id: String,
+    },
+    NotSignedIn,
+    SessionEnded,
+    /// Another recovery operation or verification step is still running.
+    Busy,
+    Failed {
+        operation: &'static str,
+    },
+}
+
+impl fmt::Display for EncryptionFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidRecoveryKey => f.write_str("The recovery key or passphrase is not valid."),
+            Self::EmptyRecoveryKey => f.write_str("Enter your recovery key or passphrase first."),
+            Self::NoRecovery => f.write_str("This account has no recovery key set up yet."),
+            Self::BackupExists => f.write_str(
+                "A key backup already exists on your server. Restore from its recovery key instead.",
+            ),
+            Self::NoVerification => f.write_str("There is no verification to do that on."),
+            Self::NotDirect { .. } => {
+                f.write_str("Only a direct message with one other person can verify them.")
+            }
+            Self::InvalidUserId { user_id } => write!(
+                f,
+                "{user_id} is not a Matrix user id. It looks like @name:server."
+            ),
+            Self::OwnUserId => f.write_str(
+                "A direct message needs someone other than you. Enter their user id.",
+            ),
+            Self::UnknownRoom { room_id } => write!(f, "There is no room {room_id}."),
+            Self::NotSignedIn => f.write_str("Sign in first."),
+            Self::SessionEnded => f.write_str("Your session has ended. Sign in again."),
+            Self::Busy => f.write_str("Wait for the current step to finish."),
+            Self::Failed { operation } => write!(f, "{operation} failed. The log has details."),
+        }
+    }
+}
+
+impl std::error::Error for EncryptionFailure {}
+
+/// Verification and recovery. Every method needs the signed-in session token.
+pub trait EncryptionApi {
+    fn encryption(&self) -> &Observable<EncryptionVm>;
+
+    /// Read the encryption status again.
+    fn refresh_encryption(&self, session: &Session<SignedIn>) -> BoxFuture<()>;
+
+    /// Take what the client reported since the last call: a status change, a verification
+    /// request from another session or person, a step of the running flow. Never blocks.
+    fn poll_encryption(&self, session: &Session<SignedIn>);
+
+    /// Ask for a verification. The flow then shows up in the view-model; a request that
+    /// could not be made shows up as its `error`. Does nothing while a flow is running.
+    fn start_verification(&self, session: &Session<SignedIn>, with: VerifyWith) -> BoxFuture<()>;
+
+    /// Take a step in the running verification. A failure shows up as the flow's `error`.
+    fn verification_step(
+        &self,
+        session: &Session<SignedIn>,
+        command: VerificationCommand,
+    ) -> BoxFuture<()>;
+
+    /// Turn on recovery and key backup, optionally behind a passphrase. The key returned is
+    /// the only copy.
+    fn setup_recovery(
+        &self,
+        session: &Session<SignedIn>,
+        passphrase: Option<RecoveryKey>,
+    ) -> BoxFuture<Result<RecoveryKey, EncryptionFailure>>;
+
+    /// Restore secrets and room keys from a recovery key or the passphrase set with it.
+    fn restore_recovery(
+        &self,
+        session: &Session<SignedIn>,
+        key: RecoveryKey,
+    ) -> BoxFuture<Result<(), EncryptionFailure>>;
+
+    /// Forget everything about the account, after signing out.
+    fn forget_encryption(&self);
+}

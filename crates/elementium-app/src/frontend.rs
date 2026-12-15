@@ -9,6 +9,7 @@ use photon_api::Frontend;
 use photon_api::frontend::{NotYetMoved, Unsupported};
 
 use crate::ui::composer::ComposerPanel;
+use crate::ui::recovery::EncryptionPanel;
 use crate::ui::room_list::RoomListPanel;
 use crate::ui::sign_in::SignInPanel;
 use crate::ui::timeline::TimelinePanel;
@@ -23,7 +24,7 @@ pub struct BevyFrontend {
     room_list: RoomListPanel,
     timeline: TimelinePanel,
     composer: ComposerPanel,
-    encryption: Pending,
+    encryption: EncryptionPanel,
     call: Pending,
     screen_share: Pending,
     settings: Pending,
@@ -39,7 +40,7 @@ impl BevyFrontend {
             room_list: RoomListPanel::new(),
             timeline: TimelinePanel::new(),
             composer: ComposerPanel::new(),
-            encryption: Unsupported::new(),
+            encryption: EncryptionPanel::new(),
             call: Unsupported::new(),
             screen_share: Unsupported::new(),
             settings: Unsupported::new(),
@@ -54,7 +55,7 @@ impl Frontend for BevyFrontend {
     type RoomList = RoomListPanel;
     type Timeline = TimelinePanel;
     type Composer = ComposerPanel;
-    type Encryption = Pending;
+    type Encryption = EncryptionPanel;
     type Call = Pending;
     type ScreenShare = Pending;
     type Settings = Pending;
@@ -138,17 +139,18 @@ mod tests {
     }
 
     #[test]
-    fn only_sign_in_the_room_list_timeline_and_composer_have_moved_behind_the_contract() {
+    fn only_sign_in_the_room_list_timeline_composer_and_encryption_have_moved_behind_the_contract()
+    {
         assert_eq!(
             supported_areas::<BevyFrontend>(),
-            vec!["sign_in", "room_list", "timeline", "composer"]
+            vec!["sign_in", "room_list", "timeline", "composer", "encryption"]
         );
     }
 
     #[test]
     fn every_pending_view_says_why() {
         let mut gui = BevyFrontend::new();
-        assert_eq!(gui.encryption().why(), <NotYetMoved as Reason>::WHY);
+        assert_eq!(gui.call().why(), <NotYetMoved as Reason>::WHY);
     }
 
     #[test]
@@ -189,5 +191,16 @@ mod tests {
         };
         gui.composer().show_draft(&DraftId::SearchQuery, &draft);
         assert_eq!(gui.composer().shown(&DraftId::SearchQuery), Some(&draft));
+    }
+
+    #[test]
+    fn the_encryption_panel_keeps_the_snapshot_it_is_shown() {
+        use photon_api::encryption::{EncryptionFailure, EncryptionVm};
+
+        let mut gui = BevyFrontend::new();
+        let mut shown = EncryptionVm::default();
+        shown.recovery.error = Some(EncryptionFailure::InvalidRecoveryKey);
+        gui.encryption().show_encryption(&shown);
+        assert_eq!(gui.encryption().shown(), &shown);
     }
 }

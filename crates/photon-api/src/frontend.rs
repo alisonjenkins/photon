@@ -11,6 +11,7 @@ use std::marker::PhantomData;
 
 use crate::DraftId;
 use crate::drafts::DraftVm;
+use crate::encryption::EncryptionVm;
 use crate::rooms::{RoomRow, RoomsVm};
 use crate::session::SessionVm;
 use crate::timeline::TimelineVm;
@@ -142,6 +143,15 @@ impl<R: Reason> ComposerView for Unsupported<R> {
 pub trait EncryptionView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
     const SUPPORTED: bool = true;
+
+    /// Show the encryption status, the running verification and the recovery progress.
+    fn show_encryption(&mut self, encryption: &EncryptionVm);
+}
+
+impl<R: Reason> EncryptionView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_encryption(&mut self, _: &EncryptionVm) {}
 }
 
 /// An ongoing call.
@@ -183,7 +193,6 @@ macro_rules! unsupported_views {
 }
 
 unsupported_views!(
-    EncryptionView,
     CallView,
     ScreenShareView,
     SettingsView,

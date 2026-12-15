@@ -2,12 +2,12 @@
 // is only nameable with feature `implementor`. Every feature trait is implemented here, so
 // the seal is the one thing missing.
 use photon_api::PhotonCore;
+use photon_api::RoomId;
 use photon_api::calls::CallApi;
 use photon_api::drafts::DraftsApi;
 use photon_api::encryption::EncryptionApi;
 use photon_api::keymap::KeymapApi;
 use photon_api::rooms::{NewRoom, RoomRow, RoomsApi, RoomsFailure, RoomsVm};
-use photon_api::RoomId;
 use photon_api::sealed::Sealed;
 use photon_api::session::{
     BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionVm,
@@ -22,8 +22,7 @@ struct Gui;
 
 impl Sealed for Gui {}
 // SessionApi is implemented at the end of the file.
-// DraftsApi is implemented at the end of the file.
-impl EncryptionApi for Gui {}
+// DraftsApi, EncryptionApi, RoomsApi and TimelineApi are implemented at the end of the file.
 impl CallApi for Gui {}
 impl ShareApi for Gui {}
 // SettingsApi is implemented at the end of the file.
@@ -79,6 +78,47 @@ impl SessionApi for Gui {
     }
 }
 
+impl EncryptionApi for Gui {
+    fn encryption(&self) -> &photon_api::Observable<photon_api::encryption::EncryptionVm> {
+        unimplemented!()
+    }
+    fn refresh_encryption(&self, _: &Session<SignedIn>) -> BoxFuture<()> {
+        unimplemented!()
+    }
+    fn poll_encryption(&self, _: &Session<SignedIn>) {}
+    fn start_verification(
+        &self,
+        _: &Session<SignedIn>,
+        _: photon_api::encryption::VerifyWith,
+    ) -> BoxFuture<()> {
+        unimplemented!()
+    }
+    fn verification_step(
+        &self,
+        _: &Session<SignedIn>,
+        _: photon_api::encryption::VerificationCommand,
+    ) -> BoxFuture<()> {
+        unimplemented!()
+    }
+    fn setup_recovery(
+        &self,
+        _: &Session<SignedIn>,
+        _: Option<photon_api::encryption::RecoveryKey>,
+    ) -> BoxFuture<
+        Result<photon_api::encryption::RecoveryKey, photon_api::encryption::EncryptionFailure>,
+    > {
+        unimplemented!()
+    }
+    fn restore_recovery(
+        &self,
+        _: &Session<SignedIn>,
+        _: photon_api::encryption::RecoveryKey,
+    ) -> BoxFuture<Result<(), photon_api::encryption::EncryptionFailure>> {
+        unimplemented!()
+    }
+    fn forget_encryption(&self) {}
+}
+
 impl RoomsApi for Gui {
     fn room_list(&self) -> &photon_api::ObservableList<RoomRow> {
         unimplemented!()
@@ -95,16 +135,33 @@ impl RoomsApi for Gui {
         unimplemented!()
     }
     fn poll_room_list(&self, _: &Session<SignedIn>) {}
-    fn open_room(&self, _: &Session<SignedIn>, _: RoomId) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+    fn open_room(
+        &self,
+        _: &Session<SignedIn>,
+        _: RoomId,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>> {
         unimplemented!()
     }
-    fn create_room(&self, _: &Session<SignedIn>, _: NewRoom) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+    fn create_room(
+        &self,
+        _: &Session<SignedIn>,
+        _: NewRoom,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>> {
         unimplemented!()
     }
-    fn start_dm(&self, _: &Session<SignedIn>, _: String) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+    fn start_dm(
+        &self,
+        _: &Session<SignedIn>,
+        _: String,
+    ) -> BoxFuture<Result<RoomId, RoomsFailure>> {
         unimplemented!()
     }
-    fn answer_invite(&self, _: &Session<SignedIn>, _: RoomId, _: bool) -> BoxFuture<Result<(), RoomsFailure>> {
+    fn answer_invite(
+        &self,
+        _: &Session<SignedIn>,
+        _: RoomId,
+        _: bool,
+    ) -> BoxFuture<Result<(), RoomsFailure>> {
         unimplemented!()
     }
 }

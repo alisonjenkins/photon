@@ -31,6 +31,19 @@ pub fn block_on<T>(future: impl Future<Output = T>) -> T {
     }
 }
 
+/// A core over `client`, signed in as [`USER`], and the session token it handed out. The one
+/// place a test gets a session, so a change to how sessions are built touches one function.
+pub fn signed_in_core(client: &FakeClient) -> (FakeCore, Session<SignedIn>) {
+    let (core, entry) = Core::new(FakePort::new(client.clone()));
+    let request = PasswordSignIn {
+        homeserver: "example.org".to_owned(),
+        username: USER.to_owned(),
+        password: Password::new(SECRET.to_owned()),
+    };
+    let session = block_on(core.sign_in_password(entry, request)).expect("the account signs in");
+    (core, session)
+}
+
 /// A signed-in session of `core`, from the entry token `Core::new` handed out with it. The
 /// one place the tests obtain a session, so a change to how sessions are built touches this
 /// function only.

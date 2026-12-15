@@ -21,16 +21,45 @@ use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::text::EditableText;
 use elementium_client::{BackupStatus, OlderHistory, RecoveryKey, RecoveryStatus};
+use photon_api::encryption::{EncryptionFailure, EncryptionVm};
+use photon_api::frontend::EncryptionView;
 
 use crate::client_bridge::{
-    AuthState, RecoveryBusy, RecoveryFlow, RefreshEncryptionRequested, RestoreRecoveryRequested,
-    SetupRecoveryRequested,
+    AuthState, EncryptionMirrorSet, RecoveryBusy, RecoveryFlow, RefreshEncryptionRequested,
+    RestoreRecoveryRequested, SetupRecoveryRequested,
 };
-use crate::client_port::ClientPortError;
 use crate::ui::focus::{FocusSet, FocusStop, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
 
 pub use view::RecoveryViewPlugin;
+
+/// The Bevy GUI's encryption area behind the contract.
+///
+/// It keeps the snapshot the core last handed over. The verification and recovery panels still
+/// draw from the flows in [`crate::client_bridge`], which mirror the same snapshot.
+#[derive(Debug, Default)]
+pub struct EncryptionPanel {
+    shown: EncryptionVm,
+}
+
+impl EncryptionPanel {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The snapshot the core last handed over.
+    #[must_use]
+    pub const fn shown(&self) -> &EncryptionVm {
+        &self.shown
+    }
+}
+
+impl EncryptionView for EncryptionPanel {
+    fn show_encryption(&mut self, encryption: &EncryptionVm) {
+        self.shown = encryption.clone();
+    }
+}
 
 /// Marks the panel's text field, where the user types a recovery key or passphrase.
 #[derive(Component, Debug, Clone, Copy, Default)]
@@ -202,7 +231,11 @@ impl Plugin for RecoveryPlugin {
             .add_systems(
                 Update,
                 (
-                    (prompt_when_keys_missing, open_panel).before(FocusSet),
+                    (
+                        prompt_when_keys_missing.after(EncryptionMirrorSet),
+                        open_panel,
+                    )
+                        .before(FocusSet),
                     (reset_selection, handle_keys, perform_picked)
                         .chain()
                         .after(FocusSet),
@@ -406,7 +439,7 @@ fn perform_picked(
                 Some(key) => {
                     restore.write(RestoreRecoveryRequested(key));
                 }
-                None => flow.error = Some(ClientPortError::EmptyRecoveryKey),
+                None => flow.error = Some(EncryptionFailure::EmptyRecoveryKey),
             },
             RecoveryAction::Done => flow.new_key = None,
             RecoveryAction::Close => {

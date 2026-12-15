@@ -13,6 +13,8 @@ fake = []
 elementium-matrixrtc = { workspace = true }
 elementium-platform = { workspace = true }
 elementium-types = { workspace = true }
+# Owns the plain types the client and the core both speak: recovery key, statuses, verification state.
+photon-api = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
