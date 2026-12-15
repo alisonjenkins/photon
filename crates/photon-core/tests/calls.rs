@@ -5,13 +5,13 @@
 
 mod support;
 
-use photon_api::calls::{Call, CallApi, CallFailure, CallVm, Idle, JoinFailed, Joined};
+use photon_api::calls::{Call, CallApi, CallFailure, CallStatus, CallVm, Idle, JoinFailed, Joined};
 use photon_api::contract::calls::{CallSubject, calls_contract};
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::{Observable, RoomId, UserId, Volume};
-use photon_core::client_port::CallPortError;
+use photon_core::call::state::CallError;
 use photon_core::{FakeCallCommand, FakeCore, FakePort};
-use support::{block_on, signed_in_call_core};
+use support::{block_on, settle, signed_in_call_core};
 
 struct Fake {
     core: FakeCore,
@@ -74,13 +74,18 @@ impl CallSubject for Fake {
     }
 
     fn fail_next_join(&self, failure: CallFailure) {
+        let reason = "scripted by the contract".to_owned();
         let error = match failure {
-            CallFailure::MembershipNotSent => CallPortError::MembershipNotSent,
-            CallFailure::TokenRefused => CallPortError::TokenRefused,
-            CallFailure::MediaServerUnreachable => CallPortError::MediaServerUnreachable,
-            _ => CallPortError::Unsupported,
+            CallFailure::MembershipNotSent => CallError::MembershipNotSent { reason },
+            CallFailure::TokenRefused => CallError::JwtRefused { reason },
+            CallFailure::ReconnectGaveUp { attempts } => CallError::ReconnectGaveUp { attempts },
+            _ => CallError::SfuUnreachable { reason },
         };
         self.port.fail_next_call_join(error);
+    }
+
+    fn settle(&self) {
+        settle();
     }
 }
 
@@ -111,7 +116,7 @@ fn the_port_hears_each_command_in_order() {
             FakeCallCommand::Camera { on: true },
             FakeCallCommand::Volume {
                 user_id: "@bob:example.org".to_owned(),
-                percent: 100
+                percent: 100,
             },
             FakeCallCommand::Leave,
         ]
@@ -127,4 +132,37 @@ fn a_busy_join_never_reaches_the_port() {
         .expect_err("a second call is refused");
     assert_eq!(busy.failure, CallFailure::Busy);
     assert_eq!(port.call_commands().len(), 1, "{:?}", port.call_commands());
+}
+
+#[test]
+fn the_view_model_follows_the_call_task_through_a_reconnect() {
+    let (core, port, session) = signed_in_call_core();
+    let joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!r:example.org")))
+        .expect("the fake call joins");
+    assert_eq!(core.call().snapshot().status, CallStatus::Connected);
+
+    port.lose_call_connection();
+    settle();
+    assert_eq!(
+        core.call().snapshot().status,
+        CallStatus::Reconnecting { attempt: 1 }
+    );
+
+    port.restore_call_connection();
+    settle();
+    assert_eq!(core.call().snapshot().status, CallStatus::Connected);
+
+    let _idle = block_on(core.leave(joined));
+    assert_eq!(core.call().snapshot().status, CallStatus::Idle);
+}
+
+#[test]
+fn a_core_with_no_call_task_wired_refuses_to_join() {
+    let port = FakePort::new(support::fake_client());
+    let (core, entry) = photon_core::Core::new(port);
+    let session = support::signed_in(&core, entry, support::USER, support::SECRET);
+    let failed = block_on(core.join(&session, core.idle_call(), RoomId::new("!r:example.org")))
+        .expect_err("nothing can run the call");
+    assert_eq!(failed.failure, CallFailure::Unavailable);
+    assert_eq!(core.call().snapshot().status, CallStatus::Idle);
 }

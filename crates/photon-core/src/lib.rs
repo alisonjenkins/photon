@@ -21,11 +21,12 @@ pub mod timeline;
 
 use std::sync::Arc;
 
-pub use calls::{CallShared, vm_of};
+use crate::call::controls::CallControlRequest;
+pub use calls::{CallShared, CallSpawn, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
 use futures_util::future::{AbortHandle, Abortable};
-use photon_api::calls::{Call, CallApi, CallVm, Idle, JoinFailed, Joined};
+use photon_api::calls::{Call, CallApi, CallFailure, CallVm, Idle, JoinFailed, Joined};
 use photon_api::drafts::{DraftEdit, DraftError, DraftVm, DraftsApi};
 use photon_api::keymap::KeymapApi;
 use photon_api::sealed::Sealed;
@@ -91,6 +92,13 @@ impl<P> Core<P> {
     #[must_use]
     pub fn room_summaries(&self) -> &Observable<RoomSummaries> {
         self.rooms.summaries()
+    }
+
+    /// The one place this core's call lives. A frontend wires it to run call tasks, and
+    /// drives a call it starts itself through it, so the view model has one writer.
+    #[must_use]
+    pub const fn calls(&self) -> &Arc<CallShared> {
+        &self.calls
     }
 
     #[must_use]
@@ -246,24 +254,41 @@ impl<P: CallsPort> CallApi for Core<P> {
         call: Call<Idle>,
         room: RoomId,
     ) -> BoxFuture<Result<Call<Joined>, JoinFailed>> {
-        let shared = Arc::clone(&self.calls);
         let span = tracing::info_span!("call.join", %room);
-        let joining = match shared.begin(call, &room) {
-            Ok(joining) => joining,
-            Err(busy) => return Box::pin(async move { Err(busy) }.instrument(span)),
-        };
-        let attempt = self.port.join_call(room.as_str());
-        Box::pin(async move { shared.join_finished(joining, room, attempt.await) }.instrument(span))
+        if !self.calls.can_start() {
+            tracing::warn!(parent: &span, "join refused: a call is already running");
+            return Box::pin(async move {
+                Err(JoinFailed {
+                    call,
+                    failure: CallFailure::Busy,
+                })
+            });
+        }
+        let shared = Arc::clone(&self.calls);
+        Box::pin(
+            async move {
+                let joining = call.begin();
+                match shared.join(room.as_str().to_owned()).await {
+                    Ok(()) => Ok(joining.connected(room)),
+                    Err(failure) => {
+                        tracing::warn!(%failure, "call join failed");
+                        Err(JoinFailed {
+                            call: joining.failed(),
+                            failure,
+                        })
+                    }
+                }
+            }
+            .instrument(span),
+        )
     }
 
     fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>> {
-        let shared = Arc::clone(&self.calls);
-        shared.leaving();
-        let attempt = self.port.leave_call();
+        let left = self.calls.leave();
         Box::pin(
             async move {
-                attempt.await;
-                shared.left(call)
+                left.await;
+                call.left()
             }
             .instrument(tracing::info_span!("call.leave")),
         )
@@ -271,20 +296,20 @@ impl<P: CallsPort> CallApi for Core<P> {
 
     #[tracing::instrument(name = "call.set_microphone_muted", skip_all, fields(muted = muted))]
     fn set_microphone_muted(&self, _call: &Call<Joined>, muted: bool) {
-        self.port.set_call_microphone_muted(muted);
-        self.calls.microphone_muted(muted);
+        self.calls.send(CallControlRequest::SetMuted(muted));
     }
 
     #[tracing::instrument(name = "call.set_camera_on", skip_all, fields(on = on))]
     fn set_camera_on(&self, _call: &Call<Joined>, on: bool) {
-        self.port.set_call_camera_on(on);
-        self.calls.camera_on(on);
+        self.calls.send(CallControlRequest::SetCameraOn(on));
     }
 
     #[tracing::instrument(name = "call.set_participant_volume", skip_all, fields(%user, percent = volume.percent()))]
     fn set_participant_volume(&self, _call: &Call<Joined>, user: &UserId, volume: Volume) {
-        self.port
-            .set_call_participant_volume(user.as_str(), volume.percent());
+        self.calls.send(CallControlRequest::SetVolume {
+            user_id: user.as_str().to_owned(),
+            percent: u16::from(volume.percent()),
+        });
     }
 }
 impl<P> ShareApi for Core<P> {}
@@ -303,7 +328,7 @@ impl<P> KeymapApi for Core<P> {}
 
 /// The in-memory back-end for tests: it has no network, no disk and no devices.
 #[cfg(feature = "fake")]
-pub use client_port::{FakeCallCommand, FakePort};
+pub use client_port::{FakeCallBuilder, FakeCallCommand, FakePort};
 
 /// The real core over fakes. There is no second implementation of the contracts (FR-024).
 #[cfg(feature = "fake")]

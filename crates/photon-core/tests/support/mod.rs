@@ -3,8 +3,10 @@
 #![cfg(feature = "fake")]
 #![allow(dead_code, clippy::expect_used, clippy::panic)]
 
+use std::cell::RefCell;
 use std::future::Future;
-use std::pin::pin;
+use std::pin::{Pin, pin};
+use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use elementium_client::fake::FakeClient;
@@ -15,7 +17,7 @@ use elementium_client::{
 use photon_api::session::{
     Password, PasswordSignIn, Session, SessionApi, SessionSlot, SignedIn, SignedOut,
 };
-use photon_core::{Core, FakeCore, FakePort};
+use photon_core::{CallSpawn, Core, FakeCore, FakePort};
 
 pub const USER: &str = "@alice:example.org";
 pub const SECRET: &str = "correct horse battery staple";
@@ -27,14 +29,53 @@ pub fn block_on<T>(future: impl Future<Output = T>) -> T {
         if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
             return value;
         }
+        run_spawned();
         std::thread::yield_now();
     }
+}
+
+type Task = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+thread_local! {
+    /// Work the core spawned from this test's thread; [`block_on`] and [`settle`] run it.
+    static SPAWNED: RefCell<Vec<Task>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Polls every spawned task once and keeps the unfinished ones. The tasks are taken out
+/// first, so a task may spawn another while it runs.
+fn run_spawned() {
+    let tasks = SPAWNED.with(|spawned| std::mem::take(&mut *spawned.borrow_mut()));
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut pending: Vec<Task> = tasks
+        .into_iter()
+        .filter_map(|mut task| task.as_mut().poll(&mut cx).is_pending().then_some(task))
+        .collect();
+    SPAWNED.with(|spawned| {
+        let mut spawned = spawned.borrow_mut();
+        pending.append(&mut spawned);
+        *spawned = pending;
+    });
+}
+
+/// Runs the spawned tasks until each has handled what it was sent. The fake call task
+/// never waits on a timer, so a few rounds are enough.
+pub fn settle() {
+    for _ in 0..64 {
+        run_spawned();
+    }
+}
+
+/// Spawns onto this test's thread, to be run by [`block_on`] and [`settle`].
+pub fn spawn_here() -> CallSpawn {
+    Arc::new(|task| SPAWNED.with(|spawned| spawned.borrow_mut().push(task)))
 }
 
 /// A core, its port, and a session signed in on it.
 pub fn signed_in_call_core() -> (FakeCore, FakePort, Session<SignedIn>) {
     let port = FakePort::new(fake_client());
     let (core, entry) = Core::new(port.clone());
+    core.calls()
+        .wire(Arc::new(port.call_builder()), spawn_here());
     let session = signed_in(&core, entry, USER, SECRET);
     (core, port, session)
 }

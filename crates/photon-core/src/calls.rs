@@ -1,17 +1,18 @@
 //! Joining and leaving a call, served through `CallApi`.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use photon_api::calls::{
-    Call, CallFailure, CallStatus, CallVm, Idle, JoinFailed, Joined, Joining, MuteVm,
-    ParticipantRow,
-};
+use elementium_platform::BoxFuture;
+use futures_channel::mpsc::{self, UnboundedSender};
+use futures_channel::oneshot;
+use photon_api::calls::{CallFailure, CallStatus, CallVm, MuteVm, ParticipantRow};
 use photon_api::{Observable, RoomId, UserId};
+use tracing::Instrument as _;
 
+use crate::call::controls::CallControlRequest;
+use crate::call::owner::{CallBuilder, joining};
 use crate::call::state::{CallError, CallState};
-
 use crate::call::status::CallDetail;
-use crate::client_port::CallPortError;
 use crate::request_ui_wake;
 
 /// What a running call reports beyond [`CallVm`], and how often it changed.
@@ -22,14 +23,47 @@ struct DetailSlot {
     detail: CallDetail,
 }
 
-/// What the call service shares with the futures it hands out.
-#[derive(Debug)]
+/// Spawns a call task where the frontend's executor runs it: a tokio runtime natively, the
+/// page's event loop in a browser, a test's own pool in a test.
+pub type CallSpawn = Arc<dyn Fn(BoxFuture<'static, ()>) + Send + Sync>;
+
+/// What runs a call task: the builder that makes it and the spawner that runs it.
+struct Wiring {
+    builder: Arc<dyn CallBuilder>,
+    spawn: CallSpawn,
+}
+
+/// The one call task, while it runs, and who waits on it.
+#[derive(Default)]
+struct TaskSlot {
+    /// Controls for the running task; `None` once it ended, or before the first start.
+    requests: Option<UnboundedSender<CallControlRequest>>,
+    /// A join waiting to hear whether the task connected or failed.
+    connected: Option<oneshot::Sender<Result<(), CallFailure>>>,
+    /// Leaves waiting for the task to end.
+    ended: Vec<oneshot::Sender<()>>,
+}
+
+/// The one place a call's state lives.
+///
+/// The running call task writes [`CallDetail`] here and the [`CallVm`] is derived from it,
+/// never written apart. The futures the call service hands out share it.
 pub struct CallShared {
     vm: Observable<CallVm>,
-    /// A call is joining, joined or leaving; no second one starts until it ends.
-    running: Mutex<bool>,
+    /// Set once by the frontend; until then no call can start.
+    wiring: OnceLock<Wiring>,
+    task: Mutex<TaskSlot>,
     /// The running call's tiles, members, controls and the rest; see [`CallDetail`].
     detail: Mutex<DetailSlot>,
+}
+
+impl std::fmt::Debug for CallShared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CallShared")
+            .field("vm", &self.vm)
+            .field("wired", &self.wiring.get().is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for CallShared {
@@ -43,20 +77,40 @@ impl CallShared {
     pub fn new() -> Self {
         Self {
             vm: Observable::new(CallVm::default(), request_ui_wake),
-            running: Mutex::new(false),
+            wiring: OnceLock::new(),
+            task: Mutex::new(TaskSlot::default()),
             detail: Mutex::new(DetailSlot::default()),
         }
     }
 
-    /// Replaces what the running call reports, whole, and asks the UI for a frame. The one
-    /// place a call task writes.
+    /// Give the service what runs a call. The first wiring stays; a later one is ignored,
+    /// so a frontend set up twice cannot strand a running task.
+    pub fn wire(&self, builder: Arc<dyn CallBuilder>, spawn: CallSpawn) {
+        if self.wiring.set(Wiring { builder, spawn }).is_err() {
+            tracing::warn!("the call service was wired twice; the first wiring stays");
+        }
+    }
+
+    /// Replaces what the running call reports, whole, derives the view model from it and
+    /// asks the UI for a frame. The one place a call's state is written.
     pub fn publish_detail(&self, detail: CallDetail) {
+        let outcome = match &detail.call.state {
+            CallState::Connected => Some(Ok(())),
+            CallState::Failed(error) => Some(Err(failure_from(error))),
+            _ => None,
+        };
+        let vm = vm_of(&detail);
         // A panic elsewhere cannot leave the detail half-written: it is replaced whole.
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         slot.detail = detail;
         slot.revision = slot.revision.wrapping_add(1);
         drop(slot);
-        request_ui_wake();
+        self.vm.publish(vm);
+        if let Some(outcome) = outcome
+            && let Some(waiter) = lock(&self.task).connected.take()
+        {
+            let _ = waiter.send(outcome);
+        }
     }
 
     /// The latest detail and its revision; the revision changes with every
@@ -70,91 +124,136 @@ impl CallShared {
         &self.vm
     }
 
-    fn update(&self, change: impl FnOnce(&mut CallVm)) {
-        let mut vm = CallVm::clone(&self.vm.snapshot());
-        change(&mut vm);
-        self.vm.publish(vm);
+    /// Whether a join may go ahead: no task runs, or the one that runs failed and waits only
+    /// to be left.
+    #[must_use]
+    pub fn can_start(&self) -> bool {
+        lock(&self.task).requests.is_none() || self.has_failed()
     }
 
-    fn set_running(&self, running: bool) {
-        *self.running.lock().unwrap_or_else(PoisonError::into_inner) = running;
+    fn has_failed(&self) -> bool {
+        matches!(
+            self.detail
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .detail
+                .call
+                .state,
+            CallState::Failed(_)
+        )
     }
 
-    /// Claim the one call slot for a join in `room`; the idle call comes back when a call runs.
+    /// Start the call task for `room`.
     ///
     /// # Errors
-    /// [`JoinFailed`] with [`CallFailure::Busy`] while a call is joining, joined or leaving.
-    pub fn begin(&self, call: Call<Idle>, room: &RoomId) -> Result<Call<Joining>, JoinFailed> {
-        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
-        if *running {
-            drop(running);
-            tracing::warn!(%room, "join refused: a call is already running");
-            return Err(JoinFailed {
-                call,
-                failure: CallFailure::Busy,
-            });
-        }
-        *running = true;
-        drop(running);
-        self.update(|vm| {
-            vm.status = CallStatus::Joining;
-            vm.room = Some(room.clone());
-            vm.mute = MuteVm::default();
-        });
-        Ok(call.begin())
+    /// [`CallFailure::Busy`] while a task runs; [`CallFailure::Unavailable`] when nothing was
+    /// wired to run one. Neither touches the view model.
+    pub fn start(self: &Arc<Self>, room: &str) -> Result<(), CallFailure> {
+        self.start_with(room, None)
     }
 
-    /// Record how the join ended and give the call its next state.
+    fn start_with(
+        self: &Arc<Self>,
+        room: &str,
+        connected: Option<oneshot::Sender<Result<(), CallFailure>>>,
+    ) -> Result<(), CallFailure> {
+        let Some(wiring) = self.wiring.get() else {
+            tracing::warn!(room, "join refused: nothing runs a call here");
+            return Err(CallFailure::Unavailable);
+        };
+        let (requests, receiver) = mpsc::unbounded();
+        let mut task = lock(&self.task);
+        if task.requests.is_some() {
+            drop(task);
+            tracing::warn!(room, "join refused: a call is already running");
+            return Err(CallFailure::Busy);
+        }
+        task.requests = Some(requests);
+        task.connected = connected;
+        drop(task);
+        tracing::info!(room, "call task starting");
+        self.publish_detail(joining(room));
+        let run = wiring
+            .builder
+            .run(room.to_owned(), receiver, Arc::clone(self));
+        let shared = Arc::clone(self);
+        (wiring.spawn)(Box::pin(
+            async move {
+                run.await;
+                shared.task_ended();
+            }
+            .instrument(tracing::info_span!("call.task")),
+        ));
+        Ok(())
+    }
+
+    /// Free the slot once the task returned; what waited on it hears it ended.
+    fn task_ended(&self) {
+        let mut task = lock(&self.task);
+        task.requests = None;
+        let connected = task.connected.take();
+        let ended = std::mem::take(&mut task.ended);
+        drop(task);
+        // A task that ends has left its call, whatever it last reported.
+        if !matches!(self.detail().1.call.state, CallState::Idle) {
+            self.publish_detail(CallDetail::default());
+        }
+        tracing::info!("call task ended");
+        if let Some(connected) = connected {
+            let _ = connected.send(Err(CallFailure::Unavailable));
+        }
+        for waiter in ended {
+            let _ = waiter.send(());
+        }
+    }
+
+    /// Send `request` to the running call task; with none running it is dropped.
+    pub fn send(&self, request: CallControlRequest) {
+        let task = lock(&self.task);
+        let sent = task
+            .requests
+            .as_ref()
+            .is_some_and(|requests| requests.unbounded_send(request).is_ok());
+        drop(task);
+        if !sent {
+            tracing::debug!("call control dropped: no call task runs");
+        }
+    }
+
+    /// Ask the running task to leave; resolves once it ended, at once when none runs.
+    pub fn leave(&self) -> impl Future<Output = ()> + use<> {
+        let mut task = lock(&self.task);
+        let ended = task.requests.clone().map(|requests| {
+            let (waiter, ended) = oneshot::channel();
+            task.ended.push(waiter);
+            let _ = requests.unbounded_send(CallControlRequest::Leave);
+            ended
+        });
+        drop(task);
+        async move {
+            if let Some(ended) = ended {
+                let _ = ended.await;
+            }
+        }
+    }
+
+    /// Start a call in `room` and wait until it connects or fails. A task that failed and
+    /// waits to be left is left first.
     ///
     /// # Errors
-    /// [`JoinFailed`] naming the failure when `result` is an error; the call slot is free again.
-    pub fn join_finished(
-        &self,
-        joining: Call<Joining>,
-        room: RoomId,
-        result: Result<(), CallPortError>,
-    ) -> Result<Call<Joined>, JoinFailed> {
-        match result {
-            Ok(()) => {
-                tracing::info!(%room, "call joined");
-                self.update(|vm| vm.status = CallStatus::Connected);
-                Ok(joining.connected(room))
-            }
-            Err(error) => {
-                let failure = failure_of(&error);
-                tracing::warn!(%room, %error, "call join failed");
-                self.set_running(false);
-                self.update(|vm| vm.status = CallStatus::Failed(failure.clone()));
-                Err(JoinFailed {
-                    call: joining.failed(),
-                    failure,
-                })
-            }
+    /// The [`CallFailure`] that stopped the call, or why it could not start.
+    pub async fn join(self: Arc<Self>, room: String) -> Result<(), CallFailure> {
+        if self.has_failed() {
+            self.leave().await;
         }
+        let (waiter, connected) = oneshot::channel();
+        self.start_with(&room, Some(waiter))?;
+        connected.await.unwrap_or(Err(CallFailure::Unavailable))
     }
+}
 
-    pub fn leaving(&self) {
-        self.update(|vm| vm.status = CallStatus::Leaving);
-    }
-
-    pub fn left(&self, call: Call<Joined>) -> Call<Idle> {
-        tracing::info!(room = %call.room(), "call left");
-        self.set_running(false);
-        self.update(|vm| {
-            vm.status = CallStatus::Idle;
-            vm.mute = MuteVm::default();
-            vm.participants = Arc::default();
-        });
-        call.left()
-    }
-
-    pub fn microphone_muted(&self, muted: bool) {
-        self.update(|vm| vm.mute.microphone_muted = muted);
-    }
-
-    pub fn camera_on(&self, on: bool) {
-        self.update(|vm| vm.mute.camera_on = on);
-    }
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// What frontends see of a call, read off what its task last reported. The only way a
@@ -174,7 +273,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
     }
 }
 
-fn status_of(state: &CallState) -> CallStatus {
+const fn status_of(state: &CallState) -> CallStatus {
     match state {
         CallState::Idle => CallStatus::Idle,
         CallState::Joining(_) => CallStatus::Joining,
@@ -212,15 +311,6 @@ fn participants_of(detail: &CallDetail) -> Arc<[ParticipantRow]> {
         });
     }
     rows.into()
-}
-
-const fn failure_of(error: &CallPortError) -> CallFailure {
-    match error {
-        CallPortError::MembershipNotSent => CallFailure::MembershipNotSent,
-        CallPortError::TokenRefused => CallFailure::TokenRefused,
-        CallPortError::MediaServerUnreachable => CallFailure::MediaServerUnreachable,
-        CallPortError::Unsupported => CallFailure::Unavailable,
-    }
 }
 
 #[cfg(test)]

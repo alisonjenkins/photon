@@ -40,7 +40,7 @@ pub use threads::ThreadsPort;
 pub use typing::TypingPort;
 
 #[cfg(feature = "fake")]
-pub use fake::{FakeCallCommand, FakePort};
+pub use fake::{FakeCallBuilder, FakeCallCommand, FakePort};
 pub use real::{RealPort, RealPortConfig};
 
 pub use photon_api::encryption::VerificationCommand;
