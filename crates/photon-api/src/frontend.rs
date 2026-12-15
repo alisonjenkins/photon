@@ -10,6 +10,7 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use crate::DraftId;
+use crate::calls::CallVm;
 use crate::drafts::DraftVm;
 use crate::session::SessionVm;
 
@@ -128,6 +129,15 @@ pub trait EncryptionView {
 pub trait CallView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
     const SUPPORTED: bool = true;
+
+    /// Show where the call stands: status, who is in it, and the local controls.
+    fn show_call(&mut self, call: &CallVm);
+}
+
+impl<R: Reason> CallView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_call(&mut self, _: &CallVm) {}
 }
 
 /// Screen share prompts and status.
@@ -166,7 +176,6 @@ unsupported_views!(
     RoomListView,
     TimelineView,
     EncryptionView,
-    CallView,
     ScreenShareView,
     SettingsView,
     NotificationView,
@@ -204,7 +213,9 @@ mod tests {
     use super::*;
 
     struct RealCall;
-    impl CallView for RealCall {}
+    impl CallView for RealCall {
+        fn show_call(&mut self, _: &CallVm) {}
+    }
 
     #[test]
     fn a_real_view_is_supported_by_default() {

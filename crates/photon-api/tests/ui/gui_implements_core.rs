@@ -25,7 +25,7 @@ impl RoomsApi for Gui {}
 impl TimelineApi for Gui {}
 // DraftsApi is implemented at the end of the file.
 impl EncryptionApi for Gui {}
-impl CallApi for Gui {}
+// CallApi is implemented at the end of the file.
 impl ShareApi for Gui {}
 // SettingsApi is implemented at the end of the file.
 impl SoundsApi for Gui {}
@@ -97,5 +97,44 @@ impl DraftsApi for Gui {
 
     fn composer_draft_id(&self, _: &str, _: Option<&str>) -> photon_api::DraftId {
         unimplemented!()
+    }
+}
+
+impl CallApi for Gui {
+    fn call(&self) -> &photon_api::Observable<photon_api::calls::CallVm> {
+        unimplemented!()
+    }
+    fn idle_call(&self) -> photon_api::calls::Call<photon_api::calls::Idle> {
+        unimplemented!()
+    }
+    fn join(
+        &self,
+        _: &Session<SignedIn>,
+        _: photon_api::calls::Call<photon_api::calls::Idle>,
+        _: photon_api::RoomId,
+    ) -> BoxFuture<
+        Result<photon_api::calls::Call<photon_api::calls::Joined>, photon_api::calls::JoinFailed>,
+    > {
+        unimplemented!()
+    }
+    fn leave(
+        &self,
+        _: photon_api::calls::Call<photon_api::calls::Joined>,
+    ) -> BoxFuture<photon_api::calls::Call<photon_api::calls::Idle>> {
+        unimplemented!()
+    }
+    fn set_microphone_muted(
+        &self,
+        _: &photon_api::calls::Call<photon_api::calls::Joined>,
+        _: bool,
+    ) {
+    }
+    fn set_camera_on(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>, _: bool) {}
+    fn set_participant_volume(
+        &self,
+        _: &photon_api::calls::Call<photon_api::calls::Joined>,
+        _: &photon_api::UserId,
+        _: photon_api::Volume,
+    ) {
     }
 }

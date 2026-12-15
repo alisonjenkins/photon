@@ -5,12 +5,14 @@ use elementium_platform::BoxFuture;
 use photon_api::{Observable, PhotonCore};
 use photon_core::Core;
 use photon_core::client_port::{
-    AccountInfo, ClientPortError, PasswordSignIn, SessionPort, SsoSignIn,
+    AccountInfo, CallsPort, ClientPortError, PasswordSignIn, SessionPort, SsoSignIn,
 };
 
 const fn is_photon_core<C: PhotonCore>() {}
 
 struct AnyPort;
+
+impl CallsPort for AnyPort {}
 
 impl SessionPort for AnyPort {
     fn sign_in_password(

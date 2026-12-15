@@ -15,6 +15,7 @@ use super::{
     ThreadUpdate, TimelineUpdate, TypingUpdate, VerificationCommand, VerificationUpdate,
 };
 mod calls;
+pub use calls::FakeCallCommand;
 mod encryption;
 mod messages;
 mod receipts;
@@ -37,6 +38,7 @@ pub struct FakePort {
     thread: Arc<Mutex<OpenThread>>,
     verification: Arc<Mutex<VecDeque<VerificationUpdate>>>,
     sent: Arc<Mutex<Vec<OutgoingText>>>,
+    calls: Arc<Mutex<calls::FakeCalls>>,
 }
 
 /// The open room and the diffs not yet polled.
@@ -63,6 +65,7 @@ impl FakePort {
             thread: Arc::default(),
             verification: Arc::default(),
             sent: Arc::default(),
+            calls: Arc::default(),
         }
     }
 

@@ -1,12 +1,184 @@
-//! Calls (step 11).
+//! Calls (spec 016 step 11).
+//!
+//! A GUI holds a [`Call<Idle>`] it got from [`CallApi::idle_call`]. Joining takes it by value
+//! and hands back a [`Call<Joined>`], the only state that exposes mute, camera and volume.
+//! Leaving takes the joined call and hands back an idle one. A failed join hands the idle
+//! call back with the cause. Only the core builds a call; the constructors are behind
+//! feature `implementor`.
 
-/// What the core offers for this area. Methods arrive with the lane that moves the area.
-pub trait CallApi {}
+use std::fmt;
+use std::sync::Arc;
 
-/// Placeholder view-model; its fields arrive with the lane that moves this area.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CallVm;
+use crate::session::{BoxFuture, Session, SignedIn};
+use crate::{Observable, RoomId, UserId, Volume};
 
-/// Placeholder view-model; its fields arrive with the lane that moves this area.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct MuteVm;
+/// Why a call failed, in a form a GUI can match on. The `Display` text is for the user; the
+/// cause, with whatever detail the server gave, is in the core's log and never here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallFailure {
+    /// The call membership could not be sent to the room.
+    MembershipNotSent,
+    /// The call service refused the media token.
+    TokenRefused,
+    /// The media server could not be reached.
+    MediaServerUnreachable,
+    /// The connection to the media server was lost and did not come back.
+    ReconnectGaveUp { attempts: u32 },
+    /// A call is already running; leave it first.
+    Busy,
+    /// This build cannot make calls.
+    Unavailable,
+}
+
+impl fmt::Display for CallFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MembershipNotSent => {
+                f.write_str("The room was not told you are joining. Try again.")
+            }
+            Self::TokenRefused => f.write_str("The call service refused to let you in."),
+            Self::MediaServerUnreachable => {
+                f.write_str("The call server could not be reached. Check your connection.")
+            }
+            Self::ReconnectGaveUp { attempts } => write!(
+                f,
+                "The call lost its connection and did not come back after {attempts} tries."
+            ),
+            Self::Busy => f.write_str("You are already in a call. Leave it first."),
+            Self::Unavailable => f.write_str("Calls are not available in this build."),
+        }
+    }
+}
+
+impl std::error::Error for CallFailure {}
+
+/// Where the call stands, as the GUI draws it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum CallStatus {
+    #[default]
+    Idle,
+    Joining,
+    Connected,
+    /// The connection was lost; the core is trying again. `attempt` counts from 1.
+    Reconnecting {
+        attempt: u32,
+    },
+    Failed(CallFailure),
+    Leaving,
+}
+
+/// One other person's device in the call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParticipantRow {
+    pub user: UserId,
+    pub speaking: bool,
+    pub microphone_muted: bool,
+}
+
+/// The local controls, as they stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MuteVm {
+    pub microphone_muted: bool,
+    pub camera_on: bool,
+}
+
+/// What the core publishes about the call.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CallVm {
+    pub status: CallStatus,
+    /// The room of the current or last call; `None` before any join.
+    pub room: Option<RoomId>,
+    pub participants: Arc<[ParticipantRow]>,
+    pub mute: MuteVm,
+}
+
+/// Typestate: no call is running.
+#[derive(Debug)]
+pub struct Idle(());
+/// Typestate: the join is under way.
+#[derive(Debug)]
+pub struct Joining(());
+/// Typestate: the call is up, or reconnecting (see [`CallStatus::Reconnecting`]).
+#[derive(Debug)]
+pub struct Joined(RoomId);
+
+/// The call in state `S`. Not `Clone`: it has one owner.
+#[derive(Debug)]
+pub struct Call<S>(S);
+
+impl Call<Joined> {
+    #[must_use]
+    pub const fn room(&self) -> &RoomId {
+        &self.0.0
+    }
+}
+
+#[cfg(any(test, feature = "implementor"))]
+impl Call<Idle> {
+    #[must_use]
+    pub const fn idle() -> Self {
+        Self(Idle(()))
+    }
+
+    #[must_use]
+    pub const fn begin(self) -> Call<Joining> {
+        Call(Joining(()))
+    }
+}
+
+#[cfg(any(test, feature = "implementor"))]
+impl Call<Joining> {
+    #[must_use]
+    pub const fn connected(self, room: RoomId) -> Call<Joined> {
+        Call(Joined(room))
+    }
+
+    #[must_use]
+    pub const fn failed(self) -> Call<Idle> {
+        Call::idle()
+    }
+}
+
+#[cfg(any(test, feature = "implementor"))]
+impl Call<Joined> {
+    #[must_use]
+    pub fn left(self) -> Call<Idle> {
+        Call::idle()
+    }
+}
+
+/// A join that did not succeed: the idle call comes back with the cause.
+#[derive(Debug)]
+pub struct JoinFailed {
+    pub call: Call<Idle>,
+    pub failure: CallFailure,
+}
+
+/// Joining and leaving a call, and its controls.
+pub trait CallApi {
+    fn call(&self) -> &Observable<CallVm>;
+
+    /// An idle call to join with. More than one may exist; the core refuses a join while
+    /// another call runs with [`CallFailure::Busy`].
+    fn idle_call(&self) -> Call<Idle>;
+
+    /// Join the call in `room`. The view-model goes `Joining`, then `Connected`, or `Failed`
+    /// with the idle call handed back.
+    fn join(
+        &self,
+        session: &Session<SignedIn>,
+        call: Call<Idle>,
+        room: RoomId,
+    ) -> BoxFuture<Result<Call<Joined>, JoinFailed>>;
+
+    /// Leave the call. The membership is removed and the media released before the future
+    /// resolves.
+    fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>>;
+
+    fn set_microphone_muted(&self, call: &Call<Joined>, muted: bool);
+
+    fn set_camera_on(&self, call: &Call<Joined>, on: bool);
+
+    /// Play `user`'s devices at `volume`.
+    fn set_participant_volume(&self, call: &Call<Joined>, user: &UserId, volume: Volume);
+}
