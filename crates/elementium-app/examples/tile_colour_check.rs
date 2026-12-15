@@ -37,7 +37,7 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
 use elementium_app::call::picture::{self, TileMaterial, TilePicture};
-use elementium_app::call::tile_frames::TileFrames;
+use elementium_app::call::tile_frames::{Staged, TileFrames};
 use elementium_types::{I420Frame, VideoPicture};
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::ids::{DeviceId, UserId};
@@ -116,7 +116,11 @@ fn main() -> ExitCode {
     let mut frames = TileFrames::default();
     photon_core::call::frames::show(&mut frames, &tile, &VideoPicture::I420(frame))
         .expect("the core accepts the test picture");
-    let upload = frames.take(&tile).expect("the sink packed the picture");
+    let upload = match frames.take(&tile) {
+        Some(Staged::Pixels(upload)) => Some(upload),
+        _ => None,
+    }
+    .expect("the sink packed the picture");
     let layout = upload.layout;
     let pixels = world
         .resource_mut::<Assets<Image>>()

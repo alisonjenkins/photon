@@ -19,6 +19,7 @@ use photon_api::frames::FrameTarget;
 use photon_api::frontend::CallView;
 
 use super::picture::{self, PictureLayout};
+use super::tile_frames::Staged;
 use crate::frontend::BevyFrontend;
 
 /// What a tile shows before its first frame arrives.
@@ -71,6 +72,9 @@ pub struct VideoTile {
     slot: FrameSlot,
     /// Frames put in the image so far.
     pub frames_shown: u64,
+    /// The size of the converted GPU picture `image` is laid out for, while the tile shows
+    /// GPU pictures.
+    gpu_extent: Option<UVec2>,
 }
 
 impl VideoTile {
@@ -106,7 +110,14 @@ pub fn sync_tiles(
     }
     for (entity, tile) in &tiles {
         if !roster.tracks().iter().any(|t| t.track_id == tile.track_id) {
-            tracing::info!(track_id = ?tile.track_id, "video tile removed");
+            let counts = tile.slot.frame_counts();
+            tracing::info!(
+                track_id = ?tile.track_id,
+                frames_shown = tile.frames_shown,
+                frames_imported_gpu = counts.imported_gpu,
+                frames_cpu_copied = counts.cpu_copied,
+                "video tile removed"
+            );
             // A frame left waiting would flash on the tile if the track came back.
             drop(tile.slot.take());
             commands.entity(entity).despawn();
@@ -140,6 +151,7 @@ pub fn sync_tiles(
             layout,
             slot: track.slot.clone(),
             frames_shown: 0,
+            gpu_extent: None,
         });
     }
 }
@@ -153,6 +165,7 @@ pub fn upload_frames(
     mut tiles: Query<&mut VideoTile>,
     mut frontend: ResMut<BevyFrontend>,
     mut images: ResMut<Assets<Image>>,
+    #[cfg(target_os = "linux")] mut copies: ResMut<gpu_copy::GpuTileCopies>,
 ) {
     let call = frontend.call();
     for mut tile in &mut tiles {
@@ -166,14 +179,35 @@ pub fn upload_frames(
             tracing::warn!(track_id = ?tile.track_id, on_gpu, %reason, "dropped a video frame");
             continue;
         }
-        let Some(upload) = call.tile_frames().take(&tile.target) else {
+        let Some(staged) = call.tile_frames().take(&tile.target) else {
             continue;
         };
-        let Some(mut image) = images.get_mut(&tile.image) else {
-            continue;
+        let layout = match staged {
+            Staged::Pixels(upload) => {
+                let Some(mut image) = images.get_mut(&tile.image) else {
+                    continue;
+                };
+                let layout = upload.layout;
+                picture::replace(&mut image, upload);
+                tile.gpu_extent = None;
+                layout
+            }
+            #[cfg(target_os = "linux")]
+            Staged::Gpu(gpu) => {
+                // Touch the image only when its size changes: a changed image is extracted
+                // again, and the copy below would land in a texture about to be replaced.
+                if tile.gpu_extent != Some(gpu.extent) {
+                    let Some(mut image) = images.get_mut(&tile.image) else {
+                        continue;
+                    };
+                    *image = picture::gpu_image(gpu.extent);
+                    tile.gpu_extent = Some(gpu.extent);
+                }
+                let layout = picture::rgba_layout(gpu.extent.x, gpu.extent.y);
+                copies.push(tile.image.id(), gpu);
+                layout
+            }
         };
-        let layout = upload.layout;
-        picture::replace(&mut image, upload);
         if tile.layout != layout {
             tile.layout = layout;
         }
@@ -206,8 +240,141 @@ pub struct TilesPlugin;
 impl Plugin for TilesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TileRoster>()
-            .init_resource::<BevyFrontend>()
-            .add_systems(Update, (sync_tiles, upload_frames, report_watched).chain());
+            .init_resource::<BevyFrontend>();
+        #[cfg(target_os = "linux")]
+        app.init_resource::<gpu_copy::GpuTileCopies>()
+            .add_systems(Update, gpu_copy::connect_tile_gpu.before(upload_frames));
+        app.add_systems(Update, (sync_tiles, upload_frames, report_watched).chain());
+    }
+
+    #[cfg(target_os = "linux")]
+    fn finish(&self, app: &mut App) {
+        gpu_copy::add_render_copy(app);
+    }
+}
+
+/// Tiles fed GPU pictures: the renderer's device handed to [`super::tile_frames::TileFrames`],
+/// and each converted picture copied into its tile's image on the render world.
+#[cfg(target_os = "linux")]
+pub mod gpu_copy {
+    use bevy::prelude::*;
+    use bevy::render::render_asset::RenderAssets;
+    use bevy::render::renderer::{RenderAdapterInfo, RenderDevice, RenderQueue};
+    use bevy::render::texture::GpuImage;
+    use bevy::render::{ExtractSchedule, MainWorld, Render, RenderApp, RenderSystems};
+
+    use photon_api::Frontend;
+
+    use super::super::tile_gpu::{GpuPicture, decoder_gpu};
+    use crate::frontend::BevyFrontend;
+
+    /// Converted pictures waiting to be copied into tile images, newest per image.
+    #[derive(Resource, Debug, Default)]
+    pub struct GpuTileCopies(Vec<(AssetId<Image>, GpuPicture)>);
+
+    impl GpuTileCopies {
+        pub fn push(&mut self, image: AssetId<Image>, picture: GpuPicture) {
+            match self.0.iter_mut().find(|(kept, _)| *kept == image) {
+                Some((_, waiting)) => *waiting = picture,
+                None => self.0.push((image, picture)),
+            }
+        }
+    }
+
+    /// Hand the renderer's device to the call's frame sink, once. Without a renderer
+    /// (headless) the sink stays unconnected and refuses GPU frames.
+    // Bevy system parameters are passed by value; the scheduler fixes that signature.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn connect_tile_gpu(
+        mut frontend: ResMut<BevyFrontend>,
+        device: Option<Res<RenderDevice>>,
+        queue: Option<Res<RenderQueue>>,
+        adapter: Option<Res<RenderAdapterInfo>>,
+    ) {
+        let (Some(device), Some(queue), Some(adapter)) = (device, queue, adapter) else {
+            return;
+        };
+        let frames = frontend.call().tile_frames();
+        if frames.gpu_connected() {
+            return;
+        }
+        frames.connect_gpu(
+            device.wgpu_device().clone(),
+            wgpu::Queue::clone(&queue),
+            &adapter,
+            decoder_gpu(),
+        );
+    }
+
+    pub(super) fn add_render_copy(app: &mut App) {
+        let Some(render) = app.get_sub_app_mut(RenderApp) else {
+            return;
+        };
+        render
+            .init_resource::<GpuTileCopies>()
+            .add_systems(ExtractSchedule, extract_copies)
+            .add_systems(
+                Render,
+                copy_into_images.in_set(RenderSystems::PrepareResources),
+            );
+    }
+
+    fn extract_copies(mut main: ResMut<MainWorld>, mut copies: ResMut<GpuTileCopies>) {
+        if let Some(mut waiting) = main.get_resource_mut::<GpuTileCopies>() {
+            for (image, picture) in waiting.0.drain(..) {
+                copies.push(image, picture);
+            }
+        }
+    }
+
+    /// Copy each waiting picture into its tile's texture. The image was resized on the same
+    /// update the picture was staged, so its texture is ready; one that is not (the tile
+    /// went back to pictures) gets nothing.
+    // Bevy system parameters are passed by value; the scheduler fixes that signature.
+    #[allow(clippy::needless_pass_by_value)]
+    fn copy_into_images(
+        mut copies: ResMut<GpuTileCopies>,
+        images: Res<RenderAssets<GpuImage>>,
+        device: Res<RenderDevice>,
+        queue: Res<RenderQueue>,
+        mut warned: Local<Vec<AssetId<Image>>>,
+    ) {
+        if copies.0.is_empty() {
+            return;
+        }
+        let _span = tracing::trace_span!("call_tile_copy", pictures = copies.0.len()).entered();
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("call tile copy"),
+        });
+        let mut count = 0usize;
+        for (id, picture) in copies.0.drain(..) {
+            let Some(image) = images.get(id) else {
+                continue;
+            };
+            let size = picture.texture.size();
+            if image.texture.size() != size || image.texture.format() != picture.texture.format() {
+                // Once per image: a tile left showing black would otherwise go unexplained.
+                if !warned.contains(&id) {
+                    warned.push(id);
+                    tracing::warn!(
+                        ?id,
+                        picture = ?(size, picture.texture.format()),
+                        image = ?(image.texture.size(), image.texture.format()),
+                        "dropped a converted picture that does not fit its tile image"
+                    );
+                }
+                continue;
+            }
+            encoder.copy_texture_to_texture(
+                picture.texture.as_image_copy(),
+                image.texture.as_image_copy(),
+                size,
+            );
+            count = count.saturating_add(1);
+        }
+        if count > 0 {
+            queue.submit([encoder.finish()]);
+        }
     }
 }
 

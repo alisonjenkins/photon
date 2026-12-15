@@ -205,6 +205,7 @@ impl ImportError {
 }
 
 /// The conversion pipeline, built once per device.
+#[derive(Debug)]
 pub struct GpuImporter {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
