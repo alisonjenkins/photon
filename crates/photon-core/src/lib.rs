@@ -21,6 +21,7 @@ mod session;
 pub mod session_meta;
 pub mod sounds;
 pub mod settings;
+pub mod strings;
 pub mod timeline;
 mod unread;
 

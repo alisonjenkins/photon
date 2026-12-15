@@ -9,6 +9,8 @@ mod arrive;
 mod history;
 mod view;
 
+use photon_api::strings::MessageId;
+use photon_core::strings;
 use std::collections::HashSet;
 use std::hash::BuildHasher;
 
@@ -204,7 +206,7 @@ pub struct TimelineView {
 #[must_use]
 pub fn heading(view: &TimelineView) -> &str {
     if view.in_thread {
-        "Thread"
+        strings::text(MessageId::ThreadHeading)
     } else {
         &view.title
     }
@@ -407,7 +409,7 @@ fn summary(run: &[TimelineRow]) -> String {
 }
 
 /// What an invited room says in place of its timeline.
-pub const INVITE_NOTICE: &str = "You are invited to join this room.";
+pub const INVITE_NOTICE: &str = strings::text(MessageId::InviteNotice);
 
 /// What to show for the room the user is opening or has open, or for its open thread.
 #[must_use]
@@ -420,7 +422,7 @@ pub fn view_model(
     let room_id = match open {
         RoomOpenState::Idle => {
             return TimelineView {
-                notice: Some("Choose a room to read it.".to_owned()),
+                notice: Some(strings::text(MessageId::ChooseARoom).to_owned()),
                 ..TimelineView::default()
             };
         }
@@ -461,9 +463,9 @@ pub fn view_model(
         || {
             rows.is_empty().then(|| {
                 if matches!(open, RoomOpenState::Open(_)) {
-                    "No messages yet.".to_owned()
+                    strings::text(MessageId::NoMessages).to_owned()
                 } else {
-                    "Loading messages...".to_owned()
+                    strings::text(MessageId::LoadingMessages).to_owned()
                 }
             })
         },
@@ -486,9 +488,10 @@ fn thread_view(title: String, thread: &ThreadState) -> TimelineView {
     }
     // The error's detail goes to the log; the panel only says what happened.
     let notice = if thread.error.is_some() {
-        Some("Opening the thread failed. The log has details.".to_owned())
+        Some(strings::text(MessageId::ThreadOpenFailed).to_owned())
     } else {
-        rows.is_empty().then(|| "Loading the thread...".to_owned())
+        rows.is_empty()
+            .then(|| strings::text(MessageId::LoadingThread).to_owned())
     };
     TimelineView {
         title,

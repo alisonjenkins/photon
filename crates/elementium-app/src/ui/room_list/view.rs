@@ -5,6 +5,8 @@
 use bevy::picking::events::PointerClick;
 use bevy::prelude::*;
 use bevy::ui::UiTargetCamera;
+use photon_api::strings::MessageId;
+use photon_core::strings;
 
 use elementium_client::RoomSummary;
 
@@ -66,7 +68,10 @@ pub struct RoomListViewPlugin;
 impl Plugin for RoomListViewPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<OpenSettingsRequested>()
-            .add_systems(Startup, (ensure_scene_camera, spawn_view, decode_gear).chain())
+            .add_systems(
+                Startup,
+                (ensure_scene_camera, spawn_view, decode_gear).chain(),
+            )
             .add_systems(
                 Update,
                 (
@@ -160,7 +165,7 @@ fn spawn_view(
                 ))
                 .with_children(|header| {
                     header.spawn((
-                        Text::new("Home"),
+                        Text::new(strings::text(MessageId::RailHome)),
                         text_font(size::TITLE - 1.0, FontWeight::SEMIBOLD),
                         TextColor(TEXT),
                         TextLayout::no_wrap(),
@@ -714,13 +719,15 @@ fn rebuild_rows(
                 || {
                     if rooms.loaded {
                         match rail.entry {
-                            RailEntry::People => "No direct messages yet.",
-                            RailEntry::Home if rooms.rooms.is_empty() => "No rooms yet.",
-                            RailEntry::Home => "Every room is in a space.",
-                            RailEntry::Space(_) => "No rooms you have joined in this space.",
+                            RailEntry::People => strings::text(MessageId::NoDirectMessages),
+                            RailEntry::Home if rooms.rooms.is_empty() => {
+                                strings::text(MessageId::NoRooms)
+                            }
+                            RailEntry::Home => strings::text(MessageId::EveryRoomInASpace),
+                            RailEntry::Space(_) => strings::text(MessageId::NoRoomsInSpace),
                         }
                     } else {
-                        "Loading rooms..."
+                        strings::text(MessageId::LoadingRooms)
                     }
                     .to_owned()
                 },

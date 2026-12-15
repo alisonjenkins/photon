@@ -5,6 +5,8 @@ use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle};
 use bevy::ui::UiTargetCamera;
 use bevy::ui_widgets::{Activate, Button, TextInput};
+use photon_api::strings::MessageId;
+use photon_core::strings;
 
 use super::{SignInField, SignInFormError, SubmitSignIn, SubmitSso, mask};
 use crate::client_bridge::{AuthState, SignInError};
@@ -206,10 +208,22 @@ fn spawn_form(commands: &mut Commands, ui_camera: Entity, server: &str) {
         ))
         .id();
     commands.entity(root).with_children(|root| {
-        root.spawn((Text::new("Sign in to Matrix"), font(40.0)));
-        root.spawn(field("Server", SignInField::Homeserver, server));
-        root.spawn(field("User name", SignInField::Username, ""));
-        root.spawn(field("Password", SignInField::Password, ""));
+        root.spawn((Text::new(strings::text(MessageId::SignInTitle)), font(40.0)));
+        root.spawn(field(
+            strings::text(MessageId::SignInServer),
+            SignInField::Homeserver,
+            server,
+        ));
+        root.spawn(field(
+            strings::text(MessageId::SignInUserName),
+            SignInField::Username,
+            "",
+        ));
+        root.spawn(field(
+            strings::text(MessageId::SignInPassword),
+            SignInField::Password,
+            "",
+        ));
         root.spawn(Node {
             column_gap: px(16),
             margin: px(6).top(),
@@ -217,7 +231,7 @@ fn spawn_form(commands: &mut Commands, ui_camera: Entity, server: &str) {
         })
         .with_children(|row| {
             row.spawn((
-                button("Sign in", PRIMARY_BUTTON),
+                button(strings::text(MessageId::SignInButton), PRIMARY_BUTTON),
                 ring(FocusStop::SignInButton),
             ))
             .observe(
@@ -231,7 +245,7 @@ fn spawn_form(commands: &mut Commands, ui_camera: Entity, server: &str) {
             );
             // Beside the password button: the server field is all this one needs.
             row.spawn((
-                button("Sign in with SSO", SECONDARY_BUTTON),
+                button(strings::text(MessageId::SignInWithSso), SECONDARY_BUTTON),
                 ring(FocusStop::SignInSsoButton),
             ))
             .observe(
