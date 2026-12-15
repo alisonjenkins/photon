@@ -1,10 +1,12 @@
-//! The bridge for loading older history into the open room: the timeline view writes
-//! [`LoadOlderRequested`] when it is scrolled near the top, and reads [`HistoryState`]. The
-//! older items reach [`TimelineState`] as ordinary timeline diffs.
+//! The bridge for loading older history into the open room, through the core's `TimelineApi`:
+//! the timeline view writes [`LoadOlderRequested`] when it is scrolled near the top, and reads
+//! [`HistoryState`], a mirror of the core's `TimelineVm`. The older items reach
+//! [`super::TimelineState`] with the rest of the timeline.
 
 use bevy::prelude::*;
+use photon_api::timeline::{TimelineApi, TimelineError};
 
-use super::{AuthState, BridgeSet, ClientHandle, OpenRoomRequested, RoomOpenState};
+use super::{AuthState, BridgeSet, ClientHandle, RoomOpenState};
 use crate::client_port::ClientPortError;
 use crate::runtime::AsyncBridge;
 
@@ -36,37 +38,49 @@ impl Plugin for HistoryBridgePlugin {
             .init_resource::<HistoryState>()
             .add_systems(
                 Update,
-                (follow_open_room, handle_load_older)
-                    .chain()
-                    .after(BridgeSet),
+                (handle_load_older, mirror_history).chain().after(BridgeSet),
             );
     }
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn follow_open_room(
-    mut opened: MessageReader<OpenRoomRequested>,
+fn mirror_history(
     auth: Res<AuthState>,
     open: Res<RoomOpenState>,
+    client: Res<ClientHandle>,
     mut history: ResMut<HistoryState>,
 ) {
-    // Opening the same room again builds a fresh timeline, with its history unloaded.
-    let reopened = opened.read().count() > 0;
     let signed_in = matches!(*auth, AuthState::SignedIn(_));
+    let vm = client.core().timeline().snapshot();
     // Only once the room is open: while it is still opening the client has no timeline to
-    // page back in, so a request (the empty view is "near the top") fails as an unknown room
-    // and is not asked again until the reader scrolls. At startup that left the room showing
-    // only what the next sync brought, many seconds later.
-    let room_id = match &*open {
-        RoomOpenState::Open(opened) if signed_in => Some(&opened.room_id),
+    // page back in, so the view (which finds an empty list "near the top") must not ask.
+    let opened = match &*open {
+        RoomOpenState::Open(opened) if signed_in => Some(opened.room_id.as_str()),
         _ => None,
     };
-    if reopened || history.room_id.as_ref() != room_id {
-        *history = HistoryState {
-            room_id: room_id.cloned(),
-            ..HistoryState::default()
-        };
+    let room_id = vm
+        .room
+        .as_ref()
+        .map(photon_api::RoomId::as_str)
+        .filter(|room| Some(*room) == opened)
+        .map(str::to_owned);
+    if history.room_id != room_id {
+        history.room_id = room_id;
+    }
+    if history.loading != vm.loading_older {
+        history.loading = vm.loading_older;
+    }
+    if history.reached_start != vm.at_start {
+        history.reached_start = vm.at_start;
+    }
+    if history.error.is_some() != vm.older_failed {
+        history.error = vm.older_failed.then(|| ClientPortError::Failed {
+            operation: "Loading older messages",
+            source: Box::new(TimelineError::Failed {
+                operation: "Loading older messages",
+            }),
+        });
     }
 }
 
@@ -75,41 +89,25 @@ fn follow_open_room(
 #[tracing::instrument(name = "client_bridge.load_older", skip_all)]
 fn handle_load_older(
     mut requests: MessageReader<LoadOlderRequested>,
-    mut history: ResMut<HistoryState>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
     let Some(LoadOlderRequested { room_id }) = requests.read().last().cloned() else {
         return;
     };
-    if history.room_id.as_deref() != Some(room_id.as_str()) {
+    let core = client.core();
+    if core
+        .timeline()
+        .snapshot()
+        .room
+        .as_ref()
+        .map(photon_api::RoomId::as_str)
+        != Some(room_id.as_str())
+    {
         tracing::debug!(%room_id, "older history asked for a room that is not open");
         return;
     }
-    if history.loading || history.reached_start {
-        return;
+    if let Some(loading) = core.load_older() {
+        bridge.spawn(loading, |(), _| {});
     }
-    history.loading = true;
-    history.error = None;
-    let asked_for = room_id.clone();
-    bridge.spawn(
-        client.0.paginate_back(room_id),
-        move |result, world: &mut World| {
-            let mut history = world.resource_mut::<HistoryState>();
-            if history.room_id.as_deref() != Some(asked_for.as_str()) {
-                return;
-            }
-            history.loading = false;
-            match result {
-                Ok(reached_start) => {
-                    tracing::debug!(room_id = %asked_for, reached_start, "older history loaded");
-                    history.reached_start = reached_start;
-                }
-                Err(error) => {
-                    tracing::warn!(room_id = %asked_for, %error, cause = ?std::error::Error::source(&error), "older history not loaded");
-                    history.error = Some(error);
-                }
-            }
-        },
-    );
 }

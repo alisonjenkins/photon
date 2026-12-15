@@ -22,7 +22,6 @@ struct Gui;
 
 impl Sealed for Gui {}
 // SessionApi is implemented at the end of the file.
-impl TimelineApi for Gui {}
 // DraftsApi is implemented at the end of the file.
 impl EncryptionApi for Gui {}
 impl CallApi for Gui {}
@@ -106,6 +105,38 @@ impl RoomsApi for Gui {
         unimplemented!()
     }
     fn answer_invite(&self, _: &Session<SignedIn>, _: RoomId, _: bool) -> BoxFuture<Result<(), RoomsFailure>> {
+        unimplemented!()
+    }
+}
+
+impl TimelineApi for Gui {
+    fn timeline(&self) -> &photon_api::Observable<photon_api::timeline::TimelineVm> {
+        unimplemented!()
+    }
+    fn show_room(&self, _: Option<&str>) {}
+    fn pump(&self) {}
+    fn send(
+        &self,
+        _: &Session<SignedIn>,
+        _: String,
+    ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
+        unimplemented!()
+    }
+    fn load_older(&self) -> Option<BoxFuture<()>> {
+        None
+    }
+    fn redact(
+        &self,
+        _: &Session<SignedIn>,
+        _: &photon_api::EventId,
+        _: &photon_api::capabilities::CanRedact,
+    ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
+        unimplemented!()
+    }
+    fn mark_read(&self, _: photon_api::Millis) -> photon_api::timeline::MarkRead {
+        photon_api::timeline::MarkRead::Nothing
+    }
+    fn set_typing(&self, _: bool) -> BoxFuture<()> {
         unimplemented!()
     }
 }

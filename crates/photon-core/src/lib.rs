@@ -8,11 +8,13 @@
 pub mod client_port;
 mod drafts;
 pub mod links;
+pub mod present;
 mod rooms;
 pub mod runtime;
 mod session;
 pub mod session_meta;
 pub mod settings;
+pub mod timeline;
 
 use std::sync::Arc;
 
@@ -31,10 +33,9 @@ use photon_api::session::{
 use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
-use photon_api::timeline::TimelineApi;
+use photon_api::{DraftId, EventId, RoomId};
 pub use rooms::RoomSummaries;
 use rooms::RoomsShared;
-use photon_api::{DraftId, EventId, RoomId};
 use session::SessionShared;
 use settings::SettingsService;
 use tracing::Instrument;
@@ -53,6 +54,7 @@ pub struct Core<P> {
     port: P,
     settings: SettingsService,
     session: Arc<SessionShared>,
+    timeline: Arc<timeline::TimelineShared>,
     rooms: Arc<RoomsShared>,
     drafts: DraftStore,
 }
@@ -65,6 +67,7 @@ impl<P> Core<P> {
             port,
             settings: SettingsService::in_memory(request_ui_wake),
             session: Arc::new(SessionShared::new()),
+            timeline: Arc::new(timeline::TimelineShared::new()),
             rooms: Arc::new(RoomsShared::new()),
             drafts: DraftStore::default(),
         };
@@ -86,6 +89,13 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn port(&self) -> &P {
         &self.port
+    }
+
+    /// The timeline service, for what has not moved behind the view-model yet: the open
+    /// room's raw items.
+    #[must_use]
+    pub fn timeline_service(&self) -> &timeline::TimelineShared {
+        &self.timeline
     }
 }
 
@@ -188,7 +198,6 @@ impl<P: SessionPort> SessionApi for Core<P> {
         }
     }
 }
-impl<P> TimelineApi for Core<P> {}
 impl<P> DraftsApi for Core<P> {
     fn composer_draft_id(&self, room: &str, thread_root: Option<&str>) -> DraftId {
         let room = RoomId::new(room);

@@ -8,6 +8,7 @@
 pub mod drafts;
 pub mod rooms;
 pub mod session;
+pub mod timeline;
 
 use std::fmt;
 

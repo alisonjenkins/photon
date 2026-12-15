@@ -6,8 +6,10 @@ use elementium_platform::BoxFuture;
 use photon_api::{Observable, PhotonCore};
 use photon_core::Core;
 use photon_core::client_port::{
-    AccountInfo, ClientPortError, OpenedRoom, PasswordSignIn, RoomsPort, SessionPort, SsoSignIn,
+    AccountInfo, ClientPortError, MessagesPort, OpenedRoom, PasswordSignIn, ReceiptsPort,
+    RoomsPort, SessionPort, SsoSignIn, TimelineUpdate, TypingPort,
 };
+use photon_core::timeline::TimelinePort;
 
 const fn is_photon_core<C: PhotonCore>() {}
 
@@ -47,6 +49,25 @@ impl RoomsPort for AnyPort {
         room_id: String,
     ) -> BoxFuture<'static, Result<OpenedRoom, ClientPortError>> {
         Box::pin(async move { Ok(OpenedRoom { room_id }) })
+    }
+}
+
+impl MessagesPort for AnyPort {
+    fn poll_timeline(&self) -> Option<TimelineUpdate> {
+        None
+    }
+
+    fn send_text(&self, _: String, _: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+impl TypingPort for AnyPort {}
+impl ReceiptsPort for AnyPort {}
+
+impl TimelinePort for AnyPort {
+    fn paginate_older(&self, _: String) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        Box::pin(async { Ok(true) })
     }
 }
 
