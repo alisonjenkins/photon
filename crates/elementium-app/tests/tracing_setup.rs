@@ -4,6 +4,7 @@
 // A test that cannot set itself up should stop loudly.
 #![allow(clippy::expect_used)]
 
+use elementium_app::tracing_setup::log_file::LogLimits;
 use elementium_app::tracing_setup::{Tracing, TracingConfig, bridge_log_records, build};
 
 const TOKEN: &str = "syt_YWxpY2U_AbCdEfGhIjKlMnOp_0aBcDe";
@@ -11,6 +12,7 @@ const TOKEN: &str = "syt_YWxpY2U_AbCdEfGhIjKlMnOp_0aBcDe";
 fn config(dir: &tempfile::TempDir) -> TracingConfig {
     TracingConfig {
         log_path: dir.path().join("logs").join("elementium.log"),
+        log_limits: LogLimits::default(),
         buffer_capacity: 16,
         filter: "info".to_owned(),
     }

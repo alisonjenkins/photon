@@ -607,6 +607,7 @@ pub fn init_logging() -> Logging {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn init_tracing() -> Option<tracing_setup::Tracing> {
+    use tracing_setup::log_file::LogLimits;
     use tracing_setup::{TracingConfig, init};
 
     let log_path = dirs::data_dir()?
@@ -617,6 +618,7 @@ fn init_tracing() -> Option<tracing_setup::Tracing> {
     let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "info,wgpu=warn,naga=warn".into());
     let config = TracingConfig {
         log_path,
+        log_limits: LogLimits::default(),
         buffer_capacity: DIAGNOSTICS_LINES,
         filter,
     };
