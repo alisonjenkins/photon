@@ -73,12 +73,32 @@ fn variant_of(error: &dyn Debug) -> String {
 }
 
 fn record_failure<T, E: Debug + Display>(span: &Span, result: Result<T, E>) -> Result<T, E> {
+    record_failure_unless(span, result, |_| false)
+}
+
+/// As [`record_failure`], but a failure `routine` picks out is logged at debug: it is expected
+/// and retried by the caller, so a warning on every retry would bury the log.
+fn record_failure_unless<T, E: Debug + Display>(
+    span: &Span,
+    result: Result<T, E>,
+    routine: fn(&E) -> bool,
+) -> Result<T, E> {
     if let Err(error) = &result {
         span.in_scope(|| {
-            tracing::warn!(variant = %variant_of(error), error = %error, "platform call failed");
+            if routine(error) {
+                tracing::debug!(variant = %variant_of(error), error = %error, "platform call failed");
+            } else {
+                tracing::warn!(variant = %variant_of(error), error = %error, "platform call failed");
+            }
         });
     }
     result
+}
+
+/// A subscription to a device not on the SFU yet. Its membership often lands before it joins,
+/// and one a killed client left behind lingers until it expires; the call owner retries both.
+const fn not_on_the_sfu_yet(error: &SessionError) -> bool {
+    matches!(error, SessionError::ParticipantNotFound { .. })
 }
 
 fn traced_future<'a, T: 'a, E: Debug + Display + 'a>(
@@ -295,10 +315,12 @@ impl<B: MediaSession> MediaSession for Traced<B> {
         participant: ParticipantId,
         track: TrackKind,
     ) -> BoxFuture<'_, Result<TrackId, SessionError>> {
-        traced_future(
-            op_span!(self, "media_session.subscribe"),
-            self.inner.subscribe(participant, track),
-        )
+        let span = op_span!(self, "media_session.subscribe");
+        let future = self.inner.subscribe(participant, track);
+        Box::pin(async move {
+            let result = future.instrument(span.clone()).await;
+            record_failure_unless(&span, result, not_on_the_sfu_yet)
+        })
     }
 
     fn set_frame_key(
