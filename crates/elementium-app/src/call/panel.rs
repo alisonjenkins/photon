@@ -6,14 +6,15 @@
 
 use photon_api::calls::CallVm;
 use photon_api::frames::FrameSink;
-use photon_api::frontend::{CallView, NotYetMoved, Unsupported};
+use photon_api::frontend::CallView;
+
+use super::tile_frames::TileFrames;
 
 /// The Bevy GUI's call view.
 #[derive(Debug, Default)]
 pub struct CallPanel {
     shown: CallVm,
-    /// The tiles still upload their own pictures until they show them through the contract.
-    frames: Unsupported<NotYetMoved>,
+    frames: TileFrames,
 }
 
 impl CallPanel {
@@ -26,6 +27,11 @@ impl CallPanel {
     #[must_use]
     pub const fn shown(&self) -> &CallVm {
         &self.shown
+    }
+
+    /// The pictures the core lent for the tiles, for the tiles to take.
+    pub const fn tile_frames(&mut self) -> &mut TileFrames {
+        &mut self.frames
     }
 }
 
