@@ -279,12 +279,15 @@
           # The check's pass/fail is all CI needs; storing its target dir is waste.
           doInstallCargoArtifacts = false;
         });
-        # `just smoke`: start the app once, headless, over the client fake.
+        # `just smoke`: every elementium-app test over the client fake, app_assembly (start the
+        # app once, headless) included. Sound cannot reach a device: the sandbox has no sound
+        # server, D-Bus points nowhere and ALSA's default is a null sink.
         ciSmoke = craneLib.cargoTest (ciArgs // {
           cargoArtifacts = ciDeps;
           cargoExtraArgs = "--locked";
-          cargoTestExtraArgs = "-p elementium-app --features fake --test app_assembly";
+          cargoTestExtraArgs = "-p elementium-app --features fake";
           DBUS_SESSION_BUS_ADDRESS = "unix:path=/nonexistent";
+          ALSA_CONFIG_PATH = "${pkgs.writeText "asound-null.conf" "pcm.!default { type null }\n"}";
           doInstallCargoArtifacts = false;
         });
 
