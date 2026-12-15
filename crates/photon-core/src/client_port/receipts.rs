@@ -23,3 +23,9 @@ pub trait ReceiptsPort {
         })
     }
 }
+
+impl<T: ReceiptsPort + ?Sized> ReceiptsPort for std::sync::Arc<T> {
+    fn mark_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_read(room_id)
+    }
+}

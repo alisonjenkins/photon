@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::text::EditableText;
 use elementium_app::client_bridge::{
-    ClientHandle, RoomOpenState, RoomsState, SignInRequested, StartDmFlow,
+    ClientHandle, RoomOpenState, RoomsActivity, RoomsState, SignInRequested,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
 use elementium_app::runtime::RuntimePlugin;
@@ -200,8 +200,8 @@ fn a_blank_user_id_is_refused_before_anything_is_sent() {
         app.world().resource::<StartDmForm>().error,
         Some(StartDmFormError::MissingUserId)
     );
-    let flow = app.world().resource::<StartDmFlow>();
-    assert!(!flow.busy && flow.started.is_none() && flow.error.is_none());
+    let flow = &app.world().resource::<RoomsActivity>().start_dm;
+    assert!(!flow.busy && flow.done.is_none() && flow.failure.is_none());
 }
 
 #[test]
@@ -215,8 +215,9 @@ fn a_refused_chat_keeps_the_dialog_and_the_text() {
     tap(&mut app, &[KeyCode::Enter]);
 
     assert!(run_until(&mut app, |w| w
-        .resource::<StartDmFlow>()
-        .error
+        .resource::<RoomsActivity>()
+        .start_dm
+        .failure
         .is_some()));
     assert!(is_open(&app));
     assert_eq!(typed(&mut app), FRIEND);

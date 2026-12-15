@@ -24,7 +24,7 @@ fn every_method_runs_in_its_own_span_and_none_shows_a_key() {
     let capture = LogCapture::new();
     capture.install_global();
     let client = FakeClient::new()
-        .with_account(support::USER, support::PASSWORD)
+        .with_account(support::USER, support::SECRET)
         .with_recovery_key(KEY);
     let (core, token) = signed_in_core(&client);
 

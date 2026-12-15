@@ -1,0 +1,464 @@
+//! The open room's timeline, history, read receipts and typing, served through
+//! [`photon_api::timeline::TimelineApi`].
+//!
+//! The service owns the room's items: it drains the client's timeline and typing queues in
+//! [`TimelineShared::pump`], applies the diffs and publishes rows made by [`crate::present`].
+//! The futures it hands out record their outcome here, so a GUI keeps no state of its own
+//! about a request that is running or a receipt that failed.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use elementium_client::{EventRef, ItemBody, ListDiff, TimelineItem, apply_diffs};
+use photon_api::capabilities::CanRedact;
+use photon_api::session::{BoxFuture, Session, SignedIn};
+use photon_api::timeline::{MarkRead, TimelineApi, TimelineError, TimelineFailure, TimelineVm};
+use photon_api::{EventId, Millis, Observable, RoomId};
+use tracing::Instrument;
+
+use crate::client_port::{
+    ClientPortError, MessagesPort, ReceiptsPort, TimelineUpdate, TypingPort, TypingUpdate,
+};
+use crate::{Core, present, request_ui_wake};
+
+/// The wait before the first retry of a failed receipt; each later one doubles it, up to
+/// [`MAX_RETRY_DELAY`].
+const FIRST_RETRY_DELAY: Duration = Duration::from_secs(1);
+
+/// The longest wait between two tries: a homeserver that stays down is asked once a minute.
+const MAX_RETRY_DELAY: Duration = Duration::from_mins(1);
+
+/// How long to wait after `failures` failed receipts in a row (counted from 0).
+#[must_use]
+pub fn retry_delay(failures: u32) -> Duration {
+    1_u32
+        .checked_shl(failures)
+        .and_then(|factor| FIRST_RETRY_DELAY.checked_mul(factor))
+        .map_or(MAX_RETRY_DELAY, |delay| delay.min(MAX_RETRY_DELAY))
+}
+
+/// The event id of the newest event in `items` that the homeserver knows about.
+#[must_use]
+pub fn latest_remote_event(items: &[TimelineItem]) -> Option<&str> {
+    items.iter().rev().find_map(|item| match &item.body {
+        ItemBody::Event(event) => match &event.event_ref {
+            EventRef::Remote { event_id } => Some(event_id.as_str()),
+            EventRef::LocalEcho { .. } => None,
+        },
+        _ => None,
+    })
+}
+
+/// Where marking the open room read stands.
+#[derive(Debug, Default)]
+struct Receipt {
+    /// The latest event the homeserver took a receipt for. A failed receipt is not recorded
+    /// here: it is sent again after a wait.
+    marked: Option<String>,
+    sending: bool,
+    /// Receipts that failed in a row; each one makes the wait before the next try longer.
+    failures: u32,
+    /// A receipt just failed: the next ask on the caller's clock turns this wait into a due
+    /// time. The core has no clock of its own.
+    wait: Option<Duration>,
+    retry_due: Option<Millis>,
+}
+
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one room, each published on its own"
+)]
+#[derive(Debug, Default)]
+struct State {
+    /// Names one showing of a room, so a request that outlives a room switch (or opening the
+    /// same room again) does not write into the new one.
+    generation: u64,
+    room: Option<String>,
+    items: Vec<TimelineItem>,
+    /// The items have had the open timeline's first `Reset`. Until then, batches from the
+    /// timeline the room had before it was opened again are dropped.
+    synced: bool,
+    failure: Option<TimelineFailure>,
+    typing: Vec<String>,
+    loading_older: bool,
+    older_failed: bool,
+    at_start: bool,
+    receipt: Receipt,
+}
+
+/// What the timeline service shares with the futures it hands out.
+#[derive(Debug)]
+pub struct TimelineShared {
+    vm: Observable<TimelineVm>,
+    state: Mutex<State>,
+}
+
+/// A ticket for a request that is running: the room it is about, and which showing of it.
+#[derive(Debug, Clone)]
+pub struct Showing {
+    pub room: String,
+    generation: u64,
+}
+
+impl Default for TimelineShared {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[allow(
+    clippy::significant_drop_tightening,
+    reason = "the view-model is published under the lock, so a stale snapshot never overwrites a newer one"
+)]
+impl TimelineShared {
+    pub fn new() -> Self {
+        Self {
+            vm: Observable::new(TimelineVm::default(), request_ui_wake),
+            state: Mutex::new(State::default()),
+        }
+    }
+
+    pub const fn vm(&self) -> &Observable<TimelineVm> {
+        &self.vm
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn publish(&self, state: &State) {
+        self.vm.publish(TimelineVm {
+            room: state.room.as_deref().map(RoomId::new),
+            rows: present::rows(&state.items).into(),
+            typing: state
+                .typing
+                .iter()
+                .map(|name| name.as_str().into())
+                .collect(),
+            at_start: state.at_start,
+            loading_older: state.loading_older,
+            older_failed: state.older_failed,
+            read_up_to: state.receipt.marked.as_deref().map(EventId::new),
+            receipt_failed: state.receipt.failures > 0,
+            failure: state.failure,
+        });
+    }
+
+    /// The raw items of the open room, for what has not moved behind the view-model yet.
+    #[must_use]
+    pub fn items(&self) -> Vec<TimelineItem> {
+        self.lock().items.clone()
+    }
+
+    /// Whether the open timeline has had its first `Reset`.
+    #[must_use]
+    pub fn synced(&self) -> bool {
+        self.lock().synced
+    }
+
+    pub fn show_room(&self, room: Option<&str>) {
+        let mut state = self.lock();
+        let generation = state.generation.saturating_add(1);
+        *state = State {
+            generation,
+            room: room.map(str::to_owned),
+            ..State::default()
+        };
+        self.publish(&state);
+    }
+
+    fn showing(state: &State) -> Option<Showing> {
+        Some(Showing {
+            room: state.room.clone()?,
+            generation: state.generation,
+        })
+    }
+
+    /// The room open now, if any.
+    pub fn open(&self) -> Option<Showing> {
+        let state = self.lock();
+        Self::showing(&state)
+    }
+
+    /// Apply what the client has queued for the open room.
+    pub fn pump(&self, port: &(impl MessagesPort + TypingPort)) {
+        let mut changed = false;
+        let mut state = self.lock();
+        while let Some(update) = port.poll_timeline() {
+            changed |= Self::apply_timeline(&mut state, update);
+        }
+        while let Some(update) = port.poll_typing() {
+            changed |= Self::apply_typing(&mut state, update);
+        }
+        if changed {
+            self.publish(&state);
+        }
+    }
+
+    /// Apply one batch of the open room's timeline, as [`Self::pump`] does for each batch it
+    /// takes from the client.
+    pub fn apply_batch(&self, update: TimelineUpdate) {
+        let mut state = self.lock();
+        if Self::apply_timeline(&mut state, update) {
+            self.publish(&state);
+        }
+    }
+
+    fn apply_timeline(state: &mut State, update: TimelineUpdate) -> bool {
+        // A batch for a room the user has already left is dropped.
+        if state.room.as_deref() != Some(update.room_id.as_str()) {
+            return false;
+        }
+        let TimelineUpdate { room_id, diffs } = update;
+        if matches!(diffs.first(), Some(ListDiff::Reset { .. })) {
+            state.synced = true;
+            state.failure = None;
+        }
+        if !state.synced {
+            return false;
+        }
+        if let Err(error) = apply_diffs(&mut state.items, diffs) {
+            tracing::warn!(%error, room_id = %room_id, "timeline diff did not fit; the timeline may be stale");
+            state.failure = Some(TimelineFailure::OutOfSync);
+        }
+        true
+    }
+
+    fn apply_typing(state: &mut State, update: TypingUpdate) -> bool {
+        if state.room.as_deref() != Some(update.room_id.as_str()) || state.typing == update.names {
+            return false;
+        }
+        state.typing = update.names;
+        true
+    }
+
+    /// Start loading older history, unless nothing should be asked.
+    pub fn begin_older(&self) -> Option<Showing> {
+        let mut state = self.lock();
+        if state.loading_older || state.at_start || !state.synced {
+            return None;
+        }
+        let showing = Self::showing(&state)?;
+        state.loading_older = true;
+        state.older_failed = false;
+        self.publish(&state);
+        Some(showing)
+    }
+
+    pub fn older_done(&self, showing: &Showing, result: Result<bool, ClientPortError>) {
+        let mut state = self.lock();
+        if state.generation != showing.generation {
+            return;
+        }
+        state.loading_older = false;
+        match result {
+            Ok(reached_start) => {
+                tracing::debug!(room_id = %showing.room, reached_start, "older history loaded");
+                state.at_start = reached_start;
+            }
+            Err(error) => {
+                state.older_failed = true;
+                tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "older history not loaded");
+            }
+        }
+        self.publish(&state);
+    }
+
+    /// Decide whether a receipt goes out now.
+    pub fn begin_receipt(&self, now: Millis) -> Receipting {
+        let mut state = self.lock();
+        let Some(showing) = Self::showing(&state) else {
+            return Receipting::Nothing;
+        };
+        let Some(latest) = latest_remote_event(&state.items).map(str::to_owned) else {
+            return Receipting::Nothing;
+        };
+        let receipt = &mut state.receipt;
+        if receipt.sending || receipt.marked.as_deref() == Some(latest.as_str()) {
+            return Receipting::Nothing;
+        }
+        if let Some(wait) = receipt.wait.take() {
+            let wait_ms = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX);
+            receipt.retry_due = Some(Millis(now.0.saturating_add(wait_ms)));
+        }
+        if let Some(due) = receipt.retry_due
+            && now < due
+        {
+            return Receipting::Wait(due);
+        }
+        receipt.sending = true;
+        Receipting::Send { showing, latest }
+    }
+
+    pub fn receipt_done(
+        &self,
+        showing: &Showing,
+        latest: String,
+        result: Result<(), ClientPortError>,
+    ) {
+        let mut state = self.lock();
+        if state.generation != showing.generation {
+            return;
+        }
+        let receipt = &mut state.receipt;
+        receipt.sending = false;
+        match result {
+            Ok(()) => {
+                // Only now is the event marked: a failed receipt must go out again.
+                receipt.marked = Some(latest);
+                receipt.failures = 0;
+                receipt.wait = None;
+                receipt.retry_due = None;
+            }
+            Err(error) => {
+                tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "room not marked read");
+                receipt.wait = Some(retry_delay(receipt.failures));
+                receipt.failures = receipt.failures.saturating_add(1);
+            }
+        }
+        self.publish(&state);
+    }
+}
+
+/// What [`TimelineShared::begin_receipt`] decided.
+#[derive(Debug)]
+pub enum Receipting {
+    Nothing,
+    Wait(Millis),
+    Send { showing: Showing, latest: String },
+}
+
+/// What the timeline service needs of the client.
+///
+/// The queues it drains and the requests it makes. Wider than the feature ports because paging
+/// back lives with the rooms port, which a shared handle does not forward.
+pub trait TimelinePort: MessagesPort + TypingPort + ReceiptsPort {
+    /// Load older history into the open room `room_id`; resolves `true` at the room's start.
+    fn paginate_older(
+        &self,
+        room_id: String,
+    ) -> elementium_platform::BoxFuture<'static, Result<bool, ClientPortError>>;
+}
+
+impl<T: crate::client_port::ClientPort + ?Sized> TimelinePort for Arc<T> {
+    fn paginate_older(
+        &self,
+        room_id: String,
+    ) -> elementium_platform::BoxFuture<'static, Result<bool, ClientPortError>> {
+        crate::client_port::RoomsPort::paginate_back(&**self, room_id)
+    }
+}
+
+#[cfg(feature = "fake")]
+impl TimelinePort for crate::FakePort {
+    fn paginate_older(
+        &self,
+        room_id: String,
+    ) -> elementium_platform::BoxFuture<'static, Result<bool, ClientPortError>> {
+        crate::client_port::RoomsPort::paginate_back(self, room_id)
+    }
+}
+
+impl<P: TimelinePort> TimelineApi for Core<P> {
+    fn timeline(&self) -> &Observable<TimelineVm> {
+        self.timeline.vm()
+    }
+
+    #[tracing::instrument(name = "timeline.show_room", skip(self))]
+    fn show_room(&self, room: Option<&str>) {
+        self.timeline.show_room(room);
+    }
+
+    #[tracing::instrument(name = "timeline.pump", skip_all)]
+    fn pump(&self) {
+        self.timeline.pump(&self.port);
+    }
+
+    fn send(
+        &self,
+        _session: &Session<SignedIn>,
+        text: String,
+    ) -> BoxFuture<Result<(), TimelineError>> {
+        let Some(showing) = self.timeline.open() else {
+            return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
+        };
+        let sent = self.port.send_text(showing.room.clone(), text);
+        Box::pin(
+            async move {
+                sent.await.map_err(|error| {
+                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "message not sent");
+                    TimelineError::Failed {
+                        operation: "Sending the message",
+                    }
+                })
+            }
+            .instrument(tracing::info_span!("timeline.send")),
+        )
+    }
+
+    fn load_older(&self) -> Option<BoxFuture<()>> {
+        let showing = self.timeline.begin_older()?;
+        let shared = Arc::clone(&self.timeline);
+        let loading = self.port.paginate_older(showing.room.clone());
+        Some(Box::pin(
+            async move { shared.older_done(&showing, loading.await) }
+                .instrument(tracing::info_span!("timeline.load_older")),
+        ))
+    }
+
+    fn redact(
+        &self,
+        _session: &Session<SignedIn>,
+        event: &EventId,
+        _cap: &CanRedact,
+    ) -> BoxFuture<Result<(), TimelineError>> {
+        let Some(showing) = self.timeline.open() else {
+            return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
+        };
+        let deleted = self
+            .port
+            .delete_message(showing.room.clone(), event.to_string());
+        Box::pin(
+            async move {
+                deleted.await.map_err(|error| {
+                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "message not deleted");
+                    TimelineError::Failed {
+                        operation: "Deleting the message",
+                    }
+                })
+            }
+            .instrument(tracing::info_span!("timeline.redact")),
+        )
+    }
+
+    #[tracing::instrument(name = "timeline.mark_read", skip(self))]
+    fn mark_read(&self, now: Millis) -> MarkRead {
+        match self.timeline.begin_receipt(now) {
+            Receipting::Nothing => MarkRead::Nothing,
+            Receipting::Wait(due) => MarkRead::Wait(due),
+            Receipting::Send { showing, latest } => {
+                let shared = Arc::clone(&self.timeline);
+                let sending = self.port.mark_read(showing.room.clone());
+                MarkRead::Send(Box::pin(
+                    async move { shared.receipt_done(&showing, latest, sending.await) }
+                        .instrument(tracing::info_span!("timeline.send_receipt")),
+                ))
+            }
+        }
+    }
+
+    fn set_typing(&self, typing: bool) -> BoxFuture<()> {
+        let Some(showing) = self.timeline.open() else {
+            return Box::pin(std::future::ready(()));
+        };
+        let sent = self.port.set_typing(showing.room.clone(), typing);
+        Box::pin(
+            async move {
+                if let Err(error) = sent.await {
+                    tracing::debug!(room_id = %showing.room, typing, %error, "typing notice not sent");
+                }
+            }
+            .instrument(tracing::info_span!("timeline.set_typing")),
+        )
+    }
+}

@@ -19,6 +19,7 @@ use elementium_app::diagnostics_export::CallDiagnosticsLines;
 use elementium_app::ui::panel::ensure_scene_camera;
 use elementium_app::ui::{ChatLogicPlugin, ChatViewPlugin};
 use elementium_client::fake::{FakeClient, Operation};
+use photon_api::session::{SessionApi, SessionState};
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -84,13 +85,27 @@ fn a_saved_session_is_restored_at_start_up_without_a_click() {
 fn with_nothing_saved_the_sign_in_panel_is_left_without_an_error() {
     let client = client();
     let mut app = logic_app(&client);
+    let before = app
+        .world()
+        .resource::<ClientHandle>()
+        .core()
+        .session()
+        .version();
 
-    // The restore ran and found nothing: the auth state went through SigningIn and back.
-    let mut seen_signing_in = false;
+    // The restore ran in the core and found nothing. The core shows SigningIn when the restore
+    // starts and SignedOut when it ends, on the async runtime; the fake ends at once, and the
+    // app copies only the latest state each frame, so SigningIn may never reach AuthState.
+    // The core's own state is checked instead, then the frame that copies it.
     assert!(run_until(&mut app, |w| {
-        seen_signing_in |= matches!(w.resource::<AuthState>(), AuthState::SigningIn);
-        seen_signing_in && matches!(w.resource::<AuthState>(), AuthState::SignedOut)
+        let session = w.resource::<ClientHandle>().core().session();
+        session.version() > before && session.snapshot().state == SessionState::SignedOut
     }));
+    // One more frame copies the core's last state into the app.
+    app.update();
+    assert!(matches!(
+        app.world().resource::<AuthState>(),
+        AuthState::SignedOut
+    ));
     assert!(app.world().resource::<SignInError>().0.is_none());
 }
 

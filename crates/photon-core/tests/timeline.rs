@@ -1,0 +1,342 @@
+//! The open room's timeline through `TimelineApi`, with no Bevy and no network: the contract
+//! suite over the fake port, and the receipt retry policy.
+#![cfg(feature = "fake")]
+#![allow(clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use std::cell::Cell;
+
+use elementium_client::fake::{FakeClient, Operation};
+use elementium_client::{ItemBody, ListDiff, TimelineItem};
+use photon_api::Millis;
+use photon_api::contract::timeline::{TimelineSubject, timeline_contract};
+use photon_api::session::{BoxFuture, Session, SignedIn};
+use photon_api::timeline::{MarkRead, TimelineApi};
+use photon_core::FakeCore;
+use photon_core::client_port::{RoomsPort, TimelineUpdate};
+use photon_core::timeline::{latest_remote_event, retry_delay};
+use support::{
+    block_on, fake_client, fake_core, message_from_other, own_message, room_summary, fresh_signed_in,
+};
+
+struct Fake {
+    core: FakeCore,
+    client: FakeClient,
+    rooms: Cell<u32>,
+}
+
+impl Fake {
+    fn new() -> Self {
+        let client = fake_client();
+        Self {
+            core: fake_core(&client),
+            client,
+            rooms: Cell::new(0),
+        }
+    }
+}
+
+impl TimelineApi for Fake {
+    fn timeline(&self) -> &photon_api::Observable<photon_api::timeline::TimelineVm> {
+        self.core.timeline()
+    }
+    fn show_room(&self, room: Option<&str>) {
+        self.core.show_room(room);
+    }
+    fn pump(&self) {
+        self.core.pump();
+    }
+    fn send(
+        &self,
+        session: &Session<SignedIn>,
+        text: String,
+    ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
+        self.core.send(session, text)
+    }
+    fn load_older(&self) -> Option<BoxFuture<()>> {
+        self.core.load_older()
+    }
+    fn redact(
+        &self,
+        session: &Session<SignedIn>,
+        event: &photon_api::EventId,
+        cap: &photon_api::capabilities::CanRedact,
+    ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
+        self.core.redact(session, event, cap)
+    }
+    fn mark_read(&self, now: Millis) -> MarkRead {
+        self.core.mark_read(now)
+    }
+    fn set_typing(&self, typing: bool) -> BoxFuture<()> {
+        self.core.set_typing(typing)
+    }
+}
+
+impl TimelineSubject for Fake {
+    fn block_on<T>(&self, future: BoxFuture<T>) -> T {
+        block_on(future)
+    }
+
+    fn signed_in(&self) -> Session<SignedIn> {
+        fresh_signed_in(&self.core)
+    }
+
+    fn open_room(&self, messages: &[&str], older: &[&str]) -> String {
+        let _ = fresh_signed_in(&self.core);
+        let n = self.rooms.get().saturating_add(1);
+        self.rooms.set(n);
+        let id = format!("!room{n}:example.org");
+        let items = |bodies: &[&str], prefix: &str| {
+            bodies
+                .iter()
+                .enumerate()
+                .map(|(at, body)| message_from_other(&format!("{id}-{prefix}{at}"), body))
+                .collect::<Vec<_>>()
+        };
+        let _ = self
+            .client
+            .clone()
+            .with_room(room_summary(&id), items(messages, "n"))
+            .with_history(&id, items(older, "o"));
+        block_on(self.core.port().open_room(id.clone())).expect("the room opens");
+        id
+    }
+
+    fn open_room_with_own_message(&self, body: &str) -> String {
+        let _ = fresh_signed_in(&self.core);
+        let n = self.rooms.get().saturating_add(1);
+        self.rooms.set(n);
+        let id = format!("!room{n}:example.org");
+        let _ = self.client.clone().with_room(
+            room_summary(&id),
+            vec![own_message(&format!("{id}-own"), body)],
+        );
+        block_on(self.core.port().open_room(id.clone())).expect("the room opens");
+        id
+    }
+
+    fn others_typing(&self, room: &str, names: &[&str]) {
+        self.client.set_others_typing(room, names);
+    }
+
+    fn receipts_sent(&self, room: &str) -> u32 {
+        self.client.receipts_sent(room)
+    }
+}
+
+#[test]
+fn the_fake_core_passes_the_timeline_contract() {
+    let result = timeline_contract(Fake::new);
+    assert!(result.is_ok(), "{}", result.expect_err("checked above"));
+}
+
+#[test]
+fn the_wait_after_a_failed_receipt_doubles_up_to_a_minute() {
+    let waits: Vec<u64> = (0..8).map(|n| retry_delay(n).as_secs()).collect();
+    assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60]);
+    assert_eq!(retry_delay(u32::MAX).as_secs(), 60);
+}
+
+#[test]
+fn the_latest_remote_event_skips_local_echoes() {
+    let items = vec![
+        message_from_other("a", "one"),
+        message_from_other("b", "two"),
+    ];
+    assert_eq!(latest_remote_event(&items), Some("$b"));
+    assert_eq!(latest_remote_event(&[]), None);
+}
+
+fn marker(id: &str) -> TimelineItem {
+    TimelineItem {
+        id: id.to_owned(),
+        body: ItemBody::ReadMarker,
+    }
+}
+
+fn batch(room: &str, diffs: Vec<ListDiff<TimelineItem>>) -> TimelineUpdate {
+    TimelineUpdate {
+        room_id: room.to_owned(),
+        diffs,
+    }
+}
+
+fn item_ids(core: &FakeCore) -> Vec<String> {
+    core.timeline_service()
+        .items()
+        .into_iter()
+        .map(|item| item.id)
+        .collect()
+}
+
+#[test]
+fn a_batch_from_the_old_timeline_before_the_reset_is_dropped_not_an_error() {
+    let core = fake_core(&fake_client());
+    core.show_room(Some("!r:example.org"));
+
+    core.timeline_service().apply_batch(batch(
+        "!r:example.org",
+        vec![ListDiff::Set {
+            index: 40,
+            value: marker("old"),
+        }],
+    ));
+
+    assert!(item_ids(&core).is_empty());
+    assert_eq!(core.timeline().snapshot().failure, None);
+}
+
+#[test]
+fn the_reset_starts_the_list_and_later_batches_apply() {
+    let core = fake_core(&fake_client());
+    core.show_room(Some("!r:example.org"));
+    let service = core.timeline_service();
+
+    service.apply_batch(batch(
+        "!r:example.org",
+        vec![ListDiff::Reset {
+            values: vec![marker("a"), marker("b")],
+        }],
+    ));
+    service.apply_batch(batch(
+        "!r:example.org",
+        vec![ListDiff::PushBack { value: marker("c") }],
+    ));
+
+    assert_eq!(item_ids(&core), ["a", "b", "c"]);
+}
+
+#[test]
+fn a_batch_for_another_room_is_dropped() {
+    let core = fake_core(&fake_client());
+    core.show_room(Some("!r:example.org"));
+
+    core.timeline_service().apply_batch(batch(
+        "!other:example.org",
+        vec![ListDiff::Reset {
+            values: vec![marker("a")],
+        }],
+    ));
+
+    assert!(item_ids(&core).is_empty());
+    assert!(!core.timeline_service().synced());
+}
+
+#[test]
+fn a_batch_that_does_not_fit_after_the_reset_marks_the_timeline_out_of_sync() {
+    let core = fake_core(&fake_client());
+    core.show_room(Some("!r:example.org"));
+    let service = core.timeline_service();
+    service.apply_batch(batch(
+        "!r:example.org",
+        vec![ListDiff::Reset { values: Vec::new() }],
+    ));
+
+    service.apply_batch(batch("!r:example.org", vec![ListDiff::Remove { index: 3 }]));
+
+    assert_eq!(
+        core.timeline().snapshot().failure,
+        Some(photon_api::timeline::TimelineFailure::OutOfSync)
+    );
+}
+
+#[test]
+fn a_reset_clears_an_earlier_failure() {
+    let core = fake_core(&fake_client());
+    core.show_room(Some("!r:example.org"));
+    let service = core.timeline_service();
+    service.apply_batch(batch(
+        "!r:example.org",
+        vec![ListDiff::Reset { values: Vec::new() }],
+    ));
+    service.apply_batch(batch("!r:example.org", vec![ListDiff::Remove { index: 3 }]));
+
+    service.apply_batch(batch(
+        "!r:example.org",
+        vec![ListDiff::Reset {
+            values: vec![marker("a")],
+        }],
+    ));
+
+    assert_eq!(core.timeline().snapshot().failure, None);
+}
+
+#[test]
+fn a_receipt_that_failed_is_sent_again_after_a_wait_and_then_no_more() {
+    let subject = Fake::new();
+    let room = subject.open_room(&["one", "two"], &[]);
+    subject.show_room(Some(&room));
+    subject.pump();
+    subject
+        .client
+        .fail_next(Operation::MarkRead, "homeserver unreachable");
+
+    let MarkRead::Send(first) = subject.mark_read(Millis(5_000)) else {
+        panic!("the first receipt is sent at once");
+    };
+    block_on(first);
+    let vm = subject.timeline().snapshot();
+    assert!(vm.receipt_failed && vm.read_up_to.is_none());
+
+    // The wait starts at the first look after the failure: a homeserver that is down must not
+    // be asked on every frame.
+    let MarkRead::Wait(due) = subject.mark_read(Millis(6_000)) else {
+        panic!("the retry waits after a failure");
+    };
+    assert_eq!(due, Millis(7_000));
+    assert!(matches!(
+        subject.mark_read(Millis(6_999)),
+        MarkRead::Wait(_)
+    ));
+    assert_eq!(subject.receipts_sent(&room), 0);
+
+    let MarkRead::Send(second) = subject.mark_read(Millis(7_000)) else {
+        panic!("the failed receipt is sent again once the wait is over");
+    };
+    block_on(second);
+    let vm = subject.timeline().snapshot();
+    assert!(!vm.receipt_failed);
+    assert_eq!(
+        vm.read_up_to
+            .as_ref()
+            .map(|event| event.as_str().to_owned()),
+        Some(format!("${room}-n1"))
+    );
+    assert!(matches!(
+        subject.mark_read(Millis(99_000)),
+        MarkRead::Nothing
+    ));
+    assert_eq!(subject.receipts_sent(&room), 1);
+}
+
+#[test]
+fn older_history_is_not_asked_for_before_the_room_has_loaded() {
+    let core = fake_core(&fake_client());
+    core.show_room(Some("!r:example.org"));
+    assert!(core.load_older().is_none(), "asked before the first reset");
+
+    core.timeline_service().apply_batch(batch(
+        "!r:example.org",
+        vec![ListDiff::Reset { values: Vec::new() }],
+    ));
+
+    assert!(core.load_older().is_some());
+}
+
+#[test]
+fn showing_the_same_room_again_starts_its_history_afresh() {
+    let subject = Fake::new();
+    let room = subject.open_room(&["three"], &["one", "two"]);
+    subject.show_room(Some(&room));
+    subject.pump();
+    let loading = subject.load_older().expect("history can be asked for");
+    block_on(loading);
+    subject.pump();
+    assert!(subject.timeline().snapshot().at_start);
+
+    subject.show_room(Some(&room));
+
+    let vm = subject.timeline().snapshot();
+    assert!(!vm.at_start && !vm.loading_older && vm.rows.is_empty());
+}

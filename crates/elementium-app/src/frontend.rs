@@ -10,7 +10,9 @@ use photon_api::frontend::{NotYetMoved, Unsupported};
 
 use crate::ui::composer::ComposerPanel;
 use crate::ui::recovery::EncryptionPanel;
+use crate::ui::room_list::RoomListPanel;
 use crate::ui::sign_in::SignInPanel;
+use crate::ui::timeline::TimelinePanel;
 
 /// An area that still runs on the old Bevy-side logic.
 type Pending = Unsupported<NotYetMoved>;
@@ -19,8 +21,8 @@ type Pending = Unsupported<NotYetMoved>;
 #[derive(Debug, Default)]
 pub struct BevyFrontend {
     sign_in: SignInPanel,
-    room_list: Pending,
-    timeline: Pending,
+    room_list: RoomListPanel,
+    timeline: TimelinePanel,
     composer: ComposerPanel,
     encryption: EncryptionPanel,
     call: Pending,
@@ -35,8 +37,8 @@ impl BevyFrontend {
     pub fn new() -> Self {
         Self {
             sign_in: SignInPanel::new(),
-            room_list: Unsupported::new(),
-            timeline: Unsupported::new(),
+            room_list: RoomListPanel::new(),
+            timeline: TimelinePanel::new(),
             composer: ComposerPanel::new(),
             encryption: EncryptionPanel::new(),
             call: Unsupported::new(),
@@ -50,8 +52,8 @@ impl BevyFrontend {
 
 impl Frontend for BevyFrontend {
     type SignIn = SignInPanel;
-    type RoomList = Pending;
-    type Timeline = Pending;
+    type RoomList = RoomListPanel;
+    type Timeline = TimelinePanel;
     type Composer = ComposerPanel;
     type Encryption = EncryptionPanel;
     type Call = Pending;
@@ -137,17 +139,31 @@ mod tests {
     }
 
     #[test]
-    fn only_sign_in_composer_and_encryption_have_moved_behind_the_contract() {
+    fn only_sign_in_the_room_list_timeline_composer_and_encryption_have_moved_behind_the_contract()
+    {
         assert_eq!(
             supported_areas::<BevyFrontend>(),
-            vec!["sign_in", "composer", "encryption"]
+            vec!["sign_in", "room_list", "timeline", "composer", "encryption"]
         );
     }
 
     #[test]
     fn every_pending_view_says_why() {
         let mut gui = BevyFrontend::new();
-        assert_eq!(gui.room_list().why(), <NotYetMoved as Reason>::WHY);
+        assert_eq!(gui.call().why(), <NotYetMoved as Reason>::WHY);
+    }
+
+    #[test]
+    fn the_timeline_panel_keeps_the_snapshot_it_is_shown() {
+        use photon_api::timeline::TimelineVm;
+
+        let mut gui = BevyFrontend::new();
+        let shown = TimelineVm {
+            at_start: true,
+            ..TimelineVm::default()
+        };
+        gui.timeline().show_timeline(&shown);
+        assert_eq!(gui.timeline().shown(), &shown);
     }
 
     #[test]

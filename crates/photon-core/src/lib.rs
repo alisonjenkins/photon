@@ -9,10 +9,13 @@ pub mod client_port;
 mod drafts;
 mod encryption;
 pub mod links;
+pub mod present;
+mod rooms;
 pub mod runtime;
 mod session;
 pub mod session_meta;
 pub mod settings;
+pub mod timeline;
 
 use std::sync::Arc;
 
@@ -23,7 +26,6 @@ use photon_api::Observable;
 use photon_api::calls::CallApi;
 use photon_api::drafts::{DraftEdit, DraftError, DraftVm, DraftsApi};
 use photon_api::keymap::KeymapApi;
-use photon_api::rooms::RoomsApi;
 use photon_api::sealed::Sealed;
 use photon_api::session::{
     BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionState,
@@ -32,8 +34,9 @@ use photon_api::session::{
 use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
-use photon_api::timeline::TimelineApi;
 use photon_api::{DraftId, EventId, RoomId};
+pub use rooms::RoomSummaries;
+use rooms::RoomsShared;
 use session::SessionShared;
 use settings::SettingsService;
 use tracing::Instrument;
@@ -53,6 +56,8 @@ pub struct Core<P> {
     settings: SettingsService,
     session: Arc<SessionShared>,
     encryption: Arc<EncryptionShared>,
+    timeline: Arc<timeline::TimelineShared>,
+    rooms: Arc<RoomsShared>,
     drafts: DraftStore,
 }
 
@@ -65,6 +70,8 @@ impl<P> Core<P> {
             settings: SettingsService::in_memory(request_ui_wake),
             session: Arc::new(SessionShared::new()),
             encryption: Arc::new(EncryptionShared::new()),
+            timeline: Arc::new(timeline::TimelineShared::new()),
+            rooms: Arc::new(RoomsShared::new()),
             drafts: DraftStore::default(),
         };
         (core, Session::signed_out())
@@ -76,9 +83,22 @@ impl<P> Core<P> {
         Self { settings, ..self }
     }
 
+    /// The rooms as the port reports them, for app code that still reads whole summaries.
+    #[must_use]
+    pub fn room_summaries(&self) -> &Observable<RoomSummaries> {
+        self.rooms.summaries()
+    }
+
     #[must_use]
     pub const fn port(&self) -> &P {
         &self.port
+    }
+
+    /// The timeline service, for what has not moved behind the view-model yet: the open
+    /// room's raw items.
+    #[must_use]
+    pub fn timeline_service(&self) -> &timeline::TimelineShared {
+        &self.timeline
     }
 }
 
@@ -150,11 +170,16 @@ impl<P: SessionPort> SessionApi for Core<P> {
 
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
         let shared = Arc::clone(&self.session);
+        let rooms = Arc::clone(&self.rooms);
         shared.show(SessionState::SigningOut, None);
         let attempt = self.port.sign_out();
         Box::pin(
-            async move { shared.signed_out(session, attempt.await) }
-                .instrument(tracing::info_span!("session.sign_out")),
+            async move {
+                let result = attempt.await;
+                rooms.clear();
+                shared.signed_out(session, result)
+            }
+            .instrument(tracing::info_span!("session.sign_out")),
         )
     }
 
@@ -164,6 +189,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
             Some(cleanup) => {
                 tracing::warn!("session ended by the homeserver; signed out");
                 self.session.ended();
+                self.rooms.clear();
                 SessionPoll::Ended(Box::pin(
                     async move {
                         cleanup.await;
@@ -175,8 +201,6 @@ impl<P: SessionPort> SessionApi for Core<P> {
         }
     }
 }
-impl<P> RoomsApi for Core<P> {}
-impl<P> TimelineApi for Core<P> {}
 impl<P> DraftsApi for Core<P> {
     fn composer_draft_id(&self, room: &str, thread_root: Option<&str>) -> DraftId {
         let room = RoomId::new(room);

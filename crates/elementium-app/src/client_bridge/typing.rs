@@ -1,10 +1,11 @@
-//! The bridge for typing notices: the composer writes [`SetTypingRequested`] as this account
-//! starts and stops typing, and [`TypingState`] holds who else is typing in the open room.
+//! The bridge for typing notices, through the core's `TimelineApi`: the composer writes
+//! [`SetTypingRequested`] as this account starts and stops typing, and [`TypingState`] mirrors
+//! who else is typing in the open room, as the core's `TimelineVm` says.
 
 use bevy::prelude::*;
+use photon_api::timeline::TimelineApi;
 
-use super::{AuthState, BridgeSet, ClientHandle, TimelineState};
-use crate::client_port::ClientPortError;
+use super::{AuthState, BridgeSet, ClientHandle};
 use crate::runtime::AsyncBridge;
 
 /// Tell the open room `room_id` whether this account is typing.
@@ -21,8 +22,6 @@ pub struct TypingState {
     pub room_id: Option<String>,
     /// Display names, in the order the homeserver gave them.
     pub others: Vec<String>,
-    /// The last notice that could not be sent. A notice is a hint, so nothing retries it.
-    pub error: Option<ClientPortError>,
 }
 
 /// The typing bridge's systems. Run after [`BridgeSet`].
@@ -35,40 +34,31 @@ impl Plugin for TypingBridgePlugin {
             .init_resource::<TypingState>()
             .add_systems(
                 Update,
-                (follow_open_room, take_typing_updates, send_typing)
-                    .chain()
-                    .after(BridgeSet),
+                (mirror_typing, send_typing).chain().after(BridgeSet),
             );
     }
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn follow_open_room(
-    auth: Res<AuthState>,
-    timeline: Res<TimelineState>,
-    mut typing: ResMut<TypingState>,
-) {
+fn mirror_typing(auth: Res<AuthState>, client: Res<ClientHandle>, mut typing: ResMut<TypingState>) {
     let signed_in = matches!(*auth, AuthState::SignedIn(_));
-    let room_id = timeline.room_id.as_ref().filter(|_| signed_in);
-    if typing.room_id.as_ref() != room_id {
-        *typing = TypingState {
-            room_id: room_id.cloned(),
-            ..TypingState::default()
-        };
+    let vm = client.core().timeline().snapshot();
+    let room_id = vm
+        .room
+        .as_ref()
+        .map(|room| room.as_str().to_owned())
+        .filter(|_| signed_in);
+    let others: Vec<String> = if room_id.is_some() {
+        vm.typing.iter().map(ToString::to_string).collect()
+    } else {
+        Vec::new()
+    };
+    if typing.room_id != room_id {
+        typing.room_id = room_id;
     }
-}
-
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-fn take_typing_updates(client: Res<ClientHandle>, mut typing: ResMut<TypingState>) {
-    while let Some(update) = client.0.poll_typing() {
-        if typing.room_id.as_deref() != Some(update.room_id.as_str()) {
-            continue;
-        }
-        if typing.others != update.names {
-            typing.others = update.names;
-        }
+    if typing.others != others {
+        typing.others = others;
     }
 }
 
@@ -79,26 +69,13 @@ fn send_typing(
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
-    for SetTypingRequested { room_id, typing } in requests.read().cloned() {
-        let asked_for = room_id.clone();
-        bridge.spawn(
-            client.0.set_typing(room_id, typing),
-            move |result, world: &mut World| {
-                let mut state = world.resource_mut::<TypingState>();
-                match result {
-                    Ok(()) => {
-                        if state.room_id.as_deref() == Some(asked_for.as_str()) {
-                            state.error = None;
-                        }
-                    }
-                    Err(error) => {
-                        tracing::debug!(room_id = %asked_for, typing, %error, "typing notice not sent");
-                        if state.room_id.as_deref() == Some(asked_for.as_str()) {
-                            state.error = Some(error);
-                        }
-                    }
-                }
-            },
-        );
+    let core = client.core();
+    for SetTypingRequested { room_id, typing } in requests.read() {
+        let open = core.timeline().snapshot();
+        if open.room.as_ref().map(photon_api::RoomId::as_str) != Some(room_id.as_str()) {
+            tracing::debug!(%room_id, "typing notice for a room that is not open");
+            continue;
+        }
+        bridge.spawn(core.set_typing(*typing), |(), _| {});
     }
 }

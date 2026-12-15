@@ -1,14 +1,16 @@
 //! The core skeleton: `Core` is a `PhotonCore`, `FakeCore` is the same core over the fake
 //! port, and publishing state requests a UI wake.
 
-use elementium_client::{EncryptionStatus, RecoveryKey};
+use elementium_client::{EncryptionStatus, ListDiff, RecoveryKey, RoomSummary};
 use elementium_platform::BoxFuture;
 use photon_api::{Observable, PhotonCore};
 use photon_core::Core;
 use photon_core::client_port::{
-    AccountInfo, ClientPortError, EncryptionPort, PasswordSignIn, SessionPort, SsoSignIn,
+    AccountInfo, ClientPortError, EncryptionPort, MessagesPort, OpenedRoom, PasswordSignIn,
+    ReceiptsPort, RoomsPort, SessionPort, SsoSignIn, TimelineUpdate, TypingPort,
     VerificationCommand, VerificationUpdate,
 };
+use photon_core::timeline::TimelinePort;
 
 const fn is_photon_core<C: PhotonCore>() {}
 
@@ -63,6 +65,42 @@ impl EncryptionPort for AnyPort {
 
     fn restore_recovery(&self, _: RecoveryKey) -> BoxFuture<'static, Result<(), ClientPortError>> {
         Box::pin(async { Err(ClientPortError::NotSignedIn) })
+    }
+}
+
+impl RoomsPort for AnyPort {
+    fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>> {
+        None
+    }
+
+    fn open_room(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<OpenedRoom, ClientPortError>> {
+        Box::pin(async move { Ok(OpenedRoom { room_id }) })
+    }
+}
+
+impl MessagesPort for AnyPort {
+    fn poll_timeline(&self) -> Option<TimelineUpdate> {
+        None
+    }
+
+    fn send_text(&self, _: String, _: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+impl TypingPort for AnyPort {}
+impl ReceiptsPort for AnyPort {}
+
+impl TimelinePort for AnyPort {
+    fn paginate_older(&self, _: String) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        Box::pin(async { Ok(true) })
     }
 }
 
