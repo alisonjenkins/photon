@@ -1003,12 +1003,12 @@ fn the_obs_button_waits_then_shares_and_a_press_stops_either() {
     press(&mut app, CallBarAction::ShareObs);
     assert_eq!(sent(&mut app), vec![CallControlRequest::StartStreamShare]);
 
-    let mut controls = ControlsStatus {
+    let mut controls = ControlsStatus::from(photon_core::call::controls::ControlsStatus {
         stream_offered: true,
         stream_waiting: true,
         screen_indicator: Some(ShareIndicator::for_stream("OBS")),
-        ..ControlsStatus::default()
-    };
+        ..Default::default()
+    });
     assert_eq!(
         share_buttons(&controls),
         vec![(CallBarAction::ShareObs, "Waiting for OBS", true)]
@@ -1041,10 +1041,12 @@ fn the_obs_button_waits_then_shares_and_a_press_stops_either() {
         Some((CallIcon::StopShare, ButtonTone::Lit))
     );
     assert_eq!(
-        obs_icon(&ControlsStatus {
-            stream_offered: true,
-            ..ControlsStatus::default()
-        }),
+        obs_icon(&ControlsStatus::from(
+            photon_core::call::controls::ControlsStatus {
+                stream_offered: true,
+                ..Default::default()
+            }
+        )),
         Some((CallIcon::Cast, ButtonTone::Plain))
     );
     set_controls(&mut app, |status| *status = controls.clone());

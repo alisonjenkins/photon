@@ -319,7 +319,7 @@ mod tests {
     use super::*;
 
     fn controls() -> ControlsStatus {
-        ControlsStatus {
+        ControlsStatus::from(photon_core::call::controls::ControlsStatus {
             microphones: vec![MediaDevice {
                 id: "mic".into(),
                 label: "Desk mic".into(),
@@ -331,8 +331,8 @@ mod tests {
                 kind: MediaDeviceKind::VideoInput,
             }],
             camera_device: Some("cam".into()),
-            ..ControlsStatus::default()
-        }
+            ..photon_core::call::controls::ControlsStatus::default()
+        })
     }
 
     #[test]

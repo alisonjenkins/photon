@@ -38,6 +38,7 @@ use elementium_platform::capture::{AudioFrameSink, VideoFrameSink};
 use elementium_platform::devices::{AudioDevices, CameraBackend};
 use elementium_platform::encoded_share::EncodedShareOpenError;
 use elementium_platform::{AudioScope, MaybeSend, ScreenCaptureBackend, ShareAudioBackend};
+use photon_core::call::controls::ControlsStatus;
 use thiserror::Error;
 
 use super::audio;
@@ -45,9 +46,7 @@ use super::follow::{Follower, key_of};
 use super::indicator::{ShareIndicator, ShareIndicatorState};
 use super::picker::{PickOutcome, SharePickError, pick_source};
 use super::publish::{ScreenShare, ShareEnd, ShareStartError};
-use crate::call::controls::{
-    CallControls, ControlsStatus, ShareChange, ShareControl, ShareState, error_chain,
-};
+use crate::call::controls::{CallControls, ShareChange, ShareControl, ShareState, error_chain};
 use crate::call::session::{CallSession, MembershipPort};
 use crate::call::stream_share::{StreamShares, StreamStartError, StreamStep};
 
@@ -532,7 +531,7 @@ pub trait ShareControlsExt: Sized {
     fn adopt_share(&mut self, share: ScreenShare) -> Option<ScreenShare>;
 }
 
-impl<A: AudioDevices, C: CameraBackend> ShareControlsExt for CallControls<A, C, AppShare> {
+impl<A: AudioDevices, C: CameraBackend> ShareControlsExt for CallControls<A, C> {
     fn with_stream_shares(mut self, streams: StreamShares) -> Self {
         let share = std::mem::take(self.share_mut());
         *self.share_mut() = share.with_stream_shares(streams);

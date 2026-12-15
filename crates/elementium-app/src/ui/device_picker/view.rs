@@ -199,14 +199,14 @@ mod tests {
 
     #[test]
     fn listed_devices_say_their_kind() {
-        let controls = ControlsStatus {
+        let controls = ControlsStatus::from(photon_core::call::controls::ControlsStatus {
             microphones: vec![MediaDevice {
                 id: "mic".into(),
                 label: "Desk mic".into(),
                 kind: MediaDeviceKind::AudioInput,
             }],
-            ..ControlsStatus::default()
-        };
+            ..photon_core::call::controls::ControlsStatus::default()
+        });
         assert_eq!(
             row_text(&DeviceChoice::Microphone(Some("mic".into())), &controls),
             "Microphone: Desk mic"

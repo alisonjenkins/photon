@@ -133,7 +133,7 @@ impl CallBarAction {
 
     /// The state this button shows, from what the controls report.
     #[must_use]
-    pub const fn label(self, controls: &ControlsStatus) -> &'static str {
+    pub fn label(self, controls: &ControlsStatus) -> &'static str {
         match self {
             Self::Microphone if controls.microphone_live => "Mic on",
             Self::Microphone => "Mic off",
@@ -155,7 +155,7 @@ impl CallBarAction {
 
     /// Whether the thing is on. Leave is never lit.
     #[must_use]
-    pub const fn active(self, controls: &ControlsStatus) -> bool {
+    pub fn active(self, controls: &ControlsStatus) -> bool {
         match self {
             Self::Microphone => controls.microphone_live,
             Self::Camera => controls.camera_live,
@@ -169,7 +169,7 @@ impl CallBarAction {
 
     /// The picture this button shows, from what the controls report.
     #[must_use]
-    pub const fn icon(self, controls: &ControlsStatus) -> CallIcon {
+    pub fn icon(self, controls: &ControlsStatus) -> CallIcon {
         match self {
             Self::Microphone if controls.microphone_live => CallIcon::Mic,
             Self::Microphone => CallIcon::MicOff,
@@ -188,7 +188,7 @@ impl CallBarAction {
 
     /// How this button is coloured, from what the controls report.
     #[must_use]
-    pub const fn tone(self, controls: &ControlsStatus) -> ButtonTone {
+    pub fn tone(self, controls: &ControlsStatus) -> ButtonTone {
         match self {
             Self::Leave => ButtonTone::Danger,
             Self::Microphone | Self::Camera if !self.active(controls) => ButtonTone::Off,
@@ -217,7 +217,7 @@ impl CallBarAction {
 }
 
 /// Whether an OBS share is awaited or running.
-const fn sharing_stream(controls: &ControlsStatus) -> bool {
+fn sharing_stream(controls: &ControlsStatus) -> bool {
     controls.stream_waiting
         || (controls.screen_live
             && matches!(
@@ -227,11 +227,11 @@ const fn sharing_stream(controls: &ControlsStatus) -> bool {
 }
 
 /// Whether the share the controls report carries any audio.
-const fn share_audio_on(controls: &ControlsStatus) -> bool {
-    match &controls.screen_indicator {
-        Some(indicator) => !matches!(indicator.audio, AudioIndicator::None),
-        None => false,
-    }
+fn share_audio_on(controls: &ControlsStatus) -> bool {
+    controls
+        .screen_indicator
+        .as_ref()
+        .is_some_and(|indicator| !matches!(indicator.audio, AudioIndicator::None))
 }
 
 /// The entry of `screen_audio_choices` after the one the share carries, wrapping. "No audio"
@@ -254,12 +254,12 @@ fn next_share_audio(controls: &ControlsStatus) -> AudioScope {
 }
 
 /// Whether the bar offers the audio button: a share runs and there is more than "no audio".
-const fn offers_share_audio(controls: &ControlsStatus) -> bool {
+fn offers_share_audio(controls: &ControlsStatus) -> bool {
     controls.screen_live && controls.screen_audio_choices.len() > 1
 }
 
 /// Whether the bar offers the "Follow tab" button: the share carries one application's audio.
-const fn offers_follow_tab(controls: &ControlsStatus) -> bool {
+fn offers_follow_tab(controls: &ControlsStatus) -> bool {
     controls.screen_live
         && matches!(
             &controls.screen_indicator,
@@ -268,7 +268,7 @@ const fn offers_follow_tab(controls: &ControlsStatus) -> bool {
 }
 
 /// Whether the bar offers `action` beside what the call allows.
-const fn offers(action: CallBarAction, controls: &ControlsStatus) -> bool {
+fn offers(action: CallBarAction, controls: &ControlsStatus) -> bool {
     match action {
         CallBarAction::ShareAudio => offers_share_audio(controls),
         CallBarAction::FollowTab => offers_follow_tab(controls),

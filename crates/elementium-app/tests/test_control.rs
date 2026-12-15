@@ -893,8 +893,8 @@ fn submit_returns_a_oneshot(world: &mut World) -> oneshot::Receiver<Reply> {
 mod call {
     use super::*;
     use elementium_app::call::controls::{
-        CallControlRequest, CallControls, ControlsPlugin, ControlsStatus, ScreenBackends,
-        ShareControlsExt,
+        CallControlMsg, CallControlRequest, CallControls, ControlsPlugin, ControlsStatus,
+        ScreenBackends, ShareControlsExt,
     };
     use elementium_app::call::session::{CallSession, CallSessionConfig, MembershipPort};
     use elementium_app::call::state::ReconnectPolicy;
@@ -981,12 +981,12 @@ mod call {
                 NOW,
             ));
             // A share that does not start is reported in the status, not a failure of the owner.
-            if *request != CallControlRequest::StartScreenShare {
+            if request.0 != CallControlRequest::StartScreenShare {
                 applied.unwrap();
             }
         }
         call.state = owner.session.state().clone();
-        *controls = owner.controls.status();
+        *controls = owner.controls.status().into();
     }
 
     fn app_with_call(fail_grant: bool) -> App {

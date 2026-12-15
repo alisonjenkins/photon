@@ -218,7 +218,7 @@ fn drive(
             Err(error) => harness.errors.push(error),
         }
     }
-    *status = harness.controls.status();
+    *status = harness.controls.status().into();
 }
 
 /// A joined call (camera and microphone published) with capture running for both.

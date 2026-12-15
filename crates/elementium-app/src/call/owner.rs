@@ -41,8 +41,9 @@ use futures_util::StreamExt as _;
 use futures_util::future::{Either, select};
 
 use super::controls::{
-    CallControlMsg, CallControlRequest, CallControls, ControlsPlugin, ControlsStatus, ShareControl,
+    CallControlMsg, CallControlRequest, ControlsPlugin, ControlsStatus, ShareControl,
 };
+use photon_core::call::controls::{CallControls, ControlsStatus as CoreControlsStatus};
 use super::diagnostics::DiagnosticsReporter;
 use super::keys::{KeyExchange, KeyState};
 use super::members::{CallMembers, Speaking};
@@ -68,7 +69,7 @@ const SUBSCRIBED_TRACKS: [TrackKind; 2] = [TrackKind::Camera, TrackKind::Microph
 #[derive(Debug, Clone, Default)]
 pub struct CallSnapshot {
     pub call: CallStatus,
-    pub controls: ControlsStatus,
+    pub controls: CoreControlsStatus,
     /// The session's video tracks, for [`TileRoster`]. Empty when there is no session.
     pub tiles: Vec<TileTrack>,
     pub members: CallMembers,
@@ -586,7 +587,7 @@ fn joining(room_id: &str) -> CallSnapshot {
             state: CallState::Joining(JoiningProgress::default()),
             participants: 0,
         },
-        controls: ControlsStatus::default(),
+        controls: CoreControlsStatus::default(),
         tiles: Vec::new(),
         members: CallMembers::default(),
         speaking: Speaking::default(),
@@ -845,7 +846,7 @@ pub(crate) async fn fail_until_left(
     };
     status.set(CallSnapshot {
         call: failed.clone(),
-        controls: ControlsStatus::default(),
+        controls: CoreControlsStatus::default(),
         tiles: Vec::new(),
         members: CallMembers::default(),
         speaking: Speaking::default(),
@@ -862,7 +863,7 @@ pub(crate) async fn fail_until_left(
             state: CallState::Idle,
             ..failed
         },
-        controls: ControlsStatus::default(),
+        controls: CoreControlsStatus::default(),
         tiles: Vec::new(),
         members: CallMembers::default(),
         speaking: Speaking::default(),
@@ -1004,7 +1005,7 @@ fn publish_status(
     }
     *seen = revision;
     *call = snapshot.call;
-    *controls = snapshot.controls;
+    *controls = snapshot.controls.into();
     if members.0 != snapshot.members {
         members.0 = snapshot.members;
     }
@@ -1041,7 +1042,7 @@ pub mod fake {
     use futures_channel::mpsc::{UnboundedSender, unbounded};
 
     use super::{
-        BoxFuture, CallBuilder, CallControlRequest, CallControls, CallParts, CallSession,
+        BoxFuture, CallBuilder, CallControlRequest, CallParts, CallSession,
         JoinEpoch, Joined, KeyExchange, MembershipPort, ParticipantId, ParticipantsPort,
         ReceivedToDevice, SfuGrantProvider, SharedStatus, TrackKind, UnboundedReceiver, run_call,
     };
@@ -1631,7 +1632,7 @@ pub mod fake {
                         reconnect: FAKE_RECONNECT,
                     },
                 ),
-                controls: CallControls::new(
+                controls: crate::call::controls::CallControls::new(
                     FakeAudioDevices::default(),
                     FakeCamera::default(),
                     audio_sink,
