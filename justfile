@@ -20,7 +20,7 @@ run-otlp endpoint="http://127.0.0.1:4318":
 dev-hot endpoint="http://127.0.0.1:4318" jobs="2":
     CARGO_BUILD_JOBS={{jobs}} CARGO_MANIFEST_DIR={{justfile_directory()}}/crates/elementium-app \
         OTEL_EXPORTER_OTLP_ENDPOINT={{endpoint}} \
-        dx serve --hot-patch --platform linux -p elementium-app --features hot
+        dx serve --hot-patch --platform linux -p elementium-app --bin elementium-app --features hot
 
 # As dev-hot, and keeps following main: each PR the merge queue lands is patched into the
 # running app when it only edits system bodies, and restarts it otherwise, waiting until any
