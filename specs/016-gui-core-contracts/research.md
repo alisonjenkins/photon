@@ -249,8 +249,17 @@ down).
   Move everything call-related, back-ends included (rejected: it makes the core native-only
   and breaks the wasm build). Leave the owner task in the app (rejected: `CallApi` could
   then only forward to Bevy).
-- **Staged.** `call/media_pipeline.rs` stays in the app until T049a: it encodes, scales,
-  resamples and decodes MJPEG through `elementium-codec` and `elementium-media`, and the
-  platform has no trait for that yet.
+- **Staged, then moved (T049a).** `call/media_pipeline.rs` stayed in the app until it could
+  encode, scale, resample and decode MJPEG without `elementium-codec` or `elementium-media`.
+  It now reaches them through `elementium_platform::CallEncoders`, a port of its own rather
+  than the existing `VideoEncoderFactory`: the pipeline asks for a keyframe before it has the
+  next picture, hands a webcam's JPEG straight to a hardware encoder when one takes it, gets
+  several packets per picture, and encodes Opus. The app implements the port over the native
+  codecs (`call/native_encoders.rs`) and passes it in; the pipeline lives in
+  `photon_core::call::media_pipeline` on every target but wasm. Pure maths it shared with the
+  codecs (`scaled_dimensions`, the channel downmix) moved to `elementium-types`; resampling
+  stays a port method because its implementation is in `elementium-media`. Its unit tests run
+  over `elementium_platform::fake::FakeCallEncoders`; the app's `call_media_native` tests
+  keep what only the real codecs show.
 - **Revisit when**: a back-end needs a type the platform traits cannot express.
 
