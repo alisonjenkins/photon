@@ -189,6 +189,27 @@ mod tests {
         fn composer_draft_id(&self, _: &str, _: Option<&str>) -> crate::DraftId {
             unimplemented!()
         }
+        fn mentions(&self) -> &crate::Observable<crate::drafts::MentionsVm> {
+            unimplemented!()
+        }
+        fn mention_caret(
+            &self,
+            _: &Session<SignedIn>,
+            _: &crate::DraftId,
+            _: usize,
+        ) -> Option<BoxFuture<()>> {
+            unimplemented!()
+        }
+        fn pick_mention(
+            &self,
+            _: &crate::DraftId,
+            _: &crate::UserId,
+        ) -> Option<crate::drafts::MentionPick> {
+            unimplemented!()
+        }
+        fn outgoing_mentions(&self, _: &crate::DraftId) -> Vec<crate::drafts::MentionSpan> {
+            unimplemented!()
+        }
     }
     impl EncryptionApi for Fake {
         fn encryption(&self) -> &crate::Observable<crate::encryption::EncryptionVm> {

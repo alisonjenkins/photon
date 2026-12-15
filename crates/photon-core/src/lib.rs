@@ -27,7 +27,9 @@ use drafts::DraftStore;
 use encryption::EncryptionShared;
 use futures_util::future::{AbortHandle, Abortable};
 use photon_api::calls::{Call, CallApi, CallFailure, CallVm, Idle, JoinFailed, Joined};
-use photon_api::drafts::{DraftEdit, DraftError, DraftVm, DraftsApi};
+use photon_api::drafts::{
+    DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionsVm,
+};
 use photon_api::keymap::KeymapApi;
 use photon_api::sealed::Sealed;
 use photon_api::session::{
@@ -44,7 +46,7 @@ use session::SessionShared;
 use settings::SettingsService;
 use tracing::Instrument;
 
-use crate::client_port::{CallsPort, SessionPort};
+use crate::client_port::{CallsPort, RoomsPort, SessionPort};
 
 /// Ask the UI for a frame. The `fn()` every `Observable` of the core is built with:
 /// `photon-api` cannot name `elementium_platform::ui_wake` itself.
@@ -63,6 +65,7 @@ pub struct Core<P> {
     timeline: Arc<timeline::TimelineShared>,
     rooms: Arc<RoomsShared>,
     drafts: DraftStore,
+    mentions: Observable<MentionsVm>,
 }
 
 impl<P> Core<P> {
@@ -78,6 +81,7 @@ impl<P> Core<P> {
             timeline: Arc::new(timeline::TimelineShared::new()),
             rooms: Arc::new(RoomsShared::new()),
             drafts: DraftStore::default(),
+            mentions: Observable::new(MentionsVm::default(), request_ui_wake),
         };
         (core, Session::signed_out())
     }
@@ -213,7 +217,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         }
     }
 }
-impl<P> DraftsApi for Core<P> {
+impl<P: RoomsPort> DraftsApi for Core<P> {
     fn composer_draft_id(&self, room: &str, thread_root: Option<&str>) -> DraftId {
         let room = RoomId::new(room);
         match thread_root {
@@ -237,6 +241,27 @@ impl<P> DraftsApi for Core<P> {
     #[tracing::instrument(name = "drafts.clear", skip_all)]
     fn clear_draft(&self, id: &DraftId) {
         self.drafts.clear(id);
+    }
+
+    fn mentions(&self) -> &Observable<MentionsVm> {
+        &self.mentions
+    }
+
+    fn mention_caret(
+        &self,
+        _: &Session<SignedIn>,
+        _: &DraftId,
+        _: usize,
+    ) -> Option<photon_api::session::BoxFuture<()>> {
+        None
+    }
+
+    fn pick_mention(&self, _: &DraftId, _: &UserId) -> Option<MentionPick> {
+        None
+    }
+
+    fn outgoing_mentions(&self, _: &DraftId) -> Vec<MentionSpan> {
+        Vec::new()
     }
 }
 impl<P: CallsPort> CallApi for Core<P> {
