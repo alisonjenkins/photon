@@ -43,7 +43,7 @@ use super::diagnostics::DiagnosticsReporter;
 use super::keys::{KeyExchange, KeyState};
 use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
-use super::remote::{RemoteMedia, visible_tiles};
+use super::remote::{RemoteMedia, RemoteMediaRes, visible_tiles};
 use super::session::{CallSession, CallSessionError, MembershipPort};
 use super::state::{CallError, CallState, JoiningProgress, ReconnectPhase};
 use super::tiles::{TileRoster, TileTrack, tracks_of};
@@ -951,7 +951,7 @@ impl Plugin for CallOwnerPlugin {
             .init_resource::<CallMembers>()
             .init_resource::<Speaking>()
             .init_resource::<MicMuted>()
-            .init_resource::<RemoteMedia>()
+            .init_resource::<RemoteMediaRes>()
             .insert_resource(CallOwner::new(Arc::clone(&self.builder)))
             .add_systems(
                 Update,
@@ -1021,7 +1021,7 @@ fn publish_status(
     mut members: ResMut<CallMembers>,
     mut speaking: ResMut<Speaking>,
     mut mic_muted: ResMut<MicMuted>,
-    mut remote: ResMut<RemoteMedia>,
+    mut remote: ResMut<RemoteMediaRes>,
     mut seen: Local<u64>,
 ) {
     let (revision, snapshot) = owner.status.read();
@@ -1038,8 +1038,8 @@ fn publish_status(
         *speaking = snapshot.speaking;
     }
     mic_muted.set_if_neq(snapshot.mic_muted);
-    if *remote != snapshot.remote {
-        *remote = snapshot.remote;
+    if remote.0 != snapshot.remote {
+        remote.0 = snapshot.remote;
     }
     // `set` marks the roster changed, so it runs only when the tracks differ.
     if !roster.matches(&snapshot.tiles) {

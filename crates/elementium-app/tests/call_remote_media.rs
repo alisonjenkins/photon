@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use elementium_app::call::controls::CallControlRequest;
 use elementium_app::call::owner::CallOwnerPlugin;
 use elementium_app::call::owner::fake::FakeCallHarness;
-use elementium_app::call::remote::RemoteMedia;
+use elementium_app::call::remote::{RemoteMedia, RemoteMediaRes};
 use elementium_app::call::state::CallState;
 use elementium_app::call::{CallJoinRequested, CallStatus};
 use elementium_app::runtime::RuntimePlugin;
@@ -63,7 +63,7 @@ fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
 }
 
 fn remote(world: &World) -> &RemoteMedia {
-    world.resource::<RemoteMedia>()
+    &world.resource::<RemoteMediaRes>().0
 }
 
 fn screen_subscribes(harness: &FakeCallHarness) -> usize {

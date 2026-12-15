@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 
 use crate::call::controls::CallControlRequest;
-use crate::call::remote::{FULL_VOLUME_PERCENT, MAX_VOLUME_PERCENT, RemoteMedia};
+use crate::call::remote::{FULL_VOLUME_PERCENT, MAX_VOLUME_PERCENT, RemoteMedia, RemoteMediaRes};
 use crate::call::stage::StageFocus;
 
 /// How many steps a volume bar has, each [`MAX_VOLUME_PERCENT`] over this.
@@ -129,7 +129,7 @@ fn close_with_escape(
     keys: Res<ButtonInput<KeyCode>>,
     mut menu: ResMut<TileMenu>,
     mut focus: ResMut<StageFocus>,
-    remote: Option<Res<RemoteMedia>>,
+    remote: Option<Res<RemoteMediaRes>>,
     mut requests: MessageWriter<CallControlRequest>,
 ) {
     if !keys.just_pressed(KeyCode::Escape) {
@@ -274,7 +274,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>()
             .add_plugins(TileMenuPlugin);
-        app.insert_resource(sharing("@a:x", true));
+        app.insert_resource(RemoteMediaRes(sharing("@a:x", true)));
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
         keys.press(KeyCode::Escape);
         app.update();

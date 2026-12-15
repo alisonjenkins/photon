@@ -19,7 +19,7 @@ use elementium_platform::call_media::{TrackId, TrackKind};
 use crate::call::CallStatus;
 use crate::call::controls::{CallControlRequest, ControlsStatus};
 use crate::call::members::{CallMembers, Speaking};
-use crate::call::remote::RemoteMedia;
+use crate::call::remote::{RemoteMedia, RemoteMediaRes};
 use crate::call::stage::{
     CellKind, ShownFocus, StageFocus, StageSlot, StageSlots, cell_in_pixels, chip_in, fit,
     view_layout,
@@ -309,7 +309,7 @@ impl Plugin for StageChromeViewPlugin {
             .init_resource::<Speaking>()
             .init_resource::<PlacedChat>()
             .init_resource::<CallMembers>()
-            .init_resource::<RemoteMedia>()
+            .init_resource::<RemoteMediaRes>()
             .init_resource::<WatchCalm>()
             .add_plugins(TileMenuPlugin)
             .add_systems(Startup, (ensure_scene_camera, spawn_view).chain())
@@ -622,7 +622,7 @@ fn spawn_watch_button<'a>(
     ));
     button.observe(
         move |mut click: On<PointerClick>,
-              remote: Res<RemoteMedia>,
+              remote: Res<RemoteMediaRes>,
               mut requests: MessageWriter<CallControlRequest>| {
             click.propagate(false);
             if click.button == PointerButton::Primary {
@@ -643,7 +643,7 @@ fn rebuild_chrome(
     mut commands: Commands,
     (slots, focus): (Res<StageSlots>, Res<ShownFocus>),
     (members, rooms): (Res<CallMembers>, Res<RoomsState>),
-    (tiles, remote): (Query<&VideoTile>, Res<RemoteMedia>),
+    (tiles, remote): (Query<&VideoTile>, Res<RemoteMediaRes>),
     placed: Res<PlacedChat>,
     (root, mut columns): (Single<Entity, With<ChromeRoot>>, CardColumns),
     mut shown: Local<(Vec<TileChrome>, Vec<ShareOffer>)>,
@@ -763,7 +763,7 @@ fn close_menu_out_of_a_call(
 fn show_menu(
     mut commands: Commands,
     menu: Res<TileMenu>,
-    remote: Res<RemoteMedia>,
+    remote: Res<RemoteMediaRes>,
     muted: Res<MutedForMe>,
     rooms: Res<RoomsState>,
     placed: Res<PlacedChat>,
@@ -981,8 +981,12 @@ const fn percent_of_parent() -> Val {
 
 fn mute_clicked(
     user: String,
-) -> impl FnMut(On<PointerClick>, Res<RemoteMedia>, ResMut<MutedForMe>, MessageWriter<CallControlRequest>)
-{
+) -> impl FnMut(
+    On<PointerClick>,
+    Res<RemoteMediaRes>,
+    ResMut<MutedForMe>,
+    MessageWriter<CallControlRequest>,
+) {
     move |_, remote, mut muted, mut requests| {
         requests.write(toggle_mute(&remote, &mut muted, &user));
     }
@@ -990,7 +994,7 @@ fn mute_clicked(
 
 fn watch_clicked(
     user: String,
-) -> impl FnMut(On<PointerClick>, Res<RemoteMedia>, MessageWriter<CallControlRequest>) {
+) -> impl FnMut(On<PointerClick>, Res<RemoteMediaRes>, MessageWriter<CallControlRequest>) {
     move |_, remote, mut requests| {
         requests.write(chip_request(&remote, &user, ChipAction::ToggleWatch));
     }
@@ -1045,8 +1049,14 @@ mod tests {
 
     #[test]
     fn the_speaking_edge_follows_the_look_chosen_in_settings() {
-        assert_eq!(edge_look(true, SpeakingLook::Glow), (SPEAKING_EDGE, ACCENT, true));
-        assert_eq!(edge_look(true, SpeakingLook::Edge), (SPEAKING_EDGE, ACCENT, false));
+        assert_eq!(
+            edge_look(true, SpeakingLook::Glow),
+            (SPEAKING_EDGE, ACCENT, true)
+        );
+        assert_eq!(
+            edge_look(true, SpeakingLook::Edge),
+            (SPEAKING_EDGE, ACCENT, false)
+        );
         assert_eq!(edge_look(true, SpeakingLook::Off), (1.0, LINE_2, false));
         assert_eq!(edge_look(false, SpeakingLook::Glow), (1.0, LINE_2, false));
     }

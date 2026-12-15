@@ -34,7 +34,7 @@ use elementium_app::call::CallStatus;
 use elementium_app::call::controls::{CallControlRequest, ControlsStatus};
 use elementium_app::call::members::{CallMembers, Speaking};
 use elementium_app::call::mic_muted::MicMuted;
-use elementium_app::call::remote::{RemoteMedia, RemotePlayback};
+use elementium_app::call::remote::{RemoteMedia, RemoteMediaRes, RemotePlayback};
 use elementium_app::call::state::CallState;
 use elementium_app::call::tiles::{TileRoster, TileTrack};
 use elementium_app::client_bridge::{
@@ -838,7 +838,7 @@ fn fake_call(
     mut speaking: ResMut<Speaking>,
     mut mic_muted: ResMut<MicMuted>,
     mut roster: ResMut<TileRoster>,
-    mut remote: ResMut<RemoteMedia>,
+    mut remote: ResMut<RemoteMediaRes>,
 ) {
     let Some(room_id) = selection.room_id.clone() else {
         return;
@@ -880,7 +880,7 @@ fn fake_call(
         playback.set_watching("@alex:example.org", true);
     }
     playback.set_share_volume("@alex:example.org", 75);
-    *remote = RemoteMedia::new(
+    remote.0 = RemoteMedia::new(
         vec![
             "@alex:example.org".to_owned(),
             "@sam:example.org".to_owned(),
@@ -900,7 +900,11 @@ fn fake_call(
         std::thread::spawn(move || {
             let frame = camera_frame();
             loop {
-                std::thread::sleep(std::time::Duration::from_secs(1).checked_div(fps).unwrap_or_default());
+                std::thread::sleep(
+                    std::time::Duration::from_secs(1)
+                        .checked_div(fps)
+                        .unwrap_or_default(),
+                );
                 live.put(frame.clone());
             }
         });
@@ -948,7 +952,7 @@ fn fake_call(
 fn watch_or_stop(
     mut requests: MessageReader<CallControlRequest>,
     mut roster: ResMut<TileRoster>,
-    mut remote: ResMut<RemoteMedia>,
+    mut remote: ResMut<RemoteMediaRes>,
 ) {
     for request in requests.read() {
         let CallControlRequest::WatchShare { user_id, watched } = request else {
