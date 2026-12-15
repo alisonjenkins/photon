@@ -1,9 +1,8 @@
 //! Assembles the app's `tracing` subscriber (research R13).
 
-use std::fs::{File, OpenOptions};
-#[cfg(unix)]
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
-use std::path::{Path, PathBuf};
+pub mod log_file;
+
+use std::path::PathBuf;
 
 use elementium_types::CorrelationId;
 use tracing::{Dispatch, Span};
@@ -14,11 +13,14 @@ use tracing_subscriber::prelude::*;
 use crate::diagnostics_buffer::{self, DiagnosticsBuffer};
 use crate::diagnostics_export::{CallDiagnosticsLines, call_lines_layer};
 use crate::logging::{redacting_json_layer, redacting_layer};
+use log_file::{LogFileError, LogLimits, RotatingLog};
 
 /// Where the log goes and how much of it is kept.
 #[derive(Debug, Clone)]
 pub struct TracingConfig {
     pub log_path: PathBuf,
+    /// When the log file rolls over and how many old files are kept.
+    pub log_limits: LogLimits,
     pub buffer_capacity: usize,
     /// `EnvFilter` directive syntax, e.g. `info,wgpu=warn`.
     pub filter: String,
@@ -31,22 +33,8 @@ pub enum SetupError {
         filter: String,
         source: tracing_subscriber::filter::ParseError,
     },
-    #[error("could not create the log directory {}", path.display())]
-    CreateLogDir {
-        path: PathBuf,
-        source: std::io::Error,
-    },
-    #[error("could not open the log file {}", path.display())]
-    OpenLog {
-        path: PathBuf,
-        source: std::io::Error,
-    },
-    #[cfg(unix)]
-    #[error("could not restrict the log file {} to its owner", path.display())]
-    RestrictLog {
-        path: PathBuf,
-        source: std::io::Error,
-    },
+    #[error("could not open the log file")]
+    Log(#[from] LogFileError),
     #[error("a global tracing subscriber is already installed")]
     SetGlobal(#[from] tracing::dispatcher::SetGlobalDefaultError),
 }
@@ -108,7 +96,7 @@ pub fn build(config: &TracingConfig) -> Result<Tracing, SetupError> {
         filter: config.filter.clone(),
         source,
     })?;
-    let file = open_private_log(&config.log_path)?;
+    let file = RotatingLog::open(&config.log_path, config.log_limits)?;
     let (file_writer, log_guard) = tracing_appender::non_blocking(file);
     let diagnostics = DiagnosticsBuffer::new(config.buffer_capacity);
     let call_lines = CallDiagnosticsLines::default();
@@ -185,30 +173,4 @@ pub fn init(config: &TracingConfig) -> Result<Tracing, SetupError> {
     tracing::dispatcher::set_global_default(tracing.dispatch.clone())?;
     bridge_log_records();
     Ok(tracing)
-}
-
-/// Open the log for appending, owner-only. The log holds call and account diagnostics, so
-/// a file left readable by others by an earlier version or a loose umask is tightened too.
-fn open_private_log(path: &Path) -> Result<File, SetupError> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|source| SetupError::CreateLogDir {
-            path: dir.to_path_buf(),
-            source,
-        })?;
-    }
-    let mut options = OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    let file = options.open(path).map_err(|source| SetupError::OpenLog {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    #[cfg(unix)]
-    file.set_permissions(std::fs::Permissions::from_mode(0o600))
-        .map_err(|source| SetupError::RestrictLog {
-            path: path.to_path_buf(),
-            source,
-        })?;
-    Ok(file)
 }

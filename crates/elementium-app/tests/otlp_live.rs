@@ -9,6 +9,7 @@
 #![cfg(feature = "otlp")]
 #![allow(clippy::expect_used)]
 
+use elementium_app::tracing_setup::log_file::LogLimits;
 use elementium_app::tracing_setup::{TracingConfig, build};
 
 #[test]
@@ -17,6 +18,7 @@ fn one_of_each_signal_reaches_the_collector() {
     let dir = tempfile::tempdir().expect("temp dir");
     let tracing = build(&TracingConfig {
         log_path: dir.path().join("live.log"),
+        log_limits: LogLimits::default(),
         buffer_capacity: 16,
         filter: "info".to_owned(),
     })
