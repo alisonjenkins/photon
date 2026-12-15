@@ -1159,7 +1159,7 @@ fn spawn_media_forwarder(
                     Ok(()) => {
                         forwarded = forwarded.saturating_add(1);
                         if forwarded == 1 || forwarded.is_multiple_of(500) {
-                            tracing::info!(forwarded, dropped, "capture media forwarded to SFU");
+                            tracing::debug!(forwarded, dropped, "capture media forwarded to SFU");
                         }
                         if let Some((key, keyframe)) = video {
                             recovery.sent(key, keyframe);
@@ -1682,7 +1682,7 @@ fn decode_and_play_subscriber_audio(
                 "Inbound audio frame decoded"
             );
             if decoded_audio_count.is_multiple_of(100) {
-                tracing::info!(
+                tracing::debug!(
                     mid,
                     count = decoded_audio_count,
                     opus_len = opus_data.len(),
@@ -1780,7 +1780,7 @@ fn decode_and_show_subscriber_video(
     let report =
         (tally.0 > 0 && tally.0.is_multiple_of(30)) || (tally.1 > 0 && tally.1.is_multiple_of(100));
     if report {
-        tracing::info!(
+        tracing::debug!(
             mid,
             ?codec,
             frames_decoded = tally.0,

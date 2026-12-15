@@ -36,6 +36,7 @@ struct SpanRecord {
 #[derive(Debug, Clone)]
 struct EventRecord {
     span: Option<&'static str>,
+    level: tracing::Level,
     fields: Fields,
 }
 
@@ -67,10 +68,11 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Recorder {
         let mut fields = Fields::new();
         event.record(&mut Collect(&mut fields));
         let span = ctx.event_span(event).map(|span| span.name());
-        self.events
-            .lock()
-            .unwrap()
-            .push(EventRecord { span, fields });
+        self.events.lock().unwrap().push(EventRecord {
+            span,
+            level: *event.metadata().level(),
+            fields,
+        });
     }
 }
 
@@ -120,6 +122,24 @@ impl Captured {
             found,
             "no failure event for variant {variant} inside {span}; saw {:?}",
             self.events
+        );
+    }
+
+    /// The failure event inside `span` for this variant was logged at `level`.
+    fn assert_failure_level(&self, span: &str, variant: &str, level: tracing::Level) {
+        let levels: Vec<_> = self
+            .events
+            .iter()
+            .filter(|event| {
+                event.span == Some(span)
+                    && event.fields.get("variant").map(String::as_str) == Some(variant)
+            })
+            .map(|event| event.level)
+            .collect();
+        assert_eq!(
+            levels,
+            vec![level],
+            "{variant} inside {span} logged at the wrong level"
         );
     }
 
@@ -463,6 +483,39 @@ fn xr_spans_and_failures() {
         &id,
     );
     seen.assert_failure("xr.begin_session", "Declined");
+}
+
+/// The call owner subscribes to a device whose membership has landed before it joins the SFU,
+/// and retries until it does; a membership left behind by a client that never left lingers
+/// until it expires. That "not here yet" is routine, so it must not warn on every retry.
+#[test]
+fn a_participant_not_on_the_sfu_yet_is_debug_and_other_subscribe_failures_warn() {
+    let fake = FakeCallMedia::default();
+    let traced = Traced::new(fake, CorrelationId::new());
+    let session_fail = Arc::clone(&traced.inner().session);
+
+    let seen = capture(|| {
+        let session = block_on(traced.connect(grant())).ok().unwrap();
+        session_fail.set(SessionError::ParticipantNotFound {
+            participant: participant(),
+        });
+        assert!(block_on(session.subscribe(participant(), TrackKind::Camera)).is_err());
+        session_fail.set(SessionError::Unsupported {
+            track: TrackKind::Screen,
+        });
+        assert!(block_on(session.subscribe(participant(), TrackKind::Screen)).is_err());
+    });
+
+    seen.assert_failure_level(
+        "media_session.subscribe",
+        "ParticipantNotFound",
+        tracing::Level::DEBUG,
+    );
+    seen.assert_failure_level(
+        "media_session.subscribe",
+        "Unsupported",
+        tracing::Level::WARN,
+    );
 }
 
 #[test]

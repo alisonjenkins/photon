@@ -620,7 +620,7 @@ impl PublishCounters {
                 "publishing produced no frames on the wire"
             );
         } else {
-            tracing::info!(
+            tracing::debug!(
                 kind,
                 offered = self.offered,
                 written = self.written,
@@ -736,7 +736,7 @@ fn log_and_decrypt_event(
     if let PcEvent::AudioData { ref data, .. } = event {
         *inbound_audio_count = inbound_audio_count.saturating_add(1);
         if inbound_audio_count.is_multiple_of(100) {
-            tracing::info!(
+            tracing::debug!(
                 count = *inbound_audio_count,
                 encrypted_len = data.len(),
                 e2ee_active = e2ee.is_some(),
@@ -748,7 +748,7 @@ fn log_and_decrypt_event(
     if let Some(PcEvent::AudioData { ref data, .. }) = decrypted
         && inbound_audio_count.is_multiple_of(100)
     {
-        tracing::info!(
+        tracing::debug!(
             count = *inbound_audio_count,
             decrypted_len = data.len(),
             "Inbound audio payload after E2EE step"
