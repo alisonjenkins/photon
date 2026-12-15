@@ -1,0 +1,128 @@
+//! The contract of [`ShareApi`]: a share starts, shows, changes its audio and stops, and a
+//! stream share waits for its picture.
+
+use super::calls::CallSubject;
+use super::{Contract, Failures, expect_eq};
+use crate::calls::{Call, Joined};
+use crate::share::{ShareApi, SharePromptVm, ShareVm};
+
+/// A call core that can share, plus what a suite needs that the contract cannot say.
+///
+/// The subject's platform picks a source as soon as a screen share is asked for, and offers
+/// more than one audio choice for it.
+pub trait ShareSubject: CallSubject + ShareApi {}
+
+/// Run the checks every `ShareApi` must pass, each on its own `make()`.
+///
+/// # Errors
+///
+/// [`Failures`] listing each check that failed.
+pub fn share_contract<S: ShareSubject>(make: impl Fn() -> S) -> Result<(), Failures> {
+    suite().run(make)
+}
+
+fn suite<S: ShareSubject>() -> Contract<S> {
+    Contract::new("share")
+        .check("a_new_call_shares_nothing", shares_nothing)
+        .check("a_screen_share_shows_until_stopped", screen_share_shows)
+        .check("the_next_audio_changes_what_the_share_carries", next_audio)
+        .check("follow_active_tab_shows_on_the_share", follow_tab_shows)
+        .check(
+            "a_stream_share_waits_for_its_picture_until_stopped",
+            stream_waits,
+        )
+}
+
+fn joined<S: ShareSubject>(subject: &S) -> Result<Call<Joined>, String> {
+    let session = subject.signed_in();
+    subject
+        .block_on(subject.join(&session, subject.idle_call(), subject.room(0)))
+        .map_err(|failed| format!("the join failed: {}", failed.failure))
+}
+
+fn live_share<S: ShareSubject>(subject: &S) -> Result<ShareVm, String> {
+    subject
+        .call()
+        .snapshot()
+        .local_share
+        .clone()
+        .ok_or_else(|| "no share is shown".to_owned())
+}
+
+fn shares_nothing<S: ShareSubject>(subject: &S) -> Result<(), String> {
+    let _call = joined(subject)?;
+    let vm = subject.call().snapshot();
+    expect_eq("local share", &vm.local_share, &None)?;
+    expect_eq("share prompt", &vm.share_prompt, &None)
+}
+
+fn screen_share_shows<S: ShareSubject>(subject: &S) -> Result<(), String> {
+    let call = joined(subject)?;
+    subject.start_screen_share(&call);
+    subject.settle();
+    live_share(subject)?;
+    subject.stop_share(&call);
+    subject.settle();
+    expect_eq(
+        "local share after stopping",
+        &subject.call().snapshot().local_share,
+        &None,
+    )
+}
+
+fn next_audio<S: ShareSubject>(subject: &S) -> Result<(), String> {
+    let call = joined(subject)?;
+    subject.start_screen_share(&call);
+    subject.settle();
+    let before = live_share(subject)?;
+    expect_eq("audio can change", &before.audio_can_change, &true)?;
+    subject.next_share_audio(&call);
+    subject.settle();
+    let after = live_share(subject)?;
+    if after.audio == before.audio {
+        return Err(format!(
+            "the share still carries {:?} after asking for the next audio",
+            before.audio
+        ));
+    }
+    Ok(())
+}
+
+fn follow_tab_shows<S: ShareSubject>(subject: &S) -> Result<(), String> {
+    let call = joined(subject)?;
+    subject.start_screen_share(&call);
+    subject.set_follow_active_tab(&call, true);
+    subject.settle();
+    expect_eq(
+        "follow active tab",
+        &live_share(subject)?.follow_active_tab,
+        &true,
+    )?;
+    subject.set_follow_active_tab(&call, false);
+    subject.settle();
+    expect_eq(
+        "follow active tab",
+        &live_share(subject)?.follow_active_tab,
+        &false,
+    )
+}
+
+fn stream_waits<S: ShareSubject>(subject: &S) -> Result<(), String> {
+    let call = joined(subject)?;
+    subject.start_stream_share(&call);
+    subject.settle();
+    let vm = subject.call().snapshot();
+    expect_eq("local share", &vm.local_share, &None)?;
+    expect_eq(
+        "share prompt",
+        &vm.share_prompt,
+        &Some(SharePromptVm::WaitingForStream),
+    )?;
+    subject.stop_share(&call);
+    subject.settle();
+    expect_eq(
+        "share prompt after stopping",
+        &subject.call().snapshot().share_prompt,
+        &None,
+    )
+}

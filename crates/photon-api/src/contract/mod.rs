@@ -11,6 +11,7 @@ pub mod encryption;
 pub mod mentions;
 pub mod rooms;
 pub mod session;
+pub mod share;
 pub mod timeline;
 
 use std::fmt;
