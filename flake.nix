@@ -290,6 +290,16 @@
           ALSA_CONFIG_PATH = "${pkgs.writeText "asound-null.conf" "pcm.!default { type null }\n"}";
           doInstallCargoArtifacts = false;
         });
+        # `just contracts`: photon-api on its own, so `implementor` stays off and the
+        # compile-fail cases (tests/ui) build as a GUI crate would. A workspace build turns
+        # `implementor` on through photon-core and that test skips itself, which let its
+        # snapshots go stale unnoticed.
+        ciContracts = craneLib.cargoTest (ciArgs // {
+          cargoArtifacts = ciDeps;
+          cargoExtraArgs = "--locked";
+          cargoTestExtraArgs = "-p photon-api";
+          doInstallCargoArtifacts = false;
+        });
 
       in {
         devShells.default = mkDevShell { toolchain = rustToolchain; };
@@ -297,6 +307,7 @@
         checks = {
           clippy = ciClippy;
           smoke = ciSmoke;
+          contracts = ciContracts;
         };
 
         # Pinned by CI under the host's gcroots so its auto-GC keeps the compiled

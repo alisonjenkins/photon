@@ -132,7 +132,7 @@ clean-merged *args:
 # covers `cargo check`. Not yet included: fmt-check (the tree is not rustfmt-clean),
 # check-no-platform-cfg (27 platform cfgs in elementium-app sit outside platform.rs), tests
 # outside elementium-app, and the release build in check-release-static.
-ci: check-crate-boundaries check-view-traits lint smoke
+ci: check-crate-boundaries check-view-traits lint smoke contracts
 
 # Every elementium-app test over the client fake, app_assembly (start the app once, headless)
 # included. No D-Bus, so the keyring is never reached; ALSA's default is a null sink, so no
@@ -148,6 +148,11 @@ smoke:
         DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent ALSA_CONFIG_PATH="$asound" \
         XDG_RUNTIME_DIR="$runtime" \
         cargo test -p elementium-app --features fake
+
+# photon-api's tests on their own, so `implementor` stays off and the compile-fail cases run
+# (a workspace build skips them). Refresh the snapshots with TRYBUILD=overwrite.
+contracts:
+    cargo test -p photon-api
 
 # Run clippy lints over every target, tests included; most UI tests need the client fake
 lint:
