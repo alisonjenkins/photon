@@ -10,6 +10,7 @@
 //! macOS ([`ModifierStyle`], chosen in [`crate::platform::modifier_style`]). A chord matches
 //! only with exactly its modifiers held, so Ctrl+K is not also Ctrl+Shift+K.
 
+pub mod panel;
 pub mod shortcuts_help;
 
 use bevy::prelude::*;
