@@ -13,6 +13,7 @@ mod encryption;
 pub mod keymap;
 pub mod links;
 mod mentions;
+pub mod notifications;
 pub mod present;
 mod rooms;
 pub mod runtime;

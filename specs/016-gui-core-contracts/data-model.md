@@ -50,6 +50,7 @@ Only `Session<SignedIn>` exposes rooms, timeline, send and encryption handles. O
 | `TimelineVm` | `room: RoomId`, `ObservableList<TimelineRow>`, `new_messages_line: Option<EventId>`, `new_messages: usize`, `typing: Arc<[UserSummary]>`, `at_start: bool` | rows carry formatted time and display names, ready to draw |
 | `DraftVm` | `text: Arc<str>`, `mentions: Arc<[MentionSpan]>` per `DraftId` | |
 | `MentionsVm` | `draft: Option<DraftId>`, `query: Option<MentionQuery { start, end, text }>`, `results: Arc<[MentionCandidate { user, name, avatar }]>` | one list, for the draft whose caret is in an `@` word; at most `MENTION_ROWS` results, the signed-in user left out. The highlight and Escape stay in the GUI |
+| `NotificationVm` | `room: RoomId`, `title`, `body`, `kind: NotificationKind { Mention, Invite, Messages(u64) }` | the core picks what notifies from the room list's unread counts and writes the words; `kind` lets a GUI play the mention sound |
 | `EncryptionVm` | `status`, `verification: Option<VerificationVm>`, `recovery: RecoveryState` | no keys |
 | `CallVm` | `status: CallStatus { Idle, Joining, Connected, Reconnecting{retry_at}, Failed(CallFailure) }`, `participants: ObservableList<ParticipantRow>`, `mute: MuteVm`, `share_prompt: Option<SharePromptVm>`, `local_share: Option<ShareVm>` | |
 | `SettingsVm` | `pages: Arc<[PageInfo]>`, `rows: Arc<[Row]>` per page | today's `publish_rows` data, moved |
@@ -60,6 +61,11 @@ Only `Session<SignedIn>` exposes rooms, timeline, send and encryption handles. O
 
 `Event { SignInFailed(SessionFailure), Notify(NotificationVm), PlaySound(SoundId),
 Toast(MessageId) }`, delivered to the GUI's `EventSink`; dropped if no GUI is attached.
+
+Until the `EventSink` lands (T040), `Notify` is pulled, not pushed: the GUI hands the room
+list and the room being read in a focused window to
+`photon_core::notifications::NotificationWatch::observe`, which returns the
+`NotificationVm`s to show. The first list after sign-in only sets the baseline.
 
 ## Capabilities
 
