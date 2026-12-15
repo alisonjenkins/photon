@@ -12,15 +12,15 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy::prelude::*;
-use elementium_client::{
-    ListDiff, ListDiffError, Membership, RoomSummary, TimelineItem, apply_diffs,
-};
+use elementium_client::{Membership, RoomSummary, TimelineItem, apply_diffs};
 
 use crate::client_port::{
     AccountInfo, ClientPort, ClientPortError, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
 };
 use crate::runtime::AsyncBridge;
+use photon_api::rooms::{RoomsApi, RoomsFailure};
 use photon_api::session::{Session, SessionFailure, SignedOut};
+use photon_api::timeline::TimelineApi;
 use photon_core::Core;
 
 mod create_room;
@@ -28,20 +28,22 @@ mod encryption;
 mod history;
 mod invites;
 mod receipts;
+mod rooms;
 mod session;
 mod start_dm;
 mod typing;
 
-pub use create_room::{CreateRoomBridgePlugin, CreateRoomFlow, CreateRoomRequested};
+pub use create_room::{CreateRoomBridgePlugin, CreateRoomRequested};
 pub use encryption::{
     EncryptionBridgePlugin, RecoveryBusy, RecoveryFlow, RefreshEncryptionRequested,
     RestoreRecoveryRequested, SetupRecoveryRequested, StartVerificationRequested,
     VerificationCommandRequested, VerificationFlow, VerificationSession,
 };
 pub use history::{HistoryBridgePlugin, HistoryState, LoadOlderRequested};
-pub use invites::{AnswerInviteRequested, InviteBridgePlugin, InviteFlow};
-pub use receipts::{ReadReceiptBridgePlugin, ReadReceiptState, latest_remote_event};
-pub use start_dm::{StartDmBridgePlugin, StartDmFlow, StartDmRequested};
+pub use invites::{AnswerInviteRequested, InviteBridgePlugin};
+pub use receipts::{ReadReceiptBridgePlugin, ReadReceiptState};
+pub use rooms::{RoomsActivity, RoomsMirrored};
+pub use start_dm::{StartDmBridgePlugin, StartDmRequested};
 pub use typing::{SetTypingRequested, TypingBridgePlugin, TypingState};
 
 /// The port the app talks to. `Send + Sync` because Bevy stores resources across threads.
@@ -204,7 +206,7 @@ pub struct RoomsState {
     pub rooms: Vec<RoomSummary>,
     /// The list is open and has delivered its first batch.
     pub loaded: bool,
-    pub error: Option<ClientPortError>,
+    pub error: Option<RoomsFailure>,
 }
 
 /// Where opening a room stands.
@@ -218,7 +220,7 @@ pub enum RoomOpenState {
     Open(OpenedRoom),
     Failed {
         room_id: String,
-        error: ClientPortError,
+        error: RoomsFailure,
     },
     /// The account is invited to the room and has not answered: it has no timeline to show.
     Invited {
@@ -233,29 +235,12 @@ pub struct TimelineState {
     pub room_id: Option<String>,
     pub items: Vec<TimelineItem>,
     pub error: Option<ClientPortError>,
-    /// The items have had the open timeline's first `Reset`. Until then, batches from the
-    /// timeline the room had before it was opened again are dropped: they describe a list
-    /// this one no longer is.
+    /// The items have had the open timeline's first `Reset`. Until then the core drops batches
+    /// from the timeline the room had before it was opened again: they describe a list this
+    /// one no longer is.
     pub synced: bool,
-}
-
-impl TimelineState {
-    /// Apply one batch of the open room's timeline. A batch that opens with a `Reset` starts
-    /// the list again and clears an earlier failure; a batch before the first `Reset` is
-    /// dropped.
-    ///
-    /// # Errors
-    /// The batch does not fit the items, so they may be stale until the next `Reset`.
-    pub fn apply(&mut self, diffs: Vec<ListDiff<TimelineItem>>) -> Result<(), ListDiffError> {
-        if matches!(diffs.first(), Some(ListDiff::Reset { .. })) {
-            self.synced = true;
-            self.error = None;
-        }
-        if !self.synced {
-            return Ok(());
-        }
-        apply_diffs(&mut self.items, diffs)
-    }
+    /// The version of the core's timeline view-model the items were last copied at.
+    pub mirrored: u64,
 }
 
 /// A thread: its room and the event id of its root.
@@ -347,6 +332,8 @@ impl Plugin for ClientBridgePlugin {
             .init_resource::<SignInError>()
             .init_resource::<session::SessionDriver>()
             .init_resource::<RoomsState>()
+            .init_resource::<RoomsActivity>()
+            .init_resource::<RoomsMirrored>()
             .init_resource::<RoomOpenState>()
             .init_resource::<TimelineState>()
             .init_resource::<ThreadState>()
@@ -364,8 +351,9 @@ impl Plugin for ClientBridgePlugin {
                     session::handle_sso_sign_in,
                     session::handle_restore,
                     session::mirror_session,
-                    load_room_list,
-                    poll_room_list,
+                    rooms::load_room_list,
+                    rooms::poll_room_list,
+                    rooms::mirror_rooms,
                     handle_open_room,
                     poll_timeline,
                     handle_close_thread,
@@ -403,55 +391,18 @@ pub const fn sso_press(auth: &AuthState, sso_running: bool) -> SsoPress {
     }
 }
 
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-fn load_room_list(
-    mut requests: MessageReader<LoadRoomList>,
-    client: Res<ClientHandle>,
-    bridge: Res<AsyncBridge>,
-) {
-    if requests.read().count() == 0 {
-        return;
-    }
-    bridge.spawn(client.0.start_room_list(), |result, world: &mut World| {
-        if let Err(error) = result {
-            tracing::warn!(%error, cause = ?std::error::Error::source(&error), "room list not opened");
-            world.resource_mut::<RoomsState>().error = Some(error);
-        }
-    });
-}
-
 /// Empty everything the signed-in screens showed, so the next account starts clean.
 fn forget_signed_in_state(world: &mut World) {
     world.insert_resource(RoomsState::default());
     world.insert_resource(RoomOpenState::default());
     world.insert_resource(TimelineState::default());
+    world.resource::<ClientHandle>().core().show_room(None);
     world.insert_resource(ThreadState::default());
     world.insert_resource(OutgoingState::default());
 }
 
 // Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-fn poll_room_list(auth: Res<AuthState>, client: Res<ClientHandle>, mut rooms: ResMut<RoomsState>) {
-    if !matches!(*auth, AuthState::SignedIn(_)) {
-        return;
-    }
-    while let Some(batch) = client.0.poll_room_list() {
-        match apply_diffs(&mut rooms.rooms, batch) {
-            Ok(()) => rooms.loaded = true,
-            Err(error) => {
-                tracing::warn!(%error, "room list diff did not fit; the list may be stale");
-                rooms.error = Some(ClientPortError::Failed {
-                    operation: "Updating the room list",
-                    source: Box::new(error),
-                });
-            }
-        }
-    }
-}
-
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn handle_open_room(
     mut requests: MessageReader<OpenRoomRequested>,
     mut state: ResMut<RoomOpenState>,
@@ -459,6 +410,7 @@ fn handle_open_room(
     mut thread: ResMut<ThreadState>,
     rooms: Res<RoomsState>,
     client: Res<ClientHandle>,
+    driver: Res<session::SessionDriver>,
     bridge: Res<AsyncBridge>,
 ) {
     // Only the latest request matters; opening is cheap to redo.
@@ -478,16 +430,26 @@ fn handle_open_room(
         room_id: Some(room_id.clone()),
         ..TimelineState::default()
     };
+    client.core().show_room(Some(&room_id));
     if invited {
         *state = RoomOpenState::Invited { room_id };
         return;
     }
+    let (Some(session), Ok(room)) = (driver.signed_in(), client.1.parse_room_id(&room_id)) else {
+        let error = client
+            .1
+            .parse_room_id(&room_id)
+            .err()
+            .unwrap_or(RoomsFailure::NotSignedIn);
+        *state = RoomOpenState::Failed { room_id, error };
+        return;
+    };
     *state = RoomOpenState::Opening {
         room_id: room_id.clone(),
     };
     let asked_at = bevy::platform::time::Instant::now();
     bridge.spawn(
-        client.0.open_room(room_id.clone()),
+        client.1.open_room(session, room),
         move |result, world: &mut World| {
             let elapsed_ms = asked_at.elapsed().as_millis();
             // A newer request may have replaced this one while it ran.
@@ -499,14 +461,16 @@ fn handle_open_room(
                 return;
             }
             // The same room asked for twice: the port keeps the later open, which reports next.
-            if matches!(result, Err(ClientPortError::Superseded)) {
+            if matches!(result, Err(RoomsFailure::Superseded)) {
                 return;
             }
             *world.resource_mut::<RoomOpenState>() = match result {
                 Ok(opened) => {
                     // A startup milestone: how long the room took to give its timeline.
                     tracing::info!(%room_id, elapsed_ms, "room opened");
-                    RoomOpenState::Open(opened)
+                    RoomOpenState::Open(OpenedRoom {
+                        room_id: opened.to_string(),
+                    })
                 }
                 Err(error) => {
                     tracing::warn!(%error, %room_id, elapsed_ms, "room not opened");
@@ -527,19 +491,24 @@ fn poll_timeline(
     if !matches!(*auth, AuthState::SignedIn(_)) {
         return;
     }
-    while let Some(update) = client.0.poll_timeline() {
-        // A batch for a room the user has already left is dropped.
-        if timeline.room_id.as_deref() != Some(update.room_id.as_str()) {
-            continue;
-        }
-        if let Err(error) = timeline.apply(update.diffs) {
-            tracing::warn!(%error, room_id = %update.room_id, "timeline diff did not fit; the timeline may be stale");
-            timeline.error = Some(ClientPortError::Failed {
-                operation: "Updating the timeline",
-                source: Box::new(error),
-            });
-        }
+    let core = client.core();
+    core.pump();
+    let version = core.timeline().version();
+    if timeline.mirrored == version {
+        return;
     }
+    timeline.mirrored = version;
+    let service = core.timeline_service();
+    timeline.items = service.items();
+    timeline.synced = service.synced();
+    timeline.error = core
+        .timeline()
+        .snapshot()
+        .failure
+        .map(|failure| ClientPortError::Failed {
+            operation: "Updating the timeline",
+            source: Box::new(failure),
+        });
 }
 
 // Bevy systems take their parameters by value.

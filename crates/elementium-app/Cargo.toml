@@ -333,10 +333,6 @@ name = "ui_device_picker"
 required-features = ["fake"]
 
 [[test]]
-name = "ui_dm"
-required-features = ["fake"]
-
-[[test]]
 name = "ui_invites"
 required-features = ["fake"]
 

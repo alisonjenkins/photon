@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use elementium_app::client_bridge::{
-    AnswerInviteRequested, ClientHandle, InviteFlow, OpenRoomRequested, RoomOpenState, RoomsState,
-    SignInRequested,
+    AnswerInviteRequested, ClientHandle, OpenRoomRequested, RoomOpenState, RoomsActivity,
+    RoomsState, SignInRequested,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
 use elementium_app::runtime::RuntimePlugin;
@@ -147,7 +147,7 @@ fn accepting_joins_and_opens_the_room() {
         RoomOpenState::Open(room) if room.room_id == INVITE
     )));
     assert_eq!(membership(&app, INVITE), Some(Membership::Joined));
-    assert!(!app.world().resource::<InviteFlow>().busy);
+    assert!(!app.world().resource::<RoomsActivity>().invite.busy);
     app.update();
     assert!(!app.world().resource::<TimelineView>().invite);
 }
@@ -188,15 +188,22 @@ fn a_refused_answer_keeps_the_invite_and_says_why() {
     });
 
     assert!(run_until(&mut app, |w| w
-        .resource::<InviteFlow>()
-        .error
+        .resource::<RoomsActivity>()
+        .invite
+        .failure
         .is_some()));
     assert!(matches!(
         app.world().resource::<RoomOpenState>(),
         RoomOpenState::Invited { .. }
     ));
     assert_eq!(membership(&app, INVITE), Some(Membership::Invited));
-    let error = app.world().resource::<InviteFlow>().error.as_ref().unwrap();
+    let error = app
+        .world()
+        .resource::<RoomsActivity>()
+        .invite
+        .failure
+        .as_ref()
+        .unwrap();
     assert!(!error.to_string().contains("secret-internal-detail"));
 }
 
