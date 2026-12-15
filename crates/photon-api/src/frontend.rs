@@ -13,6 +13,7 @@ use crate::DraftId;
 use crate::calls::CallVm;
 use crate::drafts::DraftVm;
 use crate::encryption::EncryptionVm;
+use crate::keymap::KeymapVm;
 use crate::rooms::{RoomRow, RoomsVm};
 use crate::session::SessionVm;
 use crate::timeline::TimelineVm;
@@ -192,6 +193,16 @@ pub trait NotificationView {
 pub trait KeymapView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
     const SUPPORTED: bool = true;
+
+    /// Show the chords in force and how the platform writes them; the GUI matches key
+    /// presses against these.
+    fn show_keymap(&mut self, keymap: &KeymapVm);
+}
+
+impl<R: Reason> KeymapView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_keymap(&mut self, _: &KeymapVm) {}
 }
 
 macro_rules! unsupported_views {
@@ -202,7 +213,7 @@ macro_rules! unsupported_views {
     )+};
 }
 
-unsupported_views!(ScreenShareView, SettingsView, NotificationView, KeymapView,);
+unsupported_views!(ScreenShareView, SettingsView, NotificationView,);
 
 /// One GUI: an implementation of every view. Each associated type is a real view or
 /// `Unsupported<SomeReason>`.

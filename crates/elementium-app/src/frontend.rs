@@ -10,6 +10,7 @@ use photon_api::frontend::{NotYetMoved, Unsupported};
 
 use crate::call::panel::CallPanel;
 use crate::ui::composer::ComposerPanel;
+use crate::ui::keymap::panel::KeymapPanel;
 use crate::ui::recovery::EncryptionPanel;
 use crate::ui::room_list::RoomListPanel;
 use crate::ui::sign_in::SignInPanel;
@@ -30,7 +31,7 @@ pub struct BevyFrontend {
     screen_share: Pending,
     settings: Pending,
     notifications: Pending,
-    keymap: Pending,
+    keymap: KeymapPanel,
 }
 
 impl BevyFrontend {
@@ -46,7 +47,7 @@ impl BevyFrontend {
             screen_share: Unsupported::new(),
             settings: Unsupported::new(),
             notifications: Unsupported::new(),
-            keymap: Unsupported::new(),
+            keymap: KeymapPanel::new(),
         }
     }
 }
@@ -61,7 +62,7 @@ impl Frontend for BevyFrontend {
     type ScreenShare = Pending;
     type Settings = Pending;
     type Notifications = Pending;
-    type Keymap = Pending;
+    type Keymap = KeymapPanel;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -140,7 +141,7 @@ mod tests {
     }
 
     #[test]
-    fn only_sign_in_the_room_list_timeline_composer_encryption_and_call_have_moved_behind_the_contract()
+    fn only_sign_in_the_room_list_timeline_composer_encryption_call_and_keymap_have_moved_behind_the_contract()
      {
         assert_eq!(
             supported_areas::<BevyFrontend>(),
@@ -150,7 +151,8 @@ mod tests {
                 "timeline",
                 "composer",
                 "encryption",
-                "call"
+                "call",
+                "keymap"
             ]
         );
     }
@@ -159,6 +161,19 @@ mod tests {
     fn every_pending_view_says_why() {
         let mut gui = BevyFrontend::new();
         assert_eq!(gui.settings().why(), <NotYetMoved as Reason>::WHY);
+    }
+
+    #[test]
+    fn the_keymap_panel_keeps_the_snapshot_it_is_shown() {
+        use photon_api::keymap::{Action, Key, KeyChord, KeymapVm, ModifierStyle};
+
+        let mut gui = BevyFrontend::new();
+        let shown = KeymapVm {
+            style: ModifierStyle::Mac,
+            bindings: [(Action::QuickSwitcher, KeyChord::ctrl(Key::K))].into(),
+        };
+        gui.keymap().show_keymap(&shown);
+        assert_eq!(gui.keymap().shown(), &shown);
     }
 
     #[test]

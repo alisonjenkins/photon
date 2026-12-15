@@ -10,6 +10,7 @@ mod calls;
 pub mod client_port;
 mod drafts;
 mod encryption;
+pub mod keymap;
 pub mod links;
 mod mentions;
 pub mod present;

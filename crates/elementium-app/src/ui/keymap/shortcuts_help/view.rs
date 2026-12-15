@@ -7,7 +7,7 @@ use bevy::ui_widgets::{Activate, Button};
 
 use super::{HelpRow, ShortcutsHelpOpen, ToggleShortcutsHelp, sections};
 use crate::ui::fit::FitToView;
-use crate::ui::keymap::{Keymap, Shortcut, ShortcutGroup};
+use crate::ui::keymap::{Keymap, Shortcut, ShortcutGroup, group_title};
 use crate::ui::layout::OVERLAY_Z;
 use crate::ui::panel::{Panel, PanelLook, PanelQuad, PanelSpec, spawn_panel_with};
 use crate::ui::style::{
@@ -193,7 +193,7 @@ fn spawn_column(
                     continue;
                 }
                 column.spawn((
-                    Text::new(group.title()),
+                    Text::new(group_title(*group)),
                     text_font(HEADING_FONT, FontWeight::SEMIBOLD),
                     TextColor(MUTED_TEXT),
                     Node {

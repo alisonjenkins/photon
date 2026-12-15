@@ -39,11 +39,11 @@ pub fn sections(keymap: &Keymap) -> Vec<(ShortcutGroup, Vec<HelpRow>)> {
         .map(|&group| {
             let chords = Shortcut::ALL
                 .iter()
-                .filter(|shortcut| shortcut.group() == group)
+                .filter(|&&shortcut| super::group(shortcut) == group)
                 .filter_map(|&shortcut| {
                     keymap.label(shortcut).map(|keys| HelpRow {
                         keys,
-                        description: shortcut.description(),
+                        description: super::description(shortcut),
                     })
                 });
             let context = CONTEXT_KEYS
@@ -102,7 +102,7 @@ fn toggle(mut toggles: MessageReader<ToggleShortcutsHelp>, mut open: ResMut<Shor
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::keymap::{Chord, ModifierStyle};
+    use crate::ui::keymap::{Chord, Key, ModifierStyle};
 
     #[test]
     fn the_card_lists_each_group_with_its_chords_then_its_context_keys() {
@@ -132,7 +132,7 @@ mod tests {
     fn a_rebound_shortcut_shows_its_new_chord_and_an_unbound_one_is_left_out() {
         let mut keymap = Keymap::with_style(ModifierStyle::Pc);
         keymap
-            .rebind(Shortcut::QuickSwitcher, Some(Chord::ctrl(KeyCode::KeyP)))
+            .rebind(Shortcut::QuickSwitcher, Some(Chord::ctrl(Key::P)))
             .ok();
         keymap.rebind(Shortcut::SignOut, None).ok();
         let rows: Vec<HelpRow> = sections(&keymap)
