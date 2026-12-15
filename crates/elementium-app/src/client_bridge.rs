@@ -34,9 +34,10 @@ mod typing;
 
 pub use create_room::{CreateRoomBridgePlugin, CreateRoomFlow, CreateRoomRequested};
 pub use encryption::{
-    EncryptionBridgePlugin, RecoveryBusy, RecoveryFlow, RefreshEncryptionRequested,
-    RestoreRecoveryRequested, SetupRecoveryRequested, StartVerificationRequested,
-    VerificationCommandRequested, VerificationFlow, VerificationSession,
+    EncryptionBridgePlugin, EncryptionMirrorSet, RecoveryBusy, RecoveryFlow,
+    RefreshEncryptionRequested, RestoreRecoveryRequested, SetupRecoveryRequested,
+    StartVerificationRequested, VerificationCommandRequested, VerificationFlow,
+    VerificationSession,
 };
 pub use history::{HistoryBridgePlugin, HistoryState, LoadOlderRequested};
 pub use invites::{AnswerInviteRequested, InviteBridgePlugin, InviteFlow};

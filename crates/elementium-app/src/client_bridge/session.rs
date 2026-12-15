@@ -47,6 +47,15 @@ impl SessionDriver {
         }
     }
 
+    /// The signed-in token, for the calls that only borrow it. `None` while a call that
+    /// takes it holds it.
+    pub(super) const fn signed_in(&self) -> Option<&Session<SignedIn>> {
+        match &self.slot {
+            Some(SessionSlot::SignedIn(session)) => Some(session),
+            _ => None,
+        }
+    }
+
     fn take_signed_in(&mut self) -> Option<Session<SignedIn>> {
         match self.slot.take()? {
             SessionSlot::SignedIn(session) => Some(session),
