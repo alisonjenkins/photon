@@ -5,6 +5,8 @@
 use bevy::picking::events::PointerClick;
 use bevy::prelude::*;
 use bevy::ui::{UiGlobalTransform, UiSystems};
+use photon_api::strings::MessageId;
+use photon_core::strings;
 
 use super::{NOTE_FONT, TimelineRows, bold};
 use crate::client_bridge::TimelineState;
@@ -73,7 +75,7 @@ pub(super) fn spawn_unread_line(rows: &mut ChildSpawnerCommands) -> Entity {
             BackgroundColor(MENTION_BADGE.with_alpha(0.8)),
         ));
         line.spawn((
-            Text::new("New messages"),
+            Text::new(strings::text(MessageId::NewMessages)),
             bold(NOTE_FONT),
             TextColor(MENTION_BADGE),
             TextLayout::no_wrap(),

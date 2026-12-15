@@ -1,6 +1,8 @@
 //! The view: draws the conversation and the composer on one texture-backed quad, as a glass
 //! card over the backdrop. Needs the render plugins.
 
+use photon_api::strings::MessageId;
+use photon_core::strings;
 use std::collections::{HashMap, HashSet};
 
 use bevy::input_focus::InputFocus;
@@ -339,7 +341,7 @@ fn attach_button() -> impl Bundle {
         ),
         BackgroundColor(SECONDARY_BUTTON),
         children![(
-            Text::new("Attach"),
+            Text::new(strings::text(MessageId::Attach)),
             font(NOTE_FONT),
             TextColor(EDGE_COLOR.with_alpha(1.0)),
             Pickable::IGNORE,
@@ -447,7 +449,7 @@ fn title_bar(rooms_icon: Handle<Image>) -> impl Bundle {
                 ),
                 BackgroundColor(SECONDARY_BUTTON),
                 ThreadBackButton,
-                children![(Text::new("Back"), font(NOTE_FONT))],
+                children![(Text::new(strings::text(MessageId::Back)), font(NOTE_FONT))],
             ),
             (
                 circle(ROOM_AVATAR),
@@ -621,12 +623,12 @@ fn invite_card() -> impl Bundle {
                 },
                 children![
                     (
-                        invite_button("Accept", PRIMARY_BUTTON),
+                        invite_button(strings::text(MessageId::AcceptInvite), PRIMARY_BUTTON),
                         ring(FocusStop::InviteAccept),
                         InviteAcceptButton,
                     ),
                     (
-                        invite_button("Decline", SECONDARY_BUTTON),
+                        invite_button(strings::text(MessageId::DeclineInvite), SECONDARY_BUTTON),
                         ring(FocusStop::InviteDecline),
                         InviteDeclineButton,
                     ),
@@ -695,8 +697,8 @@ fn show_the_invite_card(
 #[must_use]
 fn invite_status(flow: &InviteActivity) -> String {
     match (&flow.failure, flow.busy, flow.accepting) {
-        (_, true, true) => "Joining\u{2026}".to_owned(),
-        (_, true, false) => "Declining\u{2026}".to_owned(),
+        (_, true, true) => strings::text(MessageId::JoiningInvite).to_owned(),
+        (_, true, false) => strings::text(MessageId::DecliningInvite).to_owned(),
         (Some(error), false, _) => format!("The invite was not answered: {error}"),
         (None, false, _) => String::new(),
     }
@@ -980,7 +982,7 @@ fn show_message_images(
                     .entity(entity)
                     .remove::<MessageImage>()
                     .with_child((
-                        Text::new("Image not available"),
+                        Text::new(strings::text(MessageId::ImageUnavailable)),
                         font(NOTE_FONT),
                         TextColor(MUTED_TEXT),
                     ));
@@ -1039,7 +1041,7 @@ fn offer_actions(message: &mut EntityCommands, row: &TimelineRow, can_act: bool)
                 );
                 bar.spawn(bar_divider());
                 let reply_to = event_id.clone();
-                action_pill(bar, "Reply").observe(
+                action_pill(bar, strings::text(MessageId::Reply)).observe(
                     move |_: On<PointerClick>, mut replies: MessageWriter<ReplyRequested>| {
                         replies.write(ReplyRequested {
                             event_id: reply_to.clone(),
@@ -1047,15 +1049,15 @@ fn offer_actions(message: &mut EntityCommands, row: &TimelineRow, can_act: bool)
                     },
                 );
                 if let Some(text) = text {
-                    action_pill(bar, "Copy").observe(
+                    action_pill(bar, strings::text(MessageId::Copy)).observe(
                         move |_: On<PointerClick>, mut copies: MessageWriter<CopyTextRequested>| {
                             copies.write(CopyTextRequested(text.clone()));
                         },
                     );
                 }
-                action_pill(bar, "Copy link").observe(links::copy_link(event_id.clone()));
+                action_pill(bar, strings::text(MessageId::CopyLink)).observe(links::copy_link(event_id.clone()));
                 if let Some((media, name)) = attachment.as_ref().map(saveable) {
-                    for (label, open) in [("Save", false), ("Open", true)] {
+                    for (label, open) in [(strings::text(MessageId::SaveFile), false), (strings::text(MessageId::OpenFile), true)] {
                         let (media, name) = (media.clone(), name.clone());
                         action_pill(bar, label).observe(
                             move |_: On<PointerClick>, mut saves: MessageWriter<SaveFileRequested>| {
@@ -1070,7 +1072,7 @@ fn offer_actions(message: &mut EntityCommands, row: &TimelineRow, can_act: bool)
                 }
                 if editable {
                     let edit = event_id.clone();
-                    action_pill(bar, "Edit").observe(
+                    action_pill(bar, strings::text(MessageId::Edit)).observe(
                         move |_: On<PointerClick>, mut edits: MessageWriter<EditRequested>| {
                             edits.write(EditRequested {
                                 event_id: edit.clone(),
@@ -1079,7 +1081,7 @@ fn offer_actions(message: &mut EntityCommands, row: &TimelineRow, can_act: bool)
                     );
                 }
                 if deletable {
-                    danger_pill(bar, "Delete").observe(
+                    danger_pill(bar, strings::text(MessageId::Delete)).observe(
                         move |_: On<PointerClick>, mut deletes: MessageWriter<DeleteRequested>| {
                             deletes.write(DeleteRequested {
                                 event_id: event_id.clone(),
@@ -1559,7 +1561,7 @@ fn spawn_notice(rows: &mut ChildSpawnerCommands, row: &TimelineRow, offer_join: 
                 BackgroundColor(PRIMARY_BUTTON),
                 CallNoticeJoin,
                 children![(
-                    Text::new("Join"),
+                    Text::new(strings::text(MessageId::JoinCallPill)),
                     bold(NOTE_FONT),
                     TextColor(Color::WHITE),
                     Pickable::IGNORE,
@@ -1655,7 +1657,11 @@ fn spawn_fold(rows: &mut ChildSpawnerCommands, key: &str, summary: &str, open: b
                 Pickable::IGNORE,
             ),
             (
-                Text::new(if open { "Hide" } else { "Show" }),
+                Text::new(if open {
+                    strings::text(MessageId::HideNotices)
+                } else {
+                    strings::text(MessageId::ShowNotices)
+                }),
                 font(NOTE_FONT),
                 TextColor(EDGE_COLOR.with_alpha(1.0)),
                 Pickable::IGNORE,
