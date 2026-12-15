@@ -13,7 +13,7 @@
 //! binds [`VideoTile::image`] to its material.
 
 use bevy::prelude::*;
-use elementium_platform::call_media::{FrameSlot, ParticipantId, TrackId, TrackKind};
+use elementium_platform::call_media::{FrameSlot, ParticipantId, SlotFrame, TrackId, TrackKind};
 use photon_api::Frontend;
 use photon_api::frames::FrameTarget;
 use photon_api::frontend::CallView;
@@ -144,8 +144,11 @@ pub fn sync_tiles(
     }
 }
 
-/// Put each tile's newest picture in its image. A picture the core rejects (malformed, too
-/// large, still compressed) is dropped and logged; the tile keeps its last picture.
+/// Put each tile's newest picture in its image.
+///
+/// A picture the core rejects (malformed, too large, still compressed) is dropped and logged;
+/// the tile keeps its last picture. A GPU frame the GUI refuses turns its track to pictures,
+/// through the slot.
 pub fn upload_frames(
     mut tiles: Query<&mut VideoTile>,
     mut frontend: ResMut<BevyFrontend>,
@@ -153,18 +156,14 @@ pub fn upload_frames(
 ) {
     let call = frontend.call();
     for mut tile in &mut tiles {
-        // Tiles draw pixels only: a GPU frame is dropped, handing its surface back.
-        let Some(frame) = tile.slot.take_picture() else {
+        let Some(frame) = tile.slot.take() else {
             continue;
         };
-        if let Err(reason) = photon_core::call::frames::show(call.frames(), &tile.target, &frame) {
-            tracing::warn!(
-                track_id = ?tile.track_id,
-                width = frame.width(),
-                height = frame.height(),
-                %reason,
-                "dropped a video frame"
-            );
+        let on_gpu = matches!(frame, SlotFrame::Gpu(_));
+        if let Err(reason) =
+            photon_core::call::frames::show_frame(call.frames(), &tile.target, &tile.slot, frame)
+        {
+            tracing::warn!(track_id = ?tile.track_id, on_gpu, %reason, "dropped a video frame");
             continue;
         }
         let Some(upload) = call.tile_frames().take(&tile.target) else {

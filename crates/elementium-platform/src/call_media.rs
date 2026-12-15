@@ -1,7 +1,7 @@
 //! The seam between call logic (`MatrixRTC`, keys, participants) and the media transport.
 
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use elementium_types::dmabuf::DmaBufLease;
@@ -253,14 +253,29 @@ impl SlotFrame {
 ///
 /// The reader also says whether anyone is looking at the pictures ([`FrameSlot::set_watched`]),
 /// so a decoder whose only job is this slot can rest while nobody is. A new slot is watched.
+/// It says too whether it can take GPU frames ([`FrameSlot::refuse_gpu_frames`]), so the
+/// decoder sends pixels instead once the reader has refused one.
 #[derive(Debug, Clone, Default)]
 pub struct FrameSlot(Arc<SlotInner>);
+
+/// How a slot's frames reached the reader.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FrameCounts {
+    /// GPU frames the reader imported without a copy.
+    pub imported_gpu: u64,
+    /// Pictures the reader copied from CPU memory.
+    pub cpu_copied: u64,
+}
 
 #[derive(Debug)]
 struct SlotInner {
     frame: Mutex<Option<SlotFrame>>,
     /// Cleared while the pictures cannot be seen: no tile shows them, or the window is hidden.
     watched: AtomicBool,
+    /// Cleared, for good, once the reader refuses a GPU frame.
+    takes_gpu: AtomicBool,
+    imported_gpu: AtomicU64,
+    cpu_copied: AtomicU64,
 }
 
 impl Default for SlotInner {
@@ -268,6 +283,9 @@ impl Default for SlotInner {
         Self {
             frame: Mutex::new(None),
             watched: AtomicBool::new(true),
+            takes_gpu: AtomicBool::new(true),
+            imported_gpu: AtomicU64::new(0),
+            cpu_copied: AtomicU64::new(0),
         }
     }
 }
@@ -328,6 +346,33 @@ impl FrameSlot {
     #[must_use]
     pub fn is_watched(&self) -> bool {
         self.0.watched.load(Ordering::Relaxed)
+    }
+
+    /// The reader cannot import GPU frames for this track: send pixels from now on.
+    pub fn refuse_gpu_frames(&self) {
+        self.0.takes_gpu.store(false, Ordering::Relaxed);
+    }
+
+    /// Whether a decoder may put GPU frames here.
+    #[must_use]
+    pub fn takes_gpu_frames(&self) -> bool {
+        self.0.takes_gpu.load(Ordering::Relaxed)
+    }
+
+    pub fn count_gpu_import(&self) {
+        self.0.imported_gpu.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn count_cpu_copy(&self) {
+        self.0.cpu_copied.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn frame_counts(&self) -> FrameCounts {
+        FrameCounts {
+            imported_gpu: self.0.imported_gpu.load(Ordering::Relaxed),
+            cpu_copied: self.0.cpu_copied.load(Ordering::Relaxed),
+        }
     }
 }
 
@@ -876,5 +921,30 @@ mod frame_slot_tests {
         assert!(slot.take_picture().is_none());
         assert_eq!(returns.returned().count(), 1);
         assert!(slot.take().is_none(), "the frame was taken once");
+    }
+
+    #[test]
+    fn a_new_slot_takes_gpu_frames_until_the_reader_refuses_one() {
+        let (slot, reader) = (FrameSlot::default(), FrameSlot::default());
+        assert!(slot.takes_gpu_frames());
+        let decoder = slot.clone();
+        slot.refuse_gpu_frames();
+        assert!(!decoder.takes_gpu_frames(), "clones share the refusal");
+        assert!(reader.takes_gpu_frames(), "another track still takes them");
+    }
+
+    #[test]
+    fn the_slot_counts_frames_by_the_path_they_took() {
+        let slot = FrameSlot::default();
+        slot.count_gpu_import();
+        slot.count_cpu_copy();
+        slot.count_cpu_copy();
+        assert_eq!(
+            slot.frame_counts(),
+            super::FrameCounts {
+                imported_gpu: 1,
+                cpu_copied: 2,
+            }
+        );
     }
 }

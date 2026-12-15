@@ -5,8 +5,13 @@
 //! decoder's buffer and the plane table lives on the stack.
 
 use elementium_platform::call_media::{ParticipantId, TrackKind};
+use elementium_platform::{FrameSlot, SlotFrame};
+use elementium_types::dmabuf::DmaBufLease;
 use elementium_types::{I420Frame, VideoFrame, VideoPicture};
-use photon_api::frames::{FrameSink, FrameTarget, LentPicture, PixelFormat, Plane, VideoTrack};
+use photon_api::frames::{
+    FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture, PixelFormat, Plane,
+    VideoTrack,
+};
 use photon_api::ids::{DeviceId, UserId};
 
 /// The largest texture side every GUI can allocate (the wgpu default limit).
@@ -45,6 +50,54 @@ pub enum Rejected {
     /// A camera's JPEG, which the call pipeline decodes before anything is shown.
     #[error("the picture is still compressed")]
     Compressed,
+    /// The GUI did not import a GPU frame; the track gets pictures from now on.
+    #[error("the GUI refused a GPU frame: {0}")]
+    GpuRefused(GpuRefusal),
+}
+
+/// Show the frame waiting in `slot` on `target`, and count which path it took.
+///
+/// A GPU frame goes to the sink as a lease it owns. If the core rejects it or the sink
+/// refuses it, the slot is told to take pictures from now on, so the decoder copies the next
+/// frames to memory instead.
+///
+/// # Errors
+///
+/// [`Rejected`] as for [`show`], or [`Rejected::GpuRefused`] with the sink's reason.
+pub fn show_frame(
+    sink: &mut impl FrameSink,
+    target: &FrameTarget,
+    slot: &FrameSlot,
+    frame: SlotFrame,
+) -> Result<(), Rejected> {
+    match frame {
+        SlotFrame::Picture(picture) => {
+            show(sink, target, &picture)?;
+            slot.count_cpu_copy();
+            Ok(())
+        }
+        SlotFrame::Gpu(lease) => {
+            let shown = show_gpu(sink, target, lease);
+            match shown {
+                Ok(()) => slot.count_gpu_import(),
+                Err(_) => slot.refuse_gpu_frames(),
+            }
+            shown
+        }
+    }
+}
+
+fn show_gpu(
+    sink: &mut impl FrameSink,
+    target: &FrameTarget,
+    lease: DmaBufLease,
+) -> Result<(), Rejected> {
+    let layout = lease.layout();
+    sides(layout.width, layout.height)?;
+    match sink.show_gpu_frame(target, GpuFrame::new(lease)) {
+        GpuImport::Imported => Ok(()),
+        GpuImport::Refused(reason) => Err(Rejected::GpuRefused(reason)),
+    }
 }
 
 /// Lend `picture` to `sink` for `target`, once its geometry has been checked.
@@ -314,5 +367,134 @@ mod tests {
     fn a_compressed_picture_is_refused() {
         let jpeg = elementium_types::MjpegFrame::new(64, 48, vec![0xFF, 0xD8, 0xFF, 0xD9], 0);
         assert_eq!(rejection(&VideoPicture::Mjpeg(jpeg)), Rejected::Compressed);
+    }
+
+    #[cfg(unix)]
+    mod slot_frames {
+        #![allow(clippy::expect_used)]
+
+        use elementium_platform::{FrameCounts, FrameSlot, SlotFrame};
+        use elementium_types::dmabuf::{DmaBufLayout, DmaBufPlane, LeaseKey, LeaseReturns};
+        use photon_api::frames::{GpuFrame, GpuImport, GpuRefusal};
+
+        use super::*;
+
+        /// Imports or refuses every GPU frame, keeping what it imported.
+        struct Gpu {
+            refuse: Option<GpuRefusal>,
+            imported: Vec<GpuFrame>,
+            asked: usize,
+        }
+
+        impl Gpu {
+            const fn new(refuse: Option<GpuRefusal>) -> Self {
+                Self {
+                    refuse,
+                    imported: Vec::new(),
+                    asked: 0,
+                }
+            }
+        }
+
+        impl FrameSink for Gpu {
+            type Gpu = ();
+            fn show_picture(&mut self, _: &FrameTarget, _: LentPicture<'_>) {}
+            fn show_gpu_frame(&mut self, _: &FrameTarget, frame: GpuFrame) -> GpuImport {
+                self.asked += 1;
+                if let Some(reason) = self.refuse {
+                    return GpuImport::Refused(reason);
+                }
+                self.imported.push(frame);
+                GpuImport::Imported
+            }
+            fn clear(&mut self, _: &FrameTarget) {}
+        }
+
+        fn lease(returns: &LeaseReturns, width: u32, planes: usize) -> SlotFrame {
+            let fd = std::fs::File::open("/dev/null").expect("open /dev/null");
+            let plane = DmaBufPlane {
+                object: 0,
+                offset: 0,
+                pitch: 256,
+            };
+            SlotFrame::Gpu(
+                returns
+                    .lend(
+                        LeaseKey {
+                            generation: 1,
+                            surface: 4,
+                        },
+                        DmaBufLayout {
+                            fourcc: 0x3231_564e,
+                            modifier: 0,
+                            width,
+                            height: 64,
+                        },
+                        vec![fd.into()],
+                        &vec![plane; planes],
+                    )
+                    .expect("a valid lease"),
+            )
+        }
+
+        #[test]
+        fn an_imported_gpu_frame_stays_with_the_gui_and_is_counted() {
+            let (returns, slot) = (LeaseReturns::default(), FrameSlot::default());
+            let mut sink = Gpu::new(None);
+            show_frame(&mut sink, &target(), &slot, lease(&returns, 64, 2)).unwrap();
+            assert_eq!(sink.imported.len(), 1);
+            assert_eq!(returns.returned().count(), 0, "the GUI holds the surface");
+            assert!(slot.takes_gpu_frames());
+            assert_eq!(
+                slot.frame_counts(),
+                FrameCounts {
+                    imported_gpu: 1,
+                    cpu_copied: 0
+                }
+            );
+        }
+
+        #[test]
+        fn a_refused_gpu_frame_turns_the_track_to_pictures_and_hands_its_surface_back() {
+            let (returns, slot) = (LeaseReturns::default(), FrameSlot::default());
+            let mut sink = Gpu::new(Some(GpuRefusal::UnsupportedModifier));
+            assert_eq!(
+                show_frame(&mut sink, &target(), &slot, lease(&returns, 64, 2)),
+                Err(Rejected::GpuRefused(GpuRefusal::UnsupportedModifier))
+            );
+            assert!(!slot.takes_gpu_frames());
+            assert_eq!(returns.returned().count(), 1);
+            assert_eq!(slot.frame_counts(), FrameCounts::default());
+        }
+
+        #[test]
+        fn a_gpu_frame_the_gui_cannot_draw_never_reaches_it() {
+            let returns = LeaseReturns::default();
+            for (width, planes, reason) in [
+                (0, 2, Rejected::Empty),
+                (MAX_TEXTURE_SIDE + 1, 2, Rejected::TooLarge),
+            ] {
+                let slot = FrameSlot::default();
+                let mut sink = Gpu::new(None);
+                assert_eq!(
+                    show_frame(&mut sink, &target(), &slot, lease(&returns, width, planes)),
+                    Err(reason)
+                );
+                assert_eq!(sink.asked, 0);
+                assert!(!slot.takes_gpu_frames(), "the track falls back to pictures");
+            }
+            assert_eq!(returns.returned().count(), 2);
+        }
+
+        #[test]
+        fn a_picture_from_the_slot_is_lent_and_counted_as_a_cpu_copy() {
+            let slot = FrameSlot::default();
+            let mut sink = Recorder::default();
+            let picture = VideoPicture::I420(i420_frame(8, 8, 8, 4));
+            show_frame(&mut sink, &target(), &slot, SlotFrame::Picture(picture)).unwrap();
+            assert_eq!(sink.shown.len(), 1);
+            assert_eq!(slot.frame_counts().cpu_copied, 1);
+            assert!(slot.takes_gpu_frames(), "pictures leave the GPU path alone");
+        }
     }
 }

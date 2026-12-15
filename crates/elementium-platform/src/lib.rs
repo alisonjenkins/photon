@@ -35,8 +35,9 @@ pub use call_encode::{
     CallAudioEncoder, CallEncoders, CallPacket, CallVideoConfig, CallVideoEncoder,
 };
 pub use call_media::{
-    CallMediaBackend, CallMediaCaps, ConnectError, FrameSlot, KeyframeRequests, MediaSession,
-    MediaWriter, PublishSpec, SessionError, SfuGrant, SlotFrame, TransportStats, WriteError,
+    CallMediaBackend, CallMediaCaps, ConnectError, FrameCounts, FrameSlot, KeyframeRequests,
+    MediaSession, MediaWriter, PublishSpec, SessionError, SfuGrant, SlotFrame, TransportStats,
+    WriteError,
 };
 pub use capture::{AudioFrameSink, CaptureEnd, CaptureHandle, CaptureStopError, VideoFrameSink};
 pub use codec::{
