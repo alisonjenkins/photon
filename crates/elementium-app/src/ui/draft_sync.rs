@@ -35,6 +35,12 @@ impl DraftField {
             ..Self::default()
         }
     }
+
+    /// The draft the field's text is kept in step with now.
+    #[must_use]
+    pub const fn bound(&self) -> Option<&DraftId> {
+        self.bound.as_ref()
+    }
 }
 
 /// Put `text` in the field, caret at the end.

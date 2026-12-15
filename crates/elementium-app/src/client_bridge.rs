@@ -27,6 +27,7 @@ mod create_room;
 mod encryption;
 mod history;
 mod invites;
+mod mentions;
 mod receipts;
 mod rooms;
 mod session;
@@ -42,6 +43,7 @@ pub use encryption::{
 };
 pub use history::{HistoryBridgePlugin, HistoryState, LoadOlderRequested};
 pub use invites::{AnswerInviteRequested, InviteBridgePlugin};
+pub use mentions::follow_caret as follow_mention_caret;
 pub use receipts::{ReadReceiptBridgePlugin, ReadReceiptState};
 pub use rooms::{RoomsActivity, RoomsMirrored};
 pub use start_dm::{StartDmBridgePlugin, StartDmRequested};
