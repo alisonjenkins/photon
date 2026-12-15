@@ -12,6 +12,18 @@ note: found an item that was configured out
    | pub mod sealed {
    |         ^^^^^^
 
+error[E0046]: not all trait items implemented, missing: `start_screen_share`, `start_stream_share`, `stop_share`, `next_share_audio`, `set_follow_active_tab`
+  --> tests/ui/gui_implements_core.rs:26:1
+   |
+26 | impl ShareApi for Gui {}
+   | ^^^^^^^^^^^^^^^^^^^^^ missing `start_screen_share`, `start_stream_share`, `stop_share`, `next_share_audio`, `set_follow_active_tab` in implementation
+   |
+   = help: implement the missing item: `fn start_screen_share(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) { todo!() }`
+   = help: implement the missing item: `fn start_stream_share(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) { todo!() }`
+   = help: implement the missing item: `fn stop_share(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) { todo!() }`
+   = help: implement the missing item: `fn next_share_audio(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) { todo!() }`
+   = help: implement the missing item: `fn set_follow_active_tab(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>, _: bool) { todo!() }`
+
 error[E0277]: the trait bound `Gui: photon_api::core_api::private::Sealed` is not satisfied
   --> tests/ui/gui_implements_core.rs:30:21
    |
