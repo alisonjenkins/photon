@@ -13,7 +13,7 @@ use elementium_app::call::members::CallMembersRes;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_app::call::controls::{CallControlRequest, ControlsStatus};
+use elementium_app::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use elementium_app::call::owner::CallOwnerPlugin;
 use elementium_app::call::owner::fake::FakeCallBuilder;
 use elementium_app::call::state::CallState;
@@ -85,7 +85,8 @@ fn leaving_ends_the_call_and_a_second_call_can_follow() {
     join(&mut app);
     assert!(run_until(&mut app, |w| w.resource::<CallStatus>().state
         == CallState::Connected));
-    app.world_mut().write_message(CallControlRequest::Leave);
+    app.world_mut()
+        .write_message(CallControlMsg::from(CallControlRequest::Leave));
     assert!(
         run_until(&mut app, |w| w.resource::<CallStatus>().state
             == CallState::Idle),
@@ -108,7 +109,7 @@ fn muting_in_the_call_reaches_the_controls_status() {
         .resource::<ControlsStatus>()
         .microphone_live));
     app.world_mut()
-        .write_message(CallControlRequest::SetMuted(true));
+        .write_message(CallControlMsg::from(CallControlRequest::SetMuted(true)));
     assert!(run_until(&mut app, |w| !w
         .resource::<ControlsStatus>()
         .microphone_live));
@@ -150,7 +151,8 @@ fn the_members_list_this_device_and_the_peer_and_empties_on_leave() {
     assert!(lines[0].ends_with("(you)"), "{lines:?}");
     assert_eq!(lines[1], "@peer:example.test");
 
-    app.world_mut().write_message(CallControlRequest::Leave);
+    app.world_mut()
+        .write_message(CallControlMsg::from(CallControlRequest::Leave));
     assert!(
         run_until(&mut app, |w| w
             .resource::<CallMembersRes>()
@@ -192,7 +194,7 @@ fn the_tile_roster_follows_the_call_and_empties_on_leave() {
     // A new snapshot with the same tracks must not mark the roster changed.
     let before = app.world().resource_ref::<TileRoster>().last_changed();
     app.world_mut()
-        .write_message(CallControlRequest::SetMuted(true));
+        .write_message(CallControlMsg::from(CallControlRequest::SetMuted(true)));
     assert!(
         run_until(&mut app, |w| !w
             .resource::<ControlsStatus>()
@@ -205,7 +207,8 @@ fn the_tile_roster_follows_the_call_and_empties_on_leave() {
         "an unchanged track set must not touch the roster"
     );
 
-    app.world_mut().write_message(CallControlRequest::Leave);
+    app.world_mut()
+        .write_message(CallControlMsg::from(CallControlRequest::Leave));
     assert!(
         run_until(&mut app, |w| w.resource::<TileRoster>().tracks().is_empty()),
         "roster kept tracks after leaving: {:?}",

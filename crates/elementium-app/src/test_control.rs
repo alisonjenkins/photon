@@ -56,7 +56,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
 
-use crate::call::controls::{CallControlRequest, ControlsStatus};
+use crate::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use crate::call::state::CallState;
 use crate::call::{CallJoinRequested, CallStatus};
 use crate::client_bridge::{
@@ -874,10 +874,10 @@ fn start_join(
         });
     }
     // Forget the last call outcome, so a stale Failed is not read as this join.
-    *world.resource_mut::<CallStatus>() = CallStatus {
+    *world.resource_mut::<CallStatus>() = CallStatus(crate::call::CoreCallStatus {
         room_id: Some(room_id.clone()),
-        ..CallStatus::default()
-    };
+        ..crate::call::CoreCallStatus::default()
+    });
     world.write_message(CallJoinRequested {
         room_id: room_id.clone(),
     });
@@ -894,7 +894,7 @@ fn start_leave(world: &mut World) -> Result<Started, ControlError> {
         | CallState::Connected
         | CallState::Reconnecting { .. }
         | CallState::Failed(_) => {
-            world.write_message(CallControlRequest::Leave);
+            world.write_message(CallControlMsg::from(CallControlRequest::Leave));
         }
     }
     Ok(Started::Wait(Wait::Leave))
@@ -910,7 +910,7 @@ fn start_screen_share(world: &mut World) -> Result<Started, ControlError> {
     }
     // The last attempt's reason must not be read as this one's.
     controls.screen_error = None;
-    world.write_message(CallControlRequest::StartScreenShare);
+    world.write_message(CallControlMsg::from(CallControlRequest::StartScreenShare));
     Ok(Started::Wait(Wait::StartScreenShare))
 }
 
@@ -918,7 +918,7 @@ fn stop_screen_share(world: &mut World) -> Result<Started, ControlError> {
     if !world.resource::<ControlsStatus>().screen_live {
         return Err(ControlError::NotSharing);
     }
-    world.write_message(CallControlRequest::StopScreenShare);
+    world.write_message(CallControlMsg::from(CallControlRequest::StopScreenShare));
     Ok(Started::Wait(Wait::StopScreenShare))
 }
 
@@ -1355,7 +1355,7 @@ impl Plugin for TestControlPlugin {
             .add_message::<OpenRoomRequested>()
             .add_message::<SendMessageRequested>()
             .add_message::<CallJoinRequested>()
-            .add_message::<CallControlRequest>()
+            .add_message::<CallControlMsg>()
             .add_systems(Startup, start_listener)
             .add_systems(
                 Update,

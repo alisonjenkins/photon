@@ -230,11 +230,11 @@ mod tests {
     }
 
     fn in_call(room_id: &str) -> CallStatus {
-        CallStatus {
+        CallStatus(crate::call::CoreCallStatus {
             room_id: Some(room_id.to_owned()),
             state: CallState::Connected,
             participants: 1,
-        }
+        })
     }
 
     #[test]

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use elementium_app::call::CallStatus;
-use elementium_app::call::controls::{CallControlRequest, ControlsStatus};
+use elementium_app::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use elementium_app::call::state::CallState;
 use elementium_app::client_bridge::{ClientHandle, RoomsState, SignInRequested};
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
@@ -45,8 +45,9 @@ fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
 #[derive(Resource, Default)]
 struct Sent(Vec<CallControlRequest>);
 
-fn collect(mut controls: MessageReader<CallControlRequest>, mut sent: ResMut<Sent>) {
-    sent.0.extend(controls.read().cloned());
+fn collect(mut controls: MessageReader<CallControlMsg>, mut sent: ResMut<Sent>) {
+    sent.0
+        .extend(controls.read().map(|message| message.0.clone()));
 }
 
 fn device(id: &str, kind: MediaDeviceKind) -> MediaDevice {
@@ -89,11 +90,12 @@ fn in_a_call() -> App {
         .rooms
         .len()
         == 1));
-    *app.world_mut().resource_mut::<CallStatus>() = CallStatus {
-        room_id: Some(CALL_ROOM.to_owned()),
-        state: CallState::Connected,
-        participants: 2,
-    };
+    *app.world_mut().resource_mut::<CallStatus>() =
+        CallStatus(elementium_app::call::CoreCallStatus {
+            room_id: Some(CALL_ROOM.to_owned()),
+            state: CallState::Connected,
+            participants: 2,
+        });
     app.update();
     app
 }

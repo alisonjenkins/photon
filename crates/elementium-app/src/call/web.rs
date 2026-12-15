@@ -41,13 +41,14 @@ use elementium_web::e2ee::E2eeOptions;
 use elementium_web::screen::web_screen_backends;
 use futures_channel::mpsc::UnboundedReceiver;
 
-use super::controls::{CallControlRequest, CallControls, ScreenBackends};
+use super::controls::{CallControlRequest, CallControls, ScreenBackends, ShareControlsExt};
 use super::keys::KeyExchange;
-use super::owner::{CallBuilder, CallParts, SharedStatus, fail_until_left, run_call};
+use super::owner::{CallBuilder, CallParts, CallShared, fail_until_left, run_call};
 use super::participants::SyncParticipants;
 use super::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
 use super::state::{CallError, ReconnectPolicy};
 use crate::client_port::{CallsPort, RealPort};
+use crate::share::control::AppShare;
 
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
@@ -56,7 +57,7 @@ const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
 const INTENT: &str = "video";
 
 /// What the call job takes when it starts; left behind when the job never ran.
-type Handed = Arc<Mutex<Option<(UnboundedReceiver<CallControlRequest>, SharedStatus)>>>;
+type Handed = Arc<Mutex<Option<(UnboundedReceiver<CallControlRequest>, Arc<CallShared>)>>>;
 
 /// Runs each call as a job on the client's thread.
 #[derive(Clone)]
@@ -82,7 +83,7 @@ impl CallBuilder for WebCallBuilder {
         &self,
         room_id: String,
         requests: UnboundedReceiver<CallControlRequest>,
-        status: SharedStatus,
+        status: Arc<CallShared>,
     ) -> BoxFuture<'static, ()> {
         let handed: Handed = Arc::new(Mutex::new(Some((requests, status))));
         let call = self.actor.call({
@@ -119,7 +120,7 @@ async fn run_on_client(
     port: &RealPort,
     room_id: String,
     requests: UnboundedReceiver<CallControlRequest>,
-    status: SharedStatus,
+    status: Arc<CallShared>,
 ) {
     let account = match port.call_account() {
         Ok(account) => account,
@@ -180,6 +181,7 @@ type Parts = CallParts<
     HttpMembership<elementium_client::ClientHttp>,
     Traced<CallCapture>,
     Traced<CallCapture>,
+    AppShare,
     SyncParticipants<elementium_client::CallMemberWatch>,
     elementium_client::ClientToDevice,
 >;

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use elementium_app::call::CallStatus;
-use elementium_app::call::controls::CallControlRequest;
+use elementium_app::call::controls::{CallControlMsg, CallControlRequest};
 use elementium_app::call::state::CallState;
 use elementium_app::client_bridge::{
     AuthState, ClientHandle, OpenRoomRequested, RestoreRequested, RoomOpenState, RoomsState,
@@ -63,8 +63,9 @@ fn app_over(client: &FakeClient) -> App {
 #[derive(Resource, Default)]
 struct Controls(Vec<CallControlRequest>);
 
-fn collect(mut controls: MessageReader<CallControlRequest>, mut sent: ResMut<Controls>) {
-    sent.0.extend(controls.read().cloned());
+fn collect(mut controls: MessageReader<CallControlMsg>, mut sent: ResMut<Controls>) {
+    sent.0
+        .extend(controls.read().map(|message| message.0.clone()));
 }
 
 /// Update until `done` holds, at most five seconds, so a broken test fails instead of hanging.
@@ -135,7 +136,6 @@ fn signing_out_empties_the_chat_and_forgets_the_saved_session() {
     ));
 }
 
-
 #[test]
 fn signing_in_waits_until_signing_out_has_finished() {
     let client = fake();
@@ -196,11 +196,12 @@ fn card_open(app: &App) -> bool {
 }
 
 fn in_a_call(app: &mut App) {
-    *app.world_mut().resource_mut::<CallStatus>() = CallStatus {
-        room_id: Some(ROOM.to_owned()),
-        state: CallState::Connected,
-        participants: 2,
-    };
+    *app.world_mut().resource_mut::<CallStatus>() =
+        CallStatus(elementium_app::call::CoreCallStatus {
+            room_id: Some(ROOM.to_owned()),
+            state: CallState::Connected,
+            participants: 2,
+        });
     app.update();
 }
 

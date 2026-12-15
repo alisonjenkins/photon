@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_app::call::controls::CallControlRequest;
+use elementium_app::call::controls::{CallControlMsg, CallControlRequest};
 use elementium_app::call::state::CallState;
 use elementium_app::call::{CallJoinRequested, CallStatus};
 use elementium_app::client_bridge::{
@@ -66,11 +66,12 @@ struct Sent {
 
 fn collect(
     mut joins: MessageReader<CallJoinRequested>,
-    mut controls: MessageReader<CallControlRequest>,
+    mut controls: MessageReader<CallControlMsg>,
     mut sent: ResMut<Sent>,
 ) {
     sent.joins.extend(joins.read().cloned());
-    sent.controls.extend(controls.read().cloned());
+    sent.controls
+        .extend(controls.read().map(|message| message.0.clone()));
 }
 
 fn open_room(world: &World) -> Option<String> {
@@ -112,11 +113,12 @@ fn in_a_call() -> App {
         .len()
         == 2));
     open(&mut app, CALL_ROOM);
-    *app.world_mut().resource_mut::<CallStatus>() = CallStatus {
-        room_id: Some(CALL_ROOM.to_owned()),
-        state: CallState::Connected,
-        participants: 2,
-    };
+    *app.world_mut().resource_mut::<CallStatus>() =
+        CallStatus(elementium_app::call::CoreCallStatus {
+            room_id: Some(CALL_ROOM.to_owned()),
+            state: CallState::Connected,
+            participants: 2,
+        });
     app.update();
     app
 }

@@ -12,7 +12,7 @@ use elementium_app::call::mic_muted::MicMutedRes;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_app::call::controls::CallControlRequest;
+use elementium_app::call::controls::{CallControlMsg, CallControlRequest};
 use elementium_app::call::owner::CallOwnerPlugin;
 use elementium_app::call::owner::fake::FakeCallHarness;
 use elementium_app::call::state::CallState;
@@ -102,10 +102,10 @@ fn this_device_shows_muted_from_its_own_mute_control() {
     );
 
     app.world_mut()
-        .write_message(CallControlRequest::SetMuted(true));
+        .write_message(CallControlMsg::from(CallControlRequest::SetMuted(true)));
     assert!(run_until(&mut app, |w| muted(w, &own)));
 
     app.world_mut()
-        .write_message(CallControlRequest::SetMuted(false));
+        .write_message(CallControlMsg::from(CallControlRequest::SetMuted(false)));
     assert!(run_until(&mut app, |w| !muted(w, &own)));
 }

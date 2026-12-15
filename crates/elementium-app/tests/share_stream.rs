@@ -9,7 +9,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use elementium_app::call::controls::{CallControlRequest, CallControls, ControlsError};
+use elementium_app::call::controls::{
+    CallControlRequest, CallControls, ControlsError, ShareControlsExt, ShareError,
+};
 use elementium_app::call::session::{CallSession, CallSessionConfig, MembershipPort};
 use elementium_app::call::state::ReconnectPolicy;
 use elementium_app::call::stream_share::{SpawnPump, StreamShares};
@@ -301,7 +303,10 @@ async fn obs_stopping_ends_the_share() {
     assert!(h.controls.end_share_if_gone(&mut h.session).await);
     let status = h.controls.status();
     assert!(!status.screen_live);
-    assert_eq!(status.screen_error, None, "OBS stopping needs no explaining");
+    assert_eq!(
+        status.screen_error, None,
+        "OBS stopping needs no explaining"
+    );
     assert_eq!(status.screen_indicator, None);
     assert!(!h.published(TrackKind::Screen));
     assert!(!h.published(TrackKind::ScreenAudio));
@@ -502,7 +507,9 @@ async fn a_provider_turned_off_is_reported() {
 
     assert!(matches!(
         asked,
-        Err(ControlsError::StreamOpen(EncodedShareOpenError::Disabled))
+        Err(ControlsError::Share(ShareError::StreamOpen(
+            EncodedShareOpenError::Disabled
+        )))
     ));
     let status = h.controls.status();
     assert_eq!(status.screen_indicator, None);
@@ -523,7 +530,10 @@ async fn no_provider_refuses_the_ask() {
         Arc::new(|_frame| {}),
     );
     let asked = h.ask(CallControlRequest::StartStreamShare).await;
-    assert!(matches!(asked, Err(ControlsError::StreamUnavailable)));
+    assert!(matches!(
+        asked,
+        Err(ControlsError::Share(ShareError::StreamUnavailable))
+    ));
 }
 
 /// Without a decoder to fall back on, a call whose SFU will not take H.264 refuses the track:

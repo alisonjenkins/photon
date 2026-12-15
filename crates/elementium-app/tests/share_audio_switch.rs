@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use elementium_app::call::controls::{
-    CallControlRequest, CallControls, ControlsError, ScreenBackends,
+    CallControlRequest, CallControls, ControlsError, ScreenBackends, ShareControlsExt, ShareError,
 };
 use elementium_app::call::session::{CallSession, CallSessionConfig, MembershipPort};
 use elementium_app::call::state::ReconnectPolicy;
@@ -240,7 +240,9 @@ async fn a_stream_that_was_not_offered_is_refused_and_nothing_changes() {
 
     assert!(matches!(
         refused,
-        Err(ControlsError::ShareAudioNotOffered { .. })
+        Err(ControlsError::Share(
+            ShareError::ShareAudioNotOffered { .. }
+        ))
     ));
     assert_eq!(backend.started(), [tab("Tab two", "12")]);
     assert!(audio_published(&session));
@@ -257,7 +259,10 @@ async fn a_switch_that_cannot_capture_leaves_the_share_silent_and_says_why() {
 
     let failed = switch(&mut session, &mut controls, tab("Tab one", "11")).await;
 
-    assert!(matches!(failed, Err(ControlsError::ShareAudio(_))));
+    assert!(matches!(
+        failed,
+        Err(ControlsError::Share(ShareError::ShareAudio(_)))
+    ));
     assert!(!audio_published(&session));
     assert_eq!(audio_shown(&controls), AudioIndicator::None);
     let status = controls.status();

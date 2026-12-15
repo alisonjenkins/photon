@@ -21,7 +21,7 @@ pub mod timeline;
 
 use std::sync::Arc;
 
-use calls::CallShared;
+pub use calls::CallShared;
 use drafts::DraftStore;
 use encryption::EncryptionShared;
 use futures_util::future::{AbortHandle, Abortable};

@@ -44,7 +44,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 
-use crate::call::controls::{CallControlRequest, ControlsStatus};
+use crate::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use crate::call::presence::{CallPresence, hint_text};
 use crate::call::state::CallState;
 use crate::call::{CallJoinRequested, CallStatus};
@@ -133,7 +133,7 @@ impl CallBarAction {
 
     /// The state this button shows, from what the controls report.
     #[must_use]
-    pub const fn label(self, controls: &ControlsStatus) -> &'static str {
+    pub fn label(self, controls: &ControlsStatus) -> &'static str {
         match self {
             Self::Microphone if controls.microphone_live => "Mic on",
             Self::Microphone => "Mic off",
@@ -155,7 +155,7 @@ impl CallBarAction {
 
     /// Whether the thing is on. Leave is never lit.
     #[must_use]
-    pub const fn active(self, controls: &ControlsStatus) -> bool {
+    pub fn active(self, controls: &ControlsStatus) -> bool {
         match self {
             Self::Microphone => controls.microphone_live,
             Self::Camera => controls.camera_live,
@@ -169,7 +169,7 @@ impl CallBarAction {
 
     /// The picture this button shows, from what the controls report.
     #[must_use]
-    pub const fn icon(self, controls: &ControlsStatus) -> CallIcon {
+    pub fn icon(self, controls: &ControlsStatus) -> CallIcon {
         match self {
             Self::Microphone if controls.microphone_live => CallIcon::Mic,
             Self::Microphone => CallIcon::MicOff,
@@ -188,7 +188,7 @@ impl CallBarAction {
 
     /// How this button is coloured, from what the controls report.
     #[must_use]
-    pub const fn tone(self, controls: &ControlsStatus) -> ButtonTone {
+    pub fn tone(self, controls: &ControlsStatus) -> ButtonTone {
         match self {
             Self::Leave => ButtonTone::Danger,
             Self::Microphone | Self::Camera if !self.active(controls) => ButtonTone::Off,
@@ -217,7 +217,7 @@ impl CallBarAction {
 }
 
 /// Whether an OBS share is awaited or running.
-const fn sharing_stream(controls: &ControlsStatus) -> bool {
+fn sharing_stream(controls: &ControlsStatus) -> bool {
     controls.stream_waiting
         || (controls.screen_live
             && matches!(
@@ -227,11 +227,11 @@ const fn sharing_stream(controls: &ControlsStatus) -> bool {
 }
 
 /// Whether the share the controls report carries any audio.
-const fn share_audio_on(controls: &ControlsStatus) -> bool {
-    match &controls.screen_indicator {
-        Some(indicator) => !matches!(indicator.audio, AudioIndicator::None),
-        None => false,
-    }
+fn share_audio_on(controls: &ControlsStatus) -> bool {
+    controls
+        .screen_indicator
+        .as_ref()
+        .is_some_and(|indicator| !matches!(indicator.audio, AudioIndicator::None))
 }
 
 /// The entry of `screen_audio_choices` after the one the share carries, wrapping. "No audio"
@@ -254,12 +254,12 @@ fn next_share_audio(controls: &ControlsStatus) -> AudioScope {
 }
 
 /// Whether the bar offers the audio button: a share runs and there is more than "no audio".
-const fn offers_share_audio(controls: &ControlsStatus) -> bool {
+fn offers_share_audio(controls: &ControlsStatus) -> bool {
     controls.screen_live && controls.screen_audio_choices.len() > 1
 }
 
 /// Whether the bar offers the "Follow tab" button: the share carries one application's audio.
-const fn offers_follow_tab(controls: &ControlsStatus) -> bool {
+fn offers_follow_tab(controls: &ControlsStatus) -> bool {
     controls.screen_live
         && matches!(
             &controls.screen_indicator,
@@ -268,7 +268,7 @@ const fn offers_follow_tab(controls: &ControlsStatus) -> bool {
 }
 
 /// Whether the bar offers `action` beside what the call allows.
-const fn offers(action: CallBarAction, controls: &ControlsStatus) -> bool {
+fn offers(action: CallBarAction, controls: &ControlsStatus) -> bool {
     match action {
         CallBarAction::ShareAudio => offers_share_audio(controls),
         CallBarAction::FollowTab => offers_follow_tab(controls),
@@ -329,7 +329,7 @@ pub fn view_model(call: &CallStatus, controls: &ControlsStatus) -> Option<CallBa
 /// A room whose messages are still loading counts: a call needs the room and its call state,
 /// not its timeline, so the button does not wait for the messages.
 #[must_use]
-pub const fn joinable_room<'a>(call: &CallStatus, room: &'a RoomOpenState) -> Option<&'a str> {
+pub fn joinable_room<'a>(call: &CallStatus, room: &'a RoomOpenState) -> Option<&'a str> {
     match (&call.state, room) {
         (CallState::Idle, RoomOpenState::Open(opened)) => Some(opened.room_id.as_str()),
         (CallState::Idle, RoomOpenState::Opening { room_id }) => Some(room_id.as_str()),
@@ -510,7 +510,7 @@ pub struct CallBarPlugin;
 
 impl Plugin for CallBarPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<CallControlRequest>()
+        app.add_message::<CallControlMsg>()
             .add_message::<CallJoinRequested>()
             .add_message::<OpenRoomRequested>()
             .init_resource::<RoomOpenState>()
@@ -549,7 +549,7 @@ fn shortcuts(
     keymap: Res<Keymap>,
     call: Res<CallStatus>,
     controls: Res<ControlsStatus>,
-    mut requests: MessageWriter<CallControlRequest>,
+    mut requests: MessageWriter<CallControlMsg>,
 ) {
     for action in CallBarAction::ALL {
         // Leave goes with joining, in `join_shortcut`.
@@ -557,7 +557,7 @@ fn shortcuts(
             && keymap.just_pressed(action.shortcut(), &keys)
             && let Some(request) = press_request(action, &call, &controls)
         {
-            requests.write(request);
+            requests.write(request.into());
         }
     }
 }
@@ -570,7 +570,7 @@ fn join_shortcut(
     (call, room, controls): (Res<CallStatus>, Res<RoomOpenState>, Res<ControlsStatus>),
     mut joins: MessageWriter<CallJoinRequested>,
     mut opens: MessageWriter<OpenRoomRequested>,
-    mut requests: MessageWriter<CallControlRequest>,
+    mut requests: MessageWriter<CallControlMsg>,
 ) {
     if !keymap.just_pressed(Shortcut::JoinOrLeaveCall, &keys) {
         return;
@@ -583,7 +583,7 @@ fn join_shortcut(
             opens.write(back);
         }
         Some(CallShortcut::Leave(leave)) => {
-            requests.write(leave);
+            requests.write(leave.into());
         }
         None => {}
     }
@@ -611,7 +611,7 @@ fn press_the_focused_button(
     focus: Res<UiFocus>,
     call: Res<CallStatus>,
     controls: Res<ControlsStatus>,
-    mut requests: MessageWriter<CallControlRequest>,
+    mut requests: MessageWriter<CallControlMsg>,
 ) {
     if focus.stop != FocusStop::FollowTab
         || !keys.any_just_pressed([KeyCode::Enter, KeyCode::Space])
@@ -619,7 +619,7 @@ fn press_the_focused_button(
         return;
     }
     if let Some(request) = press_request(CallBarAction::FollowTab, &call, &controls) {
-        requests.write(request);
+        requests.write(request.into());
     }
 }
 
@@ -631,7 +631,7 @@ fn clicks(
     call: Res<CallStatus>,
     controls: Res<ControlsStatus>,
     room: Res<RoomOpenState>,
-    mut requests: MessageWriter<CallControlRequest>,
+    mut requests: MessageWriter<CallControlMsg>,
     mut joins: MessageWriter<CallJoinRequested>,
 ) {
     for CallBarClick(point) in clicks.read() {
@@ -639,7 +639,7 @@ fn clicks(
             Some(CallBarTarget::Button(action)) => {
                 if let Some(request) = press_request(action, &call, &controls) {
                     tracing::info!(?action, ?request, "call bar button pressed");
-                    requests.write(request);
+                    requests.write(request.into());
                 }
             }
             Some(CallBarTarget::JoinHint) => {

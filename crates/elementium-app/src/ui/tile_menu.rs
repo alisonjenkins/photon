@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 
-use crate::call::controls::CallControlRequest;
+use crate::call::controls::{CallControlMsg, CallControlRequest};
 use crate::call::remote::{FULL_VOLUME_PERCENT, MAX_VOLUME_PERCENT, RemoteMedia, RemoteMediaRes};
 use crate::call::stage::StageFocus;
 
@@ -115,7 +115,7 @@ impl Plugin for TileMenuPlugin {
         app.init_resource::<TileMenu>()
             .init_resource::<MutedForMe>()
             .init_resource::<StageFocus>()
-            .add_message::<CallControlRequest>()
+            .add_message::<CallControlMsg>()
             .add_systems(
                 Update,
                 close_with_escape.run_if(resource_exists::<ButtonInput<KeyCode>>),
@@ -130,7 +130,7 @@ fn close_with_escape(
     mut menu: ResMut<TileMenu>,
     mut focus: ResMut<StageFocus>,
     remote: Option<Res<RemoteMediaRes>>,
-    mut requests: MessageWriter<CallControlRequest>,
+    mut requests: MessageWriter<CallControlMsg>,
 ) {
     if !keys.just_pressed(KeyCode::Escape) {
         return;
@@ -143,10 +143,10 @@ fn close_with_escape(
         focus.0 = None;
     } else if let Some(remote) = remote {
         for user_id in &remote.watching {
-            requests.write(CallControlRequest::WatchShare {
+            requests.write(CallControlMsg::from(CallControlRequest::WatchShare {
                 user_id: user_id.clone(),
                 watched: false,
-            });
+            }));
         }
     }
 }
@@ -280,15 +280,15 @@ mod tests {
         app.update();
         let sent: Vec<_> = app
             .world_mut()
-            .resource_mut::<Messages<CallControlRequest>>()
+            .resource_mut::<Messages<CallControlMsg>>()
             .drain()
             .collect();
         assert_eq!(
             sent,
-            vec![CallControlRequest::WatchShare {
+            vec![CallControlMsg(CallControlRequest::WatchShare {
                 user_id: "@a:x".to_owned(),
                 watched: false,
-            }]
+            })]
         );
     }
 }

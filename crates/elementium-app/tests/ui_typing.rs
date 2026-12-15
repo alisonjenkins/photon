@@ -232,11 +232,12 @@ fn clicking_the_composer_lets_typing_reach_it() {
 #[test]
 fn clicking_the_composer_during_a_call_lets_typing_reach_it() {
     let (mut app, window, composer) = app();
-    *app.world_mut().resource_mut::<CallStatus>() = CallStatus {
-        room_id: Some(ROOM.to_owned()),
-        state: CallState::Connected,
-        participants: 2,
-    };
+    *app.world_mut().resource_mut::<CallStatus>() =
+        CallStatus(elementium_app::call::CoreCallStatus {
+            room_id: Some(ROOM.to_owned()),
+            state: CallState::Connected,
+            participants: 2,
+        });
     app.update();
     assert!(app.world().resource::<OpenPanels>().room_list_hidden);
 

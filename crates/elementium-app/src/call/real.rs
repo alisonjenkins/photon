@@ -49,17 +49,18 @@ use elementium_types::CorrelationId;
 use elementium_webrtc::LiveKitCallMedia;
 use futures_channel::mpsc::UnboundedReceiver;
 
-use super::controls::{CallControlRequest, CallControls};
+use super::controls::{CallControlRequest, CallControls, ShareControlsExt};
 use super::devices::{CallAudio, CallCamera, synthetic_requested};
 use super::keys::KeyExchange;
 use super::media_pipeline::MediaPipeline;
-use super::owner::{CallBuilder, CallParts, SharedStatus, fail_until_left, run_call};
+use super::owner::{CallBuilder, CallParts, CallShared, fail_until_left, run_call};
 use super::participants::SyncParticipants;
 use super::screen;
 use super::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
 use super::state::{CallError, ReconnectPolicy};
 use super::stream_share::{SpawnPump, StreamShares};
 use crate::client_port::ClientPort;
+use crate::share::control::AppShare;
 use elementium_platform::VideoDecoderFactory;
 use elementium_platform::encoded_share::EncodedShareProvider;
 
@@ -104,7 +105,7 @@ impl CallBuilder for RealCallBuilder {
         &self,
         room_id: String,
         requests: UnboundedReceiver<CallControlRequest>,
-        status: SharedStatus,
+        status: Arc<CallShared>,
     ) -> BoxFuture<'static, ()> {
         let port = Arc::clone(&self.port);
         let streams = self.streams.clone();
@@ -174,6 +175,7 @@ type Parts = CallParts<
     HttpMembership<elementium_client::ClientHttp>,
     Traced<CallAudio>,
     Traced<CallCamera>,
+    AppShare,
     SyncParticipants<elementium_client::CallMemberWatch>,
     elementium_client::ClientToDevice,
 >;
@@ -286,8 +288,10 @@ fn assemble(
         });
         // The fallback for a call that refuses H.264 decodes through the platform's decoder
         // factory, where the spec 010 sandbox plugs in, and re-encodes with the screen encoder.
-        let decoders: Arc<dyn VideoDecoderFactory> =
-            Arc::new(Traced::new(elementium_codec::CodecFactory::new(), id.clone()));
+        let decoders: Arc<dyn VideoDecoderFactory> = Arc::new(Traced::new(
+            elementium_codec::CodecFactory::new(),
+            id.clone(),
+        ));
         controls = controls.with_stream_shares(
             StreamShares::new(provider)
                 .with_spawner(spawn)

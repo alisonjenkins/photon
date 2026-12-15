@@ -893,7 +893,8 @@ fn submit_returns_a_oneshot(world: &mut World) -> oneshot::Receiver<Reply> {
 mod call {
     use super::*;
     use elementium_app::call::controls::{
-        CallControlRequest, CallControls, ControlsPlugin, ControlsStatus, ScreenBackends,
+        CallControlMsg, CallControlRequest, CallControls, ControlsPlugin, ControlsStatus,
+        ScreenBackends, ShareControlsExt,
     };
     use elementium_app::call::session::{CallSession, CallSessionConfig, MembershipPort};
     use elementium_app::call::state::ReconnectPolicy;
@@ -958,7 +959,7 @@ mod call {
 
     fn drive(
         mut joins: MessageReader<CallJoinRequested>,
-        mut requests: MessageReader<CallControlRequest>,
+        mut requests: MessageReader<CallControlMsg>,
         mut owner: NonSendMut<Owner>,
         mut call: ResMut<CallStatus>,
         mut controls: ResMut<ControlsStatus>,
@@ -976,16 +977,16 @@ mod call {
         for request in requests.read() {
             let applied = owner.runtime.block_on(owner.controls.apply(
                 &mut owner.session,
-                request.clone(),
+                request.0.clone(),
                 NOW,
             ));
             // A share that does not start is reported in the status, not a failure of the owner.
-            if *request != CallControlRequest::StartScreenShare {
+            if request.0 != CallControlRequest::StartScreenShare {
                 applied.unwrap();
             }
         }
         call.state = owner.session.state().clone();
-        *controls = owner.controls.status();
+        *controls = owner.controls.status().into();
     }
 
     fn app_with_call(fail_grant: bool) -> App {
@@ -1158,7 +1159,7 @@ mod call {
         let mut app = app_with_call(false);
         run(&mut app, join_command()).unwrap();
         app.world_mut()
-            .write_message(CallControlRequest::SetMuted(true));
+            .write_message(CallControlMsg::from(CallControlRequest::SetMuted(true)));
         app.update();
         let state = media(&mut app);
         assert_eq!(state["call"], json!("Connected"));

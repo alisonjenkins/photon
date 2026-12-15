@@ -12,7 +12,7 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 
 use crate::call::CallStatus;
-use crate::call::controls::{CallControlRequest, ControlsStatus};
+use crate::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use crate::client_bridge::AuthState;
 use crate::ui::call_bar::held_call_room;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
@@ -129,7 +129,7 @@ impl Plugin for DevicePickerPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<OpenDevicePickerRequested>()
             .add_message::<CloseDevicePicker>()
-            .add_message::<CallControlRequest>()
+            .add_message::<CallControlMsg>()
             .init_resource::<Keymap>()
             .init_resource::<DevicePicker>()
             .init_resource::<CallStatus>()
@@ -205,7 +205,7 @@ fn open_picker(
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
     mut picker: ResMut<DevicePicker>,
-    mut sends: MessageWriter<CallControlRequest>,
+    mut sends: MessageWriter<CallControlMsg>,
 ) {
     if requests.read().count() == 0 || panels.device_picker {
         return;
@@ -231,7 +231,7 @@ fn open_picker(
     focus.stop = FocusStop::DevicePicker;
     input.clear();
     tracing::info!("device picker opened");
-    sends.write(CallControlRequest::ListDevices);
+    sends.write(CallControlMsg::from(CallControlRequest::ListDevices));
 }
 
 /// Keeps the highlight on a listed row as the devices arrive or change. Until a key moves it,
@@ -276,7 +276,7 @@ fn handle_keys(
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
     mut picker: ResMut<DevicePicker>,
-    mut sends: MessageWriter<CallControlRequest>,
+    mut sends: MessageWriter<CallControlMsg>,
 ) {
     let Some(keys) = keys else {
         return;
@@ -289,7 +289,7 @@ fn handle_keys(
             && !choice.in_use(&controls)
         {
             tracing::info!(?choice, "device picked");
-            sends.write(choice.request());
+            sends.write(choice.request().into());
         }
         close(&mut panels, &mut focus, &mut input);
         return;
@@ -319,7 +319,7 @@ mod tests {
     use super::*;
 
     fn controls() -> ControlsStatus {
-        ControlsStatus {
+        ControlsStatus::from(photon_core::call::controls::ControlsStatus {
             microphones: vec![MediaDevice {
                 id: "mic".into(),
                 label: "Desk mic".into(),
@@ -331,8 +331,8 @@ mod tests {
                 kind: MediaDeviceKind::VideoInput,
             }],
             camera_device: Some("cam".into()),
-            ..ControlsStatus::default()
-        }
+            ..photon_core::call::controls::ControlsStatus::default()
+        })
     }
 
     #[test]

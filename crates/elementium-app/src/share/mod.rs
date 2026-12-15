@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 
 pub mod audio;
+pub mod control;
 pub mod feed;
 pub mod follow;
 pub mod indicator;

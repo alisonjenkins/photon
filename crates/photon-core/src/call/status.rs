@@ -1,0 +1,44 @@
+//! What a running call reports to a front end, beyond the contract's `CallVm`.
+
+use super::controls::ControlsStatus;
+use super::members::{CallMembers, Speaking};
+use super::mic_muted::MicMuted;
+use super::remote::RemoteMedia;
+use super::state::CallState;
+use super::tiles::TileTrack;
+
+/// Where the call stands. Whatever owns the [`super::session::CallSession`] writes it after
+/// each request it handles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallStatus {
+    /// The room of the current or last call; `None` before any join.
+    pub room_id: Option<String>,
+    pub state: CallState,
+    /// Remote participants whose tracks are subscribed.
+    pub participants: usize,
+}
+
+impl Default for CallStatus {
+    fn default() -> Self {
+        Self {
+            room_id: None,
+            state: CallState::Idle,
+            participants: 0,
+        }
+    }
+}
+
+/// Everything a running call reports, published whole into the call's
+/// [`crate::CallShared`] so a front end never reads a half-written state.
+#[derive(Debug, Clone, Default)]
+pub struct CallDetail {
+    pub call: CallStatus,
+    pub controls: ControlsStatus,
+    /// The session's video tracks, for the tile roster. Empty when there is no session.
+    pub tiles: Vec<TileTrack>,
+    pub members: CallMembers,
+    pub speaking: Speaking,
+    /// Who has their microphone off.
+    pub mic_muted: MicMuted,
+    pub remote: RemoteMedia,
+}
