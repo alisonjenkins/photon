@@ -197,17 +197,21 @@ impl TimelineShared {
 
     /// Apply what the client has queued for the open room.
     pub fn pump(&self, port: &(impl MessagesPort + TypingPort)) {
-        let mut changed = false;
         let mut state = self.lock();
-        while let Some(update) = port.poll_timeline() {
-            changed |= Self::apply_timeline(&mut state, update);
-        }
-        while let Some(update) = port.poll_typing() {
-            changed |= Self::apply_typing(&mut state, update);
-        }
-        if changed {
+        if Self::drain(&mut state, port) {
             self.publish(&state);
         }
+    }
+
+    fn drain(state: &mut State, port: &(impl MessagesPort + TypingPort)) -> bool {
+        let mut changed = false;
+        while let Some(update) = port.poll_timeline() {
+            changed |= Self::apply_timeline(state, update);
+        }
+        while let Some(update) = port.poll_typing() {
+            changed |= Self::apply_typing(state, update);
+        }
+        changed
     }
 
     /// Apply one batch of the open room's timeline, as [`Self::pump`] does for each batch it
@@ -285,9 +289,18 @@ impl TimelineShared {
         Some(showing)
     }
 
-    pub fn older_done(&self, showing: &Showing, result: Result<bool, ClientPortError>) {
+    /// Finish a load of older history. The page the client queued is applied first, under
+    /// the same lock, so no snapshot says the load is over (or the start reached) without it.
+    pub fn older_done(
+        &self,
+        showing: &Showing,
+        result: Result<bool, ClientPortError>,
+        port: &(impl MessagesPort + TypingPort),
+    ) {
         let mut state = self.lock();
+        Self::drain(&mut state, port);
         if state.generation != showing.generation {
+            self.publish(&state);
             return;
         }
         state.loading_older = false;
@@ -399,7 +412,7 @@ impl TimelinePort for crate::FakePort {
     }
 }
 
-impl<P: TimelinePort> TimelineApi for Core<P> {
+impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     fn timeline(&self) -> &Observable<TimelineVm> {
         self.timeline.vm()
     }
@@ -450,9 +463,10 @@ impl<P: TimelinePort> TimelineApi for Core<P> {
     fn load_older(&self) -> Option<BoxFuture<()>> {
         let showing = self.timeline.begin_older()?;
         let shared = Arc::clone(&self.timeline);
+        let port = self.port.clone();
         let loading = self.port.paginate_older(showing.room.clone());
         Some(Box::pin(
-            async move { shared.older_done(&showing, loading.await) }
+            async move { shared.older_done(&showing, loading.await, &port) }
                 .instrument(tracing::info_span!("timeline.load_older")),
         ))
     }

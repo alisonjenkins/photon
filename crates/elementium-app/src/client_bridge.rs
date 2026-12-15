@@ -520,6 +520,11 @@ fn poll_timeline(
     }
     let core = client.core();
     core.pump();
+    mirror_rows(core, &mut timeline);
+}
+
+/// Copy the core's timeline into `timeline` if it changed since the last copy.
+fn mirror_rows(core: &AppCore, timeline: &mut TimelineState) {
     let version = core.timeline().version();
     if timeline.mirrored == version {
         return;

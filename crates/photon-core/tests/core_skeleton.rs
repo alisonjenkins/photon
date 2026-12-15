@@ -14,6 +14,7 @@ use photon_core::timeline::TimelinePort;
 
 const fn is_photon_core<C: PhotonCore>() {}
 
+#[derive(Clone)]
 struct AnyPort;
 
 impl CallsPort for AnyPort {}

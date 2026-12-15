@@ -6,7 +6,7 @@
 use bevy::prelude::*;
 use photon_api::timeline::{TimelineApi, TimelineError};
 
-use super::{AuthState, BridgeSet, ClientHandle, RoomOpenState};
+use super::{AuthState, BridgeSet, ClientHandle, RoomOpenState, TimelineState, mirror_rows};
 use crate::client_port::ClientPortError;
 use crate::runtime::AsyncBridge;
 
@@ -49,10 +49,23 @@ fn mirror_history(
     auth: Res<AuthState>,
     open: Res<RoomOpenState>,
     client: Res<ClientHandle>,
+    mut timeline: ResMut<TimelineState>,
     mut history: ResMut<HistoryState>,
 ) {
     let signed_in = matches!(*auth, AuthState::SignedIn(_));
-    let vm = client.core().timeline().snapshot();
+    // The core can change between the frame's copy of the rows and here (a load of older
+    // history finishes on another thread); "at the start" over rows from before the page
+    // would say they are all there is. So the rows are brought up to date first, and the
+    // history is only taken from the version they were copied at.
+    let vm = loop {
+        if signed_in {
+            mirror_rows(client.core(), &mut timeline);
+        }
+        let vm = client.core().timeline().snapshot();
+        if !signed_in || client.core().timeline().version() == timeline.mirrored {
+            break vm;
+        }
+    };
     // Only once the room is open: while it is still opening the client has no timeline to
     // page back in, so the view (which finds an empty list "near the top") must not ask.
     let opened = match &*open {
@@ -109,5 +122,66 @@ fn handle_load_older(
     }
     if let Some(loading) = core.load_older() {
         bridge.spawn(loading, |(), _| {});
+    }
+}
+
+#[cfg(all(test, feature = "fake"))]
+mod tests {
+    #![allow(clippy::expect_used)]
+
+    use std::sync::Arc;
+
+    use bevy::ecs::system::RunSystemOnce;
+    use elementium_client::fake::FakeClient;
+    use photon_api::RoomId;
+    use photon_api::timeline::TimelineVm;
+    use photon_core::FakePort;
+    use photon_core::client_port::{AccountInfo, OpenedRoom};
+
+    use super::*;
+
+    const ROOM: &str = "!a:example.org";
+
+    /// A world with `ROOM` open whose rows were copied before the core's latest change.
+    fn world_behind_the_core() -> World {
+        let client = ClientHandle::new(Arc::new(FakePort::new(FakeClient::new())));
+        let mirrored = client.core().timeline().version();
+        client.core().timeline().publish(TimelineVm {
+            room: Some(RoomId::new(ROOM)),
+            at_start: true,
+            ..TimelineVm::default()
+        });
+        let mut world = World::new();
+        world.insert_resource(client);
+        world.insert_resource(AuthState::SignedIn(AccountInfo {
+            user_id: "@me:example.org".to_owned(),
+            session_id: elementium_types::CorrelationId::new(),
+        }));
+        world.insert_resource(RoomOpenState::Open(OpenedRoom {
+            room_id: ROOM.to_owned(),
+        }));
+        world.insert_resource(TimelineState {
+            mirrored,
+            ..TimelineState::default()
+        });
+        world.init_resource::<HistoryState>();
+        world
+    }
+
+    #[test]
+    fn history_is_taken_with_the_rows_it_describes() {
+        let mut world = world_behind_the_core();
+
+        world
+            .run_system_once(mirror_history)
+            .expect("the system runs");
+
+        // "At the start" with rows from before the last change would say the rows are all
+        // there is.
+        let version = world.resource::<ClientHandle>().core().timeline().version();
+        assert_eq!(world.resource::<TimelineState>().mirrored, version);
+        let history = world.resource::<HistoryState>();
+        assert_eq!(history.room_id.as_deref(), Some(ROOM));
+        assert!(history.reached_start);
     }
 }
