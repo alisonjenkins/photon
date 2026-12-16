@@ -22,7 +22,7 @@ pub mod pop_out;
 pub mod presence;
 pub mod presence_feed;
 #[cfg(target_os = "linux")]
-pub mod real;
+pub use photon_native::real;
 pub mod remote;
 #[cfg(target_os = "linux")]
 pub use photon_native::screen;

@@ -12,6 +12,8 @@ pub mod devices;
 #[cfg(target_os = "linux")]
 pub mod native_encoders;
 #[cfg(target_os = "linux")]
+pub mod real;
+#[cfg(target_os = "linux")]
 pub mod screen;
 pub mod share;
 pub mod stream_share;

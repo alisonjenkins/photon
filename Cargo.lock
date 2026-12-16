@@ -9353,11 +9353,15 @@ dependencies = [
 name = "photon-native"
 version = "0.1.0"
 dependencies = [
+ "elementium-client",
  "elementium-codec",
  "elementium-matrixrtc",
  "elementium-media",
  "elementium-platform",
+ "elementium-screen",
  "elementium-types",
+ "elementium-webrtc",
+ "futures-channel",
  "futures-lite",
  "futures-util",
  "image",

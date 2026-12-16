@@ -27,9 +27,12 @@ futures-lite = "2"
 tokio = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+elementium-client = { path = "../elementium-client" }
 elementium-codec = { workspace = true }
 elementium-media = { workspace = true }
 elementium-screen = { workspace = true }
+elementium-webrtc = { workspace = true }
+futures-channel = "0.3"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Builds the JPEG the encoder test feeds in.
