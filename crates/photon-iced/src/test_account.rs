@@ -32,6 +32,9 @@ pub enum TestAccountError {
     Secrets(#[source] elementium_keyring::error::SecretStoreError),
     #[error("this platform gives no data directory for the client's store")]
     NoDataDir,
+    /// Another Photon has the store, or its lock could not be taken.
+    #[error(transparent)]
+    Store(#[from] photon_core::store_lock::StoreLockError),
 }
 
 /// The passphrase from `value`, the content of [`PASSPHRASE_ENV`].
@@ -47,8 +50,8 @@ pub fn passphrase(value: Option<String>) -> Result<String, TestAccountError> {
 /// The core over the test account saved under this process's data and config directories.
 ///
 /// # Errors
-/// [`TestAccountError`] when the passphrase is missing, the secrets file does not open, or
-/// there is no data directory.
+/// [`TestAccountError`] when the passphrase is missing, the secrets file does not open,
+/// there is no data directory, or another Photon has the store.
 #[tracing::instrument(name = "iced.test_account", skip_all)]
 pub fn core() -> Result<(TestAccountCore, Session<SignedOut>), TestAccountError> {
     let passphrase = passphrase(std::env::var(PASSPHRASE_ENV).ok())?;
@@ -60,7 +63,7 @@ pub fn core() -> Result<(TestAccountCore, Session<SignedOut>), TestAccountError>
         store,
         device_name: elementium_types::product::DISPLAY_NAME.to_owned(),
         session_file: paths::default_session_meta_path().map(SessionMetaFile::new),
-    });
+    })?;
     tracing::info!("opened the test account's secrets file");
     Ok(Core::new(port))
 }

@@ -182,7 +182,10 @@ fn the_scene_has_one_camera_and_one_light() {
 #[test]
 fn without_a_secret_store_the_real_client_is_not_built() {
     let result = real_port_from(None, Some(std::env::temp_dir()), None);
-    assert_eq!(result.err(), Some(SetupError::NoSecretStore));
+    assert!(
+        matches!(result, Err(SetupError::NoSecretStore)),
+        "a missing secret store was not reported: {result:?}"
+    );
 }
 
 /// Every view spawns its panels at start-up, so a bad bundle (two of one component) panics on
