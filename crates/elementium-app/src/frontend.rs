@@ -52,6 +52,12 @@ impl BevyFrontend {
             keymap: KeymapPanel::new(),
         }
     }
+
+    /// The room list as the core last showed it, for the systems that draw it.
+    #[must_use]
+    pub const fn shown_rooms(&self) -> &RoomListPanel {
+        &self.room_list
+    }
 }
 
 impl Frontend for BevyFrontend {
@@ -177,6 +183,38 @@ mod tests {
         };
         gui.keymap().show_keymap(&shown);
         assert_eq!(gui.keymap().shown(), &shown);
+    }
+
+    #[test]
+    fn the_room_list_panel_keeps_the_snapshot_it_is_shown() {
+        use photon_api::RoomId;
+        use photon_api::rooms::{Membership, RoomKind, RoomRow, RoomsVm, UnreadBadge};
+
+        let mut gui = BevyFrontend::new();
+        let before = gui.shown_rooms().generation();
+        let rows = [RoomRow {
+            id: RoomId::new("!a:example.org"),
+            name: "General".into(),
+            membership: Membership::Joined,
+            kind: RoomKind::Room,
+            unread: UnreadBadge::None,
+            mentions: 0,
+            avatar: None,
+            call: [].into(),
+            order_key: 0,
+        }];
+        let state = RoomsVm {
+            loaded: true,
+            ..RoomsVm::default()
+        };
+        gui.room_list().show_rooms(&rows, &state);
+        assert_eq!(gui.shown_rooms().rows(), &rows);
+        assert_eq!(gui.shown_rooms().state(), &state);
+        assert_ne!(
+            gui.shown_rooms().generation(),
+            before,
+            "readers notice the new snapshot without Bevy change detection"
+        );
     }
 
     #[test]

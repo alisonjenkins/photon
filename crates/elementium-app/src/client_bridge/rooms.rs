@@ -1,14 +1,17 @@
 //! The room list, through the core's `RoomsApi`.
 //!
-//! The core drains the port's room-list diffs; [`mirror_rooms`] copies each new snapshot into
-//! [`RoomsState`] (the summaries the panels still read whole) and [`RoomsActivity`] (where
-//! creating a room, starting a direct message and answering an invite stand).
+//! The core drains the port's room-list diffs; [`mirror_rooms`] shows each new snapshot to the
+//! Bevy GUI's room list panel, and copies it into [`RoomsState`] (the summaries the panels still
+//! read whole) and [`RoomsActivity`] (where creating a room, starting a direct message and
+//! answering an invite stand).
 
 use bevy::prelude::*;
+use photon_api::frontend::{Frontend, RoomListView};
 use photon_api::rooms::{Activity, InviteActivity, RoomsApi};
 
 use super::session::SessionDriver;
 use super::{ClientHandle, LoadRoomList, RoomsState};
+use crate::frontend::BevyFrontend;
 use crate::runtime::AsyncBridge;
 
 /// Where the user's room requests stand, as the core reports them.
@@ -23,6 +26,7 @@ pub struct RoomsActivity {
 #[derive(Resource, Debug, Default)]
 pub struct RoomsMirrored {
     summaries: u64,
+    list: u64,
     vm: u64,
     /// The room list is to be opened as soon as the driver holds the session.
     load_pending: bool,
@@ -73,6 +77,7 @@ pub fn mirror_rooms(
     mut seen: ResMut<RoomsMirrored>,
     mut rooms: ResMut<RoomsState>,
     mut activity: ResMut<RoomsActivity>,
+    mut gui: ResMut<BevyFrontend>,
 ) {
     let core = client.core();
     let summaries = core.room_summaries();
@@ -80,7 +85,11 @@ pub fn mirror_rooms(
         seen.summaries = summaries.version();
         rooms.rooms.clone_from(&summaries.snapshot().0);
     }
-    let vm = core.rooms();
+    let (list, vm) = (core.room_list(), core.rooms());
+    if seen.list != list.version() || seen.vm != vm.version() {
+        seen.list = list.version();
+        gui.room_list().show_rooms(&list.snapshot(), &vm.snapshot());
+    }
     if seen.vm != vm.version() {
         seen.vm = vm.version();
         let vm = vm.snapshot();

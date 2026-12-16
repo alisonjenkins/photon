@@ -16,9 +16,11 @@ use elementium_app::assembly::{self, SetupError, build, build_logic, real_port_f
 use elementium_app::client_bridge::{AuthState, ClientHandle, RoomsState, SignInError};
 use elementium_app::client_port::FakePort;
 use elementium_app::diagnostics_export::CallDiagnosticsLines;
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::ui::panel::ensure_scene_camera;
 use elementium_app::ui::{ChatLogicPlugin, ChatViewPlugin};
 use elementium_client::fake::{FakeClient, Operation};
+use photon_api::rooms::RoomsApi;
 use photon_api::session::{SessionApi, SessionState};
 
 const USER: &str = "@tester1:example.org";
@@ -79,6 +81,13 @@ fn a_saved_session_is_restored_at_start_up_without_a_click() {
         app.world().resource::<AuthState>(),
         AuthState::SignedIn(info) if info.user_id == USER
     ));
+    let shown = app.world().resource::<BevyFrontend>().shown_rooms();
+    assert!(
+        shown.state().loaded,
+        "the room list panel is shown the list"
+    );
+    let core = app.world().resource::<ClientHandle>().core();
+    assert_eq!(shown.rows(), &*core.room_list().snapshot());
 }
 
 #[test]

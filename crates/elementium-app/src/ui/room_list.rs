@@ -20,6 +20,7 @@ mod view;
 pub struct RoomListPanel {
     rows: Vec<RoomRow>,
     state: RoomsVm,
+    generation: u64,
 }
 
 impl RoomListPanel {
@@ -39,12 +40,21 @@ impl RoomListPanel {
     pub const fn state(&self) -> &RoomsVm {
         &self.state
     }
+
+    /// Changes each time the core hands over a snapshot. Systems compare it with the one they
+    /// last drew: the frontend resource is written every frame of a call, so Bevy's change
+    /// detection cannot tell them.
+    #[must_use]
+    pub const fn generation(&self) -> u64 {
+        self.generation
+    }
 }
 
 impl RoomListView for RoomListPanel {
     fn show_rooms(&mut self, rows: &[RoomRow], state: &RoomsVm) {
         rows.clone_into(&mut self.rows);
         self.state.clone_from(state);
+        self.generation = self.generation.wrapping_add(1);
     }
 }
 

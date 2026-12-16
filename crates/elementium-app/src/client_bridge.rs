@@ -341,6 +341,7 @@ impl Plugin for ClientBridgePlugin {
             .init_resource::<RoomsState>()
             .init_resource::<RoomsActivity>()
             .init_resource::<RoomsMirrored>()
+            .init_resource::<crate::frontend::BevyFrontend>()
             .init_resource::<RoomOpenState>()
             .init_resource::<TimelineState>()
             .init_resource::<ThreadState>()
