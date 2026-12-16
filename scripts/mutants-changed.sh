@@ -51,7 +51,7 @@ package_of() {
 features_of() {
     case "$1" in
         # The app's UI, bridge and test-control tests are behind its fake port.
-        elementium-app) echo "--features fake,test-control" ;;
+        photon-bevy) echo "--features fake,test-control" ;;
         # tests/fake.rs and tests/fake_verification.rs only build with the fake client.
         elementium-client) echo "--features fake" ;;
         *) echo "" ;;

@@ -14,7 +14,7 @@ exclude_re = [
     # and unsafe code is denied). The parsing it hands the value to is tested through `parse`.
     "replace from_env -> Result<Option<FakeCamera>, FakeCameraError> with Ok\\(None\\)",
 
-    # elementium-app
+    # photon-bevy
     # `main` is the binary entry point. Its body is the whole Bevy app (window, GPU, audio, the
     # UI plugin) run to completion, so replacing it with a default exit value can only be seen by
     # launching the real app. The logic it calls (init_logging, default_plugins) is tested in
@@ -47,7 +47,7 @@ exclude_re = [
 
     # elementium-client
     # fake.rs (the in-memory FakeClient behind the `fake` feature) is not excluded: its sign-in,
-    # session, room list, timeline and recovery behaviour is what elementium-app's tests rely
+    # session, room list, timeline and recovery behaviour is what photon-bevy's tests rely
     # on, and tests/fake.rs and tests/fake_verification.rs kill its mutants. Decided overnight,
     # review.
     # These are the cfg(target_arch = "wasm32") bodies of wipe_store, store_is_new and

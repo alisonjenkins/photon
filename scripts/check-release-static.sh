@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fail if the release build of elementium-app links the Bevy dylib.
+# Fail if the release build of photon-bevy links the Bevy dylib.
 #
 # The `dev` feature turns on bevy/dynamic_linking for a fast edit-run loop (spec 009, R12).
 # A release binary that needs libbevy_dylib next to it cannot be shipped, so this builds
@@ -8,9 +8,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-cargo build -p elementium-app --release
+cargo build -p photon-bevy --release
 
-binary="target/release/elementium-app"
+binary="target/release/photon-bevy"
 if [[ ! -x "$binary" ]]; then
     echo "check-release-static: $binary was not produced" >&2
     exit 1

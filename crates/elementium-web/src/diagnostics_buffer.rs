@@ -1,6 +1,6 @@
 //! In-memory ring of recent redacted log lines, read by "Save diagnostics" (FR-026).
 //!
-//! Decided overnight, review: a small copy of `elementium-app`'s `diagnostics_buffer.rs`, for
+//! Decided overnight, review: a small copy of `photon-bevy`'s `diagnostics_buffer.rs`, for
 //! the reason given in [`crate::redact`]. It keeps the events' redacted lines only.
 
 use std::collections::VecDeque;

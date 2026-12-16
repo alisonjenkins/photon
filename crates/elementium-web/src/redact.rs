@@ -1,7 +1,7 @@
 //! Redaction for the web log sinks (constitution IV: secrets are never logged).
 //!
 //! Decided overnight, review: this copies the patterns and writer wrapper from
-//! `elementium-app`'s `logging.rs` instead of sharing them. `elementium-app` pulls in Bevy, so
+//! `photon-bevy`'s `logging.rs` instead of sharing them. `photon-bevy` pulls in Bevy, so
 //! the web crate cannot depend on it, and lifting the module into a new crate would change the
 //! native app's module tree while it is being built elsewhere. The one deliberate difference
 //! is `passphrase` in the key-value pattern. Move both into one crate in a later change.

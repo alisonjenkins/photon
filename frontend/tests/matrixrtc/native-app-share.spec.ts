@@ -3,7 +3,7 @@
  * sees the window updating, hears that application, does not hear a second application
  * playing at the same time, and the audio stays within 150 ms of the picture. (T127.)
  *
- * The new desktop application (`crates/elementium-app`) runs on a virtual display with
+ * The new desktop application (`crates/photon-bevy`) runs on a virtual display with
  * synthetic media (`ELEMENTIUM_TEST_SYNTHETIC_MEDIA`, see `call/screen.rs`), so no real screen,
  * window, microphone or speaker is opened. Its "desktop" has two applications playing: A, a
  * steady 880 Hz tone, and a second one at 1760 Hz. The share is A's window, so only A's audio

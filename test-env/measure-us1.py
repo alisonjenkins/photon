@@ -3,7 +3,7 @@
 
 Starts the stack (`docker compose up -d`), provisions an account with 200 joined rooms,
 launches the release app built with `--features test-control`, drives it over the control
-socket (crates/elementium-app/src/test_control.rs) and prints one JSON document:
+socket (crates/photon-bevy/src/test_control.rs) and prints one JSON document:
 
   sc002_fresh_sign_in   sign_in command sent -> room list holds >= ROOMS rooms
   sc002_restored        process start -> room list holds >= ROOMS rooms, session restored
@@ -580,7 +580,7 @@ def sc004(binary, work):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--binary", default=str(ROOT / "target/release/elementium-app"))
+    ap.add_argument("--binary", default=str(ROOT / "target/release/photon-bevy"))
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--rooms", type=int, default=200)
     ap.add_argument("--only", default="fresh,restore,message",
@@ -590,7 +590,7 @@ def main():
 
     binary = Path(args.binary)
     if not binary.exists():
-        raise SystemExit(f"{binary} not built; cargo build -p elementium-app --release --features test-control")
+        raise SystemExit(f"{binary} not built; cargo build -p photon-bevy --release --features test-control")
     work = ROOT / "target" / "timing-run"
     work.mkdir(parents=True, exist_ok=True)
 

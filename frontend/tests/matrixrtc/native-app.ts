@@ -1,5 +1,5 @@
 /**
- * Run the new desktop application (the Bevy binary, `crates/elementium-app`) as a call
+ * Run the new desktop application (the Bevy binary, `crates/photon-bevy`) as a call
  * participant, on a virtual display, and drive it over its test control socket.
  *
  * `elementium-app.ts` drives the old Tauri application through `just app-join`; this does
@@ -34,8 +34,8 @@ import { connectTestControl, type AppEvent, type TestControl } from "./elementiu
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../../..");
 
-/** Where `cargo build -p elementium-app --features test-control` leaves the binary. */
-export const NATIVE_BINARY = path.join(REPO, "target/debug/elementium-app");
+/** Where `cargo build -p photon-bevy --features test-control` leaves the binary. */
+export const NATIVE_BINARY = path.join(REPO, "target/debug/photon-bevy");
 
 /** The application's product id: its data directory name (`elementium-types` `product`). */
 const DATA_DIR_NAME = "com.alisonjenkins.photon";

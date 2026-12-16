@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Fail if a platform `cfg` appears in elementium-app outside platform.rs.
+# Fail if a platform `cfg` appears in photon-bevy outside platform.rs.
 #
 # Constitution VI: the platform and back-end set is not final, so the choice between them
-# lives in one place, `PlatformBackends` (crates/elementium-app/src/platform.rs, or a
+# lives in one place, `PlatformBackends` (crates/photon-bevy/src/platform.rs, or a
 # platform/ directory beside it). Everything else calls cfg-free functions and types.
 # Covers `cfg(`, `cfg_attr(` and `cfg!(` with `target_os` or `target_arch` anywhere in the
 # predicate, including inside `not(...)` and `all(...)`.
 #
-# Usage: check-no-platform-cfg.sh [src-dir]   (default: crates/elementium-app/src)
+# Usage: check-no-platform-cfg.sh [src-dir]   (default: crates/photon-bevy/src)
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-src="${1:-$root/crates/elementium-app/src}"
+src="${1:-$root/crates/photon-bevy/src}"
 
 if [[ ! -d "$src" ]]; then
     echo "check-no-platform-cfg: $src is not a directory" >&2

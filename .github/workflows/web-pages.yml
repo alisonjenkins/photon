@@ -71,7 +71,7 @@ jobs:
       - name: Check the output
         # The page loads these by relative URL; a missing one is a blank page.
         run: |
-          for f in index.html elementium-app.js elementium-app_bg.wasm; do
+          for f in index.html photon-bevy.js photon-bevy_bg.wasm; do
             test -s "target/web/$f" || { echo "::error::target/web/$f is missing"; exit 1; }
           done
           ls target/web/assets/fonts/* >/dev/null

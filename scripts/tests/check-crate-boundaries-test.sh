@@ -64,7 +64,7 @@ core_with_seal='photon-api = { path = "../photon-api", features = ["implementor"
 expect "clean workspace" pass "$(workspace clean \
     'photon-api||' \
     "photon-core|$core_with_seal|" \
-    "elementium-app|$api\n$core|" \
+    "photon-bevy|$api\n$core|" \
     'other-crate||')"
 
 expect "bevy in photon-api" fail "$(workspace bevy-api \
@@ -87,13 +87,13 @@ expect "library depends on photon-core" fail "$(workspace lib-core \
 
 expect "GUI enables implementor" fail "$(workspace gui-seal \
     'photon-api||' \
-    'elementium-app|photon-api = { path = "../photon-api", features = ["implementor"] }|')" \
-    "elementium-app enables photon-api/implementor"
+    'photon-bevy|photon-api = { path = "../photon-api", features = ["implementor"] }|')" \
+    "photon-bevy enables photon-api/implementor"
 
 expect "GUI forwards implementor through a feature" fail "$(workspace gui-forward \
     'photon-api||' \
-    "elementium-app|$api|sneaky = [\"photon-api/implementor\"]")" \
-    "elementium-app enables photon-api/implementor"
+    "photon-bevy|$api|sneaky = [\"photon-api/implementor\"]")" \
+    "photon-bevy enables photon-api/implementor"
 
 echo
 if [[ $failures -ne 0 ]]; then

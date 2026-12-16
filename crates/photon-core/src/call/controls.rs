@@ -8,7 +8,7 @@
 //!
 //! A screen share is not the controls' business: it sits behind the [`ShareControl`] seam the
 //! controls are generic over (`X`), and the share code implements it (see
-//! `elementium-app`'s `share::control`). The controls call the seam where a request, the call's tick or
+//! `photon-bevy`'s `share::control`). The controls call the seam where a request, the call's tick or
 //! a leave touches a share, report what it fills into [`ControlsStatus`], and tell the media
 //! pipeline when a share ended.
 
