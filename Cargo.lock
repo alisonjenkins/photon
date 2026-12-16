@@ -9353,8 +9353,11 @@ dependencies = [
 name = "photon-native"
 version = "0.1.0"
 dependencies = [
+ "elementium-media",
  "elementium-platform",
+ "elementium-types",
  "photon-core",
+ "tracing",
 ]
 
 [[package]]

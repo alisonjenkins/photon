@@ -2,7 +2,7 @@
 
 pub mod controls;
 #[cfg(target_os = "linux")]
-pub mod devices;
+pub use photon_native::devices;
 pub use photon_core::call::diagnostics;
 pub mod focused;
 #[cfg(target_os = "linux")]
