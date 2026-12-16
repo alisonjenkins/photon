@@ -16,6 +16,11 @@ photon-core = { workspace = true }
 elementium-platform = { workspace = true }
 elementium-types = { workspace = true }
 tracing = { workspace = true }
+thiserror = { workspace = true }
+elementium-matrixrtc = { workspace = true }
+futures-util = { workspace = true }
+# Blocks on the transcoder's pump on its own thread.
+futures-lite = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 elementium-codec = { workspace = true }

@@ -80,7 +80,7 @@ impl TranscodeFeed {
     pub fn spawn_thread(pump: BoxFuture<'static, ()>) -> std::io::Result<()> {
         std::thread::Builder::new()
             .name("share-transcode".to_owned())
-            .spawn(move || bevy::tasks::block_on(pump))
+            .spawn(move || futures_lite::future::block_on(pump))
             .map(drop)
     }
 
@@ -221,7 +221,7 @@ mod tests {
 
         /// Run `source` through a transcode feed to its end; the feed is returned.
         fn through(&self, source: Arc<FakeEncodedShareSource>) -> Option<TranscodeFeed> {
-            let session = bevy::tasks::block_on(self.media.connect(SfuGrant {
+            let session = futures_lite::future::block_on(self.media.connect(SfuGrant {
                 url: "wss://sfu.invalid".to_owned(),
                 token: "t".to_owned(),
             }));
@@ -242,7 +242,7 @@ mod tests {
                 writer,
             };
             let (feed, pump) = TranscodeFeed::start(source, decoder, outputs);
-            bevy::tasks::block_on(pump);
+            futures_lite::future::block_on(pump);
             Some(feed)
         }
 
@@ -304,7 +304,7 @@ mod tests {
     fn stopping_stops_the_source() {
         let run = Run::new();
         let source = Arc::new(FakeEncodedShareSource::open());
-        let session = bevy::tasks::block_on(run.media.connect(SfuGrant {
+        let session = futures_lite::future::block_on(run.media.connect(SfuGrant {
             url: "wss://sfu.invalid".to_owned(),
             token: "t".to_owned(),
         }));
@@ -328,8 +328,8 @@ mod tests {
             outputs,
         );
         let feed: Box<dyn crate::share::feed::ShareFeed> = Box::new(feed);
-        assert!(bevy::tasks::block_on(feed.stop()).is_ok());
-        bevy::tasks::block_on(pump);
+        assert!(futures_lite::future::block_on(feed.stop()).is_ok());
+        futures_lite::future::block_on(pump);
         assert_eq!(
             elementium_platform::encoded_share::EncodedShareSource::end_reason(&*source),
             Some(EncodedShareEnd::Stopped)

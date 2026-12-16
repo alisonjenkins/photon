@@ -43,7 +43,7 @@ use thiserror::Error;
 
 use super::audio;
 use super::follow::{Follower, key_of};
-use super::indicator::{ShareIndicator, ShareIndicatorState};
+use photon_native::share::indicator::{ShareIndicator, ShareIndicatorState};
 use super::picker::{PickOutcome, SharePickError, pick_source};
 use super::publish::{ScreenShare, ShareEnd, ShareStartError};
 use crate::call::controls::{CallControls, ShareChange, ShareControl, ShareState, error_chain};

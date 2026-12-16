@@ -11,3 +11,4 @@ pub mod devices;
 
 #[cfg(target_os = "linux")]
 pub mod native_encoders;
+pub mod share;

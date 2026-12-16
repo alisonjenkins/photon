@@ -9353,10 +9353,16 @@ dependencies = [
 name = "photon-native"
 version = "0.1.0"
 dependencies = [
+ "elementium-codec",
+ "elementium-matrixrtc",
  "elementium-media",
  "elementium-platform",
  "elementium-types",
+ "futures-lite",
+ "futures-util",
+ "image",
  "photon-core",
+ "thiserror 2.0.21",
  "tracing",
 ]
 
