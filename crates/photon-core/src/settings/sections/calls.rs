@@ -1,0 +1,288 @@
+//! The calls page: how a tile shows who is speaking, whether camera video is decoded on the
+//! GPU, and the way to the device picker while a call is held.
+//!
+//! The core keeps the choices and publishes them as [`CallPrefs`] for the GUI, which draws
+//! the look and applies the GPU switch itself. The call service tells the page when a call
+//! is held, so the device button shows only then.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use photon_api::Observable;
+use photon_api::calls::{CallPrefs, CallStatus, CallVm, SpeakingLook};
+use photon_api::events::Surface;
+use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use serde::{Deserialize, Serialize};
+
+use crate::request_ui_wake;
+use crate::settings::{Applied, Setting, SettingsError, SettingsService};
+
+/// The page's place in the list.
+pub const PAGE: PageInfo = PageInfo {
+    id: "calls",
+    title: "Calls",
+    order: 30,
+};
+
+/// The row and button that open the device picker.
+pub const DEVICES: &str = "devices";
+const SPEAKING: &str = "speaking";
+const GPU_JPEG: &str = "gpu_jpeg";
+
+/// [`SpeakingLook`] as its file names it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SavedLook {
+    #[default]
+    Glow,
+    Edge,
+    Off,
+}
+
+impl From<SavedLook> for SpeakingLook {
+    fn from(saved: SavedLook) -> Self {
+        match saved {
+            SavedLook::Glow => Self::Glow,
+            SavedLook::Edge => Self::Edge,
+            SavedLook::Off => Self::Off,
+        }
+    }
+}
+
+impl From<SpeakingLook> for SavedLook {
+    fn from(look: SpeakingLook) -> Self {
+        match look {
+            SpeakingLook::Glow => Self::Glow,
+            SpeakingLook::Edge => Self::Edge,
+            SpeakingLook::Off => Self::Off,
+        }
+    }
+}
+
+/// The speaking look, in the file the Bevy page wrote before the page moved here.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct CallLook {
+    speaking: SavedLook,
+}
+
+impl Setting for CallLook {
+    const KEY: &'static str = "call_look";
+}
+
+/// The GPU switch, in the file the Bevy page wrote before the page moved here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct VideoPrefs {
+    gpu_jpeg_decode: bool,
+}
+
+impl Default for VideoPrefs {
+    fn default() -> Self {
+        Self {
+            gpu_jpeg_decode: true,
+        }
+    }
+}
+
+impl Setting for VideoPrefs {
+    const KEY: &'static str = "video_prefs";
+}
+
+/// The switch for GPU JPEG decoding. Offered only where there is a GPU path to switch.
+fn gpu_jpeg_row(on: bool) -> Row {
+    Row::toggle(GPU_JPEG, "Decode camera video on the GPU", on).hint(
+        "Most webcams send JPEG. The GPU can decode, scale and encode it with almost no CPU. \
+         Turn this off if your graphics driver misbehaves with the camera on; the CPU does \
+         the work instead. The PHOTON_GPU_JPEG=0 environment variable also turns it off.",
+    )
+}
+
+/// The rows for `prefs`, offering the device picker while a call is `held`.
+#[must_use]
+pub fn rows(prefs: CallPrefs, held: bool) -> Vec<Row> {
+    let selected = SpeakingLook::ALL
+        .iter()
+        .position(|candidate| *candidate == prefs.speaking)
+        .unwrap_or_default();
+    let devices = Row::note(DEVICES, "Microphone and camera");
+    let devices = if held {
+        devices
+            .hint("Switch what this call uses. Ctrl+Shift+G.")
+            .action(DEVICES, "Choose…")
+    } else {
+        devices.hint("Join a call to switch devices. Ctrl+Shift+G in a call.")
+    };
+    let mut rows = vec![
+        Row::choice(
+            SPEAKING,
+            "Speaking indicator",
+            SpeakingLook::ALL.map(SpeakingLook::label),
+            selected,
+        )
+        .hint("How a call tile shows that its person is talking."),
+        devices,
+    ];
+    if cfg!(target_os = "linux") {
+        rows.push(gpu_jpeg_row(prefs.gpu_jpeg_decode));
+    }
+    rows
+}
+
+/// Whether `call` is held: joining, in, or trying to get back into a call.
+#[must_use]
+pub const fn holds_call(call: &CallVm) -> bool {
+    !matches!(call.status, CallStatus::Idle | CallStatus::Leaving) && call.room.is_some()
+}
+
+/// Keeps the calls page and the [`CallPrefs`] in step with the kept choices and the call.
+#[derive(Debug)]
+pub struct CallsPage {
+    settings: Mutex<Arc<SettingsService>>,
+    /// Whether a call is held. Its lock is held while the page is shown, so two changes
+    /// racing cannot leave the older one on screen.
+    held: Mutex<bool>,
+    prefs: Observable<CallPrefs>,
+}
+
+impl CallsPage {
+    /// The page, shown at once in `settings` with the choices kept there and no call held.
+    #[must_use]
+    pub fn new(settings: Arc<SettingsService>) -> Self {
+        keep(&settings);
+        let page = Self {
+            prefs: Observable::new(prefs_in(&settings), request_ui_wake),
+            settings: Mutex::new(settings),
+            held: Mutex::new(false),
+        };
+        page.show(false);
+        page
+    }
+
+    /// Keep the choices in `settings`, and show the page there, from now on.
+    pub fn use_settings(&self, settings: Arc<SettingsService>) {
+        keep(&settings);
+        *self.settings.lock().unwrap_or_else(PoisonError::into_inner) = settings;
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        self.show(*held);
+        drop(held);
+    }
+
+    /// The choices a GUI applies itself.
+    #[must_use]
+    pub const fn prefs(&self) -> &Observable<CallPrefs> {
+        &self.prefs
+    }
+
+    /// The call changed; the device button follows whether one is held.
+    pub fn call(&self, call: &CallVm) {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = holds_call(call);
+        if *held != now {
+            *held = now;
+            self.show(*held);
+        }
+        drop(held);
+    }
+
+    /// Applies `edit` to `row`. A press of the device button returns the picker for the
+    /// frontend to open.
+    ///
+    /// # Errors
+    /// [`SettingsEditError::UnknownRow`] for a row or edit the page does not take, the device
+    /// button among them while no call is held; [`SettingsEditError::Save`] when the choice
+    /// could not be kept, though it still applies until the next start.
+    pub fn edit(&self, row: &str, edit: &Edit) -> Result<Option<Surface>, SettingsEditError> {
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
+        let saved = match (row, edit) {
+            (SPEAKING, Edit::Choose(index)) => match SpeakingLook::ALL.get(*index) {
+                Some(look) => settings.set(&CallLook {
+                    speaking: SavedLook::from(*look),
+                }),
+                None => return Err(unknown_row(row)),
+            },
+            (GPU_JPEG, Edit::Toggle(on)) if cfg!(target_os = "linux") => {
+                settings.set(&VideoPrefs {
+                    gpu_jpeg_decode: *on,
+                })
+            }
+            (DEVICES, Edit::Action(DEVICES)) if *held => {
+                tracing::debug!("calls page asked for the device picker");
+                return Ok(Some(Surface::DevicePicker));
+            }
+            _ => return Err(unknown_row(row)),
+        };
+        if !matches!(saved, Ok(Applied::Unchanged)) {
+            self.show(*held);
+        }
+        drop(held);
+        saved.map(|_| None).map_err(|error| saved_error(&error))
+    }
+
+    /// Shows the page and publishes the prefs, each only when it changed. The caller holds
+    /// the lock on [`Self::held`] and passes its value.
+    fn show(&self, held: bool) {
+        let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
+        let prefs = prefs_in(&settings);
+        settings.show(Page {
+            info: PAGE,
+            rows: rows(prefs, held),
+        });
+        if *self.prefs.snapshot() != prefs {
+            self.prefs.publish(prefs);
+        }
+    }
+}
+
+/// Keep the page's choices in `settings`, read from where it keeps its files.
+fn keep(settings: &SettingsService) {
+    settings.keep::<CallLook>();
+    settings.keep::<VideoPrefs>();
+}
+
+/// The choices kept in `settings`.
+fn prefs_in(settings: &SettingsService) -> CallPrefs {
+    let look = settings.value::<CallLook>().unwrap_or_default();
+    let video = settings.value::<VideoPrefs>().unwrap_or_default();
+    CallPrefs {
+        speaking: look.speaking.into(),
+        gpu_jpeg_decode: video.gpu_jpeg_decode,
+    }
+}
+
+fn unknown_row(row: &str) -> SettingsEditError {
+    SettingsEditError::UnknownRow {
+        page: PAGE.id.to_owned(),
+        row: row.to_owned(),
+    }
+}
+
+fn saved_error(error: &SettingsError) -> SettingsEditError {
+    SettingsEditError::Save {
+        page: PAGE.id.to_owned(),
+        reason: error.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::parse;
+
+    #[test]
+    fn the_files_read_as_the_bevy_page_wrote_them() {
+        let edge = parse::<CallLook>(br#"{"speaking": "edge"}"#);
+        assert_eq!(edge.ok().map(|look| look.speaking), Some(SavedLook::Edge));
+        let off = parse::<VideoPrefs>(br#"{"gpu_jpeg_decode": false}"#);
+        assert_eq!(off.ok().map(|video| video.gpu_jpeg_decode), Some(false));
+        assert_eq!(CallLook::KEY, "call_look");
+        assert_eq!(VideoPrefs::KEY, "video_prefs");
+    }
+
+    #[test]
+    fn every_look_round_trips_through_its_saved_name() {
+        for look in SpeakingLook::ALL {
+            assert_eq!(SpeakingLook::from(SavedLook::from(look)), look);
+        }
+    }
+}

@@ -41,6 +41,8 @@ pub enum Surface {
     Recovery,
     /// The card that confirms signing out.
     SignOut,
+    /// The picker that switches the microphone and camera of the call held.
+    DevicePicker,
 }
 
 /// Where the core delivers [`Event`]s. The core pushes from whichever thread the change

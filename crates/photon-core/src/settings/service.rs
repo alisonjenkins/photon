@@ -107,6 +107,8 @@ pub struct SettingsService {
     storage: Arc<dyn SettingsStorage>,
     dir: Option<PathBuf>,
     entries: Mutex<Vec<Box<dyn Entry>>>,
+    /// Values kept with no page of their own; a page the core builds shows them.
+    kept: Mutex<Vec<Box<dyn Any + Send>>>,
     vm: Observable<SettingsVm>,
 }
 
@@ -127,6 +129,7 @@ impl SettingsService {
             storage,
             dir,
             entries: Mutex::new(Vec::new()),
+            kept: Mutex::new(Vec::new()),
             vm: Observable::new(SettingsVm::default(), wake),
         }
     }
@@ -140,19 +143,7 @@ impl SettingsService {
     /// Adds `S`'s page, with its value read from storage. A file that cannot be read leaves
     /// the defaults, and says so. A page whose id is taken is not added.
     pub fn register<S: SettingsPage>(&self) {
-        let mut value = S::default();
-        if let Some(dir) = &self.dir {
-            match read::<S>(self.storage.as_ref(), dir) {
-                Ok(Some(read)) => {
-                    tracing::debug!(key = S::KEY, "settings.load");
-                    value = read;
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    tracing::warn!(key = S::KEY, %error, "settings.load failed; using the defaults");
-                }
-            }
-        }
+        let value = self.load::<S>();
         let mut entries = self.lock();
         if entries.iter().any(|entry| entry.info().id == S::PAGE.id) {
             tracing::warn!(
@@ -168,6 +159,62 @@ impl SettingsService {
         entries.insert(at, Box::new(Slot(value)));
         self.publish(&entries);
         drop(entries);
+    }
+
+    /// Keeps `S` with no page of its own, its value read from storage as [`Self::register`]
+    /// reads a page's. A page the core builds from it shows it. Keeping `S` twice keeps the
+    /// first.
+    pub fn keep<S: Setting>(&self) {
+        let value = self.load::<S>();
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.iter().any(|kept| kept.is::<S>()) {
+            tracing::warn!(key = S::KEY, "setting kept twice; keeping the first");
+            return;
+        }
+        kept.push(Box::new(value));
+        drop(kept);
+    }
+
+    /// Sets the kept `S` to `value` and writes it to storage.
+    /// [`Applied::NotMine`] when `S` is not kept.
+    ///
+    /// # Errors
+    /// [`SettingsError`] when the value could not be written; it is still set until the next
+    /// start.
+    pub fn set<S: Setting>(&self, value: &S) -> Result<Applied, SettingsError> {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(slot) = kept.iter_mut().find_map(|kept| kept.downcast_mut::<S>()) else {
+            return Ok(Applied::NotMine);
+        };
+        if Applied::of(slot, value.clone()) == Applied::Unchanged {
+            return Ok(Applied::Unchanged);
+        }
+        drop(kept);
+        if let Some(dir) = &self.dir {
+            write(self.storage.as_ref(), dir, value).inspect_err(|error| {
+                tracing::warn!(key = S::KEY, %error, "settings.save failed");
+            })?;
+        }
+        tracing::info!(key = S::KEY, "settings.saved");
+        Ok(Applied::Changed)
+    }
+
+    /// `S` as kept in storage, or its default when there is none or it cannot be read.
+    fn load<S: Setting>(&self) -> S {
+        let Some(dir) = &self.dir else {
+            return S::default();
+        };
+        match read::<S>(self.storage.as_ref(), dir) {
+            Ok(Some(read)) => {
+                tracing::debug!(key = S::KEY, "settings.load");
+                read
+            }
+            Ok(None) => S::default(),
+            Err(error) => {
+                tracing::warn!(key = S::KEY, %error, "settings.load failed; using the defaults");
+                S::default()
+            }
+        }
     }
 
     /// Shows `page`, which the core builds from its other state, in place of the page with
@@ -203,10 +250,18 @@ impl SettingsService {
 
     /// `S`'s current value, for the core's own use of it; `None` when `S` was not registered.
     /// A GUI reads the pages instead, through [`Self::vm`].
-    pub(crate) fn value<S: SettingsPage>(&self) -> Option<S> {
-        self.lock()
+    pub(crate) fn value<S: Setting>(&self) -> Option<S> {
+        let on_a_page = self
+            .lock()
             .iter()
-            .find_map(|entry| entry.value().downcast_ref::<S>().cloned())
+            .find_map(|entry| entry.value().downcast_ref::<S>().cloned());
+        on_a_page.or_else(|| {
+            self.kept
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .find_map(|kept| kept.downcast_ref::<S>().cloned())
+        })
     }
 
     /// See [`photon_api::settings::SettingsApi::edit_setting`].
@@ -291,6 +346,39 @@ mod tests {
             Some(NotificationPrefs { desktop: false })
         );
         assert_eq!(service.value::<SoundPrefs>(), None);
+    }
+
+    #[test]
+    fn a_kept_value_has_no_page_reads_back_as_set_and_is_there_at_the_next_start() {
+        let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+        let dir = Some(PathBuf::from("/data"));
+        let service = SettingsService::new(Arc::clone(&storage), dir.clone(), wake);
+        service.keep::<NotificationPrefs>();
+        assert!(
+            service.vm().snapshot().pages.is_empty(),
+            "a kept value shows no page of its own"
+        );
+        assert_eq!(
+            service.value::<NotificationPrefs>(),
+            Some(NotificationPrefs::default())
+        );
+
+        let off = NotificationPrefs { desktop: false };
+        assert!(matches!(service.set(&off), Ok(Applied::Changed)));
+        assert!(matches!(service.set(&off), Ok(Applied::Unchanged)));
+        assert_eq!(service.value::<NotificationPrefs>(), Some(off));
+
+        let next_start = SettingsService::new(storage, dir, wake);
+        next_start.keep::<NotificationPrefs>();
+        assert_eq!(next_start.value::<NotificationPrefs>(), Some(off));
+    }
+
+    #[test]
+    fn setting_a_value_that_is_not_kept_changes_nothing() {
+        let service = SettingsService::in_memory(wake);
+        let off = NotificationPrefs { desktop: false };
+        assert!(matches!(service.set(&off), Ok(Applied::NotMine)));
+        assert_eq!(service.value::<NotificationPrefs>(), None);
     }
 
     fn shown(id: &'static str, order: u16, value: &str) -> Page {

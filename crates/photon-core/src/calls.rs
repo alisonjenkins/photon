@@ -18,6 +18,7 @@ use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
 use crate::events::Events;
 use crate::request_ui_wake;
+use crate::settings::sections::calls::CallsPage;
 use crate::sounds::call_change;
 
 /// What a running call reports beyond [`CallVm`], and how often it changed.
@@ -62,6 +63,8 @@ pub struct CallShared {
     detail: Mutex<DetailSlot>,
     /// Where the join and leave sounds go.
     events: Arc<Events>,
+    /// The settings page that offers the device picker while a call is held.
+    page: Option<Arc<CallsPage>>,
 }
 
 impl std::fmt::Debug for CallShared {
@@ -83,18 +86,20 @@ impl CallShared {
     /// A service whose sounds go nowhere, for a frontend with no core of its own.
     #[must_use]
     pub fn new() -> Self {
-        Self::with_events(Arc::default())
+        Self::with_events(Arc::default(), None)
     }
 
-    /// A service that pushes the call's join and leave sounds to `events`.
+    /// A service that pushes the call's join and leave sounds to `events` and tells `page`
+    /// whether a call is held.
     #[must_use]
-    pub(crate) fn with_events(events: Arc<Events>) -> Self {
+    pub(crate) fn with_events(events: Arc<Events>, page: Option<Arc<CallsPage>>) -> Self {
         Self {
             vm: Observable::new(CallVm::default(), request_ui_wake),
             wiring: OnceLock::new(),
             task: Mutex::new(TaskSlot::default()),
             detail: Mutex::new(DetailSlot::default()),
             events,
+            page,
         }
     }
 
@@ -128,6 +133,9 @@ impl CallShared {
         slot.detail = detail;
         slot.revision = slot.revision.wrapping_add(1);
         drop(slot);
+        if let Some(page) = &self.page {
+            page.call(&vm);
+        }
         self.vm.publish(vm);
         if let Some(sound) = sound {
             self.events.play(sound);

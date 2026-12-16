@@ -75,7 +75,10 @@ mod tests {
     };
     use crate::timeline::{MarkRead, TimelineError, TimelineVm};
 
-    struct Fake(crate::Observable<crate::settings::SettingsVm>);
+    struct Fake(
+        crate::Observable<crate::settings::SettingsVm>,
+        crate::Observable<crate::calls::CallPrefs>,
+    );
     impl Sealed for Fake {}
     impl SessionApi for Fake {
         fn session(&self) -> &crate::Observable<SessionVm> {
@@ -308,6 +311,10 @@ mod tests {
             _: crate::settings::Edit,
         ) -> Result<(), crate::settings::SettingsEditError> {
             Ok(())
+        }
+
+        fn call_prefs(&self) -> &crate::Observable<crate::calls::CallPrefs> {
+            &self.1
         }
     }
     impl SoundsApi for Fake {}

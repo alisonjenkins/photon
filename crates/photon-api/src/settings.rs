@@ -187,6 +187,10 @@ pub trait SettingsApi: Sized {
     /// [`SettingsEditError`] when the page or row is unknown, or when the new value could not
     /// be kept; in that last case it still shows until the next start.
     fn edit_setting(&self, page: &str, row: &str, edit: Edit) -> Result<(), SettingsEditError>;
+
+    /// The calls page's choices a GUI applies itself: the speaking look its tiles draw and
+    /// whether it decodes camera video on the GPU.
+    fn call_prefs(&self) -> &Observable<crate::calls::CallPrefs>;
 }
 
 /// Every settings page, in the order the screen lists them.
