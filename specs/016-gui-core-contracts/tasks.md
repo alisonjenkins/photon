@@ -146,7 +146,8 @@ closes a PR; tasks between two PR markers land together.
   - Done as `crates/photon-native`: those modules plus the Bevy-free `share/*` publish path move with their unit tests; photon-bevy re-exports each at its old path. The integration tests stay in photon-bevy over those re-exports. `check-crate-boundaries.sh` keeps bevy, winit, iced and wgpu out of the crate.
 - [x] T067 After T065: point every caller of the moved call stack (photon-bevy's own modules and `crates/photon-bevy/tests`) at `photon_native` paths, then delete the re-exports T065 left at the old `photon-bevy` paths, so each item is defined in one crate and reached by one path **PR**
   - Done: photon-bevy's modules and `crates/photon-bevy/tests/*.rs` name `photon_native` paths directly, and the re-exports at the old paths are deleted.
-- [ ] T068 After T054: move the network-change rule (wait for the network to settle for `SETTLE`, then restart sync and send `NetworkChanged` to the call) into `photon-core`, and have `photon-bevy`'s `network.rs` and `photon-headless` both call it, so the rule has one owner **PR**
+- [x] T068 After T054: move the network-change rule (wait for the network to settle for `SETTLE`, then restart sync and send `NetworkChanged` to the call) into `photon-core`, and have `photon-bevy`'s `network.rs` and `photon-headless` both call it, so the rule has one owner **PR**
+  - Done: `photon_core::network` owns the settle timing (`NetworkSettle`) and the log line; photon-bevy and photon-headless call it and keep their own restart and `NetworkChanged` actions.
 - [x] T055 Re-run US1 measurements with the real core; update `measurements.md`
 
 ---
