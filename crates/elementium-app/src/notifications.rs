@@ -13,6 +13,7 @@ mod desktop;
 
 use bevy::prelude::*;
 use photon_api::events::Event;
+use photon_api::frontend::NotificationView;
 
 use crate::core_events::{CoreEvent, CoreEventsPlugin, CoreEventsSet};
 use crate::settings::sections::notifications::NotificationPrefs;
@@ -29,6 +30,14 @@ pub struct ShowNotification {
     pub title: String,
     pub body: String,
 }
+
+/// The Bevy GUI's notification view. Notices come in as [`Event::Notify`] and
+/// [`NotificationPlugin`] turns each into a [`ShowNotification`]; this only says the GUI
+/// shows them.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NotificationsPanel;
+
+impl NotificationView for NotificationsPanel {}
 
 /// Shows the core's notices. No rendering, no platform calls.
 #[derive(Debug, Default, Clone, Copy)]
