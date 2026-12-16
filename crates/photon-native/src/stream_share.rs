@@ -4,8 +4,8 @@
 //! and the stream's first picture, the source it opened. The screen track is published only
 //! once the source knows its picture size (after the first SPS), so receivers never see a
 //! blank tile; [`StreamShares::poll_start`] runs on the call's tick to catch that moment. The
-//! pump that moves frames to the call is handed to a spawner so the module carries no
-//! executor of its own; the default spawner is Bevy's I/O pool.
+//! pump that moves frames to the call is handed to the binary's spawner, so the module carries no
+//! executor and starts no thread of its own for it.
 //!
 //! While the call is up and nothing is shared, [`StreamShares::standby`] keeps the source open
 //! so OBS can connect before or after the user asks; its frames are thrown away until the ask
@@ -103,31 +103,13 @@ impl std::fmt::Debug for StreamShares {
     }
 }
 
-/// Runs `pump` on a thread of its own.
-#[cfg(not(target_arch = "wasm32"))]
-fn default_spawn(pump: BoxFuture<'static, ()>) {
-    if let Err(error) = std::thread::Builder::new()
-        .name("stream-share-pump".into())
-        .spawn(move || futures_lite::future::block_on(pump))
-    {
-        tracing::error!(%error, "the stream share's pump thread did not start");
-    }
-}
-
-/// The browser has no threads and a stream share never gets this far there.
-#[cfg(target_arch = "wasm32")]
-fn default_spawn(_pump: BoxFuture<'static, ()>) {
-    tracing::error!("a stream share cannot run its pump in the browser");
-}
-
 impl StreamShares {
-    /// Shares from `provider`, with each pump on a thread of its own. A binary that has an
-    /// executor passes it to [`Self::with_spawner`].
+    /// Shares from `provider`, running each pump with `spawn`, the binary's executor.
     #[must_use]
-    pub fn new(provider: Arc<dyn EncodedShareProvider>) -> Self {
+    pub fn new(provider: Arc<dyn EncodedShareProvider>, spawn: SpawnPump) -> Self {
         Self {
             provider,
-            spawn: Arc::new(default_spawn),
+            spawn,
             pending: None,
             asked: false,
             draining: None,
@@ -170,13 +152,6 @@ impl StreamShares {
                 tracing::warn!(%error, "no self-view for this share; it is sent all the same");
             })
             .ok()
-    }
-
-    /// Spawn pumps with `spawn` instead.
-    #[must_use]
-    pub fn with_spawner(mut self, spawn: SpawnPump) -> Self {
-        self.spawn = spawn;
-        self
     }
 
     /// What the user is told they share ("OBS").
