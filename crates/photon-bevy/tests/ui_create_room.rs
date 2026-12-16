@@ -225,6 +225,35 @@ fn enter_creates_the_room_opens_it_and_closes_the_dialog() {
 }
 
 #[test]
+fn the_dialog_opens_again_after_a_room_was_created() {
+    let client = fake();
+    let mut app = signed_in_app(&client);
+    open(&mut app);
+    type_into(&mut app, CreateRoomField::Name, "Plans");
+    tap(&mut app, &[KeyCode::Enter]);
+    assert!(run_until(&mut app, |w| !w
+        .resource::<OpenPanels>()
+        .create_room));
+    // The new room reaches the list while the dialog is shut.
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .rows()
+        .iter()
+        .any(|room| &*room.name == "Plans")));
+
+    open(&mut app);
+    for _ in 0..10 {
+        app.update();
+    }
+
+    assert!(
+        is_open(&app),
+        "the last creation's result does not close the fresh dialog"
+    );
+}
+
+#[test]
 fn a_blank_name_sends_nothing() {
     let client = fake();
     let mut app = signed_in_app(&client);
