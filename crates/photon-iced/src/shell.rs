@@ -19,6 +19,8 @@ use crate::IcedFrontend;
 pub enum Message {
     /// The core published something new.
     CoreChanged,
+    /// Close the window and end the app.
+    Quit,
 }
 
 /// The iced app: one core and the GUI that shows it.
@@ -58,9 +60,13 @@ impl<C: PhotonCore> Shell<C> {
                 // must wake the shell again.
                 ui_wake::frame_started();
                 self.refresh();
+                Task::none()
+            }
+            Message::Quit => {
+                tracing::info!("closing the window");
+                iced::exit()
             }
         }
-        Task::none()
     }
 
     #[must_use]
