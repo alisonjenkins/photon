@@ -10,6 +10,7 @@ use photon_api::frontend::{
     RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
 
+use crate::call::CallArea;
 use crate::room_list::RoomListArea;
 use crate::shell::Message;
 use crate::sign_in::SignInArea;
@@ -26,7 +27,7 @@ pub struct IcedFrontend {
     timeline: TimelineArea,
     composer: Unbuilt,
     encryption: Unbuilt,
-    call: Unbuilt,
+    call: CallArea,
     screen_share: Unbuilt,
     settings: Unbuilt,
     notifications: Unbuilt,
@@ -93,6 +94,7 @@ impl IcedFrontend {
         column![
             self.sign_in.view(),
             row![self.room_list.view(), self.timeline.view()].spacing(16),
+            self.call.view(),
         ]
         .spacing(8)
         .into()
@@ -110,7 +112,7 @@ impl Frontend for IcedFrontend {
     type Timeline = TimelineArea;
     type Composer = Unbuilt;
     type Encryption = Unbuilt;
-    type Call = Unbuilt;
+    type Call = CallArea;
     type ScreenShare = Unbuilt;
     type Settings = Unbuilt;
     type Notifications = Unbuilt;

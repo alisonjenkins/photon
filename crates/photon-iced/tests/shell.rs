@@ -19,7 +19,7 @@ fn the_window_names_each_area_this_gui_has_not_built() {
 
     for line in [
         "Composer: this GUI has not built this area yet",
-        "Call: this GUI has not built this area yet",
+        "Screen share: this GUI has not built this area yet",
         "Keymap: this GUI has not built this area yet",
     ] {
         assert!(ui.find(line).is_ok(), "the window does not show {line:?}");

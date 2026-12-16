@@ -9335,6 +9335,7 @@ version = "0.1.0"
 dependencies = [
  "elementium-client",
  "elementium-platform",
+ "elementium-types",
  "iced",
  "iced_test",
  "photon-api",
