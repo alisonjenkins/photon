@@ -13,6 +13,7 @@ use photon_api::frontend::{NotYetMoved, Unsupported};
 use photon_api::rooms::{RoomRow, RoomsVm};
 
 use crate::call::panel::CallPanel;
+use crate::notifications::NotificationsPanel;
 use crate::share::panel::ScreenSharePanel;
 use crate::ui::composer::ComposerPanel;
 use crate::ui::keymap::panel::KeymapPanel;
@@ -35,7 +36,7 @@ pub struct BevyFrontend {
     call: CallPanel,
     screen_share: ScreenSharePanel,
     settings: Pending,
-    notifications: Pending,
+    notifications: NotificationsPanel,
     keymap: KeymapPanel,
 }
 
@@ -51,7 +52,7 @@ impl BevyFrontend {
             call: CallPanel::new(),
             screen_share: ScreenSharePanel::new(),
             settings: Unsupported::new(),
-            notifications: Unsupported::new(),
+            notifications: NotificationsPanel,
             keymap: KeymapPanel::new(),
         }
     }
@@ -138,7 +139,7 @@ impl Frontend for BevyFrontend {
     type Call = CallPanel;
     type ScreenShare = ScreenSharePanel;
     type Settings = Pending;
-    type Notifications = Pending;
+    type Notifications = NotificationsPanel;
     type Keymap = KeymapPanel;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
@@ -218,8 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn only_sign_in_the_room_list_timeline_composer_encryption_call_screen_share_and_keymap_have_moved_behind_the_contract()
-     {
+    fn every_area_but_settings_has_moved_behind_the_contract() {
         assert_eq!(
             supported_areas::<BevyFrontend>(),
             vec![
@@ -230,6 +230,7 @@ mod tests {
                 "encryption",
                 "call",
                 "screen_share",
+                "notifications",
                 "keymap"
             ]
         );

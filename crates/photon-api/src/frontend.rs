@@ -220,6 +220,13 @@ pub trait SettingsView {
 }
 
 /// Desktop or in-app notifications.
+///
+/// A notice is an event, not state: it reaches the GUI as [`Event::Notify`] on the
+/// [`EventSink`] it attached, once, and nothing is left to show afterwards. So this view has
+/// no `show_*` method; a GUI implements it to say it shows notices.
+///
+/// [`Event::Notify`]: crate::events::Event::Notify
+/// [`EventSink`]: crate::events::EventSink
 pub trait NotificationView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
     const SUPPORTED: bool = true;

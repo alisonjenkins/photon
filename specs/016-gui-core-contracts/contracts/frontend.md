@@ -60,3 +60,5 @@ them. The GUI attaches one `EventSink` through `EventsApi::attach_events`; the c
 each `Event` to it from whichever thread the change happened on and then asks for a frame.
 The sink only hands the event to the GUI's own thread, which drains what came in when it
 wakes. The GUI never polls for events, and one pushed while no sink is attached is dropped.
+`NotificationView` therefore has no `show_*` method: a GUI implements it to say it shows
+the `Notify` events it drains, and `Unsupported` says it does not.
