@@ -154,3 +154,26 @@ SWAY=<path to sway> MEASURE_FOOTPRINT_SH=<path to measure-footprint.sh> \
 ```
 
 It needs `frontend/node_modules` (pnpm install) and a stopped docker stack: it starts the stack with the H.264-only override and stops it at the end.
+
+## T055 idle re-run with the real core (2026-12-15)
+
+Measured 2026-12-15T23:59:31Z to 2026-12-16T00:22:24Z on ali-desktop, with the same harness and method as the idle run above.
+
+Since that run (`ad62623a`), about 250 commits moved the app's logic into `photon-core`. Those include the call task and media pipeline, notification rules, sounds, keymap, on-screen text, pushed core events (T040a) and one diff per room change (T053). Both binaries are release `--features test-control` builds of `7055c279`.
+
+The harness changed in two ways. The seed sign-in now retries while the app's start-up session check runs, which also counts as a sign-in in progress. And a headless run now fails unless its log says "session restored". One earlier attempt measured a headless core that had found no saved session: nothing caught it, because headless has no control socket. That attempt is discarded. The cause was not reproduced in three later restart checks.
+
+| | headless, T020 | headless, T055 | Bevy, T020 | Bevy, T055 |
+|---|---|---|---|---|
+| RSS median / max | 111.3 / 111.4 MB | 113.1 / 113.1 MB | 744.4 / 744.5 MB | 744.3 / 744.4 MB |
+| PSS median / max | 105.6 / 105.7 MB | 107.3 / 107.4 MB | 705.9 / 709.9 MB | 708.4 / 708.4 MB |
+| Threads median / max | 46 / 46 | 46 / 46 | 90 / 90 | 90 / 90 |
+| CPU%, whole window | 2.99 | 2.08 | 0.77 | 0.61 |
+| CPU%, per 10 s interval median / max | 2.9 / 4.0 | 2.1 / 2.2 | 0.5 / 2.2 | 0.4 / 1.9 |
+
+- Memory and threads are unchanged within 2 MB, so moving the logic into the core cost nothing measurable at idle. Headless stays under the 150 MB target, at about 15% of the Bevy app's RSS.
+- Headless CPU fell from 2.99% to 2.08% of one core. Headless still ticks its fixed 50 ms loop, so the remaining cost is mostly that loop. Which commit lowered it was not measured.
+- At the end, the Bevy app was signed in, syncing and holding 206 rooms. Neither process held `/dev/snd` or had child processes.
+- One run each. The 1-minute load average was 2.75 at the start and 6.25 at the end, higher than in the T020 run. The caveats above still apply, including lavapipe for Bevy.
+
+Raw data: `measurements/headless-t055.csv`, `measurements/bevy-t055.csv`, `measurements/summary-t055.json`.
