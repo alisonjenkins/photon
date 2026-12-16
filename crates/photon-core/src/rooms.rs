@@ -5,15 +5,16 @@ use std::error::Error as _;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use elementium_client::{
-    ListDiff, Membership as PortMembership, RoomKind as PortKind, RoomPrivacy as PortPrivacy,
-    RoomSummary, UnreadCounts, apply_diffs,
+    CallMember, ListDiff, Membership as PortMembership, RoomKind as PortKind,
+    RoomPrivacy as PortPrivacy, RoomSummary, UnreadCounts, apply_diffs,
 };
 use photon_api::rooms::{
-    Activity, Membership, NewRoom, RoomKind, RoomRow, RoomsFailure, RoomsVm, UnreadBadge,
+    Activity, CallPerson, Membership, NewRoom, RoomKind, RoomRow, RoomsFailure, RoomsVm,
+    UnreadBadge,
 };
 use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
-use photon_api::{Observable, ObservableList, RoomId};
+use photon_api::{Observable, ObservableList, RoomId, UserId};
 
 use photon_api::events::Event;
 use photon_api::rooms::RoomsApi;
@@ -250,8 +251,21 @@ fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
         },
         unread: badge_of(summary.unread),
         mentions: saturate(summary.unread.highlights),
-        in_call: !summary.call.is_empty(),
+        avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
+        call: summary.call.iter().map(person_of).collect(),
         order_key: u32::try_from(index).unwrap_or(u32::MAX),
+    }
+}
+
+fn person_of(member: &CallMember) -> CallPerson {
+    let name = member.display_name.as_deref().unwrap_or_else(|| {
+        let id = member.user_id.trim_start_matches('@');
+        id.split_once(':').map_or(id, |(local, _)| local)
+    });
+    CallPerson {
+        user: UserId::new(member.user_id.as_str()),
+        name: Arc::from(name),
+        avatar: member.avatar.as_ref().map(|media| Arc::from(media.key())),
     }
 }
 

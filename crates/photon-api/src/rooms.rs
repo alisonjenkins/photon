@@ -7,7 +7,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::ids::RoomId;
+use crate::ids::{RoomId, UserId};
 use crate::observable::{Observable, ObservableList};
 use crate::session::{BoxFuture, Session, SignedIn};
 
@@ -50,10 +50,31 @@ pub struct RoomRow {
     pub kind: RoomKind,
     pub unread: UnreadBadge,
     pub mentions: u32,
-    /// Somebody is in the room's call.
-    pub in_call: bool,
+    /// The room's picture's `mxc://` URI, if it has one.
+    pub avatar: Option<Arc<str>>,
+    /// The people in the room's call, each once, this account included. Empty when no call is
+    /// going.
+    pub call: Arc<[CallPerson]>,
     /// The row's place in the list, from 0. The list is already in this order.
     pub order_key: u32,
+}
+
+impl RoomRow {
+    /// Somebody is in the room's call.
+    #[must_use]
+    pub fn in_call(&self) -> bool {
+        !self.call.is_empty()
+    }
+}
+
+/// One person in a room's call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallPerson {
+    pub user: UserId,
+    /// Their display name, or their id's local part when they have none.
+    pub name: Arc<str>,
+    /// Their picture's `mxc://` URI, if they set one.
+    pub avatar: Option<Arc<str>>,
 }
 
 /// Who can find and join a new room.
