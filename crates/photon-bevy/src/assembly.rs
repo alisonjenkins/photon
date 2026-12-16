@@ -24,19 +24,35 @@ use crate::ui::save_diagnostics::SaveDiagnosticsPlugin;
 use crate::ui::{self, ChatLogicPlugin, ChatViewPlugin};
 
 /// Why the real client cannot be built on this system.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum SetupError {
     #[error("This system has no secure place to keep your sign-in, so Photon cannot sign in.")]
     NoSecretStore,
     #[error("This system has no place to keep Photon's data.")]
     NoDataDir,
+    /// Another Photon has the store, or its lock could not be taken.
+    #[error(transparent)]
+    Store(#[from] photon_core::store_lock::StoreLockError),
+}
+
+impl SetupError {
+    /// The title of the dialog that says why Photon did not start.
+    #[must_use]
+    pub const fn title(&self) -> &'static str {
+        match self {
+            Self::Store(photon_core::store_lock::StoreLockError::AlreadyRunning { .. }) => {
+                "Photon is already running"
+            }
+            _ => "Photon cannot sign in on this system",
+        }
+    }
 }
 
 /// Build the real client over `secrets`, keeping its store at `store` and the signed-in
 /// account's metadata in `session_file`.
 ///
 /// # Errors
-/// [`SetupError`] when a needed piece is missing.
+/// [`SetupError`] when a needed piece is missing, or another Photon has the store.
 pub fn real_port_from(
     secrets: Option<Box<dyn SecretStore>>,
     store: Option<StoreLocation>,
@@ -49,7 +65,7 @@ pub fn real_port_from(
         store,
         device_name: elementium_types::product::DISPLAY_NAME.to_owned(),
         session_file,
-    }))
+    })?)
 }
 
 /// Build the real client over the platform's secret store and default locations.

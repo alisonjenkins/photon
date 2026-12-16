@@ -27,6 +27,9 @@ use super::{
     ThreadUpdate, TimelineUpdate, TypingUpdate, VerificationCommand, VerificationUpdate, cause,
 };
 use crate::session_meta::SessionMetaFile;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::store_lock::StoreLock;
+use crate::store_lock::StoreLockError;
 mod calls;
 mod encryption;
 mod messages;
@@ -107,6 +110,9 @@ struct Inner {
     room_opens: LatestWins,
     /// The same for `open_thread`; closing the thread, or opening a room, cancels it.
     thread_opens: LatestWins,
+    /// Declared last, so it is dropped after the session it guards.
+    #[cfg(not(target_arch = "wasm32"))]
+    _store_lock: StoreLock,
 }
 
 /// The real client behind [`ClientPort`](super::ClientPort). Cheap to clone; clones share one session.
@@ -122,16 +128,32 @@ impl std::fmt::Debug for RealPort {
 }
 
 impl RealPort {
-    #[must_use]
-    pub fn new(config: RealPortConfig) -> Self {
-        Self {
+    /// The real client over `config`, holding its store's lock for as long as it lives, so
+    /// no second Photon opens the same store.
+    ///
+    /// # Errors
+    /// [`StoreLockError::AlreadyRunning`] when another Photon holds the store;
+    /// [`StoreLockError::Lock`] when the lock cannot be taken.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(
+            clippy::unnecessary_wraps,
+            reason = "the browser's store has no lock, so only the native body can fail"
+        )
+    )]
+    pub fn new(config: RealPortConfig) -> Result<Self, StoreLockError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let store_lock = StoreLock::acquire(&config.store)?;
+        Ok(Self {
             inner: Arc::new(Inner {
                 config,
                 live: Mutex::new(None),
                 room_opens: LatestWins::default(),
                 thread_opens: LatestWins::default(),
+                #[cfg(not(target_arch = "wasm32"))]
+                _store_lock: store_lock,
             }),
-        }
+        })
     }
 }
 
@@ -463,6 +485,31 @@ mod tests {
             auth_kind: AuthKind::Password,
             oauth_client_id: None,
         }
+    }
+
+    fn port_over(store: &std::path::Path) -> Result<RealPort, StoreLockError> {
+        RealPort::new(RealPortConfig {
+            secrets: Arc::new(elementium_platform::fake::FakeSecretStore::default()),
+            store: store.to_path_buf(),
+            device_name: "Photon".to_owned(),
+            session_file: None,
+        })
+    }
+
+    #[test]
+    fn a_second_port_over_the_same_store_is_refused_until_the_first_is_gone() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let store = dir.path().join("store");
+        let first = port_over(&store).expect("the first port");
+
+        let second = port_over(&store);
+        assert!(
+            matches!(second, Err(StoreLockError::AlreadyRunning { .. })),
+            "a second port opened the same store: {second:?}"
+        );
+
+        drop(first);
+        assert!(port_over(&store).is_ok(), "the store stayed locked");
     }
 
     /// Hands work to a blocking thread when dropped, as the store's connection pool does.

@@ -49,10 +49,7 @@ fn main() -> AppExit {
         Ok(client) => client,
         Err(error) => {
             tracing::error!(%error, "cannot start");
-            explain(
-                "Photon cannot sign in on this system",
-                &error.to_string(),
-            );
+            explain(error.title(), &error.to_string());
             drop(logging);
             return AppExit::Error(NonZeroU8::MIN);
         }
