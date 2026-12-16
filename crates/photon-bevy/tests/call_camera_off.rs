@@ -7,8 +7,11 @@
     clippy::unwrap_used
 )]
 
+#[path = "support/call_wait.rs"]
+mod call_wait;
+use call_wait::run_until;
+
 use photon_bevy::call::members::CallMembersRes;
-use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
@@ -27,20 +30,6 @@ fn other_device(harness: &FakeCallHarness) -> ParticipantId {
         user_id: harness.own().user_id,
         device_id: "OTHERDEVICE".to_owned(),
     }
-}
-
-/// Updates until `done` holds, for at most eight seconds, so a broken owner fails the test
-/// instead of hanging it.
-fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(8);
-    while Instant::now() < deadline {
-        app.update();
-        if done(app.world()) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    false
 }
 
 fn has_camera_tile_of(w: &World, who: &ParticipantId) -> bool {
