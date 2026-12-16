@@ -8,86 +8,30 @@
 //! port.
 
 #[cfg(target_os = "linux")]
-pub mod keys;
-#[cfg(target_os = "linux")]
-pub mod page;
-#[cfg(target_os = "linux")]
 pub mod provider;
 
-use std::sync::{Arc, Mutex, PoisonError};
-
-use bevy::prelude::*;
-
-/// The port OBS is told to stream to unless the user picks another.
-pub const DEFAULT_PORT: u16 = 8189;
-
-/// The secret OBS presents as its bearer token. `Debug` never shows it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct StreamKey(String);
-
-impl StreamKey {
-    /// Wrap a key the caller generated and keeps in the secret store.
-    #[must_use]
-    pub const fn from_secret(secret: String) -> Self {
-        Self(secret)
-    }
-
-    /// The key itself, to give the endpoint or show the user to copy.
-    #[must_use]
-    pub fn expose(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Debug for StreamKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("StreamKey(<redacted>)")
-    }
-}
-
-/// What the user chose for sharing from OBS.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ObsWhipConfig {
-    /// On by default; the user can turn it off.
-    pub enabled: bool,
-    /// The loopback port the endpoint listens on while a share waits or runs.
-    pub port: u16,
-    /// `None` until the settings page has made one.
-    pub key: Option<StreamKey>,
-}
-
-impl Default for ObsWhipConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            port: DEFAULT_PORT,
-            key: None,
-        }
-    }
-}
-
-/// [`ObsWhipConfig`], shared between the settings page and the calls that read it.
-#[derive(Resource, Debug, Clone, Default)]
-pub struct ObsWhipShared(Arc<Mutex<ObsWhipConfig>>);
-
-impl ObsWhipShared {
-    /// The config as it is now.
-    #[must_use]
-    pub fn get(&self) -> ObsWhipConfig {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-
-    /// Replace the config; the next share asked for uses it.
-    pub fn set(&self, config: ObsWhipConfig) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = config;
-    }
-}
+#[cfg(target_os = "linux")]
+use std::sync::Arc;
 
 #[cfg(target_os = "linux")]
+use bevy::prelude::*;
+#[cfg(target_os = "linux")]
 use elementium_platform::SecretStore;
+#[cfg(target_os = "linux")]
+use photon_api::events::Event;
+#[cfg(target_os = "linux")]
+use photon_core::obs::keys::{SecretStreamKeys, StreamKeyStore};
+#[cfg(target_os = "linux")]
+pub use photon_core::obs::{DEFAULT_PORT, ObsWhipConfig, ObsWhipShared, StreamKey};
+#[cfg(target_os = "linux")]
+use photon_core::settings::sections::obs::ObsPage;
+
+#[cfg(target_os = "linux")]
+use crate::core_events::{CoreEvent, CoreEventsPlugin, CoreEventsSet};
+#[cfg(target_os = "linux")]
+use crate::runtime::AsyncBridge;
+#[cfg(target_os = "linux")]
+use crate::ui::text_select::CopyTextRequested;
 
 /// The client's handle on the secret store, and the OBS page's.
 #[cfg(target_os = "linux")]
@@ -105,50 +49,109 @@ pub fn share_secrets(secrets: Option<Box<dyn SecretStore>>) -> SharedSecrets {
     (client, shared)
 }
 
-/// Add the OBS settings page over `secrets`, and return the provider calls open when the
-/// user shares from OBS. Both read the same [`ObsWhipShared`].
+/// Start the core's OBS `page` over `secrets`, and return the provider calls open when the
+/// user shares from OBS. Both read the page's [`ObsWhipShared`].
 #[cfg(target_os = "linux")]
 pub fn install(
     app: &mut App,
     secrets: Option<Arc<dyn SecretStore>>,
+    page: Arc<ObsPage>,
 ) -> Arc<dyn elementium_platform::encoded_share::EncodedShareProvider> {
-    let shared = ObsWhipShared::default();
-    app.insert_resource(shared.clone());
-    app.add_plugins(page::ObsPagePlugin::new(secrets.map(
-        |store| -> Arc<dyn keys::StreamKeyStore> { Arc::new(keys::SecretStreamKeys::new(store)) },
-    )));
+    let shared = page.shared().clone();
+    app.add_plugins(ObsPlugin {
+        page,
+        keys: secrets
+            .map(|store| -> Arc<dyn StreamKeyStore> { Arc::new(SecretStreamKeys::new(store)) }),
+    });
     Arc::new(provider::WhipShareProvider::new(shared))
 }
 
-#[cfg(test)]
+/// Hands the core's OBS page the secret store and the runtime it reads the stream key on,
+/// and puts what the page copies on the clipboard.
+#[cfg(target_os = "linux")]
+struct ObsPlugin {
+    page: Arc<ObsPage>,
+    keys: Option<Arc<dyn StreamKeyStore>>,
+}
+
+/// The page and where its key is kept, until Startup hands them over.
+#[cfg(target_os = "linux")]
+#[derive(Resource)]
+struct ObsStart {
+    page: Arc<ObsPage>,
+    keys: Option<Arc<dyn StreamKeyStore>>,
+}
+
+#[cfg(target_os = "linux")]
+impl Plugin for ObsPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<CoreEventsPlugin>() {
+            app.add_plugins(CoreEventsPlugin);
+        }
+        app.insert_resource(ObsStart {
+            page: Arc::clone(&self.page),
+            keys: self.keys.clone(),
+        })
+        .add_message::<CopyTextRequested>()
+        .add_systems(Startup, start_page)
+        .add_systems(Update, copy.after(CoreEventsSet));
+    }
+}
+
+/// Read the kept key, or make one, on the async runtime. With no runtime the key has
+/// nowhere to be read from, which the page shows as having no store.
+#[cfg(target_os = "linux")]
+fn start_page(
+    mut commands: Commands,
+    start: Option<Res<ObsStart>>,
+    bridge: Option<Res<AsyncBridge>>,
+) {
+    let Some(start) = start else {
+        return;
+    };
+    if bridge.is_none() {
+        tracing::warn!("obs: no async runtime to read the stream key on");
+    }
+    let spawner = bridge.map(|bridge| bridge.spawner());
+    start.page.start(start.keys.clone().zip(spawner));
+    commands.remove_resource::<ObsStart>();
+}
+
+#[cfg(target_os = "linux")]
+fn copy(mut events: MessageReader<CoreEvent>, mut copies: MessageWriter<CopyTextRequested>) {
+    for CoreEvent(event) in events.read() {
+        if let Event::Copy(text) = event {
+            copies.write(CopyTextRequested(text.expose().to_owned()));
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::{ObsWhipConfig, ObsWhipShared, StreamKey};
+    use bevy::prelude::*;
+    use photon_api::events::{CopyText, Event};
+
+    use super::copy;
+    use crate::core_events::CoreEvent;
+    use crate::ui::text_select::CopyTextRequested;
 
     #[test]
-    fn on_by_default_on_the_default_port_with_no_key() {
-        let config = ObsWhipConfig::default();
-        assert!(config.enabled);
-        assert_eq!(config.port, 8189);
-        assert_eq!(config.key, None);
-    }
-
-    #[test]
-    fn a_change_is_seen_by_every_holder() {
-        let page = ObsWhipShared::default();
-        let call = page.clone();
-        page.set(ObsWhipConfig {
-            enabled: false,
-            ..ObsWhipConfig::default()
-        });
-        assert!(!call.get().enabled);
-    }
-
-    #[test]
-    fn the_key_never_reaches_debug_output() {
-        let config = ObsWhipConfig {
-            key: Some(StreamKey::from_secret("hunter2-secret".to_owned())),
-            ..ObsWhipConfig::default()
-        };
-        assert!(!format!("{config:?}").contains("hunter2"));
+    fn what_the_core_copies_goes_to_the_clipboard() {
+        let mut app = App::new();
+        app.add_message::<CoreEvent>()
+            .add_message::<CopyTextRequested>()
+            .add_systems(Update, copy);
+        app.world_mut()
+            .write_message(CoreEvent(Event::SaveDiagnostics));
+        app.world_mut()
+            .write_message(CoreEvent(Event::Copy(CopyText::new("the text".to_owned()))));
+        app.update();
+        let copies: Vec<String> = app
+            .world_mut()
+            .resource_mut::<Messages<CopyTextRequested>>()
+            .drain()
+            .map(|copy| copy.0)
+            .collect();
+        assert_eq!(copies, ["the text"]);
     }
 }

@@ -112,11 +112,19 @@ impl<S: SecretStore + Send + Sync> StreamKeyStore for SecretStreamKeys<S> {
     }
 }
 
-#[cfg(all(test, feature = "fake"))]
+#[cfg(test)]
 mod tests {
     use elementium_platform::fake::FakeSecretStore;
 
     use super::{SecretStreamKeys, generate, load_or_make, remake};
+
+    fn block_on<F: std::future::Future>(future: F) -> F::Output {
+        #[allow(clippy::expect_used)]
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a test runtime")
+            .block_on(future)
+    }
 
     #[test]
     fn a_key_is_64_hex_digits_and_differs_each_time() {
@@ -131,8 +139,8 @@ mod tests {
     #[test]
     fn the_first_use_makes_and_keeps_a_key_and_later_uses_read_it() {
         let store = SecretStreamKeys::new(FakeSecretStore::default());
-        let first = bevy::tasks::block_on(load_or_make(&store)).ok();
-        let again = bevy::tasks::block_on(load_or_make(&store)).ok();
+        let first = block_on(load_or_make(&store)).ok();
+        let again = block_on(load_or_make(&store)).ok();
         assert!(first.is_some());
         assert_eq!(first, again);
     }
@@ -140,9 +148,9 @@ mod tests {
     #[test]
     fn remaking_replaces_the_kept_key() {
         let store = SecretStreamKeys::new(FakeSecretStore::default());
-        let first = bevy::tasks::block_on(load_or_make(&store)).ok();
-        let second = bevy::tasks::block_on(remake(&store)).ok();
-        let kept = bevy::tasks::block_on(load_or_make(&store)).ok();
+        let first = block_on(load_or_make(&store)).ok();
+        let second = block_on(remake(&store)).ok();
+        let kept = block_on(load_or_make(&store)).ok();
         assert_ne!(first, second);
         assert_eq!(second, kept);
     }

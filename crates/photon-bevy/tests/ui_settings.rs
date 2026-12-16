@@ -163,17 +163,28 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
         .iter()
         .map(|page| page.info.id)
         .collect();
-    assert_eq!(
-        ids,
-        [
+    // The OBS page is Linux-only: only there can the app listen for OBS.
+    let expected: &[&str] = if cfg!(target_os = "linux") {
+        &[
+            "account",
+            "calls",
+            "notifications",
+            "sounds",
+            "obs",
+            "telemetry",
+            "shortcuts",
+        ]
+    } else {
+        &[
             "account",
             "calls",
             "notifications",
             "sounds",
             "telemetry",
-            "shortcuts"
+            "shortcuts",
         ]
-    );
+    };
+    assert_eq!(ids, expected);
     let account = app
         .world()
         .resource::<SettingsPages>()

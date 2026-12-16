@@ -78,7 +78,11 @@ fn main() -> AppExit {
     #[cfg(target_os = "linux")]
     // A `fake` build runs calls over the fakes, which share nothing from OBS.
     #[cfg_attr(feature = "fake", allow(unused_variables))]
-    let obs = photon_bevy::obs::install(&mut app, obs_secrets);
+    let obs = photon_bevy::obs::install(
+        &mut app,
+        obs_secrets,
+        std::sync::Arc::clone(handle.core().obs()),
+    );
     #[cfg(all(not(feature = "fake"), target_os = "linux"))]
     app.add_plugins(photon_bevy::call::owner::CallOwnerPlugin::new(
         photon_bevy::call::real::RealCallBuilder::new(handle.port()).with_stream_provider(obs),
