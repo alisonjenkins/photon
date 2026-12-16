@@ -20,17 +20,21 @@ pub fn sign_in_shows_the_rooms() {
     app.world_mut()
         .write_message(sign_in_request(USER, PASSWORD));
 
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
 
     let world = app.world();
     assert!(matches!(
         world.resource::<AuthState>(),
         AuthState::SignedIn(info) if info.user_id == USER
     ));
-    let rooms = &world.resource::<RoomsState>().rooms;
-    let names: Vec<_> = rooms.iter().map(|r| r.display_name.as_str()).collect();
+    let rooms = world.resource::<BevyFrontend>().shown_rooms().rows();
+    let names: Vec<_> = rooms.iter().map(|r| &*r.name).collect();
     assert_eq!(names, ["General", "Releases"]);
-    assert_eq!(rooms[1].unread.notifications, 3);
+    assert_eq!(rooms[1].unread, UnreadBadge::Count(3));
 }
 
 #[test]
@@ -49,8 +53,20 @@ pub fn a_session_the_homeserver_ends_returns_to_sign_in_with_the_reason() {
         world.resource::<SignInError>().0,
         Some(photon_api::session::SessionFailure::SessionEnded)
     ));
-    assert!(world.resource::<RoomsState>().rooms.is_empty());
-    assert!(!world.resource::<RoomsState>().loaded);
+    assert!(
+        world
+            .resource::<BevyFrontend>()
+            .shown_rooms()
+            .rows()
+            .is_empty()
+    );
+    assert!(
+        !world
+            .resource::<BevyFrontend>()
+            .shown_rooms()
+            .state()
+            .loaded
+    );
 }
 
 #[test]

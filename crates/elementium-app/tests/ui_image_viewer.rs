@@ -17,9 +17,10 @@ use std::time::{Duration, Instant};
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use elementium_app::client_bridge::{
-    ClientHandle, OpenRoomRequested, RoomsState, SignInRequested, TimelineState,
+    ClientHandle, OpenRoomRequested, SignInRequested, TimelineState,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::delete::{DeleteRequested, PendingDelete};
@@ -161,7 +162,11 @@ fn app() -> App {
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
         }));
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     open_room(&mut app, "!a:example.org");
     app
 }

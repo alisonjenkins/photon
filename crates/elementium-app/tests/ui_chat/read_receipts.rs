@@ -25,11 +25,15 @@ pub fn unread_room() -> FakeClient {
 
 pub fn unread_of(app: &App, room_id: &str) -> u64 {
     app.world()
-        .resource::<RoomsState>()
-        .rooms
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .rows()
         .iter()
-        .find(|room| room.room_id == room_id)
-        .map_or(u64::MAX, |room| room.unread.notifications)
+        .find(|room| room.id.as_str() == room_id)
+        .map_or(u64::MAX, |room| match room.unread {
+            UnreadBadge::Count(count) => u64::from(count),
+            UnreadBadge::None | UnreadBadge::Dot => 0,
+        })
 }
 
 #[test]
@@ -41,10 +45,14 @@ pub fn opening_a_room_marks_it_read_once_and_clears_its_count() {
     open(&mut app, "!a:example.org");
 
     assert!(run_until(&mut app, |w| {
-        w.resource::<RoomsState>()
-            .rooms
+        w.resource::<BevyFrontend>()
+            .shown_rooms()
+            .rows()
             .iter()
-            .any(|room| room.room_id == "!a:example.org" && room.unread.notifications == 0)
+            .any(|room| {
+                room.id.as_str() == "!a:example.org"
+                    && !matches!(room.unread, UnreadBadge::Count(_))
+            })
     }));
     for _ in 0..10 {
         app.update();

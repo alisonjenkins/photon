@@ -16,9 +16,10 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::text::EditableText;
 use elementium_app::client_bridge::{
-    ClientHandle, OpenRoomRequested, OutgoingState, RoomsState, SignInRequested, TimelineState,
+    ClientHandle, OpenRoomRequested, OutgoingState, SignInRequested, TimelineState,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::avatars::AvatarCache;
@@ -130,7 +131,11 @@ fn app_in_room(client: &FakeClient) -> (App, FakePort, Entity) {
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
         }));
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     open(&mut app, ROOM);
     let composer = app
         .world_mut()

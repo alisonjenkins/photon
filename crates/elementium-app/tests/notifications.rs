@@ -14,9 +14,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_app::client_bridge::{ClientHandle, RoomsState, SignInRequested};
+use elementium_app::client_bridge::{ClientHandle, SignInRequested};
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
 use elementium_app::core_events::CoreEvent;
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::notifications::{MENTIONED, NotificationPlugin, ShowNotification, unread_line};
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::settings::sections::notifications::NotificationPrefs;
@@ -113,7 +114,11 @@ fn signed_in_app() -> (App, FakePort) {
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
         }));
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     app.update();
     (app, port)
 }

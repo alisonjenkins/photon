@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use elementium_app::client_bridge::{
-    ClientHandle, RoomOpenState, RoomsState, SignInRequested, StartDmRequested,
-    StartVerificationRequested, VerificationFlow,
+    ClientHandle, RoomOpenState, SignInRequested, StartDmRequested, StartVerificationRequested,
+    VerificationFlow,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
 use elementium_app::frontend::BevyFrontend;
@@ -61,7 +61,11 @@ fn signed_in_app(client: &FakeClient) -> App {
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
         }));
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     app
 }
 

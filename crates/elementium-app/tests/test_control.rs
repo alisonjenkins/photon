@@ -28,6 +28,7 @@ use elementium_app::client_port::{
     CallsPort, EncryptionPort, MessagesPort, ReceiptsPort, RoomsPort, SessionPort, ThreadsPort,
     TypingPort,
 };
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::test_control::{
     ADDR_ENV, COMMAND_TIMEOUT, Command, ConfigError, ControlError, Reply, StateSnapshot, TOKEN_ENV,
@@ -131,7 +132,9 @@ fn signed_in_app(client: &FakeClient) -> App {
     let command = parse(&sign_in_line()).unwrap();
     run(&mut app, command).unwrap();
     assert!(run_until(&mut app, |w| w
-        .resource::<elementium_app::client_bridge::RoomsState>()
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
         .loaded));
     app
 }

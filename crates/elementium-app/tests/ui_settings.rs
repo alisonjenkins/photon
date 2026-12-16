@@ -17,9 +17,10 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use elementium_app::client_bridge::{
-    ClientHandle, OpenRoomRequested, RoomOpenState, RoomsState, SignInRequested,
+    ClientHandle, OpenRoomRequested, RoomOpenState, SignInRequested,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::notifications::NotificationPlugin;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::settings::sections::calls::{CallLook, SpeakingLook};
@@ -86,7 +87,11 @@ fn signed_in_app(client: &FakeClient, dir: Option<&Path>) -> App {
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
         }));
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     app.world_mut().write_message(OpenRoomRequested {
         room_id: ROOM.to_owned(),
     });

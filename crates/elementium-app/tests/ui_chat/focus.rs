@@ -194,7 +194,11 @@ pub fn enter_on_the_sign_in_button_submits_the_password_form() {
 
     tap(&mut app, &[KeyCode::Enter]);
 
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     assert_eq!(password_field_text(&mut app), "");
     assert!(matches!(
         app.world().resource::<AuthState>(),
@@ -209,7 +213,11 @@ pub fn space_on_the_sso_button_signs_in_with_sso_and_does_not_submit_the_form() 
 
     tap(&mut app, &[KeyCode::Space]);
 
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     assert!(matches!(
         app.world().resource::<AuthState>(),
         AuthState::SignedIn(info) if info.user_id == "@oauth:example.org"

@@ -15,15 +15,17 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use elementium_app::client_bridge::{
-    ClientHandle, OpenRoomRequested, RoomOpenState, RoomsState, SignInRequested,
+    ClientHandle, OpenRoomRequested, RoomOpenState, SignInRequested,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::focus::OpenPanels;
 use elementium_app::ui::keymap::shortcuts_help::ShortcutsHelpOpen;
 use elementium_client::fake::FakeClient;
 use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_api::rooms::UnreadBadge;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -67,10 +69,11 @@ fn open_room(world: &World) -> Option<String> {
 /// The list order, as the fake reports it.
 fn room_ids(app: &App) -> Vec<String> {
     app.world()
-        .resource::<RoomsState>()
-        .rooms
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .rows()
         .iter()
-        .map(|room| room.room_id.clone())
+        .map(|room| room.id.as_str().to_owned())
         .collect()
 }
 
@@ -91,8 +94,9 @@ fn signed_in(rooms: &[RoomSummary]) -> App {
         }));
     let count = rooms.len();
     assert!(run_until(&mut app, |w| w
-        .resource::<RoomsState>()
-        .rooms
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .rows()
         .len()
         == count));
     app
@@ -174,11 +178,12 @@ fn alt_shift_down_skips_to_the_next_unread_room() {
     let ids = room_ids(&app);
     let unread = app
         .world()
-        .resource::<RoomsState>()
-        .rooms
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .rows()
         .iter()
-        .find(|room| room.unread.notifications > 0)
-        .map(|room| room.room_id.clone())
+        .find(|room| matches!(room.unread, UnreadBadge::Count(_)))
+        .map(|room| room.id.as_str().to_owned())
         .unwrap();
     let at = ids.iter().position(|id| *id == unread).unwrap();
     // Start at the end away from the unread room so the jump passes read rooms.

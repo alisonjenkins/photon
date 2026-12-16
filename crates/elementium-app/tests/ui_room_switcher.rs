@@ -18,9 +18,10 @@ use elementium_app::call::controls::{CallControlMsg, CallControlRequest};
 use elementium_app::call::state::CallState;
 use elementium_app::call::{CallJoinRequested, CallStatus};
 use elementium_app::client_bridge::{
-    ClientHandle, OpenRoomRequested, RoomOpenState, RoomsState, SignInRequested,
+    ClientHandle, OpenRoomRequested, RoomOpenState, SignInRequested,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::focus::{FocusStop, OpenPanels, UiFocus};
@@ -108,8 +109,9 @@ fn in_a_call() -> App {
             password: Password::new(PASSWORD.to_owned()),
         }));
     assert!(run_until(&mut app, |w| w
-        .resource::<RoomsState>()
-        .rooms
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .rows()
         .len()
         == 2));
     open(&mut app, CALL_ROOM);

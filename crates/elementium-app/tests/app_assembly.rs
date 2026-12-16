@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use elementium_app::assembly::{self, SetupError, build, build_logic, real_port_from};
-use elementium_app::client_bridge::{AuthState, ClientHandle, RoomsState, SignInError};
+use elementium_app::client_bridge::{AuthState, ClientHandle, SignInError};
 use elementium_app::client_port::FakePort;
 use elementium_app::diagnostics_export::CallDiagnosticsLines;
 use elementium_app::frontend::BevyFrontend;
@@ -76,7 +76,11 @@ fn a_saved_session_is_restored_at_start_up_without_a_click() {
     sign_in_once(&client);
     let mut app = logic_app(&client);
 
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     assert!(matches!(
         app.world().resource::<AuthState>(),
         AuthState::SignedIn(info) if info.user_id == USER

@@ -43,7 +43,11 @@ pub fn submitting_the_form_signs_in_and_clears_the_password_field() {
 
     app.world_mut().write_message(SubmitSignIn);
 
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     assert_eq!(password_field_text(&mut app), "");
 }
 

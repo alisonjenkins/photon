@@ -15,10 +15,9 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use elementium_app::client_bridge::{
-    ClientHandle, RoomOpenState, RoomsActivity, RoomsState, SignInRequested,
-};
+use elementium_app::client_bridge::{ClientHandle, RoomOpenState, RoomsActivity, SignInRequested};
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::create_room::OpenCreateRoomRequested;
@@ -26,8 +25,8 @@ use elementium_app::ui::focus::{FocusStop, OpenPanels, UiFocus};
 use elementium_app::ui::start_dm::{
     OpenStartDmRequested, StartDmField, StartDmForm, StartDmFormError,
 };
-use elementium_client::RoomKind;
 use elementium_client::fake::{FakeClient, Operation};
+use photon_api::rooms::RoomKind;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -69,7 +68,11 @@ fn signed_in_app(client: &FakeClient) -> App {
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
         }));
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     app
 }
 
@@ -173,14 +176,15 @@ fn enter_starts_the_chat_opens_it_and_closes_the_dialog() {
     let room_id = open_room(app.world()).unwrap();
     let room = app
         .world()
-        .resource::<RoomsState>()
-        .rooms
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .rows()
         .iter()
-        .find(|room| room.room_id == room_id)
+        .find(|room| room.id.as_str() == room_id)
         .cloned()
         .unwrap();
     assert_eq!(room.kind, RoomKind::Direct);
-    assert_eq!(room.display_name, FRIEND);
+    assert_eq!(&*room.name, FRIEND);
     assert_eq!(typed(&mut app), "", "the field is cleared for next time");
     assert!(!stop(&app).is_start_dm());
 }
