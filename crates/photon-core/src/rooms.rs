@@ -25,11 +25,6 @@ use crate::client_port::{ClientPortError, RoomsPort};
 use crate::notifications::NotificationWatch;
 use crate::{Core, request_ui_wake};
 
-/// The room list as the port reports it, for the app code that still reads whole summaries
-/// (avatars, call members, rail). Not part of the contract: `photon-api` cannot name them.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RoomSummaries(pub Vec<RoomSummary>);
-
 #[derive(Debug, Default)]
 struct State {
     rooms: Vec<RoomSummary>,
@@ -44,7 +39,6 @@ struct State {
 pub struct RoomsShared {
     list: ObservableList<RoomRow>,
     vm: Observable<RoomsVm>,
-    summaries: Observable<RoomSummaries>,
     state: Mutex<State>,
 }
 
@@ -53,7 +47,6 @@ impl RoomsShared {
         Self {
             list: ObservableList::new(Vec::new(), request_ui_wake),
             vm: Observable::new(RoomsVm::default(), request_ui_wake),
-            summaries: Observable::new(RoomSummaries::default(), request_ui_wake),
             state: Mutex::new(State::default()),
         }
     }
@@ -66,8 +59,15 @@ impl RoomsShared {
         &self.vm
     }
 
-    pub const fn summaries(&self) -> &Observable<RoomSummaries> {
-        &self.summaries
+    /// How many messages the list counts unread in `room`; 0 when the room is not listed.
+    pub fn unread_in(&self, room: &str) -> u64 {
+        self.lock()
+            .rooms
+            .iter()
+            .find(|summary| summary.room_id == room)
+            .map_or(0, |summary| {
+                summary.unread.messages.max(summary.unread.notifications)
+            })
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -89,7 +89,6 @@ impl RoomsShared {
 
     fn publish_rooms(&self, rooms: &[RoomSummary]) {
         self.list.reconcile(rows_of(rooms));
-        self.summaries.publish(RoomSummaries(rooms.to_vec()));
     }
 
     /// Forget every room and result, so the next account starts clean.

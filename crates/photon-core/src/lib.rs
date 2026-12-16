@@ -50,7 +50,6 @@ use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
 use photon_api::{DraftId, EventId, Observable, RoomId, UserId, Volume};
-pub use rooms::RoomSummaries;
 use rooms::RoomsShared;
 #[cfg(feature = "fake")]
 pub use rooms::row_of;
@@ -105,12 +104,6 @@ impl<P> Core<P> {
     #[must_use]
     pub fn with_settings(self, settings: SettingsService) -> Self {
         Self { settings, ..self }
-    }
-
-    /// The rooms as the port reports them, for app code that still reads whole summaries.
-    #[must_use]
-    pub fn room_summaries(&self) -> &Observable<RoomSummaries> {
-        self.rooms.summaries()
     }
 
     /// The one place this core's call lives. A frontend wires it to run call tasks, and

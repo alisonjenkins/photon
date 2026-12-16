@@ -387,7 +387,6 @@ fn signing_out_empties_the_list_and_the_results() {
 
     assert!(core.room_list().snapshot().is_empty());
     assert_eq!(*core.rooms().snapshot(), RoomsVm::default());
-    assert!(core.room_summaries().snapshot().0.is_empty());
 }
 
 fn many_rooms(count: usize) -> Vec<RoomSummary> {
