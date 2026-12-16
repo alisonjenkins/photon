@@ -3,5 +3,6 @@
 //! built yet is `Unsupported<NotYetBuilt>`.
 
 pub mod frontend;
+pub mod shell;
 
 pub use frontend::IcedFrontend;

@@ -3,7 +3,10 @@
 //! Each spike task replaces one area's `Unsupported<NotYetBuilt>` here with the real view.
 
 use photon_api::Frontend;
-use photon_api::frontend::{NotYetBuilt, Unsupported};
+use photon_api::frontend::{
+    CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
+    RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
+};
 
 /// An area the iced GUI does not draw yet.
 type Unbuilt = Unsupported<NotYetBuilt>;
@@ -27,6 +30,54 @@ impl IcedFrontend {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The names of the areas this GUI does not draw yet, in window order.
+    #[must_use]
+    pub fn unbuilt(&self) -> Vec<&'static str> {
+        [
+            (
+                "Sign in",
+                <<Self as Frontend>::SignIn as SignInView>::SUPPORTED,
+            ),
+            (
+                "Rooms",
+                <<Self as Frontend>::RoomList as RoomListView>::SUPPORTED,
+            ),
+            (
+                "Timeline",
+                <<Self as Frontend>::Timeline as TimelineView>::SUPPORTED,
+            ),
+            (
+                "Composer",
+                <<Self as Frontend>::Composer as ComposerView>::SUPPORTED,
+            ),
+            (
+                "Encryption",
+                <<Self as Frontend>::Encryption as EncryptionView>::SUPPORTED,
+            ),
+            ("Call", <<Self as Frontend>::Call as CallView>::SUPPORTED),
+            (
+                "Screen share",
+                <<Self as Frontend>::ScreenShare as ScreenShareView>::SUPPORTED,
+            ),
+            (
+                "Settings",
+                <<Self as Frontend>::Settings as SettingsView>::SUPPORTED,
+            ),
+            (
+                "Notifications",
+                <<Self as Frontend>::Notifications as NotificationView>::SUPPORTED,
+            ),
+            (
+                "Keymap",
+                <<Self as Frontend>::Keymap as KeymapView>::SUPPORTED,
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, built)| !built)
+        .map(|(area, _)| area)
+        .collect()
     }
 }
 
