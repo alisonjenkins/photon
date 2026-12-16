@@ -15,7 +15,7 @@ fn signing_in_lists_the_joined_rooms() {
         .with_room(room("!random:example.org", "Random"), Vec::new());
     let mut shell = shell(client);
     support::sign_in(&mut shell);
-    send(&mut shell, Message::Tick);
+    send(&mut shell, Message::CoreChanged);
 
     for name in ["General", "Random"] {
         assert!(shows(&shell, name), "the room list does not show {name:?}");
@@ -30,10 +30,10 @@ fn opening_a_room_shows_its_messages() {
     );
     let mut shell = shell(client);
     support::sign_in(&mut shell);
-    send(&mut shell, Message::Tick);
+    send(&mut shell, Message::CoreChanged);
 
     click(&mut shell, "General");
-    send(&mut shell, Message::Tick);
+    send(&mut shell, Message::CoreChanged);
 
     assert!(shows(&shell, "hello there"), "the message is not shown");
     assert!(shows(&shell, "Bob"), "the sender is not shown");
@@ -43,7 +43,7 @@ fn opening_a_room_shows_its_messages() {
 fn the_timeline_asks_for_a_room_before_one_is_open() {
     let mut shell = shell(client().with_room(room(GENERAL, "General"), Vec::new()));
     support::sign_in(&mut shell);
-    send(&mut shell, Message::Tick);
+    send(&mut shell, Message::CoreChanged);
 
     assert!(
         shows(&shell, "Pick a room."),

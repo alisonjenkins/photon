@@ -19,7 +19,7 @@ fn a_saved_session_is_restored_at_start_and_lists_the_rooms() {
     let (core, signed_out) = Core::new(FakePort::new(client));
     let (mut restoring, task) = Shell::restoring(Arc::new(core), signed_out);
     run(&mut restoring, task);
-    send(&mut restoring, Message::Tick);
+    send(&mut restoring, Message::CoreChanged);
 
     assert!(
         shows(&restoring, "General"),

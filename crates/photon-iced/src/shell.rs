@@ -5,7 +5,6 @@
 //! view-model that moved into the [`IcedFrontend`], and `view()` draws what the frontend holds.
 
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use elementium_platform::ui_wake;
 use iced::widget::{column, text};
@@ -33,8 +32,6 @@ pub enum Message {
     SignInFinished(Handoff<Result<Session<SignedIn>, SignInFailed>>),
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
-    /// Time to drain the core's room list and timeline updates.
-    Tick,
     /// The room list stream opened, or could not.
     RoomListStarted(Result<(), RoomsFailure>),
     /// The user picked a room.
@@ -42,9 +39,6 @@ pub enum Message {
     /// A room finished opening, or could not.
     RoomOpened(Result<RoomId, RoomsFailure>),
 }
-
-/// How often a signed-in shell drains the core's room list and timeline: about one frame.
-const TICK: Duration = Duration::from_millis(16);
 
 /// A value that is not `Clone`, carried in a message, which iced needs to be `Clone`. The
 /// first `take` gets it; every clone shares the one slot.
@@ -150,6 +144,7 @@ impl<C: PhotonCore> Shell<C> {
                 // Everything published before this point is copied below; a later change
                 // must wake the shell again.
                 ui_wake::frame_started();
+                self.drain();
                 self.refresh();
                 Task::none()
             }
@@ -192,19 +187,13 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 Task::none()
             }
-            Message::Tick => {
-                if let Held::SignedIn(session) = &self.session {
-                    self.core.poll_room_list(session);
-                    self.core.pump();
-                }
-                self.refresh();
-                Task::none()
-            }
             Message::RoomListStarted(result) => {
                 match result {
                     Ok(()) => tracing::info!("room list opened"),
                     Err(failure) => tracing::warn!(%failure, "room list not opened"),
                 }
+                self.drain();
+                self.refresh();
                 Task::none()
             }
             Message::OpenRoom(room) => self.open_room(room),
@@ -213,6 +202,8 @@ impl<C: PhotonCore> Shell<C> {
                     Ok(room) => tracing::info!(%room, "room opened"),
                     Err(failure) => tracing::warn!(%failure, "room not opened"),
                 }
+                self.drain();
+                self.refresh();
                 Task::none()
             }
         }
@@ -261,14 +252,19 @@ impl<C: PhotonCore> Shell<C> {
         lines.into()
     }
 
-    /// A message each time the core asks the UI to wake, and a tick while signed in, since
-    /// the room list and timeline arrive only when drained.
+    /// A message each time the core asks the UI to wake. The room list and timeline need no
+    /// timer: draining them leaves a waker that wakes the UI when the next batch arrives.
     pub fn subscription(&self) -> Subscription<Message> {
-        let wakes = Subscription::run(core_wakes);
-        if matches!(self.session, Held::SignedIn(_)) {
-            Subscription::batch([wakes, iced::time::every(TICK).map(|_| Message::Tick)])
-        } else {
-            wakes
+        Subscription::run(core_wakes)
+    }
+
+    /// Take what the client has queued for the room list and the open room. Each feed found
+    /// empty wakes the UI when its next batch arrives, so a freshly opened feed must be
+    /// drained once to start that.
+    fn drain(&self) {
+        if let Held::SignedIn(session) = &self.session {
+            self.core.poll_room_list(session);
+            self.core.pump();
         }
     }
 
