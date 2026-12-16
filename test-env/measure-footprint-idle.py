@@ -232,7 +232,11 @@ def measure(name, binary, base_env, seed, work, out, secs, passphrase, rooms, be
         time.sleep(WARMUP_S)
         if proc.poll() is not None:
             raise RuntimeError(f"{name} exited early with {proc.returncode}")
-        csv = out / f"{name}.csv"
+        if not bevy and "session restored" not in (root / f"{name}.log").read_text(errors="replace"):
+            # Without a control socket the log is the only sign that the headless core
+            # restored the seeded session; a signed-out core would measure as idle too.
+            raise RuntimeError(f"{name} did not restore the seeded session; see {root / name}.log")
+        csv =out / f"{name}.csv"
         with open(csv, "w") as f:
             res = subprocess.run([str(SAMPLER), str(proc.pid), str(secs)], stdout=f,
                                  env=dict(os.environ, MEASURE_INTERVAL="10"))
