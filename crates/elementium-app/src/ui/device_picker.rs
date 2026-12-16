@@ -11,9 +11,9 @@ mod view;
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 
-use crate::call::CallStatus;
 use crate::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use crate::client_bridge::AuthState;
+use crate::frontend::{BevyFrontend, ShownCall};
 use crate::ui::call_bar::held_call_room;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
@@ -132,7 +132,7 @@ impl Plugin for DevicePickerPlugin {
             .add_message::<CallControlMsg>()
             .init_resource::<Keymap>()
             .init_resource::<DevicePicker>()
-            .init_resource::<CallStatus>()
+            .init_resource::<BevyFrontend>()
             .init_resource::<ControlsStatus>()
             .add_systems(
                 Update,
@@ -182,13 +182,13 @@ fn shortcut_and_escape(
 fn close_picker(
     mut closes: MessageReader<CloseDevicePicker>,
     auth: Res<AuthState>,
-    call: Res<CallStatus>,
+    call: ShownCall,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
 ) {
     let asked = closes.read().count() > 0;
-    let gone = !matches!(*auth, AuthState::SignedIn(_)) || held_call_room(&call).is_none();
+    let gone = !matches!(*auth, AuthState::SignedIn(_)) || held_call_room(call.vm()).is_none();
     if panels.device_picker && (asked || gone) {
         close(&mut panels, &mut focus, &mut input);
     }
@@ -199,7 +199,7 @@ fn close_picker(
 fn open_picker(
     mut requests: MessageReader<OpenDevicePickerRequested>,
     auth: Res<AuthState>,
-    call: Res<CallStatus>,
+    call: ShownCall,
     controls: Res<ControlsStatus>,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
@@ -211,7 +211,7 @@ fn open_picker(
         return;
     }
     if !matches!(*auth, AuthState::SignedIn(_))
-        || held_call_room(&call).is_none()
+        || held_call_room(call.vm()).is_none()
         || panels.gate != GateStops::Open
         || panels.create_room
         || panels.start_dm

@@ -13,9 +13,9 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use elementium_client::{BackupStatus, EncryptionStatus, RecoveryStatus};
 
-use crate::call::CallStatus;
 use crate::call::controls::{CallControlMsg, CallControlRequest};
 use crate::client_bridge::{AuthState, SignOutRequested};
+use crate::frontend::{BevyFrontend, ShownCall};
 use crate::ui::call_bar::held_call_room;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
@@ -72,7 +72,7 @@ impl Plugin for SignOutPlugin {
             .add_message::<CallControlMsg>()
             .init_resource::<Keymap>()
             .init_resource::<SignOutCard>()
-            .init_resource::<CallStatus>()
+            .init_resource::<BevyFrontend>()
             .add_systems(
                 Update,
                 (
@@ -192,7 +192,7 @@ fn handle_keys(
 fn confirm(
     mut confirms: MessageReader<ConfirmSignOut>,
     panels: Res<OpenPanels>,
-    call: Res<CallStatus>,
+    call: ShownCall,
     time: Res<Time>,
     mut card: ResMut<SignOutCard>,
     mut leaves: MessageWriter<CallControlMsg>,
@@ -201,7 +201,7 @@ fn confirm(
     if confirms.read().count() == 0 || !panels.sign_out || *card != SignOutCard::Asking {
         return;
     }
-    if let Some(room_id) = held_call_room(&call) {
+    if let Some(room_id) = held_call_room(call.vm()) {
         tracing::info!(%room_id, "leaving the call before signing out");
         leaves.write(CallControlMsg::from(CallControlRequest::Leave));
         *card = SignOutCard::LeavingCall {
@@ -217,7 +217,7 @@ fn confirm(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn finish_leaving_call(
-    call: Res<CallStatus>,
+    call: ShownCall,
     time: Res<Time>,
     mut card: ResMut<SignOutCard>,
     mut sign_outs: MessageWriter<SignOutRequested>,
@@ -226,7 +226,7 @@ fn finish_leaving_call(
     let SignOutCard::LeavingCall { since } = *card else {
         return;
     };
-    let left = held_call_room(&call).is_none();
+    let left = held_call_room(call.vm()).is_none();
     let waited = time.elapsed().saturating_sub(since);
     if let Some(mut next) = next {
         // Sign out on time even if the call never answers.

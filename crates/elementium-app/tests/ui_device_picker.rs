@@ -13,9 +13,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_app::call::CallStatus;
 use elementium_app::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
-use elementium_app::call::state::CallState;
 use elementium_app::client_bridge::{ClientHandle, SignInRequested};
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
 use elementium_app::frontend::BevyFrontend;
@@ -26,6 +24,9 @@ use elementium_app::ui::focus::{FocusStop, OpenPanels, UiFocus};
 use elementium_client::fake::FakeClient;
 use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
 use elementium_types::{MediaDevice, MediaDeviceKind};
+use photon_api::Frontend;
+use photon_api::calls::{CallStatus, CallVm};
+use photon_api::frontend::CallView;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -92,12 +93,7 @@ fn in_a_call() -> App {
         .rows()
         .len()
         == 1));
-    *app.world_mut().resource_mut::<CallStatus>() =
-        CallStatus(elementium_app::call::CoreCallStatus {
-            room_id: Some(CALL_ROOM.to_owned()),
-            state: CallState::Connected,
-            participants: 2,
-        });
+    show_call(&mut app, CallStatus::Connected);
     app.update();
     app
 }
@@ -232,7 +228,7 @@ fn escape_closes_the_picker_without_switching() {
 #[test]
 fn the_picker_does_not_open_out_of_a_call() {
     let mut app = in_a_call();
-    app.world_mut().resource_mut::<CallStatus>().state = CallState::Idle;
+    show_call(&mut app, CallStatus::Idle);
     app.update();
 
     open_picker(&mut app);
@@ -246,8 +242,20 @@ fn leaving_the_call_closes_the_picker() {
     let mut app = in_a_call();
     open_picker(&mut app);
 
-    app.world_mut().resource_mut::<CallStatus>().state = CallState::Idle;
+    show_call(&mut app, CallStatus::Idle);
     app.update();
 
     assert!(!app.world().resource::<OpenPanels>().device_picker);
+}
+
+/// Shows the GUI the call in `CALL_ROOM`, as the core does when it publishes one.
+fn show_call(app: &mut App, status: CallStatus) {
+    app.world_mut()
+        .resource_mut::<BevyFrontend>()
+        .call()
+        .show_call(&CallVm {
+            status,
+            room: Some(photon_api::RoomId::new(CALL_ROOM)),
+            ..CallVm::default()
+        });
 }

@@ -5,8 +5,8 @@ use bevy::prelude::*;
 use bevy::ui::UiTargetCamera;
 
 use super::{RoomSwitcher, switcher_label};
-use crate::call::CallStatus;
 use crate::client_bridge::AuthState;
+use crate::frontend::ShownCall;
 use crate::frontend::ShownRooms;
 use crate::ui::call_bar::held_call_room;
 use crate::ui::fit::FitToView;
@@ -135,11 +135,11 @@ fn spawn_view(
 fn show_rows(
     mut rooms: ShownRooms,
     switcher: Res<RoomSwitcher>,
-    call: Res<CallStatus>,
+    mut call: ShownCall,
     mut rows: Query<(&Row, &Children, &mut BackgroundColor, &mut BorderColor)>,
     mut texts: Query<&mut Text>,
 ) {
-    if !(rooms.changed() || switcher.is_changed() || call.is_changed()) {
+    if !(rooms.changed() || switcher.is_changed() || call.changed()) {
         return;
     }
     let selected = switcher
@@ -147,7 +147,7 @@ fn show_rows(
         .as_deref()
         .and_then(|id| rooms.rows().iter().position(|room| room.id.as_str() == id));
     let start = window_start(rooms.rows().len(), selected, ROWS);
-    let call_room = held_call_room(&call);
+    let call_room = held_call_room(call.vm());
     for (Row(slot), children, mut fill, mut border) in &mut rows {
         let index = start.saturating_add(*slot);
         let room = rooms.rows().get(index);

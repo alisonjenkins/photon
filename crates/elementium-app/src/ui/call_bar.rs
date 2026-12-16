@@ -1,7 +1,7 @@
 //! The in-call control bar: mic, camera, screen share, the share's audio, following the playing
 //! tab and leave.
 //!
-//! [`view_model`] turns [`CallStatus`] and [`ControlsStatus`] into the buttons the bar shows,
+//! [`view_model`] turns the [`CallVm`] the core shows and [`ControlsStatus`] into the buttons the bar shows,
 //! with no Bevy rendering in it, so tests read what the user would read. Every button's state
 //! comes from the controls' own status, never from a local guess: a press asks for the opposite
 //! of what the status says and the next status shows whether it happened.
@@ -45,12 +45,13 @@ use photon_core::strings;
 use std::time::Duration;
 
 use bevy::prelude::*;
+use photon_api::calls::{CallStatus, CallVm};
 
+use crate::call::CallJoinRequested;
 use crate::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use crate::call::presence::{CallPresence, hint_text};
-use crate::call::state::CallState;
-use crate::call::{CallJoinRequested, CallStatus};
 use crate::client_bridge::{OpenRoomRequested, RoomOpenState};
+use crate::frontend::{BevyFrontend, ShownCall};
 use crate::share::indicator::{AudioIndicator, ShareIndicatorState, VideoIndicator};
 use crate::ui::focus::{FocusSet, FocusStop, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
@@ -286,11 +287,12 @@ pub struct CallBarView {
 /// to act on. The audio button shows only while [`offers_share_audio`], and "Follow tab" only
 /// while [`offers_follow_tab`].
 #[must_use]
-pub fn view_model(call: &CallStatus, controls: &ControlsStatus) -> Option<CallBarView> {
-    let actions: &[CallBarAction] = match call.state {
-        CallState::Idle | CallState::Leaving(_) => return None,
-        CallState::Joining(_) | CallState::Failed(_) => &[CallBarAction::Leave],
-        CallState::Connected | CallState::Reconnecting { .. } => &CallBarAction::ALL,
+pub fn view_model(call: &CallVm, controls: &ControlsStatus) -> Option<CallBarView> {
+    // No wildcard: a new status must be placed here before the GUI compiles (SC-004).
+    let actions: &[CallBarAction] = match call.status {
+        CallStatus::Idle | CallStatus::Leaving => return None,
+        CallStatus::Joining | CallStatus::Failed(_) => &[CallBarAction::Leave],
+        CallStatus::Connected | CallStatus::Reconnecting { .. } => &CallBarAction::ALL,
     };
     Some(CallBarView {
         buttons: actions
@@ -312,10 +314,10 @@ pub fn view_model(call: &CallStatus, controls: &ControlsStatus) -> Option<CallBa
 /// A room whose messages are still loading counts: a call needs the room and its call state,
 /// not its timeline, so the button does not wait for the messages.
 #[must_use]
-pub fn joinable_room<'a>(call: &CallStatus, room: &'a RoomOpenState) -> Option<&'a str> {
-    match (&call.state, room) {
-        (CallState::Idle, RoomOpenState::Open(opened)) => Some(opened.room_id.as_str()),
-        (CallState::Idle, RoomOpenState::Opening { room_id }) => Some(room_id.as_str()),
+pub const fn joinable_room<'a>(call: &CallVm, room: &'a RoomOpenState) -> Option<&'a str> {
+    match (&call.status, room) {
+        (CallStatus::Idle, RoomOpenState::Open(opened)) => Some(opened.room_id.as_str()),
+        (CallStatus::Idle, RoomOpenState::Opening { room_id }) => Some(room_id.as_str()),
         _ => None,
     }
 }
@@ -323,18 +325,18 @@ pub fn joinable_room<'a>(call: &CallStatus, room: &'a RoomOpenState) -> Option<&
 /// The room of the call held while another room is open, or `None` when no call is held or its
 /// room is the one open.
 #[must_use]
-pub fn call_elsewhere<'a>(call: &'a CallStatus, room: &RoomOpenState) -> Option<&'a str> {
+pub fn call_elsewhere<'a>(call: &'a CallVm, room: &RoomOpenState) -> Option<&'a str> {
     let call_room = held_call_room(call)?;
     (open_room_id(room) != Some(call_room)).then_some(call_room)
 }
 
 /// The room a call is held in: any state but idle or leaving.
 #[must_use]
-pub fn held_call_room(call: &CallStatus) -> Option<&str> {
-    if matches!(call.state, CallState::Idle | CallState::Leaving(_)) {
+pub fn held_call_room(call: &CallVm) -> Option<&str> {
+    if matches!(call.status, CallStatus::Idle | CallStatus::Leaving) {
         return None;
     }
-    call.room_id.as_deref()
+    call.room.as_ref().map(photon_api::RoomId::as_str)
 }
 
 /// The room on screen, open or on its way, refused or an invite.
@@ -352,7 +354,7 @@ pub const fn open_room_id(room: &RoomOpenState) -> Option<&str> {
 /// Opening the call's room again, while [`call_elsewhere`] has one. The shortcut and the header
 /// button both go through this.
 #[must_use]
-pub fn back_to_call_request(call: &CallStatus, room: &RoomOpenState) -> Option<OpenRoomRequested> {
+pub fn back_to_call_request(call: &CallVm, room: &RoomOpenState) -> Option<OpenRoomRequested> {
     call_elsewhere(call, room).map(|room_id| OpenRoomRequested {
         room_id: room_id.to_owned(),
     })
@@ -362,7 +364,7 @@ pub fn back_to_call_request(call: &CallStatus, room: &RoomOpenState) -> Option<O
 /// that room already has a call going, from `presence`.
 #[must_use]
 pub fn join_hint(
-    call: &CallStatus,
+    call: &CallVm,
     room: &RoomOpenState,
     presence: &CallPresence,
     keymap: &Keymap,
@@ -377,7 +379,7 @@ pub fn join_hint(
 /// else "Start call". While [`call_elsewhere`] has one: "Back to call".
 #[must_use]
 pub fn join_label(
-    call: &CallStatus,
+    call: &CallVm,
     room: &RoomOpenState,
     presence: &CallPresence,
 ) -> Option<&'static str> {
@@ -425,7 +427,7 @@ pub fn hit_test(areas: &CallBarHitAreas, point: Vec2) -> Option<CallBarTarget> {
 #[must_use]
 pub fn press_request(
     action: CallBarAction,
-    call: &CallStatus,
+    call: &CallVm,
     controls: &ControlsStatus,
 ) -> Option<CallControlRequest> {
     view_model(call, controls)?
@@ -449,7 +451,7 @@ pub enum CallShortcut {
 /// room, or leave it from its own room. `None` while none of those is offered.
 #[must_use]
 pub fn call_shortcut_request(
-    call: &CallStatus,
+    call: &CallVm,
     room: &RoomOpenState,
     controls: &ControlsStatus,
 ) -> Option<CallShortcut> {
@@ -467,7 +469,7 @@ pub fn call_shortcut_request(
 /// The join the open room allows, or `None` while [`joinable_room`] has no room. The shortcut and
 /// the click both go through this.
 #[must_use]
-pub fn join_request(call: &CallStatus, room: &RoomOpenState) -> Option<CallJoinRequested> {
+pub fn join_request(call: &CallVm, room: &RoomOpenState) -> Option<CallJoinRequested> {
     joinable_room(call, room).map(|room_id| CallJoinRequested {
         room_id: room_id.to_owned(),
     })
@@ -497,7 +499,7 @@ impl Plugin for CallBarPlugin {
             .add_message::<CallJoinRequested>()
             .add_message::<OpenRoomRequested>()
             .init_resource::<RoomOpenState>()
-            .init_resource::<CallStatus>()
+            .init_resource::<BevyFrontend>()
             .init_resource::<CallPresence>()
             .init_resource::<CallMembersRes>()
             .init_resource::<ControlsStatus>()
@@ -530,7 +532,7 @@ impl Plugin for CallBarPlugin {
 fn shortcuts(
     keys: Res<ButtonInput<KeyCode>>,
     keymap: Res<Keymap>,
-    call: Res<CallStatus>,
+    call: ShownCall,
     controls: Res<ControlsStatus>,
     mut requests: MessageWriter<CallControlMsg>,
 ) {
@@ -538,7 +540,7 @@ fn shortcuts(
         // Leave goes with joining, in `join_shortcut`.
         if action != CallBarAction::Leave
             && keymap.just_pressed(action.shortcut(), &keys)
-            && let Some(request) = press_request(action, &call, &controls)
+            && let Some(request) = press_request(action, call.vm(), &controls)
         {
             requests.write(request.into());
         }
@@ -550,7 +552,7 @@ fn shortcuts(
 fn join_shortcut(
     keys: Res<ButtonInput<KeyCode>>,
     keymap: Res<Keymap>,
-    (call, room, controls): (Res<CallStatus>, Res<RoomOpenState>, Res<ControlsStatus>),
+    (call, room, controls): (ShownCall, Res<RoomOpenState>, Res<ControlsStatus>),
     mut joins: MessageWriter<CallJoinRequested>,
     mut opens: MessageWriter<OpenRoomRequested>,
     mut requests: MessageWriter<CallControlMsg>,
@@ -558,7 +560,7 @@ fn join_shortcut(
     if !keymap.just_pressed(Shortcut::JoinOrLeaveCall, &keys) {
         return;
     }
-    match call_shortcut_request(&call, &room, &controls) {
+    match call_shortcut_request(call.vm(), &room, &controls) {
         Some(CallShortcut::Join(join)) => {
             joins.write(join);
         }
@@ -576,11 +578,11 @@ fn join_shortcut(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_the_follow_stop(
-    call: Res<CallStatus>,
+    call: ShownCall,
     controls: Res<ControlsStatus>,
     mut panels: ResMut<OpenPanels>,
 ) {
-    let offered = press_request(CallBarAction::FollowTab, &call, &controls).is_some();
+    let offered = press_request(CallBarAction::FollowTab, call.vm(), &controls).is_some();
     if panels.follow_tab != offered {
         panels.follow_tab = offered;
     }
@@ -592,7 +594,7 @@ fn show_the_follow_stop(
 fn press_the_focused_button(
     keys: Res<ButtonInput<KeyCode>>,
     focus: Res<UiFocus>,
-    call: Res<CallStatus>,
+    call: ShownCall,
     controls: Res<ControlsStatus>,
     mut requests: MessageWriter<CallControlMsg>,
 ) {
@@ -601,7 +603,7 @@ fn press_the_focused_button(
     {
         return;
     }
-    if let Some(request) = press_request(CallBarAction::FollowTab, &call, &controls) {
+    if let Some(request) = press_request(CallBarAction::FollowTab, call.vm(), &controls) {
         requests.write(request.into());
     }
 }
@@ -611,7 +613,7 @@ fn press_the_focused_button(
 fn clicks(
     mut clicks: MessageReader<CallBarClick>,
     areas: Res<CallBarHitAreas>,
-    call: Res<CallStatus>,
+    call: ShownCall,
     controls: Res<ControlsStatus>,
     room: Res<RoomOpenState>,
     mut requests: MessageWriter<CallControlMsg>,
@@ -620,13 +622,13 @@ fn clicks(
     for CallBarClick(point) in clicks.read() {
         match hit_test(&areas, *point) {
             Some(CallBarTarget::Button(action)) => {
-                if let Some(request) = press_request(action, &call, &controls) {
+                if let Some(request) = press_request(action, call.vm(), &controls) {
                     tracing::info!(?action, ?request, "call bar button pressed");
                     requests.write(request.into());
                 }
             }
             Some(CallBarTarget::JoinHint) => {
-                if let Some(join) = join_request(&call, &room) {
+                if let Some(join) = join_request(call.vm(), &room) {
                     joins.write(join);
                 }
             }

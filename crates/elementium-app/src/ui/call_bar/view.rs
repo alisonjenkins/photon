@@ -12,10 +12,10 @@ use super::{
     ButtonTone, CallBarAction, CallBarClick, CallBarHitAreas, CallBarNotice, CallBarTarget,
     CallIcon, join_hint, view_model,
 };
-use crate::call::CallStatus;
 use crate::call::controls::ControlsStatus;
 use crate::call::presence::CallPresence;
 use crate::client_bridge::RoomOpenState;
+use crate::frontend::ShownCall;
 use crate::share::indicator::{ShareIndicator, ShareIndicatorState};
 use crate::ui::fit::FitChat;
 use crate::ui::focus::FocusStop;
@@ -345,16 +345,16 @@ fn spawn_lines(commands: &mut Commands, root: Entity) {
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_buttons(
-    call: Res<CallStatus>,
+    mut call: ShownCall,
     controls: Res<ControlsStatus>,
     icons: Res<CallIcons>,
     mut buttons: Query<(&BarButton, &mut Node, &mut BackgroundColor, &Children)>,
     mut pictures: Query<&mut ImageNode, With<ButtonIcon>>,
 ) {
-    if !(call.is_changed() || controls.is_changed()) {
+    if !(call.changed() || controls.is_changed()) {
         return;
     }
-    let view = view_model(&call, &controls);
+    let view = view_model(call.vm(), &controls);
     for (button, mut node, mut background, children) in &mut buttons {
         let shown = view
             .as_ref()
@@ -405,14 +405,14 @@ fn show_lines(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_join_hint(
-    call: Res<CallStatus>,
+    mut call: ShownCall,
     room: Res<RoomOpenState>,
     presence: Res<CallPresence>,
     keymap: Res<Keymap>,
     mut hint: Single<&mut Text, With<JoinHintText>>,
 ) {
-    if call.is_changed() || room.is_changed() || presence.is_changed() || keymap.is_changed() {
-        join_hint(&call, &room, &presence, &keymap)
+    if call.changed() || room.is_changed() || presence.is_changed() || keymap.is_changed() {
+        join_hint(call.vm(), &room, &presence, &keymap)
             .unwrap_or_default()
             .clone_into(&mut hint.0);
     }
@@ -435,13 +435,13 @@ fn fold_empty_lines(lines: Query<&Text, LineFilter>, mut row: Single<&mut Node, 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_when_in_call(
-    call: Res<CallStatus>,
+    call: ShownCall,
     controls: Res<ControlsStatus>,
     mut quads: Query<&mut Visibility, (With<CallBarQuad>, With<PanelQuad>)>,
 ) {
     // Out of a call the chat panels fill the window, and the timeline's header carries the
     // start and join buttons, so the bar shows only in a call.
-    let wanted = if view_model(&call, &controls).is_some() {
+    let wanted = if view_model(call.vm(), &controls).is_some() {
         Visibility::Inherited
     } else {
         Visibility::Hidden

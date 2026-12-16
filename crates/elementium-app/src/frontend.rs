@@ -105,6 +105,30 @@ impl ShownRooms<'_, '_> {
     }
 }
 
+/// The call as the core last showed it, for a system that draws from it.
+#[derive(SystemParam)]
+pub struct ShownCall<'w, 's> {
+    gui: Res<'w, BevyFrontend>,
+    seen: Local<'s, Option<u64>>,
+}
+
+impl ShownCall<'_, '_> {
+    #[must_use]
+    pub fn vm(&self) -> &CallVm {
+        self.gui.call.shown()
+    }
+
+    /// Whether the call changed since this system last asked; true on its first ask. A system
+    /// that skips the ask on a frame (behind `||`) redraws once more on its next ask, which
+    /// is harmless.
+    pub fn changed(&mut self) -> bool {
+        let now = Some(self.gui.call.generation());
+        let changed = *self.seen != now;
+        *self.seen = now;
+        changed
+    }
+}
+
 impl Frontend for BevyFrontend {
     type SignIn = SignInPanel;
     type RoomList = RoomListPanel;

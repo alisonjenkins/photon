@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::call::CallStatus;
+use crate::frontend::{BevyFrontend, ShownCall};
 use crate::settings::{
     AppSettingsExt, Edit, PageInfo, Row, Setting, SettingEdited, SettingsPages, publish_rows,
 };
@@ -91,7 +91,12 @@ impl Setting for VideoPrefs {
 /// The switch for GPU JPEG decoding. Offered only where there is a GPU path to switch.
 #[must_use]
 pub fn gpu_jpeg_row(prefs: VideoPrefs) -> Row {
-    Row::toggle("gpu_jpeg", "Decode camera video on the GPU", prefs.gpu_jpeg_decode).hint(
+    Row::toggle(
+        "gpu_jpeg",
+        "Decode camera video on the GPU",
+        prefs.gpu_jpeg_decode,
+    )
+    .hint(
         "Most webcams send JPEG. The GPU can decode, scale and encode it with almost no CPU. \
          Turn this off if your graphics driver misbehaves with the camera on; the CPU does \
          the work instead. The PHOTON_GPU_JPEG=0 environment variable also turns it off.",
@@ -145,7 +150,7 @@ impl Plugin for CallsPagePlugin {
         app.register_setting::<CallLook>()
             .register_setting::<VideoPrefs>()
             .add_settings_page(PAGE)
-            .init_resource::<CallStatus>()
+            .init_resource::<BevyFrontend>()
             .init_resource::<GpuJpegSwitch>()
             .add_message::<OpenDevicePickerRequested>()
             .add_systems(Update, (act, apply_video_prefs, publish).chain());
@@ -157,16 +162,16 @@ impl Plugin for CallsPagePlugin {
 fn publish(
     look: Res<CallLook>,
     video: Res<VideoPrefs>,
-    call: Res<CallStatus>,
+    mut call: ShownCall,
     mut pages: ResMut<SettingsPages>,
 ) {
-    if !(look.is_changed() || video.is_changed() || call.is_changed() || pages.is_added()) {
+    if !(look.is_changed() || video.is_changed() || call.changed() || pages.is_added()) {
         return;
     }
     publish_rows(
         &mut pages,
         PAGE.id,
-        page_rows(*look, held_call_room(&call).is_some(), *video),
+        page_rows(*look, held_call_room(call.vm()).is_some(), *video),
     );
 }
 
@@ -303,7 +308,10 @@ mod tests {
     fn the_page_offers_the_gpu_switch_in_the_state_it_is_in() {
         let on = page_rows(CallLook::default(), false, VideoPrefs::default());
         assert_eq!(on.last().map(|r| r.id), Some("gpu_jpeg"));
-        assert_eq!(on.last().map(|r| r.control.clone()), Some(Control::Toggle(true)));
+        assert_eq!(
+            on.last().map(|r| r.control.clone()),
+            Some(Control::Toggle(true))
+        );
         let off = page_rows(
             CallLook::default(),
             false,
@@ -311,7 +319,10 @@ mod tests {
                 gpu_jpeg_decode: false,
             },
         );
-        assert_eq!(off.last().map(|r| r.control.clone()), Some(Control::Toggle(false)));
+        assert_eq!(
+            off.last().map(|r| r.control.clone()),
+            Some(Control::Toggle(false))
+        );
     }
 
     /// Flipping the switch reaches the codec, which every camera frame consults. One test,

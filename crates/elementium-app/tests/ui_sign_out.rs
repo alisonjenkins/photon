@@ -15,9 +15,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use elementium_app::call::CallStatus;
 use elementium_app::call::controls::{CallControlMsg, CallControlRequest};
-use elementium_app::call::state::CallState;
 use elementium_app::client_bridge::{
     AuthState, ClientHandle, OpenRoomRequested, RestoreRequested, RoomOpenState, SignInError,
     SignInRequested, SignOutRequested, TimelineState,
@@ -30,6 +28,9 @@ use elementium_app::ui::focus::{FocusStop, OpenPanels, UiFocus};
 use elementium_app::ui::sign_out::{LEAVE_CALL_TIMEOUT, SignOutCard};
 use elementium_client::fake::FakeClient;
 use elementium_client::{Membership, RoomSummary, UnreadCounts};
+use photon_api::Frontend;
+use photon_api::calls::{CallStatus, CallVm};
+use photon_api::frontend::CallView;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -213,12 +214,7 @@ fn card_open(app: &App) -> bool {
 }
 
 fn in_a_call(app: &mut App) {
-    *app.world_mut().resource_mut::<CallStatus>() =
-        CallStatus(elementium_app::call::CoreCallStatus {
-            room_id: Some(ROOM.to_owned()),
-            state: CallState::Connected,
-            participants: 2,
-        });
+    show_call(app, CallStatus::Connected);
     app.update();
 }
 
@@ -292,7 +288,7 @@ fn in_a_call_the_call_is_left_before_signing_out() {
         "Escape cannot take back a sign-out under way"
     );
 
-    app.world_mut().resource_mut::<CallStatus>().state = CallState::Idle;
+    show_call(&mut app, CallStatus::Idle);
     assert!(run_until(&mut app, signed_out));
 }
 
@@ -312,4 +308,16 @@ fn a_call_that_will_not_end_does_not_hold_up_signing_out() {
     app.update();
 
     assert!(run_until(&mut app, signed_out));
+}
+
+/// Shows the GUI the call in `ROOM`, as the core does when it publishes one.
+fn show_call(app: &mut App, status: CallStatus) {
+    app.world_mut()
+        .resource_mut::<BevyFrontend>()
+        .call()
+        .show_call(&CallVm {
+            status,
+            room: Some(photon_api::RoomId::new(ROOM)),
+            ..CallVm::default()
+        });
 }

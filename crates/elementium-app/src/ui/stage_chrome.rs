@@ -6,6 +6,7 @@
 //! the image is clear, so the picture shows through untouched.
 
 use crate::call::members::{CallMembersRes, SpeakingRes};
+use crate::frontend::ShownCall;
 use std::collections::HashMap;
 use std::hash::BuildHasher;
 
@@ -18,7 +19,6 @@ use bevy::ui::UiTargetCamera;
 use elementium_platform::call_media::{TrackId, TrackKind};
 use photon_api::rooms::RoomRow;
 
-use crate::call::CallStatus;
 use crate::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use crate::call::remote::{RemoteMedia, RemoteMediaRes};
 use crate::call::stage::{
@@ -743,11 +743,11 @@ fn light_speakers(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn close_menu_out_of_a_call(
-    call: Res<CallStatus>,
+    call: ShownCall,
     controls: Res<ControlsStatus>,
     mut menu: ResMut<TileMenu>,
 ) {
-    if menu.open.is_some() && view_model(&call, &controls).is_none() {
+    if menu.open.is_some() && view_model(call.vm(), &controls).is_none() {
         menu.open = None;
     }
 }
@@ -1016,12 +1016,12 @@ fn rest_the_pill(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_in_a_call(
-    call: Res<CallStatus>,
+    call: ShownCall,
     controls: Res<ControlsStatus>,
     slots: Res<StageSlots>,
     mut quads: Query<&mut Visibility, (With<ChromeQuad>, With<PanelQuad>)>,
 ) {
-    let shown = if view_model(&call, &controls).is_some() && !slots.0.is_empty() {
+    let shown = if view_model(call.vm(), &controls).is_some() && !slots.0.is_empty() {
         Visibility::Inherited
     } else {
         Visibility::Hidden

@@ -11,11 +11,11 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use bevy::ui::UiTargetCamera;
 
-use crate::call::CallStatus;
 use crate::call::controls::ControlsStatus;
 use crate::call::stage::{
     CellKind, ShownFocus, StageSlots, cell_in_pixels, chip_in, fit, view_layout,
 };
+use crate::frontend::ShownCall;
 use crate::frontend::{BevyFrontend, ShownRooms};
 use crate::ui::avatars::picture_of;
 use crate::ui::call_bar::view_model;
@@ -238,12 +238,12 @@ fn show_cards(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_in_a_call(
-    call: Res<CallStatus>,
+    call: ShownCall,
     controls: Res<ControlsStatus>,
     slots: Res<StageSlots>,
     mut quads: Query<&mut Visibility, (With<AvatarQuad>, With<PanelQuad>)>,
 ) {
-    let shown = if view_model(&call, &controls).is_some() && slots.avatars().next().is_some() {
+    let shown = if view_model(call.vm(), &controls).is_some() && slots.avatars().next().is_some() {
         Visibility::Inherited
     } else {
         Visibility::Hidden
