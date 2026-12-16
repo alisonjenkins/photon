@@ -219,8 +219,8 @@ pub trait SettingsView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
     const SUPPORTED: bool = true;
 
-    /// Show every page and its rows; the GUI sends the user's changes back through
-    /// [`SettingsApi::edit_setting`](crate::settings::SettingsApi::edit_setting).
+    /// Show every page and its rows as the core keeps them; the GUI sends the user's changes
+    /// back through [`SettingsApi::edit_setting`](crate::settings::SettingsApi::edit_setting).
     fn show_settings(&mut self, settings: &SettingsVm);
 }
 
