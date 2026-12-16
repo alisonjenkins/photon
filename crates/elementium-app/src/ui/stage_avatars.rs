@@ -10,15 +10,14 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use bevy::ui::UiTargetCamera;
-use elementium_client::Media;
 
 use crate::call::CallStatus;
 use crate::call::controls::ControlsStatus;
 use crate::call::stage::{
     CellKind, ShownFocus, StageSlots, cell_in_pixels, chip_in, fit, view_layout,
 };
-use crate::client_bridge::RoomsState;
-use crate::ui::avatars::picture_layer;
+use crate::frontend::{BevyFrontend, ShownRooms};
+use crate::ui::avatars::picture_of;
 use crate::ui::call_bar::view_model;
 use crate::ui::fit::PlacedChat;
 use crate::ui::fit::{FitChat, FitInFront};
@@ -92,7 +91,7 @@ impl Plugin for StageAvatarsViewPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<StageSlots>()
             .init_resource::<ShownFocus>()
-            .init_resource::<RoomsState>()
+            .init_resource::<BevyFrontend>()
             .init_resource::<PlacedChat>()
             .add_systems(Startup, (ensure_scene_camera, spawn_view).chain())
             .add_systems(Update, (show_cards, show_in_a_call));
@@ -143,7 +142,7 @@ fn spawn_view(
     clippy::arithmetic_side_effects,
     reason = "f32 geometry has no overflow to guard"
 )]
-fn card(card: &AvatarCard, picture: Option<&Media>) -> impl Bundle {
+fn card(card: &AvatarCard, picture: Option<&str>) -> impl Bundle {
     let size = card.rect.size();
     // A chip's picture sits at its left end, nearly its height; its name is the chrome's.
     let (circle, radius, justify, pad) = if card.chip {
@@ -200,7 +199,7 @@ fn card(card: &AvatarCard, picture: Option<&Media>) -> impl Bundle {
                     Text::new(initial(&display_name(&card.user, &HashMap::new()))),
                     font(circle * 0.45)
                 ),
-                picture_layer(picture, BorderRadius::all(percent(50))),
+                picture_of(picture, BorderRadius::all(percent(50))),
             ],
         ),],
     )
@@ -211,18 +210,18 @@ fn card(card: &AvatarCard, picture: Option<&Media>) -> impl Bundle {
 fn show_cards(
     mut commands: Commands,
     slots: Res<StageSlots>,
-    rooms: Res<RoomsState>,
+    mut rooms: ShownRooms,
     (placed, focus): (Res<PlacedChat>, Res<ShownFocus>),
     root: Single<Entity, With<AvatarCards>>,
 ) {
-    if !slots.is_changed() && !rooms.is_changed() && !placed.is_changed() && !focus.is_changed() {
+    if !rooms.changed() && !slots.is_changed() && !placed.is_changed() && !focus.is_changed() {
         return;
     }
-    let pictures: HashMap<&str, &Media> = rooms
-        .rooms
+    let pictures: HashMap<&str, &str> = rooms
+        .rows()
         .iter()
-        .flat_map(|room| &room.call)
-        .filter_map(|member| Some((member.user_id.as_str(), member.avatar.as_ref()?)))
+        .flat_map(|room| room.call.iter())
+        .filter_map(|person| Some((person.user.as_str(), person.avatar.as_deref()?)))
         .collect();
     let cards = avatar_cards(&placed.0.stage, &slots, &focus);
     tracing::debug!(count = cards.len(), "avatar tiles rebuilt");

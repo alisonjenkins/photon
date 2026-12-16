@@ -17,7 +17,7 @@ use super::{FULLSCREEN_KEY, ShareWindowCamera};
 use crate::call::picture::TileMaterial;
 use crate::call::pop_out::PoppedShares;
 use crate::call::tiles::VideoTile;
-use crate::client_bridge::RoomsState;
+use crate::frontend::BevyFrontend;
 use crate::redraw::NextFrame;
 use crate::ui::stage_chrome::{call_names, display_name};
 use crate::ui::watch_idle::calm;
@@ -105,7 +105,7 @@ fn open_windows(
     popped: Res<PoppedShares>,
     open: Query<&ShareWindow>,
     tiles: Query<(&VideoTile, &MeshMaterial3d<TileMaterial>)>,
-    rooms: Option<Res<RoomsState>>,
+    gui: Option<Res<BevyFrontend>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut next_layer: Local<usize>,
     mut commands: Commands,
@@ -119,8 +119,11 @@ fn open_windows(
         else {
             continue;
         };
-        let names =
-            names.get_or_insert_with(|| rooms.as_deref().map(call_names).unwrap_or_default());
+        let names = names.get_or_insert_with(|| {
+            gui.as_deref()
+                .map(|gui| call_names(gui.shown_rooms().rows()))
+                .unwrap_or_default()
+        });
         let name = tile
             .participant
             .as_ref()

@@ -16,6 +16,7 @@ use bevy::prelude::*;
 use bevy::text::FontWeight;
 use bevy::ui::UiTargetCamera;
 use elementium_platform::call_media::{TrackId, TrackKind};
+use photon_api::rooms::RoomRow;
 
 use crate::call::CallStatus;
 use crate::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
@@ -25,7 +26,7 @@ use crate::call::stage::{
     view_layout,
 };
 use crate::call::tiles::VideoTile;
-use crate::client_bridge::RoomsState;
+use crate::frontend::ShownRooms;
 use crate::settings::sections::calls::{CallLook, SpeakingLook};
 use crate::ui::call_bar::view_model;
 use crate::ui::chat_cards::{CardColumn, column_place, spawn_card_column};
@@ -258,19 +259,13 @@ fn spawn_share_offers(root: &mut ChildSpawnerCommands, offers: &[ShareOffer]) {
     });
 }
 
-/// Every call member's name in the room, from the room list's view of each room's call.
+/// Every call member's name, from the core's view of each listed room's call.
 #[must_use]
-pub fn call_names(rooms: &RoomsState) -> HashMap<String, String> {
+pub fn call_names(rooms: &[RoomRow]) -> HashMap<String, String> {
     rooms
-        .rooms
         .iter()
-        .flat_map(|room| &room.call)
-        .filter_map(|member| {
-            member
-                .display_name
-                .clone()
-                .map(|name| (member.user_id.clone(), name))
-        })
+        .flat_map(|room| room.call.iter())
+        .map(|person| (person.user.as_str().to_owned(), person.name.to_string()))
         .collect()
 }
 
@@ -642,7 +637,7 @@ type CardColumns<'w, 's> = Query<'w, 's, &'static mut Node, With<CardColumn>>;
 fn rebuild_chrome(
     mut commands: Commands,
     (slots, focus): (Res<StageSlots>, Res<ShownFocus>),
-    (members, rooms): (Res<CallMembersRes>, Res<RoomsState>),
+    (members, rooms): (Res<CallMembersRes>, ShownRooms),
     (tiles, remote): (Query<&VideoTile>, Res<RemoteMediaRes>),
     placed: Res<PlacedChat>,
     (root, mut columns): (Single<Entity, With<ChromeRoot>>, CardColumns),
@@ -666,7 +661,7 @@ fn rebuild_chrome(
             })
         })
         .collect();
-    let names = call_names(&rooms);
+    let names = call_names(rooms.rows());
     let mut wanted = tile_chrome(&placed.0.stage, &slots, &focus, &videos, &names);
     offer_watch(&mut wanted, &remote);
     let offers = share_offers(&remote, &names);
@@ -765,7 +760,7 @@ fn show_menu(
     menu: Res<TileMenu>,
     remote: Res<RemoteMediaRes>,
     muted: Res<MutedForMe>,
-    rooms: Res<RoomsState>,
+    rooms: ShownRooms,
     placed: Res<PlacedChat>,
     root: Single<Entity, With<MenuRoot>>,
 ) {
@@ -777,7 +772,7 @@ fn show_menu(
         return;
     };
     let model = menu_model(&remote, &muted, &open.user);
-    let name = display_name(&open.user, &call_names(&rooms));
+    let name = display_name(&open.user, &call_names(rooms.rows()));
     let rows = [
         true,
         true,
@@ -1039,7 +1034,10 @@ fn show_in_a_call(
 #[cfg(test)]
 #[allow(clippy::indexing_slicing, reason = "tests index lists they just built")]
 mod tests {
-    use elementium_client::{CallMember, Membership, RoomKind, RoomSummary, UnreadCounts};
+    use photon_api::UserId;
+    use photon_api::rooms::CallPerson;
+
+    use crate::ui::room_list::test_row;
 
     use super::*;
 
@@ -1244,32 +1242,15 @@ mod tests {
 
     #[test]
     fn names_come_from_the_rooms_calls() {
-        let rooms = RoomsState {
-            rooms: vec![RoomSummary {
-                avatar: None,
-                call: vec![
-                    CallMember {
-                        user_id: "@ada:x".to_owned(),
-                        display_name: Some("Ada".to_owned()),
-                        avatar: None,
-                    },
-                    CallMember {
-                        user_id: "@anon:x".to_owned(),
-                        display_name: None,
-                        avatar: None,
-                    },
-                ],
-                room_id: "!r:x".to_owned(),
-                display_name: "Room".to_owned(),
-                encrypted: false,
-                unread: UnreadCounts::default(),
-                membership: Membership::Joined,
-                kind: RoomKind::Room,
-            }],
-            ..RoomsState::default()
-        };
-        let names = call_names(&rooms);
+        let mut room = test_row("!r:x", "Room");
+        room.call = [CallPerson {
+            user: UserId::new("@ada:x"),
+            name: "Ada".into(),
+            avatar: None,
+        }]
+        .into();
+        let names = call_names(&[room]);
         assert_eq!(names.get("@ada:x").map(String::as_str), Some("Ada"));
-        assert!(!names.contains_key("@anon:x"));
+        assert_eq!(names.len(), 1);
     }
 }
