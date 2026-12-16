@@ -9,13 +9,6 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use photon_bevy::call::controls::{
-    CallControlRequest, CallControls, ControlsError, ShareControlsExt, ShareError,
-};
-use photon_bevy::call::session::{CallSession, CallSessionConfig, MembershipPort};
-use photon_bevy::call::state::ReconnectPolicy;
-use photon_bevy::call::stream_share::{SpawnPump, StreamShares};
-use photon_bevy::share::indicator::ShareIndicator;
 use elementium_matrixrtc::membership_send::SendError;
 use elementium_matrixrtc::sfu_grant::{
     GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError, SfuGrantProvider,
@@ -35,6 +28,12 @@ use elementium_platform::fake::{
     FakeVideoDecoderFactory,
 };
 use elementium_types::PlaintextMedia;
+use photon_bevy::call::controls::{CallControlRequest, CallControls, ControlsError};
+use photon_bevy::call::session::{CallSession, CallSessionConfig, MembershipPort};
+use photon_bevy::call::state::ReconnectPolicy;
+use photon_bevy::share::indicator::ShareIndicator;
+use photon_native::share::control::{ShareControlsExt, ShareError};
+use photon_native::stream_share::{SpawnPump, StreamShares};
 
 /// The fake transport, shared so the test can read what was published and written.
 struct SharedFake(Arc<FakeCallMedia>);

@@ -41,14 +41,15 @@ use elementium_web::e2ee::E2eeOptions;
 use elementium_web::screen::web_screen_backends;
 use futures_channel::mpsc::UnboundedReceiver;
 
-use super::controls::{CallControlRequest, CallControls, ScreenBackends, ShareControlsExt};
+use photon_native::share::control::{AppShare, ScreenBackends, ShareControlsExt};
+
+use super::controls::{CallControlRequest, CallControls};
 use super::keys::KeyExchange;
 use super::owner::{CallBuilder, CallParts, CallShared, fail_until_left, run_call};
 use super::participants::SyncParticipants;
 use super::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
 use super::state::{CallError, ReconnectPolicy};
 use crate::client_port::{CallsPort, RealPort};
-use crate::share::control::AppShare;
 
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
