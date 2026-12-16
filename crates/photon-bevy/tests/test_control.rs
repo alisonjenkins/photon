@@ -418,6 +418,30 @@ fn a_rejected_sign_in_answers_with_the_error_text() {
 }
 
 #[test]
+fn a_sign_in_that_fails_between_two_frames_is_still_answered() {
+    let client = fake();
+    let mut app = app_over(&client);
+    app.update();
+    let line = json!({"token": TOKEN, "cmd": "sign_in", "homeserver": "h", "user": USER,
+                      "password": "wrong"})
+    .to_string();
+    let mut answer = submit(app.world_mut(), parse(&line).unwrap());
+
+    // One frame starts the attempt; it then fails before the next frame copies the busy state.
+    app.update();
+    std::thread::sleep(Duration::from_millis(300));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut reply = None;
+    while reply.is_none() && Instant::now() < deadline {
+        app.update();
+        reply = answer.try_recv().unwrap();
+    }
+
+    let error = reply.expect("the failed sign-in was not answered").unwrap_err();
+    assert!(matches!(error, ControlError::SignIn(_)), "{error}");
+}
+
+#[test]
 fn signing_in_twice_or_commanding_while_signed_out_is_an_error() {
     let client = fake();
     let mut app = app_over(&client);
