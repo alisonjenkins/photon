@@ -81,9 +81,9 @@ closes a PR; tasks between two PR markers land together.
 
 ### Step 4: settings (lane C, parallel with step 3)
 
-- [ ] T026 [P] [US2] Test first: `photon-core/tests/settings.rs` loads, edits and saves a setting through `SettingsApi` with no Bevy
-- [ ] T027 [US2] `Setting` trait drops `Resource + Component`; store and `sections` data move to `photon-core/src/settings/`; Bevy mirror adapter keeps pages working
-- [ ] T028 [US2] **PR** Land step 4
+- [x] T026 [P] [US2] Test first: `photon-core/tests/settings.rs` loads, edits and saves a setting through `SettingsApi` with no Bevy
+- [x] T027 [US2] `Setting` trait drops `Resource + Component`; store and `sections` data move to `photon-core/src/settings/`; Bevy mirror adapter keeps pages working
+- [x] T028 [US2] **PR** Land step 4
 
 ### Step 5: sign-in and session, the pattern (lane B) - unlocks parallel lanes
 

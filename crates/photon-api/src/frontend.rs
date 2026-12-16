@@ -17,6 +17,7 @@ use crate::frames::{FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, Len
 use crate::keymap::KeymapVm;
 use crate::rooms::{RoomRow, RoomsVm};
 use crate::session::SessionVm;
+use crate::settings::SettingsVm;
 use crate::share::{SharePromptVm, ShareVm};
 use crate::timeline::TimelineVm;
 
@@ -217,6 +218,16 @@ impl<R: Reason> ScreenShareView for Unsupported<R> {
 pub trait SettingsView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
     const SUPPORTED: bool = true;
+
+    /// Show every page and its rows; the GUI sends the user's changes back through
+    /// [`SettingsApi::edit_setting`](crate::settings::SettingsApi::edit_setting).
+    fn show_settings(&mut self, settings: &SettingsVm);
+}
+
+impl<R: Reason> SettingsView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_settings(&mut self, _: &SettingsVm) {}
 }
 
 /// Desktop or in-app notifications.
@@ -256,7 +267,7 @@ macro_rules! unsupported_views {
     )+};
 }
 
-unsupported_views!(SettingsView, NotificationView,);
+unsupported_views!(NotificationView,);
 
 /// One GUI: an implementation of every view. Each associated type is a real view or
 /// `Unsupported<SomeReason>`.
@@ -410,6 +421,31 @@ mod tests {
 
     fn sign_in_supported<F: Frontend>(_: &F) -> bool {
         <F::SignIn as SignInView>::SUPPORTED
+    }
+
+    fn settings_supported<V: SettingsView>() -> bool {
+        V::SUPPORTED
+    }
+
+    #[derive(Default)]
+    struct SettingsPanel {
+        shown: Vec<usize>,
+    }
+
+    impl SettingsView for SettingsPanel {
+        fn show_settings(&mut self, settings: &SettingsVm) {
+            self.shown.push(settings.pages.len());
+        }
+    }
+
+    #[test]
+    fn a_settings_view_is_shown_the_pages_and_unsupported_says_it_is_not() {
+        let mut panel = SettingsPanel::default();
+        panel.show_settings(&SettingsVm::default());
+        assert_eq!(panel.shown, [0]);
+        assert!(settings_supported::<SettingsPanel>());
+        assert!(!settings_supported::<Unsupported<NotYetBuilt>>());
+        Unsupported::<NotYetBuilt>::new().show_settings(&SettingsVm::default());
     }
 
     #[test]
