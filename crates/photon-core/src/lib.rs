@@ -37,7 +37,7 @@ use encryption::EncryptionShared;
 use events::Events;
 use futures_util::future::{AbortHandle, Abortable};
 use mentions::{Caret, MentionsShared};
-use photon_api::calls::{Call, CallApi, CallFailure, CallVm, Idle, JoinFailed, Joined};
+use photon_api::calls::{Call, CallApi, CallFailure, CallPrefs, CallVm, Idle, JoinFailed, Joined};
 use photon_api::drafts::{
     DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionsVm,
 };
@@ -59,6 +59,8 @@ use session::SessionShared;
 use settings::SettingsService;
 use settings::sections::account as account_page;
 use settings::sections::account::AccountPage;
+use settings::sections::calls as calls_page;
+use settings::sections::calls::CallsPage;
 use settings::sections::sounds as sounds_page;
 use settings::sections::telemetry as telemetry_page;
 use tracing::Instrument;
@@ -92,6 +94,7 @@ pub struct Core<P> {
     mentions: Arc<MentionsShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
+    calls_page: Arc<CallsPage>,
 }
 
 impl<P> Core<P> {
@@ -102,6 +105,7 @@ impl<P> Core<P> {
         register_core_pages(&settings);
         let events = Arc::new(Events::new(Arc::clone(&settings)));
         let account = Arc::new(AccountPage::new(Arc::clone(&settings)));
+        let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         let core = Self {
             port,
             settings,
@@ -109,7 +113,10 @@ impl<P> Core<P> {
                 Arc::clone(&events),
                 Arc::clone(&account),
             )),
-            calls: Arc::new(CallShared::with_events(Arc::clone(&events))),
+            calls: Arc::new(CallShared::with_events(
+                Arc::clone(&events),
+                Some(Arc::clone(&calls_page)),
+            )),
             encryption: Arc::new(EncryptionShared::new(Arc::clone(&account))),
             timeline: Arc::new(timeline::TimelineShared::new()),
             rooms: Arc::new(RoomsShared::new()),
@@ -117,6 +124,7 @@ impl<P> Core<P> {
             mentions: Arc::new(MentionsShared::new()),
             events,
             account,
+            calls_page,
         };
         (core, Session::signed_out())
     }
@@ -129,6 +137,7 @@ impl<P> Core<P> {
         let settings = Arc::new(settings);
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
+        self.calls_page.use_settings(Arc::clone(&settings));
         Self { settings, ..self }
     }
 
@@ -516,7 +525,17 @@ impl<P> SettingsApi for Core<P> {
             self.events.push(Event::Open(surface));
             return Ok(());
         }
+        if page == calls_page::PAGE.id {
+            if let Some(surface) = self.calls_page.edit(row, &edit)? {
+                self.events.push(Event::Open(surface));
+            }
+            return Ok(());
+        }
         self.settings.edit(page, row, &edit)
+    }
+
+    fn call_prefs(&self) -> &Observable<CallPrefs> {
+        self.calls_page.prefs()
     }
 }
 impl<P> SoundsApi for Core<P> {}

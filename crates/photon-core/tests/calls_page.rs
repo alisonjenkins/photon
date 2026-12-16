@@ -1,0 +1,186 @@
+//! The calls settings page, built by the core with no Bevy: the speaking look and the GPU
+//! switch it keeps, published to the GUI as call preferences, and the device picker button
+//! it offers while a call is held.
+#![cfg(feature = "fake")]
+#![allow(clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use std::path::Path;
+use std::sync::Arc;
+
+use photon_api::calls::{CallPrefs, SpeakingLook};
+use photon_api::contract::events::Recorder;
+use photon_api::events::{Event, EventSink, EventsApi, Surface};
+use photon_api::settings::{Control, Edit, Row, SettingsApi, SettingsEditError};
+use photon_core::call::state::CallState;
+use photon_core::call::status::{CallDetail, CallStatus};
+use photon_core::settings::{FsStorage, SettingsService};
+use photon_core::{Core, FakeCore, FakePort};
+use support::{fake_client, fake_core};
+
+fn rows(core: &FakeCore) -> Vec<Row> {
+    core.settings()
+        .snapshot()
+        .pages
+        .iter()
+        .find(|page| page.info.id == "calls")
+        .map(|page| page.rows.clone())
+        .expect("the core shows a calls page")
+}
+
+fn row(core: &FakeCore, id: &str) -> Row {
+    rows(core)
+        .into_iter()
+        .find(|row| row.id == id)
+        .unwrap_or_else(|| panic!("the calls page has a {id} row"))
+}
+
+fn selected_look(core: &FakeCore) -> Option<usize> {
+    match row(core, "speaking").control {
+        Control::Choice { selected, .. } => Some(selected),
+        _ => None,
+    }
+}
+
+fn core_in(dir: &Path) -> FakeCore {
+    let settings = SettingsService::new(
+        Arc::new(FsStorage),
+        Some(dir.to_path_buf()),
+        photon_core::request_ui_wake,
+    );
+    Core::new(FakePort::new(fake_client()))
+        .0
+        .with_settings(settings)
+}
+
+/// The call in `room`, connected.
+fn held_in(room: &str) -> CallDetail {
+    CallDetail {
+        call: CallStatus {
+            room_id: Some(room.to_owned()),
+            state: CallState::Connected,
+            participants: 0,
+        },
+        ..CallDetail::default()
+    }
+}
+
+#[test]
+fn a_new_core_offers_the_looks_with_glow_chosen_and_the_gpu_on() {
+    let core = fake_core(&fake_client());
+    assert_eq!(
+        row(&core, "speaking").control,
+        Control::Choice {
+            options: vec!["Glow".to_owned(), "Edge".to_owned(), "Dot only".to_owned()],
+            selected: 0,
+        }
+    );
+    assert_eq!(*core.call_prefs().snapshot(), CallPrefs::default());
+    assert!(core.call_prefs().snapshot().gpu_jpeg_decode);
+    let gpu = rows(&core).into_iter().find(|row| row.id == "gpu_jpeg");
+    if cfg!(target_os = "linux") {
+        assert_eq!(gpu.map(|row| row.control), Some(Control::Toggle(true)));
+    } else {
+        assert_eq!(gpu, None, "only Linux has a GPU path to switch");
+    }
+}
+
+#[test]
+fn choices_reach_the_call_prefs_and_are_there_at_the_next_start() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let core = core_in(dir.path());
+    let before = core.call_prefs().version();
+
+    core.edit_setting("calls", "speaking", Edit::Choose(1))
+        .expect("the look is the core's");
+    core.edit_setting("calls", "gpu_jpeg", Edit::Toggle(false))
+        .expect("the GPU switch is the core's");
+
+    let chosen = CallPrefs {
+        speaking: SpeakingLook::Edge,
+        gpu_jpeg_decode: false,
+    };
+    assert_eq!(*core.call_prefs().snapshot(), chosen);
+    assert!(core.call_prefs().version() > before);
+    assert_eq!(selected_look(&core), Some(1));
+
+    let next_start = core_in(dir.path());
+    assert_eq!(*next_start.call_prefs().snapshot(), chosen);
+    assert_eq!(selected_look(&next_start), Some(1));
+}
+
+#[test]
+fn files_written_before_the_page_moved_load_unchanged() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    std::fs::write(
+        dir.path().join("settings-call_look.json"),
+        r#"{ "speaking": "off" }"#,
+    )
+    .expect("an old look file");
+    // Written before the GPU switch existed: it stays on.
+    std::fs::write(dir.path().join("settings-video_prefs.json"), "{}").expect("an old video file");
+
+    let core = core_in(dir.path());
+
+    assert_eq!(
+        *core.call_prefs().snapshot(),
+        CallPrefs {
+            speaking: SpeakingLook::Off,
+            gpu_jpeg_decode: true,
+        }
+    );
+}
+
+#[test]
+fn an_unchanged_choice_does_not_republish_the_prefs() {
+    let core = fake_core(&fake_client());
+    let before = core.call_prefs().version();
+    core.edit_setting("calls", "speaking", Edit::Choose(0))
+        .expect("the look is the core's");
+    assert_eq!(core.call_prefs().version(), before);
+}
+
+#[test]
+fn the_device_button_shows_only_while_a_call_is_held_and_asks_for_the_picker() {
+    let core = fake_core(&fake_client());
+    let recorder = Arc::new(Recorder::default());
+    let sink: Arc<dyn EventSink> = Arc::<Recorder>::clone(&recorder);
+    core.attach_events(sink);
+    assert!(row(&core, "devices").actions.is_empty());
+    assert!(matches!(
+        core.edit_setting("calls", "devices", Edit::Action("devices")),
+        Err(SettingsEditError::UnknownRow { .. })
+    ));
+
+    core.calls().publish_detail(held_in("!room:example.org"));
+    assert_eq!(
+        row(&core, "devices")
+            .actions
+            .first()
+            .map(|action| action.id),
+        Some("devices")
+    );
+    core.edit_setting("calls", "devices", Edit::Action("devices"))
+        .expect("the device button is the core's while a call is held");
+    assert_eq!(recorder.events(), vec![Event::Open(Surface::DevicePicker)]);
+
+    core.calls().publish_detail(CallDetail::default());
+    assert!(row(&core, "devices").actions.is_empty());
+}
+
+#[test]
+fn an_edit_the_page_does_not_take_is_refused_with_its_row() {
+    let core = fake_core(&fake_client());
+    assert_eq!(
+        core.edit_setting("calls", "speaking", Edit::Choose(3)),
+        Err(SettingsEditError::UnknownRow {
+            page: "calls".to_owned(),
+            row: "speaking".to_owned(),
+        })
+    );
+    assert!(matches!(
+        core.edit_setting("calls", "nope", Edit::Toggle(true)),
+        Err(SettingsEditError::UnknownRow { .. })
+    ));
+}

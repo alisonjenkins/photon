@@ -2,6 +2,7 @@
 //! pages; the pages still on the Bevy side move here one at a time.
 
 pub mod account;
+pub mod calls;
 pub mod notifications;
 pub mod shortcuts;
 pub mod sounds;

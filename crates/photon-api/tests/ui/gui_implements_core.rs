@@ -49,6 +49,10 @@ impl SettingsApi for Gui {
     ) -> Result<(), photon_api::settings::SettingsEditError> {
         unimplemented!()
     }
+
+    fn call_prefs(&self) -> &photon_api::Observable<photon_api::calls::CallPrefs> {
+        unimplemented!()
+    }
 }
 
 impl SessionApi for Gui {
