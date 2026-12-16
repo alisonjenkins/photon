@@ -26,6 +26,7 @@ pub mod session_meta;
 pub mod settings;
 pub mod sounds;
 pub mod store_lock;
+pub mod sync_retry;
 pub mod strings;
 pub mod timeline;
 mod unread;
