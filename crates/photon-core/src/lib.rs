@@ -52,6 +52,8 @@ use photon_api::sounds::SoundsApi;
 use photon_api::{DraftId, EventId, Observable, RoomId, UserId, Volume};
 pub use rooms::RoomSummaries;
 use rooms::RoomsShared;
+#[cfg(feature = "fake")]
+pub use rooms::row_of;
 use session::SessionShared;
 use settings::SettingsService;
 use tracing::Instrument;

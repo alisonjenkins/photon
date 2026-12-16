@@ -233,7 +233,9 @@ fn rows_of(rooms: &[RoomSummary]) -> Vec<RoomRow> {
         .collect()
 }
 
-fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
+/// The row the list shows for `summary` at `index`; public to tests that need a row as the
+/// core would show it.
+pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
     RoomRow {
         id: RoomId::new(summary.room_id.as_str()),
         name: Arc::from(summary.display_name.as_str()),
