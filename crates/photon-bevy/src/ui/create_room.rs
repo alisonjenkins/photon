@@ -13,7 +13,8 @@ use bevy::prelude::*;
 use bevy::text::EditableText;
 use photon_api::rooms::{NewRoom, RoomPrivacy, RoomsApi};
 
-use crate::client_bridge::{AuthState, ClientHandle, CreateRoomRequested, RoomsActivity};
+use crate::client_bridge::{AuthState, ClientHandle, CreateRoomRequested};
+use crate::frontend::ShownRooms;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
 
@@ -46,7 +47,7 @@ pub enum CreateRoomFormError {
 }
 
 /// The dialog's own state: the privacy switch and the form's problem, if any. Server
-/// failures are in [`RoomsActivity`].
+/// failures are in the core's `RoomsVm`.
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
 pub struct CreateRoomForm {
     pub privacy: RoomPrivacy,
@@ -159,7 +160,7 @@ fn open_dialog(
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
     mut form: ResMut<CreateRoomForm>,
-    activity: Res<RoomsActivity>,
+    rooms: ShownRooms,
     client: Res<ClientHandle>,
     mut fields: Query<(Entity, &CreateRoomField, &mut EditableText)>,
 ) {
@@ -179,7 +180,7 @@ fn open_dialog(
     }
     panels.create_room = true;
     *form = CreateRoomForm::default();
-    if !activity.create.busy {
+    if !rooms.state().create.busy {
         client.core().forget_dialog_results();
     }
     clear_fields(&mut fields);
@@ -232,12 +233,12 @@ fn handle_keys(
 fn submit(
     mut submits: MessageReader<SubmitCreateRoom>,
     panels: Res<OpenPanels>,
-    flow: Res<RoomsActivity>,
+    rooms: ShownRooms,
     mut form: ResMut<CreateRoomForm>,
     fields: Query<(Entity, &CreateRoomField, &mut EditableText)>,
     mut requests: MessageWriter<CreateRoomRequested>,
 ) {
-    if submits.read().count() == 0 || !panels.create_room || flow.create.busy {
+    if submits.read().count() == 0 || !panels.create_room || rooms.state().create.busy {
         return;
     }
     let mut name = String::new();
@@ -277,14 +278,16 @@ fn cancel(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn close_when_created(
-    flow: Res<RoomsActivity>,
+    mut rooms: ShownRooms,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
     mut form: ResMut<CreateRoomForm>,
     mut fields: Query<(Entity, &CreateRoomField, &mut EditableText)>,
 ) {
-    if !panels.create_room || !flow.is_changed() || flow.create.done.is_none() {
+    // Asked before the early return, so this reader keeps up while the dialog is shut.
+    let changed = rooms.changed();
+    if !panels.create_room || !changed || rooms.state().create.done.is_none() {
         return;
     }
     close(&mut panels, &mut focus, &mut input, &mut form, &mut fields);

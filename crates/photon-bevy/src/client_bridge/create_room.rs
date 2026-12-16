@@ -1,5 +1,5 @@
 //! The bridge for creating a room: the dialog writes [`CreateRoomRequested`] and reads where
-//! the request stands from [`RoomsActivity`](super::RoomsActivity). A room that is created is
+//! the request stands from the room list panel's `RoomsVm`. A room that is created is
 //! opened straight away.
 
 use bevy::prelude::*;

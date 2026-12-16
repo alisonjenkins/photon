@@ -46,7 +46,7 @@ pub use history::{HistoryBridgePlugin, HistoryState, LoadOlderRequested};
 pub use invites::{AnswerInviteRequested, InviteBridgePlugin};
 pub use mentions::follow_caret as follow_mention_caret;
 pub use receipts::{ReadReceiptBridgePlugin, ReadReceiptState};
-pub use rooms::{RoomsActivity, RoomsMirrored};
+pub use rooms::RoomsMirrored;
 pub use start_dm::{StartDmBridgePlugin, StartDmRequested};
 pub use typing::{SetTypingRequested, TypingBridgePlugin, TypingState};
 
@@ -344,7 +344,6 @@ impl Plugin for ClientBridgePlugin {
             .init_resource::<AuthState>()
             .init_resource::<SignInError>()
             .init_resource::<session::SessionDriver>()
-            .init_resource::<RoomsActivity>()
             .init_resource::<RoomsMirrored>()
             .init_resource::<crate::frontend::BevyFrontend>()
             .init_resource::<RoomOpenState>()

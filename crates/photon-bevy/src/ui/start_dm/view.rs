@@ -8,7 +8,10 @@ use bevy::ui::UiTargetCamera;
 use bevy::ui_widgets::{Activate, Button, TextInput};
 
 use super::{CancelStartDm, StartDmField, StartDmForm, SubmitStartDm};
-use crate::client_bridge::{AuthState, RoomsActivity};
+use photon_api::rooms::RoomsVm;
+
+use crate::client_bridge::AuthState;
+use crate::frontend::ShownRooms;
 use crate::ui::fit::FitToView;
 use crate::ui::focus::{FocusStop, OpenPanels, UiFocus};
 use crate::ui::focus_ring::{focus_on, ring};
@@ -201,7 +204,7 @@ fn spawn_buttons(root: &mut ChildSpawnerCommands) {
 }
 
 /// The line under the buttons: the form's problem, then progress, then the server's refusal.
-fn status_line(form: &StartDmForm, flow: &RoomsActivity) -> String {
+fn status_line(form: &StartDmForm, flow: &RoomsVm) -> String {
     match (form.error, &flow.start_dm.failure) {
         (Some(error), _) => error.to_string(),
         _ if flow.start_dm.busy => "Starting the chat...".to_owned(),
@@ -214,10 +217,10 @@ fn status_line(form: &StartDmForm, flow: &RoomsActivity) -> String {
 #[allow(clippy::needless_pass_by_value)]
 fn show_status(
     form: Res<StartDmForm>,
-    flow: Res<RoomsActivity>,
+    rooms: ShownRooms,
     mut text: Single<&mut Text, With<StatusText>>,
 ) {
-    let wanted = status_line(&form, &flow);
+    let wanted = status_line(&form, rooms.state());
     if text.0 != wanted {
         text.0 = wanted;
     }

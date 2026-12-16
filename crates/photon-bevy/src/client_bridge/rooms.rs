@@ -1,25 +1,17 @@
 //! The room list, through the core's `RoomsApi`.
 //!
 //! The core drains the port's room-list diffs; [`mirror_rooms`] shows each new snapshot to the
-//! Bevy GUI's room list panel, and copies into [`RoomsActivity`] where creating a room, starting
-//! a direct message and answering an invite stand.
+//! Bevy GUI's room list panel, which is also where the dialogs read how creating a room,
+//! starting a direct message and answering an invite stand.
 
 use bevy::prelude::*;
 use photon_api::frontend::{Frontend, RoomListView};
-use photon_api::rooms::{Activity, InviteActivity, RoomsApi};
+use photon_api::rooms::RoomsApi;
 
 use super::session::SessionDriver;
 use super::{ClientHandle, LoadRoomList};
 use crate::frontend::BevyFrontend;
 use crate::runtime::AsyncBridge;
-
-/// Where the user's room requests stand, as the core reports them.
-#[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
-pub struct RoomsActivity {
-    pub create: Activity,
-    pub start_dm: Activity,
-    pub invite: InviteActivity,
-}
 
 /// The versions of the core's snapshots that [`mirror_rooms`] last copied.
 #[derive(Resource, Debug, Default)]
@@ -73,25 +65,13 @@ pub fn poll_room_list(client: Res<ClientHandle>, driver: Res<SessionDriver>) {
 pub fn mirror_rooms(
     client: Res<ClientHandle>,
     mut seen: ResMut<RoomsMirrored>,
-    mut activity: ResMut<RoomsActivity>,
     mut gui: ResMut<BevyFrontend>,
 ) {
     let core = client.core();
     let (list, vm) = (core.room_list(), core.rooms());
     if seen.list != list.version() || seen.vm != vm.version() {
         seen.list = list.version();
-        gui.room_list().show_rooms(&list.snapshot(), &vm.snapshot());
-    }
-    if seen.vm != vm.version() {
         seen.vm = vm.version();
-        let vm = vm.snapshot();
-        let next = RoomsActivity {
-            create: vm.create.clone(),
-            start_dm: vm.start_dm.clone(),
-            invite: vm.invite.clone(),
-        };
-        if *activity != next {
-            *activity = next;
-        }
+        gui.room_list().show_rooms(&list.snapshot(), &vm.snapshot());
     }
 }

@@ -13,7 +13,8 @@ use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::text::EditableText;
 
-use crate::client_bridge::{AuthState, ClientHandle, RoomsActivity, StartDmRequested};
+use crate::client_bridge::{AuthState, ClientHandle, StartDmRequested};
+use crate::frontend::ShownRooms;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
 use photon_api::rooms::RoomsApi;
@@ -44,7 +45,7 @@ pub enum StartDmFormError {
     MissingUserId,
 }
 
-/// The dialog's own problem, if any. Server failures are in [`RoomsActivity`].
+/// The dialog's own problem, if any. Server failures are in the core's `RoomsVm`.
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
 pub struct StartDmForm {
     pub error: Option<StartDmFormError>,
@@ -140,7 +141,7 @@ fn open_dialog(
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
     mut form: ResMut<StartDmForm>,
-    activity: Res<RoomsActivity>,
+    rooms: ShownRooms,
     client: Res<ClientHandle>,
     mut fields: Query<(Entity, &mut EditableText), With<StartDmField>>,
 ) {
@@ -160,7 +161,7 @@ fn open_dialog(
     }
     panels.start_dm = true;
     *form = StartDmForm::default();
-    if !activity.start_dm.busy {
+    if !rooms.state().start_dm.busy {
         client.core().forget_dialog_results();
     }
     clear_fields(&mut fields);
@@ -204,12 +205,12 @@ fn handle_keys(
 fn submit(
     mut submits: MessageReader<SubmitStartDm>,
     panels: Res<OpenPanels>,
-    flow: Res<RoomsActivity>,
+    rooms: ShownRooms,
     mut form: ResMut<StartDmForm>,
     fields: Query<(Entity, &mut EditableText), With<StartDmField>>,
     mut requests: MessageWriter<StartDmRequested>,
 ) {
-    if submits.read().count() == 0 || !panels.start_dm || flow.start_dm.busy {
+    if submits.read().count() == 0 || !panels.start_dm || rooms.state().start_dm.busy {
         return;
     }
     let user_id = fields
@@ -246,14 +247,16 @@ fn cancel(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn close_when_started(
-    flow: Res<RoomsActivity>,
+    mut rooms: ShownRooms,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
     mut form: ResMut<StartDmForm>,
     mut fields: Query<(Entity, &mut EditableText), With<StartDmField>>,
 ) {
-    if !panels.start_dm || !flow.is_changed() || flow.start_dm.done.is_none() {
+    // Asked before the early return, so this reader keeps up while the dialog is shut.
+    let changed = rooms.changed();
+    if !panels.start_dm || !changed || rooms.state().start_dm.done.is_none() {
         return;
     }
     close(&mut panels, &mut focus, &mut input, &mut form, &mut fields);

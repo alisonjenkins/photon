@@ -1,12 +1,12 @@
 //! The bridge for answering a room invite: the invite card writes [`AnswerInviteRequested`]
-//! and reads where the answer stands from [`RoomsActivity`]. An accepted invite opens the
-//! room; a declined one closes it.
+//! and reads where the answer stands from the room list panel's `RoomsVm`. An accepted invite
+//! opens the room; a declined one closes it.
 
 use bevy::prelude::*;
 use photon_api::rooms::{Membership, RoomsApi};
 
 use super::session::SessionDriver;
-use super::{BridgeSet, ClientHandle, OpenRoomRequested, RoomOpenState, RoomsActivity};
+use super::{BridgeSet, ClientHandle, OpenRoomRequested, RoomOpenState};
 use crate::frontend::ShownRooms;
 use crate::runtime::AsyncBridge;
 
@@ -67,13 +67,12 @@ fn handle_answer(
 #[allow(clippy::needless_pass_by_value)]
 fn follow_membership(
     rooms: ShownRooms,
-    activity: Res<RoomsActivity>,
     client: Res<ClientHandle>,
     mut state: ResMut<RoomOpenState>,
     mut open: MessageWriter<OpenRoomRequested>,
 ) {
     // An error belongs to the invite it was about.
-    if state.is_changed() && activity.invite.failure.is_some() {
+    if state.is_changed() && rooms.state().invite.failure.is_some() {
         client.core().forget_invite_failure();
     }
     let RoomOpenState::Invited { room_id } = &*state else {

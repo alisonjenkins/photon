@@ -1,5 +1,5 @@
 //! The bridge for starting a direct message: the dialog writes [`StartDmRequested`] and reads
-//! where the request stands from [`RoomsActivity`](super::RoomsActivity). The direct message,
+//! where the request stands from the room list panel's `RoomsVm`. The direct message,
 //! new or already there, is opened straight away.
 
 use bevy::prelude::*;
