@@ -9307,6 +9307,7 @@ name = "photon-core"
 version = "0.1.0"
 dependencies = [
  "dhat",
+ "dirs",
  "elementium-client",
  "elementium-matrixrtc",
  "elementium-observability-test",

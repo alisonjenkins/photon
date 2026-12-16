@@ -31,6 +31,8 @@ zeroize = "1"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The executor: one tokio runtime natively; wasm uses the page's event loop.
 tokio = { workspace = true }
+# The data directory the client's store and session file live in (paths.rs).
+dirs = "7.0.0"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen-futures = "0.4"
