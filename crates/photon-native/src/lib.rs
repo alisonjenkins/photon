@@ -8,3 +8,6 @@
 
 #[cfg(target_os = "linux")]
 pub mod devices;
+
+#[cfg(target_os = "linux")]
+pub mod native_encoders;
