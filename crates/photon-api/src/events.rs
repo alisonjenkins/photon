@@ -29,6 +29,9 @@ pub enum Event {
     Toast(MessageId),
     /// The user asked, from a page the core shows, for one of the frontend's own surfaces.
     Open(Surface),
+    /// The user asked, from a page the core shows, for the frontend to save its diagnostics:
+    /// the frontend holds the recent logs and call details that go in the file.
+    SaveDiagnostics,
 }
 
 /// A surface a frontend owns and the core can only ask it to open.
