@@ -59,14 +59,15 @@ Only `Session<SignedIn>` exposes rooms, timeline, send and encryption handles. O
 
 ## Events (one-shot, not state)
 
-`Event { SignInFailed(SessionFailure), Notify(NotificationVm), PlaySound(SoundId),
-Toast(MessageId) }`, delivered to the GUI's `EventSink`; dropped if no GUI is attached.
+`Event { SignInFailed(SessionFailure), Notify(NotificationVm), PlaySound { sound: SoundId,
+volume: u8 }, Toast(MessageId) }`, delivered to the GUI's `EventSink`; dropped if no GUI is attached.
 
 `Notify` is pushed when a room list poll changes the list: the core compares each room's
 counts with the last list it saw, leaves out the room shown while the app has focus, and
 pushes one `Notify` per new notice. The first list after sign-in only sets the baseline, and
-signing out resets it. Whether to show a notice (the desktop notifications setting) is the
-GUI's; the core pushes every one, so turning the setting back on does not replay a backlog.
+signing out resets it. The core owns the desktop notifications setting and pushes a notice only
+while it is on; one it held back is dropped, so turning the setting back on does not replay a
+backlog.
 
 `PlaySound` is pushed by the core for what the sound triggers used to watch in the GUI:
 - the call's members changing, from the one place the call's state is written
@@ -76,7 +77,10 @@ GUI's; the core pushes every one, so turning the setting back on does not replay
 - one `Mention` for each room list poll that pushed any mention `Notify`, whatever the
   notifications setting says.
 
-Whether a sound plays (the sound settings, the repeat throttle) is the GUI's.
+Whether a sound plays is the core's too, since it owns the sound settings: a sound the user
+switched off, or one repeated within the throttle gap, is never pushed. A pushed `PlaySound`
+carries the volume (0-100) to play it at, so a GUI plays what it is given and reads no setting.
+The mention sound follows the sound settings only, not the desktop notifications setting.
 
 `SignInFailed` is pushed when a sign-in or restore fails; the session view model keeps the
 reason. `Toast` has no producer yet.
