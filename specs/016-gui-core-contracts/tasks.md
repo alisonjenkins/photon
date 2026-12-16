@@ -34,9 +34,9 @@ closes a PR; tasks between two PR markers land together.
 
 ## Phase 1: Setup (build infrastructure on ali-desktop)
 
-- [ ] T001 Extend `scripts/build-slot.sh` to export `CARGO_TARGET_DIR=$HOME/.cache/photon-targets/slot-<n>` for the slot it leases, with `BUILD_SLOTS` default 3; test the lease/target mapping in `scripts/tests/build-slot.bats` (or a shell test the repo already uses)
-- [ ] T002 [P] Teach `scripts/clean-merged-worktrees.sh` to skip pooled target dirs and report freed space; document the pool in `justfile` comments
-- [ ] T003 [P] Add `scripts/measure-footprint.sh <pid> <secs>` writing CSV of RSS, PSS, threads and CPU ticks from `/proc` every 10 s (research R11)
+- [x] T001 Extend `scripts/build-slot.sh` to export `CARGO_TARGET_DIR=$HOME/.cache/photon-targets/slot-<n>` for the slot it leases, with `BUILD_SLOTS` default 3; test the lease/target mapping in `scripts/tests/build-slot.bats` (or a shell test the repo already uses)
+- [x] T002 [P] Teach `scripts/clean-merged-worktrees.sh` to skip pooled target dirs and report freed space; document the pool in `justfile` comments
+- [x] T003 [P] Add `scripts/measure-footprint.sh <pid> <secs>` writing CSV of RSS, PSS, threads and CPU ticks from `/proc` every 10 s (research R11)
 - [ ] T004 **PR** Land T001-T003 together; update `photon-pr-monitoring`/dev-workflow notes in project memory
 
 ---
@@ -45,27 +45,27 @@ closes a PR; tasks between two PR markers land together.
 
 **Blocks**: every user story except US1.
 
-- [ ] T005 Create `crates/photon-api` (lib, edition 2024, workspace lints, depends only on `elementium-types`) and `crates/photon-core` (lib) in the workspace `Cargo.toml`
-- [ ] T006 [P] `photon-api/src/ids.rs`: `RoomId`, `EventId`, `UserId`, `DeviceId` newtypes over `Arc<str>`, constructors behind feature `implementor`; `Volume`, `Millis`, `DraftId`
-- [ ] T007 [P] `photon-api/src/observable.rs`: `Observable<T>` and `ObservableList<T>` (research R4) with unit tests for version bumps, `Arc` sharing (no clone of `T`) and `ui_wake` on publish
-- [ ] T008 [P] `photon-api/src/{session,rooms,timeline,drafts,encryption,calls,share,settings,sounds,keymap}.rs`: empty feature traits and view-model type stubs per data-model.md; `PhotonCore` blanket impl with `sealed::Sealed` behind `implementor`
-- [ ] T009 [P] `photon-api/src/frontend.rs`: `Frontend` trait with all ten associated view types, empty `*View` traits, `Unsupported<R: Reason>`, `const SUPPORTED`
-- [ ] T010 [P] `photon-api/src/frames.rs`: `FrameSink` with required `show_picture`, `show_gpu_frame -> GpuImport`, `clear`; `LentPicture<'a>`, `GpuFrame<'a>`, `GpuRefusal`
-- [ ] T011 [P] `photon-api/src/contract/mod.rs` (feature `contract-tests`): harness for generic per-trait suites
-- [ ] T012 [P] `photon-api/tests/compile_fail.rs` + `tests/ui/`: trybuild harness with a first case (GUI crate implementing `PhotonCore` without `implementor`)
-- [ ] T013 [P] `scripts/check-view-traits.sh` + `photon-api` dev-only `syn` checker: fail on any default method body in a `*View` trait except `const SUPPORTED`; test it against a fixture with a default
-- [ ] T014 Extend `scripts/check-crate-boundaries.sh`: no `bevy`/`winit`/`iced`/`wgpu` in `photon-api` or `photon-core`; no crate except GUI binaries depends on `photon-core`; only `photon-core` enables `photon-api/implementor`; add both scripts to `just check`
-- [ ] T015 `photon-core/src/lib.rs`: `Core` struct implementing `Sealed`, `FakeCore = Core<FakePort>` alias under feature `fake`; `elementium-app` gains a `BevyFrontend` implementing `Frontend` with every view `Unsupported<NotYetMoved>` (the registry each lane edits)
-- [ ] T016 **PR** Land Phase 2 (step 2)
+- [x] T005 Create `crates/photon-api` (lib, edition 2024, workspace lints, depends only on `elementium-types`) and `crates/photon-core` (lib) in the workspace `Cargo.toml`
+- [x] T006 [P] `photon-api/src/ids.rs`: `RoomId`, `EventId`, `UserId`, `DeviceId` newtypes over `Arc<str>`, constructors behind feature `implementor`; `Volume`, `Millis`, `DraftId`
+- [x] T007 [P] `photon-api/src/observable.rs`: `Observable<T>` and `ObservableList<T>` (research R4) with unit tests for version bumps, `Arc` sharing (no clone of `T`) and `ui_wake` on publish
+- [x] T008 [P] `photon-api/src/{session,rooms,timeline,drafts,encryption,calls,share,settings,sounds,keymap}.rs`: empty feature traits and view-model type stubs per data-model.md; `PhotonCore` blanket impl with `sealed::Sealed` behind `implementor`
+- [x] T009 [P] `photon-api/src/frontend.rs`: `Frontend` trait with all ten associated view types, empty `*View` traits, `Unsupported<R: Reason>`, `const SUPPORTED`
+- [x] T010 [P] `photon-api/src/frames.rs`: `FrameSink` with required `show_picture`, `show_gpu_frame -> GpuImport`, `clear`; `LentPicture<'a>`, `GpuFrame<'a>`, `GpuRefusal`
+- [x] T011 [P] `photon-api/src/contract/mod.rs` (feature `contract-tests`): harness for generic per-trait suites
+- [x] T012 [P] `photon-api/tests/compile_fail.rs` + `tests/ui/`: trybuild harness with a first case (GUI crate implementing `PhotonCore` without `implementor`)
+- [x] T013 [P] `scripts/check-view-traits.sh` + `photon-api` dev-only `syn` checker: fail on any default method body in a `*View` trait except `const SUPPORTED`; test it against a fixture with a default
+- [x] T014 Extend `scripts/check-crate-boundaries.sh`: no `bevy`/`winit`/`iced`/`wgpu` in `photon-api` or `photon-core`; no crate except GUI binaries depends on `photon-core`; only `photon-core` enables `photon-api/implementor`; add both scripts to `just check`
+- [x] T015 `photon-core/src/lib.rs`: `Core` struct implementing `Sealed`, `FakeCore = Core<FakePort>` alias under feature `fake`; `elementium-app` gains a `BevyFrontend` implementing `Frontend` with every view `Unsupported<NotYetMoved>` (the registry each lane edits)
+- [x] T016 **PR** Land Phase 2 (step 2)
 
 ---
 
 ## Phase 3: US1 - Know what a GUI swap can save (P1)
 
-- [ ] T017 [US1] `crates/elementium-app/src/bin/photon-headless.rs` (moves to `photon-core` in step 14): restore session, sync, optional `--join <room>`, idle; `MinimalPlugins`, no window, no render
-- [ ] T018 [US1] Test: `photon-headless --fake --exit-after 2s` starts and exits cleanly (`tests/headless_smoke.rs`)
-- [ ] T019 [US1] **PR** Land T017-T018
-- [ ] T020 [US1] On ali-desktop: release builds of headless and Bevy; 10 min idle and 10 min in a test call each, via `measure-footprint.sh`; write `specs/016-gui-core-contracts/measurements.md` and report the numbers to Alison (decision point: if headless idle RSS is at or above 150 MB, raise it before continuing)
+- [x] T017 [US1] `crates/elementium-app/src/bin/photon-headless.rs` (moves to `photon-core` in step 14): restore session, sync, optional `--join <room>`, idle; `MinimalPlugins`, no window, no render
+- [x] T018 [US1] Test: `photon-headless --fake --exit-after 2s` starts and exits cleanly (`tests/headless_smoke.rs`)
+- [x] T019 [US1] **PR** Land T017-T018
+- [x] T020 [US1] On ali-desktop: release builds of headless and Bevy; 10 min idle and 10 min in a test call each, via `measure-footprint.sh`; write `specs/016-gui-core-contracts/measurements.md` and report the numbers to Alison (decision point: if headless idle RSS is at or above 150 MB, raise it before continuing)
 
 ---
 
@@ -73,11 +73,11 @@ closes a PR; tasks between two PR markers land together.
 
 ### Step 3: client port and executor (lane B)
 
-- [ ] T021 [US2] Contract test first: `photon-core/tests/runtime.rs` spawns work on the core executor and sees state published and `ui_wake` requested
-- [ ] T022 [US2] Move `elementium-app/src/client_port/` to `photon-core/src/client_port/`; move `ui::links::{server_of, permalink}` into core; ids become newtypes at the port edge
-- [ ] T023 [US2] Split `elementium-app/src/platform.rs`: `Executor`, call clock, session-meta IO to `photon-core/src/runtime.rs`; Bevy wiring stays
+- [x] T021 [US2] Contract test first: `photon-core/tests/runtime.rs` spawns work on the core executor and sees state published and `ui_wake` requested
+- [x] T022 [US2] Move `elementium-app/src/client_port/` to `photon-core/src/client_port/`; move `ui::links::{server_of, permalink}` into core; ids become newtypes at the port edge
+- [x] T023 [US2] Split `elementium-app/src/platform.rs`: `Executor`, call clock, session-meta IO to `photon-core/src/runtime.rs`; Bevy wiring stays
 - [ ] T024 [US2] `AsyncBridge` becomes a thin adapter forwarding to the core executor; delete its `FnOnce(&mut World)` path once no caller uses it
-- [ ] T025 [US2] **PR** Land step 3
+- [x] T025 [US2] **PR** Land step 3
 
 ### Step 4: settings (lane C, parallel with step 3)
 
@@ -87,21 +87,21 @@ closes a PR; tasks between two PR markers land together.
 
 ### Step 5: sign-in and session, the pattern (lane B) - unlocks parallel lanes
 
-- [ ] T029 [US2] Contract suite `session_contract` and tests: restore, password, SSO, failure hands the state back, sign-out; span test per method
-- [ ] T030 [US2] Typestate `Session<S>` + `SessionSlot` in `photon-api`; `SessionApi` in `photon-core/src/session.rs`; `Password` stays single-owner and zeroised
+- [x] T029 [US2] Contract suite `session_contract` and tests: restore, password, SSO, failure hands the state back, sign-out; span test per method
+- [x] T030 [US2] Typestate `Session<S>` + `SessionSlot` in `photon-api`; `SessionApi` in `photon-core/src/session.rs`; `Password` stays single-owner and zeroised
 - [ ] T031 [US2] `SignInView` methods; `BevyFrontend::SignIn` implemented by the existing sign-in view over the core; delete `AuthState`, `SignInRequested`, `SsoSignInRequested`, `RestoreRequested` bridge code
-- [ ] T032 [US2] Move the sign-in tests from `elementium-app/tests` to `photon-core/tests`
-- [ ] T033 [US2] **PR** Land step 5; message the coordinator that new logic now goes into `photon-core`
+- [x] T032 [US2] Move the sign-in tests from `elementium-app/tests` to `photon-core/tests`
+- [x] T033 [US2] **PR** Land step 5; message the coordinator that new logic now goes into `photon-core`
 
 ### Parallel lanes after step 5 (each its own worktree and PR; up to BUILD_SLOTS at once)
 
 - [x] T034 [P] [US2] Step 6 rooms (lane D): `rooms_contract`, `RoomsApi`, `RoomListView`; move room list, invites, create room, DM bridges and their tests; delete `RoomsState`, `InviteFlow`, `CreateRoomFlow`, `StartDmFlow` **PR**
-- [ ] T035 [P] [US2] Step 7 timeline (lane E): `timeline_contract`, `TimelineApi`, `TimelineView`; move history, receipts, typing; formatted rows from core (`present.rs`) **PR**
-- [ ] T036 [US2] Step 8 unread, mentions, notifications (lane E, after T035): rules from `ui/timeline/unread.rs`, `ui/mentions.rs`, `notifications.rs`; focus as `TimelineApi::focus_changed`; `NotificationView` **PR**
-- [ ] T037 [P] [US2] Step 9 drafts (lane F): `DraftsApi`, `DraftEdit`, `ComposerView`; composer and form drafts move to core; Bevy `EditableText` becomes a dumb editor **PR**
-- [ ] T038 [P] [US2] Step 10 encryption (lane G): `EncryptionApi`, `EncryptionView`; verification and recovery flows move **PR**
-- [ ] T039 [P] [US2] Step 11 calls part 1 (lane H): `CallApi`, typestate `Call<S>`, `CallView`; move `call/{session,media_pipeline,state,participants,screen,devices,real,web,diagnostics,keys,members,mic_muted,presence_feed}.rs` and the owner task; move the 25 `call_*` tests **PR**
-- [ ] T040 [US2] Step 13 share, OBS, sounds, keymap, strings (lane C, after T039 and T028): `ShareApi`, `SoundsApi`, `KeymapApi`, `Strings`; `ScreenShareView`, `SettingsView`, `KeymapView` **PR**
+- [x] T035 [P] [US2] Step 7 timeline (lane E): `timeline_contract`, `TimelineApi`, `TimelineView`; move history, receipts, typing; formatted rows from core (`present.rs`) **PR**
+- [x] T036 [US2] Step 8 unread, mentions, notifications (lane E, after T035): rules from `ui/timeline/unread.rs`, `ui/mentions.rs`, `notifications.rs`; focus as `TimelineApi::focus_changed`; `NotificationView` **PR**
+- [x] T037 [P] [US2] Step 9 drafts (lane F): `DraftsApi`, `DraftEdit`, `ComposerView`; composer and form drafts move to core; Bevy `EditableText` becomes a dumb editor **PR**
+- [x] T038 [P] [US2] Step 10 encryption (lane G): `EncryptionApi`, `EncryptionView`; verification and recovery flows move **PR**
+- [x] T039 [P] [US2] Step 11 calls part 1 (lane H): `CallApi`, typestate `Call<S>`, `CallView`; move `call/{session,media_pipeline,state,participants,screen,devices,real,web,diagnostics,keys,members,mic_muted,presence_feed}.rs` and the owner task; move the 25 `call_*` tests **PR**
+- [x] T040 [US2] Step 13 share, OBS, sounds, keymap, strings (lane C, after T039 and T028): `ShareApi`, `SoundsApi`, `KeymapApi`, `Strings`; `ScreenShareView`, `SettingsView`, `KeymapView` **PR**
   - Split into slices, one PR each: 13a sounds, 13b keymap (`KeyChord` in the API, the Bevy key mapping stays in the app), 13c strings (only the areas moved), 13d share and OBS (after checking the share seam is in core).
 - [x] T040a [US2] After T040 (13d): the core pushes `Event`s (`SignInFailed`, `Notify`, `PlaySound`, `Toast`) to the frontend through an `EventSink`, as data-model.md describes; dropped when no GUI is attached. Notify moves from pulled to pushed in its own commit, and the call and mention sound triggers move from Bevy systems into the core. The UI reacts to events and never polls **PR**
 - [ ] T041 [US2] After each lane: incremental mutation testing on changed files (`scripts/mutants-changed.sh`); kill or justify survivors
