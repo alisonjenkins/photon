@@ -357,7 +357,6 @@ mod drawn {
     use bevy::picking::{InteractionPlugin, PickingPlugin};
     use bevy::text::TextPlugin;
     use bevy::ui::UiPlugin;
-    use photon_bevy::call::CallStatus;
     use photon_bevy::call::controls::ControlsStatus;
     use photon_bevy::call::presence::CallPresence;
     use photon_bevy::ui::fit::PlacedChat;
@@ -390,7 +389,6 @@ mod drawn {
             .init_asset::<Mesh>()
             .init_asset::<SkinnedMeshInverseBindposes>()
             .init_asset::<StandardMaterial>()
-            .init_resource::<CallStatus>()
             .init_resource::<ControlsStatus>()
             .init_resource::<CallPresence>()
             .init_resource::<MediaCache>()

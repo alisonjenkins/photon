@@ -1375,7 +1375,6 @@ impl Plugin for TestControlPlugin {
             .init_resource::<VerificationFlow>()
             .init_resource::<UiFocus>()
             .init_resource::<RoomSelection>()
-            .init_resource::<crate::call::CallStatus>()
             .init_resource::<ControlsStatus>()
             .init_resource::<ControlWaiters>()
             .insert_resource(ControlConfig(config))

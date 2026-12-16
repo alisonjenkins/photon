@@ -50,17 +50,12 @@ pub struct CallJoinRequested {
     pub room_id: String,
 }
 
-/// Where the call stands, for the UI and the test control: the core's [`CoreCallStatus`] as a
-/// Bevy resource, which the call owner copies the core's value into.
-#[derive(Resource, Debug, Clone, Default, PartialEq, Eq, Deref, DerefMut)]
-pub struct CallStatus(pub CoreCallStatus);
-
-/// Registers the call resources and systems. The systems arrive with US1.
+/// Registers [`CallJoinRequested`]. Where the call stands is the core's, read through
+/// [`owner::CallOwner::call`].
 pub struct CallPlugin;
 
 impl Plugin for CallPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<CallJoinRequested>()
-            .init_resource::<CallStatus>();
+        app.add_message::<CallJoinRequested>();
     }
 }
