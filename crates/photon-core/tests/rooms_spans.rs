@@ -23,6 +23,7 @@ fn every_request_runs_in_its_own_span() {
     let capture = LogCapture::new();
     capture.install_global();
     let invited = RoomSummary {
+        powers: elementium_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: INVITE.to_owned(),

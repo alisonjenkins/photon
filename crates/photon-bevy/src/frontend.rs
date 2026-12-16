@@ -308,6 +308,7 @@ mod tests {
         let mut gui = BevyFrontend::new();
         let before = gui.shown_rooms().generation();
         let rows = [RoomRow {
+            moderate: None,
             id: RoomId::new("!a:example.org"),
             name: "General".into(),
             membership: Membership::Joined,
