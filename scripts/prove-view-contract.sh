@@ -8,14 +8,11 @@
 #   view-method     a new required method on `TimelineView` (and on `Unsupported`, which
 #                   lives in photon-api): every GUI must fail with E0046 (T043).
 #   status-variant  a new `CallStatus` variant: every GUI must fail with E0004, because a
-#                   GUI draws the status with an exhaustive match (T044). Not run by
-#                   default yet: the Bevy call bar still draws from its own call state, not
-#                   from `CallVm::status`, so a new variant compiles. It moves with the
-#                   call owner task (T039).
+#                   GUI draws the status with an exhaustive match (T044).
 #
 # Needs no git, so it also runs from the Nix store copy CI builds in.
 #
-# Usage: prove-view-contract.sh [case...]   (default: the cases that hold today)
+# Usage: prove-view-contract.sh [case...]   (default: every case)
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,7 +27,7 @@ gui_args() {
     esac
 }
 
-DEFAULT_CASES=(view-method)
+DEFAULT_CASES=(view-method status-variant)
 ALL_CASES=(view-method status-variant)
 api_src=crates/photon-api/src
 
