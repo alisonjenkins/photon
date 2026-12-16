@@ -32,7 +32,7 @@ use elementium_platform::encoded_share::{
 
 use futures_util::future::{AbortHandle, Abortable};
 
-use crate::call::session::CallSessionError;
+use photon_core::call::session::CallSessionError;
 use crate::share::preview::SelfPreview;
 use crate::share::publish::{ScreenShare, ShareStartError, ShareTransport};
 use crate::share::transcode::TranscodeOutputs;
@@ -103,17 +103,31 @@ impl std::fmt::Debug for StreamShares {
     }
 }
 
+/// Runs `pump` on a thread of its own.
+#[cfg(not(target_arch = "wasm32"))]
+fn default_spawn(pump: BoxFuture<'static, ()>) {
+    if let Err(error) = std::thread::Builder::new()
+        .name("stream-share-pump".into())
+        .spawn(move || futures_lite::future::block_on(pump))
+    {
+        tracing::error!(%error, "the stream share's pump thread did not start");
+    }
+}
+
+/// The browser has no threads and a stream share never gets this far there.
+#[cfg(target_arch = "wasm32")]
+fn default_spawn(_pump: BoxFuture<'static, ()>) {
+    tracing::error!("a stream share cannot run its pump in the browser");
+}
+
 impl StreamShares {
-    /// Shares from `provider`, with pumps spawned on Bevy's I/O pool.
+    /// Shares from `provider`, with each pump on a thread of its own. A binary that has an
+    /// executor passes it to [`Self::with_spawner`].
     #[must_use]
     pub fn new(provider: Arc<dyn EncodedShareProvider>) -> Self {
         Self {
             provider,
-            spawn: Arc::new(|pump| {
-                bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default)
-                    .spawn(pump)
-                    .detach();
-            }),
+            spawn: Arc::new(default_spawn),
             pending: None,
             asked: false,
             draining: None,

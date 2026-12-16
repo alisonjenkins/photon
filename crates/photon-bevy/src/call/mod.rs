@@ -29,7 +29,7 @@ pub mod screen;
 pub use photon_core::call::session;
 pub mod stage;
 pub use photon_core::call::state;
-pub mod stream_share;
+pub use photon_native::stream_share;
 pub mod tile_frames;
 #[cfg(target_os = "linux")]
 pub mod tile_gpu;
