@@ -94,6 +94,8 @@ pub struct Shell<C> {
     shown_session: Option<u64>,
     /// The room list and rooms view-model versions the GUI last showed.
     shown_rooms: Option<(u64, u64)>,
+    /// How many rows the room list last had, so a change of count is logged once.
+    shown_rows: Option<usize>,
     /// The timeline view-model version the GUI last showed.
     shown_timeline: Option<u64>,
 }
@@ -129,6 +131,7 @@ impl<C: PhotonCore> Shell<C> {
             session,
             shown_session: None,
             shown_rooms: None,
+            shown_rows: None,
             shown_timeline: None,
         };
         shell.refresh();
@@ -282,11 +285,13 @@ impl<C: PhotonCore> Shell<C> {
         let (list, rooms) = (self.core.room_list(), self.core.rooms());
         let versions = (list.version(), rooms.version());
         if self.shown_rooms != Some(versions) {
-            self.gui
-                .room_list()
-                .show_rooms(&list.snapshot(), &rooms.snapshot());
+            let rows = list.snapshot();
+            self.gui.room_list().show_rooms(&rows, &rooms.snapshot());
             self.shown_rooms = Some(versions);
-            tracing::debug!(rows = list.snapshot().len(), "showed rooms");
+            if self.shown_rows != Some(rows.len()) {
+                self.shown_rows = Some(rows.len());
+                tracing::info!(rows = rows.len(), "room list rows changed");
+            }
         }
         let timeline = self.core.timeline();
         let version = timeline.version();
