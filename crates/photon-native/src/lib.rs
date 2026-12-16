@@ -1,0 +1,45 @@
+//! The native call stack behind the contracts (spec 016, R17, T065).
+//!
+//! `photon-core` may not link the concrete call back-ends, so each binary injects them at
+//! its wiring point. This crate is that wiring, written once: the device, encoder, capture
+//! and share code that used to live in `photon-bevy`, free of any GUI toolkit
+//! (`scripts/check-crate-boundaries.sh` refuses `bevy`, `winit`, `iced` and `wgpu` here).
+//! A binary builds a call from these parts the same way whichever front end it has.
+
+#[cfg(target_os = "linux")]
+pub mod devices;
+
+#[cfg(target_os = "linux")]
+pub mod native_encoders;
+#[cfg(target_os = "linux")]
+pub mod real;
+#[cfg(target_os = "linux")]
+pub mod screen;
+pub mod share;
+pub mod stream_share;
+
+/// Whether the desktop session is Wayland, from the two variables session managers set.
+#[cfg(target_os = "linux")]
+#[must_use]
+pub fn wayland_session() -> bool {
+    let session_type = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
+    let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_default();
+    is_wayland_session(&session_type, &display)
+}
+
+#[cfg(target_os = "linux")]
+fn is_wayland_session(session_type: &str, wayland_display: &str) -> bool {
+    session_type == "wayland" || !wayland_display.is_empty()
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::is_wayland_session;
+
+    #[test]
+    fn a_wayland_session_is_named_by_either_variable() {
+        assert!(is_wayland_session("wayland", ""));
+        assert!(is_wayland_session("", "wayland-0"));
+        assert!(!is_wayland_session("x11", ""));
+    }
+}

@@ -295,6 +295,12 @@ down).
   stays a port method because its implementation is in `elementium-media`. Its unit tests run
   over `elementium_platform::fake::FakeCallEncoders`; the app's `call_media_native` tests
   keep what only the real codecs show.
+- **Moved to `photon-native` (T065).** The native call stack (`RealCallBuilder`, devices,
+  `native_encoders`, screen backends, stream share, the share controls and publish path)
+  lives in `crates/photon-native`, which names no GUI toolkit and builds on wasm for the
+  share code the web call path shares. Bevy resources stay in `photon-bevy`: the share
+  indicator is a plain state in `photon-native` wrapped by a resource there. The default
+  stream-share pump spawner is a thread, not Bevy's I/O pool.
 - **Revisit when**: a back-end needs a type the platform traits cannot express.
 
 ## R18. Where the headless bin lives

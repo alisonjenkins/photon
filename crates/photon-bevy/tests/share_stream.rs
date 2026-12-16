@@ -150,8 +150,10 @@ async fn joined_full(
     let pumps = Pumps::default();
     let audio_sink: AudioFrameSink = Arc::new(|_frame| {});
     let video_sink: VideoFrameSink = Arc::new(|_frame| {});
-    let mut streams = StreamShares::new(Arc::<FakeEncodedShareProvider>::clone(&provider))
-        .with_spawner(pumps.spawner());
+    let mut streams = StreamShares::new(
+        Arc::<FakeEncodedShareProvider>::clone(&provider),
+        pumps.spawner(),
+    );
     let mut controls = CallControls::new(
         FakeAudioDevices::default(),
         FakeCamera::default(),

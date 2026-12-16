@@ -57,6 +57,8 @@ photon-api = { workspace = true }
 # The headless core: the executor and the client port live there (spec 016). Only a GUI binary
 # names it (check-crate-boundaries.sh).
 photon-core = { workspace = true }
+# The native call stack, shared with every other binary (T065).
+photon-native = { workspace = true }
 # Hit testing and highlighting selected message text against Bevy's own shaped text layout
 # (ui/text_select.rs). Pure Rust; the same version bevy_text builds on, so its layout type is ours.
 parley = { version = "0.11.1", default-features = false, features = ["std"] }
@@ -168,14 +170,14 @@ dev = ["bevy/dynamic_linking"]
 hot = ["bevy/hotpatching"]
 # The in-memory client stand-in (`elementium-client`'s `fake`) and the app-side port over it,
 # for headless UI tests. Never on by default, so none of it ships in a release.
-fake = ["elementium-client/fake", "elementium-platform/fake", "photon-core/fake"]
+fake = ["elementium-client/fake", "elementium-platform/fake", "photon-core/fake", "photon-native/fake"]
 # The headset build (Steam Frame and other OpenXR devices). Turns back on the parts of Bevy
 # the desktop build leaves out but a headset needs: gizmos (bevy_oxr draws with them), glTF
 # and animation for controller and hand models, and gamepads.
 xr = ["bevy/bevy_gizmos", "bevy/bevy_gizmos_render", "bevy/bevy_gltf", "bevy/bevy_animation", "bevy/gltf_animation", "bevy/bevy_gilrs"]
 # A TCP control interface for an external test harness (test_control.rs). Off unless this
 # feature is built in and ELEMENTIUM_TEST_CONTROL_ADDR is set; never in a release build.
-test-control = []
+test-control = ["photon-native/test-control"]
 
 [lints]
 workspace = true

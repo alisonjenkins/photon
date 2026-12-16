@@ -1,6 +1,6 @@
 //! The share half of the call controls: the one [`ShareControl`] implementation the app has.
 //!
-//! [`crate::call::controls::CallControls`] knows nothing of screens; everything a share needs
+//! [`photon_core::call::controls::CallControls`] knows nothing of screens; everything a share needs
 //! (the capture, the indicator, the audio, "Follow active tab", a stream from another app) sits
 //! behind the [`ShareControl`] seam, and [`AppShare`] is what plugs the share code into it.
 //!
@@ -46,9 +46,12 @@ use super::follow::{Follower, key_of};
 use super::indicator::{ShareIndicator, ShareIndicatorState};
 use super::picker::{PickOutcome, SharePickError, pick_source};
 use super::publish::{ScreenShare, ShareEnd, ShareStartError};
-use crate::call::controls::{CallControls, ShareChange, ShareControl, ShareState, error_chain};
-use crate::call::session::{CallSession, MembershipPort};
-use crate::call::stream_share::{StreamShares, StreamStartError, StreamStep};
+use photon_core::call::controls::{ShareChange, ShareControl, ShareState, error_chain};
+use photon_core::call::session::{CallSession, MembershipPort};
+use crate::stream_share::{StreamShares, StreamStartError, StreamStep};
+
+/// The call controls with this share code behind them.
+pub type CallControls<A, C> = photon_core::call::controls::CallControls<A, C, AppShare>;
 
 /// Why starting or changing a share failed. One variant per failure site.
 #[derive(Debug, Error)]
