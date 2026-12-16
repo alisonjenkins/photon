@@ -147,12 +147,16 @@ closes a PR; tasks between two PR markers land together.
 
 ## Phase 9: US6 - Try iced and decide from numbers (P3)
 
-- [ ] T056 [US6] `crates/photon-iced` (iced 0.14, wgpu 27): app shell generic over `C: PhotonCore`, `Frontend` impl with `Unsupported<NotYetBuilt>` for unbuilt areas
-- [ ] T057 [P] [US6] `SignInView` (password and SSO, keyboard reachable)
-- [ ] T058 [P] [US6] `RoomListView` and `TimelineView` (read and send)
-- [ ] T059 [US6] `CallView` video tile: `show_picture` via a `shader::Primitive`, then `show_gpu_frame` importing the DMA-BUF in `prepare` (one `unsafe` module)
-- [ ] T060 [US6] wasm32 build of `photon-iced` (sign-in, room list) in `just web-check`
-- [ ] T061 [US6] Measure as US1 next to Bevy; write the comparison into `measurements.md`; report to Alison **PR**
+- [x] T056 [US6] `crates/photon-iced` (iced 0.14, wgpu 27): app shell generic over `C: PhotonCore`, `Frontend` impl with `Unsupported<NotYetBuilt>` for unbuilt areas
+- [x] T057 [P] [US6] `SignInView` (password and SSO, keyboard reachable)
+  - Password only, with Enter in the password field submitting. SSO and Tab between fields are not built in the spike.
+- [x] T058 [P] [US6] `RoomListView` and `TimelineView` (read and send)
+- [x] T059 [US6] `CallView` video tile: `show_picture` via a `shader::Primitive`, then `show_gpu_frame` importing the DMA-BUF in `prepare` (one `unsafe` module)
+  - Done for pictures only. `show_gpu_frame` refuses with `NotOnThisPlatform` and the core falls back to pictures: iced 0.14 is on wgpu 27, whose Vulkan back-end has no DMA-BUF import with a DRM format modifier, so there is no `unsafe` module. See `measurements.md`, T061 section.
+- [x] T060 [US6] wasm32 build of `photon-iced` (sign-in, room list) in `just web-check`
+  - A wasm32 clippy check, as for `photon-bevy`, not a linked wasm build.
+- [x] T061 [US6] Measure as US1 next to Bevy; write the comparison into `measurements.md`; report to Alison **PR**
+  - Measured at the sign-in screen over the in-memory back-end, not as US1: the spike has no real port and needs Alison's OK for one. See `measurements.md`, T061 section.
 
 ---
 

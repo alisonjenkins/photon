@@ -177,3 +177,62 @@ The harness changed in two ways. The seed sign-in now retries while the app's st
 - One run each. The 1-minute load average was 2.75 at the start and 6.25 at the end, higher than in the T020 run. The caveats above still apply, including lavapipe for Bevy.
 
 Raw data: `measurements/headless-t055.csv`, `measurements/bevy-t055.csv`, `measurements/summary-t055.json`.
+
+## T061 iced spike next to Bevy, at the sign-in screen (2026-12-16)
+
+Measured 2026-12-16T04:21:07Z to 04:54:00Z on ali-desktop. All three binaries are release builds of `7e65370d`, with `photon-bevy/fake,photon-iced/fake`.
+
+### Method
+
+The iced spike runs only over the core's in-memory back-end. It has no real Matrix port yet, and it may not sign in to a real account without Alison's OK. So it cannot restore the seeded 200-room session that the T020 and T055 runs use. This run compares what can be compared without one:
+
+- **iced**: `photon-iced --fake`, the iced GUI on its sign-in screen.
+- **Bevy**: `photon-bevy` with an empty data root, the Bevy GUI on its sign-in screen.
+- **headless-fake**: `photon-headless --fake`, the core with no GUI, over the same in-memory client.
+
+The harness is `test-env/measure-footprint-gui-idle.py`. It isolates each process as the idle harness does: HOME and every XDG dir in a temp dir, a dead D-Bus address and a private `XDG_RUNTIME_DIR`. No homeserver runs and nothing signs in. Each process runs alone: 60 s warm-up, then 600 s sampled every 10 s by `scripts/measure-footprint.sh`.
+
+Both GUIs draw on a private Xvfb through software lavapipe. Both logged the same adapter: `llvmpipe`, Vulkan, `device_type: Cpu`. iced is held to wgpu with `ICED_BACKEND=wgpu`, so it cannot fall back to tiny-skia. The run fails if iced has not logged its selected adapter by the end of the warm-up.
+
+### Result (60 samples each)
+
+| | iced | Bevy | headless-fake |
+|---|---|---|---|
+| RSS median / max | 153.9 / 153.9 MB | 706.2 / 707.9 MB | 71.3 / 71.3 MB |
+| PSS median / max | 140.5 / 140.6 MB | 689.2 / 691.0 MB | 66.0 / 66.0 MB |
+| Threads median / max | 170 / 170 | 85 / 85 | 39 / 39 |
+| CPU%, whole window | 0.00 | 1372.61 | 1.75 |
+| CPU%, per 10 s interval median / max | 0.0 / 0.1 | 1374.6 / 1385.3 | 1.8 / 2.0 |
+
+### Reading it
+
+- **Memory.** The iced GUI adds about 83 MB RSS to the core over the same back-end. The Bevy GUI on the same screen is 706 MB, about 4.6 times iced. The core accounts for about 71 MB of each.
+- **CPU.** iced used one clock tick in ten minutes. It draws only when an event or a subscription asks it to, and nothing happens on the sign-in screen.
+- **Bevy's CPU is not idle cost.** Its sign-in screen animates the photon backdrop. `ui/backdrop/view.rs` `animate()` asks for a frame every frame while signed out, by design. So Bevy drew continuously for ten minutes, on a CPU rasteriser, using about 13.7 cores. Signed in, its backdrop holds still: T055 measured Bevy idle at 0.61%. This number says what the animated backdrop costs on lavapipe. It says nothing about Bevy's idle overhead.
+- **Threads.** iced's 170 threads are mostly llvmpipe's rasteriser pool. Bevy runs its own pools and creates fewer.
+- Neither GUI held `/dev/snd` or had child processes.
+
+### What is unfair or different
+
+- **Not the US1 comparison.** T020 and T055 measured a signed-in client syncing 200 rooms. This run has no rooms and no sync. A real-port iced run on the local test stack would be the like-for-like number. It needs Alison's OK, so it was not run.
+- **Different screens.** Both GUIs show a sign-in screen, but Bevy's is a 3D scene that animates and iced's is a static form. Memory is comparable. CPU is not.
+- **Different back-ends.** The Bevy binary always builds the real client, signed out. iced and headless-fake use the in-memory client. headless-fake is signed in to an empty account; iced is signed out.
+- **lavapipe.** A hardware GPU would change both GUIs' memory and CPU. Bevy's animation cost would drop the most.
+- **Binary size is not comparable.** iced is 33 MB and Bevy 324 MB, but the iced bin only reaches the in-memory client, and the linker drops nearly all of the Matrix SDK and the call stack: the iced binary has one `matrix_sdk` string and no `livekit` string, against 48 and 24 in `photon-headless`.
+- **Load.** The 1-minute load average was 15.08 at the start and 1.41 at the end. The start figure suggests other work was running during the iced run; what it was was not recorded. iced's near-zero CPU is not sensitive to that; Bevy's number is.
+- One run each.
+
+### GPU frames in the iced spike (T059)
+
+`show_gpu_frame` refuses with `NotOnThisPlatform`, and the core falls back to CPU pictures, which the tile draws. iced 0.14 renders through wgpu 27. Its Vulkan back-end in `wgpu-hal` 27 has no DMA-BUF import with a DRM format modifier, and iced creates the device itself, so the app cannot enable `VK_EXT_image_drm_format_modifier`. `wgpu-hal` 30, which Bevy uses, has it. So the iced spike has no `unsafe` import module. Zero-copy screen share frames in iced would need iced on wgpu 30 or later.
+
+### Re-run
+
+```sh
+cargo build --release --locked -p photon-bevy -p photon-iced \
+  --features photon-bevy/fake,photon-iced/fake --bins
+XVFB=$(command -v Xvfb) ./test-env/measure-footprint-gui-idle.py \
+  --bin-dir target/release --out /tmp/gui-idle
+```
+
+Raw data: `measurements/gui-iced-t061.csv`, `measurements/gui-bevy-t061.csv`, `measurements/gui-headless-fake-t061.csv`, `measurements/gui-summary-t061.json`.
