@@ -1,17 +1,38 @@
 //! The one place the core's one-shot events leave it: the frontend's sink, while one is
-//! attached.
+//! attached. Notices and sounds pass the user's settings on the way out.
 
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use photon_api::events::{Event, EventSink};
+use photon_api::sounds::SoundId;
+use photon_api::timeline::NotificationVm;
 
 use crate::request_ui_wake;
+use crate::runtime::{KeyClock, shared_clock};
+use crate::settings::SettingsService;
+use crate::settings::sections::notifications::NotificationPrefs;
+use crate::settings::sections::sounds::SoundPrefs;
+use crate::sounds::Gate;
 
 /// The frontend's sink, if one is attached. Shared by every part of the core that pushes.
-#[derive(Default)]
 pub struct Events {
     sink: Mutex<Option<Arc<dyn EventSink>>>,
+    gates: Mutex<Gates>,
+}
+
+/// What decides whether a notice or a sound goes out.
+struct Gates {
+    settings: Arc<SettingsService>,
+    clock: Arc<dyn KeyClock + Send + Sync>,
+    sounds: Gate,
+}
+
+impl Default for Events {
+    fn default() -> Self {
+        Self::new(Arc::new(SettingsService::in_memory(request_ui_wake)))
+    }
 }
 
 impl fmt::Debug for Events {
@@ -23,6 +44,66 @@ impl fmt::Debug for Events {
 }
 
 impl Events {
+    /// Events gated by the values in `settings`, timed by the platform's clock.
+    pub fn new(settings: Arc<SettingsService>) -> Self {
+        Self {
+            sink: Mutex::new(None),
+            gates: Mutex::new(Gates {
+                settings,
+                clock: shared_clock(),
+                sounds: Gate::default(),
+            }),
+        }
+    }
+
+    /// Gate by the values in `settings` from now on.
+    pub fn use_settings(&self, settings: Arc<SettingsService>) {
+        self.gates().settings = settings;
+    }
+
+    /// Time the sounds' repeat gap by `clock` from now on.
+    pub fn use_clock(&self, clock: Arc<dyn KeyClock + Send + Sync>) {
+        self.gates().clock = clock;
+    }
+
+    /// Push `notice`, unless the user turned desktop notifications off. One held back is
+    /// gone: turning them on again does not replay it.
+    pub fn notify(&self, notice: NotificationVm) {
+        let wanted = self
+            .gates()
+            .settings
+            .value::<NotificationPrefs>()
+            .unwrap_or_default()
+            .desktop;
+        if wanted {
+            self.push(Event::Notify(notice));
+        } else {
+            tracing::debug!("notice held back; desktop notifications are off");
+        }
+    }
+
+    /// Push `sound` at the volume set, unless the user switched it off or it was pushed
+    /// within the repeat gap.
+    pub fn play(&self, sound: SoundId) {
+        let allowed = {
+            let mut gates = self.gates();
+            let prefs = gates.settings.value::<SoundPrefs>().unwrap_or_default();
+            let now = Duration::from_millis(gates.clock.now_ms());
+            gates
+                .sounds
+                .allow(sound, prefs, now)
+                .map(|_| prefs.volume.min(100))
+        };
+        if let Some(volume) = allowed {
+            self.push(Event::PlaySound { sound, volume });
+        } else {
+            tracing::debug!(
+                ?sound,
+                "sound held back by the sound settings or repeat gap"
+            );
+        }
+    }
+
     pub fn attach(&self, sink: Arc<dyn EventSink>) {
         tracing::debug!("event sink attached");
         *self.sink.lock().unwrap_or_else(PoisonError::into_inner) = Some(sink);
@@ -47,6 +128,10 @@ impl Events {
         request_ui_wake();
     }
 
+    fn gates(&self) -> std::sync::MutexGuard<'_, Gates> {
+        self.gates.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn sink(&self) -> Option<Arc<dyn EventSink>> {
         self.sink
             .lock()
@@ -60,7 +145,7 @@ const fn kind_of(event: &Event) -> &'static str {
     match event {
         Event::SignInFailed(_) => "sign_in_failed",
         Event::Notify(_) => "notify",
-        Event::PlaySound(_) => "play_sound",
+        Event::PlaySound { .. } => "play_sound",
         Event::Toast(_) => "toast",
     }
 }

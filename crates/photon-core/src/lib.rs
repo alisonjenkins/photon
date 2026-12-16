@@ -57,9 +57,16 @@ use rooms::RoomsShared;
 pub use rooms::row_of;
 use session::SessionShared;
 use settings::SettingsService;
+use settings::sections::sounds as sounds_page;
 use tracing::Instrument;
 
 use crate::client_port::{CallsPort, RoomsPort, SessionPort};
+
+/// The pages whose values the core itself reads: whether notices and sounds go out.
+fn register_core_pages(settings: &SettingsService) {
+    settings.register::<settings::sections::notifications::NotificationPrefs>();
+    settings.register::<settings::sections::sounds::SoundPrefs>();
+}
 
 /// Ask the UI for a frame. The `fn()` every `Observable` of the core is built with:
 /// `photon-api` cannot name `elementium_platform::ui_wake` itself.
@@ -71,7 +78,7 @@ pub fn request_ui_wake() {
 #[derive(Debug)]
 pub struct Core<P> {
     port: P,
-    settings: SettingsService,
+    settings: Arc<SettingsService>,
     session: Arc<SessionShared>,
     calls: Arc<CallShared>,
     encryption: Arc<EncryptionShared>,
@@ -86,10 +93,12 @@ impl<P> Core<P> {
     /// The core, and the one signed-out session a GUI starts from.
     #[must_use]
     pub fn new(port: P) -> (Self, Session<SignedOut>) {
-        let events = Arc::new(Events::default());
+        let settings = Arc::new(SettingsService::in_memory(request_ui_wake));
+        register_core_pages(&settings);
+        let events = Arc::new(Events::new(Arc::clone(&settings)));
         let core = Self {
             port,
-            settings: SettingsService::in_memory(request_ui_wake),
+            settings,
             session: Arc::new(SessionShared::new(Arc::clone(&events))),
             calls: Arc::new(CallShared::with_events(Arc::clone(&events))),
             encryption: Arc::new(EncryptionShared::new()),
@@ -102,10 +111,21 @@ impl<P> Core<P> {
         (core, Session::signed_out())
     }
 
-    /// The core with `settings` as its settings service, instead of an empty in-memory one.
+    /// The core with `settings` as its settings service, instead of an in-memory one. The
+    /// core's own pages are added to it, read from where it keeps its files.
     #[must_use]
     pub fn with_settings(self, settings: SettingsService) -> Self {
+        register_core_pages(&settings);
+        let settings = Arc::new(settings);
+        self.events.use_settings(Arc::clone(&settings));
         Self { settings, ..self }
+    }
+
+    /// The core timing the sounds' repeat gap by `clock`, in place of the platform's.
+    #[must_use]
+    pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {
+        self.events.use_clock(clock);
+        self
     }
 
     /// The one place this core's call lives. A frontend wires it to run call tasks, and
@@ -451,6 +471,13 @@ impl<P> SettingsApi for Core<P> {
 
     #[tracing::instrument(name = "settings.edit", skip(self, edit))]
     fn edit_setting(&self, page: &str, row: &str, edit: Edit) -> Result<(), SettingsEditError> {
+        if page == sounds_page::PAGE.id
+            && row == sounds_page::TEST_ROW
+            && edit == Edit::Action(sounds_page::TEST_ACTION)
+        {
+            self.events.play(sounds_page::TEST_SOUND);
+            return Ok(());
+        }
         self.settings.edit(page, row, &edit)
     }
 }

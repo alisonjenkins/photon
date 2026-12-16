@@ -7,7 +7,6 @@ use elementium_platform::share_audio::AudioScope;
 use futures_channel::mpsc::{self, UnboundedSender};
 use futures_channel::oneshot;
 use photon_api::calls::{CallFailure, CallStatus, CallVm, MuteVm, ParticipantRow};
-use photon_api::events::Event;
 use photon_api::share::{SharePromptVm, ShareVm, SharedAudio, SharedVideo};
 use photon_api::{Observable, RoomId, UserId};
 use tracing::Instrument as _;
@@ -131,7 +130,7 @@ impl CallShared {
         drop(slot);
         self.vm.publish(vm);
         if let Some(sound) = sound {
-            self.events.push(Event::PlaySound(sound));
+            self.events.play(sound);
         }
         if let Some(outcome) = outcome
             && let Some(waiter) = lock(&self.task).connected.take()

@@ -100,7 +100,7 @@ impl Plugin for SoundsPlugin {
 
 fn core_sounds(mut events: MessageReader<CoreEvent>, mut sounds: MessageWriter<PlaySound>) {
     for CoreEvent(event) in events.read() {
-        if let Event::PlaySound(sound) = event {
+        if let Event::PlaySound { sound, .. } = event {
             sounds.write(PlaySound(*sound));
         }
     }
@@ -175,8 +175,10 @@ mod tests {
     #[test]
     fn a_pushed_mention_plays_the_mention_sound_at_the_set_volume() {
         let (mut app, recorder) = app();
-        app.world_mut()
-            .write_message(CoreEvent(Event::PlaySound(Sound::Mention)));
+        app.world_mut().write_message(CoreEvent(Event::PlaySound {
+            sound: Sound::Mention,
+            volume: 100,
+        }));
         app.update();
         let played = played(&recorder);
         assert_eq!(played.len(), 1);
@@ -187,8 +189,10 @@ mod tests {
     #[test]
     fn a_sound_the_core_pushes_plays_once() {
         let (mut app, recorder) = app();
-        app.world_mut()
-            .write_message(CoreEvent(Event::PlaySound(Sound::CallJoin)));
+        app.world_mut().write_message(CoreEvent(Event::PlaySound {
+            sound: Sound::CallJoin,
+            volume: 100,
+        }));
         app.update();
         app.update();
         assert_eq!(played(&recorder).len(), 1);
@@ -207,8 +211,10 @@ mod tests {
             edit: Edit::Toggle(false),
         });
         app.update();
-        app.world_mut()
-            .write_message(CoreEvent(Event::PlaySound(Sound::Mention)));
+        app.world_mut().write_message(CoreEvent(Event::PlaySound {
+            sound: Sound::Mention,
+            volume: 100,
+        }));
         app.update();
         assert!(played(&recorder).is_empty(), "mention sound is off");
 
@@ -218,8 +224,10 @@ mod tests {
             edit: Edit::Toggle(false),
         });
         app.update();
-        app.world_mut()
-            .write_message(CoreEvent(Event::PlaySound(Sound::CallJoin)));
+        app.world_mut().write_message(CoreEvent(Event::PlaySound {
+            sound: Sound::CallJoin,
+            volume: 100,
+        }));
         app.update();
         assert!(played(&recorder).is_empty(), "all sounds are off");
     }

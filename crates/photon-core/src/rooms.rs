@@ -16,7 +16,6 @@ use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
 use photon_api::{Observable, ObservableList, RoomId, UserId};
 
-use photon_api::events::Event;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use tracing::Instrument;
@@ -377,11 +376,11 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
             .iter()
             .any(|notice| notice.kind == NotificationKind::Mention);
         for notice in notices {
-            self.events.push(Event::Notify(notice));
+            self.events.notify(notice);
         }
         // However many mentions came in at once, one sound.
         if mentioned {
-            self.events.push(Event::PlaySound(SoundId::Mention));
+            self.events.play(SoundId::Mention);
         }
     }
 

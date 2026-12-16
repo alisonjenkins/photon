@@ -189,3 +189,40 @@ pub fn own_message(id: &str, body: &str) -> TimelineItem {
     }
     item
 }
+
+/// A clock that moves on a second every time it is read, so the sound throttle never holds
+/// back a test's sounds; [`StillClock`] is the one that does.
+#[derive(Debug, Default)]
+pub struct SteppingClock {
+    now_ms: std::sync::atomic::AtomicU64,
+}
+
+impl photon_core::runtime::KeyClock for SteppingClock {
+    fn now_ms(&self) -> u64 {
+        self.now_ms
+            .fetch_add(1_000, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn sleep(&self, _ms: u64) -> elementium_platform::BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
+}
+
+/// A clock that never moves: every sound is pushed in the same instant.
+#[derive(Debug, Default)]
+pub struct StillClock;
+
+impl photon_core::runtime::KeyClock for StillClock {
+    fn now_ms(&self) -> u64 {
+        0
+    }
+
+    fn sleep(&self, _ms: u64) -> elementium_platform::BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
+}
+
+/// [`fake_core`] whose sounds are never throttled.
+pub fn unthrottled_core(client: &FakeClient) -> FakeCore {
+    fake_core(client).with_clock(Arc::new(SteppingClock::default()))
+}

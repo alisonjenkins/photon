@@ -73,7 +73,7 @@ fn collect_sounds(mut reader: MessageReader<CoreEvent>, mut sounds: ResMut<Sound
     sounds
         .0
         .extend(reader.read().filter_map(|CoreEvent(event)| match event {
-            Event::PlaySound(sound) => Some(*sound),
+            Event::PlaySound { sound, .. } => Some(*sound),
             _ => None,
         }));
 }
