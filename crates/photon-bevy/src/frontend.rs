@@ -1,9 +1,7 @@
 //! The Bevy GUI as a `photon_api::Frontend` (spec 016).
 //!
-//! This is the registry each migration lane edits: a lane that moves an area behind the
-//! contract replaces that area's `Unsupported<NotYetMoved>` here with the real view, in the
-//! same change that deletes the Bevy-side logic it replaces. When no `NotYetMoved` is left
-//! (task T045), the reason is deleted so it cannot be reused.
+//! Every area has a real view here: the core pushes each one's snapshot to its panel, and the
+//! Bevy systems draw from the panels.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Local, Res, Resource};

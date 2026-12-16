@@ -115,7 +115,7 @@ closes a PR; tasks between two PR markers land together.
 
 - [x] T043 [US3] CI test branch script `scripts/prove-view-contract.sh`: adds a required method to `TimelineView` in a temp copy and asserts every GUI crate fails `cargo check` (SC-004)
 - [x] T044 [P] [US3] Same for a new `CallStatus` variant (exhaustive enums): `prove-view-contract.sh status-variant`, run by default and in CI's `ciViewContract`
-- [ ] T045 [US3] After T040: `BevyFrontend` has no `Unsupported<NotYetMoved>` left; `NotYetMoved` deleted so it cannot be reused **PR**
+- [x] T045 [US3] After T040: `BevyFrontend` has no `Unsupported<NotYetMoved>` left; `NotYetMoved` deleted so it cannot be reused **PR**
 
 ---
 

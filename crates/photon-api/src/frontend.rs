@@ -27,13 +27,6 @@ pub trait Reason {
     const WHY: &'static str;
 }
 
-/// The area has not been moved behind the contract yet (spec 016 migration).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct NotYetMoved;
-impl Reason for NotYetMoved {
-    const WHY: &'static str = "this area has not moved behind the frontend contract yet";
-}
-
 /// The GUI has not built this area yet (the iced spike).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct NotYetBuilt;
@@ -368,7 +361,7 @@ mod tests {
 
     #[test]
     fn unsupported_names_its_reason_and_costs_nothing() {
-        assert_eq!(Unsupported::<NotYetMoved>::new().why(), NotYetMoved::WHY);
+        assert_eq!(Unsupported::<NotYetBuilt>::new().why(), NotYetBuilt::WHY);
         assert_eq!(size_of::<Unsupported<NoCaptureOnPlatform>>(), 0);
         assert!(format!("{:?}", Unsupported::<NotYetBuilt>::new()).contains(NotYetBuilt::WHY));
     }
