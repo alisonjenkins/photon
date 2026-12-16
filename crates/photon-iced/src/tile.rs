@@ -1,0 +1,397 @@
+//! A video tile: draws a track's newest [`Picture`] with wgpu through iced's shader widget.
+//!
+//! Each picture is uploaded once, when its generation changes, into textures kept per track.
+//! I420 is uploaded as its three planes and converted in the shader, so the CPU never converts
+//! colour. Tracks not drawn in a frame lose their textures when iced trims the pipeline.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
+use iced::{Rectangle, Size, mouse, wgpu};
+use photon_api::frames::FrameTarget;
+
+use crate::video::{Picture, PictureFormat};
+
+/// The tile's WGSL source.
+pub const SHADER: &str = include_str!("tile.wgsl");
+
+/// Four vertices: the picture's quad as a triangle strip.
+const QUAD_VERTICES: u32 = 4;
+/// `Tile` in tile.wgsl: `scale: vec2<f32>`, `mode: u32`, `srgb_target: u32`.
+const UNIFORM_BYTES: u64 = 16;
+const MODE_RGBA: u32 = 0;
+const MODE_I420: u32 = 1;
+
+/// The picture's size inside a tile of `bounds`, from 0 to 1 on each side, keeping its aspect
+/// ratio. Nothing is drawn for an empty picture or tile.
+#[must_use]
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "a ratio between 0 and 1 fits f32"
+)]
+pub fn fit(width: u32, height: u32, bounds: Size) -> [f32; 2] {
+    if width == 0 || height == 0 || bounds.width <= 0.0 || bounds.height <= 0.0 {
+        return [0.0, 0.0];
+    }
+    let picture = f64::from(width) / f64::from(height);
+    let tile = f64::from(bounds.width) / f64::from(bounds.height);
+    if picture > tile {
+        [1.0, (tile / picture) as f32]
+    } else {
+        [(picture / tile) as f32, 1.0]
+    }
+}
+
+/// The shader widget's program for one track's tile.
+#[derive(Debug)]
+pub struct VideoTile {
+    target: FrameTarget,
+    picture: Arc<Picture>,
+}
+
+impl VideoTile {
+    #[must_use]
+    pub const fn new(target: FrameTarget, picture: Arc<Picture>) -> Self {
+        Self { target, picture }
+    }
+}
+
+impl<Message> shader::Program<Message> for VideoTile {
+    type State = ();
+    type Primitive = TilePrimitive;
+
+    fn draw(&self, (): &(), _: mouse::Cursor, _: Rectangle) -> TilePrimitive {
+        TilePrimitive::new(self.target.clone(), Arc::clone(&self.picture))
+    }
+}
+
+/// One tile's draw for one frame.
+#[derive(Debug)]
+pub struct TilePrimitive {
+    target: FrameTarget,
+    picture: Arc<Picture>,
+}
+
+impl TilePrimitive {
+    #[must_use]
+    pub const fn new(target: FrameTarget, picture: Arc<Picture>) -> Self {
+        Self { target, picture }
+    }
+}
+
+impl Primitive for TilePrimitive {
+    type Pipeline = TilePipeline;
+
+    fn prepare(
+        &self,
+        pipeline: &mut TilePipeline,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        bounds: &Rectangle,
+        _viewport: &Viewport,
+    ) {
+        let picture = &*self.picture;
+        let scale = fit(picture.width, picture.height, bounds.size());
+        if scale == [0.0, 0.0] {
+            pipeline.tiles.remove(&self.target);
+            return;
+        }
+        let tile = match pipeline.tiles.entry(self.target.clone()) {
+            std::collections::hash_map::Entry::Occupied(slot) => {
+                let tile = slot.into_mut();
+                if !tile.holds(picture) {
+                    *tile = Textures::new(device, &pipeline.layout, &pipeline.sampler, picture);
+                }
+                tile
+            }
+            std::collections::hash_map::Entry::Vacant(slot) => slot.insert(Textures::new(
+                device,
+                &pipeline.layout,
+                &pipeline.sampler,
+                picture,
+            )),
+        };
+        if tile.generation != Some(picture.generation) {
+            tile.upload(queue, picture);
+        }
+        tile.seen = true;
+        queue.write_buffer(
+            &tile.uniform,
+            0,
+            &uniform(scale, picture.format, pipeline.srgb_target),
+        );
+    }
+
+    fn draw(&self, pipeline: &TilePipeline, pass: &mut wgpu::RenderPass<'_>) -> bool {
+        let Some(tile) = pipeline.tiles.get(&self.target) else {
+            return true;
+        };
+        pass.set_pipeline(&pipeline.pipeline);
+        pass.set_bind_group(0, &tile.bind_group, &[]);
+        pass.draw(0..QUAD_VERTICES, 0..1);
+        true
+    }
+}
+
+fn uniform(scale: [f32; 2], format: PictureFormat, srgb_target: bool) -> [u8; 16] {
+    let mode = match format {
+        PictureFormat::Rgba => MODE_RGBA,
+        PictureFormat::I420 => MODE_I420,
+    };
+    let mut bytes = [0; 16];
+    for (slot, word) in bytes.chunks_exact_mut(4).zip([
+        scale[0].to_le_bytes(),
+        scale[1].to_le_bytes(),
+        mode.to_le_bytes(),
+        u32::from(srgb_target).to_le_bytes(),
+    ]) {
+        slot.copy_from_slice(&word);
+    }
+    bytes
+}
+
+/// The tile shader and every drawn track's textures.
+pub struct TilePipeline {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    srgb_target: bool,
+    tiles: HashMap<FrameTarget, Textures>,
+}
+
+impl Pipeline for TilePipeline {
+    fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        let _span = tracing::debug_span!("tile_pipeline_new", ?format).entered();
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("photon video tile"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let plane = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("photon video tile"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(UNIFORM_BYTES),
+                    },
+                    count: None,
+                },
+                plane(1),
+                plane(2),
+                plane(3),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("photon video tile"),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("photon video tile"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vertex"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..wgpu::PrimitiveState::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fragment"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview: None,
+            cache: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("photon video tile"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..wgpu::SamplerDescriptor::default()
+        });
+        Self {
+            pipeline,
+            layout,
+            sampler,
+            srgb_target: format.is_srgb(),
+            tiles: HashMap::new(),
+        }
+    }
+
+    fn trim(&mut self) {
+        self.tiles.retain(|_, tile| std::mem::take(&mut tile.seen));
+    }
+}
+
+/// One track's textures, sized for its picture's format and size.
+struct Textures {
+    format: PictureFormat,
+    width: u32,
+    height: u32,
+    planes: Vec<wgpu::Texture>,
+    uniform: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+    generation: Option<u64>,
+    seen: bool,
+}
+
+impl Textures {
+    fn new(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        picture: &Picture,
+    ) -> Self {
+        tracing::debug!(
+            format = ?picture.format,
+            width = picture.width,
+            height = picture.height,
+            "creating video tile textures"
+        );
+        let texture = |size: (u32, u32), format| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("photon video tile plane"),
+                size: wgpu::Extent3d {
+                    width: size.0,
+                    height: size.1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            })
+        };
+        let full = (picture.width, picture.height);
+        let planes = match picture.format {
+            PictureFormat::Rgba => vec![
+                texture(full, wgpu::TextureFormat::Rgba8Unorm),
+                texture((1, 1), wgpu::TextureFormat::R8Unorm),
+                texture((1, 1), wgpu::TextureFormat::R8Unorm),
+            ],
+            PictureFormat::I420 => {
+                let half = (picture.width.div_ceil(2), picture.height.div_ceil(2));
+                vec![
+                    texture(full, wgpu::TextureFormat::R8Unorm),
+                    texture(half, wgpu::TextureFormat::R8Unorm),
+                    texture(half, wgpu::TextureFormat::R8Unorm),
+                ]
+            }
+        };
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("photon video tile"),
+            size: UNIFORM_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let views: Vec<_> = planes
+            .iter()
+            .map(|plane| plane.create_view(&wgpu::TextureViewDescriptor::default()))
+            .collect();
+        let mut entries = vec![wgpu::BindGroupEntry {
+            binding: 0,
+            resource: uniform.as_entire_binding(),
+        }];
+        entries.extend(
+            (1..)
+                .zip(&views)
+                .map(|(binding, view)| wgpu::BindGroupEntry {
+                    binding,
+                    resource: wgpu::BindingResource::TextureView(view),
+                }),
+        );
+        entries.push(wgpu::BindGroupEntry {
+            binding: 4,
+            resource: wgpu::BindingResource::Sampler(sampler),
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("photon video tile"),
+            layout,
+            entries: &entries,
+        });
+        Self {
+            format: picture.format,
+            width: picture.width,
+            height: picture.height,
+            planes,
+            uniform,
+            bind_group,
+            generation: None,
+            seen: false,
+        }
+    }
+
+    fn holds(&self, picture: &Picture) -> bool {
+        self.format == picture.format
+            && self.width == picture.width
+            && self.height == picture.height
+    }
+
+    fn upload(&mut self, queue: &wgpu::Queue, picture: &Picture) {
+        let bytes_per_texel = match picture.format {
+            PictureFormat::Rgba => 4,
+            PictureFormat::I420 => 1,
+        };
+        for (plane, data) in self.planes.iter().zip(&picture.planes) {
+            let size = plane.size();
+            let row = size.width.saturating_mul(bytes_per_texel);
+            let needed = u64::from(row)
+                .checked_mul(u64::from(size.height))
+                .and_then(|needed| usize::try_from(needed).ok());
+            if needed.is_none_or(|needed| data.len() < needed) {
+                tracing::warn!(
+                    len = data.len(),
+                    width = size.width,
+                    height = size.height,
+                    "video picture plane is shorter than its texture; not drawn"
+                );
+                return;
+            }
+            queue.write_texture(
+                plane.as_image_copy(),
+                data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(size.height),
+                },
+                size,
+            );
+        }
+        self.generation = Some(picture.generation);
+    }
+}

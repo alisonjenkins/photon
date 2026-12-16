@@ -1,13 +1,20 @@
 //! The call area: where the call stands, who is in it, and each video track's newest picture.
 
+use std::sync::Arc;
+
 use iced::Element;
-use iced::widget::{column, text};
+use iced::widget::{column, row, shader, text};
 use photon_api::calls::{CallStatus, CallVm, ParticipantRow};
 use photon_api::frames::FrameSink;
 use photon_api::frontend::CallView;
 
 use crate::shell::Message;
+use crate::tile::VideoTile;
 use crate::video::VideoFrames;
+
+/// Each video tile's size; pictures are fitted inside it with their aspect ratio kept.
+const TILE_WIDTH: f32 = 320.0;
+const TILE_HEIGHT: f32 = 180.0;
 
 /// The call as the iced GUI draws it.
 #[derive(Debug, Default)]
@@ -39,7 +46,13 @@ impl CallArea {
         for person in self.call.participants.iter() {
             area = area.push(text(participant_line(person)));
         }
-        area.into()
+        let tiles = self.frames.pictures().map(|(target, picture)| {
+            shader(VideoTile::new(target.clone(), Arc::clone(picture)))
+                .width(TILE_WIDTH)
+                .height(TILE_HEIGHT)
+                .into()
+        });
+        area.push(row(tiles).spacing(8)).into()
     }
 }
 

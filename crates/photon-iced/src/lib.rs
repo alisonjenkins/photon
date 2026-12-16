@@ -8,6 +8,7 @@ pub mod launch;
 pub mod room_list;
 pub mod shell;
 pub mod sign_in;
+pub mod tile;
 pub mod timeline;
 pub mod video;
 
