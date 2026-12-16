@@ -20,6 +20,7 @@ pub mod obs;
 pub mod paths;
 pub mod present;
 mod rooms;
+pub mod recent_emoji;
 pub mod runtime;
 mod session;
 pub mod session_meta;

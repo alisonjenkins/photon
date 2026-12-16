@@ -16,9 +16,7 @@ pub struct RecentEmoji(pub Vec<String>);
 impl RecentEmoji {
     /// Puts `glyph` first, dropping an older copy of it and the oldest past [`KEPT`].
     pub fn remember(&mut self, glyph: &str) {
-        self.0.retain(|kept| kept != glyph);
-        self.0.insert(0, glyph.to_owned());
-        self.0.truncate(KEPT);
+        photon_core::recent_emoji::remember(&mut self.0, glyph, KEPT);
     }
 
     /// The ones that are still emoji, in order.
@@ -39,21 +37,11 @@ pub struct RecentEmojiFile(pub Option<PathBuf>);
 /// The recent emoji read from `bytes`; nothing when they cannot be read.
 #[must_use]
 pub fn parse_recent(bytes: &[u8]) -> RecentEmoji {
-    serde_json::from_slice::<Vec<String>>(bytes).map_or_else(
-        |error| {
-            tracing::warn!(%error, "recent emoji unreadable; starting afresh");
-            RecentEmoji::default()
-        },
-        |glyphs| {
-            let mut recent = RecentEmoji::default();
-            for glyph in glyphs.iter().rev() {
-                if emojis::get(glyph).is_some() {
-                    recent.remember(glyph);
-                }
-            }
-            recent
-        },
-    )
+    RecentEmoji(photon_core::recent_emoji::parse(
+        bytes,
+        |glyph| emojis::get(glyph).is_some(),
+        KEPT,
+    ))
 }
 
 // Bevy systems take their parameters by value.
@@ -79,10 +67,8 @@ pub(super) fn save_recent(file: Res<RecentEmojiFile>, recent: Res<RecentEmoji>) 
     let Some(path) = &file.0 else {
         return;
     };
-    let written = serde_json::to_vec(&recent.0)
-        .map_err(std::io::Error::other)
-        .and_then(|json| crate::platform::write_session_meta(path, &json));
-    match written {
+    let json = photon_core::recent_emoji::serialize(&recent.0);
+    match crate::platform::write_session_meta(path, &json) {
         Ok(()) => tracing::debug!(count = recent.0.len(), "saved recent emoji"),
         Err(error) => tracing::warn!(%error, "could not save the recent emoji"),
     }
