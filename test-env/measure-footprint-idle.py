@@ -152,6 +152,19 @@ def command(sock, reader, token, cmd, **fields):
     return reply
 
 
+def sign_in(sock, reader, token, limit=60, **fields):
+    """Sign in, retrying while the app still checks for a saved session at start-up: that
+    check counts as a sign-in in progress, and the control socket is up before it starts."""
+    deadline = time.monotonic() + limit
+    while True:
+        try:
+            return command(sock, reader, token, "sign_in", **fields)
+        except RuntimeError as e:
+            if "already in progress" not in str(e) or time.monotonic() > deadline:
+                raise
+            time.sleep(0.2)
+
+
 def wait_rooms(sock, reader, token, want, limit=120):
     deadline = time.monotonic() + limit
     while time.monotonic() < deadline:
@@ -276,7 +289,7 @@ def main():
         proc, logf = start(bins / "elementium-app", env, seed, "seed", control)
         try:
             sock, reader = connect(proc, *control)
-            command(sock, reader, control[1], "sign_in", homeserver=us1.HS,
+            sign_in(sock, reader, control[1], homeserver=us1.HS,
                     user="tester1", password="test-password-1")
             wait_rooms(sock, reader, control[1], args.rooms)
         finally:
