@@ -13,11 +13,12 @@ use photon_api::contract::events::Recorder;
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{Session, SessionApi, SignedIn};
+use photon_api::settings::{Edit, SettingsApi};
 use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm, TimelineApi};
 use photon_core::notifications::{INVITED, MENTIONED, unread_line};
 use photon_core::{FakeCore, FakePort};
-use support::{SECRET, USER, block_on, fake_client, room_summary, signed_in};
+use support::{SECRET, SteppingClock, USER, block_on, fake_client, room_summary, signed_in};
 
 const GENERAL: &str = "!general:example.org";
 const RELEASES: &str = "!releases:example.org";
@@ -52,6 +53,7 @@ impl World {
     fn new() -> Self {
         let port = FakePort::new(fake_client());
         let (core, entry) = photon_core::Core::new(port.clone());
+        let core = core.with_clock(Arc::new(SteppingClock::default()));
         let session = signed_in(&core, entry, USER, SECRET);
         let recorder = Arc::new(Recorder::default());
         let sink: Arc<dyn EventSink> = Arc::<Recorder>::clone(&recorder);
@@ -87,7 +89,7 @@ impl World {
             .events()
             .into_iter()
             .filter_map(|event| match event {
-                Event::PlaySound(sound) => Some(sound),
+                Event::PlaySound { sound, .. } => Some(sound),
                 _ => None,
             })
             .collect()
@@ -247,4 +249,21 @@ fn a_plain_message_or_a_mention_being_read_pushes_no_sound() {
     world.core.focus_changed(true);
     world.list(vec![joined(GENERAL, 1, 1), joined(RELEASES, 3, 0)]);
     assert_eq!(world.sounds(), Vec::new());
+}
+
+#[test]
+fn with_desktop_notifications_off_no_notice_is_pushed_but_the_mention_sound_is() {
+    let world = World::new();
+    world
+        .core
+        .edit_setting("notifications", "desktop", Edit::Toggle(false))
+        .expect("the notifications page takes the edit");
+    world.list(vec![joined(GENERAL, 0, 0)]);
+    world.list(vec![joined(GENERAL, 1, 1)]);
+    assert_eq!(world.notices(), Vec::new());
+    assert_eq!(
+        world.sounds(),
+        vec![SoundId::Mention],
+        "the mention sound follows the sound settings only"
+    );
 }

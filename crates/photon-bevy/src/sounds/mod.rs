@@ -1,34 +1,24 @@
 //! Sound effects: a sound when someone joins or leaves the call, and when someone mentions you.
 //!
-//! Any feature asks for a sound by writing [`PlaySound`]. [`SoundsPlugin`] checks it against the
-//! user's [`SoundPrefs`], drops a repeat that comes too soon after the same sound, and hands the
-//! clip to the platform's [`SoundOutput`] through [`SoundBackend`]. Without a back-end (the
-//! browser build today, and headless tests) nothing plays.
-//!
-//! What triggers a sound is the core's: it pushes [`Event::PlaySound`] when this device joins or
-//! leaves a call, when another person does so while this device is in it, and once for each
-//! burst of mentions in rooms the user is not reading.
+//! Which sound plays, and how loud, is the core's: it pushes [`Event::PlaySound`] when this
+//! device joins or leaves a call, when another person does so while this device is in it, once
+//! for each burst of mentions in rooms the user is not reading, and for the sounds page's test
+//! button, each only when the user's sound settings and the repeat gap allow it.
+//! [`SoundsPlugin`] hands the clip to the platform's [`SoundOutput`] through [`SoundBackend`]
+//! at the volume given. Without a back-end (the browser build today, and headless tests)
+//! nothing plays.
 //!
 //! Everything runs on change only: no timer, no frame is asked for.
-
-pub mod page;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use elementium_platform::sound::{SoundClip, SoundOutput};
 use photon_api::events::Event;
-use photon_core::sounds::Gate;
-pub use photon_core::sounds::{REPEAT_GAP, SoundId as Sound, synth};
+pub use photon_core::sounds::{SoundId as Sound, synth};
 
 use crate::core_events::{CoreEvent, CoreEventsPlugin, CoreEventsSet};
-pub use page::{SoundPrefs, SoundsPagePlugin};
-
-/// Play `0`, if the user's settings allow it.
-#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PlaySound(pub Sound);
 
 /// Where sounds are played. Inserted by `main` from the platform's back-ends.
 #[derive(Resource, Clone)]
@@ -55,71 +45,37 @@ impl Default for Clips {
     }
 }
 
-/// The core's [`Gate`], timed from when the plugin was built.
-#[derive(Resource, Debug)]
-struct Throttle {
-    gate: Gate,
-    start: Instant,
-}
-
-impl Default for Throttle {
-    fn default() -> Self {
-        Self {
-            gate: Gate::default(),
-            start: Instant::now(),
-        }
-    }
-}
-
-/// Sound effects: the triggers, the settings page, and playing through [`SoundBackend`].
+/// Sound effects: playing what the core pushes through [`SoundBackend`].
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SoundsPlugin;
-
-/// Orders the triggers before the player, so a sound plays in the frame that caused it.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct SoundTriggers;
 
 impl Plugin for SoundsPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<CoreEventsPlugin>() {
             app.add_plugins(CoreEventsPlugin);
         }
-        app.add_plugins(SoundsPagePlugin)
-            .add_message::<PlaySound>()
-            .init_resource::<Throttle>()
-            .init_resource::<Clips>()
-            .add_systems(
-                Update,
-                (
-                    core_sounds.after(CoreEventsSet).in_set(SoundTriggers),
-                    play.after(SoundTriggers),
-                ),
-            );
+        app.init_resource::<Clips>()
+            .add_systems(Update, play.after(CoreEventsSet));
     }
 }
 
-fn core_sounds(mut events: MessageReader<CoreEvent>, mut sounds: MessageWriter<PlaySound>) {
-    for CoreEvent(event) in events.read() {
-        if let Event::PlaySound(sound) = event {
-            sounds.write(PlaySound(*sound));
-        }
-    }
+/// The gain a pushed volume of 0 to 100 plays at.
+fn gain(volume: u8) -> f32 {
+    f32::from(volume.min(100)) / 100.0
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn play(
-    mut requests: MessageReader<PlaySound>,
-    prefs: Res<SoundPrefs>,
+    mut events: MessageReader<CoreEvent>,
     backend: Option<Res<SoundBackend>>,
     clips: Res<Clips>,
-    mut throttle: ResMut<Throttle>,
 ) {
-    for PlaySound(sound) in requests.read().copied() {
-        let now = throttle.start.elapsed();
-        let Some(gain) = throttle.gate.allow(sound, prefs.0, now) else {
+    for CoreEvent(event) in events.read() {
+        let Event::PlaySound { sound, volume } = *event else {
             continue;
         };
+        let gain = gain(volume);
         let (Some(backend), Some(clip)) = (backend.as_ref(), clips.0.get(&sound)) else {
             continue;
         };
@@ -142,7 +98,6 @@ mod tests {
     use elementium_platform::sound::SoundError;
 
     use super::*;
-    use crate::settings::{Edit, SettingEdited};
 
     /// Keeps what it was asked to play.
     #[derive(Default)]
@@ -158,7 +113,7 @@ mod tests {
     fn app() -> (App, Arc<Recorder>) {
         let recorder = Arc::new(Recorder::default());
         let mut app = App::new();
-        app.add_plugins((crate::settings::SettingsPlugin, SoundsPlugin))
+        app.add_plugins(SoundsPlugin)
             .insert_resource(SoundBackend(recorder.clone()));
         app.update();
         (app, recorder)
@@ -168,28 +123,26 @@ mod tests {
         recorder.0.lock().unwrap().clone()
     }
 
-    fn mention_len() -> usize {
-        synth::clip(Sound::Mention).samples.len()
+    fn push(app: &mut App, sound: Sound, volume: u8) {
+        app.world_mut()
+            .write_message(CoreEvent(Event::PlaySound { sound, volume }));
+        app.update();
     }
 
     #[test]
-    fn a_pushed_mention_plays_the_mention_sound_at_the_set_volume() {
+    fn a_pushed_sound_plays_its_clip_at_the_volume_given() {
         let (mut app, recorder) = app();
-        app.world_mut()
-            .write_message(CoreEvent(Event::PlaySound(Sound::Mention)));
-        app.update();
+        push(&mut app, Sound::Mention, 35);
         let played = played(&recorder);
         assert_eq!(played.len(), 1);
-        assert_eq!(played[0].0, mention_len());
-        assert!((played[0].1 - SoundPrefs::default().gain()).abs() < 1e-6);
+        assert_eq!(played[0].0, synth::clip(Sound::Mention).samples.len());
+        assert!((played[0].1 - 0.35).abs() < 1e-6);
     }
 
     #[test]
     fn a_sound_the_core_pushes_plays_once() {
         let (mut app, recorder) = app();
-        app.world_mut()
-            .write_message(CoreEvent(Event::PlaySound(Sound::CallJoin)));
-        app.update();
+        push(&mut app, Sound::CallJoin, 100);
         app.update();
         assert_eq!(played(&recorder).len(), 1);
         assert_eq!(
@@ -199,52 +152,16 @@ mod tests {
     }
 
     #[test]
-    fn switched_off_sounds_stay_quiet() {
+    fn a_volume_past_full_plays_at_full() {
         let (mut app, recorder) = app();
-        app.world_mut().write_message(SettingEdited {
-            page: page::PAGE.id,
-            row: "mentions",
-            edit: Edit::Toggle(false),
-        });
-        app.update();
-        app.world_mut()
-            .write_message(CoreEvent(Event::PlaySound(Sound::Mention)));
-        app.update();
-        assert!(played(&recorder).is_empty(), "mention sound is off");
-
-        app.world_mut().write_message(SettingEdited {
-            page: page::PAGE.id,
-            row: "enabled",
-            edit: Edit::Toggle(false),
-        });
-        app.update();
-        app.world_mut()
-            .write_message(CoreEvent(Event::PlaySound(Sound::CallJoin)));
-        app.update();
-        assert!(played(&recorder).is_empty(), "all sounds are off");
-    }
-
-    #[test]
-    fn the_volume_setting_scales_what_plays() {
-        let (mut app, recorder) = app();
-        app.world_mut().write_message(SettingEdited {
-            page: page::PAGE.id,
-            row: "volume",
-            edit: Edit::Number(25),
-        });
-        app.update();
-        app.world_mut().write_message(PlaySound(Sound::CallLeave));
-        app.update();
-        let played = played(&recorder);
-        assert_eq!(played.len(), 1);
-        assert!((played[0].1 - 0.25).abs() < 1e-6);
+        push(&mut app, Sound::CallLeave, 250);
+        assert!((played(&recorder)[0].1 - 1.0).abs() < 1e-6);
     }
 
     #[test]
     fn without_a_back_end_nothing_breaks() {
         let mut app = App::new();
-        app.add_plugins((crate::settings::SettingsPlugin, SoundsPlugin));
-        app.world_mut().write_message(PlaySound(Sound::Mention));
-        app.update();
+        app.add_plugins(SoundsPlugin);
+        push(&mut app, Sound::Mention, 60);
     }
 }

@@ -328,6 +328,20 @@ pub fn call_clock() -> Arc<dyn KeyClock> {
     }
 }
 
+/// The platform's clock, shareable across threads so state that holds it can live in a
+/// frontend's `Send` resources on `wasm32` too.
+#[must_use]
+pub(crate) fn shared_clock() -> Arc<dyn KeyClock + Send + Sync> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Arc::new(TokioClock::new())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        Arc::new(BrowserClock)
+    }
+}
+
 /// [`KeyClock`] over `performance.now()` and `setTimeout`.
 #[cfg(target_arch = "wasm32")]
 #[derive(Debug, Clone, Copy)]

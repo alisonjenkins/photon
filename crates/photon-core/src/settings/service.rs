@@ -1,5 +1,6 @@
 //! The settings the core serves: pages of rows over settings kept in a [`SettingsStorage`].
 
+use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -48,6 +49,7 @@ trait Entry: Send {
     fn rows(&self) -> Vec<Row>;
     fn apply(&mut self, row: &str, edit: &Edit) -> Applied;
     fn save(&self, storage: &dyn SettingsStorage, dir: &Path) -> Result<(), SettingsError>;
+    fn value(&self) -> &dyn Any;
 }
 
 struct Slot<S>(S);
@@ -67,6 +69,10 @@ impl<S: SettingsPage> Entry for Slot<S> {
 
     fn save(&self, storage: &dyn SettingsStorage, dir: &Path) -> Result<(), SettingsError> {
         write(storage, dir, &self.0)
+    }
+
+    fn value(&self) -> &dyn Any {
+        &self.0
     }
 }
 
@@ -144,6 +150,14 @@ impl SettingsService {
         &self.vm
     }
 
+    /// `S`'s current value, for the core's own use of it; `None` when `S` was not registered.
+    /// A GUI reads the pages instead, through [`Self::vm`].
+    pub(crate) fn value<S: SettingsPage>(&self) -> Option<S> {
+        self.lock()
+            .iter()
+            .find_map(|entry| entry.value().downcast_ref::<S>().cloned())
+    }
+
     /// See [`photon_api::settings::SettingsApi::edit_setting`].
     ///
     /// # Errors
@@ -200,5 +214,31 @@ impl SettingsService {
             })
             .collect();
         self.vm.publish(SettingsVm { pages });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::sections::notifications::NotificationPrefs;
+    use crate::settings::sections::sounds::SoundPrefs;
+
+    fn wake() {}
+
+    #[test]
+    fn a_registered_value_reads_back_as_edited_and_an_unregistered_one_is_none() {
+        let service = SettingsService::in_memory(wake);
+        service.register::<NotificationPrefs>();
+        assert_eq!(
+            service.value::<NotificationPrefs>(),
+            Some(NotificationPrefs::default())
+        );
+        let edited = service.edit(NotificationPrefs::PAGE.id, "desktop", &Edit::Toggle(false));
+        assert_eq!(edited, Ok(()));
+        assert_eq!(
+            service.value::<NotificationPrefs>(),
+            Some(NotificationPrefs { desktop: false })
+        );
+        assert_eq!(service.value::<SoundPrefs>(), None);
     }
 }

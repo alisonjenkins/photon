@@ -10,11 +10,13 @@ use std::sync::Arc;
 use elementium_platform::call_media::ParticipantId;
 use photon_api::contract::events::Recorder;
 use photon_api::events::{Event, EventSink, EventsApi};
+use photon_api::settings::{Edit, SettingsApi};
 use photon_api::sounds::SoundId;
 use photon_core::FakeCore;
 use photon_core::call::members::CallMembers;
 use photon_core::call::status::CallDetail;
-use support::{fake_client, fake_core};
+use photon_core::settings::sections::sounds::{PAGE, TEST_ACTION, TEST_ROW, TEST_SOUND};
+use support::{StillClock, fake_client, unthrottled_core};
 
 fn id(user: &str, device: &str) -> ParticipantId {
     ParticipantId {
@@ -35,7 +37,10 @@ fn held(others: &[ParticipantId]) -> CallDetail {
 }
 
 fn core_with_recorder() -> (FakeCore, Arc<Recorder>) {
-    let core = fake_core(&fake_client());
+    attached(unthrottled_core(&fake_client()))
+}
+
+fn attached(core: FakeCore) -> (FakeCore, Arc<Recorder>) {
     let recorder = Arc::new(Recorder::default());
     let sink: Arc<dyn EventSink> = Arc::<Recorder>::clone(&recorder);
     core.attach_events(sink);
@@ -43,14 +48,27 @@ fn core_with_recorder() -> (FakeCore, Arc<Recorder>) {
 }
 
 fn sounds(recorder: &Recorder) -> Vec<SoundId> {
+    played(recorder)
+        .into_iter()
+        .map(|(sound, _)| sound)
+        .collect()
+}
+
+/// Each pushed sound with the volume it is to be played at.
+fn played(recorder: &Recorder) -> Vec<(SoundId, u8)> {
     recorder
         .events()
         .into_iter()
         .filter_map(|event| match event {
-            Event::PlaySound(sound) => Some(sound),
+            Event::PlaySound { sound, volume } => Some((sound, volume)),
             _ => None,
         })
         .collect()
+}
+
+fn edit(core: &FakeCore, row: &str, edit: Edit) {
+    core.edit_setting(PAGE.id, row, edit)
+        .expect("the sounds page takes the edit");
 }
 
 #[test]
@@ -93,4 +111,53 @@ fn a_change_that_moves_no_one_pushes_nothing() {
         [SoundId::CallJoin],
         "a control change or this user's own other device is not a sound"
     );
+}
+
+#[test]
+fn a_sound_switched_off_is_not_pushed_and_the_rest_still_are() {
+    let (core, recorder) = core_with_recorder();
+    edit(&core, "calls", Edit::Toggle(false));
+    core.calls()
+        .publish_detail(held(&[id("@amy:example.org", "LAPTOP")]));
+    assert_eq!(sounds(&recorder), [], "call sounds are switched off");
+    edit(&core, "calls", Edit::Toggle(true));
+    edit(&core, "enabled", Edit::Toggle(false));
+    core.calls().publish_detail(CallDetail::default());
+    assert_eq!(sounds(&recorder), [], "every sound is switched off");
+}
+
+#[test]
+fn a_sound_repeated_within_the_gap_is_pushed_once() {
+    let (core, recorder) = attached(fake_core_at_one_instant());
+    core.calls().publish_detail(held(&[]));
+    core.calls()
+        .publish_detail(held(&[id("@amy:example.org", "LAPTOP")]));
+    core.calls().publish_detail(CallDetail::default());
+    assert_eq!(
+        sounds(&recorder),
+        [SoundId::CallJoin, SoundId::CallLeave],
+        "the second join came too soon after the first; the leave is a sound of its own"
+    );
+}
+
+#[test]
+fn a_pushed_sound_carries_the_volume_set() {
+    let (core, recorder) = core_with_recorder();
+    edit(&core, "volume", Edit::Number(35));
+    core.calls().publish_detail(held(&[]));
+    assert_eq!(played(&recorder), [(SoundId::CallJoin, 35)]);
+}
+
+#[test]
+fn the_play_button_pushes_the_sample_sound_through_the_same_switches() {
+    let (core, recorder) = core_with_recorder();
+    edit(&core, TEST_ROW, Edit::Action(TEST_ACTION));
+    assert_eq!(sounds(&recorder), [TEST_SOUND]);
+    edit(&core, "enabled", Edit::Toggle(false));
+    edit(&core, TEST_ROW, Edit::Action(TEST_ACTION));
+    assert_eq!(sounds(&recorder), [TEST_SOUND], "sounds are switched off");
+}
+
+fn fake_core_at_one_instant() -> FakeCore {
+    support::fake_core(&fake_client()).with_clock(Arc::new(StillClock))
 }

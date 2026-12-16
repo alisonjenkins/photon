@@ -68,6 +68,20 @@ impl ClientHandle {
         Self(port, Arc::new(core), Arc::new(Mutex::new(Some(entry))))
     }
 
+    /// A handle whose core keeps its settings in `settings`, read back on the next launch.
+    #[must_use]
+    pub fn with_settings(
+        port: Arc<dyn ClientPort + Send + Sync>,
+        settings: photon_core::settings::SettingsService,
+    ) -> Self {
+        let (core, entry) = Core::new(Arc::clone(&port));
+        Self(
+            port,
+            Arc::new(core.with_settings(settings)),
+            Arc::new(Mutex::new(Some(entry))),
+        )
+    }
+
     /// The signed-out session the core was built with: `Some` once, for the driver.
     fn take_entry(&self) -> Option<Session<SignedOut>> {
         self.2.lock().unwrap_or_else(PoisonError::into_inner).take()

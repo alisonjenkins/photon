@@ -24,13 +24,13 @@ use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::notifications::NotificationPlugin;
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::settings::sections::calls::{CallLook, SpeakingLook};
-use photon_bevy::settings::sections::notifications::NotificationPrefs;
 use photon_bevy::settings::{SettingsDir, SettingsPages};
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::focus::{FocusStop, OpenPanels, UiFocus};
 use photon_bevy::ui::settings::{OpenSettingsRequested, SettingsScreen};
 use elementium_client::fake::FakeClient;
 use elementium_client::{Membership, RoomSummary, UnreadCounts};
+use photon_api::settings::{Control, SettingsApi};
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -155,6 +155,7 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
             "account",
             "calls",
             "notifications",
+            "sounds",
             "telemetry",
             "shortcuts"
         ]
@@ -227,7 +228,19 @@ fn turning_notifications_off_from_the_screen_takes_effect_at_once() {
     tap(&mut app, &[KeyCode::Tab]);
     tap(&mut app, &[KeyCode::Space]);
     app.update();
-    assert!(!app.world().resource::<NotificationPrefs>().desktop);
+    let pages = app
+        .world()
+        .resource::<ClientHandle>()
+        .core()
+        .settings()
+        .snapshot();
+    let desktop = pages
+        .pages
+        .iter()
+        .find(|page| page.info.id == "notifications")
+        .and_then(|page| page.rows.iter().find(|row| row.id == "desktop"))
+        .map(|row| row.control.clone());
+    assert_eq!(desktop, Some(Control::Toggle(false)));
 }
 
 #[test]

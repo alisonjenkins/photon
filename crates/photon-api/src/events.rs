@@ -19,10 +19,12 @@ pub enum Event {
     /// A sign-in or restore just failed. The session view model keeps showing why; this marks
     /// the moment, for a frontend that reacts to it beyond showing the state.
     SignInFailed(SessionFailure),
-    /// A room the user is not reading has something new.
+    /// A room the user is not reading has something new, and the user wants to be told.
     Notify(NotificationVm),
-    /// Play this sound, if the user's settings allow it.
-    PlaySound(SoundId),
+    /// Play `sound` at `volume` percent (0 to 100) of its loudness as made. The core pushed it
+    /// only because the user's sound settings and the repeat gap allow it, so a frontend plays
+    /// it as given.
+    PlaySound { sound: SoundId, volume: u8 },
     /// Show this line briefly.
     Toast(MessageId),
 }

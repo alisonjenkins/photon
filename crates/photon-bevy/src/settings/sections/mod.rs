@@ -6,7 +6,6 @@
 
 pub mod account;
 pub mod calls;
-pub mod notifications;
 pub mod shortcuts;
 pub mod telemetry;
 
@@ -21,7 +20,6 @@ impl Plugin for SettingsSectionsPlugin {
         app.add_plugins((
             account::AccountPagePlugin,
             calls::CallsPagePlugin,
-            notifications::NotificationsPagePlugin,
             telemetry::TelemetryPagePlugin,
             shortcuts::ShortcutsPagePlugin,
         ));

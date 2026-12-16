@@ -4,7 +4,7 @@
 //! has focus, and pushes each notice as [`Event::Notify`]. This plugin writes a
 //! [`ShowNotification`] for each one.
 //!
-//! The settings screen's [`NotificationPrefs`] turns them off.
+//! The core holds them back while the user has turned desktop notifications off.
 //!
 //! Showing them is the platform's job: [`DesktopNotificationsPlugin`] on desktop.
 
@@ -16,7 +16,6 @@ use photon_api::events::Event;
 use photon_api::frontend::NotificationView;
 
 use crate::core_events::{CoreEvent, CoreEventsPlugin, CoreEventsSet};
-use crate::settings::sections::notifications::NotificationPrefs;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop::DesktopNotificationsPlugin;
@@ -53,26 +52,16 @@ impl Plugin for NotificationPlugin {
     }
 }
 
-/// A notification for each notice the core pushed. Turned off in settings, the core still
-/// watches the rooms, so turning it back on does not replay what came in meanwhile.
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-fn show_notices(
-    mut events: MessageReader<CoreEvent>,
-    prefs: Option<Res<NotificationPrefs>>,
-    mut shows: MessageWriter<ShowNotification>,
-) {
-    let enabled = prefs.is_none_or(|prefs| prefs.desktop);
+/// A notification for each notice the core pushed.
+fn show_notices(mut events: MessageReader<CoreEvent>, mut shows: MessageWriter<ShowNotification>) {
     for CoreEvent(event) in events.read() {
         let Event::Notify(notice) = event else {
             continue;
         };
-        if enabled {
-            shows.write(ShowNotification {
-                room_id: notice.room.as_str().to_owned(),
-                title: notice.title.clone(),
-                body: notice.body.clone(),
-            });
-        }
+        shows.write(ShowNotification {
+            room_id: notice.room.as_str().to_owned(),
+            title: notice.title.clone(),
+            body: notice.body.clone(),
+        });
     }
 }

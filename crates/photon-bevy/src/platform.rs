@@ -795,7 +795,10 @@ pub fn real_client(
     #[cfg(not(target_arch = "wasm32"))]
     {
         crate::assembly::real_port(secrets).map(|port| RealClient {
-            handle: crate::client_bridge::ClientHandle::new(std::sync::Arc::new(port)),
+            handle: crate::client_bridge::ClientHandle::with_settings(
+                std::sync::Arc::new(port),
+                kept_settings(),
+            ),
         })
     }
     #[cfg(target_arch = "wasm32")]
@@ -804,11 +807,23 @@ pub fn real_client(
             let port = web_client::WebClientPort::start(port);
             let calls = port.call_builder();
             RealClient {
-                handle: crate::client_bridge::ClientHandle::new(std::sync::Arc::new(port)),
+                handle: crate::client_bridge::ClientHandle::with_settings(
+                    std::sync::Arc::new(port),
+                    kept_settings(),
+                ),
                 calls,
             }
         })
     }
+}
+
+/// The core's settings, kept beside the session metadata like the app's own.
+fn kept_settings() -> photon_core::settings::SettingsService {
+    photon_core::settings::SettingsService::new(
+        std::sync::Arc::new(crate::settings::store::PlatformStorage),
+        default_settings_dir(),
+        photon_core::request_ui_wake,
+    )
 }
 
 /// A command that shows a message dialog, as data so the choice can be tested.
@@ -926,6 +941,7 @@ pub fn default_session_meta_path() -> Option<std::path::PathBuf> {
 #[must_use]
 pub fn default_panel_prefs_path() -> Option<std::path::PathBuf> {
     default_session_meta_path().map(|path| path.with_file_name("panels.json"))
+
 }
 
 /// Where the settings screen's choices are kept: one `settings-<key>.json` each, beside the
@@ -940,7 +956,6 @@ pub fn default_settings_dir() -> Option<std::path::PathBuf> {
 pub fn default_recent_emoji_path() -> Option<std::path::PathBuf> {
     default_session_meta_path().map(|path| path.with_file_name("recent_emoji.json"))
 }
-
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
