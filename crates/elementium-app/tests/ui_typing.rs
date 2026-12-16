@@ -24,9 +24,10 @@ use bevy::window::PrimaryWindow;
 use elementium_app::call::CallStatus;
 use elementium_app::call::state::CallState;
 use elementium_app::client_bridge::{
-    ClientHandle, OpenRoomRequested, RoomsState, SignInRequested, TimelineState,
+    ClientHandle, OpenRoomRequested, SignInRequested, TimelineState,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::composer::{ComposerInput, input_bundle};
@@ -123,7 +124,11 @@ fn app() -> (App, Entity, Entity) {
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
         }));
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     app.world_mut().write_message(OpenRoomRequested {
         room_id: ROOM.to_owned(),
     });

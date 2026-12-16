@@ -22,7 +22,11 @@ pub fn single_sign_on_needs_only_the_server_and_signs_in() {
 
     app.world_mut().write_message(SubmitSso);
 
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     assert!(matches!(
         app.world().resource::<AuthState>(),
         AuthState::SignedIn(info) if info.user_id == "@oauth:example.org"
@@ -35,7 +39,11 @@ pub fn ctrl_enter_in_a_sign_in_field_signs_in_with_single_sign_on() {
 
     tap(&mut app, &[KeyCode::ControlLeft, KeyCode::Enter]);
 
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     assert!(matches!(
         app.world().resource::<AuthState>(),
         AuthState::SignedIn(info) if info.user_id == "@oauth:example.org"
@@ -65,7 +73,6 @@ pub fn single_sign_on_without_a_server_is_reported_and_nothing_is_sent() {
         AuthState::SignedOut
     ));
 }
-
 
 #[test]
 pub fn the_empty_composer_names_the_room_until_something_is_typed() {

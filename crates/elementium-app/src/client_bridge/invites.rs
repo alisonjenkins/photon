@@ -3,11 +3,11 @@
 //! room; a declined one closes it.
 
 use bevy::prelude::*;
-use elementium_client::Membership;
-use photon_api::rooms::RoomsApi;
+use photon_api::rooms::{Membership, RoomsApi};
 
 use super::session::SessionDriver;
-use super::{BridgeSet, ClientHandle, OpenRoomRequested, RoomOpenState, RoomsActivity, RoomsState};
+use super::{BridgeSet, ClientHandle, OpenRoomRequested, RoomOpenState, RoomsActivity};
+use crate::frontend::ShownRooms;
 use crate::runtime::AsyncBridge;
 
 /// Join (`accept`) or turn down the invite to `room_id`.
@@ -66,7 +66,7 @@ fn handle_answer(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn follow_membership(
-    rooms: Res<RoomsState>,
+    rooms: ShownRooms,
     activity: Res<RoomsActivity>,
     client: Res<ClientHandle>,
     mut state: ResMut<RoomOpenState>,
@@ -79,10 +79,10 @@ fn follow_membership(
     let RoomOpenState::Invited { room_id } = &*state else {
         return;
     };
-    if !rooms.loaded {
+    if !rooms.state().loaded {
         return;
     }
-    match rooms.rooms.iter().find(|room| room.room_id == *room_id) {
+    match rooms.row(room_id) {
         Some(room) if room.membership == Membership::Invited => {}
         Some(_) => {
             open.write(OpenRoomRequested {

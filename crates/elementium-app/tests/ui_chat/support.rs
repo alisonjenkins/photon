@@ -20,11 +20,11 @@ pub use bevy::text::EditableText;
 pub use elementium_app::client_bridge::{
     AuthState, ClientHandle, CloseThreadRequested, HistoryState, LoadOlderRequested,
     OpenRoomRequested, OpenThreadRequested, OutgoingState, ReactionState, ReadReceiptState,
-    RestoreRequested, RoomOpenState, RoomsState, SendFileRequested, SendMessageRequested,
-    SignInError, SignInRequested, ThreadRef, ThreadState, TimelineState, ToggleReactionRequested,
-    TypingState,
+    RestoreRequested, RoomOpenState, SendFileRequested, SendMessageRequested, SignInError,
+    SignInRequested, ThreadRef, ThreadState, TimelineState, ToggleReactionRequested, TypingState,
 };
 pub use elementium_app::client_port::{ClientPortError, FakePort, Password, PasswordSignIn};
+pub use elementium_app::frontend::BevyFrontend;
 pub use elementium_app::runtime::RuntimePlugin;
 pub use elementium_app::ui::ChatLogicPlugin;
 pub use elementium_app::ui::composer::{ComposerInput, compose, composer_notice, placeholder};
@@ -49,6 +49,7 @@ pub use elementium_client::{
     CallMember, Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, Membership,
     Reaction, RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
 };
+pub use photon_api::rooms::UnreadBadge;
 
 pub const USER: &str = "@tester1:example.org";
 pub const PASSWORD: &str = "correct horse battery staple";
@@ -68,6 +69,11 @@ pub fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
         membership: Membership::Joined,
         kind: elementium_client::RoomKind::Room,
     }
+}
+
+/// `summary` as the core's room list shows it to the GUI.
+pub fn row(summary: &RoomSummary) -> photon_api::rooms::RoomRow {
+    photon_core::row_of(0, summary)
 }
 
 pub fn fake() -> FakeClient {
@@ -109,6 +115,10 @@ pub fn signed_in_app(client: &FakeClient) -> App {
     let mut app = app_over(client);
     app.world_mut()
         .write_message(sign_in_request(USER, PASSWORD));
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     app
 }

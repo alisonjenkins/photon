@@ -15,10 +15,11 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use elementium_app::client_bridge::{
-    ClientHandle, RoomOpenState, RoomsState, SignInRequested, StartDmRequested,
-    StartVerificationRequested, VerificationFlow,
+    ClientHandle, RoomOpenState, SignInRequested, StartDmRequested, StartVerificationRequested,
+    VerificationFlow,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::verification::{self, DirectPerson, VerificationAction};
@@ -60,7 +61,11 @@ fn signed_in_app(client: &FakeClient) -> App {
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
         }));
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     app
 }
 
@@ -89,7 +94,7 @@ fn open_room(world: &World) -> Option<String> {
 fn person(app: &App) -> Option<DirectPerson> {
     verification::direct_person(
         app.world().resource::<RoomOpenState>(),
-        app.world().resource::<RoomsState>(),
+        app.world().resource::<BevyFrontend>().shown_rooms().rows(),
     )
 }
 
@@ -108,8 +113,11 @@ fn in_dm(client: &FakeClient) -> (App, String) {
     });
     assert!(run_until(&mut app, |w| open_room(w).is_some()));
     assert!(run_until(&mut app, |w| {
-        verification::direct_person(w.resource::<RoomOpenState>(), w.resource::<RoomsState>())
-            .is_some()
+        verification::direct_person(
+            w.resource::<RoomOpenState>(),
+            w.resource::<BevyFrontend>().shown_rooms().rows(),
+        )
+        .is_some()
     }));
     let room_id = open_room(app.world()).unwrap();
     (app, room_id)

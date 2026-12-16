@@ -246,7 +246,7 @@ pub fn a_date_divider_names_the_day_on_the_next_message_only() {
 
 #[test]
 pub fn the_view_says_what_is_going_on_when_there_are_no_rows() {
-    let rooms = RoomsState::default();
+    let rooms: [photon_api::rooms::RoomRow; 0] = [];
     let timeline_state = TimelineState::default();
 
     let idle = timeline::view_model(

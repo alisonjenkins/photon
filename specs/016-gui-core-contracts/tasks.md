@@ -95,7 +95,7 @@ closes a PR; tasks between two PR markers land together.
 
 ### Parallel lanes after step 5 (each its own worktree and PR; up to BUILD_SLOTS at once)
 
-- [ ] T034 [P] [US2] Step 6 rooms (lane D): `rooms_contract`, `RoomsApi`, `RoomListView`; move room list, invites, create room, DM bridges and their tests; delete `RoomsState`, `InviteFlow`, `CreateRoomFlow`, `StartDmFlow` **PR**
+- [x] T034 [P] [US2] Step 6 rooms (lane D): `rooms_contract`, `RoomsApi`, `RoomListView`; move room list, invites, create room, DM bridges and their tests; delete `RoomsState`, `InviteFlow`, `CreateRoomFlow`, `StartDmFlow` **PR**
 - [ ] T035 [P] [US2] Step 7 timeline (lane E): `timeline_contract`, `TimelineApi`, `TimelineView`; move history, receipts, typing; formatted rows from core (`present.rs`) **PR**
 - [ ] T036 [US2] Step 8 unread, mentions, notifications (lane E, after T035): rules from `ui/timeline/unread.rs`, `ui/mentions.rs`, `notifications.rs`; focus as `TimelineApi::focus_changed`; `NotificationView` **PR**
 - [ ] T037 [P] [US2] Step 9 drafts (lane F): `DraftsApi`, `DraftEdit`, `ComposerView`; composer and form drafts move to core; Bevy `EditableText` becomes a dumb editor **PR**

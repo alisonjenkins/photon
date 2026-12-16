@@ -5,15 +5,16 @@ use std::error::Error as _;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use elementium_client::{
-    ListDiff, Membership as PortMembership, RoomKind as PortKind, RoomPrivacy as PortPrivacy,
-    RoomSummary, UnreadCounts, apply_diffs,
+    CallMember, ListDiff, Membership as PortMembership, RoomKind as PortKind,
+    RoomPrivacy as PortPrivacy, RoomSummary, UnreadCounts, apply_diffs,
 };
 use photon_api::rooms::{
-    Activity, Membership, NewRoom, RoomKind, RoomRow, RoomsFailure, RoomsVm, UnreadBadge,
+    Activity, CallPerson, Membership, NewRoom, RoomKind, RoomRow, RoomsFailure, RoomsVm,
+    UnreadBadge,
 };
 use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
-use photon_api::{Observable, ObservableList, RoomId};
+use photon_api::{Observable, ObservableList, RoomId, UserId};
 
 use photon_api::events::Event;
 use photon_api::rooms::RoomsApi;
@@ -23,11 +24,6 @@ use tracing::Instrument;
 use crate::client_port::{ClientPortError, RoomsPort};
 use crate::notifications::NotificationWatch;
 use crate::{Core, request_ui_wake};
-
-/// The room list as the port reports it, for the app code that still reads whole summaries
-/// (avatars, call members, rail). Not part of the contract: `photon-api` cannot name them.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RoomSummaries(pub Vec<RoomSummary>);
 
 #[derive(Debug, Default)]
 struct State {
@@ -43,7 +39,6 @@ struct State {
 pub struct RoomsShared {
     list: ObservableList<RoomRow>,
     vm: Observable<RoomsVm>,
-    summaries: Observable<RoomSummaries>,
     state: Mutex<State>,
 }
 
@@ -52,7 +47,6 @@ impl RoomsShared {
         Self {
             list: ObservableList::new(Vec::new(), request_ui_wake),
             vm: Observable::new(RoomsVm::default(), request_ui_wake),
-            summaries: Observable::new(RoomSummaries::default(), request_ui_wake),
             state: Mutex::new(State::default()),
         }
     }
@@ -65,8 +59,15 @@ impl RoomsShared {
         &self.vm
     }
 
-    pub const fn summaries(&self) -> &Observable<RoomSummaries> {
-        &self.summaries
+    /// How many messages the list counts unread in `room`; 0 when the room is not listed.
+    pub fn unread_in(&self, room: &str) -> u64 {
+        self.lock()
+            .rooms
+            .iter()
+            .find(|summary| summary.room_id == room)
+            .map_or(0, |summary| {
+                summary.unread.messages.max(summary.unread.notifications)
+            })
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -88,7 +89,6 @@ impl RoomsShared {
 
     fn publish_rooms(&self, rooms: &[RoomSummary]) {
         self.list.reconcile(rows_of(rooms));
-        self.summaries.publish(RoomSummaries(rooms.to_vec()));
     }
 
     /// Forget every room and result, so the next account starts clean.
@@ -232,7 +232,9 @@ fn rows_of(rooms: &[RoomSummary]) -> Vec<RoomRow> {
         .collect()
 }
 
-fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
+/// The row the list shows for `summary` at `index`; public to tests that need a row as the
+/// core would show it.
+pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
     RoomRow {
         id: RoomId::new(summary.room_id.as_str()),
         name: Arc::from(summary.display_name.as_str()),
@@ -250,8 +252,21 @@ fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
         },
         unread: badge_of(summary.unread),
         mentions: saturate(summary.unread.highlights),
-        in_call: !summary.call.is_empty(),
+        avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
+        call: summary.call.iter().map(person_of).collect(),
         order_key: u32::try_from(index).unwrap_or(u32::MAX),
+    }
+}
+
+fn person_of(member: &CallMember) -> CallPerson {
+    let name = member.display_name.as_deref().unwrap_or_else(|| {
+        let id = member.user_id.trim_start_matches('@');
+        id.split_once(':').map_or(id, |(local, _)| local)
+    });
+    CallPerson {
+        user: UserId::new(member.user_id.as_str()),
+        name: Arc::from(name),
+        avatar: member.avatar.as_ref().map(|media| Arc::from(media.key())),
     }
 }
 

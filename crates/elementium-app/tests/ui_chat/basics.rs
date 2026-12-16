@@ -20,17 +20,21 @@ pub fn sign_in_shows_the_rooms() {
     app.world_mut()
         .write_message(sign_in_request(USER, PASSWORD));
 
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
 
     let world = app.world();
     assert!(matches!(
         world.resource::<AuthState>(),
         AuthState::SignedIn(info) if info.user_id == USER
     ));
-    let rooms = &world.resource::<RoomsState>().rooms;
-    let names: Vec<_> = rooms.iter().map(|r| r.display_name.as_str()).collect();
+    let rooms = world.resource::<BevyFrontend>().shown_rooms().rows();
+    let names: Vec<_> = rooms.iter().map(|r| &*r.name).collect();
     assert_eq!(names, ["General", "Releases"]);
-    assert_eq!(rooms[1].unread.notifications, 3);
+    assert_eq!(rooms[1].unread, UnreadBadge::Count(3));
 }
 
 #[test]
@@ -49,13 +53,21 @@ pub fn a_session_the_homeserver_ends_returns_to_sign_in_with_the_reason() {
         world.resource::<SignInError>().0,
         Some(photon_api::session::SessionFailure::SessionEnded)
     ));
-    assert!(world.resource::<RoomsState>().rooms.is_empty());
-    assert!(!world.resource::<RoomsState>().loaded);
+    assert!(
+        world
+            .resource::<BevyFrontend>()
+            .shown_rooms()
+            .rows()
+            .is_empty()
+    );
+    assert!(
+        !world
+            .resource::<BevyFrontend>()
+            .shown_rooms()
+            .state()
+            .loaded
+    );
 }
-
-
-
-
 
 #[test]
 pub fn restoring_with_nothing_saved_says_so() {
@@ -170,8 +182,12 @@ pub fn arrow_keys_and_enter_drive_the_list() {
 
 #[test]
 pub fn navigation_stops_at_the_ends_and_follows_the_room_not_the_row() {
-    let rooms = [room("!a", "A", 0), room("!b", "B", 0), room("!c", "C", 0)];
-    let id = |nav, from| moved_to(&rooms, from, nav).map(|r| r.room_id.as_str());
+    let rooms = [
+        row(&room("!a", "A", 0)),
+        row(&room("!b", "B", 0)),
+        row(&room("!c", "C", 0)),
+    ];
+    let id = |nav, from| moved_to(&rooms, from, nav).map(|r| r.id.as_str());
 
     assert_eq!(id(RoomNav::Down, None), Some("!a"));
     assert_eq!(id(RoomNav::Up, None), Some("!c"));
@@ -181,7 +197,10 @@ pub fn navigation_stops_at_the_ends_and_follows_the_room_not_the_row() {
     assert_eq!(id(RoomNav::First, Some("!c")), Some("!a"));
     assert_eq!(id(RoomNav::Last, Some("!a")), Some("!c"));
     assert_eq!(id(RoomNav::Activate, Some("!a")), None);
-    assert_eq!(moved_to::<RoomSummary>(&[], None, RoomNav::Down), None);
+    assert_eq!(
+        moved_to::<photon_api::rooms::RoomRow>(&[], None, RoomNav::Down),
+        None
+    );
     // A selection that is no longer in the list starts over.
     assert_eq!(id(RoomNav::Down, Some("!gone")), Some("!a"));
 }
@@ -191,12 +210,12 @@ pub fn a_row_shows_the_name_and_the_unread_count() {
     let mut mentioned = room("!m", "Ops", 2);
     mentioned.unread.highlights = 1;
 
-    assert_eq!(row_label(&room("!a", "General", 0)), "General");
+    assert_eq!(row_label(&row(&room("!a", "General", 0))), "General");
     assert_eq!(
-        row_label(&room("!b", "Releases", 3)),
+        row_label(&row(&room("!b", "Releases", 3))),
         "Releases  (3 unread)"
     );
-    assert_eq!(row_label(&mentioned), "Ops  (2 unread, mentioned)");
+    assert_eq!(row_label(&row(&mentioned)), "Ops  (2 unread, mentioned)");
 }
 
 #[test]
@@ -215,6 +234,6 @@ pub fn a_room_in_a_call_lists_who_is_in_it_by_name_or_handle() {
         },
     ];
 
-    assert_eq!(call_names(&calling), ["Ada", "grace"]);
-    assert!(call_names(&room("!q", "Quiet", 0)).is_empty());
+    assert_eq!(call_names(&row(&calling)), ["Ada", "grace"]);
+    assert!(call_names(&row(&room("!q", "Quiet", 0))).is_empty());
 }

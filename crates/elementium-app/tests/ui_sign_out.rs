@@ -19,10 +19,11 @@ use elementium_app::call::CallStatus;
 use elementium_app::call::controls::{CallControlMsg, CallControlRequest};
 use elementium_app::call::state::CallState;
 use elementium_app::client_bridge::{
-    AuthState, ClientHandle, OpenRoomRequested, RestoreRequested, RoomOpenState, RoomsState,
-    SignInError, SignInRequested, SignOutRequested, TimelineState,
+    AuthState, ClientHandle, OpenRoomRequested, RestoreRequested, RoomOpenState, SignInError,
+    SignInRequested, SignOutRequested, TimelineState,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::focus::{FocusStop, OpenPanels, UiFocus};
@@ -92,7 +93,11 @@ fn sign_in_request() -> SignInRequested {
 fn signed_in_app(client: &FakeClient) -> App {
     let mut app = app_over(client);
     app.world_mut().write_message(sign_in_request());
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     app.world_mut().write_message(OpenRoomRequested {
         room_id: ROOM.to_owned(),
     });
@@ -117,8 +122,20 @@ fn signing_out_empties_the_chat_and_forgets_the_saved_session() {
     assert!(run_until(&mut app, signed_out));
     let world = app.world();
     assert!(world.resource::<SignInError>().0.is_none());
-    assert!(world.resource::<RoomsState>().rooms.is_empty());
-    assert!(!world.resource::<RoomsState>().loaded);
+    assert!(
+        world
+            .resource::<BevyFrontend>()
+            .shown_rooms()
+            .rows()
+            .is_empty()
+    );
+    assert!(
+        !world
+            .resource::<BevyFrontend>()
+            .shown_rooms()
+            .state()
+            .loaded
+    );
     assert!(matches!(
         world.resource::<RoomOpenState>(),
         RoomOpenState::Idle

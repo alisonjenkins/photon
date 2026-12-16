@@ -4,7 +4,8 @@ use bevy::prelude::*;
 use bevy::ui::UiTargetCamera;
 
 use super::{VerificationSelection, direct_person, view_model_with};
-use crate::client_bridge::{AuthState, RoomOpenState, RoomsState, VerificationFlow};
+use crate::client_bridge::{AuthState, RoomOpenState, VerificationFlow};
+use crate::frontend::ShownRooms;
 use crate::ui::focus::OpenPanels;
 use crate::ui::layout;
 use crate::ui::panel::{Panel, PanelQuad, PanelSpec, ensure_scene_camera, spawn_panel};
@@ -90,14 +91,14 @@ fn show_text(
     flow: Res<VerificationFlow>,
     selection: Res<VerificationSelection>,
     open: Res<RoomOpenState>,
-    rooms: Res<RoomsState>,
+    mut rooms: ShownRooms,
     mut body: Single<&mut Text, (With<BodyText>, Without<ActionsText>)>,
     mut actions: Single<&mut Text, (With<ActionsText>, Without<BodyText>)>,
 ) {
-    if !(flow.is_changed() || selection.is_changed() || open.is_changed() || rooms.is_changed()) {
+    if !(rooms.changed() || flow.is_changed() || selection.is_changed() || open.is_changed()) {
         return;
     }
-    let view = view_model_with(&flow, direct_person(&open, &rooms).as_ref());
+    let view = view_model_with(&flow, direct_person(&open, rooms.rows()).as_ref());
     body.0 = view.lines.join("\n");
     actions.0 = view
         .actions

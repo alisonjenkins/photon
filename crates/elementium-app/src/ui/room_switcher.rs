@@ -10,10 +10,11 @@ mod view;
 
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
-use elementium_client::RoomSummary;
+use photon_api::rooms::RoomRow;
 
 use crate::call::CallStatus;
-use crate::client_bridge::{AuthState, OpenRoomRequested, RoomOpenState, RoomsState};
+use crate::client_bridge::{AuthState, OpenRoomRequested, RoomOpenState};
+use crate::frontend::ShownRooms;
 use crate::ui::call_bar::{held_call_room, open_room_id};
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
@@ -38,9 +39,9 @@ pub struct RoomSwitcher {
 
 /// A row's text: the room list's label, marked when the call is in that room.
 #[must_use]
-pub fn switcher_label(room: &RoomSummary, call_room: Option<&str>) -> String {
+pub fn switcher_label(room: &RoomRow, call_room: Option<&str>) -> String {
     let label = row_label(room);
-    if call_room == Some(room.room_id.as_str()) {
+    if call_room == Some(room.id.as_str()) {
         format!("{label}  (in call)")
     } else {
         label
@@ -51,16 +52,16 @@ pub fn switcher_label(room: &RoomSummary, call_room: Option<&str>) -> String {
 /// first room.
 #[must_use]
 pub fn first_selection(
-    rooms: &[RoomSummary],
+    rooms: &[RoomRow],
     open: &RoomOpenState,
     call: &CallStatus,
 ) -> Option<String> {
-    let listed = |id: &str| rooms.iter().any(|room| room.room_id == id);
+    let listed = |id: &str| rooms.iter().any(|room| room.id.as_str() == id);
     open_room_id(open)
         .filter(|id| listed(id))
         .or_else(|| held_call_room(call).filter(|id| listed(id)))
         .map(str::to_owned)
-        .or_else(|| rooms.first().map(|room| room.room_id.clone()))
+        .or_else(|| rooms.first().map(|room| room.id.to_string()))
 }
 
 /// The switcher's logic. No rendering.
@@ -139,7 +140,7 @@ fn close_switcher(
 fn open_switcher(
     mut requests: MessageReader<OpenRoomSwitcherRequested>,
     auth: Res<AuthState>,
-    rooms: Res<RoomsState>,
+    rooms: ShownRooms,
     open: Res<RoomOpenState>,
     call: Res<CallStatus>,
     mut panels: ResMut<OpenPanels>,
@@ -163,7 +164,7 @@ fn open_switcher(
         return;
     }
     panels.room_switcher = true;
-    switcher.selected = first_selection(&rooms.rooms, &open, &call);
+    switcher.selected = first_selection(rooms.rows(), &open, &call);
     focus.stop = FocusStop::RoomSwitcher;
     input.clear();
 }
@@ -173,7 +174,7 @@ fn open_switcher(
 #[tracing::instrument(name = "room_switcher.keys", skip_all)]
 fn handle_keys(
     keys: Option<Res<ButtonInput<KeyCode>>>,
-    rooms: Res<RoomsState>,
+    rooms: ShownRooms,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
@@ -201,32 +202,22 @@ fn handle_keys(
         (KeyCode::End, RoomNav::Last),
     ] {
         if keys.just_pressed(key)
-            && let Some(room) = moved_to(&rooms.rooms, switcher.selected.as_deref(), nav)
-            && switcher.selected.as_deref() != Some(room.room_id.as_str())
+            && let Some(room) = moved_to(rooms.rows(), switcher.selected.as_deref(), nav)
+            && switcher.selected.as_deref() != Some(room.id.as_str())
         {
-            switcher.selected = Some(room.room_id.clone());
+            switcher.selected = Some(room.id.to_string());
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use elementium_client::{Membership, RoomKind, UnreadCounts};
-
     use super::*;
     use crate::call::state::CallState;
+    use crate::ui::room_list::test_row;
 
-    fn room(id: &str) -> RoomSummary {
-        RoomSummary {
-            call: Vec::new(),
-            avatar: None,
-            room_id: id.to_owned(),
-            display_name: id.trim_start_matches('!').to_owned(),
-            encrypted: true,
-            unread: UnreadCounts::default(),
-            membership: Membership::Joined,
-            kind: RoomKind::Room,
-        }
+    fn room(id: &str) -> RoomRow {
+        test_row(id, id.trim_start_matches('!'))
     }
 
     fn in_call(room_id: &str) -> CallStatus {

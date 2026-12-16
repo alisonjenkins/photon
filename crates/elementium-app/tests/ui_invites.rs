@@ -15,15 +15,17 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use elementium_app::client_bridge::{
     AnswerInviteRequested, ClientHandle, OpenRoomRequested, RoomOpenState, RoomsActivity,
-    RoomsState, SignInRequested,
+    SignInRequested,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::focus::{FocusStop, UiFocus};
 use elementium_app::ui::timeline::TimelineView;
 use elementium_client::fake::{FakeClient, Operation};
 use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_api::rooms::Membership as Shown;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -73,7 +75,11 @@ fn signed_in_app(client: &FakeClient) -> App {
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
         }));
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     app
 }
 
@@ -103,12 +109,13 @@ fn open_invite(app: &mut App) {
     app.update();
 }
 
-fn membership(app: &App, room_id: &str) -> Option<Membership> {
+fn membership(app: &App, room_id: &str) -> Option<Shown> {
     app.world()
-        .resource::<RoomsState>()
-        .rooms
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .rows()
         .iter()
-        .find(|room| room.room_id == room_id)
+        .find(|room| room.id.as_str() == room_id)
         .map(|room| room.membership)
 }
 
@@ -146,7 +153,7 @@ fn accepting_joins_and_opens_the_room() {
         w.resource::<RoomOpenState>(),
         RoomOpenState::Open(room) if room.room_id == INVITE
     )));
-    assert_eq!(membership(&app, INVITE), Some(Membership::Joined));
+    assert_eq!(membership(&app, INVITE), Some(Shown::Joined));
     assert!(!app.world().resource::<RoomsActivity>().invite.busy);
     app.update();
     assert!(!app.world().resource::<TimelineView>().invite);
@@ -168,10 +175,11 @@ fn declining_drops_the_room_and_closes_it() {
         RoomOpenState::Idle
     )));
     assert!(run_until(&mut app, |w| {
-        !w.resource::<RoomsState>()
-            .rooms
+        !w.resource::<BevyFrontend>()
+            .shown_rooms()
+            .rows()
             .iter()
-            .any(|room| room.room_id == INVITE)
+            .any(|room| room.id.as_str() == INVITE)
     }));
 }
 
@@ -196,7 +204,7 @@ fn a_refused_answer_keeps_the_invite_and_says_why() {
         app.world().resource::<RoomOpenState>(),
         RoomOpenState::Invited { .. }
     ));
-    assert_eq!(membership(&app, INVITE), Some(Membership::Invited));
+    assert_eq!(membership(&app, INVITE), Some(Shown::Invited));
     let error = app
         .world()
         .resource::<RoomsActivity>()

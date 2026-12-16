@@ -15,10 +15,9 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use elementium_app::client_bridge::{
-    ClientHandle, RoomOpenState, RoomsActivity, RoomsState, SignInRequested,
-};
+use elementium_app::client_bridge::{ClientHandle, RoomOpenState, RoomsActivity, SignInRequested};
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::create_room::{
@@ -62,6 +61,19 @@ fn app(client: &FakeClient) -> App {
     app
 }
 
+/// Whether the fake server holds the room `name` encrypted. Room list rows carry no encryption.
+fn encrypted_on_server(client: &FakeClient, name: &str) -> Option<bool> {
+    let rooms = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a runtime to ask the fake server")
+        .block_on(client.room_list())
+        .expect("the fake server lists its rooms");
+    rooms
+        .iter()
+        .find(|room| room.display_name == name)
+        .map(|room| room.encrypted)
+}
+
 fn signed_in_app(client: &FakeClient) -> App {
     let mut app = app(client);
     app.world_mut()
@@ -70,7 +82,11 @@ fn signed_in_app(client: &FakeClient) -> App {
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
         }));
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .loaded));
     app
 }
 
@@ -192,12 +208,14 @@ fn enter_creates_the_room_opens_it_and_closes_the_dialog() {
     };
     assert_eq!(opened.room_id, created);
     assert!(run_until(&mut app, |w| w
-        .resource::<RoomsState>()
-        .rooms
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .rows()
         .iter()
-        .any(|room| room.room_id == created
-            && room.display_name == "Plans"
-            && room.encrypted)));
+        .any(
+            |room| room.id.as_str() == created && &*room.name == "Plans"
+        )));
+    assert_eq!(encrypted_on_server(&client, "Plans"), Some(true));
     assert!(!is_open(&app), "the dialog closes");
     assert_eq!(typed(&mut app, CreateRoomField::Name), "");
     assert_eq!(typed(&mut app, CreateRoomField::Topic), "");
@@ -208,7 +226,12 @@ fn enter_creates_the_room_opens_it_and_closes_the_dialog() {
 fn a_blank_name_sends_nothing() {
     let client = fake();
     let mut app = signed_in_app(&client);
-    let before = app.world().resource::<RoomsState>().rooms.len();
+    let before = app
+        .world()
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .rows()
+        .len();
     open(&mut app);
     type_into(&mut app, CreateRoomField::Name, "   ");
 
@@ -223,7 +246,14 @@ fn a_blank_name_sends_nothing() {
     );
     let flow = &app.world().resource::<RoomsActivity>().create;
     assert!(!flow.busy && flow.done.is_none());
-    assert_eq!(app.world().resource::<RoomsState>().rooms.len(), before);
+    assert_eq!(
+        app.world()
+            .resource::<BevyFrontend>()
+            .shown_rooms()
+            .rows()
+            .len(),
+        before
+    );
     assert!(is_open(&app));
 }
 
@@ -286,17 +316,24 @@ fn space_on_privacy_makes_a_public_room() {
     tap(&mut app, &[KeyCode::Enter]);
 
     assert!(run_until(&mut app, |w| w
-        .resource::<RoomsState>()
-        .rooms
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .rows()
         .iter()
-        .any(|room| room.display_name == "Lobby" && !room.encrypted)));
+        .any(|room| &*room.name == "Lobby")));
+    assert_eq!(encrypted_on_server(&client, "Lobby"), Some(false));
 }
 
 #[test]
 fn escape_and_cancel_close_without_creating() {
     let client = fake();
     let mut app = signed_in_app(&client);
-    let before = app.world().resource::<RoomsState>().rooms.len();
+    let before = app
+        .world()
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .rows()
+        .len();
     open(&mut app);
     type_into(&mut app, CreateRoomField::Name, "Plans");
     tap(&mut app, &[KeyCode::Escape]);
@@ -313,5 +350,12 @@ fn escape_and_cancel_close_without_creating() {
     for _ in 0..10 {
         app.update();
     }
-    assert_eq!(app.world().resource::<RoomsState>().rooms.len(), before);
+    assert_eq!(
+        app.world()
+            .resource::<BevyFrontend>()
+            .shown_rooms()
+            .rows()
+            .len(),
+        before
+    );
 }

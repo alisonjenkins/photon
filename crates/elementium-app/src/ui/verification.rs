@@ -14,13 +14,15 @@ mod view;
 
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
-use elementium_client::{RoomKind, VerificationState};
+use elementium_client::VerificationState;
+use photon_api::rooms::{RoomKind, RoomRow};
 
 use crate::client_bridge::{
-    AuthState, RoomOpenState, RoomsState, StartVerificationRequested, VerificationCommandRequested,
+    AuthState, RoomOpenState, StartVerificationRequested, VerificationCommandRequested,
     VerificationFlow, VerificationSession,
 };
 use crate::client_port::VerificationCommand;
+use crate::frontend::ShownRooms;
 use crate::ui::focus::{FocusSet, FocusStop, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
 
@@ -166,17 +168,16 @@ pub struct DirectPerson {
 
 /// The person to offer, when the open room is a direct message.
 #[must_use]
-pub fn direct_person(open: &RoomOpenState, rooms: &RoomsState) -> Option<DirectPerson> {
+pub fn direct_person(open: &RoomOpenState, rooms: &[RoomRow]) -> Option<DirectPerson> {
     let RoomOpenState::Open(opened) = open else {
         return None;
     };
     rooms
-        .rooms
         .iter()
-        .find(|room| room.room_id == opened.room_id && room.kind == RoomKind::Direct)
+        .find(|room| room.id.as_str() == opened.room_id && room.kind == RoomKind::Direct)
         .map(|room| DirectPerson {
-            room_id: room.room_id.clone(),
-            name: room.display_name.clone(),
+            room_id: room.id.as_str().to_owned(),
+            name: room.name.to_string(),
         })
 }
 
@@ -305,11 +306,11 @@ fn open_panel(
 fn reset_selection(
     flow: Res<VerificationFlow>,
     open: Res<RoomOpenState>,
-    rooms: Res<RoomsState>,
+    rooms: ShownRooms,
     mut selection: ResMut<VerificationSelection>,
     mut last: Local<Vec<VerificationAction>>,
 ) {
-    let actions = view_model_with(&flow, direct_person(&open, &rooms).as_ref()).actions;
+    let actions = view_model_with(&flow, direct_person(&open, rooms.rows()).as_ref()).actions;
     if actions != *last {
         selection.0 = 0;
         *last = actions;
@@ -322,7 +323,7 @@ fn handle_keys(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     flow: Res<VerificationFlow>,
     open: Res<RoomOpenState>,
-    rooms: Res<RoomsState>,
+    rooms: ShownRooms,
     mut selection: ResMut<VerificationSelection>,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
@@ -335,7 +336,7 @@ fn handle_keys(
     if focus.stop != FocusStop::Verification {
         return;
     }
-    let person = direct_person(&open, &rooms);
+    let person = direct_person(&open, rooms.rows());
     let actions = view_model_with(&flow, person.as_ref()).actions;
     let count = actions.len();
     if count == 0 {

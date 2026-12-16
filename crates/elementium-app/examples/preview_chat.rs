@@ -40,10 +40,11 @@ use elementium_app::call::remote::{RemoteMedia, RemoteMediaRes, RemotePlayback};
 use elementium_app::call::state::CallState;
 use elementium_app::call::tiles::{TileRoster, TileTrack};
 use elementium_app::client_bridge::{
-    AuthState, ClientHandle, OpenRoomRequested, OpenThreadRequested, RoomOpenState, RoomsState,
+    AuthState, ClientHandle, OpenRoomRequested, OpenThreadRequested, RoomOpenState,
     SendFileRequested, SignInRequested,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::share::indicator::{AudioIndicator, ShareIndicator, VideoIndicator};
 use elementium_app::ui::create_room::{CreateRoomField, OpenCreateRoomRequested};
 use elementium_app::ui::delete::DeleteRequested;
@@ -582,7 +583,7 @@ fn sign_in(mut requests: MessageWriter<SignInRequested>) {
 #[allow(clippy::needless_pass_by_value)]
 fn open_first_room(
     auth: Res<AuthState>,
-    rooms: Res<RoomsState>,
+    gui: Res<BevyFrontend>,
     mut opened: Local<bool>,
     mut selection: ResMut<RoomSelection>,
     mut rail: ResMut<RailSelection>,
@@ -591,13 +592,13 @@ fn open_first_room(
     if *opened || !matches!(*auth, AuthState::SignedIn(_)) {
         return;
     }
-    let Some(first) = rooms.rooms.first() else {
+    let Some(first) = gui.shown_rooms().rows().first() else {
         return;
     };
     rail.entry = RailEntry::Space(SPACE.to_owned());
-    selection.room_id = Some(first.room_id.clone());
+    selection.room_id = Some(first.id.as_str().to_owned());
     requests.write(OpenRoomRequested {
-        room_id: first.room_id.clone(),
+        room_id: first.id.as_str().to_owned(),
     });
     *opened = true;
 }
@@ -606,14 +607,14 @@ fn open_first_room(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn open_create_room(
-    rooms: Res<RoomsState>,
+    gui: Res<BevyFrontend>,
     panels: Res<OpenPanels>,
     mut asked: Local<bool>,
     mut done: Local<bool>,
     mut open: MessageWriter<OpenCreateRoomRequested>,
     mut fields: Query<(&CreateRoomField, &mut bevy::text::EditableText)>,
 ) {
-    if *done || rooms.rooms.is_empty() {
+    if *done || gui.shown_rooms().rows().is_empty() {
         return;
     }
     if !*asked {

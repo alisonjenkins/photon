@@ -430,17 +430,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
 
     #[tracing::instrument(name = "timeline.show_room", skip(self))]
     fn show_room(&self, room: Option<&str>) {
-        let unread = room.map_or(0, |room| {
-            self.rooms
-                .summaries()
-                .snapshot()
-                .0
-                .iter()
-                .find(|summary| summary.room_id == room)
-                .map_or(0, |summary| {
-                    summary.unread.messages.max(summary.unread.notifications)
-                })
-        });
+        let unread = room.map_or(0, |room| self.rooms.unread_in(room));
         self.timeline.show_room(room, unread);
     }
 

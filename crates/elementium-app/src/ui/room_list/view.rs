@@ -8,14 +8,15 @@ use bevy::ui::UiTargetCamera;
 use photon_api::strings::MessageId;
 use photon_core::strings;
 
-use elementium_client::RoomSummary;
+use photon_api::rooms::RoomRow;
 
 use super::rail::{RailEntry, RailSelection, rail_entries, rail_title, rail_unread, visible_rooms};
-use super::{RoomSelection, call_names, room_list_shown};
+use super::{RoomSelection, badge_count, is_unread, room_list_shown};
 use crate::call::CallStatus;
 use crate::call::controls::ControlsStatus;
-use crate::client_bridge::{AuthState, OpenRoomRequested, RoomsState};
-use crate::ui::avatars::picture_layer;
+use crate::client_bridge::{AuthState, OpenRoomRequested};
+use crate::frontend::ShownRooms;
+use crate::ui::avatars::picture_of;
 use crate::ui::call_bar::view_model;
 use crate::ui::create_room::OpenCreateRoomRequested;
 use crate::ui::fit::{FitChat, PlacedChat};
@@ -199,7 +200,7 @@ fn font(px: f32) -> TextFont {
 }
 
 /// A circle with the room's initial, in the room's colour.
-fn avatar(room: &RoomSummary) -> impl Bundle {
+fn avatar(room: &RoomRow) -> impl Bundle {
     (
         Node {
             width: px(AVATAR_SIZE),
@@ -210,14 +211,14 @@ fn avatar(room: &RoomSummary) -> impl Bundle {
             border_radius: BorderRadius::all(percent(50)),
             ..default()
         },
-        BackgroundColor(avatar_color(&room.room_id)),
+        BackgroundColor(avatar_color(room.id.as_str())),
         children![
             (
-                Text::new(initial(&room.display_name)),
+                Text::new(initial(&room.name)),
                 text_font(size::CAPTION, FontWeight::SEMIBOLD),
                 TextColor(Color::WHITE),
             ),
-            picture_layer(room.avatar.as_ref(), BorderRadius::all(percent(50))),
+            picture_of(room.avatar.as_deref(), BorderRadius::all(percent(50))),
         ],
     )
 }
@@ -244,10 +245,10 @@ fn badge(count: String, mentioned: bool) -> impl Bundle {
     )
 }
 
-fn spawn_room_row(rows: &mut ChildSpawnerCommands, room: &RoomSummary, selected: bool) {
+fn spawn_room_row(rows: &mut ChildSpawnerCommands, room: &RoomRow, selected: bool) {
     // Bold for anything unread, Slack style, even in a room that only notifies on mentions;
     // the badge counts only what notifies.
-    let unread = room.unread.is_unread();
+    let unread = is_unread(room);
     let mut row = rows.spawn((
         Node {
             height: px(ROW_HEIGHT),
@@ -265,7 +266,7 @@ fn spawn_room_row(rows: &mut ChildSpawnerCommands, room: &RoomSummary, selected:
     row.with_children(|row| {
         row.spawn(avatar(room));
         row.spawn((
-            Text::new(room.display_name.clone()),
+            Text::new(room.name.to_string()),
             text_font(
                 size::BODY,
                 if unread || selected {
@@ -297,11 +298,11 @@ fn spawn_room_row(rows: &mut ChildSpawnerCommands, room: &RoomSummary, selected:
                 BoxShadow::new(LIVE.with_alpha(0.25), px(0), px(0), px(3), px(0)),
             ));
         }
-        if let Some(count) = badge_text(room.unread.notifications.max(room.unread.highlights)) {
-            row.spawn(badge(count, room.unread.highlights > 0));
+        if let Some(count) = badge_text(u64::from(badge_count(room.unread).max(room.mentions))) {
+            row.spawn(badge(count, room.mentions > 0));
         }
     });
-    row.observe(open_clicked_room(room.room_id.clone()));
+    row.observe(open_clicked_room(room.id.to_string()));
     if !room.call.is_empty() {
         spawn_call_members(rows, room);
     }
@@ -309,7 +310,7 @@ fn spawn_room_row(rows: &mut ChildSpawnerCommands, room: &RoomSummary, selected:
 
 /// Who is in a room's call, one short line each under the room's row, so the user sees who
 /// they would join before joining.
-fn spawn_call_members(rows: &mut ChildSpawnerCommands, room: &RoomSummary) {
+fn spawn_call_members(rows: &mut ChildSpawnerCommands, room: &RoomRow) {
     rows.spawn(Node {
         flex_direction: FlexDirection::Column,
         flex_shrink: 0.0,
@@ -322,7 +323,8 @@ fn spawn_call_members(rows: &mut ChildSpawnerCommands, room: &RoomSummary) {
         ..default()
     })
     .with_children(|list| {
-        for (member, name) in room.call.iter().zip(call_names(room)) {
+        for member in room.call.iter() {
+            let name = member.name.to_string();
             list.spawn(Node {
                 height: px(CALL_MEMBER_HEIGHT),
                 flex_shrink: 0.0,
@@ -341,14 +343,14 @@ fn spawn_call_members(rows: &mut ChildSpawnerCommands, room: &RoomSummary) {
                         border_radius: BorderRadius::all(percent(50)),
                         ..default()
                     },
-                    BackgroundColor(avatar_color(&member.user_id)),
+                    BackgroundColor(avatar_color(member.user.as_str())),
                     children![
                         (
                             Text::new(initial(&name)),
                             text_font(9.0, FontWeight::SEMIBOLD),
                             TextColor(Color::WHITE),
                         ),
-                        picture_layer(member.avatar.as_ref(), BorderRadius::all(percent(50))),
+                        picture_of(member.avatar.as_deref(), BorderRadius::all(percent(50))),
                     ],
                 ));
                 line.spawn((
@@ -369,7 +371,7 @@ fn spawn_call_members(rows: &mut ChildSpawnerCommands, room: &RoomSummary) {
 
 /// What a rail icon shows: a symbol for People and Home, the space's initial otherwise, on a
 /// quiet fill; the chosen one is lit with the accent instead.
-fn rail_glyph(rooms: &[RoomSummary], entry: &RailEntry) -> (String, Color) {
+fn rail_glyph(rooms: &[RoomRow], entry: &RailEntry) -> (String, Color) {
     match entry {
         RailEntry::People => ("@".to_owned(), SECONDARY_BUTTON),
         RailEntry::Home => ("#".to_owned(), SECONDARY_BUTTON),
@@ -385,7 +387,7 @@ struct RailUnreadDot;
 /// with the entry's unread total in its corner.
 fn spawn_rail_icon(
     rail: &mut ChildSpawnerCommands,
-    rooms: &[RoomSummary],
+    rooms: &[RoomRow],
     entry: &RailEntry,
     selected: bool,
 ) {
@@ -422,9 +424,9 @@ fn spawn_rail_icon(
             TextColor(if selected { Color::WHITE } else { TEXT_2 }),
         ));
         if let RailEntry::Space(id) = entry {
-            let space = rooms.iter().find(|room| &room.room_id == id);
-            icon.spawn(picture_layer(
-                space.and_then(|space| space.avatar.as_ref()),
+            let space = rooms.iter().find(|room| room.id.as_str() == id);
+            icon.spawn(picture_of(
+                space.and_then(|space| space.avatar.as_deref()),
                 BorderRadius::all(px(10)),
             ));
         }
@@ -442,8 +444,8 @@ fn spawn_rail_icon(
                 BackgroundColor(Color::WHITE),
             ));
         }
-        let count = badge_text(unread.notifications.max(unread.highlights));
-        if count.is_none() && unread.is_unread() {
+        let count = badge_text(u64::from(unread.count));
+        if count.is_none() && unread.unread {
             // Unread, but nothing that notifies: a quiet dot, as Slack marks a workspace.
             icon.spawn((
                 Node {
@@ -476,7 +478,7 @@ fn spawn_rail_icon(
                     border: px(2).all(),
                     ..default()
                 },
-                BackgroundColor(if unread.highlights > 0 {
+                BackgroundColor(if unread.mentioned {
                     MENTION_BADGE
                 } else {
                     Color::srgb(0.25, 0.47, 0.95)
@@ -510,19 +512,20 @@ fn show_clicked_entry(
 fn rebuild_rail(
     mut commands: Commands,
     auth: Res<AuthState>,
-    rooms: Res<RoomsState>,
+    mut rooms: ShownRooms,
     rail: Res<RailSelection>,
     gear: Option<Res<GearIcon>>,
     container: Single<Entity, With<RailIcons>>,
 ) {
     let gear_changed = gear.as_ref().is_some_and(Res::is_changed);
-    if !auth.is_changed() && !rooms.is_changed() && !rail.is_changed() && !gear_changed {
+    let rooms_changed = rooms.changed();
+    if !auth.is_changed() && !rooms_changed && !rail.is_changed() && !gear_changed {
         return;
     }
     commands.entity(*container).despawn_children();
     commands.entity(*container).with_children(|icons| {
-        for entry in rail_entries(&rooms.rooms) {
-            spawn_rail_icon(icons, &rooms.rooms, &entry, entry == rail.entry);
+        for entry in rail_entries(rooms.rows()) {
+            spawn_rail_icon(icons, rooms.rows(), &entry, entry == rail.entry);
         }
         spawn_create_room_icon(icons);
         if let AuthState::SignedIn(info) = &*auth {
@@ -670,14 +673,14 @@ fn open_create_room(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn retitle(
-    rooms: Res<RoomsState>,
+    mut rooms: ShownRooms,
     rail: Res<RailSelection>,
     mut title: Single<&mut Text, With<ListTitle>>,
 ) {
-    if !rooms.is_changed() && !rail.is_changed() {
+    if !rooms.changed() && !rail.is_changed() {
         return;
     }
-    let wanted = rail_title(&rooms.rooms, &rail.entry);
+    let wanted = rail_title(rooms.rows(), &rail.entry);
     if title.0 != wanted {
         title.0 = wanted;
     }
@@ -701,26 +704,26 @@ fn open_clicked_room(
 #[allow(clippy::needless_pass_by_value)]
 fn rebuild_rows(
     mut commands: Commands,
-    rooms: Res<RoomsState>,
+    mut rooms: ShownRooms,
     selection: Res<RoomSelection>,
     rail: Res<RailSelection>,
     container: Single<Entity, With<RoomRows>>,
 ) {
-    if !rooms.is_changed() && !selection.is_changed() && !rail.is_changed() {
+    if !rooms.changed() && !selection.is_changed() && !rail.is_changed() {
         return;
     }
     // Rebuilt whole: the list is a few hundred short rows. Scrolling a long list needs
     // windowing, which comes with the focus work.
     commands.entity(*container).despawn_children();
-    let visible = visible_rooms(&rooms.rooms, &rail.entry);
+    let visible = visible_rooms(rooms.rows(), &rail.entry);
     commands.entity(*container).with_children(|rows| {
         if visible.is_empty() {
-            let message = rooms.error.as_ref().map_or_else(
+            let message = rooms.state().list_failure.as_ref().map_or_else(
                 || {
-                    if rooms.loaded {
+                    if rooms.state().loaded {
                         match rail.entry {
                             RailEntry::People => strings::text(MessageId::NoDirectMessages),
-                            RailEntry::Home if rooms.rooms.is_empty() => {
+                            RailEntry::Home if rooms.rows().is_empty() => {
                                 strings::text(MessageId::NoRooms)
                             }
                             RailEntry::Home => strings::text(MessageId::EveryRoomInASpace),
@@ -745,7 +748,7 @@ fn rebuild_rows(
             return;
         }
         for room in visible {
-            let selected = selection.room_id.as_deref() == Some(room.room_id.as_str());
+            let selected = selection.room_id.as_deref() == Some(room.id.as_str());
             spawn_room_row(rows, room, selected);
         }
     });

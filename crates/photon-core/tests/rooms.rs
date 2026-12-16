@@ -7,15 +7,16 @@ mod support;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elementium_client::UnreadCounts;
 use elementium_client::fake::{FakeClient, Operation};
+use elementium_client::{CallMember, Media, UnreadCounts};
 use elementium_client::{Membership as PortMembership, RoomKind as PortKind, RoomSummary};
 use photon_api::contract::rooms::{RoomsSubject, rooms_contract};
 use photon_api::rooms::{
-    Membership, NewRoom, RoomKind, RoomRow, RoomsApi, RoomsFailure, RoomsVm, UnreadBadge,
+    CallPerson, Membership, NewRoom, RoomKind, RoomRow, RoomsApi, RoomsFailure, RoomsVm,
+    UnreadBadge,
 };
 use photon_api::session::{BoxFuture, Session, SessionApi, SignedIn, SignedOut};
-use photon_api::{ListDiff, Observable, ObservableList, RoomId};
+use photon_api::{ListDiff, Observable, ObservableList, RoomId, UserId};
 use photon_core::{Core, FakeCore, FakePort};
 use support::{block_on, signed_in};
 
@@ -222,6 +223,55 @@ fn rows_carry_what_the_list_draws() {
 }
 
 #[test]
+fn rows_carry_the_room_picture_and_who_is_in_its_call() {
+    let mut room = summary(JOINED, "General", PortMembership::Joined);
+    room.avatar = Some(Media::plain("mxc://example.org/room"));
+    room.call = vec![
+        CallMember {
+            user_id: FRIEND.to_owned(),
+            display_name: Some("Friend".to_owned()),
+            avatar: Some(Media::plain("mxc://example.org/friend")),
+        },
+        CallMember {
+            user_id: USER.to_owned(),
+            display_name: None,
+            avatar: None,
+        },
+    ];
+    let quiet = summary("!quiet:example.org", "Quiet", PortMembership::Joined);
+    let client = FakeClient::new()
+        .with_account(USER, PASSWORD)
+        .with_room(room, vec![])
+        .with_room(quiet, vec![]);
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
+
+    open_list(&core, &session);
+
+    let rows = core.room_list().snapshot();
+    assert_eq!(rows[0].avatar.as_deref(), Some("mxc://example.org/room"));
+    assert_eq!(
+        *rows[0].call,
+        [
+            CallPerson {
+                user: UserId::new(FRIEND),
+                name: Arc::from("Friend"),
+                avatar: Some(Arc::from("mxc://example.org/friend")),
+            },
+            CallPerson {
+                user: UserId::new(USER),
+                name: Arc::from("tester1"),
+                avatar: None,
+            },
+        ],
+        "a person with no display name shows their id's local part"
+    );
+    assert!(rows[0].in_call());
+    assert_eq!(rows[1].avatar, None);
+    assert!(!rows[1].in_call());
+}
+
+#[test]
 fn a_refused_create_says_why_and_keeps_nothing() {
     let client = seeded();
     client.fail_next(Operation::CreateRoom, "secret-internal-detail");
@@ -337,7 +387,6 @@ fn signing_out_empties_the_list_and_the_results() {
 
     assert!(core.room_list().snapshot().is_empty());
     assert_eq!(*core.rooms().snapshot(), RoomsVm::default());
-    assert!(core.room_summaries().snapshot().0.is_empty());
 }
 
 fn many_rooms(count: usize) -> Vec<RoomSummary> {

@@ -5,9 +5,11 @@
 //! same change that deletes the Bevy-side logic it replaces. When no `NotYetMoved` is left
 //! (task T045), the reason is deleted so it cannot be reused.
 
-use bevy::prelude::Resource;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::{Local, Res, Resource};
 use photon_api::Frontend;
 use photon_api::frontend::{NotYetMoved, Unsupported};
+use photon_api::rooms::{RoomRow, RoomsVm};
 
 use crate::call::panel::CallPanel;
 use crate::share::panel::ScreenSharePanel;
@@ -51,6 +53,48 @@ impl BevyFrontend {
             notifications: Unsupported::new(),
             keymap: KeymapPanel::new(),
         }
+    }
+
+    /// The room list as the core last showed it, for the systems that draw it.
+    #[must_use]
+    pub const fn shown_rooms(&self) -> &RoomListPanel {
+        &self.room_list
+    }
+}
+
+/// The room list as the core last showed it, for a system that draws from it.
+#[derive(SystemParam)]
+pub struct ShownRooms<'w, 's> {
+    gui: Res<'w, BevyFrontend>,
+    seen: Local<'s, Option<u64>>,
+}
+
+impl ShownRooms<'_, '_> {
+    /// The rows, in list order.
+    #[must_use]
+    pub fn rows(&self) -> &[RoomRow] {
+        self.gui.room_list.rows()
+    }
+
+    #[must_use]
+    pub fn state(&self) -> &RoomsVm {
+        self.gui.room_list.state()
+    }
+
+    /// The row of the room with this id, if the list holds it.
+    #[must_use]
+    pub fn row(&self, id: &str) -> Option<&RoomRow> {
+        self.rows().iter().find(|row| row.id.as_str() == id)
+    }
+
+    /// Whether the list changed since this system last asked; true on its first ask. A system
+    /// that skips the ask on a frame (behind `||`) redraws once more on its next ask, which
+    /// is harmless.
+    pub fn changed(&mut self) -> bool {
+        let now = Some(self.gui.room_list.generation());
+        let changed = *self.seen != now;
+        *self.seen = now;
+        changed
     }
 }
 
@@ -177,6 +221,38 @@ mod tests {
         };
         gui.keymap().show_keymap(&shown);
         assert_eq!(gui.keymap().shown(), &shown);
+    }
+
+    #[test]
+    fn the_room_list_panel_keeps_the_snapshot_it_is_shown() {
+        use photon_api::RoomId;
+        use photon_api::rooms::{Membership, RoomKind, RoomRow, RoomsVm, UnreadBadge};
+
+        let mut gui = BevyFrontend::new();
+        let before = gui.shown_rooms().generation();
+        let rows = [RoomRow {
+            id: RoomId::new("!a:example.org"),
+            name: "General".into(),
+            membership: Membership::Joined,
+            kind: RoomKind::Room,
+            unread: UnreadBadge::None,
+            mentions: 0,
+            avatar: None,
+            call: [].into(),
+            order_key: 0,
+        }];
+        let state = RoomsVm {
+            loaded: true,
+            ..RoomsVm::default()
+        };
+        gui.room_list().show_rooms(&rows, &state);
+        assert_eq!(gui.shown_rooms().rows(), &rows);
+        assert_eq!(gui.shown_rooms().state(), &state);
+        assert_ne!(
+            gui.shown_rooms().generation(),
+            before,
+            "readers notice the new snapshot without Bevy change detection"
+        );
     }
 
     #[test]

@@ -24,8 +24,9 @@ use crate::call::{CallJoinRequested, CallStatus};
 use crate::client_bridge::{
     AnswerInviteRequested, AuthState, CloseThreadRequested, HistoryState, LoadOlderRequested,
     OpenRoomRequested, OpenThreadRequested, OutgoingState, RoomOpenState, RoomsActivity,
-    RoomsState, TimelineState, ToggleReactionRequested, TypingState,
+    TimelineState, ToggleReactionRequested, TypingState,
 };
+use crate::frontend::ShownRooms;
 use crate::ui::attach::OpenAttachRequested;
 use crate::ui::avatars::{AvatarImage, picture_layer};
 use crate::ui::call_bar::{back_to_call_request, join_label, join_request, joinable_room};
@@ -1921,21 +1922,21 @@ fn show_title_and_notice(
 #[allow(clippy::needless_pass_by_value)]
 fn show_room_avatar(
     view: Res<TimelineView>,
-    rooms: Res<RoomsState>,
+    mut rooms: ShownRooms,
     selection: Res<RoomSelection>,
     mut avatar: Single<&mut BackgroundColor, With<RoomAvatar>>,
     mut letter: Single<&mut Text, With<RoomInitial>>,
     mut picture: Single<&mut AvatarImage, With<RoomPicture>>,
 ) {
-    if !view.is_changed() && !rooms.is_changed() && !selection.is_changed() {
+    if !rooms.changed() && !view.is_changed() && !selection.is_changed() {
         return;
     }
     let key = selection
         .room_id
         .as_deref()
-        .and_then(|id| rooms.rooms.iter().find(|room| room.room_id == id))
-        .and_then(|room| room.avatar.as_ref())
-        .map(|media| media.key().to_owned())
+        .and_then(|id| rooms.row(id))
+        .and_then(|room| room.avatar.as_deref())
+        .map(str::to_owned)
         .unwrap_or_default();
     picture.set_if_neq(AvatarImage(key));
     avatar.0 = if view.title.is_empty() {

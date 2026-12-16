@@ -12,8 +12,10 @@ use std::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use elementium_client::{Media, MediaSize};
+use photon_api::rooms::RoomRow;
 
-use crate::client_bridge::{BridgeSet, ClientHandle, RoomsState};
+use crate::client_bridge::{BridgeSet, ClientHandle};
+use crate::frontend::ShownRooms;
 use crate::runtime::AsyncBridge;
 use crate::ui::media::{DecodeError, MediaState, decode_within};
 use crate::ui::mentions::MentionPicker;
@@ -67,6 +69,12 @@ pub struct AvatarImage(pub String);
 /// last among the avatar's children so it draws on top.
 #[must_use]
 pub fn picture_layer(media: Option<&Media>, radius: BorderRadius) -> impl Bundle {
+    picture_of(media.map(Media::key), radius)
+}
+
+/// [`picture_layer`] for a picture known by its `mxc://` key.
+#[must_use]
+pub fn picture_of(key: Option<&str>, radius: BorderRadius) -> impl Bundle {
     (
         Node {
             position_type: PositionType::Absolute,
@@ -77,11 +85,7 @@ pub fn picture_layer(media: Option<&Media>, radius: BorderRadius) -> impl Bundle
             border_radius: radius,
             ..default()
         },
-        AvatarImage(
-            media
-                .map(|media| media.key().to_owned())
-                .unwrap_or_default(),
-        ),
+        AvatarImage(key.unwrap_or_default().to_owned()),
     )
 }
 
@@ -113,52 +117,55 @@ impl Plugin for AvatarsPlugin {
 /// The pictures to hold: every listed room's, every person's in a listed room's call, and
 /// every shown message sender's, each once.
 #[must_use]
-pub fn wanted<'a>(rooms: &'a RoomsState, view: &'a TimelineView) -> Vec<&'a Media> {
-    let mut seen = HashSet::new();
-    rooms
-        .rooms
+pub fn wanted(rooms: &[RoomRow], view: &TimelineView) -> Vec<Media> {
+    // Room and call pictures are plain room-state media, so the row's mxc URI is enough.
+    let listed = rooms
         .iter()
-        .filter_map(|room| room.avatar.as_ref())
+        .filter_map(|room| room.avatar.as_deref())
         .chain(
             rooms
-                .rooms
                 .iter()
-                .flat_map(|room| &room.call)
-                .filter_map(|member| member.avatar.as_ref()),
+                .flat_map(|room| room.call.iter())
+                .filter_map(|person| person.avatar.as_deref()),
         )
-        .chain(view.rows.iter().filter_map(|row| row.avatar.as_ref()))
-        .filter(|media| seen.insert(media.key()))
+        .map(Media::plain);
+    let shown = view.rows.iter().filter_map(|row| row.avatar.clone());
+    let mut seen = HashSet::new();
+    listed
+        .chain(shown)
+        .filter(|media| seen.insert(media.key().to_owned()))
         .collect()
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn request_listed(
-    rooms: Res<RoomsState>,
+    mut rooms: ShownRooms,
     view: Option<Res<TimelineView>>,
     mentions: Option<Res<MentionPicker>>,
     mut cache: ResMut<AvatarCache>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
+    let rooms_changed = rooms.changed();
     let view_changed = view.as_ref().is_some_and(DetectChanges::is_changed);
     let mentions_changed = mentions.as_ref().is_some_and(DetectChanges::is_changed);
-    if !rooms.is_changed() && !view_changed && !mentions_changed {
+    if !rooms_changed && !view_changed && !mentions_changed {
         return;
     }
     let empty = TimelineView::default();
-    let mut listed = wanted(&rooms, view.as_deref().unwrap_or(&empty));
+    let mut listed = wanted(rooms.rows(), view.as_deref().unwrap_or(&empty));
     // The people the open mention list shows.
     let mentioned = mentions
         .as_deref()
         .map(MentionPicker::shown_avatars)
         .unwrap_or_default();
-    for media in &mentioned {
+    for media in mentioned {
         if listed.iter().all(|held| held.key() != media.key()) {
             listed.push(media);
         }
     }
-    let keys: HashSet<&str> = listed.iter().map(|media| media.key()).collect();
+    let keys: HashSet<&str> = listed.iter().map(Media::key).collect();
     if cache.entries.keys().any(|key| !keys.contains(key.as_str())) {
         cache.entries.retain(|key, _| keys.contains(key.as_str()));
         cache
@@ -254,21 +261,17 @@ fn show_ready(
 
 #[cfg(test)]
 mod tests {
-    use elementium_client::{CallMember, Membership, RoomKind, RoomSummary, UnreadCounts};
+    use photon_api::UserId;
+    use photon_api::rooms::CallPerson;
 
     use super::*;
+    use crate::ui::room_list::test_row;
     use crate::ui::timeline::TimelineRow;
 
-    fn room(id: &str, avatar: Option<&str>) -> RoomSummary {
-        RoomSummary {
-            avatar: avatar.map(Media::plain),
-            call: Vec::new(),
-            room_id: id.to_owned(),
-            display_name: id.to_owned(),
-            encrypted: false,
-            unread: UnreadCounts::default(),
-            membership: Membership::Joined,
-            kind: RoomKind::Room,
+    fn room(id: &str, avatar: Option<&str>) -> RoomRow {
+        RoomRow {
+            avatar: avatar.map(Into::into),
+            ..test_row(id, id)
         }
     }
 
@@ -281,22 +284,20 @@ mod tests {
 
     #[test]
     fn listed_rooms_their_callers_and_shown_senders_are_wanted_once_each() {
-        let rooms = RoomsState {
-            rooms: vec![
-                room("!a:x", Some("mxc://x/room")),
-                room("!b:x", None),
-                room("!c:x", Some("mxc://x/alice")),
-                RoomSummary {
-                    call: vec![CallMember {
-                        user_id: "@carol:x".to_owned(),
-                        display_name: None,
-                        avatar: Some(Media::plain("mxc://x/carol")),
-                    }],
-                    ..room("!d:x", Some("mxc://x/room"))
-                },
-            ],
-            ..RoomsState::default()
-        };
+        let rooms = [
+            room("!a:x", Some("mxc://x/room")),
+            room("!b:x", None),
+            room("!c:x", Some("mxc://x/alice")),
+            RoomRow {
+                call: [CallPerson {
+                    user: UserId::new("@carol:x"),
+                    name: "carol".into(),
+                    avatar: Some("mxc://x/carol".into()),
+                }]
+                .into(),
+                ..room("!d:x", Some("mxc://x/room"))
+            },
+        ];
         let view = TimelineView {
             rows: vec![
                 said_by(Some("mxc://x/alice")),
@@ -306,7 +307,8 @@ mod tests {
             ],
             ..TimelineView::default()
         };
-        let keys: Vec<&str> = wanted(&rooms, &view).iter().map(|m| m.key()).collect();
+        let wanted = wanted(&rooms, &view);
+        let keys: Vec<&str> = wanted.iter().map(Media::key).collect();
         assert_eq!(
             keys,
             [
