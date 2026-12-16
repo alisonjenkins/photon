@@ -141,7 +141,8 @@ closes a PR; tasks between two PR markers land together.
 ## Phase 8: Step 14 - rename and completeness
 
 - [ ] T054 Rename `crates/elementium-app` to `crates/photon-bevy` (package, paths, justfile, CI, `check-*` scripts); move the `photon-headless` bin into a crate of its own, `crates/photon-headless` (R18), after T065 **PR**
-- [ ] T065 After T028 and T040: move the native call stack out of `photon-bevy` (`call/real.rs` `RealCallBuilder`, `devices`, `native_encoders`, `screen`, `stream_share`, `share/control`) into a back-end crate that every native binary wires the same way (R17, R18), so iced and the headless bin can join real calls **PR**
+- [x] T065 After T028 and T040: move the native call stack out of `photon-bevy` (`call/real.rs` `RealCallBuilder`, `devices`, `native_encoders`, `screen`, `stream_share`, `share/control`) into a back-end crate that every native binary wires the same way (R17, R18), so iced and the headless bin can join real calls **PR**
+  - Done as `crates/photon-native`: those modules plus the Bevy-free `share/*` publish path move with their unit tests; photon-bevy re-exports each at its old path. The integration tests stay in photon-bevy over those re-exports. `check-crate-boundaries.sh` keeps bevy, winit, iced and wgpu out of the crate.
 - [x] T055 Re-run US1 measurements with the real core; update `measurements.md`
 
 ---
