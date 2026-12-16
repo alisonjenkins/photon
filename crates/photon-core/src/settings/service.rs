@@ -76,6 +76,32 @@ impl<S: SettingsPage> Entry for Slot<S> {
     }
 }
 
+/// A page the core builds from its other state: nothing of it is kept, and no edit changes
+/// it. Its action buttons are handled before the service sees them.
+struct Shown(Page);
+
+impl Entry for Shown {
+    fn info(&self) -> PageInfo {
+        self.0.info
+    }
+
+    fn rows(&self) -> Vec<Row> {
+        self.0.rows.clone()
+    }
+
+    fn apply(&mut self, _row: &str, _edit: &Edit) -> Applied {
+        Applied::NotMine
+    }
+
+    fn save(&self, _storage: &dyn SettingsStorage, _dir: &Path) -> Result<(), SettingsError> {
+        Ok(())
+    }
+
+    fn value(&self) -> &dyn Any {
+        &()
+    }
+}
+
 /// The pages, the values behind them and where they are kept.
 pub struct SettingsService {
     storage: Arc<dyn SettingsStorage>,
@@ -140,6 +166,31 @@ impl SettingsService {
             (info.order, info.id) < (S::PAGE.order, S::PAGE.id)
         });
         entries.insert(at, Box::new(Slot(value)));
+        self.publish(&entries);
+        drop(entries);
+    }
+
+    /// Shows `page`, which the core builds from its other state, in place of the page with
+    /// its id. Nothing is published when the page is as already shown.
+    pub fn show(&self, page: Page) {
+        let mut entries = self.lock();
+        if let Some(at) = entries
+            .iter()
+            .position(|entry| entry.info().id == page.info.id)
+        {
+            if entries
+                .get(at)
+                .is_some_and(|entry| entry.info() == page.info && entry.rows() == page.rows)
+            {
+                return;
+            }
+            entries.remove(at);
+        }
+        let at = entries.partition_point(|entry| {
+            let info = entry.info();
+            (info.order, info.id) < (page.info.order, page.info.id)
+        });
+        entries.insert(at, Box::new(Shown(page)));
         self.publish(&entries);
         drop(entries);
     }
@@ -240,5 +291,44 @@ mod tests {
             Some(NotificationPrefs { desktop: false })
         );
         assert_eq!(service.value::<SoundPrefs>(), None);
+    }
+
+    fn shown(id: &'static str, order: u16, value: &str) -> Page {
+        Page {
+            info: PageInfo {
+                id,
+                title: "Shown",
+                order,
+            },
+            rows: vec![Row::value("v", "Value", value)],
+        }
+    }
+
+    #[test]
+    fn a_shown_page_takes_its_place_by_order_and_a_new_one_replaces_it() {
+        let service = SettingsService::in_memory(wake);
+        service.register::<NotificationPrefs>();
+        service.show(shown("first", 1, "a"));
+        service.show(shown("first", 1, "b"));
+        let pages = service.vm().snapshot();
+        let ids: Vec<_> = pages.pages.iter().map(|page| page.info.id).collect();
+        assert_eq!(ids, ["first", NotificationPrefs::PAGE.id]);
+        assert_eq!(
+            pages.pages.first().map(|page| page.rows.clone()),
+            Some(vec![Row::value("v", "Value", "b")])
+        );
+    }
+
+    #[test]
+    fn showing_the_same_page_again_publishes_nothing_and_no_edit_changes_it() {
+        let service = SettingsService::in_memory(wake);
+        service.show(shown("first", 1, "a"));
+        let version = service.vm().version();
+        service.show(shown("first", 1, "a"));
+        assert_eq!(service.vm().version(), version);
+        assert!(matches!(
+            service.edit("first", "v", &Edit::Action("x")),
+            Err(SettingsEditError::UnknownRow { .. })
+        ));
     }
 }

@@ -15,6 +15,7 @@ use photon_api::{Observable, UserId};
 use crate::client_port::{AccountInfo, ClientPortError};
 use crate::events::Events;
 use crate::request_ui_wake;
+use crate::settings::sections::account::AccountPage;
 
 /// What the session service shares with the futures it hands out.
 #[derive(Debug)]
@@ -28,16 +29,18 @@ pub struct SessionShared {
     /// show signed out.
     replacing: AtomicBool,
     events: Arc<Events>,
+    account: Arc<AccountPage>,
 }
 
 impl SessionShared {
-    pub fn new(events: Arc<Events>) -> Self {
+    pub fn new(events: Arc<Events>, account: Arc<AccountPage>) -> Self {
         Self {
             vm: Observable::new(SessionVm::default(), request_ui_wake),
             sso: Mutex::new(None),
             attempts: AtomicU64::new(0),
             replacing: AtomicBool::new(false),
             events,
+            account,
         }
     }
 
@@ -46,6 +49,7 @@ impl SessionShared {
     }
 
     pub fn show(&self, state: SessionState, user: Option<UserSummary>) {
+        self.account.user(user.as_ref());
         self.vm.publish(SessionVm { state, user });
     }
 

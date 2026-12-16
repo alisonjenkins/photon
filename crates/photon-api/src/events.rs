@@ -27,6 +27,17 @@ pub enum Event {
     PlaySound { sound: SoundId, volume: u8 },
     /// Show this line briefly.
     Toast(MessageId),
+    /// The user asked, from a page the core shows, for one of the frontend's own surfaces.
+    Open(Surface),
+}
+
+/// A surface a frontend owns and the core can only ask it to open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Surface {
+    /// Setting up or restoring the recovery key.
+    Recovery,
+    /// The card that confirms signing out.
+    SignOut,
 }
 
 /// Where the core delivers [`Event`]s. The core pushes from whichever thread the change

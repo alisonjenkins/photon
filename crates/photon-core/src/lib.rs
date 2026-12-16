@@ -41,7 +41,7 @@ use photon_api::calls::{Call, CallApi, CallFailure, CallVm, Idle, JoinFailed, Jo
 use photon_api::drafts::{
     DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionsVm,
 };
-use photon_api::events::{EventSink, EventsApi};
+use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
 use photon_api::sealed::Sealed;
 use photon_api::session::{
@@ -57,6 +57,8 @@ use rooms::RoomsShared;
 pub use rooms::row_of;
 use session::SessionShared;
 use settings::SettingsService;
+use settings::sections::account as account_page;
+use settings::sections::account::AccountPage;
 use settings::sections::sounds as sounds_page;
 use tracing::Instrument;
 
@@ -87,6 +89,7 @@ pub struct Core<P> {
     drafts: DraftStore,
     mentions: Arc<MentionsShared>,
     events: Arc<Events>,
+    account: Arc<AccountPage>,
 }
 
 impl<P> Core<P> {
@@ -96,17 +99,22 @@ impl<P> Core<P> {
         let settings = Arc::new(SettingsService::in_memory(request_ui_wake));
         register_core_pages(&settings);
         let events = Arc::new(Events::new(Arc::clone(&settings)));
+        let account = Arc::new(AccountPage::new(Arc::clone(&settings)));
         let core = Self {
             port,
             settings,
-            session: Arc::new(SessionShared::new(Arc::clone(&events))),
+            session: Arc::new(SessionShared::new(
+                Arc::clone(&events),
+                Arc::clone(&account),
+            )),
             calls: Arc::new(CallShared::with_events(Arc::clone(&events))),
-            encryption: Arc::new(EncryptionShared::new()),
+            encryption: Arc::new(EncryptionShared::new(Arc::clone(&account))),
             timeline: Arc::new(timeline::TimelineShared::new()),
             rooms: Arc::new(RoomsShared::new()),
             drafts: DraftStore::default(),
             mentions: Arc::new(MentionsShared::new()),
             events,
+            account,
         };
         (core, Session::signed_out())
     }
@@ -118,6 +126,7 @@ impl<P> Core<P> {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
         self.events.use_settings(Arc::clone(&settings));
+        self.account.use_settings(Arc::clone(&settings));
         Self { settings, ..self }
     }
 
@@ -476,6 +485,13 @@ impl<P> SettingsApi for Core<P> {
             && edit == Edit::Action(sounds_page::TEST_ACTION)
         {
             self.events.play(sounds_page::TEST_SOUND);
+            return Ok(());
+        }
+        if page == account_page::PAGE.id
+            && let Edit::Action(action) = edit
+            && let Some(surface) = account_page::surface_of(action)
+        {
+            self.events.push(Event::Open(surface));
             return Ok(());
         }
         self.settings.edit(page, row, &edit)

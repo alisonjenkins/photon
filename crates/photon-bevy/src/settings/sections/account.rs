@@ -1,85 +1,42 @@
-//! The account page: who is signed in, the recovery key, and signing out. Its buttons open the
-//! existing recovery panel and sign-out card, which take over from the settings screen.
+//! The account page's buttons.
+//!
+//! The core builds the page. When the user presses one of its buttons the core asks for a
+//! surface, and this opens the existing recovery panel or sign-out card, which take over from
+//! the settings screen.
 
 use bevy::prelude::*;
-use elementium_client::RecoveryStatus;
+use photon_api::events::{Event, Surface};
 
-use crate::client_bridge::{AuthState, RecoveryFlow};
-use crate::settings::{
-    AppSettingsExt, Edit, PageInfo, Row, SettingEdited, SettingsPages, publish_rows,
-};
+use crate::core_events::{CoreEvent, CoreEventsPlugin, CoreEventsSet};
 use crate::ui::recovery::OpenRecoveryRequested;
 use crate::ui::sign_out::OpenSignOutRequested;
 
-/// The page's place in the list: first.
-pub const PAGE: PageInfo = PageInfo {
-    id: "account",
-    title: "Account",
-    order: 10,
-};
-
-/// The rows for `auth` and the recovery state.
-#[must_use]
-pub fn rows(auth: &AuthState, recovery: Option<&RecoveryFlow>) -> Vec<Row> {
-    let user = match auth {
-        AuthState::SignedIn(info) => info.user_id.clone(),
-        AuthState::SignedOut | AuthState::SigningIn | AuthState::SigningOut => String::new(),
-    };
-    let recovery_status = match recovery.and_then(|flow| flow.status.as_ref()) {
-        Some(status) if status.recovery == RecoveryStatus::Enabled => "Set up",
-        Some(status) if status.recovery == RecoveryStatus::Incomplete => "Incomplete",
-        Some(_) => "Not set up",
-        None => "Checking…",
-    };
-    vec![
-        Row::value("user", "Signed in as", user),
-        Row::value("recovery", "Recovery key", recovery_status)
-            .hint("Keeps your encrypted history if this device is lost. Ctrl+Alt+Shift+R.")
-            .action("open-recovery", "Manage…"),
-        Row::note("sign-out", "Sign out of this device")
-            .hint("Leaves any call first. Ctrl+Alt+Shift+O.")
-            .action("sign-out", "Sign out…"),
-    ]
-}
-
-/// The account page.
+/// Opens what the account page's buttons ask for.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct AccountPagePlugin;
 
 impl Plugin for AccountPagePlugin {
     fn build(&self, app: &mut App) {
-        app.add_settings_page(PAGE)
-            .add_message::<OpenRecoveryRequested>()
+        if !app.is_plugin_added::<CoreEventsPlugin>() {
+            app.add_plugins(CoreEventsPlugin);
+        }
+        app.add_message::<OpenRecoveryRequested>()
             .add_message::<OpenSignOutRequested>()
-            .add_systems(Update, (publish, act));
+            .add_systems(Update, open.after(CoreEventsSet));
     }
 }
 
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-fn publish(
-    auth: Res<AuthState>,
-    recovery: Option<Res<RecoveryFlow>>,
-    mut pages: ResMut<SettingsPages>,
-) {
-    let recovery_changed = recovery.as_ref().is_some_and(Res::is_changed);
-    if !(auth.is_changed() || recovery_changed || pages.is_added()) {
-        return;
-    }
-    publish_rows(&mut pages, PAGE.id, rows(&auth, recovery.as_deref()));
-}
-
-fn act(
-    mut edits: MessageReader<SettingEdited>,
+fn open(
+    mut events: MessageReader<CoreEvent>,
     mut recovery: MessageWriter<OpenRecoveryRequested>,
     mut sign_out: MessageWriter<OpenSignOutRequested>,
 ) {
-    for edit in edits.read().filter(|edit| edit.page == PAGE.id) {
-        match edit.edit {
-            Edit::Action("open-recovery") => {
+    for CoreEvent(event) in events.read() {
+        match event {
+            Event::Open(Surface::Recovery) => {
                 recovery.write(OpenRecoveryRequested);
             }
-            Edit::Action("sign-out") => {
+            Event::Open(Surface::SignOut) => {
                 sign_out.write(OpenSignOutRequested);
             }
             _ => {}
@@ -87,26 +44,54 @@ fn act(
     }
 }
 
-#[cfg(test)]
-#[allow(clippy::indexing_slicing, reason = "tests index lists they just built")]
+#[cfg(all(test, feature = "fake"))]
 mod tests {
+    use std::sync::Arc;
+
+    use bevy::ecs::message::Messages;
+    use elementium_client::fake::FakeClient;
+    use photon_api::settings::Edit;
+    use photon_core::FakePort;
+
     use super::*;
-    use crate::client_port::AccountInfo;
-    use crate::settings::Control;
+    use crate::client_bridge::ClientHandle;
+    use crate::settings::{SettingEdited, SettingsPlugin};
+
+    fn opened<M: Message>(app: &App) -> usize {
+        let messages = app.world().resource::<Messages<M>>();
+        messages.get_cursor().read(messages).count()
+    }
 
     #[test]
-    fn the_page_names_the_account_and_says_whether_recovery_is_set_up() {
-        let auth = AuthState::SignedIn(AccountInfo {
-            user_id: "@ali:example.org".to_owned(),
-            session_id: elementium_types::CorrelationId::new(),
-        });
-        let rows = rows(&auth, None);
-        assert_eq!(
-            rows[0].control,
-            Control::Value("@ali:example.org".to_owned())
+    fn the_account_buttons_open_the_recovery_panel_and_the_sign_out_card() {
+        let mut app = App::new();
+        app.add_plugins((SettingsPlugin, AccountPagePlugin))
+            .insert_resource(ClientHandle::new(Arc::new(
+                FakePort::new(FakeClient::new()),
+            )));
+        app.update();
+        assert!(
+            app.world()
+                .resource::<crate::settings::SettingsPages>()
+                .page("account")
+                .is_some(),
+            "the core's account page is shown"
         );
-        assert_eq!(rows[1].control, Control::Value("Checking…".to_owned()));
-        assert_eq!(rows[1].actions[0].id, "open-recovery");
-        assert_eq!(rows[2].actions[0].id, "sign-out");
+
+        app.world_mut().write_message(SettingEdited {
+            page: "account",
+            row: "recovery",
+            edit: Edit::Action("open-recovery"),
+        });
+        app.world_mut().write_message(SettingEdited {
+            page: "account",
+            row: "sign-out",
+            edit: Edit::Action("sign-out"),
+        });
+        app.update();
+        app.update();
+
+        assert_eq!(opened::<OpenRecoveryRequested>(&app), 1);
+        assert_eq!(opened::<OpenSignOutRequested>(&app), 1);
     }
 }

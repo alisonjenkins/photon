@@ -1,0 +1,117 @@
+//! The account page: who is signed in, the recovery key, and signing out.
+//!
+//! The core builds it from the session and encryption state it already holds. Its buttons ask
+//! the frontend to open its own recovery panel and sign-out card, which take over from the
+//! settings screen.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use photon_api::encryption::{EncryptionStatus, RecoveryStatus};
+use photon_api::events::Surface;
+use photon_api::session::UserSummary;
+use photon_api::settings::{Page, PageInfo, Row};
+
+use crate::settings::SettingsService;
+
+/// The page's place in the list: first.
+pub const PAGE: PageInfo = PageInfo {
+    id: "account",
+    title: "Account",
+    order: 10,
+};
+
+/// The button that opens the recovery panel.
+pub const OPEN_RECOVERY: &str = "open-recovery";
+/// The button that opens the sign-out card.
+pub const SIGN_OUT: &str = "sign-out";
+
+/// The surface a button of this page opens; `None` for an id that is not one of its buttons.
+#[must_use]
+pub fn surface_of(action: &str) -> Option<Surface> {
+    match action {
+        OPEN_RECOVERY => Some(Surface::Recovery),
+        SIGN_OUT => Some(Surface::SignOut),
+        _ => None,
+    }
+}
+
+/// The rows for the signed-in `user`, if any, and the last encryption `status` read.
+#[must_use]
+pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>) -> Vec<Row> {
+    let user = user
+        .map(|user| user.user_id.to_string())
+        .unwrap_or_default();
+    let recovery = match status.map(|status| status.recovery) {
+        Some(RecoveryStatus::Enabled) => "Set up",
+        Some(RecoveryStatus::Incomplete) => "Incomplete",
+        Some(RecoveryStatus::Unknown | RecoveryStatus::Disabled) => "Not set up",
+        None => "Checking…",
+    };
+    vec![
+        Row::value("user", "Signed in as", user),
+        Row::value("recovery", "Recovery key", recovery)
+            .hint("Keeps your encrypted history if this device is lost. Ctrl+Alt+Shift+R.")
+            .action(OPEN_RECOVERY, "Manage…"),
+        Row::note("sign-out", "Sign out of this device")
+            .hint("Leaves any call first. Ctrl+Alt+Shift+O.")
+            .action(SIGN_OUT, "Sign out…"),
+    ]
+}
+
+/// What the page was last built from.
+#[derive(Debug, Default)]
+struct Seen {
+    user: Option<UserSummary>,
+    status: Option<EncryptionStatus>,
+}
+
+/// Keeps the account page in step with the session and encryption state. The session and
+/// encryption services tell it each change as they publish their own view models.
+#[derive(Debug)]
+pub struct AccountPage {
+    settings: Mutex<Arc<SettingsService>>,
+    seen: Mutex<Seen>,
+}
+
+impl AccountPage {
+    /// The page, shown at once in `settings` as signed out and not yet checked.
+    #[must_use]
+    pub fn new(settings: Arc<SettingsService>) -> Self {
+        let page = Self {
+            settings: Mutex::new(settings),
+            seen: Mutex::new(Seen::default()),
+        };
+        page.change(|_| {});
+        page
+    }
+
+    /// Show the page in `settings` from now on.
+    pub fn use_settings(&self, settings: Arc<SettingsService>) {
+        *self.settings.lock().unwrap_or_else(PoisonError::into_inner) = settings;
+        self.change(|_| {});
+    }
+
+    /// The signed-in user changed.
+    pub fn user(&self, user: Option<&UserSummary>) {
+        self.change(|seen| seen.user = user.cloned());
+    }
+
+    /// The encryption status changed.
+    pub fn encryption(&self, status: Option<&EncryptionStatus>) {
+        self.change(|seen| seen.status = status.cloned());
+    }
+
+    // The lock on `seen` is held while the page is shown, so two changes racing cannot
+    // leave the older one on screen.
+    fn change(&self, change: impl FnOnce(&mut Seen)) {
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        change(&mut seen);
+        let page = Page {
+            info: PAGE,
+            rows: rows(seen.user.as_ref(), seen.status.as_ref()),
+        };
+        let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
+        settings.show(page);
+        drop(seen);
+    }
+}
