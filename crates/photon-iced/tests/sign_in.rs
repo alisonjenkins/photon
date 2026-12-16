@@ -80,3 +80,30 @@ fn a_failed_single_sign_on_says_so_and_offers_the_form_again() {
         "the window does not say the single sign-on failed"
     );
 }
+
+#[test]
+fn a_single_sign_on_waiting_on_the_browser_can_be_cancelled() {
+    let mut shell = shell(client());
+    // The browser step has started but not ended: the task is not run.
+    let _pending = shell.update(Message::SubmitSso);
+
+    assert!(
+        shows(&shell, "Cancel"),
+        "nothing offers to stop the wait on the browser"
+    );
+    assert!(
+        !shows(&shell, "Sign in with SSO"),
+        "the form is still offered while the browser step runs"
+    );
+}
+
+#[test]
+fn the_cancel_button_is_gone_once_the_sign_in_ends() {
+    let mut shell = shell(client());
+    click(&mut shell, "Sign in with SSO");
+
+    assert!(
+        !shows(&shell, "Cancel"),
+        "the window still offers to cancel a finished sign-in"
+    );
+}

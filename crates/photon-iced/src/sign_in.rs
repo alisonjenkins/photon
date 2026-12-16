@@ -25,6 +25,8 @@ pub struct SignInArea {
     homeserver: String,
     username: String,
     password: Password,
+    /// A single sign-on is waiting on the user's browser.
+    sso_waiting: bool,
 }
 
 impl Default for SignInArea {
@@ -34,6 +36,7 @@ impl Default for SignInArea {
             homeserver: String::new(),
             username: String::new(),
             password: Password::new(String::new()),
+            sso_waiting: false,
         }
     }
 }
@@ -64,6 +67,11 @@ impl SignInArea {
         }
     }
 
+    /// Note that a single sign-on has started or ended, so the form can offer to cancel it.
+    pub const fn set_sso_waiting(&mut self, waiting: bool) {
+        self.sso_waiting = waiting;
+    }
+
     /// The homeserver as a single sign-on request: the credentials are typed into the identity
     /// provider's page, so the form keeps nothing else.
     #[must_use]
@@ -75,6 +83,14 @@ impl SignInArea {
 
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
+        if self.sso_waiting {
+            return column![
+                text("Waiting for your browser…"),
+                button("Cancel").on_press(Message::CancelSso),
+            ]
+            .spacing(6)
+            .into();
+        }
         match &self.session.state {
             SessionState::SignedIn => {
                 let who = self

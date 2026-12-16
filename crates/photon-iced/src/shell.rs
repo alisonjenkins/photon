@@ -30,6 +30,8 @@ pub enum Message {
     SubmitSignIn,
     /// Sign in through the homeserver's single sign-on, in the user's browser.
     SubmitSso,
+    /// Stop a single sign-on that waits on the browser.
+    CancelSso,
     /// A sign-in ended, with the session it hands back.
     SignInFinished(Handoff<Result<Session<SignedIn>, SignInFailed>>),
     /// The restore of the saved session ended, signed in or not.
@@ -160,7 +162,13 @@ impl<C: PhotonCore> Shell<C> {
             }
             Message::SubmitSignIn => self.submit_sign_in(),
             Message::SubmitSso => self.submit_sso(),
+            Message::CancelSso => {
+                tracing::info!("cancelling single sign-on");
+                self.core.cancel_sign_in();
+                Task::none()
+            }
             Message::SignInFinished(result) => {
+                self.gui.sign_in_area().set_sso_waiting(false);
                 match result.take() {
                     Some(Ok(session)) => {
                         tracing::info!("signed in");
@@ -252,6 +260,7 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         let request = self.gui.sign_in_area().sso_request();
+        self.gui.sign_in_area().set_sso_waiting(true);
         tracing::info!("signing in through single sign-on");
         Task::perform(self.core.sign_in_sso(session, request), |result| {
             Message::SignInFinished(Handoff::new(result))
