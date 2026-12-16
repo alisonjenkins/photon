@@ -310,3 +310,51 @@ down).
   real `--join` until the call stack leaves `photon-bevy`). Keep restore, sync and idle in a
   core bin and the call in the Bevy bin (rejected: two bins with one job).
 - **Revisit when**: the core gains a back-end-free call path that the bin can use alone.
+
+## R19. iced 0.14 buttons cannot take keyboard focus (blocking gap)
+
+- **Rule broken.** Every control, buttons included, is reachable with Tab; Shift+Tab goes
+  back; Enter and Space activate it. In `photon-iced` Tab reaches text inputs only (PR #533),
+  so the "Sign in" button and every room-list row are mouse-only. Until this closes, the iced
+  GUI fails the rule and cannot ship as a Photon front end.
+- **What iced 0.14 does.** Sources: `iced_core` 0.14.0, `iced_widget` 0.14.2.
+  - `Focusable` (`iced_core/src/widget/operation/focusable.rs:7`) has `is_focused`, `focus`,
+    `unfocus`. `Operation::focusable(id, bounds, state)` (`operation.rs:44`) is the hook a
+    widget calls from `Widget::operate` (`iced_core/src/widget.rs:100`).
+  - `focus_next` (`focusable.rs:165`) and `focus_previous` (`:122`) first run `count()`
+    (`:83`), then walk the tree again; the Nth `focusable` call is the Nth stop, in tree
+    order. A widget that never calls `operation.focusable` is not a stop.
+  - `text_input` does call it (`iced_widget/src/text_input.rs:690-691`, `impl Focusable for
+    State` at `:1554`). Only `text_input`, `text_editor` and a helper in `helpers.rs` use
+    `focusable`.
+  - `button` does not: its `operate` (`button.rs:257-273`) only reports a container and
+    traverses; its private `State` (`:202`) holds `is_pressed` and nothing else; `update`
+    (`:275`) handles pointer and touch only; `draw` (`:363`) has no focus style. `checkbox`,
+    `toggler` and `radio` have the same gap (no `focusable` in them).
+  - iced master (`0.15.0-dev`, `widget/src/button.rs`, fetched 2026-12-16) has no focus code
+    in `button` either. Waiting for 0.15 does not close this.
+- **Design: `FocusableButton` in `photon-iced`.** A widget that wraps an
+  `Element` built from `button::Button` and adds focus:
+  1. State in its own `Tree` (`tag`/`state`): `struct FocusState { focused: bool }` with
+     `impl Focusable`. `children` is the inner button's tree.
+  2. `operate`: `operation.focusable(self.id, layout.bounds(), &mut state)`, then
+     `operation.traverse` into the inner button (so containers keep working).
+  3. `update`: pass the event to the inner button first (mouse and touch press still fire
+     `on_press`). A left press inside the bounds sets `focused = true`; a press outside clears
+     it, as `text_input` does. When focused and not captured: `KeyPressed` of `Named::Enter`
+     or `Named::Space` calls `shell.publish(on_press.clone())` and `shell.capture_event()`.
+     Space fires on press, not release, to match `text_input`'s Enter handling.
+  4. `draw`: inner button first, then `renderer.fill_quad` with a border-only `Quad` (2 px,
+     theme primary) over `layout.bounds()` while focused.
+  5. Delegate `layout`, `size`, `mouse_interaction`. Helper `focusable_button(content,
+     message)` so call sites change by one word.
+  6. Same wrapper (or a generic `Focusable<W>`) later covers checkbox and toggler if the GUI
+     uses them; not built until a screen needs it.
+- **Alternative rejected.** Handling Tab ourselves by tracking a "focused control" index in
+  the shell: it forks the focus order from iced's tree order and breaks as soon as a
+  scrollable or container reorders rows. The operation walk is the one source of order.
+- **Open points.** `Enter` in a focused text input is `on_submit`; a focused button must not
+  steal it, which the capture order in step 3 gives. Screen readers: iced 0.14 exposes no
+  accessibility tree, so focus order and the ring are keyboard-only until that changes.
+- **Effort.** ~1 day: widget (~150 lines), a headless test with `iced_test` for Tab then
+  Enter and Space, and swapping the two buttons in sign-in and the room list.
