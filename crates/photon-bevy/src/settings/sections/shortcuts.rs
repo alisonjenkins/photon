@@ -1,66 +1,78 @@
-//! The keyboard shortcuts page: what the [`Keymap`] binds, to read; nothing to change yet.
+//! Shows the app's [`Keymap`] on the core's keyboard shortcuts page.
+//!
+//! The core builds the page. The app keeps the keymap it matches key presses with, and passes
+//! that same keymap to the core, so the page shows the keys that really fire.
 
 use bevy::prelude::*;
 
-use crate::settings::{AppSettingsExt, PageInfo, Row, SettingsPages, publish_rows};
+use crate::client_bridge::ClientHandle;
 use crate::ui::keymap::Keymap;
-use crate::ui::keymap::shortcuts_help::sections;
 
-/// The page's place in the list: last.
-pub const PAGE: PageInfo = PageInfo {
-    id: "shortcuts",
-    title: "Keyboard shortcuts",
-    order: 90,
-};
-
-/// The rows: one per bound shortcut, then the keys that act in one place, as the shortcuts
-/// card lists them. A row's id is its description, which is unique across the keymap.
-#[must_use]
-pub fn rows(keymap: &Keymap) -> Vec<Row> {
-    sections(keymap)
-        .into_iter()
-        .flat_map(|(_, rows)| rows)
-        .map(|row| Row::value(row.description, row.description, row.keys))
-        .collect()
-}
-
-/// The keyboard shortcuts page.
+/// Tells the core what the [`Keymap`] binds.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ShortcutsPagePlugin;
 
 impl Plugin for ShortcutsPagePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Keymap>()
-            .add_settings_page(PAGE)
-            .add_systems(Update, publish);
+        app.init_resource::<Keymap>().add_systems(Update, tell_core);
     }
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn publish(keymap: Res<Keymap>, mut pages: ResMut<SettingsPages>) {
-    if pages.is_added() || keymap.is_changed() {
-        publish_rows(&mut pages, PAGE.id, rows(&keymap));
+fn tell_core(keymap: Res<Keymap>, client: Option<Res<ClientHandle>>) {
+    let Some(client) = client else {
+        return;
+    };
+    if keymap.is_changed() || client.is_added() {
+        client.core().show_keymap(&keymap);
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "fake"))]
 mod tests {
+    use std::sync::Arc;
+
+    use elementium_client::fake::FakeClient;
+    use photon_core::FakePort;
+
     use super::*;
-    use crate::settings::Control;
-    use crate::ui::keymap::{CONTEXT_KEYS, ModifierStyle, Shortcut};
+    use crate::settings::{Control, SettingsPages, SettingsPlugin};
+    use crate::ui::keymap::{Chord, Key, ModifierStyle, Shortcut};
+
+    fn keys_for_settings(app: &App) -> Option<Control> {
+        app.world()
+            .resource::<SettingsPages>()
+            .page("shortcuts")
+            .and_then(|page| page.rows.iter().find(|row| row.id == "Settings"))
+            .map(|row| row.control.clone())
+    }
 
     #[test]
-    fn every_shortcut_has_its_own_row_with_the_keymaps_keys() {
-        let keymap = Keymap::with_style(ModifierStyle::Pc);
-        let rows = rows(&keymap);
-        let ids: std::collections::HashSet<_> = rows.iter().map(|row| row.id).collect();
-        assert_eq!(ids.len(), rows.len());
-        assert_eq!(rows.len(), Shortcut::ALL.len() + CONTEXT_KEYS.len());
-        let settings = rows.iter().find(|row| row.id == "Settings");
+    fn the_page_shows_the_keys_of_the_keymap_the_app_matches_with() {
+        let mut app = App::new();
+        app.insert_resource(Keymap::with_style(ModifierStyle::Pc))
+            .add_plugins((SettingsPlugin, ShortcutsPagePlugin))
+            .insert_resource(ClientHandle::new(Arc::new(
+                FakePort::new(FakeClient::new()),
+            )));
+        app.update();
+        app.update();
         assert_eq!(
-            settings.map(|row| row.control.clone()),
+            keys_for_settings(&app),
             Some(Control::Value("Ctrl+,".to_owned()))
+        );
+
+        app.world_mut()
+            .resource_mut::<Keymap>()
+            .rebind(Shortcut::OpenSettings, Some(Chord::ctrl(Key::P)))
+            .ok();
+        app.update();
+        app.update();
+
+        assert_eq!(
+            keys_for_settings(&app),
+            Some(Control::Value("Ctrl+P".to_owned()))
         );
     }
 }

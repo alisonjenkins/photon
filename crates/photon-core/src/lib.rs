@@ -138,6 +138,13 @@ impl<P> Core<P> {
         self.settings.show(telemetry_page::page(endpoint));
     }
 
+    /// Shows on the shortcuts page what `keymap` binds. The frontend passes the keymap it
+    /// matches key presses with, so the page shows the keys that really fire.
+    pub fn show_keymap(&self, keymap: &keymap::Keymap) {
+        self.settings
+            .show(settings::sections::shortcuts::page(keymap));
+    }
+
     /// The core timing the sounds' repeat gap by `clock`, in place of the platform's.
     #[must_use]
     pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {

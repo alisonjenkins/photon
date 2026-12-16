@@ -2,7 +2,7 @@
 //! Close button.
 //!
 //! It lists what the [`Keymap`] really binds, so a rebound chord shows as
-//! rebound, with the keys that only act in one place ([`CONTEXT_KEYS`]) beside them.
+//! rebound, with the keys that only act in one place ([`super::CONTEXT_KEYS`]) beside them.
 //!
 //! It reads keys in `PreUpdate`, straight after input, and swallows the Escape that closes
 //! it, so the panel behind does not also close.
@@ -11,7 +11,9 @@ mod view;
 
 use bevy::prelude::*;
 
-use super::{CONTEXT_KEYS, Keymap, Shortcut, ShortcutGroup};
+use super::{Keymap, Shortcut};
+
+pub use photon_core::keymap::{HelpRow, sections};
 
 pub use view::ShortcutsHelpViewPlugin;
 
@@ -22,42 +24,6 @@ pub struct ShortcutsHelpOpen(pub bool);
 /// Ask for the card to open, or close when it is open.
 #[derive(Message, Debug, Clone, Copy, Default)]
 pub struct ToggleShortcutsHelp;
-
-/// One line of the card.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HelpRow {
-    pub keys: String,
-    pub description: &'static str,
-}
-
-/// The card's sections in order, each with its lines: the bound chords first, then the keys
-/// that only act in one place. Unbound shortcuts are left out.
-#[must_use]
-pub fn sections(keymap: &Keymap) -> Vec<(ShortcutGroup, Vec<HelpRow>)> {
-    ShortcutGroup::ALL
-        .iter()
-        .map(|&group| {
-            let chords = Shortcut::ALL
-                .iter()
-                .filter(|&&shortcut| super::group(shortcut) == group)
-                .filter_map(|&shortcut| {
-                    keymap.label(shortcut).map(|keys| HelpRow {
-                        keys,
-                        description: super::description(shortcut),
-                    })
-                });
-            let context = CONTEXT_KEYS
-                .iter()
-                .filter(|(in_group, _, _)| *in_group == group)
-                .map(|&(_, keys, description)| HelpRow {
-                    keys: keys.to_owned(),
-                    description,
-                });
-            (group, chords.chain(context).collect())
-        })
-        .filter(|(_, rows): &(ShortcutGroup, Vec<HelpRow>)| !rows.is_empty())
-        .collect()
-}
 
 /// The card's logic. No rendering.
 #[derive(Debug, Default, Clone, Copy)]
@@ -102,7 +68,7 @@ fn toggle(mut toggles: MessageReader<ToggleShortcutsHelp>, mut open: ResMut<Shor
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::keymap::{Chord, Key, ModifierStyle};
+    use crate::ui::keymap::{CONTEXT_KEYS, Chord, Key, ModifierStyle, ShortcutGroup};
 
     #[test]
     fn the_card_lists_each_group_with_its_chords_then_its_context_keys() {
