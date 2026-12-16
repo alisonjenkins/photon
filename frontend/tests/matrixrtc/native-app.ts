@@ -1,5 +1,5 @@
 /**
- * Run the new desktop application (the Bevy binary, `crates/elementium-app`) as a call
+ * Run the new desktop application (the Bevy binary, `crates/photon-bevy`) as a call
  * participant, on a virtual display, and drive it over its test control socket.
  *
  * `elementium-app.ts` drives the old Tauri application through `just app-join`; this does

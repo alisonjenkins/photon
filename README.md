@@ -25,7 +25,7 @@ just             # every other recipe
 
 | Path | What |
 |---|---|
-| `crates/elementium-app` | The app: Bevy UI, calls, screen share |
+| `crates/photon-bevy` | The app: Bevy UI, calls, screen share |
 | `crates/elementium-client` | The Matrix client, over matrix-rust-sdk |
 | `crates/elementium-webrtc`, `-media`, `-codec`, `-e2ee`, `-screen` | The native call stack |
 | `crates/elementium-matrixrtc` | MatrixRTC membership and SFU authorisation |

@@ -3,7 +3,7 @@
 //! [`Executor`] runs the futures the core spawns: a tokio runtime natively, the page's event
 //! loop in the browser. Completions update core state and call [`crate::request_ui_wake`];
 //! nothing here knows a GUI toolkit. The GUI half of the old `platform.rs` (Bevy plugins,
-//! windows, dialogs) stays in `elementium-app`.
+//! windows, dialogs) stays in `photon-bevy`.
 //!
 //! Also here: the clocks (`sleep`, [`unix_now_ms`], [`call_clock`]), the session-metadata
 //! IO and `open_in_browser`, each with one native and one browser body.

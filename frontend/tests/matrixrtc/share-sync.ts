@@ -2,7 +2,7 @@
  * What a far end measures of an application share: which applications it hears, and how far
  * the sound lags or leads the picture (SC-006, specs/009-standalone-3d-rewrite).
  *
- * The synthetic share (`crates/elementium-app/src/call/screen.rs`) is built to be measured:
+ * The synthetic share (`crates/photon-bevy/src/call/screen.rs`) is built to be measured:
  *  - application A plays a steady 880 Hz tone, and is the only thing in the window's share;
  *  - a second application plays 1760 Hz on the same desktop, and must not be heard;
  *  - every 2 s the picture is one all-white flash, and within 20 ms of handing it to the

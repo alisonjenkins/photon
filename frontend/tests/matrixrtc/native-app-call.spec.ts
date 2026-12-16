@@ -1,5 +1,5 @@
 /**
- * The new desktop application (Bevy, `crates/elementium-app`) in a real call with Element
+ * The new desktop application (Bevy, `crates/photon-bevy`) in a real call with Element
  * Call, on the local MatrixRTC stack: does media flow both ways, and does the key rotate when
  * someone joins and when someone leaves? (T116, specs/009-standalone-3d-rewrite.)
  *

@@ -9,7 +9,7 @@ all events belonging to the same logical operation.
 Pipe stdout through `jq` (or any JSON log tool):
 
 ```bash
-cargo run -p elementium-app 2>&1 | tee /tmp/elementium.log
+cargo run -p photon-bevy 2>&1 | tee /tmp/elementium.log
 jq -r 'select(.fields.correlation_id != null) | .fields.correlation_id' /tmp/elementium.log | sort -u
 jq -c --arg cid "<a-correlation_id>" 'select(.fields.correlation_id == $cid)' /tmp/elementium.log
 ```
@@ -34,7 +34,7 @@ call's `call_id`, so filter on `call_id` to follow one call.
 no rebuild required:
 
 ```bash
-RUST_LOG=elementium_webrtc=debug,info cargo run -p elementium-app
+RUST_LOG=elementium_webrtc=debug,info cargo run -p photon-bevy
 ```
 
 Default (no `RUST_LOG` set) is `info` for everything.
@@ -42,7 +42,7 @@ Default (no `RUST_LOG` set) is `info` for everything.
 ## Writing a test that asserts on logged behavior
 
 Use `elementium-observability-test`'s `LogCapture` (a `dev-dependency` in `elementium-webrtc`,
-`elementium-media` and `elementium-app`) instead of asserting only on a function's return value:
+`elementium-media` and `photon-bevy`) instead of asserting only on a function's return value:
 
 ```rust
 use elementium_observability_test::LogCapture;
@@ -71,13 +71,13 @@ for worked examples.
 
 ## Streaming telemetry to a local collector (OTLP, native app)
 
-The Bevy app (`elementium-app`) can export its traces, logs and call-diagnostics metrics over
+The Bevy app (`photon-bevy`) can export its traces, logs and call-diagnostics metrics over
 OTLP, so a developer or agent can read them from Tempo, Loki and Prometheus instead of asking
 for a log file. It is off unless you ask for it:
 
 ```bash
 just run-otlp                                   # endpoint http://127.0.0.1:4318
-OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 cargo run -p elementium-app --features dev
+OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 cargo run -p photon-bevy --features dev
 ```
 
 - Switch: `OTEL_EXPORTER_OTLP_ENDPOINT`. Unset or empty means no exporter, no threads, one env read.
@@ -87,7 +87,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 cargo run -p elementium-app --
 - Resource: `service.name=elementium`, `service.version`, and `elementium.instance_id` (the
   app-instance `CorrelationId`, the same value the log file carries).
 - Redaction: every string in a span or log record goes through `logging::redact` before it is
-  queued (`crates/elementium-app/src/otlp/redact.rs`), as the file and stderr sinks do.
+  queued (`crates/photon-bevy/src/otlp/redact.rs`), as the file and stderr sinks do.
 - A collector that is down never blocks the app: each export gives up after 2 s, one warning is
   logged, and closing the app waits at most ~2.5 s for the final flush.
 - Build: the `otlp` cargo feature is on by default for native builds and absent on wasm32.
