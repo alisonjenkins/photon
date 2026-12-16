@@ -6,7 +6,7 @@
 use iced::Element;
 use iced::widget::{button, column, text, text_input};
 use photon_api::frontend::SignInView;
-use photon_api::session::{Password, PasswordSignIn, SessionState, SessionVm};
+use photon_api::session::{Password, PasswordSignIn, SessionState, SessionVm, SsoSignIn};
 
 use crate::shell::Message;
 
@@ -64,6 +64,15 @@ impl SignInArea {
         }
     }
 
+    /// The homeserver as a single sign-on request: the credentials are typed into the identity
+    /// provider's page, so the form keeps nothing else.
+    #[must_use]
+    pub fn sso_request(&self) -> SsoSignIn {
+        SsoSignIn {
+            homeserver: self.homeserver.trim().to_owned(),
+        }
+    }
+
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         match &self.session.state {
@@ -96,6 +105,7 @@ impl SignInArea {
                 .on_input(|value| Message::SignIn(Field::Password, value))
                 .on_submit(Message::SubmitSignIn),
             button("Sign in").on_press(Message::SubmitSignIn),
+            button("Sign in with SSO").on_press(Message::SubmitSso),
         ]
         .spacing(6)
         .max_width(360);
