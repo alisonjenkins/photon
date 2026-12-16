@@ -91,6 +91,13 @@ fn a_lost_transport_reconnects_with_tracks_republished_and_keys_reinstalled() {
             && state(w) == CallState::Connected),
         "the call should be connected again on a second media session"
     );
+    // A quick reconnect never leaves Connected, and the second connect is counted before the
+    // tracks and keys go out on it.
+    assert!(
+        run_until(&mut app, |_| harness.published().len() >= published_before * 2
+            && harness.frame_keys().len() >= before.len() * 2),
+        "the tracks and keys should go out again on the new session"
+    );
     let published = harness.published();
     assert_eq!(published.len(), published_before * 2);
     assert_eq!(
