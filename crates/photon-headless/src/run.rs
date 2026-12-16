@@ -1,0 +1,194 @@
+//! The headless run: restore the saved session, sync, optionally join a call, then idle.
+//!
+//! Nothing here polls. The core asks the UI to wake whenever something it published changed
+//! ([`ui_wake`]); the loop sleeps until then, and its only timers are real deadlines: the end
+//! of `--exit-after` and the network settling after a change.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use elementium_platform::{NetworkWatch, ui_wake};
+use photon_api::calls::CallStatus;
+use photon_api::rooms::RoomsApi;
+use photon_api::session::{Session, SessionApi, SessionSlot, SignedIn, SignedOut};
+use photon_core::Core;
+use photon_core::call::controls::CallControlRequest;
+use photon_core::client_port::ClientPort;
+use tokio::sync::Notify;
+use tokio::time::Instant;
+
+/// How long the network must stay unchanged before sync and the call reconnect. A switch
+/// arrives as a burst (an address goes, a route moves, the new one comes); acting halfway
+/// would only have to be done again.
+const SETTLE: Duration = Duration::from_secs(1);
+
+/// How long leaving the call at exit may take before the process goes anyway.
+const LEAVE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// What the run does once it is up.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Plan {
+    /// The room whose call to join once signed in.
+    pub join: Option<String>,
+    /// Return after this long; `None` runs until the process is killed.
+    pub exit_after: Option<Duration>,
+}
+
+/// Drive `core` until the plan's time is up. The call task must be wired into `core` already.
+#[tracing::instrument(name = "headless.run", skip_all, fields(join = plan.join.is_some()))]
+pub async fn run<P>(
+    core: Core<P>,
+    signed_out: Session<SignedOut>,
+    plan: Plan,
+    network: Box<dyn NetworkWatch>,
+) where
+    P: ClientPort + 'static,
+{
+    let wake = Arc::new(Notify::new());
+    let on_core_change = Arc::clone(&wake);
+    ui_wake::install(move || on_core_change.notify_one());
+    let network_changed = Arc::new(Notify::new());
+    let _watch = watch_network(&*network, &network_changed);
+
+    let session = restore(&core, signed_out).await;
+    if let Some(session) = &session {
+        match core.start_room_list(session).await {
+            Ok(()) => tracing::info!("room list opened"),
+            Err(failure) => tracing::warn!(%failure, "room list not opened"),
+        }
+        if let Some(room) = &plan.join {
+            tracing::info!("signed in; joining the call");
+            if let Err(failure) = core.calls().start(room) {
+                tracing::warn!(%failure, "the call did not start");
+            }
+        }
+    }
+
+    let deadline = plan.exit_after.and_then(|after| {
+        let deadline = Instant::now().checked_add(after);
+        if deadline.is_none() {
+            tracing::warn!(?after, "--exit-after is out of range; running until killed");
+        }
+        deadline
+    });
+    let mut reported = None;
+    let mut settled_at = None;
+    report_call(&core, &mut reported);
+    loop {
+        tokio::select! {
+            () = wake.notified() => {
+                // The next change must wake the loop again.
+                ui_wake::frame_started();
+                if let Some(session) = &session {
+                    core.poll_room_list(session);
+                }
+                report_call(&core, &mut reported);
+            }
+            () = network_changed.notified() => settled_at = Instant::now().checked_add(SETTLE),
+            () = until(settled_at) => {
+                settled_at = None;
+                reconnect(&core, session.is_some()).await;
+            }
+            () = until(deadline) => {
+                tracing::info!("exit-after reached; quitting");
+                break;
+            }
+        }
+    }
+    leave(&core).await;
+    ui_wake::uninstall();
+}
+
+/// Sleep until `at`; never, when there is no deadline.
+async fn until(at: Option<Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn restore<P: ClientPort + 'static>(
+    core: &Core<P>,
+    signed_out: Session<SignedOut>,
+) -> Option<Session<SignedIn>> {
+    match core.restore(signed_out).await {
+        SessionSlot::SignedIn(session) => {
+            tracing::info!("restored the saved session");
+            Some(session)
+        }
+        SessionSlot::SignedOut(_) => {
+            tracing::warn!("no saved session to restore; idling signed out");
+            None
+        }
+    }
+}
+
+/// Start the network watch and wake the loop on each change. The
+/// returned guard stops the watch when dropped.
+fn watch_network(
+    network: &dyn NetworkWatch,
+    changed: &Arc<Notify>,
+) -> Option<elementium_platform::BoxAny> {
+    let changed = Arc::clone(changed);
+    match network.watch(Arc::new(move || changed.notify_one())) {
+        Ok(guard) => {
+            tracing::info!("watching the network for changes");
+            Some(guard)
+        }
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                cause = ?std::error::Error::source(&error),
+                "cannot watch the network; reconnecting after a change waits for timeouts"
+            );
+            None
+        }
+    }
+}
+
+/// Restart sync over the new network and tell the call, which reconnects.
+async fn reconnect<P: ClientPort + 'static>(core: &Core<P>, signed_in: bool) {
+    tracing::info!(
+        signed_in,
+        "the network settled after a change; reconnecting"
+    );
+    if signed_in {
+        core.port().restart_sync().await;
+    }
+    core.calls().send(CallControlRequest::NetworkChanged);
+}
+
+/// Leave the call, if one runs, so the room does not keep a member that is gone.
+async fn leave<P: ClientPort + 'static>(core: &Core<P>) {
+    if tokio::time::timeout(LEAVE_TIMEOUT, core.calls().leave())
+        .await
+        .is_err()
+    {
+        tracing::warn!(
+            ?LEAVE_TIMEOUT,
+            "the call did not end in time; exiting anyway"
+        );
+    }
+}
+
+/// Say on stdout when the call's state or its remote participant count changes, so a measuring
+/// script can wait for either.
+fn report_call<P>(core: &Core<P>, last: &mut Option<(&'static str, usize)>) {
+    let call = core.calls().vm().snapshot();
+    let now = (state_name(&call.status), call.participants.len());
+    if *last != Some(now) {
+        println!("call {} participants={}", now.0, now.1);
+        *last = Some(now);
+    }
+}
+
+const fn state_name(status: &CallStatus) -> &'static str {
+    match status {
+        CallStatus::Idle => "idle",
+        CallStatus::Joining => "joining",
+        CallStatus::Connected => "connected",
+        CallStatus::Reconnecting { .. } => "reconnecting",
+        CallStatus::Failed(_) => "failed",
+        CallStatus::Leaving => "leaving",
+    }
+}

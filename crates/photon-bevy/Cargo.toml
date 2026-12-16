@@ -4,8 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Standalone 3D Matrix client on Bevy (spec 009)"
-# The app, not the photon-headless test client, for a bare `cargo run -p photon-bevy`.
-default-run = "photon-bevy"
 
 [dependencies]
 # Only the parts of Bevy the app uses. The default set adds audio, gamepads (two threads polling
@@ -354,6 +352,3 @@ required-features = ["fake"]
 name = "network_reconnect"
 required-features = ["fake"]
 
-[[test]]
-name = "headless_smoke"
-required-features = ["fake"]

@@ -7,8 +7,10 @@
 #  - photon-api and photon-core (spec 016) name no GUI toolkit: no bevy, winit, iced or wgpu.
 #  - photon-native, the native call back-end every binary wires the same way (R17, T065),
 #    names no GUI toolkit either: no bevy, winit, iced or wgpu.
-#  - Only GUI binaries and photon-native (gui_crates below) may depend on photon-core; a GUI
-#    otherwise reaches the core through photon-api's traits.
+#  - photon-headless, the bin that measures the core with no renderer (R18), names no GUI
+#    toolkit either: no bevy, winit, iced or wgpu.
+#  - Only GUI binaries, photon-headless and photon-native (gui_crates below) may depend on
+#    photon-core; a GUI otherwise reaches the core through photon-api's traits.
 #  - photon-core may depend on elementium-matrixrtc and elementium-platform, but not on the
 #    concrete call back-ends elementium-webrtc, elementium-media or elementium-codec: each
 #    binary's wiring point injects those through the elementium-platform traits (R17).
@@ -26,9 +28,9 @@ manifest="${1:-$root/Cargo.toml}"
 
 metadata="$(cargo metadata --format-version 1 --no-deps --manifest-path "$manifest")"
 
-# The crates that may name photon-core: each GUI binary is a wiring point, and photon-native
-# is the back-end the wiring points share.
-gui_crates='["photon-bevy", "photon-iced", "photon-native"]'
+# The crates that may name photon-core: each GUI binary and the headless bin is a wiring
+# point, and photon-native is the back-end the wiring points share.
+gui_crates='["photon-bevy", "photon-iced", "photon-headless", "photon-native"]'
 
 violations="$(
     jq -r --argjson gui "$gui_crates" '
@@ -44,10 +46,10 @@ violations="$(
           (
             $pkg.dependencies[]
             | select(
-                ($pkg.name | IN("photon-api", "photon-core", "photon-native"))
+                ($pkg.name | IN("photon-api", "photon-core", "photon-native", "photon-headless"))
                 and (.name | test("^(bevy|iced|wgpu)(_|-|$)|^winit(-|$)"))
               )
-            | "\($pkg.name) depends on \(.name) (\(.kind // "normal")); photon-api, photon-core and photon-native name no GUI toolkit"
+            | "\($pkg.name) depends on \(.name) (\(.kind // "normal")); photon-api, photon-core, photon-native and photon-headless name no GUI toolkit"
           ),
           (
             $pkg.dependencies[]
@@ -60,7 +62,7 @@ violations="$(
           (
             $pkg.dependencies[]
             | select(.name == "photon-core" and ($pkg.name | IN($gui[]) | not) and $pkg.name != "photon-core")
-            | "\($pkg.name) depends on photon-core; only GUI binaries and photon-native (\($gui | join(", "))) may"
+            | "\($pkg.name) depends on photon-core; only GUI binaries, photon-headless and photon-native (\($gui | join(", "))) may"
           ),
           (
             $pkg.dependencies[]
