@@ -236,3 +236,58 @@ XVFB=$(command -v Xvfb) ./test-env/measure-footprint-gui-idle.py \
 ```
 
 Raw data: `measurements/gui-iced-t061.csv`, `measurements/gui-bevy-t061.csv`, `measurements/gui-headless-fake-t061.csv`, `measurements/gui-summary-t061.json`.
+
+## iced signed in on the test account, next to Bevy and headless (2026-12-16)
+
+Measured 2026-12-16T09:09:40Z to 09:44:34Z on ali-desktop. Alison approved signing the iced GUI in to the local test stack's `tester1` account in the isolated harness.
+
+### Method
+
+This is the T020/T055 idle method, with iced added as a third run:
+
+- Harness: `test-env/measure-footprint-idle.py`. Same 200-room `tester1` seed, signed in once by the Bevy app. Each binary restores a copy of that data root, alone, in turn: headless, then Bevy, then iced. Each gets a 60 s warm-up after its room list is confirmed, then 600 s sampled every 10 s.
+- Isolation is unchanged: HOME and every XDG dir under a temp dir, a dead D-Bus address, no PipeWire, a private Xvfb for each GUI. The harness also ran under a wrapper that sets ALSA's default device to null.
+- Binaries: one `cargo build --release --locked -p photon-bevy -p photon-iced --features photon-bevy/test-control,photon-iced/test-account` of `7f2ce638`.
+- iced runs as `photon-iced --test-account`. That back-end is the real client in `Core<RealPort>`. It opens only the private encrypted secrets file, with the harness's random passphrase, and never asks Secret Service. `ICED_BACKEND=wgpu` keeps it on wgpu, drawing through lavapipe like Bevy.
+- iced has no control socket. The run counts only if iced's log says it restored the saved session, opened the room list and listed 200 rows before the warm-up. At the end it was still running and still listing 200 rows.
+
+### Result (60 samples each)
+
+| | headless | Bevy | iced |
+|---|---|---|---|
+| RSS median / max | 114.3 / 114.3 MB | 745.9 / 746.0 MB | 198.9 / 198.9 MB |
+| PSS median / max | 108.8 / 108.9 MB | 729.5 / 729.6 MB | 184.4 / 184.5 MB |
+| Threads median / max | 49 / 49 | 91 / 91 | 181 / 181 |
+| CPU%, whole window | 1.93 | 0.57 | 38.35 |
+| CPU%, per 10 s interval median / max | 1.9 / 2.1 | 0.4 / 1.8 | 38.3 / 40.1 |
+
+Headless and Bevy match T055 on RSS within 1.6 MB and on CPU within 0.15 points. Bevy's PSS is 21 MB higher than T055's (729.5 against 708.4 MB), and each has a few more threads (headless 49 against 46, Bevy 91 against 90). This run did not look into either difference.
+
+### Reading it
+
+- **Memory.** Signed in with 200 rooms, iced uses 199 MB RSS, about 27% of Bevy's 746 MB. It is 85 MB more than headless on the same real client. At the sign-in screen (T061) that difference was 83 MB, so the GUI's own cost hardly grows with the rooms.
+- **CPU is a finding about the spike, not about iced.** iced used 38% of one core, steady across every interval. Bevy used 0.57%. A signed-in iced shell subscribes to a 16 ms tick (`TICK` in `shell.rs`) that drains the core's room list and timeline. Each tick is a message, so iced runs `update` and `view` about 62 times a second. Most likely it also redraws, on a CPU rasteriser. The signed-out shell has no tick, and T061 measured it at 0.00%. That points at the tick, but this run did not isolate it. The core calls the UI wake hook when a view-model changes, and the shell listens for it. The room list and timeline only reach a view-model once the shell drains them, though. Removing the tick would first need the core to wake the UI when updates are waiting. That is not checked here.
+- **Threads.** iced's 181 threads are mostly llvmpipe's rasteriser pool, as at the sign-in screen (170 there).
+- No process held `/dev/snd` or had a child process. All three logged the same three "Account data not found" 404s from the homeserver at start-up.
+
+### What is unfair or different
+
+- **iced polls; Bevy redraws on change.** The iced CPU figure measures the spike's 16 ms tick, not iced's floor.
+- **Different cores.** iced holds `Core<RealPort>`. Bevy holds `Core<Arc<dyn ClientPort>>`, because `CallsPort` is not implemented for the boxed port. The client underneath is the same.
+- **Different wgpu.** iced 0.14 renders through wgpu 27; Bevy through wgpu 30.
+- **lavapipe.** Both GUIs draw on a CPU rasteriser. A hardware GPU would change both, and iced's per-frame cost most.
+- **One build, unified features.** One cargo invocation built all three binaries, so they share one feature set for their common crates.
+- One run each. The 1-minute load average was 3.06 at the start and 0.92 at the end.
+
+### Re-run
+
+```sh
+cargo build --release --locked -p photon-bevy -p photon-iced \
+  --features photon-bevy/test-control,photon-iced/test-account --bins
+XVFB=$(command -v Xvfb) ./test-env/measure-footprint-idle.py \
+  --bin-dir target/release --out /tmp/idle-iced
+```
+
+`--apps iced` runs iced alone; the seed sign-in still uses `photon-bevy`.
+
+Raw data: `measurements/headless-iced-real.csv`, `measurements/bevy-iced-real.csv`, `measurements/iced-real.csv`, `measurements/summary-iced-real.json`.

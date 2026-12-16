@@ -8,6 +8,8 @@ pub mod launch;
 pub mod room_list;
 pub mod shell;
 pub mod sign_in;
+#[cfg(feature = "test-account")]
+pub mod test_account;
 pub mod tile;
 pub mod timeline;
 pub mod video;

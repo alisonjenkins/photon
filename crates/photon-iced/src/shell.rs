@@ -12,7 +12,7 @@ use iced::widget::{column, text};
 use iced::{Element, Subscription, Task};
 use photon_api::frontend::{NotYetBuilt, Reason, RoomListView, SignInView, TimelineView};
 use photon_api::rooms::RoomsFailure;
-use photon_api::session::{Session, SignInFailed, SignedIn, SignedOut};
+use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
 use photon_api::{Frontend, PhotonCore, RoomId};
 
 use crate::IcedFrontend;
@@ -31,6 +31,8 @@ pub enum Message {
     SubmitSignIn,
     /// A sign-in ended, with the session it hands back.
     SignInFinished(Handoff<Result<Session<SignedIn>, SignInFailed>>),
+    /// The restore of the saved session ended, signed in or not.
+    Restored(Handoff<SessionSlot>),
     /// Time to drain the core's room list and timeline updates.
     Tick,
     /// The room list stream opened, or could not.
@@ -92,6 +94,8 @@ pub struct Shell<C> {
     shown_session: Option<u64>,
     /// The room list and rooms view-model versions the GUI last showed.
     shown_rooms: Option<(u64, u64)>,
+    /// How many rows the room list last had, so a change of count is logged once.
+    shown_rows: Option<usize>,
     /// The timeline view-model version the GUI last showed.
     shown_timeline: Option<u64>,
 }
@@ -100,6 +104,17 @@ impl<C: PhotonCore> Shell<C> {
     #[must_use]
     pub fn new(core: Arc<C>, session: Session<SignedOut>) -> Self {
         Self::holding(core, Held::SignedOut(session))
+    }
+
+    /// A shell that starts by restoring the saved session, and the task that does it. The
+    /// shell holds no session until the restore ends, so a sign-in meanwhile is ignored.
+    pub fn restoring(core: Arc<C>, session: Session<SignedOut>) -> (Self, Task<Message>) {
+        let shell = Self::holding(core, Held::Lent);
+        tracing::info!("restoring the saved session");
+        let task = Task::perform(shell.core.restore(session), |slot| {
+            Message::Restored(Handoff::new(slot))
+        });
+        (shell, task)
     }
 
     /// A shell over a core whose session another owner holds: it shows the core but cannot
@@ -116,6 +131,7 @@ impl<C: PhotonCore> Shell<C> {
             session,
             shown_session: None,
             shown_rooms: None,
+            shown_rows: None,
             shown_timeline: None,
         };
         shell.refresh();
@@ -150,16 +166,28 @@ impl<C: PhotonCore> Shell<C> {
                 match result.take() {
                     Some(Ok(session)) => {
                         tracing::info!("signed in");
-                        let start = self.core.start_room_list(&session);
-                        self.session = Held::SignedIn(session);
-                        self.refresh();
-                        return Task::perform(start, Message::RoomListStarted);
+                        return self.signed_in(session);
                     }
                     Some(Err(SignInFailed { session, failure })) => {
                         tracing::info!(%failure, "sign-in failed");
                         self.session = Held::SignedOut(session);
                     }
                     None => tracing::warn!("a sign-in result was delivered twice"),
+                }
+                self.refresh();
+                Task::none()
+            }
+            Message::Restored(slot) => {
+                match slot.take() {
+                    Some(SessionSlot::SignedIn(session)) => {
+                        tracing::info!("restored the saved session");
+                        return self.signed_in(session);
+                    }
+                    Some(SessionSlot::SignedOut(session)) => {
+                        tracing::info!("no session restored; showing the sign-in form");
+                        self.session = Held::SignedOut(session);
+                    }
+                    None => tracing::warn!("a restore result was delivered twice"),
                 }
                 self.refresh();
                 Task::none()
@@ -188,6 +216,14 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
         }
+    }
+
+    /// Hold `session` and open the room list.
+    fn signed_in(&mut self, session: Session<SignedIn>) -> Task<Message> {
+        let start = self.core.start_room_list(&session);
+        self.session = Held::SignedIn(session);
+        self.refresh();
+        Task::perform(start, Message::RoomListStarted)
     }
 
     /// Show `room`'s timeline now and ask the core to open it, which fills the timeline.
@@ -249,11 +285,13 @@ impl<C: PhotonCore> Shell<C> {
         let (list, rooms) = (self.core.room_list(), self.core.rooms());
         let versions = (list.version(), rooms.version());
         if self.shown_rooms != Some(versions) {
-            self.gui
-                .room_list()
-                .show_rooms(&list.snapshot(), &rooms.snapshot());
+            let rows = list.snapshot();
+            self.gui.room_list().show_rooms(&rows, &rooms.snapshot());
             self.shown_rooms = Some(versions);
-            tracing::debug!(rows = list.snapshot().len(), "showed rooms");
+            if self.shown_rows != Some(rows.len()) {
+                self.shown_rows = Some(rows.len());
+                tracing::info!(rows = rows.len(), "room list rows changed");
+            }
         }
         let timeline = self.core.timeline();
         let version = timeline.version();

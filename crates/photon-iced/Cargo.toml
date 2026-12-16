@@ -13,18 +13,26 @@ elementium-platform = { workspace = true }
 iced = { version = "0.14", features = ["tokio"] }
 thiserror = { workspace = true }
 tracing = { workspace = true }
-# For the spike bin only: the real core over its in-memory back-end.
+# For the spike bin only: the real core over one of the back-ends below.
 photon-core = { workspace = true, optional = true }
 elementium-client = { path = "../elementium-client", optional = true }
 tracing-subscriber = { workspace = true, optional = true }
+# The test account's encrypted secrets file.
+elementium-keyring = { workspace = true, optional = true }
+elementium-types = { workspace = true, optional = true }
 
 [features]
-# The spike bin. It runs only on the in-memory back-end until approved on a real account.
-fake = ["dep:photon-core", "photon-core/fake", "dep:elementium-client", "elementium-client/fake", "dep:tracing-subscriber"]
+# The bin with neither back-end; each feature below adds one.
+bin = ["dep:photon-core", "dep:tracing-subscriber"]
+# The in-memory back-end (`--fake`).
+fake = ["bin", "photon-core/fake", "dep:elementium-client", "elementium-client/fake"]
+# A test account's real Matrix connection (`--test-account`), for the measuring harness only.
+# It leaves `fake` out, so a measured build carries no in-memory homeserver.
+test-account = ["bin", "dep:elementium-keyring", "dep:elementium-types"]
 
 [[bin]]
 name = "photon-iced"
-required-features = ["fake"]
+required-features = ["bin"]
 
 [dev-dependencies]
 tokio = { workspace = true }

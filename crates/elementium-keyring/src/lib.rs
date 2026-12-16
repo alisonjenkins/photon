@@ -191,6 +191,16 @@ impl PlatformSecretStore {
         })
     }
 
+    /// Open the encrypted file at the default path alone, never Secret Service, for a test
+    /// account that must not reach the user's keyring.
+    ///
+    /// # Errors
+    /// Returns an error if the default path cannot be determined, or the file cannot be
+    /// opened (see [`FileBackend::open_at`]).
+    pub fn open_encrypted_file(password: &str) -> Result<Self> {
+        Self::open_with(None, file_backend::secrets_file_path()?, password)
+    }
+
     /// Open the store with an already-probed Secret Service, or `None` for the encrypted
     /// file at `path`. The probe result is injected so tests never reach the real keyring.
     ///

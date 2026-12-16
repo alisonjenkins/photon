@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Idle footprint of `photon-headless` against the Bevy `photon-bevy` (spec 016 T020, idle part).
+"""Idle footprint of `photon-headless` against the Bevy `photon-bevy` and the iced `photon-iced`
+(spec 016 T020, idle part).
 
-Both release binaries are signed in to the same local-stack account (200 joined rooms by
+All three release binaries are signed in to the same local-stack account (200 joined rooms by
 default), with the session restored from a copy of one seeded data root, sync running, and
 nobody touching them. Each runs one after the other for --secs seconds, sampled with
 scripts/measure-footprint.sh (RSS, PSS, threads, CPU ticks every MEASURE_INTERVAL s).
@@ -9,12 +10,15 @@ scripts/measure-footprint.sh (RSS, PSS, threads, CPU ticks every MEASURE_INTERVA
     ./test-env/measure-footprint-idle.py --bin-dir DIR --out DIR [--secs 600] [--rooms 200]
 
 DIR holds photon-bevy and photon-headless, both built with `--features test-control`
-(the headless binary reads the test secret passphrase only in such a build).
+(the headless binary reads the test secret passphrase only in such a build), and photon-iced
+built with `--features test-account` (its `--test-account` back-end restores the seeded
+session from the private encrypted secrets file and never asks Secret Service).
+`--apps` picks which of them run, in that order; all three by default.
 
 Isolation, as in measure-us1.py: HOME and every XDG dir (data, config, cache, state, runtime)
 sit under a temp dir, DBUS_SESSION_BUS_ADDRESS points at a dead path, so the user's data and
 Secret Service are never touched. A private XDG_RUNTIME_DIR means no PipeWire: nothing can
-play sound. The Bevy app gets a private Xvfb; the headless one gets no display. No call is
+play sound. The Bevy and iced apps each get a private Xvfb; the headless one gets no display. No call is
 joined. During each window /proc/<pid>/fd is checked for /dev/snd and the sampler is the
 only thing talking to the process; the control socket is not polled while sampling.
 
@@ -25,6 +29,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -40,6 +45,12 @@ ROOT = HERE.parent
 SAMPLER = Path(os.environ.get("MEASURE_FOOTPRINT_SH", ROOT / "scripts" / "measure-footprint.sh"))
 XVFB = os.environ.get("XVFB", "Xvfb")
 WARMUP_S = 60
+APPS = {  # name -> (binary, arguments, has a window, has the control socket)
+    "headless": ("photon-headless", [], False, False),
+    "bevy": ("photon-bevy", [], True, True),
+    "iced": ("photon-iced", ["--test-account"], True, False),
+}
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 _spec = importlib.util.spec_from_file_location("measure_us1", HERE / "measure-us1.py")
 us1 = importlib.util.module_from_spec(_spec)
@@ -102,14 +113,14 @@ class Xvfb:
         self.proc.wait(10)
 
 
-def start(binary, env, root, tag, control=None):
+def start(binary, env, root, tag, control=None, args=()):
     """Launch one binary; `control` is (port, token) for the Bevy app."""
     env = dict(env)
     if control:
         env["ELEMENTIUM_TEST_CONTROL_ADDR"] = f"127.0.0.1:{control[0]}"
         env["ELEMENTIUM_TEST_CONTROL_TOKEN"] = control[1]
     logf = open(root / f"{tag}.log", "wb")
-    proc = subprocess.Popen([str(binary)], env=env, stdout=logf, stderr=subprocess.STDOUT)
+    proc = subprocess.Popen([str(binary), *args], env=env, stdout=logf, stderr=subprocess.STDOUT)
     return proc, logf
 
 
@@ -177,6 +188,30 @@ def wait_rooms(sock, reader, token, want, limit=120):
     raise RuntimeError("room list never reached the wanted size")
 
 
+def iced_rows(text):
+    """The room list's row counts that the iced shell logged, oldest first."""
+    return [int(m) for m in re.findall(r"room list rows changed rows=(\d+)", ANSI.sub("", text))]
+
+
+def wait_iced_rooms(proc, logfile, want, limit=120):
+    """Wait until the iced shell restored the seeded session and listed every room. It has
+    no control socket, so its log is the only sign; a signed-out shell measures as idle too."""
+    deadline = time.monotonic() + limit
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise RuntimeError(f"iced exited with {proc.returncode} before listing the rooms")
+        text = ANSI.sub("", logfile.read_text(errors="replace"))
+        if "no session restored" in text:
+            raise RuntimeError(f"iced did not restore the seeded session; see {logfile}")
+        rows = iced_rows(text)
+        if ("restored the saved session" in text and "room list opened" in text
+                and rows and rows[-1] >= want):
+            log(event="state", name="iced", rooms=rows[-1])
+            return rows[-1]
+        time.sleep(0.5)
+    raise RuntimeError(f"iced never listed {want} rooms; see {logfile}")
+
+
 def snd_fds(pid):
     found = []
     for fd in Path(f"/proc/{pid}/fd").iterdir():
@@ -211,16 +246,21 @@ def summarise(path, clk_tck):
     return out
 
 
-def measure(name, binary, base_env, seed, work, out, secs, passphrase, rooms, bevy):
+def measure(name, bins, base_env, seed, work, out, secs, passphrase, rooms):
+    binary, args, window, bevy = APPS[name]
     root = work / name
     shutil.rmtree(root, ignore_errors=True)
     shutil.copytree(seed, root, symlinks=True)
     env = private_env(base_env, root, passphrase)
-    xvfb = Xvfb(root) if bevy else None
+    xvfb = Xvfb(root) if window else None
     control = (free_port(), secrets.token_urlsafe(24)) if bevy else None
     if xvfb:
         env["DISPLAY"] = xvfb.display
-    proc, logf = start(binary, env, root, name, control)
+    if name == "iced":
+        # iced picks wgpu or its software renderer; wgpu on lavapipe matches the Bevy run.
+        # Only the shell's own lines are logged: they are how the harness sees the rooms.
+        env.update(ICED_BACKEND="wgpu", RUST_LOG="warn,photon_iced=info", NO_COLOR="1")
+    proc, logf = start(bins / binary, env, root, name, control, args)
     sock = reader = None
     try:
         started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -228,11 +268,14 @@ def measure(name, binary, base_env, seed, work, out, secs, passphrase, rooms, be
             sock, reader = connect(proc, *control)
             got = wait_rooms(sock, reader, control[1], rooms)
             log(event="restored", name=name, rooms=got)
+        elif name == "iced":
+            got = wait_iced_rooms(proc, root / f"{name}.log", rooms)
+            log(event="restored", name=name, rooms=got)
         log(event="warmup", name=name, secs=WARMUP_S)
         time.sleep(WARMUP_S)
         if proc.poll() is not None:
             raise RuntimeError(f"{name} exited early with {proc.returncode}")
-        if not bevy and "session restored" not in (root / f"{name}.log").read_text(errors="replace"):
+        if name == "headless" and "session restored" not in (root / f"{name}.log").read_text(errors="replace"):
             # Without a control socket the log is the only sign that the headless core
             # restored the seeded session; a signed-out core would measure as idle too.
             raise RuntimeError(f"{name} did not restore the seeded session; see {root / name}.log")
@@ -251,6 +294,10 @@ def measure(name, binary, base_env, seed, work, out, secs, passphrase, rooms, be
         if bevy:  # sync still running and the session still signed in at the end
             st = command(sock, reader, control[1], "state")
             end = {"auth": st.get("auth"), "sync": st["sync"], "rooms": len(st["rooms"])}
+        elif name == "iced":  # still alive, still signed in, still listing every room
+            text = ANSI.sub("", (root / f"{name}.log").read_text(errors="replace"))
+            end = {"alive": proc.poll() is None, "rooms": (iced_rows(text) or [0])[-1],
+                   "warnings": sum("WARN" in line for line in text.splitlines())}
         return {"started_utc": started, "dev_snd_fds": snd, "child_pids": children,
                 "end_state": end, **summarise(csv, os.sysconf("SC_CLK_TCK"))}
     finally:
@@ -266,7 +313,13 @@ def main():
     ap.add_argument("--secs", type=int, default=600)
     ap.add_argument("--rooms", type=int, default=200)
     ap.add_argument("--keep-stack", action="store_true")
+    ap.add_argument("--apps", default=",".join(APPS),
+                    help="comma-separated, run in this order: " + ", ".join(APPS))
     args = ap.parse_args()
+    apps = args.apps.split(",")
+    unknown = [a for a in apps if a not in APPS]
+    if unknown:
+        raise SystemExit(f"unknown --apps {unknown}; known: {list(APPS)}")
     bins = Path(args.bin_dir)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -306,11 +359,10 @@ def main():
                   "rooms": args.rooms, "secs": args.secs, "clk_tck": os.sysconf("SC_CLK_TCK"),
                   "interval_s": 10, "warmup_s": WARMUP_S,
                   "loadavg_1m_start": round(os.getloadavg()[0], 2)}
-        for name, binary, bevy in (("headless", bins / "photon-headless", False),
-                                   ("bevy", bins / "photon-bevy", True)):
+        for name in apps:
             log(event="measure", name=name)
-            result[name] = measure(name, binary, base, seed, work, out, args.secs,
-                                   passphrase, args.rooms, bevy)
+            result[name] = measure(name, bins, base, seed, work, out, args.secs,
+                                   passphrase, args.rooms)
         result["loadavg_1m_end"] = round(os.getloadavg()[0], 2)
         (out / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps(result, indent=2))

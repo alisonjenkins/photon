@@ -909,44 +909,14 @@ pub const fn modifier_style() -> crate::ui::keymap::ModifierStyle {
 /// Where the client keeps its local store, or `None` where the target gives no data directory.
 #[must_use]
 pub fn default_store_location() -> Option<elementium_client::StoreLocation> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        dirs::data_dir().map(|dir| {
-            dir.join(elementium_types::product::DATA_DIR_NAME)
-                .join("store")
-        })
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        Some(elementium_types::product::DATA_DIR_NAME.to_owned())
-    }
+    photon_core::paths::default_store_location()
 }
 
 /// Where the signed-in account's non-secret metadata is kept: a file natively, a
 /// `localStorage` key of the same name in the browser.
 #[must_use]
-#[cfg_attr(
-    target_arch = "wasm32",
-    allow(
-        clippy::missing_const_for_fn,
-        reason = "the native body reads the data directory, so only the browser body is const-able"
-    )
-)]
 pub fn default_session_meta_path() -> Option<std::path::PathBuf> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        dirs::data_dir().map(|dir| {
-            dir.join(elementium_types::product::DATA_DIR_NAME)
-                .join("session.json")
-        })
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        Some(std::path::PathBuf::from(format!(
-            "{}/session.json",
-            elementium_types::product::DATA_DIR_NAME
-        )))
-    }
+    photon_core::paths::default_session_meta_path()
 }
 
 /// Where the chat's panel sizes are kept, beside the session metadata.
