@@ -15,7 +15,9 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
+use photon_api::Frontend;
 use photon_api::calls::CallFailure;
+use photon_api::frontend::CallView;
 
 use super::controls::{CallControlMsg, ControlsPlugin, ControlsStatus};
 use super::members::{CallMembersRes, SpeakingRes};
@@ -25,6 +27,7 @@ use super::remote::RemoteMediaRes;
 use super::tiles::TileRoster;
 use super::{CallJoinRequested, CallPlugin, CallStatus};
 use crate::client_bridge::ClientHandle;
+use crate::frontend::BevyFrontend;
 use crate::runtime::AsyncBridge;
 pub use photon_core::CallShared;
 pub use photon_core::call::owner::{
@@ -80,10 +83,18 @@ impl Plugin for CallOwnerPlugin {
             .init_resource::<SpeakingRes>()
             .init_resource::<MicMutedRes>()
             .init_resource::<RemoteMediaRes>()
+            .init_resource::<BevyFrontend>()
             .insert_resource(CallOwner::new(Arc::clone(&self.builder)))
             .add_systems(
                 Update,
-                (wire_calls, start_calls, forward_requests, publish_status).chain(),
+                (
+                    wire_calls,
+                    start_calls,
+                    forward_requests,
+                    publish_status,
+                    show_call,
+                )
+                    .chain(),
             );
     }
 }
@@ -173,6 +184,25 @@ fn publish_status(
     if !roster.matches(&detail.tiles) {
         roster.set(detail.tiles);
     }
+}
+
+/// Shows the Bevy GUI each call view model the core publishes, once.
+#[allow(clippy::needless_pass_by_value)]
+fn show_call(
+    owner: Res<CallOwner>,
+    mut gui: ResMut<BevyFrontend>,
+    mut seen: Local<Option<(usize, u64)>>,
+) {
+    let vm = owner.status.vm();
+    // The service changes once, when the owner adopts the core's; its versions start over.
+    let seen_now = Some((Arc::as_ptr(&owner.status).addr(), vm.version()));
+    if seen_now == *seen {
+        return;
+    }
+    *seen = seen_now;
+    let shown = vm.snapshot();
+    tracing::debug!(status = ?shown.status, "showing the call");
+    gui.call().show_call(&shown);
 }
 
 /// The call builder over the platform fakes, for headless tests and a build with no network.

@@ -8,6 +8,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Local, Res, Resource};
 use photon_api::Frontend;
+use photon_api::calls::CallVm;
 use photon_api::frontend::{NotYetMoved, Unsupported};
 use photon_api::rooms::{RoomRow, RoomsVm};
 
@@ -59,6 +60,12 @@ impl BevyFrontend {
     #[must_use]
     pub const fn shown_rooms(&self) -> &RoomListPanel {
         &self.room_list
+    }
+
+    /// The call as the core last showed it, for the systems that draw it.
+    #[must_use]
+    pub const fn shown_call(&self) -> &CallVm {
+        self.call.shown()
     }
 }
 

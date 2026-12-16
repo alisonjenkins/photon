@@ -22,6 +22,7 @@ use elementium_app::call::tiles::TileRoster;
 use elementium_app::call::{CallJoinRequested, CallStatus};
 use elementium_app::client_bridge::ClientHandle;
 use elementium_app::client_port::FakePort;
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_client::fake::FakeClient;
 use elementium_platform::call_media::TrackKind;
@@ -261,5 +262,36 @@ fn a_call_joined_in_the_app_is_the_core_s_call() {
         idle,
         "the core never saw the call end: {:?}",
         core.calls().vm().snapshot()
+    );
+}
+
+/// The Bevy GUI is shown the call as the core publishes it: the call bar and the room header
+/// draw from what the call panel holds, so a join must reach it, and so must the leave.
+#[test]
+fn the_call_panel_is_shown_the_call_the_core_publishes() {
+    let mut app = app();
+    join(&mut app);
+    let connected = run_until(&mut app, |w| {
+        w.resource::<BevyFrontend>().shown_call().status == CallVmStatus::Connected
+    });
+    assert!(
+        connected,
+        "the call panel never showed the call connected: {:?}",
+        app.world().resource::<BevyFrontend>().shown_call()
+    );
+    assert_eq!(
+        app.world().resource::<BevyFrontend>().shown_call().room,
+        Some(RoomId::new(ROOM))
+    );
+
+    app.world_mut()
+        .write_message(CallControlMsg(CallControlRequest::Leave));
+    let idle = run_until(&mut app, |w| {
+        w.resource::<BevyFrontend>().shown_call().status == CallVmStatus::Idle
+    });
+    assert!(
+        idle,
+        "the call panel never showed the call end: {:?}",
+        app.world().resource::<BevyFrontend>().shown_call()
     );
 }
