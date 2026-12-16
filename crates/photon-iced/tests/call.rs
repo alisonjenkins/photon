@@ -1,0 +1,214 @@
+//! The call area: the status line for every call state, and the video pictures it keeps for
+//! each track until the renderer draws them.
+
+#![allow(clippy::expect_used)]
+
+use std::sync::Arc;
+
+#[cfg(unix)]
+use elementium_platform::call_media::{FrameSlot, SlotFrame};
+#[cfg(unix)]
+use elementium_types::dmabuf::{DmaBufLayout, DmaBufLease, DmaBufPlane, LeaseKey, LeaseReturns};
+use elementium_types::{I420Frame, VideoFrame, VideoPicture};
+use photon_api::calls::{CallFailure, CallStatus, CallVm, ParticipantRow};
+#[cfg(unix)]
+use photon_api::frames::GpuRefusal;
+use photon_api::frames::{FrameTarget, VideoTrack};
+use photon_api::frontend::CallView;
+use photon_api::ids::{DeviceId, UserId};
+use photon_core::call::frames::show;
+#[cfg(unix)]
+use photon_core::call::frames::{Rejected, show_frame};
+use photon_iced::call::CallArea;
+use photon_iced::video::PictureFormat;
+
+fn shows(area: &CallArea, text: &str) -> bool {
+    let mut ui = iced_test::simulator(area.view());
+    ui.find(text).is_ok()
+}
+
+fn call(status: CallStatus) -> CallVm {
+    CallVm {
+        status,
+        ..CallVm::default()
+    }
+}
+
+fn target(track: VideoTrack) -> FrameTarget {
+    FrameTarget {
+        user: UserId::new("@bob:example.org"),
+        device: DeviceId::new("BOBPHONE"),
+        track,
+    }
+}
+
+#[test]
+fn every_call_status_has_its_own_line() {
+    let lines = [
+        (CallStatus::Idle, "Not in a call."),
+        (CallStatus::Joining, "Joining the call…"),
+        (CallStatus::Connected, "In the call."),
+        (
+            CallStatus::Reconnecting { attempt: 2 },
+            "Reconnecting (try 2)…",
+        ),
+        (
+            CallStatus::Failed(CallFailure::Busy),
+            "You are already in a call. Leave it first.",
+        ),
+        (CallStatus::Leaving, "Leaving the call…"),
+    ];
+    for (status, line) in lines {
+        let mut area = CallArea::default();
+        area.show_call(&call(status.clone()));
+        assert!(shows(&area, line), "{status:?} does not show {line:?}");
+    }
+}
+
+#[test]
+fn the_call_lists_who_is_in_it() {
+    let mut area = CallArea::default();
+    area.show_call(&CallVm {
+        participants: Arc::from([ParticipantRow {
+            user: UserId::new("@bob:example.org"),
+            speaking: true,
+            microphone_muted: false,
+        }]),
+        ..call(CallStatus::Connected)
+    });
+    assert!(shows(&area, "@bob:example.org (speaking)"));
+}
+
+#[test]
+fn an_rgba_picture_is_kept_for_its_track() {
+    let camera = target(VideoTrack::Camera);
+    let mut area = CallArea::default();
+    let picture = VideoPicture::Rgba(VideoFrame {
+        width: 2,
+        height: 1,
+        data: vec![1, 2, 3, 4, 5, 6, 7, 8],
+        timestamp_us: 0,
+    });
+    show(area.frames(), &camera, &picture).expect("a 2x1 RGBA picture is valid");
+
+    let kept = area.video().picture(&camera).expect("the picture is kept");
+    assert_eq!((kept.width, kept.height), (2, 1));
+    assert_eq!(kept.format, PictureFormat::Rgba);
+    assert_eq!(kept.planes, [vec![1, 2, 3, 4, 5, 6, 7, 8]]);
+}
+
+#[test]
+fn a_padded_i420_picture_is_kept_without_its_padding() {
+    let camera = target(VideoTrack::Camera);
+    let mut area = CallArea::default();
+    // 2x2: Y rows padded to 4 bytes, U and V rows (1 byte each) padded to 3.
+    let data = vec![
+        10, 11, 0, 0, // Y row 0
+        12, 13, 0, 0, // Y row 1
+        20, 0, 0, // U
+        30, 0, 0, // V
+    ];
+    let frame = I420Frame::from_padded(2, 2, data, 4, 3, 0).expect("a valid padded frame");
+    show(area.frames(), &camera, &VideoPicture::I420(frame)).expect("the picture is valid");
+
+    let kept = area.video().picture(&camera).expect("the picture is kept");
+    assert_eq!(kept.format, PictureFormat::I420);
+    assert_eq!(kept.planes, [vec![10, 11, 12, 13], vec![20], vec![30]]);
+}
+
+#[test]
+fn a_newer_picture_replaces_the_last_and_tracks_stay_apart() {
+    let camera = target(VideoTrack::Camera);
+    let screen = target(VideoTrack::Screen);
+    let mut area = CallArea::default();
+    let rgba = |fill| {
+        VideoPicture::Rgba(VideoFrame {
+            width: 1,
+            height: 1,
+            data: vec![fill; 4],
+            timestamp_us: 0,
+        })
+    };
+    show(area.frames(), &camera, &rgba(1)).expect("valid");
+    let first = area.video().picture(&camera).expect("kept").generation;
+    show(area.frames(), &camera, &rgba(2)).expect("valid");
+    show(area.frames(), &screen, &rgba(9)).expect("valid");
+
+    let camera_kept = area.video().picture(&camera).expect("kept");
+    assert_eq!(camera_kept.planes, [vec![2; 4]]);
+    assert_ne!(
+        camera_kept.generation, first,
+        "the renderer must see a new picture"
+    );
+    let screen_kept = area.video().picture(&screen).expect("kept");
+    assert_eq!(screen_kept.planes, [vec![9; 4]]);
+}
+
+#[test]
+fn clearing_a_track_forgets_its_picture() {
+    let camera = target(VideoTrack::Camera);
+    let mut area = CallArea::default();
+    let picture = VideoPicture::Rgba(VideoFrame {
+        width: 1,
+        height: 1,
+        data: vec![7; 4],
+        timestamp_us: 0,
+    });
+    show(area.frames(), &camera, &picture).expect("valid");
+    photon_api::frames::FrameSink::clear(area.frames(), &camera);
+    assert!(area.video().picture(&camera).is_none());
+}
+
+#[cfg(unix)]
+/// A lease on `/dev/null`: enough for a sink that refuses before touching the buffer.
+fn lease(returns: &LeaseReturns) -> DmaBufLease {
+    let fd = std::fs::File::open("/dev/null").expect("/dev/null opens");
+    returns
+        .lend(
+            LeaseKey {
+                generation: 1,
+                surface: 3,
+            },
+            DmaBufLayout {
+                fourcc: u32::from_le_bytes(*b"NV12"),
+                modifier: 0,
+                width: 64,
+                height: 64,
+            },
+            vec![fd.into()],
+            &[
+                DmaBufPlane {
+                    object: 0,
+                    offset: 0,
+                    pitch: 64,
+                },
+                DmaBufPlane {
+                    object: 0,
+                    offset: 4096,
+                    pitch: 64,
+                },
+            ],
+        )
+        .expect("a two-plane lease")
+}
+
+#[cfg(unix)]
+#[test]
+fn gpu_frames_are_refused_and_handed_back() {
+    let camera = target(VideoTrack::Camera);
+    let mut area = CallArea::default();
+    let returns = LeaseReturns::default();
+    let slot = FrameSlot::default();
+    let shown = show_frame(
+        area.frames(),
+        &camera,
+        &slot,
+        SlotFrame::Gpu(lease(&returns)),
+    );
+    assert_eq!(
+        shown,
+        Err(Rejected::GpuRefused(GpuRefusal::NotOnThisPlatform))
+    );
+    assert_eq!(returns.returned().count(), 1, "the surface goes back");
+    assert!(area.video().picture(&camera).is_none());
+}

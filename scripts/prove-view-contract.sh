@@ -20,10 +20,10 @@ cd "$root"
 
 # The crates that implement `photon_api::Frontend`, each with its `cargo check` arguments
 # (the client fake, as `just lint` and CI's compiled dependencies use).
-GUI_CRATES=(photon-bevy)
+GUI_CRATES=(photon-bevy photon-iced)
 gui_args() {
     case "$1" in
-        photon-bevy) echo "--features fake" ;;
+        photon-bevy | photon-iced) echo "--features fake" ;;
     esac
 }
 

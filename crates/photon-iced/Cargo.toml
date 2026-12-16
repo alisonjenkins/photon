@@ -1,0 +1,39 @@
+[package]
+name = "photon-iced"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Photon on iced: the spec 016 spike that tries a second GUI against the same core"
+
+[dependencies]
+photon-api = { workspace = true }
+elementium-platform = { workspace = true }
+# iced 0.14 renders through wgpu 27 (Bevy is on wgpu 30); photon-api names no wgpu type, so
+# the two never meet (spec 016, research R14).
+iced = { version = "0.14", features = ["tokio"] }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+# For the spike bin only: the real core over its in-memory back-end.
+photon-core = { workspace = true, optional = true }
+elementium-client = { path = "../elementium-client", optional = true }
+tracing-subscriber = { workspace = true, optional = true }
+
+[features]
+# The spike bin. It runs only on the in-memory back-end until approved on a real account.
+fake = ["dep:photon-core", "photon-core/fake", "dep:elementium-client", "elementium-client/fake", "dep:tracing-subscriber"]
+
+[[bin]]
+name = "photon-iced"
+required-features = ["fake"]
+
+[dev-dependencies]
+tokio = { workspace = true }
+# Drives `view()` without a window.
+iced_test = "0.14"
+photon-core = { workspace = true, features = ["fake"] }
+elementium-client = { path = "../elementium-client", features = ["fake"] }
+# Builds pictures and GPU leases for the call area's frame sink.
+elementium-types = { workspace = true }
+
+[lints]
+workspace = true

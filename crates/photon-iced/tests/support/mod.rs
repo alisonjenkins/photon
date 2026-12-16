@@ -1,0 +1,136 @@
+//! Shared by the iced tests: a shell over the real core and its in-memory back-end, and the
+//! iced runtime's part, played by hand.
+#![allow(dead_code, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use elementium_client::fake::FakeClient;
+use elementium_client::{
+    Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomKind, RoomSummary,
+    Sender, TimelineItem, UnreadCounts,
+};
+use iced::futures::StreamExt;
+use iced_test::runtime::{Action, Task, task};
+use iced_test::simulator;
+use photon_core::{Core, FakeCore, FakePort};
+use photon_iced::shell::{Message, Shell};
+use photon_iced::sign_in::Field;
+
+pub const USER: &str = "@alice:example.org";
+pub const SECRET: &str = "correct horse battery staple";
+
+/// A client that knows [`USER`] with password [`SECRET`].
+pub fn client() -> FakeClient {
+    FakeClient::new().with_account(USER, SECRET)
+}
+
+pub fn shell(client: FakeClient) -> Shell<FakeCore> {
+    let (core, signed_out) = Core::new(FakePort::new(client));
+    Shell::new(Arc::new(core), signed_out)
+}
+
+/// Run what `update` handed back to iced, feeding each message it yields back in, as the
+/// iced runtime would.
+pub fn run(shell: &mut Shell<FakeCore>, task: Task<Message>) {
+    let runtime = tokio::runtime::Runtime::new().expect("a tokio runtime");
+    let mut pending = vec![task];
+    while let Some(task) = pending.pop() {
+        let Some(stream) = task::into_stream(task) else {
+            continue;
+        };
+        let actions: Vec<_> = runtime.block_on(stream.collect());
+        for action in actions {
+            if let Action::Output(message) = action {
+                pending.push(shell.update(message));
+            }
+        }
+    }
+    // The core's wake hook is not installed in a test; deliver its wake by hand.
+    let _ = shell.update(Message::CoreChanged);
+}
+
+/// Send `message` and run whatever it starts.
+pub fn send(shell: &mut Shell<FakeCore>, message: Message) {
+    let task = shell.update(message);
+    run(shell, task);
+}
+
+pub fn fill(shell: &mut Shell<FakeCore>, password: &str) {
+    for (field, text) in [
+        (Field::Homeserver, "example.org"),
+        (Field::Username, USER),
+        (Field::Password, password),
+    ] {
+        let _ = shell.update(Message::SignIn(field, text.to_owned()));
+    }
+}
+
+/// Click the widget showing `label` and run what each message it sent starts.
+pub fn click(shell: &mut Shell<FakeCore>, label: &str) {
+    let messages: Vec<Message> = {
+        let mut ui = simulator(shell.view());
+        let clicked = ui.click(label).is_ok();
+        assert!(clicked, "the window has nothing to click labelled {label:?}");
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        send(shell, message);
+    }
+}
+
+/// Sign in as [`USER`] through the form.
+pub fn sign_in(shell: &mut Shell<FakeCore>) {
+    fill(shell, SECRET);
+    click(shell, "Sign in");
+}
+
+/// Whether the window shows exactly `text` somewhere.
+pub fn shows(shell: &Shell<FakeCore>, text: &str) -> bool {
+    simulator(shell.view()).find(text).is_ok()
+}
+
+pub fn room(id: &str, name: &str) -> RoomSummary {
+    RoomSummary {
+        call: Vec::new(),
+        avatar: None,
+        room_id: id.to_owned(),
+        display_name: name.to_owned(),
+        encrypted: false,
+        unread: UnreadCounts {
+            messages: 0,
+            notifications: 0,
+            highlights: 0,
+        },
+        membership: Membership::Joined,
+        kind: RoomKind::Room,
+    }
+}
+
+/// A text message from Bob, delivered.
+pub fn message_from_bob(id: &str, body: &str) -> TimelineItem {
+    TimelineItem {
+        id: id.to_owned(),
+        body: ItemBody::Event(Box::new(EventItem {
+            event_ref: EventRef::Remote {
+                event_id: format!("${id}"),
+            },
+            sender: Sender {
+                avatar: None,
+                user_id: "@bob:example.org".to_owned(),
+                display_name: Some("Bob".to_owned()),
+            },
+            timestamp_ms: 1_700_000_000_000,
+            content: ItemContent::Text {
+                body: body.to_owned(),
+            },
+            decryption: Decryption::Plain,
+            send_state: None,
+            thread_root: None,
+            thread_replies: 0,
+            in_reply_to: None,
+            reactions: Vec::new(),
+            edited: false,
+            highlighted: false,
+        })),
+    }
+}

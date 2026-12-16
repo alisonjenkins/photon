@@ -1,0 +1,281 @@
+//! The iced application over any `PhotonCore`.
+//!
+//! The core publishes each area's view-model in an `Observable` and calls the UI wake hook
+//! when one changes. The shell turns that hook into a [`Message::CoreChanged`], copies every
+//! view-model that moved into the [`IcedFrontend`], and `view()` draws what the frontend holds.
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use elementium_platform::ui_wake;
+use iced::widget::{column, text};
+use iced::{Element, Subscription, Task};
+use photon_api::frontend::{NotYetBuilt, Reason, RoomListView, SignInView, TimelineView};
+use photon_api::rooms::RoomsFailure;
+use photon_api::session::{Session, SignInFailed, SignedIn, SignedOut};
+use photon_api::{Frontend, PhotonCore, RoomId};
+
+use crate::IcedFrontend;
+use crate::sign_in::Field;
+
+/// What the shell reacts to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Message {
+    /// The core published something new.
+    CoreChanged,
+    /// Close the window and end the app.
+    Quit,
+    /// Text typed into a sign-in field.
+    SignIn(Field, String),
+    /// Send the sign-in form to the core.
+    SubmitSignIn,
+    /// A sign-in ended, with the session it hands back.
+    SignInFinished(Handoff<Result<Session<SignedIn>, SignInFailed>>),
+    /// Time to drain the core's room list and timeline updates.
+    Tick,
+    /// The room list stream opened, or could not.
+    RoomListStarted(Result<(), RoomsFailure>),
+    /// The user picked a room.
+    OpenRoom(RoomId),
+    /// A room finished opening, or could not.
+    RoomOpened(Result<RoomId, RoomsFailure>),
+}
+
+/// How often a signed-in shell drains the core's room list and timeline: about one frame.
+const TICK: Duration = Duration::from_millis(16);
+
+/// A value that is not `Clone`, carried in a message, which iced needs to be `Clone`. The
+/// first `take` gets it; every clone shares the one slot.
+#[derive(Debug)]
+pub struct Handoff<T>(Arc<Mutex<Option<T>>>);
+
+impl<T> Handoff<T> {
+    pub fn new(value: T) -> Self {
+        Self(Arc::new(Mutex::new(Some(value))))
+    }
+
+    /// The value, unless a clone of this handoff took it first.
+    pub fn take(&self) -> Option<T> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
+impl<T> Clone for Handoff<T> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<T> PartialEq for Handoff<T> {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl<T> Eq for Handoff<T> {}
+
+/// The session the shell holds between core calls.
+#[derive(Debug)]
+enum Held {
+    SignedOut(Session<SignedOut>),
+    SignedIn(Session<SignedIn>),
+    /// A core call has the session.
+    Lent,
+}
+
+/// The iced app: one core and the GUI that shows it.
+pub struct Shell<C> {
+    core: Arc<C>,
+    gui: IcedFrontend,
+    session: Held,
+    /// The session view-model version the GUI last showed; `None` before the first copy.
+    shown_session: Option<u64>,
+    /// The room list and rooms view-model versions the GUI last showed.
+    shown_rooms: Option<(u64, u64)>,
+    /// The timeline view-model version the GUI last showed.
+    shown_timeline: Option<u64>,
+}
+
+impl<C: PhotonCore> Shell<C> {
+    #[must_use]
+    pub fn new(core: Arc<C>, session: Session<SignedOut>) -> Self {
+        Self::holding(core, Held::SignedOut(session))
+    }
+
+    /// A shell over a core whose session another owner holds: it shows the core but cannot
+    /// sign in.
+    #[must_use]
+    pub fn without_session(core: Arc<C>) -> Self {
+        Self::holding(core, Held::Lent)
+    }
+
+    fn holding(core: Arc<C>, session: Held) -> Self {
+        let mut shell = Self {
+            core,
+            gui: IcedFrontend::new(),
+            session,
+            shown_session: None,
+            shown_rooms: None,
+            shown_timeline: None,
+        };
+        shell.refresh();
+        shell
+    }
+
+    /// The core this shell shows.
+    #[must_use]
+    pub const fn core(&self) -> &Arc<C> {
+        &self.core
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::CoreChanged => {
+                // Everything published before this point is copied below; a later change
+                // must wake the shell again.
+                ui_wake::frame_started();
+                self.refresh();
+                Task::none()
+            }
+            Message::Quit => {
+                tracing::info!("closing the window");
+                iced::exit()
+            }
+            Message::SignIn(field, value) => {
+                self.gui.sign_in_area().edit(field, value);
+                Task::none()
+            }
+            Message::SubmitSignIn => self.submit_sign_in(),
+            Message::SignInFinished(result) => {
+                match result.take() {
+                    Some(Ok(session)) => {
+                        tracing::info!("signed in");
+                        let start = self.core.start_room_list(&session);
+                        self.session = Held::SignedIn(session);
+                        self.refresh();
+                        return Task::perform(start, Message::RoomListStarted);
+                    }
+                    Some(Err(SignInFailed { session, failure })) => {
+                        tracing::info!(%failure, "sign-in failed");
+                        self.session = Held::SignedOut(session);
+                    }
+                    None => tracing::warn!("a sign-in result was delivered twice"),
+                }
+                self.refresh();
+                Task::none()
+            }
+            Message::Tick => {
+                if let Held::SignedIn(session) = &self.session {
+                    self.core.poll_room_list(session);
+                    self.core.pump();
+                }
+                self.refresh();
+                Task::none()
+            }
+            Message::RoomListStarted(result) => {
+                match result {
+                    Ok(()) => tracing::info!("room list opened"),
+                    Err(failure) => tracing::warn!(%failure, "room list not opened"),
+                }
+                Task::none()
+            }
+            Message::OpenRoom(room) => self.open_room(room),
+            Message::RoomOpened(result) => {
+                match result {
+                    Ok(room) => tracing::info!(%room, "room opened"),
+                    Err(failure) => tracing::warn!(%failure, "room not opened"),
+                }
+                Task::none()
+            }
+        }
+    }
+
+    /// Show `room`'s timeline now and ask the core to open it, which fills the timeline.
+    fn open_room(&self, room: RoomId) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!(%room, "room ignored: nobody is signed in");
+            return Task::none();
+        };
+        self.core.show_room(Some(room.as_str()));
+        tracing::info!(%room, "opening room");
+        Task::perform(self.core.open_room(session, room), Message::RoomOpened)
+    }
+
+    /// Hand the form to the core, if nobody is signed in and no sign-in is running.
+    fn submit_sign_in(&mut self) -> Task<Message> {
+        let Held::SignedOut(session) = std::mem::replace(&mut self.session, Held::Lent) else {
+            tracing::debug!("sign-in ignored: a session is signed in or busy");
+            return Task::none();
+        };
+        let request = self.gui.sign_in_area().take_request();
+        tracing::info!("signing in");
+        Task::perform(self.core.sign_in_password(session, request), |result| {
+            Message::SignInFinished(Handoff::new(result))
+        })
+    }
+
+    #[must_use]
+    pub fn view(&self) -> Element<'_, Message> {
+        let mut lines = column![text("Photon").size(24), self.gui.view()]
+            .spacing(8)
+            .padding(16);
+        for area in self.gui.unbuilt() {
+            lines = lines.push(text(format!("{area}: {}", NotYetBuilt::WHY)));
+        }
+        lines.into()
+    }
+
+    /// A message each time the core asks the UI to wake, and a tick while signed in, since
+    /// the room list and timeline arrive only when drained.
+    pub fn subscription(&self) -> Subscription<Message> {
+        let wakes = Subscription::run(core_wakes);
+        if matches!(self.session, Held::SignedIn(_)) {
+            Subscription::batch([wakes, iced::time::every(TICK).map(|_| Message::Tick)])
+        } else {
+            wakes
+        }
+    }
+
+    /// Copy each view-model the core changed into the GUI.
+    #[tracing::instrument(name = "iced.refresh", skip_all)]
+    fn refresh(&mut self) {
+        let session = self.core.session();
+        let version = session.version();
+        if self.shown_session != Some(version) {
+            self.gui.sign_in().show_session(&session.snapshot());
+            self.shown_session = Some(version);
+            tracing::debug!(version, "showed session");
+        }
+        let (list, rooms) = (self.core.room_list(), self.core.rooms());
+        let versions = (list.version(), rooms.version());
+        if self.shown_rooms != Some(versions) {
+            self.gui
+                .room_list()
+                .show_rooms(&list.snapshot(), &rooms.snapshot());
+            self.shown_rooms = Some(versions);
+            tracing::debug!(rows = list.snapshot().len(), "showed rooms");
+        }
+        let timeline = self.core.timeline();
+        let version = timeline.version();
+        if self.shown_timeline != Some(version) {
+            self.gui.timeline().show_timeline(&timeline.snapshot());
+            self.shown_timeline = Some(version);
+            tracing::debug!(version, "showed timeline");
+        }
+    }
+}
+
+/// The core's wake requests as messages. The hook is global, so one shell owns it at a time.
+fn core_wakes() -> impl iced::futures::Stream<Item = Message> {
+    iced::stream::channel(1, async |sender| {
+        let sender = Mutex::new(sender);
+        ui_wake::install(move || {
+            // A full channel already holds a wake that will copy this change too.
+            let _ = sender
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .try_send(Message::CoreChanged);
+        });
+        std::future::pending::<()>().await;
+    })
+}
