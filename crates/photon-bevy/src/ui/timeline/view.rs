@@ -23,8 +23,8 @@ use crate::call::CallJoinRequested;
 use crate::call::presence::CallPresence;
 use crate::client_bridge::{
     AnswerInviteRequested, AuthState, CloseThreadRequested, HistoryState, LoadOlderRequested,
-    OpenRoomRequested, OpenThreadRequested, OutgoingState, RoomOpenState, RoomsActivity,
-    TimelineState, ToggleReactionRequested, TypingState,
+    OpenRoomRequested, OpenThreadRequested, OutgoingState, RoomOpenState, TimelineState,
+    ToggleReactionRequested, TypingState,
 };
 use crate::frontend::ShownCall;
 use crate::frontend::ShownRooms;
@@ -709,11 +709,8 @@ fn invite_status(flow: &InviteActivity) -> String {
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn show_invite_status(
-    flow: Res<RoomsActivity>,
-    mut text: Single<&mut Text, With<InviteStatusText>>,
-) {
-    let wanted = invite_status(&flow.invite);
+fn show_invite_status(rooms: ShownRooms, mut text: Single<&mut Text, With<InviteStatusText>>) {
+    let wanted = invite_status(&rooms.state().invite);
     if text.0 != wanted {
         text.0 = wanted;
     }

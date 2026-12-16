@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use photon_bevy::client_bridge::{ClientHandle, RoomOpenState, RoomsActivity, SignInRequested};
+use elementium_client::fake::{FakeClient, Operation};
+use photon_api::rooms::RoomPrivacy;
+use photon_bevy::client_bridge::{ClientHandle, RoomOpenState, SignInRequested};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::runtime::RuntimePlugin;
@@ -24,8 +26,6 @@ use photon_bevy::ui::create_room::{
     CreateRoomField, CreateRoomForm, CreateRoomFormError, OpenCreateRoomRequested,
 };
 use photon_bevy::ui::focus::{FocusStop, OpenPanels, UiFocus, stops_with};
-use elementium_client::fake::{FakeClient, Operation};
-use photon_api::rooms::RoomPrivacy;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -197,7 +197,9 @@ fn enter_creates_the_room_opens_it_and_closes_the_dialog() {
     )));
     let created = app
         .world()
-        .resource::<RoomsActivity>()
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
         .create
         .done
         .clone()
@@ -223,6 +225,35 @@ fn enter_creates_the_room_opens_it_and_closes_the_dialog() {
 }
 
 #[test]
+fn the_dialog_opens_again_after_a_room_was_created() {
+    let client = fake();
+    let mut app = signed_in_app(&client);
+    open(&mut app);
+    type_into(&mut app, CreateRoomField::Name, "Plans");
+    tap(&mut app, &[KeyCode::Enter]);
+    assert!(run_until(&mut app, |w| !w
+        .resource::<OpenPanels>()
+        .create_room));
+    // The new room reaches the list while the dialog is shut.
+    assert!(run_until(&mut app, |w| w
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .rows()
+        .iter()
+        .any(|room| &*room.name == "Plans")));
+
+    open(&mut app);
+    for _ in 0..10 {
+        app.update();
+    }
+
+    assert!(
+        is_open(&app),
+        "the last creation's result does not close the fresh dialog"
+    );
+}
+
+#[test]
 fn a_blank_name_sends_nothing() {
     let client = fake();
     let mut app = signed_in_app(&client);
@@ -244,7 +275,12 @@ fn a_blank_name_sends_nothing() {
         app.world().resource::<CreateRoomForm>().error,
         Some(CreateRoomFormError::MissingName)
     );
-    let flow = &app.world().resource::<RoomsActivity>().create;
+    let flow = &app
+        .world()
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .create;
     assert!(!flow.busy && flow.done.is_none());
     assert_eq!(
         app.world()
@@ -268,7 +304,9 @@ fn a_refused_create_keeps_the_dialog_and_what_was_typed() {
     tap(&mut app, &[KeyCode::Enter]);
 
     assert!(run_until(&mut app, |w| w
-        .resource::<RoomsActivity>()
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
         .create
         .failure
         .is_some()));
@@ -278,13 +316,17 @@ fn a_refused_create_keeps_the_dialog_and_what_was_typed() {
     // Trying again works, and opening the dialog afresh clears the old error.
     tap(&mut app, &[KeyCode::Enter]);
     assert!(run_until(&mut app, |w| w
-        .resource::<RoomsActivity>()
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
         .create
         .done
         .is_some()));
     assert!(
         app.world()
-            .resource::<RoomsActivity>()
+            .resource::<BevyFrontend>()
+            .shown_rooms()
+            .state()
             .create
             .failure
             .is_none()

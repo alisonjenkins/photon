@@ -13,9 +13,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
+use elementium_client::fake::{FakeClient, Operation};
+use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_api::rooms::Membership as Shown;
 use photon_bevy::client_bridge::{
-    AnswerInviteRequested, ClientHandle, OpenRoomRequested, RoomOpenState, RoomsActivity,
-    SignInRequested,
+    AnswerInviteRequested, ClientHandle, OpenRoomRequested, RoomOpenState, SignInRequested,
 };
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
@@ -23,9 +25,6 @@ use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::focus::{FocusStop, UiFocus};
 use photon_bevy::ui::timeline::TimelineView;
-use elementium_client::fake::{FakeClient, Operation};
-use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
-use photon_api::rooms::Membership as Shown;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -154,7 +153,14 @@ fn accepting_joins_and_opens_the_room() {
         RoomOpenState::Open(room) if room.room_id == INVITE
     )));
     assert_eq!(membership(&app, INVITE), Some(Shown::Joined));
-    assert!(!app.world().resource::<RoomsActivity>().invite.busy);
+    assert!(
+        !app.world()
+            .resource::<BevyFrontend>()
+            .shown_rooms()
+            .state()
+            .invite
+            .busy
+    );
     app.update();
     assert!(!app.world().resource::<TimelineView>().invite);
 }
@@ -196,7 +202,9 @@ fn a_refused_answer_keeps_the_invite_and_says_why() {
     });
 
     assert!(run_until(&mut app, |w| w
-        .resource::<RoomsActivity>()
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
         .invite
         .failure
         .is_some()));
@@ -207,7 +215,9 @@ fn a_refused_answer_keeps_the_invite_and_says_why() {
     assert_eq!(membership(&app, INVITE), Some(Shown::Invited));
     let error = app
         .world()
-        .resource::<RoomsActivity>()
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
         .invite
         .failure
         .as_ref()

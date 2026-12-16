@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use photon_bevy::client_bridge::{ClientHandle, RoomOpenState, RoomsActivity, SignInRequested};
+use elementium_client::fake::{FakeClient, Operation};
+use photon_api::rooms::RoomKind;
+use photon_bevy::client_bridge::{ClientHandle, RoomOpenState, SignInRequested};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::runtime::RuntimePlugin;
@@ -25,8 +27,6 @@ use photon_bevy::ui::focus::{FocusStop, OpenPanels, UiFocus};
 use photon_bevy::ui::start_dm::{
     OpenStartDmRequested, StartDmField, StartDmForm, StartDmFormError,
 };
-use elementium_client::fake::{FakeClient, Operation};
-use photon_api::rooms::RoomKind;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -204,7 +204,12 @@ fn a_blank_user_id_is_refused_before_anything_is_sent() {
         app.world().resource::<StartDmForm>().error,
         Some(StartDmFormError::MissingUserId)
     );
-    let flow = &app.world().resource::<RoomsActivity>().start_dm;
+    let flow = &app
+        .world()
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
+        .start_dm;
     assert!(!flow.busy && flow.done.is_none() && flow.failure.is_none());
 }
 
@@ -219,7 +224,9 @@ fn a_refused_chat_keeps_the_dialog_and_the_text() {
     tap(&mut app, &[KeyCode::Enter]);
 
     assert!(run_until(&mut app, |w| w
-        .resource::<RoomsActivity>()
+        .resource::<BevyFrontend>()
+        .shown_rooms()
+        .state()
         .start_dm
         .failure
         .is_some()));
