@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::text::EditableText;
 use photon_bevy::client_bridge::{
-    ClientHandle, OpenRoomRequested, OutgoingState, SignInRequested, TimelineState,
+    ClientHandle, OpenRoomRequested, OutgoingState, RoomOpenState, SignInRequested, TimelineState,
 };
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
@@ -150,9 +150,15 @@ fn open(app: &mut App, room_id: &str) {
     app.world_mut().write_message(OpenRoomRequested {
         room_id: room_id.to_owned(),
     });
+    // The focus model keeps the composer only while RoomOpenState is Open, which can land a
+    // frame or more after the timeline under load; wait for both.
     let wanted = room_id.to_owned();
     assert!(run_until(app, move |w| {
         w.resource::<TimelineState>().room_id.as_deref() == Some(wanted.as_str())
+            && matches!(
+                w.resource::<RoomOpenState>(),
+                RoomOpenState::Open(room) if room.room_id == wanted
+            )
     }));
 }
 
