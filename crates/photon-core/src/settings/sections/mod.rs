@@ -3,5 +3,6 @@
 
 pub mod account;
 pub mod notifications;
+pub mod shortcuts;
 pub mod sounds;
 pub mod telemetry;
