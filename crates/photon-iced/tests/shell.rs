@@ -18,7 +18,7 @@ fn the_window_names_each_area_this_gui_has_not_built() {
     let mut ui = simulator(shell.view());
 
     for line in [
-        "Rooms: this GUI has not built this area yet",
+        "Composer: this GUI has not built this area yet",
         "Call: this GUI has not built this area yet",
         "Keymap: this GUI has not built this area yet",
     ] {

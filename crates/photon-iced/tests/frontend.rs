@@ -56,14 +56,15 @@ fn only_the_built_areas_say_so() {
         .filter(|(_, on)| *on)
         .map(|(area, _)| *area)
         .collect();
-    assert_eq!(built, ["sign in"], "the built areas changed");
+    assert_eq!(
+        built,
+        ["sign in", "room list", "timeline"],
+        "the built areas changed"
+    );
 }
 
 #[test]
 fn every_unbuilt_area_says_why() {
     let mut gui = IcedFrontend::new();
-    assert_eq!(
-        gui.room_list().why(),
-        "this GUI has not built this area yet"
-    );
+    assert_eq!(gui.composer().why(), "this GUI has not built this area yet");
 }

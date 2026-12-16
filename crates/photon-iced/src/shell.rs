@@ -5,13 +5,15 @@
 //! view-model that moved into the [`IcedFrontend`], and `view()` draws what the frontend holds.
 
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use elementium_platform::ui_wake;
 use iced::widget::{column, text};
 use iced::{Element, Subscription, Task};
-use photon_api::frontend::{NotYetBuilt, Reason, SignInView};
+use photon_api::frontend::{NotYetBuilt, Reason, RoomListView, SignInView, TimelineView};
+use photon_api::rooms::RoomsFailure;
 use photon_api::session::{Session, SignInFailed, SignedIn, SignedOut};
-use photon_api::{Frontend, PhotonCore};
+use photon_api::{Frontend, PhotonCore, RoomId};
 
 use crate::IcedFrontend;
 use crate::sign_in::Field;
@@ -29,7 +31,18 @@ pub enum Message {
     SubmitSignIn,
     /// A sign-in ended, with the session it hands back.
     SignInFinished(Handoff<Result<Session<SignedIn>, SignInFailed>>),
+    /// Time to drain the core's room list and timeline updates.
+    Tick,
+    /// The room list stream opened, or could not.
+    RoomListStarted(Result<(), RoomsFailure>),
+    /// The user picked a room.
+    OpenRoom(RoomId),
+    /// A room finished opening, or could not.
+    RoomOpened(Result<RoomId, RoomsFailure>),
 }
+
+/// How often a signed-in shell drains the core's room list and timeline: about one frame.
+const TICK: Duration = Duration::from_millis(16);
 
 /// A value that is not `Clone`, carried in a message, which iced needs to be `Clone`. The
 /// first `take` gets it; every clone shares the one slot.
@@ -65,10 +78,6 @@ impl<T> Eq for Handoff<T> {}
 #[derive(Debug)]
 enum Held {
     SignedOut(Session<SignedOut>),
-    #[expect(
-        dead_code,
-        reason = "held for sign-out, which hands it back to the core; the spike has no sign-out yet"
-    )]
     SignedIn(Session<SignedIn>),
     /// A core call has the session.
     Lent,
@@ -81,6 +90,10 @@ pub struct Shell<C> {
     session: Held,
     /// The session view-model version the GUI last showed; `None` before the first copy.
     shown_session: Option<u64>,
+    /// The room list and rooms view-model versions the GUI last showed.
+    shown_rooms: Option<(u64, u64)>,
+    /// The timeline view-model version the GUI last showed.
+    shown_timeline: Option<u64>,
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -102,6 +115,8 @@ impl<C: PhotonCore> Shell<C> {
             gui: IcedFrontend::new(),
             session,
             shown_session: None,
+            shown_rooms: None,
+            shown_timeline: None,
         };
         shell.refresh();
         shell
@@ -135,7 +150,10 @@ impl<C: PhotonCore> Shell<C> {
                 match result.take() {
                     Some(Ok(session)) => {
                         tracing::info!("signed in");
+                        let start = self.core.start_room_list(&session);
                         self.session = Held::SignedIn(session);
+                        self.refresh();
+                        return Task::perform(start, Message::RoomListStarted);
                     }
                     Some(Err(SignInFailed { session, failure })) => {
                         tracing::info!(%failure, "sign-in failed");
@@ -146,7 +164,41 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 Task::none()
             }
+            Message::Tick => {
+                if let Held::SignedIn(session) = &self.session {
+                    self.core.poll_room_list(session);
+                    self.core.pump();
+                }
+                self.refresh();
+                Task::none()
+            }
+            Message::RoomListStarted(result) => {
+                match result {
+                    Ok(()) => tracing::info!("room list opened"),
+                    Err(failure) => tracing::warn!(%failure, "room list not opened"),
+                }
+                Task::none()
+            }
+            Message::OpenRoom(room) => self.open_room(room),
+            Message::RoomOpened(result) => {
+                match result {
+                    Ok(room) => tracing::info!(%room, "room opened"),
+                    Err(failure) => tracing::warn!(%failure, "room not opened"),
+                }
+                Task::none()
+            }
         }
+    }
+
+    /// Show `room`'s timeline now and ask the core to open it, which fills the timeline.
+    fn open_room(&self, room: RoomId) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!(%room, "room ignored: nobody is signed in");
+            return Task::none();
+        };
+        self.core.show_room(Some(room.as_str()));
+        tracing::info!(%room, "opening room");
+        Task::perform(self.core.open_room(session, room), Message::RoomOpened)
     }
 
     /// Hand the form to the core, if nobody is signed in and no sign-in is running.
@@ -173,9 +225,15 @@ impl<C: PhotonCore> Shell<C> {
         lines.into()
     }
 
-    /// A message each time the core asks the UI to wake.
+    /// A message each time the core asks the UI to wake, and a tick while signed in, since
+    /// the room list and timeline arrive only when drained.
     pub fn subscription(&self) -> Subscription<Message> {
-        Subscription::run(core_wakes)
+        let wakes = Subscription::run(core_wakes);
+        if matches!(self.session, Held::SignedIn(_)) {
+            Subscription::batch([wakes, iced::time::every(TICK).map(|_| Message::Tick)])
+        } else {
+            wakes
+        }
     }
 
     /// Copy each view-model the core changed into the GUI.
@@ -187,6 +245,22 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.sign_in().show_session(&session.snapshot());
             self.shown_session = Some(version);
             tracing::debug!(version, "showed session");
+        }
+        let (list, rooms) = (self.core.room_list(), self.core.rooms());
+        let versions = (list.version(), rooms.version());
+        if self.shown_rooms != Some(versions) {
+            self.gui
+                .room_list()
+                .show_rooms(&list.snapshot(), &rooms.snapshot());
+            self.shown_rooms = Some(versions);
+            tracing::debug!(rows = list.snapshot().len(), "showed rooms");
+        }
+        let timeline = self.core.timeline();
+        let version = timeline.version();
+        if self.shown_timeline != Some(version) {
+            self.gui.timeline().show_timeline(&timeline.snapshot());
+            self.shown_timeline = Some(version);
+            tracing::debug!(version, "showed timeline");
         }
     }
 }

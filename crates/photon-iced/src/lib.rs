@@ -4,7 +4,9 @@
 
 pub mod frontend;
 pub mod launch;
+pub mod room_list;
 pub mod shell;
 pub mod sign_in;
+pub mod timeline;
 
 pub use frontend::IcedFrontend;

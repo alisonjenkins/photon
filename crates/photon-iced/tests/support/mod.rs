@@ -5,6 +5,10 @@
 use std::sync::Arc;
 
 use elementium_client::fake::FakeClient;
+use elementium_client::{
+    Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomKind, RoomSummary,
+    Sender, TimelineItem, UnreadCounts,
+};
 use iced::futures::StreamExt;
 use iced_test::runtime::{Action, Task, task};
 use iced_test::simulator;
@@ -83,4 +87,50 @@ pub fn sign_in(shell: &mut Shell<FakeCore>) {
 /// Whether the window shows exactly `text` somewhere.
 pub fn shows(shell: &Shell<FakeCore>, text: &str) -> bool {
     simulator(shell.view()).find(text).is_ok()
+}
+
+pub fn room(id: &str, name: &str) -> RoomSummary {
+    RoomSummary {
+        call: Vec::new(),
+        avatar: None,
+        room_id: id.to_owned(),
+        display_name: name.to_owned(),
+        encrypted: false,
+        unread: UnreadCounts {
+            messages: 0,
+            notifications: 0,
+            highlights: 0,
+        },
+        membership: Membership::Joined,
+        kind: RoomKind::Room,
+    }
+}
+
+/// A text message from Bob, delivered.
+pub fn message_from_bob(id: &str, body: &str) -> TimelineItem {
+    TimelineItem {
+        id: id.to_owned(),
+        body: ItemBody::Event(Box::new(EventItem {
+            event_ref: EventRef::Remote {
+                event_id: format!("${id}"),
+            },
+            sender: Sender {
+                avatar: None,
+                user_id: "@bob:example.org".to_owned(),
+                display_name: Some("Bob".to_owned()),
+            },
+            timestamp_ms: 1_700_000_000_000,
+            content: ItemContent::Text {
+                body: body.to_owned(),
+            },
+            decryption: Decryption::Plain,
+            send_state: None,
+            thread_root: None,
+            thread_replies: 0,
+            in_reply_to: None,
+            reactions: Vec::new(),
+            edited: false,
+            highlighted: false,
+        })),
+    }
 }
