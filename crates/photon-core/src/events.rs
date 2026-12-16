@@ -148,5 +148,6 @@ const fn kind_of(event: &Event) -> &'static str {
         Event::PlaySound { .. } => "play_sound",
         Event::Toast(_) => "toast",
         Event::Open(_) => "open",
+        Event::SaveDiagnostics => "save-diagnostics",
     }
 }
