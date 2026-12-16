@@ -14,8 +14,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_app::client_bridge::{ClientHandle, RoomsState, SignInRequested};
+use elementium_app::client_bridge::{ClientHandle, SignInRequested};
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::room_list::rail::{
@@ -24,6 +25,7 @@ use elementium_app::ui::room_list::rail::{
 use elementium_app::ui::room_list::{RoomNav, RoomSelection};
 use elementium_client::fake::FakeClient;
 use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_api::rooms::RoomRow;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -64,13 +66,22 @@ fn rooms() -> Vec<RoomSummary> {
     ]
 }
 
-fn ids(rooms: Vec<&RoomSummary>) -> Vec<&str> {
-    rooms.into_iter().map(|r| r.room_id.as_str()).collect()
+/// The fixture as the core shows it to the GUI.
+fn rows() -> Vec<RoomRow> {
+    rooms().iter().map(row).collect()
+}
+
+fn row(room: &RoomSummary) -> RoomRow {
+    photon_core::row_of(0, room)
+}
+
+fn ids(rooms: Vec<&RoomRow>) -> Vec<&str> {
+    rooms.into_iter().map(|r| r.id.as_str()).collect()
 }
 
 #[test]
 fn the_rail_lists_people_home_then_top_level_spaces() {
-    let rooms = rooms();
+    let rooms = rows();
     // "!sub" is a child of "!work", so it has no entry of its own, even though the two
     // spaces name each other.
     assert_eq!(
@@ -85,7 +96,7 @@ fn the_rail_lists_people_home_then_top_level_spaces() {
 
 #[test]
 fn people_shows_only_direct_messages() {
-    let rooms = rooms();
+    let rooms = rows();
     assert_eq!(
         ids(visible_rooms(&rooms, &RailEntry::People)),
         ["!ana", "!bo"]
@@ -94,36 +105,38 @@ fn people_shows_only_direct_messages() {
 
 #[test]
 fn home_shows_rooms_in_no_space_and_no_direct_messages() {
-    let rooms = rooms();
+    let rooms = rows();
     assert_eq!(ids(visible_rooms(&rooms, &RailEntry::Home)), ["!lone"]);
 }
 
 #[test]
 fn a_space_shows_its_rooms_and_its_subspaces_rooms_but_no_spaces() {
-    let rooms = rooms();
+    let rooms = rows();
     let work = RailEntry::Space("!work".to_owned());
     assert_eq!(ids(visible_rooms(&rooms, &work)), ["!team", "!design"]);
 }
 
 #[test]
 fn a_space_with_a_child_not_joined_shows_only_what_is_joined() {
-    let rooms = vec![space("!s", "S", &["!unknown"])];
+    let rooms = vec![row(&space("!s", "S", &["!unknown"]))];
     let entry = RailEntry::Space("!s".to_owned());
     assert!(visible_rooms(&rooms, &entry).is_empty());
 }
 
 #[test]
 fn the_badge_sums_the_unread_rooms_of_an_entry() {
-    let rooms = rooms();
+    let rooms = rows();
     let work = rail_unread(&rooms, &RailEntry::Space("!work".to_owned()));
-    assert_eq!((work.notifications, work.highlights), (6, 1));
+    assert_eq!((work.count, work.mentioned, work.unread), (6, true, true));
     let people = rail_unread(&rooms, &RailEntry::People);
-    assert_eq!((people.notifications, people.highlights), (3, 3));
+    assert_eq!((people.count, people.mentioned), (3, true));
+    let home = rail_unread(&rooms, &RailEntry::Home);
+    assert_eq!((home.count, home.mentioned), (1, false));
 }
 
 #[test]
 fn the_heading_names_the_entry() {
-    let rooms = rooms();
+    let rooms = rows();
     assert_eq!(rail_title(&rooms, &RailEntry::People), "People");
     assert_eq!(rail_title(&rooms, &RailEntry::Home), "Home");
     assert_eq!(
@@ -134,7 +147,7 @@ fn the_heading_names_the_entry() {
 
 #[test]
 fn the_rail_moves_one_step_and_stops_at_the_ends() {
-    let entries = rail_entries(&rooms());
+    let entries = rail_entries(&rows());
     let work = RailEntry::Space("!work".to_owned());
     assert_eq!(rail_moved(&entries, &RailEntry::Home, true), work);
     assert_eq!(rail_moved(&entries, &work, true), work);
@@ -181,7 +194,9 @@ fn signed_in_app() -> App {
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
         }));
-    assert!(run_until(&mut app, |w| w.resource::<RoomsState>().loaded));
+    assert!(run_until(&mut app, |w| {
+        w.resource::<BevyFrontend>().shown_rooms().state().loaded
+    }));
     app
 }
 

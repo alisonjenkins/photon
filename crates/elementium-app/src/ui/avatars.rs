@@ -67,6 +67,12 @@ pub struct AvatarImage(pub String);
 /// last among the avatar's children so it draws on top.
 #[must_use]
 pub fn picture_layer(media: Option<&Media>, radius: BorderRadius) -> impl Bundle {
+    picture_of(media.map(Media::key), radius)
+}
+
+/// [`picture_layer`] for a picture known by its `mxc://` key.
+#[must_use]
+pub fn picture_of(key: Option<&str>, radius: BorderRadius) -> impl Bundle {
     (
         Node {
             position_type: PositionType::Absolute,
@@ -77,11 +83,7 @@ pub fn picture_layer(media: Option<&Media>, radius: BorderRadius) -> impl Bundle
             border_radius: radius,
             ..default()
         },
-        AvatarImage(
-            media
-                .map(|media| media.key().to_owned())
-                .unwrap_or_default(),
-        ),
+        AvatarImage(key.unwrap_or_default().to_owned()),
     )
 }
 

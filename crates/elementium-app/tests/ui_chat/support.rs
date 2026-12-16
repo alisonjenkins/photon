@@ -70,6 +70,11 @@ pub fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
     }
 }
 
+/// `summary` as the core's room list shows it to the GUI.
+pub fn row(summary: &RoomSummary) -> photon_api::rooms::RoomRow {
+    photon_core::row_of(0, summary)
+}
+
 pub fn fake() -> FakeClient {
     FakeClient::new()
         .with_account(USER, PASSWORD)

@@ -59,13 +59,13 @@ impl RoomListView for RoomListPanel {
 }
 
 use bevy::prelude::*;
-use elementium_client::RoomSummary;
 use photon_api::frontend::RoomListView;
-use photon_api::rooms::{RoomRow, RoomsVm};
+use photon_api::rooms::{RoomRow, RoomsVm, UnreadBadge};
 
 use crate::call::CallStatus;
 use crate::call::controls::ControlsStatus;
-use crate::client_bridge::{AuthState, OpenRoomRequested, RoomOpenState, RoomsState};
+use crate::client_bridge::{AuthState, OpenRoomRequested, RoomOpenState};
+use crate::frontend::ShownRooms;
 use crate::ui::call_bar::open_room_id;
 use crate::ui::call_bar::view_model;
 use crate::ui::fit::PlacedChat;
@@ -99,19 +99,34 @@ pub struct RoomSelection {
 /// The text of one row: the name, then the unread count when there is one, or "unread" for
 /// messages that do not notify.
 #[must_use]
-pub fn row_label(room: &RoomSummary) -> String {
-    let unread = room.unread.notifications.max(room.unread.highlights);
+pub fn row_label(room: &RoomRow) -> String {
+    let unread = badge_count(room.unread).max(room.mentions);
     if unread == 0 {
-        if room.unread.is_unread() {
-            format!("{}  (unread)", room.display_name)
+        if is_unread(room) {
+            format!("{}  (unread)", room.name)
         } else {
-            room.display_name.clone()
+            room.name.to_string()
         }
-    } else if room.unread.highlights > 0 {
-        format!("{}  ({unread} unread, mentioned)", room.display_name)
+    } else if room.mentions > 0 {
+        format!("{}  ({unread} unread, mentioned)", room.name)
     } else {
-        format!("{}  ({unread} unread)", room.display_name)
+        format!("{}  ({unread} unread)", room.name)
     }
+}
+
+/// The count a badge shows: 0 for none or a dot.
+#[must_use]
+pub const fn badge_count(badge: UnreadBadge) -> u32 {
+    match badge {
+        UnreadBadge::Count(count) => count,
+        UnreadBadge::None | UnreadBadge::Dot => 0,
+    }
+}
+
+/// Whether a room has anything new, notifying or not.
+#[must_use]
+pub fn is_unread(room: &RoomRow) -> bool {
+    room.unread != UnreadBadge::None || room.mentions > 0
 }
 
 /// Whether the room list shows: while signed in, and in a call only when the window keeps room
@@ -124,27 +139,26 @@ pub const fn room_list_shown(signed_in: bool, in_call: bool, room_beside_call: b
 /// The names listed under a room with a call going: each person's display name, or the
 /// local part of their id when they have none. Empty when no call is going.
 #[must_use]
-pub fn call_names(room: &RoomSummary) -> Vec<String> {
+pub fn call_names(room: &RoomRow) -> Vec<String> {
     room.call
         .iter()
-        .map(|member| {
-            member.display_name.clone().unwrap_or_else(|| {
-                let id = member.user_id.trim_start_matches('@');
-                id.split_once(':').map_or(id, |(local, _)| local).to_owned()
-            })
-        })
+        .map(|person| person.name.to_string())
         .collect()
 }
 
 /// The room `nav` moves the selection to, or `None` when the list is empty or `nav` is
 /// [`RoomNav::Activate`] or a rail move. Moving past either end stops there.
 #[must_use]
-pub fn moved_to<'a, R: std::borrow::Borrow<RoomSummary>>(
+pub fn moved_to<'a, R: std::borrow::Borrow<RoomRow>>(
     rooms: &'a [R],
     selected: Option<&str>,
     nav: RoomNav,
-) -> Option<&'a RoomSummary> {
-    let current = selected.and_then(|id| rooms.iter().position(|room| room.borrow().room_id == id));
+) -> Option<&'a RoomRow> {
+    let current = selected.and_then(|id| {
+        rooms
+            .iter()
+            .position(|room| room.borrow().id.as_str() == id)
+    });
     let last = rooms.len().checked_sub(1)?;
     let index = match (nav, current) {
         (RoomNav::Activate | RoomNav::RailUp | RoomNav::RailDown, _) => return None,
@@ -182,13 +196,17 @@ impl RoomStep {
 /// With no room open (or one the list does not show), Next starts at the top and Previous at
 /// the bottom. Moving past either end stops there, like Discord and Slack.
 #[must_use]
-pub fn step_room<'a, R: std::borrow::Borrow<RoomSummary>>(
+pub fn step_room<'a, R: std::borrow::Borrow<RoomRow>>(
     rooms: &'a [R],
     open: Option<&str>,
     step: RoomStep,
-) -> Option<&'a RoomSummary> {
-    let current = open.and_then(|id| rooms.iter().position(|room| room.borrow().room_id == id));
-    let unread = |room: &&R| room.borrow().unread.is_unread();
+) -> Option<&'a RoomRow> {
+    let current = open.and_then(|id| {
+        rooms
+            .iter()
+            .position(|room| room.borrow().id.as_str() == id)
+    });
+    let unread = |room: &&R| is_unread(room.borrow());
     let found = match (step, current) {
         (RoomStep::Next, None) => rooms.first(),
         (RoomStep::Previous, None) => rooms.last(),
@@ -311,7 +329,7 @@ fn step_rooms(
     keys: Res<ButtonInput<KeyCode>>,
     keymap: Res<Keymap>,
     (auth, panels, open): (Res<AuthState>, Res<OpenPanels>, Res<RoomOpenState>),
-    (rooms, rail): (Res<RoomsState>, Res<RailSelection>),
+    (rooms, rail): (ShownRooms, Res<RailSelection>),
     mut selection: ResMut<RoomSelection>,
     mut opens: MessageWriter<OpenRoomRequested>,
 ) {
@@ -324,12 +342,12 @@ fn step_rooms(
     else {
         return;
     };
-    let visible = visible_rooms(&rooms.rooms, &rail.entry);
+    let visible = visible_rooms(rooms.rows(), &rail.entry);
     if let Some(room) = step_room(&visible, open_room_id(&open), step) {
         tracing::debug!(?step, "room shortcut");
-        selection.room_id = Some(room.room_id.clone());
+        selection.room_id = Some(room.id.to_string());
         opens.write(OpenRoomRequested {
-            room_id: room.room_id.clone(),
+            room_id: room.id.to_string(),
         });
     }
 }
@@ -338,7 +356,7 @@ fn step_rooms(
 #[allow(clippy::needless_pass_by_value)]
 fn navigate(
     mut nav: MessageReader<RoomNav>,
-    rooms: Res<RoomsState>,
+    rooms: ShownRooms,
     mut rail: ResMut<RailSelection>,
     mut selection: ResMut<RoomSelection>,
     mut open: MessageWriter<OpenRoomRequested>,
@@ -347,7 +365,7 @@ fn navigate(
         match action {
             RoomNav::RailUp | RoomNav::RailDown => {
                 let down = *action == RoomNav::RailDown;
-                let next = rail_moved(&rail_entries(&rooms.rooms), &rail.entry, down);
+                let next = rail_moved(&rail_entries(rooms.rows()), &rail.entry, down);
                 rail.set_if_neq(RailSelection { entry: next });
             }
             RoomNav::Activate => {
@@ -356,61 +374,71 @@ fn navigate(
                 }
             }
             RoomNav::Up | RoomNav::Down | RoomNav::First | RoomNav::Last => {
-                keep_in_view(&rooms, &mut rail, &mut selection);
-                let visible = visible_rooms(&rooms.rooms, &rail.entry);
+                keep_in_view(rooms.rows(), &mut rail, &mut selection);
+                let visible = visible_rooms(rooms.rows(), &rail.entry);
                 if let Some(room) = moved_to(&visible, selection.room_id.as_deref(), *action) {
-                    selection.room_id = Some(room.room_id.clone());
+                    selection.room_id = Some(room.id.to_string());
                 }
             }
         }
     }
-    keep_in_view(&rooms, &mut rail, &mut selection);
+    keep_in_view(rooms.rows(), &mut rail, &mut selection);
 }
 
 /// A space that left the rail falls back to Home, and a room the shown entry no longer holds
 /// cannot stay selected. Writes only on a change, so change detection stays quiet.
 fn keep_in_view(
-    rooms: &RoomsState,
+    rooms: &[RoomRow],
     rail: &mut ResMut<RailSelection>,
     selection: &mut ResMut<RoomSelection>,
 ) {
-    if !rail_entries(&rooms.rooms).contains(&rail.entry) {
+    if !rail_entries(rooms).contains(&rail.entry) {
         rail.entry = rail::RailEntry::Home;
     }
     if let Some(id) = &selection.room_id
-        && !visible_rooms(&rooms.rooms, &rail.entry)
+        && !visible_rooms(rooms, &rail.entry)
             .iter()
-            .any(|room| room.room_id == *id)
+            .any(|room| room.id.as_str() == id)
     {
         selection.room_id = None;
     }
 }
 
+/// A joined room row with nothing unread and no call, for unit tests.
+#[cfg(test)]
+pub(crate) fn test_row(id: &str, name: &str) -> RoomRow {
+    use photon_api::RoomId;
+    use photon_api::rooms::{Membership, RoomKind};
+
+    RoomRow {
+        id: RoomId::new(id),
+        name: name.into(),
+        membership: Membership::Joined,
+        kind: RoomKind::Room,
+        unread: UnreadBadge::None,
+        mentions: 0,
+        avatar: None,
+        call: [].into(),
+        order_key: 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use elementium_client::{Membership, RoomKind, UnreadCounts};
+    use photon_api::rooms::UnreadBadge;
 
-    use super::{RoomStep, RoomSummary, room_list_shown, row_label, step_room};
+    use super::{RoomRow, RoomStep, room_list_shown, row_label, step_room, test_row};
 
-    fn room(id: &str, unread: u64) -> RoomSummary {
-        RoomSummary {
-            call: Vec::new(),
-            avatar: None,
-            room_id: id.to_owned(),
-            display_name: id.to_owned(),
-            encrypted: false,
-            unread: UnreadCounts {
-                messages: 0,
-                notifications: unread,
-                highlights: 0,
-            },
-            membership: Membership::Joined,
-            kind: RoomKind::Room,
+    fn room(id: &str, unread: u32) -> RoomRow {
+        let mut row = test_row(id, id);
+        if unread > 0 {
+            row.unread = UnreadBadge::Count(unread);
         }
+        row
     }
 
-    fn id(found: Option<&RoomSummary>) -> Option<String> {
-        Some(found?.room_id.clone())
+    fn id(found: Option<&RoomRow>) -> Option<String> {
+        Some(found?.id.to_string())
     }
 
     #[test]
@@ -438,10 +466,7 @@ mod tests {
             id(step_room(&rooms, Some("gone"), RoomStep::Next)),
             Some("a".to_owned())
         );
-        assert_eq!(
-            id(step_room::<RoomSummary>(&[], None, RoomStep::Next)),
-            None
-        );
+        assert_eq!(id(step_room::<RoomRow>(&[], None, RoomStep::Next)), None);
     }
 
     #[test]
@@ -479,7 +504,7 @@ mod tests {
     #[test]
     fn a_room_with_messages_that_do_not_notify_still_reads_as_unread() {
         let mut quiet = room("quiet", 0);
-        quiet.unread.messages = 3;
+        quiet.unread = UnreadBadge::Dot;
         assert_eq!(row_label(&quiet), "quiet  (unread)");
         assert_eq!(row_label(&room("read", 0)), "read");
         let rooms = [room("a", 0), quiet, room("c", 0)];
@@ -492,7 +517,8 @@ mod tests {
     #[test]
     fn a_mention_the_server_could_not_count_still_shows_a_count() {
         let mut encrypted = room("e2ee", 0);
-        encrypted.unread.highlights = 1;
+        encrypted.unread = UnreadBadge::Dot;
+        encrypted.mentions = 1;
         assert_eq!(row_label(&encrypted), "e2ee  (1 unread, mentioned)");
     }
 

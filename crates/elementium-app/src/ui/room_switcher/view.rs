@@ -6,7 +6,8 @@ use bevy::ui::UiTargetCamera;
 
 use super::{RoomSwitcher, switcher_label};
 use crate::call::CallStatus;
-use crate::client_bridge::{AuthState, RoomsState};
+use crate::client_bridge::AuthState;
+use crate::frontend::ShownRooms;
 use crate::ui::call_bar::held_call_room;
 use crate::ui::fit::FitToView;
 use crate::ui::focus::OpenPanels;
@@ -132,24 +133,24 @@ fn spawn_view(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_rows(
-    rooms: Res<RoomsState>,
+    mut rooms: ShownRooms,
     switcher: Res<RoomSwitcher>,
     call: Res<CallStatus>,
     mut rows: Query<(&Row, &Children, &mut BackgroundColor, &mut BorderColor)>,
     mut texts: Query<&mut Text>,
 ) {
-    if !(rooms.is_changed() || switcher.is_changed() || call.is_changed()) {
+    if !(rooms.changed() || switcher.is_changed() || call.is_changed()) {
         return;
     }
     let selected = switcher
         .selected
         .as_deref()
-        .and_then(|id| rooms.rooms.iter().position(|room| room.room_id == id));
-    let start = window_start(rooms.rooms.len(), selected, ROWS);
+        .and_then(|id| rooms.rows().iter().position(|room| room.id.as_str() == id));
+    let start = window_start(rooms.rows().len(), selected, ROWS);
     let call_room = held_call_room(&call);
     for (Row(slot), children, mut fill, mut border) in &mut rows {
         let index = start.saturating_add(*slot);
-        let room = rooms.rooms.get(index);
+        let room = rooms.rows().get(index);
         let label = room.map_or_else(String::new, |room| switcher_label(room, call_room));
         let highlighted = room.is_some() && selected == Some(index);
         fill.0 = if highlighted {
