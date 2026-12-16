@@ -16,21 +16,19 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use photon_bevy::client_bridge::{
-    ClientHandle, OpenRoomRequested, RoomOpenState, SignInRequested,
-};
+use elementium_client::fake::FakeClient;
+use elementium_client::{Membership, RoomSummary, UnreadCounts};
+use photon_api::settings::{Control, SettingsApi};
+use photon_bevy::client_bridge::{ClientHandle, OpenRoomRequested, RoomOpenState, SignInRequested};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::notifications::NotificationPlugin;
 use photon_bevy::runtime::RuntimePlugin;
+use photon_bevy::settings::SettingsDir;
 use photon_bevy::settings::sections::calls::{CallLook, SpeakingLook};
-use photon_bevy::settings::{SettingsDir, SettingsPages};
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::focus::{FocusStop, OpenPanels, UiFocus};
 use photon_bevy::ui::settings::{OpenSettingsRequested, SettingsScreen};
-use elementium_client::fake::FakeClient;
-use elementium_client::{Membership, RoomSummary, UnreadCounts};
-use photon_api::settings::{Control, SettingsApi};
 use photon_core::settings::{FsStorage, SettingsService};
 
 const USER: &str = "@tester1:example.org";
@@ -142,8 +140,11 @@ fn settings_open(world: &World) -> bool {
 
 fn page_index(app: &App, id: &str) -> usize {
     app.world()
-        .resource::<SettingsPages>()
-        .position(id)
+        .resource::<BevyFrontend>()
+        .shown_settings()
+        .pages()
+        .iter()
+        .position(|page| page.info.id == id)
         .expect("the page is listed")
 }
 
@@ -158,7 +159,8 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
     assert_eq!(app.world().resource::<UiFocus>().stop, FocusStop::Settings);
     let ids: Vec<_> = app
         .world()
-        .resource::<SettingsPages>()
+        .resource::<BevyFrontend>()
+        .shown_settings()
         .pages()
         .iter()
         .map(|page| page.info.id)
@@ -187,14 +189,15 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
     assert_eq!(ids, expected);
     let account = app
         .world()
-        .resource::<SettingsPages>()
+        .resource::<BevyFrontend>()
+        .shown_settings()
         .page("account")
         .cloned();
     assert!(
-        account
-            .is_some_and(|page| page.rows.iter().any(
-                |row| row.control == photon_bevy::settings::Control::Value(USER.to_owned())
-            )),
+        account.is_some_and(|page| page
+            .rows
+            .iter()
+            .any(|row| row.control == photon_bevy::settings::Control::Value(USER.to_owned()))),
         "the account page names who is signed in"
     );
 

@@ -72,7 +72,8 @@ mod tests {
         app.update();
         assert!(
             app.world()
-                .resource::<crate::settings::SettingsPages>()
+                .resource::<crate::frontend::BevyFrontend>()
+                .shown_settings()
                 .page("account")
                 .is_some(),
             "the core's account page is shown"

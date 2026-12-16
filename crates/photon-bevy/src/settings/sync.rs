@@ -1,31 +1,32 @@
-//! The pages the core already owns, shown on the screen this app still draws from
-//! [`SettingsPages`], until the screen reads [`SettingsApi::settings`] itself.
-//!
-//! Each frame the core's pages changed, their rows are copied into [`SettingsPages`]; an edit
-//! to one of them goes to [`SettingsApi::edit_setting`]. Pages this app keeps are untouched.
+//! The settings screen and the core: the core's pages go to the GUI's [`SettingsView`], and
+//! the user's changes go back through [`SettingsApi::edit_setting`].
 
 use bevy::prelude::*;
+use photon_api::Frontend;
+use photon_api::frontend::SettingsView;
 use photon_api::settings::SettingsApi;
 
-use super::{SettingEdited, SettingsPages, publish_rows};
+use super::SettingEdited;
 use crate::client_bridge::ClientHandle;
+use crate::frontend::BevyFrontend;
 
-/// Copies the core's pages into [`SettingsPages`] and sends their edits back to the core.
-/// Added by [`super::SettingsPlugin`]; does nothing without a [`ClientHandle`].
+/// Shows the core's pages and sends the screen's edits to the core. Added by
+/// [`super::SettingsPlugin`]; does nothing without a [`ClientHandle`].
 #[derive(Debug, Default, Clone, Copy)]
-pub struct CorePagesPlugin;
+pub struct CoreSettingsPlugin;
 
-impl Plugin for CorePagesPlugin {
+impl Plugin for CoreSettingsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (edit, publish).chain());
+        app.init_resource::<BevyFrontend>()
+            .add_systems(Update, (edit, show).chain());
     }
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn publish(
+fn show(
     client: Option<Res<ClientHandle>>,
-    mut pages: ResMut<SettingsPages>,
+    mut gui: ResMut<BevyFrontend>,
     mut seen: Local<Option<u64>>,
 ) {
     let Some(client) = client else {
@@ -37,12 +38,8 @@ fn publish(
         return;
     }
     *seen = Some(version);
-    for page in settings.snapshot().pages.iter() {
-        if pages.page(page.info.id).is_none() {
-            pages.add(page.info);
-        }
-        publish_rows(&mut pages, page.info.id, page.rows.clone());
-    }
+    tracing::debug!(version, "settings shown");
+    gui.settings().show_settings(&settings.snapshot());
 }
 
 // Bevy systems take their parameters by value.
@@ -52,13 +49,11 @@ fn edit(client: Option<Res<ClientHandle>>, mut edits: MessageReader<SettingEdite
         edits.clear();
         return;
     };
-    let core = client.core();
-    let owned = core.settings().snapshot();
     for edit in edits.read() {
-        if !owned.pages.iter().any(|page| page.info.id == edit.page) {
-            continue;
-        }
-        if let Err(error) = core.edit_setting(edit.page, edit.row, edit.edit.clone()) {
+        if let Err(error) = client
+            .core()
+            .edit_setting(edit.page, edit.row, edit.edit.clone())
+        {
             tracing::warn!(
                 page = edit.page,
                 row = edit.row,
@@ -92,8 +87,11 @@ mod tests {
 
     fn desktop_toggle(app: &App) -> Option<Control> {
         app.world()
-            .resource::<SettingsPages>()
-            .page("notifications")?
+            .resource::<BevyFrontend>()
+            .shown_settings()
+            .pages()
+            .iter()
+            .find(|page| page.info.id == "notifications")?
             .rows
             .iter()
             .find(|row| row.id == "desktop")
@@ -101,7 +99,7 @@ mod tests {
     }
 
     #[test]
-    fn the_cores_pages_show_and_an_edit_to_one_reaches_the_core() {
+    fn the_gui_shows_the_cores_pages_and_an_edit_reaches_the_core() {
         let mut app = app();
         assert_eq!(desktop_toggle(&app), Some(Control::Toggle(true)));
 
@@ -111,22 +109,11 @@ mod tests {
             edit: Edit::Toggle(false),
         });
         app.update();
-        app.update();
 
-        assert_eq!(desktop_toggle(&app), Some(Control::Toggle(false)));
-        let core = app.world().resource::<ClientHandle>().core().clone();
-        let page = core
-            .settings()
-            .snapshot()
-            .pages
-            .iter()
-            .find(|page| page.info.id == "notifications")
-            .cloned()
-            .expect("the core keeps the notifications page");
-        assert!(
-            page.rows
-                .iter()
-                .any(|row| row.control == Control::Toggle(false))
+        assert_eq!(
+            desktop_toggle(&app),
+            Some(Control::Toggle(false)),
+            "the edit and the page it changed land in the same frame"
         );
     }
 }

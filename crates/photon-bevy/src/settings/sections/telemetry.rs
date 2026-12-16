@@ -74,7 +74,8 @@ mod tests {
     use photon_core::FakePort;
 
     use super::*;
-    use crate::settings::{SettingEdited, SettingsPages, SettingsPlugin};
+    use crate::frontend::BevyFrontend;
+    use crate::settings::{SettingEdited, SettingsPlugin};
 
     fn app_sending_to(endpoint: Option<&str>) -> App {
         let mut app = App::new();
@@ -90,7 +91,8 @@ mod tests {
 
     fn sending(app: &App) -> Option<Control> {
         app.world()
-            .resource::<SettingsPages>()
+            .resource::<BevyFrontend>()
+            .shown_settings()
             .page("telemetry")
             .and_then(|page| page.rows.iter().find(|row| row.id == "otlp"))
             .map(|row| row.control.clone())
