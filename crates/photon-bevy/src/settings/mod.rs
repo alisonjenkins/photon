@@ -18,7 +18,6 @@ pub mod sync;
 use bevy::prelude::*;
 
 pub use pages::{Control, Edit, Page, PageInfo, Row, RowAction, SettingEdited};
-pub use store::SettingsDir;
 
 /// The settings screen's link to the core: its pages in, the user's edits out. No rendering.
 #[derive(Debug, Default, Clone, Copy)]
@@ -26,8 +25,7 @@ pub struct SettingsPlugin;
 
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<SettingsDir>()
-            .add_message::<SettingEdited>()
+        app.add_message::<SettingEdited>()
             .add_plugins(sync::CoreSettingsPlugin);
     }
 }

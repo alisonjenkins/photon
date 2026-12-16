@@ -4,16 +4,9 @@
 //! platform's storage it uses. In the browser each file is a `localStorage` key of the same
 //! name ([`crate::platform::read_session_meta`]).
 
-use std::path::{Path, PathBuf};
-
-use bevy::prelude::*;
+use std::path::Path;
 
 use photon_core::settings::SettingsStorage;
-
-/// The folder the settings' files are kept in. `None` keeps them in memory only, as in tests
-/// and on a system with no data directory.
-#[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
-pub struct SettingsDir(pub Option<PathBuf>);
 
 /// The platform's session metadata: files on disk, `localStorage` in the browser.
 #[derive(Debug, Default, Clone, Copy)]

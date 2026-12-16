@@ -24,7 +24,6 @@ use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::notifications::NotificationPlugin;
 use photon_bevy::runtime::RuntimePlugin;
-use photon_bevy::settings::SettingsDir;
 use photon_bevy::settings::sections::calls::{CallLook, SpeakingLook};
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::focus::{FocusStop, OpenPanels, UiFocus};
@@ -53,15 +52,14 @@ fn fake() -> FakeClient {
 
 fn app_over(client: &FakeClient, dir: Option<&Path>) -> App {
     let mut app = App::new();
-    app.insert_resource(SettingsDir(dir.map(Path::to_path_buf)))
-        .add_plugins((
-            MinimalPlugins,
-            RuntimePlugin,
-            ChatLogicPlugin,
-            NotificationPlugin,
-        ))
-        .insert_resource(handle_over(client, dir))
-        .init_resource::<ButtonInput<KeyCode>>();
+    app.add_plugins((
+        MinimalPlugins,
+        RuntimePlugin,
+        ChatLogicPlugin,
+        NotificationPlugin,
+    ))
+    .insert_resource(handle_over(client, dir))
+    .init_resource::<ButtonInput<KeyCode>>();
     app
 }
 
