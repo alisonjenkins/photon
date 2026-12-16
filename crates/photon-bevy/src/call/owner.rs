@@ -25,7 +25,7 @@ use super::mic_muted::MicMutedRes;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::RemoteMediaRes;
 use super::tiles::TileRoster;
-use super::{CallJoinRequested, CallPlugin, CallStatus};
+use super::{CallJoinRequested, CallPlugin, CallStatus, CoreCallStatus};
 use crate::client_bridge::ClientHandle;
 use crate::frontend::BevyFrontend;
 use crate::runtime::AsyncBridge;
@@ -52,6 +52,18 @@ impl CallOwner {
             builder,
             status: Arc::new(CallShared::new()),
         }
+    }
+
+    /// Where the call stands, read from the core's service: the one copy of it.
+    #[must_use]
+    pub fn call(&self) -> CoreCallStatus {
+        self.status.detail().1.call
+    }
+
+    /// The core's call service this owner hands requests to.
+    #[must_use]
+    pub const fn shared(&self) -> &Arc<CallShared> {
+        &self.status
     }
 }
 
