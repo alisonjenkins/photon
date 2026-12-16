@@ -13,6 +13,63 @@ use crate::session::{BoxFuture, Session, SignedIn};
 use crate::share::{SharePromptVm, ShareVm};
 use crate::{Observable, RoomId, UserId, Volume};
 
+/// How a call tile shows that its person is speaking. Chosen on the calls settings page.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum SpeakingLook {
+    /// The edge lights in the accent with a soft glow outside it.
+    #[default]
+    Glow,
+    /// The edge lights, with no glow.
+    Edge,
+    /// Only the dot in the name pill lights.
+    Off,
+}
+
+impl SpeakingLook {
+    /// Every look, in the order the page offers them.
+    pub const ALL: [Self; 3] = [Self::Glow, Self::Edge, Self::Off];
+
+    /// The look's name on the page.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Glow => "Glow",
+            Self::Edge => "Edge",
+            Self::Off => "Dot only",
+        }
+    }
+
+    /// Whether the tile's edge lights.
+    #[must_use]
+    pub const fn lights_edge(self) -> bool {
+        matches!(self, Self::Glow | Self::Edge)
+    }
+
+    /// Whether the glow outside the edge shows.
+    #[must_use]
+    pub const fn glows(self) -> bool {
+        matches!(self, Self::Glow)
+    }
+}
+
+/// What the user chose on the calls settings page that a GUI draws or applies itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallPrefs {
+    /// How a call tile shows that its person is speaking.
+    pub speaking: SpeakingLook,
+    /// Decode the camera's JPEG pictures on the GPU, where the GUI can.
+    pub gpu_jpeg_decode: bool,
+}
+
+impl Default for CallPrefs {
+    fn default() -> Self {
+        Self {
+            speaking: SpeakingLook::default(),
+            gpu_jpeg_decode: true,
+        }
+    }
+}
+
 /// Why a call failed, in a form a GUI can match on. The `Display` text is for the user; the
 /// cause, with whatever detail the server gave, is in the core's log and never here.
 #[derive(Debug, Clone, PartialEq, Eq)]
