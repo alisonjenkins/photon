@@ -13,6 +13,18 @@ impl CanModerate {
     }
 }
 
+/// The user may change the room's name and topic. Carried by a room row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CanEditRoom(());
+
+impl CanEditRoom {
+    #[cfg(any(test, feature = "implementor"))]
+    #[must_use]
+    pub const fn granted() -> Self {
+        Self(())
+    }
+}
+
 /// The user may delete a message. Carried by a timeline row that can be deleted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CanRedact(());

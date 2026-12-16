@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::{OwnedMxcUri, RoomId};
 use matrix_sdk::{Client, Room, RoomState};
@@ -127,6 +128,8 @@ pub enum RoomKind {
 pub struct RoomPowers {
     /// May kick and ban people.
     pub moderate: bool,
+    /// May change the room's name and topic.
+    pub edit_room: bool,
 }
 
 /// One row of the room list. The key is `room_id`.
@@ -230,6 +233,8 @@ async fn room_powers(room: &Room) -> RoomPowers {
     let me = room.own_user_id();
     RoomPowers {
         moderate: levels.user_can_kick(me) && levels.user_can_ban(me),
+        edit_room: levels.user_can_send_state(me, StateEventType::RoomName)
+            && levels.user_can_send_state(me, StateEventType::RoomTopic),
     }
 }
 
