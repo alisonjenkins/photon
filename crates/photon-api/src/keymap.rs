@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 /// What the core offers for this area. Methods arrive with the lane that moves the area.
-pub trait KeymapApi {}
+pub trait KeymapApi: Sized {}
 
 /// Which key a chord's "Ctrl" is, and how chords are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]

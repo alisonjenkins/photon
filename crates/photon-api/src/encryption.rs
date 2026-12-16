@@ -259,7 +259,7 @@ impl fmt::Display for EncryptionFailure {
 impl std::error::Error for EncryptionFailure {}
 
 /// Verification and recovery. Every method needs the signed-in session token.
-pub trait EncryptionApi {
+pub trait EncryptionApi: Sized {
     fn encryption(&self) -> &Observable<EncryptionVm>;
 
     /// Read the encryption status again.

@@ -123,7 +123,7 @@ closes a PR; tasks between two PR markers land together.
 
 - [ ] T046 [P] [US4] trybuild cases in `photon-api/tests/ui/`: send while signed out; mute before join; `RoomId` as `EventId`; redact without `CanRedact`; GUI implementing `PhotonCore` (lands with the lane that adds each type)
 - [ ] T047 [P] [US4] Capability tokens `CanRedact`, `CanModerate`, `CanEditRoom` created from power levels in core, carried in rows
-- [ ] T048 [US4] SC-006: release-build check that contract calls are direct (`cargo asm` or a `#[inline]`/no-`dyn` audit test listing every `dyn` in `photon-api`, expected empty) **PR**
+- [x] T048 [US4] SC-006: release-build check that contract calls are direct (`cargo asm` or a `#[inline]`/no-`dyn` audit test listing every `dyn` in `photon-api`, expected empty) **PR**
 
 ---
 

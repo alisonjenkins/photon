@@ -17,4 +17,4 @@ impl SoundId {
 }
 
 /// What the core offers for this area. Methods arrive with the lane that moves the area.
-pub trait SoundsApi {}
+pub trait SoundsApi: Sized {}
