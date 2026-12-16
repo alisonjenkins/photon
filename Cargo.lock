@@ -9316,6 +9316,7 @@ dependencies = [
  "elementium-web",
  "futures-channel",
  "futures-util",
+ "getrandom 0.4.4",
  "photon-api",
  "serde",
  "serde_json",

@@ -15,6 +15,8 @@ pub mod keymap;
 pub mod links;
 mod mentions;
 pub mod notifications;
+#[cfg(target_os = "linux")]
+pub mod obs;
 pub mod paths;
 pub mod present;
 mod rooms;
@@ -95,6 +97,8 @@ pub struct Core<P> {
     events: Arc<Events>,
     account: Arc<AccountPage>,
     calls_page: Arc<CallsPage>,
+    #[cfg(target_os = "linux")]
+    obs_page: Arc<settings::sections::obs::ObsPage>,
 }
 
 impl<P> Core<P> {
@@ -106,6 +110,8 @@ impl<P> Core<P> {
         let events = Arc::new(Events::new(Arc::clone(&settings)));
         let account = Arc::new(AccountPage::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
+        #[cfg(target_os = "linux")]
+        let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
         let core = Self {
             port,
             settings,
@@ -125,6 +131,8 @@ impl<P> Core<P> {
             events,
             account,
             calls_page,
+            #[cfg(target_os = "linux")]
+            obs_page,
         };
         (core, Session::signed_out())
     }
@@ -138,6 +146,8 @@ impl<P> Core<P> {
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));
+        #[cfg(target_os = "linux")]
+        self.obs_page.use_settings(Arc::clone(&settings));
         Self { settings, ..self }
     }
 
@@ -166,6 +176,14 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn calls(&self) -> &Arc<CallShared> {
         &self.calls
+    }
+
+    /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the
+    /// secret store and a runtime with [`settings::sections::obs::ObsPage::start`].
+    #[cfg(target_os = "linux")]
+    #[must_use]
+    pub const fn obs(&self) -> &Arc<settings::sections::obs::ObsPage> {
+        &self.obs_page
     }
 
     #[must_use]
@@ -528,6 +546,13 @@ impl<P> SettingsApi for Core<P> {
         if page == calls_page::PAGE.id {
             if let Some(surface) = self.calls_page.edit(row, &edit)? {
                 self.events.push(Event::Open(surface));
+            }
+            return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        if page == settings::sections::obs::PAGE.id {
+            if let Some(text) = self.obs_page.edit(row, &edit)? {
+                self.events.push(Event::Copy(text));
             }
             return Ok(());
         }

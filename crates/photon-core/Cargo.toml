@@ -34,6 +34,10 @@ tokio = { workspace = true }
 # The data directory the client's store and session file live in (paths.rs).
 dirs = "7.0.0"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Makes the OBS stream key (obs/keys.rs).
+getrandom = "0.4"
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen-futures = "0.4"
 elementium-web = { path = "../elementium-web" }
