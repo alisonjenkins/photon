@@ -1,0 +1,13 @@
+[package]
+name = "photon-iced"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Photon on iced: the spec 016 spike that tries a second GUI against the same core"
+
+[dependencies]
+photon-api = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

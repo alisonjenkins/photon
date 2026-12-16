@@ -8704,6 +8704,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "photon-iced"
+version = "0.1.0"
+dependencies = [
+ "photon-api",
+ "tracing",
+]
+
+[[package]]
 name = "pin-project"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

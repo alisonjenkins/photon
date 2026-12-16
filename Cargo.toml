@@ -17,6 +17,7 @@ members = [
     "crates/elementium-web",
     "crates/photon-api",
     "crates/photon-core",
+    "crates/photon-iced",
 ]
 # Patched third-party crates (see vendor/README.md), built as dependencies, not members.
 exclude = ["vendor"]

@@ -1,0 +1,84 @@
+//! The iced GUI as a `photon_api::Frontend`.
+//!
+//! Each spike task replaces one area's `Unsupported<NotYetBuilt>` here with the real view.
+
+use photon_api::Frontend;
+use photon_api::frontend::{NotYetBuilt, Unsupported};
+
+/// An area the iced GUI does not draw yet.
+type Unbuilt = Unsupported<NotYetBuilt>;
+
+/// The iced GUI: the latest view-model of every area it draws, for `view()` to render.
+#[derive(Debug, Default)]
+pub struct IcedFrontend {
+    sign_in: Unbuilt,
+    room_list: Unbuilt,
+    timeline: Unbuilt,
+    composer: Unbuilt,
+    encryption: Unbuilt,
+    call: Unbuilt,
+    screen_share: Unbuilt,
+    settings: Unbuilt,
+    notifications: Unbuilt,
+    keymap: Unbuilt,
+}
+
+impl IcedFrontend {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl Frontend for IcedFrontend {
+    type SignIn = Unbuilt;
+    type RoomList = Unbuilt;
+    type Timeline = Unbuilt;
+    type Composer = Unbuilt;
+    type Encryption = Unbuilt;
+    type Call = Unbuilt;
+    type ScreenShare = Unbuilt;
+    type Settings = Unbuilt;
+    type Notifications = Unbuilt;
+    type Keymap = Unbuilt;
+
+    fn sign_in(&mut self) -> &mut Self::SignIn {
+        &mut self.sign_in
+    }
+
+    fn room_list(&mut self) -> &mut Self::RoomList {
+        &mut self.room_list
+    }
+
+    fn timeline(&mut self) -> &mut Self::Timeline {
+        &mut self.timeline
+    }
+
+    fn composer(&mut self) -> &mut Self::Composer {
+        &mut self.composer
+    }
+
+    fn encryption(&mut self) -> &mut Self::Encryption {
+        &mut self.encryption
+    }
+
+    fn call(&mut self) -> &mut Self::Call {
+        &mut self.call
+    }
+
+    fn screen_share(&mut self) -> &mut Self::ScreenShare {
+        &mut self.screen_share
+    }
+
+    fn settings(&mut self) -> &mut Self::Settings {
+        &mut self.settings
+    }
+
+    fn notifications(&mut self) -> &mut Self::Notifications {
+        &mut self.notifications
+    }
+
+    fn keymap(&mut self) -> &mut Self::Keymap {
+        &mut self.keymap
+    }
+}
