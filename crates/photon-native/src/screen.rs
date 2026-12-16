@@ -3,7 +3,7 @@
 //!
 //! A real build uses the platform's: the desktop portal on Wayland or X11 capture, and the
 //! `PipeWire` share audio. A test sets `ELEMENTIUM_TEST_SYNTHETIC_MEDIA=1` on an app built with
-//! the `test-control` feature (see [`super::devices`]), and then the "screen" is a generated
+//! the `test-control` feature (see [`crate::devices`]), and then the "screen" is a generated
 //! moving picture, its audio is a fixed tone, and no portal, monitor or audio stream is
 //! opened. Without the feature the variable is not read at all.
 //!
@@ -28,14 +28,14 @@ use std::sync::Arc;
 
 use elementium_types::CorrelationId;
 
-use super::controls::ScreenBackends;
+use crate::share::control::ScreenBackends;
 
 /// The screen backends for one call: the synthetic ones when a test asked for them, else the
 /// platform's, wrapped so every call opens a span carrying `id`.
 #[must_use]
 pub fn backends(id: &CorrelationId) -> ScreenBackends {
     #[cfg(feature = "test-control")]
-    if super::devices::synthetic_requested() {
+    if crate::devices::synthetic_requested() {
         return synthetic::backends();
     }
     platform(id)
@@ -49,10 +49,10 @@ fn platform(id: &CorrelationId) -> ScreenBackends {
     use elementium_screen::x11::X11ScreenBackend;
 
     let capture: Arc<dyn elementium_platform::ScreenCaptureBackend> =
-        if crate::platform::wayland_session() {
+        if crate::wayland_session() {
             // The capture is told what a share is sent at, so a monitor far larger than that
             // is shrunk as it is read instead of converted whole and scaled afterwards.
-            let (width, height) = super::media_pipeline::SCREEN_MAX_SIZE;
+            let (width, height) = photon_core::call::media_pipeline::SCREEN_MAX_SIZE;
             Arc::new(Traced::new(
                 WaylandScreenBackend::with_max_useful_size(width, height),
                 id.clone(),
@@ -83,7 +83,7 @@ mod synthetic {
     use elementium_types::{AudioFrame, VideoFrame};
 
     use super::ScreenBackends;
-    use crate::call::devices::synthetic::paced;
+    use crate::devices::synthetic::paced;
 
     const WIDTH: u32 = 640;
     const HEIGHT: u32 = 360;

@@ -25,7 +25,7 @@ pub mod presence_feed;
 pub mod real;
 pub mod remote;
 #[cfg(target_os = "linux")]
-pub mod screen;
+pub use photon_native::screen;
 pub use photon_core::call::session;
 pub mod stage;
 pub use photon_core::call::state;

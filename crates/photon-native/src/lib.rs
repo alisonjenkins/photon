@@ -11,5 +11,33 @@ pub mod devices;
 
 #[cfg(target_os = "linux")]
 pub mod native_encoders;
+#[cfg(target_os = "linux")]
+pub mod screen;
 pub mod share;
 pub mod stream_share;
+
+/// Whether the desktop session is Wayland, from the two variables session managers set.
+#[cfg(target_os = "linux")]
+#[must_use]
+pub fn wayland_session() -> bool {
+    let session_type = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
+    let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_default();
+    is_wayland_session(&session_type, &display)
+}
+
+#[cfg(target_os = "linux")]
+fn is_wayland_session(session_type: &str, wayland_display: &str) -> bool {
+    session_type == "wayland" || !wayland_display.is_empty()
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::is_wayland_session;
+
+    #[test]
+    fn a_wayland_session_is_named_by_either_variable() {
+        assert!(is_wayland_session("wayland", ""));
+        assert!(is_wayland_session("", "wayland-0"));
+        assert!(!is_wayland_session("x11", ""));
+    }
+}

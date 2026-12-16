@@ -29,6 +29,7 @@ tokio = { workspace = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 elementium-codec = { workspace = true }
 elementium-media = { workspace = true }
+elementium-screen = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Builds the JPEG the encoder test feeds in.
