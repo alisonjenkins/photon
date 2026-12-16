@@ -47,6 +47,7 @@ use std::time::Duration;
 
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
+use bevy::ecs::change_detection::Tick;
 use elementium_client::{
     BackupStatus, Decryption, ItemBody, ItemContent, OlderHistory, RecoveryKey, RecoveryStatus,
     VerificationState,
@@ -794,7 +795,8 @@ struct Pending {
 
 /// What a waiting command is waiting for.
 enum Wait {
-    SignIn,
+    /// `since`: the tick the request was sent at; a later write of the error is this attempt's.
+    SignIn { since: Tick },
     SetupRecovery,
     RestoreRecovery { restored_before: u64 },
     OpenRoom { room_id: String },
@@ -996,8 +998,9 @@ fn start(world: &mut World, command: Command) -> Result<Started, ControlError> {
             if signed_in {
                 return Err(ControlError::AlreadySignedIn);
             }
+            let since = world.change_tick();
             world.write_message(SignInRequested(request));
-            Ok(Started::Wait(Wait::SignIn))
+            Ok(Started::Wait(Wait::SignIn { since }))
         }
         Command::OpenRoom { room_id } => {
             if !signed_in {
@@ -1078,23 +1081,38 @@ fn poll_share_started(world: &World) -> Option<Reply> {
     })
 }
 
+/// Settle a sign-in once the app is signed in, or signed out after a failure. An error written
+/// after `since` is this attempt's, even when the busy state came and went between two frames.
+fn poll_sign_in(world: &World, seen_busy: &mut bool, since: Tick) -> Option<Reply> {
+    match world.resource::<AuthState>() {
+        AuthState::SigningIn => {
+            *seen_busy = true;
+            None
+        }
+        AuthState::SignedIn(info) => Some(Ok(json!({ "user_id": info.user_id }))),
+        AuthState::SignedOut => {
+            let error = world.resource_ref::<SignInError>();
+            let failed_since = error.0.is_some()
+                && error
+                    .last_changed()
+                    .is_newer_than(since, world.read_change_tick());
+            if !*seen_busy && !failed_since {
+                return None;
+            }
+            let error = error.into_inner().0.as_ref();
+            Some(Err(ControlError::SignIn(error.map_or_else(
+                || "sign-in did not complete".to_owned(),
+                ToString::to_string,
+            ))))
+        }
+        AuthState::SigningOut => None,
+    }
+}
+
 /// Settle the waiter if the client has finished, or it has timed out. `None` keeps waiting.
 fn poll_waiter(world: &World, waiter: &mut Waiter) -> Option<Reply> {
     let settled = match &waiter.wait {
-        Wait::SignIn => match world.resource::<AuthState>() {
-            AuthState::SigningIn => {
-                waiter.seen_busy = true;
-                None
-            }
-            AuthState::SignedIn(info) => Some(Ok(json!({ "user_id": info.user_id }))),
-            AuthState::SignedOut if waiter.seen_busy => Some(Err(ControlError::SignIn(
-                world.resource::<SignInError>().0.as_ref().map_or_else(
-                    || "sign-in did not complete".to_owned(),
-                    ToString::to_string,
-                ),
-            ))),
-            AuthState::SignedOut | AuthState::SigningOut => None,
-        },
+        Wait::SignIn { since } => poll_sign_in(world, &mut waiter.seen_busy, *since),
         Wait::SetupRecovery => {
             let flow = world.resource::<RecoveryFlow>();
             if flow.busy.is_some() {
