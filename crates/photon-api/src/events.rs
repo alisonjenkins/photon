@@ -32,6 +32,32 @@ pub enum Event {
     /// The user asked, from a page the core shows, for the frontend to save its diagnostics:
     /// the frontend holds the recent logs and call details that go in the file.
     SaveDiagnostics,
+    /// The user asked, from a page the core shows, to copy this text to the clipboard.
+    Copy(CopyText),
+}
+
+/// Text to put on the clipboard. It can be a secret, such as a stream key, so `Debug` shows
+/// only its length.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CopyText(String);
+
+impl CopyText {
+    #[must_use]
+    pub const fn new(text: String) -> Self {
+        Self(text)
+    }
+
+    /// The text itself, for the clipboard and nowhere else.
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for CopyText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "CopyText(<{} bytes>)", self.0.len())
+    }
 }
 
 /// A surface a frontend owns and the core can only ask it to open.
@@ -59,4 +85,17 @@ pub trait EventsApi: Sized {
 
     /// Deliver no more events; until a sink is attached again they are dropped.
     fn detach_events(&self);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CopyText, Event};
+
+    #[test]
+    fn a_copy_never_shows_its_text_in_debug() {
+        let event = Event::Copy(CopyText::new("secret-stream-key".to_owned()));
+        let shown = format!("{event:?}");
+        assert!(!shown.contains("secret"), "{shown}");
+        assert!(shown.contains("17 bytes"), "{shown}");
+    }
 }
