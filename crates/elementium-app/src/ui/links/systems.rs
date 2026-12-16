@@ -1,7 +1,8 @@
 //! The systems behind [`super::LinksPlugin`].
 
 use bevy::prelude::*;
-use elementium_client::{EventRef, ItemBody, Membership};
+use elementium_client::{EventRef, ItemBody};
+use photon_api::rooms::{Membership, RoomRow};
 
 use super::{
     CopyLinkRequested, JUMP_PAGES, JumpTarget, LinkClipboard, LinkOpener, LinkTarget,
@@ -9,22 +10,22 @@ use super::{
 };
 use crate::client_bridge::{
     ClientHandle, CloseThreadRequested, HistoryState, LoadOlderRequested, OpenRoomRequested,
-    RoomOpenState, RoomsState, ThreadState, TimelineState,
+    RoomOpenState, ThreadState, TimelineState,
 };
+use crate::frontend::ShownRooms;
 use crate::runtime::AsyncBridge;
 use crate::ui::files::FileNotice;
 
 /// The room `room` names, when this account is in it.
-fn joined<'a>(rooms: &'a RoomsState, room: &RoomRef) -> Option<&'a str> {
+fn joined<'a>(rooms: &'a [RoomRow], room: &RoomRef) -> Option<&'a str> {
     let RoomRef::Id(id) = room else {
         // The room list does not know aliases; the browser resolves them.
         return None;
     };
     rooms
-        .rooms
         .iter()
-        .find(|summary| summary.room_id == *id && summary.membership == Membership::Joined)
-        .map(|summary| summary.room_id.as_str())
+        .find(|row| row.id.as_str() == id && row.membership == Membership::Joined)
+        .map(|row| row.id.as_str())
 }
 
 fn open_room_id(open: &RoomOpenState) -> Option<&str> {
@@ -42,7 +43,7 @@ fn open_room_id(open: &RoomOpenState) -> Option<&str> {
 #[tracing::instrument(name = "links.open", skip_all)]
 pub(super) fn open_links(
     mut requests: MessageReader<OpenLinkRequested>,
-    rooms: Res<RoomsState>,
+    rooms: ShownRooms,
     open: Res<RoomOpenState>,
     thread: Res<ThreadState>,
     opener: Res<LinkOpener>,
@@ -63,7 +64,7 @@ pub(super) fn open_links(
                 continue;
             }
         };
-        let Some(room_id) = joined(&rooms, room) else {
+        let Some(room_id) = joined(rooms.rows(), room) else {
             open_outside(&opener, &request.href);
             continue;
         };

@@ -16,9 +16,11 @@ use std::hash::BuildHasher;
 
 use bevy::prelude::*;
 use elementium_client::{ItemBody, ItemContent, Media, TimelineItem};
+use photon_api::rooms::RoomRow;
 use photon_api::timeline as core;
 
-use crate::client_bridge::{BridgeSet, RoomOpenState, RoomsState, ThreadState, TimelineState};
+use crate::client_bridge::{BridgeSet, RoomOpenState, ThreadState, TimelineState};
+use crate::frontend::ShownRooms;
 
 pub use photon_api::timeline::RowKind;
 pub use photon_core::present::{format_day, format_time, preview, quote_text, replies_label};
@@ -416,7 +418,7 @@ pub const INVITE_NOTICE: &str = strings::text(MessageId::InviteNotice);
 pub fn view_model(
     open: &RoomOpenState,
     timeline: &TimelineState,
-    rooms: &RoomsState,
+    rooms: &[RoomRow],
     thread: &ThreadState,
 ) -> TimelineView {
     let room_id = match open {
@@ -432,10 +434,9 @@ pub fn view_model(
         | RoomOpenState::Invited { room_id } => room_id,
     };
     let title = rooms
-        .rooms
         .iter()
-        .find(|room| room.room_id == *room_id)
-        .map_or_else(|| room_id.clone(), |room| room.display_name.clone());
+        .find(|room| room.id.as_str() == room_id)
+        .map_or_else(|| room_id.clone(), |room| room.name.to_string());
     if let RoomOpenState::Failed { error, .. } = open {
         return TimelineView {
             title,
@@ -534,14 +535,14 @@ impl Plugin for TimelineLogicPlugin {
 fn update_view(
     open: Res<RoomOpenState>,
     timeline: Res<TimelineState>,
-    rooms: Res<RoomsState>,
+    mut rooms: ShownRooms,
     thread: Res<ThreadState>,
     mut view: ResMut<TimelineView>,
 ) {
-    if !(open.is_changed() || timeline.is_changed() || rooms.is_changed() || thread.is_changed()) {
+    if !(rooms.changed() || open.is_changed() || timeline.is_changed() || thread.is_changed()) {
         return;
     }
-    let mut wanted = view_model(&open, &timeline, &rooms, &thread);
+    let mut wanted = view_model(&open, &timeline, rooms.rows(), &thread);
     mark_new_messages(&mut wanted, &timeline);
     if *view != wanted {
         *view = wanted;

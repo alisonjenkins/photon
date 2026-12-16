@@ -19,6 +19,7 @@ use elementium_app::client_bridge::{
     StartVerificationRequested, VerificationFlow,
 };
 use elementium_app::client_port::{FakePort, Password, PasswordSignIn};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::runtime::RuntimePlugin;
 use elementium_app::ui::ChatLogicPlugin;
 use elementium_app::ui::verification::{self, DirectPerson, VerificationAction};
@@ -89,7 +90,7 @@ fn open_room(world: &World) -> Option<String> {
 fn person(app: &App) -> Option<DirectPerson> {
     verification::direct_person(
         app.world().resource::<RoomOpenState>(),
-        app.world().resource::<RoomsState>(),
+        app.world().resource::<BevyFrontend>().shown_rooms().rows(),
     )
 }
 
@@ -108,8 +109,11 @@ fn in_dm(client: &FakeClient) -> (App, String) {
     });
     assert!(run_until(&mut app, |w| open_room(w).is_some()));
     assert!(run_until(&mut app, |w| {
-        verification::direct_person(w.resource::<RoomOpenState>(), w.resource::<RoomsState>())
-            .is_some()
+        verification::direct_person(
+            w.resource::<RoomOpenState>(),
+            w.resource::<BevyFrontend>().shown_rooms().rows(),
+        )
+        .is_some()
     }));
     let room_id = open_room(app.world()).unwrap();
     (app, room_id)

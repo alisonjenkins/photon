@@ -12,13 +12,14 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy::prelude::*;
-use elementium_client::{Membership, RoomSummary, TimelineItem, apply_diffs};
+use elementium_client::{RoomSummary, TimelineItem, apply_diffs};
 
 use crate::client_port::{
     AccountInfo, ClientPort, ClientPortError, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
 };
+use crate::frontend::ShownRooms;
 use crate::runtime::AsyncBridge;
-use photon_api::rooms::{RoomsApi, RoomsFailure};
+use photon_api::rooms::{Membership, RoomsApi, RoomsFailure};
 use photon_api::session::{Session, SessionFailure, SignedOut};
 use photon_api::timeline::TimelineApi;
 use photon_core::Core;
@@ -417,7 +418,7 @@ fn handle_open_room(
     mut state: ResMut<RoomOpenState>,
     mut timeline: ResMut<TimelineState>,
     mut thread: ResMut<ThreadState>,
-    rooms: Res<RoomsState>,
+    rooms: ShownRooms,
     client: Res<ClientHandle>,
     driver: Res<session::SessionDriver>,
     bridge: Res<AsyncBridge>,
@@ -428,9 +429,8 @@ fn handle_open_room(
     };
     let room_id = request.room_id.clone();
     let invited = rooms
-        .rooms
-        .iter()
-        .any(|room| room.room_id == room_id && room.membership == Membership::Invited);
+        .row(&room_id)
+        .is_some_and(|room| room.membership == Membership::Invited);
     // A thread belongs to the room it was opened in.
     client.0.close_thread();
     *thread = ThreadState::default();
