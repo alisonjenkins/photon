@@ -59,8 +59,9 @@ use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
 
 use crate::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
+use crate::call::owner::CallOwner;
 use crate::call::state::CallState;
-use crate::call::{CallJoinRequested, CallStatus};
+use crate::call::{CallJoinRequested, CoreCallStatus};
 use crate::client_bridge::{
     AuthState, BridgeSet, OpenRoomRequested, OutgoingState, RecoveryFlow, RestoreRecoveryRequested,
     RoomOpenState, SendMessageRequested, SetupRecoveryRequested, SignInError, SignInRequested,
@@ -705,10 +706,18 @@ const fn published_name(live: bool) -> &'static str {
     if live { "published" } else { "muted" }
 }
 
+/// Where the call stands, from the core's call service. Idle in an app with no call owner.
+fn call_status(world: &World) -> CoreCallStatus {
+    world
+        .get_resource::<CallOwner>()
+        .map(CallOwner::call)
+        .unwrap_or_default()
+}
+
 /// Read the call resources into a snapshot.
 #[must_use]
 pub fn media_snapshot(world: &World) -> MediaSnapshot {
-    let call = world.resource::<CallStatus>();
+    let call = call_status(world);
     let controls = world.resource::<ControlsStatus>();
     MediaSnapshot {
         joined: call.state == CallState::Connected,
@@ -875,18 +884,14 @@ fn start_join(
     if !signed_in {
         return Err(ControlError::NotSignedIn);
     }
-    // A failed call is still held by the session until it is left.
-    let state = &world.resource::<CallStatus>().state;
-    if *state != CallState::Idle {
+    // A failed call is still held by the session until it is left, so no stale outcome can be
+    // read as this join's: only an idle call may start one.
+    let state = call_status(world).state;
+    if state != CallState::Idle {
         return Err(ControlError::AlreadyInCall {
             state: state.name(),
         });
     }
-    // Forget the last call outcome, so a stale Failed is not read as this join.
-    *world.resource_mut::<CallStatus>() = CallStatus(crate::call::CoreCallStatus {
-        room_id: Some(room_id.clone()),
-        ..crate::call::CoreCallStatus::default()
-    });
     world.write_message(CallJoinRequested {
         room_id: room_id.clone(),
     });
@@ -894,7 +899,7 @@ fn start_join(
 }
 
 fn start_leave(world: &mut World) -> Result<Started, ControlError> {
-    match world.resource::<CallStatus>().state {
+    match call_status(world).state {
         CallState::Idle => return Err(ControlError::NotInCall),
         // Already on its way out: wait for it rather than ask twice.
         CallState::Leaving(_) => {}
@@ -910,7 +915,7 @@ fn start_leave(world: &mut World) -> Result<Started, ControlError> {
 }
 
 fn start_screen_share(world: &mut World) -> Result<Started, ControlError> {
-    if world.resource::<CallStatus>().state != CallState::Connected {
+    if call_status(world).state != CallState::Connected {
         return Err(ControlError::NotInCall);
     }
     let mut controls = world.resource_mut::<ControlsStatus>();
@@ -1049,7 +1054,7 @@ pub fn submit(world: &mut World, command: Command) -> oneshot::Receiver<Reply> {
 }
 
 fn poll_join(world: &World, seen_busy: &mut bool, room_id: &str) -> Option<Reply> {
-    let call = world.resource::<CallStatus>();
+    let call = call_status(world);
     let ours = call.room_id.as_deref() == Some(room_id);
     match &call.state {
         CallState::Connected if ours => Some(Ok(json!({ "room_id": room_id }))),
@@ -1167,9 +1172,7 @@ fn poll_waiter(world: &World, waiter: &mut Waiter) -> Option<Reply> {
             RoomOpenState::Opening { .. } | RoomOpenState::Idle => None,
         },
         Wait::Join { room_id } => poll_join(world, &mut waiter.seen_busy, room_id),
-        Wait::Leave => {
-            (world.resource::<CallStatus>().state == CallState::Idle).then(|| Ok(json!({})))
-        }
+        Wait::Leave => (call_status(world).state == CallState::Idle).then(|| Ok(json!({}))),
         Wait::StartScreenShare => poll_share_started(world),
         Wait::StopScreenShare => {
             (!world.resource::<ControlsStatus>().screen_live).then(|| Ok(json!({})))
@@ -1372,7 +1375,6 @@ impl Plugin for TestControlPlugin {
             .init_resource::<VerificationFlow>()
             .init_resource::<UiFocus>()
             .init_resource::<RoomSelection>()
-            .init_resource::<CallStatus>()
             .init_resource::<ControlsStatus>()
             .init_resource::<ControlWaiters>()
             .insert_resource(ControlConfig(config))

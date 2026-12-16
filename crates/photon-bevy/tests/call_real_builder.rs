@@ -14,10 +14,10 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
-use photon_bevy::call::owner::CallOwnerPlugin;
+use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
 use photon_bevy::call::real::RealCallBuilder;
 use photon_bevy::call::state::{CallError, CallState};
-use photon_bevy::call::{CallJoinRequested, CallStatus};
+use photon_bevy::call::CallJoinRequested;
 use photon_bevy::client_port::FakePort;
 use photon_bevy::runtime::RuntimePlugin;
 use elementium_client::fake::FakeClient;
@@ -52,13 +52,13 @@ fn a_port_with_no_homeserver_fails_the_join_with_a_reason_and_leaving_clears_it(
 
     let failed = run_until(&mut app, |world| {
         matches!(
-            world.resource::<CallStatus>().state,
+            world.resource::<CallOwner>().call().state,
             CallState::Failed(CallError::MembershipNotSent { .. })
         )
     });
-    assert!(failed, "{:?}", app.world().resource::<CallStatus>());
+    assert!(failed, "{:?}", app.world().resource::<CallOwner>().call());
     let CallState::Failed(CallError::MembershipNotSent { reason }) =
-        &app.world().resource::<CallStatus>().state
+        &app.world().resource::<CallOwner>().call().state
     else {
         unreachable!("checked above");
     };
@@ -67,7 +67,7 @@ fn a_port_with_no_homeserver_fails_the_join_with_a_reason_and_leaving_clears_it(
     app.world_mut()
         .write_message(CallControlMsg::from(CallControlRequest::Leave));
     let idle = run_until(&mut app, |world| {
-        world.resource::<CallStatus>().state == CallState::Idle
+        world.resource::<CallOwner>().call().state == CallState::Idle
     });
-    assert!(idle, "{:?}", app.world().resource::<CallStatus>());
+    assert!(idle, "{:?}", app.world().resource::<CallOwner>().call());
 }

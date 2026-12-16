@@ -4,8 +4,8 @@
 //! the core's call service, [`CallShared`], which runs each call as one task on the
 //! [`AsyncBridge`] executor. The task itself, [`run_call`], lives in the core; Bevy talks to
 //! it by message passing only: controls go in through the service, and the service carries
-//! [`CallStatus`] and [`ControlsStatus`] out. `publish_status` only mirrors what the core
-//! published into Bevy resources.
+//! the call's detail out. `publish_status` only mirrors what the core published into Bevy
+//! resources; where the call stands is read from the service itself, through [`CallOwner::call`].
 //!
 //! What each call is built from is a [`CallBuilder`]. The real one needs a homeserver HTTP
 //! adapter and a room-membership feed that the client does not expose yet, so the app runs
@@ -25,7 +25,7 @@ use super::mic_muted::MicMutedRes;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::RemoteMediaRes;
 use super::tiles::TileRoster;
-use super::{CallJoinRequested, CallPlugin, CallStatus};
+use super::{CallJoinRequested, CallPlugin, CoreCallStatus};
 use crate::client_bridge::ClientHandle;
 use crate::frontend::BevyFrontend;
 use crate::runtime::AsyncBridge;
@@ -52,6 +52,18 @@ impl CallOwner {
             builder,
             status: Arc::new(CallShared::new()),
         }
+    }
+
+    /// Where the call stands, read from the core's service: the one copy of it.
+    #[must_use]
+    pub fn call(&self) -> CoreCallStatus {
+        self.status.detail().1.call
+    }
+
+    /// The core's call service this owner hands requests to.
+    #[must_use]
+    pub const fn shared(&self) -> &Arc<CallShared> {
+        &self.status
     }
 }
 
@@ -152,7 +164,6 @@ fn forward_requests(mut requests: MessageReader<CallControlMsg>, owner: Res<Call
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn publish_status(
     owner: Res<CallOwner>,
-    mut call: ResMut<CallStatus>,
     mut controls: ResMut<ControlsStatus>,
     mut roster: ResMut<TileRoster>,
     mut members: ResMut<CallMembersRes>,
@@ -168,7 +179,6 @@ fn publish_status(
         return;
     }
     *seen = seen_now;
-    *call = CallStatus(detail.call);
     *controls = detail.controls.into();
     if members.0 != detail.members {
         members.0 = detail.members;

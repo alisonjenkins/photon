@@ -10,11 +10,11 @@
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use photon_bevy::call::owner::CallOwnerPlugin;
+use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
 use photon_bevy::call::owner::fake::FakeCallHarness;
 use photon_bevy::call::state::CallState;
 use photon_bevy::call::tiles::TileRoster;
-use photon_bevy::call::{CallJoinRequested, CallStatus};
+use photon_bevy::call::CallJoinRequested;
 use photon_bevy::runtime::RuntimePlugin;
 use elementium_platform::call_media::{ParticipantId, TrackKind};
 
@@ -70,7 +70,7 @@ fn a_peer_who_reaches_the_sfu_after_their_membership_gets_a_tile() {
         room_id: ROOM.to_owned(),
     });
     assert!(run_until(&mut app, |w| {
-        w.resource::<CallStatus>().state == CallState::Connected
+        w.resource::<CallOwner>().call().state == CallState::Connected
     }));
 
     harness.set_off_sfu(vec![late()]);
@@ -90,7 +90,7 @@ fn a_peer_who_reaches_the_sfu_after_their_membership_gets_a_tile() {
         "no camera tile after the peer reached the SFU; attempts: {:?}",
         harness.subscribed()
     );
-    assert_eq!(app.world().resource::<CallStatus>().participants, 1);
+    assert_eq!(app.world().resource::<CallOwner>().call().participants, 1);
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn a_peer_who_leaves_before_reaching_the_sfu_is_not_retried() {
         room_id: ROOM.to_owned(),
     });
     assert!(run_until(&mut app, |w| {
-        w.resource::<CallStatus>().state == CallState::Connected
+        w.resource::<CallOwner>().call().state == CallState::Connected
     }));
 
     harness.set_off_sfu(vec![late()]);
@@ -154,7 +154,7 @@ fn connected_app(harness: &FakeCallHarness) -> App {
         room_id: ROOM.to_owned(),
     });
     assert!(run_until(&mut app, |w| {
-        w.resource::<CallStatus>().state == CallState::Connected
+        w.resource::<CallOwner>().call().state == CallState::Connected
     }));
     app
 }

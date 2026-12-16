@@ -13,10 +13,10 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
 use photon_bevy::call::members::Speaking;
-use photon_bevy::call::owner::CallOwnerPlugin;
+use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
 use photon_bevy::call::owner::fake::FakeCallHarness;
 use photon_bevy::call::state::CallState;
-use photon_bevy::call::{CallJoinRequested, CallStatus};
+use photon_bevy::call::CallJoinRequested;
 use photon_bevy::runtime::RuntimePlugin;
 use elementium_platform::call_media::ParticipantId;
 
@@ -41,7 +41,7 @@ fn connected(harness: &FakeCallHarness) -> App {
         room_id: ROOM.to_owned(),
     });
     assert!(run_until(&mut app, |w| {
-        w.resource::<CallStatus>().state == CallState::Connected
+        w.resource::<CallOwner>().call().state == CallState::Connected
     }));
     app
 }

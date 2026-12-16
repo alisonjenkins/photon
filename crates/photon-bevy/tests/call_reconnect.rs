@@ -13,10 +13,10 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
-use photon_bevy::call::owner::CallOwnerPlugin;
+use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
 use photon_bevy::call::owner::fake::FakeCallHarness;
 use photon_bevy::call::state::{CallError, CallState};
-use photon_bevy::call::{CallJoinRequested, CallStatus};
+use photon_bevy::call::CallJoinRequested;
 use photon_bevy::runtime::RuntimePlugin;
 use elementium_matrixrtc::keys::{CallKey, EVENT_TYPE, Recipient, key_content};
 use elementium_matrixrtc::to_device::ReceivedToDevice;
@@ -55,7 +55,7 @@ fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
 }
 
 fn state(world: &World) -> CallState {
-    world.resource::<CallStatus>().state.clone()
+    world.resource::<CallOwner>().call().state
 }
 
 /// A call that is connected, has both our tracks published and has the peer's key installed.
@@ -66,7 +66,7 @@ fn connected_call(harness: &FakeCallHarness) -> App {
     });
     assert!(run_until(&mut app, |w| state(w) == CallState::Connected));
     assert!(run_until(&mut app, |w| {
-        w.resource::<CallStatus>().participants == 1
+        w.resource::<CallOwner>().call().participants == 1
     }));
     let sender = peer();
     let content = key_content(
@@ -121,7 +121,7 @@ fn a_lost_transport_reconnects_with_tracks_republished_and_keys_reinstalled() {
         );
     }
     assert!(
-        run_until(&mut app, |w| w.resource::<CallStatus>().participants == 1),
+        run_until(&mut app, |w| w.resource::<CallOwner>().call().participants == 1),
         "the remote tracks are subscribed again"
     );
 }
@@ -245,12 +245,12 @@ fn a_peer_not_back_on_the_sfu_when_the_call_reconnects_is_subscribed_once_they_a
         "the call reconnects and tries the peer's tracks again"
     );
     assert!(run_until(&mut app, |w| {
-        w.resource::<CallStatus>().participants == 0
+        w.resource::<CallOwner>().call().participants == 0
     }));
 
     harness.set_off_sfu(Vec::new());
     assert!(
-        run_until(&mut app, |w| w.resource::<CallStatus>().participants == 1),
+        run_until(&mut app, |w| w.resource::<CallOwner>().call().participants == 1),
         "the peer back on the SFU has no tracks; subscribe attempts: {:?}",
         harness.subscribed()
     );

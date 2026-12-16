@@ -6,7 +6,7 @@ use bevy::asset::AssetPlugin;
 use bevy::image::Image;
 use bevy::prelude::*;
 use photon_bevy::assembly::add_call_plugins;
-use photon_bevy::call::CallStatus;
+use photon_bevy::call::CallJoinRequested;
 use photon_bevy::call::stage::StagePlugin;
 use photon_bevy::call::tiles::{TileRoster, TilesPlugin};
 use photon_bevy::share::indicator::ShareIndicatorState;
@@ -23,7 +23,7 @@ fn the_call_plugins_register_their_resources_and_tile_systems() {
     assert!(app.is_plugin_added::<TilesPlugin>());
     assert!(app.is_plugin_added::<StagePlugin>());
     let world = app.world();
-    assert!(world.contains_resource::<CallStatus>());
+    assert!(world.contains_resource::<Messages<CallJoinRequested>>());
     assert!(world.contains_resource::<TileRoster>());
     assert!(world.contains_resource::<ShareIndicatorState>());
 }
