@@ -8,6 +8,7 @@ nobody touching them. Each runs one after the other for --secs seconds, sampled 
 scripts/measure-footprint.sh (RSS, PSS, threads, CPU ticks every MEASURE_INTERVAL s).
 
     ./test-env/measure-footprint-idle.py --bin-dir DIR --out DIR [--secs 600] [--rooms 200]
+        [--apps headless,bevy,iced] [--display xvfb|sway] [--render-node /dev/dri/renderD128]
 
 DIR holds photon-bevy and photon-headless, both built with `--features test-control`
 (the headless binary reads the test secret passphrase only in such a build), and photon-iced
@@ -18,8 +19,10 @@ session from the private encrypted secrets file and never asks Secret Service).
 Isolation, as in measure-us1.py: HOME and every XDG dir (data, config, cache, state, runtime)
 sit under a temp dir, DBUS_SESSION_BUS_ADDRESS points at a dead path, so the user's data and
 Secret Service are never touched. A private XDG_RUNTIME_DIR means no PipeWire: nothing can
-play sound. The Bevy and iced apps each get a private Xvfb; the headless one gets no display. No call is
-joined. During each window /proc/<pid>/fd is checked for /dev/snd and the sampler is the
+play sound. The Bevy and iced apps each get a private Xvfb, drawn by software lavapipe; the headless
+one gets no display. With `--display sway` they each get a private headless sway on the GPU's
+render node instead (as measure-gpu-call.py does; SWAY names the binary), so they draw on the
+GPU. The seed sign-in always uses Xvfb. No call is joined. During each window /proc/<pid>/fd is checked for /dev/snd and the sampler is the
 only thing talking to the process; the control socket is not polled while sampling.
 
 Output: <out>/<name>.csv per run and <out>/summary.json (median and max per column, CPU%).
@@ -193,6 +196,16 @@ def iced_rows(text):
     return [int(m) for m in re.findall(r"room list rows changed rows=(\d+)", ANSI.sub("", text))]
 
 
+def iced_adapter(text):
+    """The adapter iced_wgpu says it selected: name, device id and backend, or None."""
+    chosen = text.split("Selected: AdapterInfo", 1)
+    if len(chosen) < 2:
+        return None
+    info = chosen[1][:800]
+    fields = {key: re.search(rf"{key}: ([^,\n]+)", info) for key in ("name", "device", "backend")}
+    return {key: m.group(1).strip().strip('"') for key, m in fields.items() if m}
+
+
 def wait_iced_rooms(proc, logfile, want, limit=120):
     """Wait until the iced shell restored the seeded session and listed every room. It has
     no control socket, so its log is the only sign; a signed-out shell measures as idle too."""
@@ -223,6 +236,35 @@ def snd_fds(pid):
     return found
 
 
+# Graphics driver libraries a process may have mapped, by what they say about the renderer.
+DRIVER_LIBS = re.compile(r"/(libvulkan_\w+\.so|libvulkan_lvp\.so|\w+_dri\.so|libEGL_\w+\.so|libGLX_\w+\.so)")
+
+
+def gpu_use(pid):
+    """Which render nodes `pid` holds open (with their PCI vendor:device) and which graphics
+    driver libraries it has mapped: what it actually draws on, whatever the display renders on."""
+    nodes = set()
+    for fd in Path(f"/proc/{pid}/fd").iterdir():
+        try:
+            target = os.readlink(fd)
+        except OSError:
+            continue
+        if target.startswith("/dev/dri/renderD"):
+            nodes.add(target)
+    pci = {}
+    for node in sorted(nodes):
+        dev = Path("/sys/class/drm") / Path(node).name / "device"
+        try:
+            pci[node] = f"{(dev / 'vendor').read_text().strip()[2:]}:{(dev / 'device').read_text().strip()[2:]}"
+        except OSError:
+            pci[node] = "unknown"
+    try:
+        maps = Path(f"/proc/{pid}/maps").read_text(errors="replace")
+    except OSError:
+        maps = ""
+    return {"render_nodes": pci, "driver_libs": sorted({m.group(1) for m in DRIVER_LIBS.finditer(maps)})}
+
+
 def read_csv(path):
     rows = [line.split(",") for line in path.read_text().splitlines()[1:] if line]
     return rows
@@ -246,20 +288,40 @@ def summarise(path, clk_tck):
     return out
 
 
-def measure(name, bins, base_env, seed, work, out, secs, passphrase, rooms):
+def gpu_display():
+    """measure-gpu-call.py, for its headless sway; loaded only when asked for."""
+    spec = importlib.util.spec_from_file_location("measure_gpu_call", HERE / "measure-gpu-call.py")
+    gpu = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gpu)
+    return gpu
+
+
+def open_display(root, env, render_node):
+    """A private display for one windowed app: Xvfb, or a headless sway on `render_node`."""
+    if render_node is None:
+        xvfb = Xvfb(root)
+        env["DISPLAY"] = xvfb.display
+        return xvfb
+    gpu = gpu_display()
+    sway = gpu.HeadlessSway(root, render_node)
+    gpu.wayland_env(env, sway)
+    return sway
+
+
+def measure(name, bins, base_env, seed, work, out, secs, passphrase, rooms, render_node=None):
     binary, args, window, bevy = APPS[name]
     root = work / name
     shutil.rmtree(root, ignore_errors=True)
     shutil.copytree(seed, root, symlinks=True)
     env = private_env(base_env, root, passphrase)
-    xvfb = Xvfb(root) if window else None
+    display = open_display(root, env, render_node) if window else None
     control = (free_port(), secrets.token_urlsafe(24)) if bevy else None
-    if xvfb:
-        env["DISPLAY"] = xvfb.display
     if name == "iced":
-        # iced picks wgpu or its software renderer; wgpu on lavapipe matches the Bevy run.
-        # Only the shell's own lines are logged: they are how the harness sees the rooms.
-        env.update(ICED_BACKEND="wgpu", RUST_LOG="warn,photon_iced=info", NO_COLOR="1")
+        # iced picks wgpu or its software renderer; wgpu matches the Bevy run's renderer.
+        # Only the shell's own lines are logged, which are how the harness sees the rooms, and
+        # iced_wgpu's, which name the adapter it chose.
+        env.update(ICED_BACKEND="wgpu", RUST_LOG="warn,photon_iced=info,iced_wgpu=info",
+                   NO_COLOR="1")
     proc, logf = start(bins / binary, env, root, name, control, args)
     sock = reader = None
     try:
@@ -289,6 +351,7 @@ def measure(name, bins, base_env, seed, work, out, secs, passphrase, rooms):
                  if "No previous asset" not in l and "Room is unknown" not in l]
         (out / f"{name}.log.txt").write_text("\n".join(lines[-300:]) + "\n")
         snd = snd_fds(proc.pid)
+        gpu = gpu_use(proc.pid) if window else None
         children = subprocess.run(["pgrep", "-P", str(proc.pid)], capture_output=True, text=True).stdout.split()
         end = {}
         if bevy:  # sync still running and the session still signed in at the end
@@ -297,13 +360,14 @@ def measure(name, bins, base_env, seed, work, out, secs, passphrase, rooms):
         elif name == "iced":  # still alive, still signed in, still listing every room
             text = ANSI.sub("", (root / f"{name}.log").read_text(errors="replace"))
             end = {"alive": proc.poll() is None, "rooms": (iced_rows(text) or [0])[-1],
-                   "warnings": sum("WARN" in line for line in text.splitlines())}
-        return {"started_utc": started, "dev_snd_fds": snd, "child_pids": children,
+                   "warnings": sum("WARN" in line for line in text.splitlines()),
+                   "adapter": iced_adapter(text)}
+        return {"started_utc": started, "dev_snd_fds": snd, "child_pids": children, "gpu": gpu,
                 "end_state": end, **summarise(csv, os.sysconf("SC_CLK_TCK"))}
     finally:
         stop(proc, logf)
-        if xvfb:
-            xvfb.stop()
+        if display:
+            display.stop()
 
 
 def main():
@@ -315,6 +379,10 @@ def main():
     ap.add_argument("--keep-stack", action="store_true")
     ap.add_argument("--apps", default=",".join(APPS),
                     help="comma-separated, run in this order: " + ", ".join(APPS))
+    ap.add_argument("--display", choices=("xvfb", "sway"), default="xvfb",
+                    help="what the windowed apps draw on: Xvfb + lavapipe, or headless sway + GPU")
+    ap.add_argument("--render-node", default="/dev/dri/renderD128",
+                    help="the GPU render node for --display sway")
     args = ap.parse_args()
     apps = args.apps.split(",")
     unknown = [a for a in apps if a not in APPS]
@@ -357,12 +425,13 @@ def main():
 
         result = {"measured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                   "rooms": args.rooms, "secs": args.secs, "clk_tck": os.sysconf("SC_CLK_TCK"),
-                  "interval_s": 10, "warmup_s": WARMUP_S,
+                  "interval_s": 10, "warmup_s": WARMUP_S, "display": args.display,
                   "loadavg_1m_start": round(os.getloadavg()[0], 2)}
         for name in apps:
             log(event="measure", name=name)
             result[name] = measure(name, bins, base, seed, work, out, args.secs,
-                                   passphrase, args.rooms)
+                                   passphrase, args.rooms,
+                                   args.render_node if args.display == "sway" else None)
         result["loadavg_1m_end"] = round(os.getloadavg()[0], 2)
         (out / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps(result, indent=2))
