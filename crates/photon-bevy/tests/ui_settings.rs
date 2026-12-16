@@ -31,6 +31,7 @@ use photon_bevy::ui::settings::{OpenSettingsRequested, SettingsScreen};
 use elementium_client::fake::FakeClient;
 use elementium_client::{Membership, RoomSummary, UnreadCounts};
 use photon_api::settings::{Control, SettingsApi};
+use photon_core::settings::{FsStorage, SettingsService};
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -61,9 +62,22 @@ fn app_over(client: &FakeClient, dir: Option<&Path>) -> App {
             ChatLogicPlugin,
             NotificationPlugin,
         ))
-        .insert_resource(ClientHandle::new(Arc::new(FakePort::new(client.clone()))))
+        .insert_resource(handle_over(client, dir))
         .init_resource::<ButtonInput<KeyCode>>();
     app
+}
+
+/// The core over `client`, keeping its settings in `dir` as the app does.
+fn handle_over(client: &FakeClient, dir: Option<&Path>) -> ClientHandle {
+    let port = Arc::new(FakePort::new(client.clone()));
+    ClientHandle::with_settings(
+        port,
+        SettingsService::new(
+            Arc::new(FsStorage),
+            dir.map(Path::to_path_buf),
+            photon_core::request_ui_wake,
+        ),
+    )
 }
 
 /// Update until `done` holds, at most five seconds, so a broken test fails instead of hanging.

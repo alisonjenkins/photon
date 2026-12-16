@@ -1,178 +1,42 @@
-//! The calls page: how a tile shows who is speaking, and the way to the device picker.
+//! The calls page's choices, applied here.
+//!
+//! The core builds the page and keeps what the user chose. This reads the choices from
+//! [`SettingsApi::call_prefs`]: the speaking look the call tiles draw and the GPU JPEG switch
+//! it hands to the codec. When the page's device button is pressed the core asks for the
+//! device picker, and this opens it.
 
 use bevy::prelude::*;
-use serde::{Deserialize, Serialize};
+use photon_api::calls::CallPrefs;
+pub use photon_api::calls::SpeakingLook;
+use photon_api::events::{Event, Surface};
+use photon_api::settings::SettingsApi;
 
-use crate::frontend::{BevyFrontend, ShownCall};
-use crate::settings::{
-    AppSettingsExt, Edit, PageInfo, Row, Setting, SettingEdited, SettingsPages, publish_rows,
-};
-use crate::ui::call_bar::held_call_room;
+use crate::client_bridge::ClientHandle;
+use crate::core_events::{CoreEvent, CoreEventsPlugin, CoreEventsSet};
 use crate::ui::device_picker::OpenDevicePickerRequested;
 
-/// The page's place in the list.
-pub const PAGE: PageInfo = PageInfo {
-    id: "calls",
-    title: "Calls",
-    order: 30,
-};
-
-/// How a call tile shows that its person is speaking.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SpeakingLook {
-    /// The edge lights in the accent with a soft glow outside it.
-    #[default]
-    Glow,
-    /// The edge lights, with no glow.
-    Edge,
-    /// Only the dot in the name pill lights.
-    Off,
-}
-
-impl SpeakingLook {
-    /// Every look, in the order the page offers them.
-    pub const ALL: [Self; 3] = [Self::Glow, Self::Edge, Self::Off];
-
-    /// The look's name on the page.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Glow => "Glow",
-            Self::Edge => "Edge",
-            Self::Off => "Dot only",
-        }
-    }
-
-    /// Whether the tile's edge lights.
-    #[must_use]
-    pub const fn lights_edge(self) -> bool {
-        matches!(self, Self::Glow | Self::Edge)
-    }
-
-    /// Whether the glow outside the edge shows.
-    #[must_use]
-    pub const fn glows(self) -> bool {
-        matches!(self, Self::Glow)
-    }
-}
-
-/// What the calls page keeps.
-#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+/// The speaking look the call tiles draw, as last read from the core.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct CallLook {
     pub speaking: SpeakingLook,
 }
 
-impl Setting for CallLook {
-    const KEY: &'static str = "call_look";
-}
-
-/// What the calls page keeps about how video is processed.
-#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct VideoPrefs {
-    /// Decode the camera's JPEG pictures on the GPU, where it can. On by default.
-    pub gpu_jpeg_decode: bool,
-}
-
-impl Default for VideoPrefs {
-    fn default() -> Self {
-        Self {
-            gpu_jpeg_decode: true,
-        }
-    }
-}
-
-impl Setting for VideoPrefs {
-    const KEY: &'static str = "video_prefs";
-}
-
-/// The switch for GPU JPEG decoding. Offered only where there is a GPU path to switch.
-#[must_use]
-pub fn gpu_jpeg_row(prefs: VideoPrefs) -> Row {
-    Row::toggle(
-        "gpu_jpeg",
-        "Decode camera video on the GPU",
-        prefs.gpu_jpeg_decode,
-    )
-    .hint(
-        "Most webcams send JPEG. The GPU can decode, scale and encode it with almost no CPU. \
-         Turn this off if your graphics driver misbehaves with the camera on; the CPU does \
-         the work instead. The PHOTON_GPU_JPEG=0 environment variable also turns it off.",
-    )
-}
-
-/// Every row of the page: the speaking look, the device picker, and where it applies the
-/// GPU switch.
-#[must_use]
-pub fn page_rows(look: CallLook, in_call: bool, video: VideoPrefs) -> Vec<Row> {
-    let mut all = rows(look, in_call);
-    if cfg!(target_os = "linux") {
-        all.push(gpu_jpeg_row(video));
-    }
-    all
-}
-
-/// The rows for `look`, offering the device picker while a call is held.
-#[must_use]
-pub fn rows(look: CallLook, in_call: bool) -> Vec<Row> {
-    let selected = SpeakingLook::ALL
-        .iter()
-        .position(|candidate| *candidate == look.speaking)
-        .unwrap_or_default();
-    let devices = Row::note("devices", "Microphone and camera");
-    let devices = if in_call {
-        devices
-            .hint("Switch what this call uses. Ctrl+Shift+G.")
-            .action("devices", "Choose…")
-    } else {
-        devices.hint("Join a call to switch devices. Ctrl+Shift+G in a call.")
-    };
-    vec![
-        Row::choice(
-            "speaking",
-            "Speaking indicator",
-            SpeakingLook::ALL.map(SpeakingLook::label),
-            selected,
-        )
-        .hint("How a call tile shows that its person is talking."),
-        devices,
-    ]
-}
-
-/// The calls page.
+/// Applies the calls page's choices and opens the device picker when the core asks.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct CallsPagePlugin;
 
 impl Plugin for CallsPagePlugin {
     fn build(&self, app: &mut App) {
-        app.register_setting::<CallLook>()
-            .register_setting::<VideoPrefs>()
-            .add_settings_page(PAGE)
-            .init_resource::<BevyFrontend>()
+        if !app.is_plugin_added::<CoreEventsPlugin>() {
+            app.add_plugins(CoreEventsPlugin);
+        }
+        app.init_resource::<CallLook>()
             .init_resource::<GpuJpegSwitch>()
             .add_message::<OpenDevicePickerRequested>()
-            .add_systems(Update, (act, apply_video_prefs, publish).chain());
+            // After Update, so a choice made this frame reaches the tiles this frame.
+            .add_systems(PostUpdate, follow_prefs)
+            .add_systems(Update, open.after(CoreEventsSet));
     }
-}
-
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-fn publish(
-    look: Res<CallLook>,
-    video: Res<VideoPrefs>,
-    mut call: ShownCall,
-    mut pages: ResMut<SettingsPages>,
-) {
-    if !(look.is_changed() || video.is_changed() || call.changed() || pages.is_added()) {
-        return;
-    }
-    publish_rows(
-        &mut pages,
-        PAGE.id,
-        page_rows(*look, held_call_room(call.vm()).is_some(), *video),
-    );
 }
 
 /// Where the GPU JPEG choice goes: the codec's process-wide switch.
@@ -194,172 +58,154 @@ impl Default for GpuJpegSwitch {
     }
 }
 
-/// Tell the codec what the user chose, at start-up and whenever it changes. Takes effect on
-/// the next camera frame, in a running call too.
-#[allow(clippy::needless_pass_by_value)]
-fn apply_video_prefs(video: Res<VideoPrefs>, switch: Res<GpuJpegSwitch>) {
-    if video.is_changed() {
-        (switch.0)(video.gpu_jpeg_decode);
-    }
+/// The prefs as last applied, and the version they were read at.
+#[derive(Debug, Default)]
+struct Applied {
+    version: Option<u64>,
+    prefs: Option<CallPrefs>,
 }
 
-fn act(
-    mut edits: MessageReader<SettingEdited>,
+/// Follows the core's call prefs: the look for the tiles, and the GPU switch for the codec,
+/// told at start-up and whenever it changes. The switch takes effect on the next camera frame,
+/// in a running call too.
+// Bevy systems take their parameters by value.
+#[allow(clippy::needless_pass_by_value)]
+fn follow_prefs(
+    client: Option<Res<ClientHandle>>,
+    switch: Res<GpuJpegSwitch>,
     mut look: ResMut<CallLook>,
-    mut video: ResMut<VideoPrefs>,
+    mut applied: Local<Applied>,
+) {
+    let Some(client) = client else {
+        return;
+    };
+    let observable = client.core().call_prefs();
+    let version = observable.version();
+    if applied.version == Some(version) {
+        return;
+    }
+    applied.version = Some(version);
+    let prefs = *observable.snapshot();
+    look.set_if_neq(CallLook {
+        speaking: prefs.speaking,
+    });
+    if applied.prefs.map(|before| before.gpu_jpeg_decode) != Some(prefs.gpu_jpeg_decode) {
+        tracing::debug!(on = prefs.gpu_jpeg_decode, "gpu jpeg decode switched");
+        (switch.0)(prefs.gpu_jpeg_decode);
+    }
+    applied.prefs = Some(prefs);
+}
+
+fn open(
+    mut events: MessageReader<CoreEvent>,
     mut picker: MessageWriter<OpenDevicePickerRequested>,
 ) {
-    for edit in edits.read().filter(|edit| edit.page == PAGE.id) {
-        match (edit.row, &edit.edit) {
-            ("gpu_jpeg", Edit::Toggle(on)) => {
-                video.set_if_neq(VideoPrefs {
-                    gpu_jpeg_decode: *on,
-                });
-            }
-            ("speaking", Edit::Choose(index)) => {
-                if let Some(speaking) = SpeakingLook::ALL.get(*index).copied() {
-                    look.set_if_neq(CallLook { speaking });
-                }
-            }
-            ("devices", Edit::Action("devices")) => {
-                picker.write(OpenDevicePickerRequested);
-            }
-            _ => {}
+    for CoreEvent(event) in events.read() {
+        if *event == Event::Open(Surface::DevicePicker) {
+            picker.write(OpenDevicePickerRequested);
         }
     }
 }
 
-#[cfg(test)]
-#[allow(clippy::indexing_slicing, reason = "tests index lists they just built")]
+#[cfg(all(test, feature = "fake"))]
+#[allow(clippy::expect_used)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use bevy::ecs::message::Messages;
+    use elementium_client::fake::FakeClient;
+    use photon_api::settings::Edit;
+    use photon_core::FakePort;
+
     use super::*;
-    use crate::settings::Control;
+    use crate::settings::{SettingEdited, SettingsPlugin};
 
-    #[test]
-    fn the_look_reads_from_its_saved_name() {
-        let read = crate::settings::store::parse::<CallLook>(br#"{"speaking": "edge"}"#);
-        assert_eq!(
-            read.ok().map(|look| look.speaking),
-            Some(SpeakingLook::Edge)
-        );
-        assert!(SpeakingLook::Glow.glows() && SpeakingLook::Glow.lights_edge());
-        assert!(!SpeakingLook::Edge.glows() && SpeakingLook::Edge.lights_edge());
-        assert!(!SpeakingLook::Off.lights_edge());
-    }
-
-    #[test]
-    fn the_page_lights_the_chosen_look_and_offers_devices_only_in_a_call() {
-        let rows_out = rows(
-            CallLook {
-                speaking: SpeakingLook::Off,
-            },
-            false,
-        );
-        assert_eq!(
-            rows_out[0].control,
-            Control::Choice {
-                options: vec!["Glow".to_owned(), "Edge".to_owned(), "Dot only".to_owned()],
-                selected: 2
-            }
-        );
-        assert!(rows_out[1].actions.is_empty());
-        assert_eq!(rows(CallLook::default(), true)[1].actions[0].id, "devices");
-    }
-
-    #[test]
-    fn choosing_a_look_keeps_it() {
+    fn app_with(codec: &Arc<AtomicBool>) -> App {
         let mut app = App::new();
-        app.add_plugins((crate::settings::SettingsPlugin, CallsPagePlugin));
+        app.insert_resource(GpuJpegSwitch(Arc::new({
+            let codec = Arc::clone(codec);
+            move |allowed| codec.store(allowed, Ordering::Relaxed)
+        })))
+        .add_plugins((SettingsPlugin, CallsPagePlugin))
+        .insert_resource(ClientHandle::new(Arc::new(
+            FakePort::new(FakeClient::new()),
+        )));
         app.update();
+        app
+    }
+
+    fn edit(app: &mut App, row: &'static str, edit: Edit) {
         app.world_mut().write_message(SettingEdited {
-            page: PAGE.id,
-            row: "speaking",
-            edit: Edit::Choose(1),
+            page: "calls",
+            row,
+            edit,
         });
         app.update();
+        app.update();
+    }
+
+    #[test]
+    fn a_chosen_look_reaches_the_tiles() {
+        let codec = Arc::new(AtomicBool::new(true));
+        let mut app = app_with(&codec);
+        assert_eq!(
+            app.world().resource::<CallLook>().speaking,
+            SpeakingLook::Glow
+        );
+
+        edit(&mut app, "speaking", Edit::Choose(1));
+
         assert_eq!(
             app.world().resource::<CallLook>().speaking,
             SpeakingLook::Edge
         );
-        let page = app
-            .world()
-            .resource::<SettingsPages>()
-            .page(PAGE.id)
-            .cloned();
-        assert!(matches!(
-            page.map(|page| page.rows[0].control.clone()),
-            Some(Control::Choice { selected: 1, .. })
-        ));
     }
 
-    /// GPU JPEG decoding is on until the user turns it off, and a settings file written before
-    /// the switch existed keeps it on.
-    #[test]
-    fn gpu_jpeg_decode_is_on_by_default_and_for_older_files() {
-        assert!(VideoPrefs::default().gpu_jpeg_decode);
-        let read = crate::settings::store::parse::<VideoPrefs>(b"{}");
-        assert_eq!(read.ok().map(|p| p.gpu_jpeg_decode), Some(true));
-        let off = crate::settings::store::parse::<VideoPrefs>(br#"{"gpu_jpeg_decode": false}"#);
-        assert_eq!(off.ok().map(|p| p.gpu_jpeg_decode), Some(false));
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn the_page_offers_the_gpu_switch_in_the_state_it_is_in() {
-        let on = page_rows(CallLook::default(), false, VideoPrefs::default());
-        assert_eq!(on.last().map(|r| r.id), Some("gpu_jpeg"));
-        assert_eq!(
-            on.last().map(|r| r.control.clone()),
-            Some(Control::Toggle(true))
-        );
-        let off = page_rows(
-            CallLook::default(),
-            false,
-            VideoPrefs {
-                gpu_jpeg_decode: false,
-            },
-        );
-        assert_eq!(
-            off.last().map(|r| r.control.clone()),
-            Some(Control::Toggle(false))
-        );
-    }
-
-    /// Flipping the switch reaches the codec, which every camera frame consults. One test,
-    /// because the codec's flag is process-wide.
+    /// Flipping the switch reaches the codec, which every camera frame consults.
     #[cfg(target_os = "linux")]
     #[test]
     fn turning_the_switch_off_stops_the_codec_taking_jpegs() {
-        let codec = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let mut app = App::new();
-        app.insert_resource(GpuJpegSwitch(std::sync::Arc::new({
-            let codec = std::sync::Arc::clone(&codec);
-            move |allowed| codec.store(allowed, std::sync::atomic::Ordering::Relaxed)
-        })));
-        app.add_plugins((crate::settings::SettingsPlugin, CallsPagePlugin));
-        app.update();
-        app.world_mut().write_message(SettingEdited {
-            page: PAGE.id,
-            row: "gpu_jpeg",
-            edit: Edit::Toggle(false),
-        });
-        app.update();
-        assert!(!app.world().resource::<VideoPrefs>().gpu_jpeg_decode);
+        let codec = Arc::new(AtomicBool::new(false));
+        let mut app = app_with(&codec);
         assert!(
-            !codec.load(std::sync::atomic::Ordering::Relaxed),
+            codec.load(Ordering::Relaxed),
+            "the switch was not told the choice at start-up"
+        );
+
+        edit(&mut app, "gpu_jpeg", Edit::Toggle(false));
+        assert!(
+            !codec.load(Ordering::Relaxed),
             "turning the switch off did not reach the codec"
         );
 
-        app.world_mut().write_message(SettingEdited {
-            page: PAGE.id,
-            row: "gpu_jpeg",
-            edit: Edit::Toggle(true),
-        });
-        app.update();
-        assert!(app.world().resource::<VideoPrefs>().gpu_jpeg_decode);
+        edit(&mut app, "gpu_jpeg", Edit::Toggle(true));
         assert!(
-            codec.load(std::sync::atomic::Ordering::Relaxed),
+            codec.load(Ordering::Relaxed),
             "turning the switch back on did not reach the codec"
         );
+    }
+
+    #[test]
+    fn the_device_button_opens_the_picker_while_a_call_is_held() {
+        let codec = Arc::new(AtomicBool::new(true));
+        let mut app = app_with(&codec);
+        let core = Arc::clone(app.world().resource::<ClientHandle>().core());
+        core.calls()
+            .publish_detail(photon_core::call::status::CallDetail {
+                call: photon_core::call::status::CallStatus {
+                    room_id: Some("!room:example.org".to_owned()),
+                    state: photon_core::call::state::CallState::Connected,
+                    participants: 0,
+                },
+                ..Default::default()
+            });
+
+        edit(&mut app, "devices", Edit::Action("devices"));
+
+        let messages = app
+            .world()
+            .resource::<Messages<OpenDevicePickerRequested>>();
+        assert_eq!(messages.get_cursor().read(messages).count(), 1);
     }
 }
