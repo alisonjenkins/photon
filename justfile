@@ -173,12 +173,14 @@ keyring-live:
 deny:
     cargo deny --locked check
 
-# Clippy on photon-bevy for wasm32, without the `dev` feature (not a default); any warning fails
+# Clippy on both GUIs for wasm32: photon-bevy without the `dev` feature (not a default), and
+# the photon-iced library, whose sign-in, room list and timeline must build for the browser too
+# (spec 016 T060); any warning fails.
 # future_not_send and arc_with_non_send_sync are allowed here, not in the source: matrix-sdk's types
 # are !Send on wasm32 where everything runs on the one browser thread, and the platform cfg rule
 # (constitution VI) keeps target cfgs out of the source outside platform.rs.
 web-check:
-    cargo clippy -p photon-bevy --target wasm32-unknown-unknown -- -D warnings -A clippy::future_not_send -A clippy::arc_with_non_send_sync
+    cargo clippy -p photon-bevy -p photon-iced --target wasm32-unknown-unknown -- -D warnings -A clippy::future_not_send -A clippy::arc_with_non_send_sync
 
 # Build the browser app into target/web/, ready for any static file server (T152).
 #
