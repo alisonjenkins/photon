@@ -194,6 +194,11 @@ apply() {
             report patch "$from" "$to" "$reason"
             return
         fi
+        if in_call; then
+            git -C "$worktree" checkout -q --detach "$from"
+            say "event=skip reason=in-call to=${to:0:9} wanted=restart"
+            return 1
+        fi
         reason="no-patch-within-${patch_timeout}s"
         mode=restart
     fi
