@@ -2,9 +2,8 @@
 
 use bevy::prelude::*;
 
-pub use photon_native::share::{audio, feed, follow, passthrough, picker, preview, publish, transcode};
+pub use photon_native::share::{audio, control, feed, follow, passthrough, picker, preview, publish, transcode};
 
-pub mod control;
 pub mod indicator;
 pub mod panel;
 

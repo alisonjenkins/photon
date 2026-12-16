@@ -2,6 +2,7 @@
 //! indicator state. The share controls ([`control`]) wire them together for one call.
 
 pub mod audio;
+pub mod control;
 pub mod feed;
 pub mod follow;
 pub mod indicator;

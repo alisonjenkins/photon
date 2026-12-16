@@ -22,6 +22,10 @@ futures-util = { workspace = true }
 # Blocks on the transcoder's pump on its own thread.
 futures-lite = "2"
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Asks a capture backend about the shared window off the async threads (share/control.rs).
+tokio = { workspace = true }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 elementium-codec = { workspace = true }
 elementium-media = { workspace = true }
