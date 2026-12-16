@@ -112,6 +112,11 @@ fn core_over_any_port_is_a_photon_core() {
     is_photon_core::<Core<AnyPort>>();
 }
 
+#[test]
+fn core_over_the_real_client_is_a_photon_core() {
+    is_photon_core::<Core<photon_core::client_port::RealPort>>();
+}
+
 #[cfg(feature = "fake")]
 #[test]
 fn fake_core_is_a_photon_core_over_the_fake_port() {

@@ -423,6 +423,15 @@ impl TimelinePort for crate::FakePort {
     }
 }
 
+impl TimelinePort for crate::client_port::RealPort {
+    fn paginate_older(
+        &self,
+        room_id: String,
+    ) -> elementium_platform::BoxFuture<'static, Result<bool, ClientPortError>> {
+        crate::client_port::RoomsPort::paginate_back(self, room_id)
+    }
+}
+
 impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     fn timeline(&self) -> &Observable<TimelineVm> {
         self.timeline.vm()
