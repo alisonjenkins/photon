@@ -43,3 +43,61 @@ fn a_core_change_needs_no_follow_up_task() {
 
     assert_eq!(task.units(), 0, "a refresh finishes inside update");
 }
+
+const fn key_pressed(
+    named: iced::keyboard::key::Named,
+    modifiers: iced::keyboard::Modifiers,
+) -> iced::keyboard::Event {
+    iced::keyboard::Event::KeyPressed {
+        key: iced::keyboard::Key::Named(named),
+        modified_key: iced::keyboard::Key::Named(named),
+        physical_key: iced::keyboard::key::Physical::Unidentified(
+            iced::keyboard::key::NativeCode::Unidentified,
+        ),
+        location: iced::keyboard::Location::Standard,
+        modifiers,
+        text: None,
+        repeat: false,
+    }
+}
+
+#[test]
+fn tab_moves_focus_to_the_next_field() {
+    use iced::keyboard::{Modifiers, key::Named};
+    use photon_iced::shell::{Message, tab_key};
+
+    let message = tab_key(key_pressed(Named::Tab, Modifiers::empty()));
+
+    assert_eq!(message, Some(Message::FocusNext));
+}
+
+#[test]
+fn shift_tab_moves_focus_to_the_previous_field() {
+    use iced::keyboard::{Modifiers, key::Named};
+    use photon_iced::shell::{Message, tab_key};
+
+    let message = tab_key(key_pressed(Named::Tab, Modifiers::SHIFT));
+
+    assert_eq!(message, Some(Message::FocusPrevious));
+}
+
+#[test]
+fn other_keys_do_not_move_focus() {
+    use iced::keyboard::{Modifiers, key::Named};
+    use photon_iced::shell::tab_key;
+
+    assert_eq!(tab_key(key_pressed(Named::Enter, Modifiers::empty())), None);
+    assert_eq!(tab_key(key_pressed(Named::Tab, Modifiers::CTRL)), None);
+}
+
+#[test]
+fn a_focus_message_hands_iced_the_focus_operation() {
+    use photon_iced::shell::Message;
+    let mut shell = shell();
+
+    for message in [Message::FocusNext, Message::FocusPrevious] {
+        let task = shell.update(message.clone());
+
+        assert!(task.units() > 0, "{message:?} must hand iced a focus task");
+    }
+}
