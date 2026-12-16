@@ -1,0 +1,41 @@
+{
+  "measured_at": "2026-12-16T10:34:58Z",
+  "rooms": 200,
+  "secs": 600,
+  "clk_tck": 100,
+  "interval_s": 10,
+  "warmup_s": 60,
+  "display": "sway",
+  "loadavg_1m_start": 1.08,
+  "iced": {
+    "started_utc": "2026-12-16T10:34:58Z",
+    "dev_snd_fds": [],
+    "child_pids": [],
+    "end_state": {
+      "alive": true,
+      "rooms": 201,
+      "warnings": 3
+    },
+    "samples": 60,
+    "first_utc": "2026-12-16T10:35:58Z",
+    "last_utc": "2026-12-16T10:45:49Z",
+    "cpu_pct_whole_window": 0.32,
+    "rss_kb": {
+      "median": 142318.0,
+      "max": 142408
+    },
+    "pss_kb": {
+      "median": 109901.0,
+      "max": 109992
+    },
+    "threads": {
+      "median": 59.0,
+      "max": 59
+    },
+    "cpu_pct_interval": {
+      "median": 0.3,
+      "max": 0.4
+    }
+  },
+  "loadavg_1m_end": 1.1
+}
