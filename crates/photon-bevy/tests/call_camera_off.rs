@@ -11,11 +11,11 @@ use photon_bevy::call::members::CallMembersRes;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use photon_bevy::call::owner::CallOwnerPlugin;
+use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
 use photon_bevy::call::owner::fake::FakeCallHarness;
 use photon_bevy::call::state::CallState;
 use photon_bevy::call::tiles::TileRoster;
-use photon_bevy::call::{CallJoinRequested, CallStatus};
+use photon_bevy::call::CallJoinRequested;
 use photon_bevy::runtime::RuntimePlugin;
 use elementium_platform::call_media::{ParticipantId, TrackKind};
 
@@ -66,7 +66,7 @@ fn connected(harness: &FakeCallHarness) -> App {
         room_id: ROOM.to_owned(),
     });
     assert!(run_until(&mut app, |w| {
-        w.resource::<CallStatus>().state == CallState::Connected
+        w.resource::<CallOwner>().call().state == CallState::Connected
     }));
     app
 }
@@ -90,7 +90,7 @@ fn a_camera_turned_off_gives_way_to_the_avatar_and_comes_back_on() {
     );
     // Still in the call, so the stage gives them an avatar in place of the tile.
     assert!(is_member(app.world(), &other));
-    assert_eq!(app.world().resource::<CallStatus>().participants, 1);
+    assert_eq!(app.world().resource::<CallOwner>().call().participants, 1);
 
     harness.set_cameras_off(Vec::new());
     assert!(

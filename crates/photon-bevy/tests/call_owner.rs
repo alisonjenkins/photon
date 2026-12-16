@@ -15,11 +15,11 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
-use photon_bevy::call::owner::CallOwnerPlugin;
+use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
 use photon_bevy::call::owner::fake::FakeCallBuilder;
 use photon_bevy::call::state::CallState;
 use photon_bevy::call::tiles::TileRoster;
-use photon_bevy::call::{CallJoinRequested, CallStatus};
+use photon_bevy::call::{CallJoinRequested, CoreCallStatus};
 use photon_bevy::client_bridge::ClientHandle;
 use photon_bevy::client_port::FakePort;
 use photon_bevy::frontend::BevyFrontend;
@@ -56,8 +56,8 @@ fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
     false
 }
 
-fn status(app: &App) -> CallStatus {
-    app.world().resource::<CallStatus>().clone()
+fn status(app: &App) -> CoreCallStatus {
+    app.world().resource::<CallOwner>().call()
 }
 
 fn join(app: &mut App) {
@@ -71,7 +71,7 @@ fn a_join_request_connects_and_subscribes_to_the_remote_participant() {
     let mut app = app();
     join(&mut app);
     let connected = run_until(&mut app, |w| {
-        let call = w.resource::<CallStatus>();
+        let call = w.resource::<CallOwner>().call();
         call.state == CallState::Connected && call.participants > 0
     });
     assert!(
@@ -90,12 +90,12 @@ fn a_join_request_connects_and_subscribes_to_the_remote_participant() {
 fn leaving_ends_the_call_and_a_second_call_can_follow() {
     let mut app = app();
     join(&mut app);
-    assert!(run_until(&mut app, |w| w.resource::<CallStatus>().state
+    assert!(run_until(&mut app, |w| w.resource::<CallOwner>().call().state
         == CallState::Connected));
     app.world_mut()
         .write_message(CallControlMsg::from(CallControlRequest::Leave));
     assert!(
-        run_until(&mut app, |w| w.resource::<CallStatus>().state
+        run_until(&mut app, |w| w.resource::<CallOwner>().call().state
             == CallState::Idle),
         "{:?}",
         status(&app)
@@ -103,7 +103,7 @@ fn leaving_ends_the_call_and_a_second_call_can_follow() {
     assert!(!app.world().resource::<ControlsStatus>().microphone_live);
     join(&mut app);
     assert!(run_until(&mut app, |w| {
-        let call = w.resource::<CallStatus>();
+        let call = w.resource::<CallOwner>().call();
         call.state == CallState::Connected && call.participants == 1
     }));
 }
@@ -127,7 +127,7 @@ fn muting_in_the_call_reaches_the_controls_status() {
 fn a_second_join_while_in_a_call_is_ignored() {
     let mut app = app();
     join(&mut app);
-    assert!(run_until(&mut app, |w| w.resource::<CallStatus>().state
+    assert!(run_until(&mut app, |w| w.resource::<CallOwner>().call().state
         == CallState::Connected));
     app.world_mut().write_message(CallJoinRequested {
         room_id: "!other:example.test".to_owned(),

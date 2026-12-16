@@ -10,10 +10,10 @@
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use photon_bevy::call::owner::CallOwnerPlugin;
+use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
 use photon_bevy::call::owner::fake::FakeCallHarness;
 use photon_bevy::call::state::CallState;
-use photon_bevy::call::{CallJoinRequested, CallStatus};
+use photon_bevy::call::CallJoinRequested;
 use photon_bevy::runtime::RuntimePlugin;
 
 const ROOM: &str = "!call:example.test";
@@ -56,7 +56,7 @@ fn a_long_call_renews_its_membership_before_each_lapse() {
         room_id: ROOM.to_owned(),
     });
     assert!(run_until(&mut app, |w| {
-        w.resource::<CallStatus>().state == CallState::Connected
+        w.resource::<CallOwner>().call().state == CallState::Connected
     }));
 
     // Four hours less twenty minutes.
@@ -78,7 +78,7 @@ fn a_long_call_renews_its_membership_before_each_lapse() {
         "the renewed membership was not renewed before its own lapse"
     );
     assert_eq!(
-        app.world().resource::<CallStatus>().state,
+        app.world().resource::<CallOwner>().call().state,
         CallState::Connected
     );
 }

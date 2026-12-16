@@ -11,11 +11,11 @@ use photon_bevy::call::members::CallMembersRes;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use photon_bevy::call::owner::CallOwnerPlugin;
+use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
 use photon_bevy::call::owner::fake::FakeCallHarness;
 use photon_bevy::call::state::CallState;
 use photon_bevy::call::tiles::TileRoster;
-use photon_bevy::call::{CallJoinRequested, CallStatus};
+use photon_bevy::call::CallJoinRequested;
 use photon_bevy::runtime::RuntimePlugin;
 use elementium_platform::call_media::ParticipantId;
 
@@ -66,7 +66,7 @@ fn connected(harness: &FakeCallHarness) -> App {
         room_id: ROOM.to_owned(),
     });
     assert!(run_until(&mut app, |w| {
-        w.resource::<CallStatus>().state == CallState::Connected
+        w.resource::<CallOwner>().call().state == CallState::Connected
     }));
     app
 }
@@ -90,7 +90,7 @@ fn a_device_that_leaves_the_membership_loses_its_tile() {
     );
     assert!(run_until(&mut app, |w| !is_member(w, &other)));
     assert!(run_until(&mut app, |w| w
-        .resource::<CallStatus>()
+        .resource::<CallOwner>().call()
         .participants
         == 0));
 }
@@ -111,7 +111,7 @@ fn a_device_that_drops_off_the_sfu_loses_its_tile_and_gets_it_back_on_return() {
         "the device that left the SFU kept its tile"
     );
     assert!(run_until(&mut app, |w| w
-        .resource::<CallStatus>()
+        .resource::<CallOwner>().call()
         .participants
         == 0));
 
