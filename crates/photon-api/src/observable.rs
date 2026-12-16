@@ -370,13 +370,15 @@ mod tests {
 
     use super::*;
 
-    static WAKES_PUBLISH: AtomicUsize = AtomicUsize::new(0);
-    fn wake_publish() {
-        WAKES_PUBLISH.fetch_add(1, Ordering::SeqCst);
-    }
-    static WAKES_LIST: AtomicUsize = AtomicUsize::new(0);
-    fn wake_list() {
-        WAKES_LIST.fetch_add(1, Ordering::SeqCst);
+    /// Declares a wake function and the counter it bumps, for one test alone: tests run in
+    /// parallel, so a counter two tests shared would see the other test's wakes.
+    macro_rules! wake_counter {
+        ($wakes:ident, $wake:ident) => {
+            static $wakes: AtomicUsize = AtomicUsize::new(0);
+            fn $wake() {
+                $wakes.fetch_add(1, Ordering::SeqCst);
+            }
+        };
     }
     fn no_wake() {}
 
@@ -411,6 +413,7 @@ mod tests {
 
     #[test]
     fn publish_requests_a_ui_wake_once() {
+        wake_counter!(WAKES_PUBLISH, wake_publish);
         let obs = Observable::new(0_u8, wake_publish);
         let before = WAKES_PUBLISH.load(Ordering::SeqCst);
         obs.publish(1);
@@ -510,6 +513,7 @@ mod tests {
 
     #[test]
     fn reconciling_an_equal_list_changes_nothing_and_does_not_wake() {
+        wake_counter!(WAKES_LIST, wake_list);
         let list = ObservableList::new(vec![1_u8, 2], wake_list);
         let before = list.snapshot();
         let wakes = WAKES_LIST.load(Ordering::SeqCst);
@@ -520,6 +524,7 @@ mod tests {
 
     #[test]
     fn reconciling_several_changes_wakes_once_and_replays() {
+        wake_counter!(WAKES_LIST, wake_list);
         let list = ObservableList::new(vec![1_u8, 2, 3, 4, 5], wake_list);
         let seen = list.version();
         let wakes = WAKES_LIST.load(Ordering::SeqCst);
@@ -595,6 +600,7 @@ mod tests {
 
     #[test]
     fn list_edits_request_a_ui_wake() {
+        wake_counter!(WAKES_LIST, wake_list);
         let list = ObservableList::new(vec![1_u8], wake_list);
         let before = WAKES_LIST.load(Ordering::SeqCst);
         list.insert(0, 0).ok();
@@ -604,10 +610,7 @@ mod tests {
 
     #[test]
     fn a_failed_list_edit_does_not_wake() {
-        static WAKES: AtomicUsize = AtomicUsize::new(0);
-        fn wake() {
-            WAKES.fetch_add(1, Ordering::SeqCst);
-        }
+        wake_counter!(WAKES, wake);
         let list = ObservableList::new(vec![1_u8], wake);
         list.remove(9).ok();
         assert_eq!(WAKES.load(Ordering::SeqCst), 0);
