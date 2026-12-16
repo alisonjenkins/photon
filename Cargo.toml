@@ -13,7 +13,7 @@ members = [
     "crates/elementium-observability-test",
     "crates/elementium-matrixrtc",
     "crates/elementium-client",
-    "crates/elementium-app",
+    "crates/photon-bevy",
     "crates/elementium-web",
     "crates/photon-api",
     "crates/photon-core",

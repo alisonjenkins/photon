@@ -74,5 +74,5 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # bevy_oxr is pinned by commit until a release supports Bevy 0.20 (PR #212).
-# Remove this once elementium-app moves to a crates.io release.
+# Remove this once photon-bevy moves to a crates.io release.
 allow-git = ["https://github.com/MaximilianHausen/bevy_oxr"]

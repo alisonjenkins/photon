@@ -31,4 +31,4 @@ done
 [ -S "$socket" ] || { echo "no $socket after 10s; log: $log" >&2; exit 1; }
 
 echo "monado-service pid $service_pid, log $log" >&2
-cargo run --release -p elementium-app --example spike_openxr -- "$@"
+cargo run --release -p photon-bevy --example spike_openxr -- "$@"

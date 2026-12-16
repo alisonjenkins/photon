@@ -20,10 +20,10 @@ cd "$root"
 
 # The crates that implement `photon_api::Frontend`, each with its `cargo check` arguments
 # (the client fake, as `just lint` and CI's compiled dependencies use).
-GUI_CRATES=(elementium-app)
+GUI_CRATES=(photon-bevy)
 gui_args() {
     case "$1" in
-        elementium-app) echo "--features fake" ;;
+        photon-bevy) echo "--features fake" ;;
     esac
 }
 

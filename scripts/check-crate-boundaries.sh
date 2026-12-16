@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Fail if the workspace crosses a crate boundary constitution VI draws.
 #
-#  - Only elementium-app may depend on bevy (or any bevy_* crate).
-#  - elementium-app must not depend on matrix-sdk (or matrix-sdk-*) directly; the SDK is
+#  - Only photon-bevy may depend on bevy (or any bevy_* crate).
+#  - photon-bevy must not depend on matrix-sdk (or matrix-sdk-*) directly; the SDK is
 #    reached through elementium-client.
 #  - photon-api and photon-core (spec 016) name no GUI toolkit: no bevy, winit, iced or wgpu.
 #  - Only GUI binaries (GUI_CRATES below) may depend on photon-core; a GUI otherwise reaches
@@ -25,7 +25,7 @@ manifest="${1:-$root/Cargo.toml}"
 metadata="$(cargo metadata --format-version 1 --no-deps --manifest-path "$manifest")"
 
 # The crates that are GUI binaries: each is the single wiring point that names photon-core.
-gui_crates='["elementium-app", "photon-bevy", "photon-iced"]'
+gui_crates='["photon-bevy", "photon-iced"]'
 
 violations="$(
     jq -r --argjson gui "$gui_crates" '
@@ -33,8 +33,8 @@ violations="$(
         | (
             $pkg.dependencies[]
             | select(
-                (.name | test("^bevy(_|$)") and ($pkg.name != "elementium-app"))
-                or (.name | test("^matrix-sdk(-|$)") and ($pkg.name == "elementium-app"))
+                (.name | test("^bevy(_|$)") and ($pkg.name != "photon-bevy"))
+                or (.name | test("^matrix-sdk(-|$)") and ($pkg.name == "photon-bevy"))
               )
             | "\($pkg.name) depends on \(.name) (\(.kind // "normal"))"
           ),
@@ -81,4 +81,4 @@ if [[ -n "$violations" ]]; then
     exit 1
 fi
 
-echo "check-crate-boundaries: bevy stays in elementium-app, matrix-sdk behind elementium-client, the core sealed to photon-core" >&2
+echo "check-crate-boundaries: bevy stays in photon-bevy, matrix-sdk behind elementium-client, the core sealed to photon-core" >&2

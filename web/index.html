@@ -65,7 +65,7 @@
 </main>
 <div id="notice" class="notice" role="status" hidden></div>
 <script type="module">
-// Host page for the wasm build of elementium-app (spec 009, T152).
+// Host page for the wasm build of photon-bevy (spec 009, T152).
 // It checks what the browser has before the app starts, so a missing feature gets a
 // readable explanation instead of a blank page or a panic in the console.
 
@@ -144,7 +144,7 @@ if (!webgpu) {
   }
   line.textContent = "Loading Photon…";
   try {
-    const app = await import("./elementium-app.js");
+    const app = await import("./photon-bevy.js");
     await app.default();
   } catch (error) {
     // Bevy's winit back-end ends the browser's start-up call with this exception on purpose,

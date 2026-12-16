@@ -21,7 +21,7 @@
 
         rustToolchain = pkgs.rust-bin.stable.latest.default.override {
           extensions = [ "rust-src" "rust-analyzer" "clippy" ];
-          # The browser build of crates/elementium-app (R1 criterion 3).
+          # The browser build of crates/photon-bevy (R1 criterion 3).
           targets = [ "wasm32-unknown-unknown" ];
         };
 
@@ -96,7 +96,7 @@
           # libwayshot-xcap also links libgbm for its DMA-BUF capture path.
           libgbm
 
-          # Bevy (crates/elementium-app): gamepad input (udev), the window system
+          # Bevy (crates/photon-bevy): gamepad input (udev), the window system
           # (Wayland, xkbcommon), and the Vulkan loader wgpu opens at run time.
           udev
           wayland
@@ -113,7 +113,7 @@
           libvpx
           libopus
           libjpeg
-          # Run-time libraries for crates/elementium-app and the codec it links in its
+          # Run-time libraries for crates/photon-bevy and the codec it links in its
           # examples. winit and wgpu open several of these with dlopen.
           wayland
           libxkbcommon
@@ -253,7 +253,7 @@
           # target dir into every build. Several checks across up to 4 runners unpacking
           # at once filled the builder's disk ("No space left on device", 2026-11-29).
           installCargoArtifactsMode = "use-symlink";
-          cargoExtraArgs = "--locked --features elementium-app/fake";
+          cargoExtraArgs = "--locked --features photon-bevy/fake";
           # .cargo/config.toml names scripts/cc-lld.sh as the linker, and crane's dummy
           # source for the dependency build leaves scripts/ out, so point cargo at the
           # same driver from the store.
@@ -279,13 +279,13 @@
           # The check's pass/fail is all CI needs; storing its target dir is waste.
           doInstallCargoArtifacts = false;
         });
-        # `just smoke`: every elementium-app test over the client fake, app_assembly (start the
+        # `just smoke`: every photon-bevy test over the client fake, app_assembly (start the
         # app once, headless) included. Sound cannot reach a device: the sandbox has no sound
         # server, D-Bus points nowhere and ALSA's default is a null sink.
         ciSmoke = craneLib.cargoTest (ciArgs // {
           cargoArtifacts = ciDeps;
           cargoExtraArgs = "--locked";
-          cargoTestExtraArgs = "-p elementium-app --features fake";
+          cargoTestExtraArgs = "-p photon-bevy --features fake";
           DBUS_SESSION_BUS_ADDRESS = "unix:path=/nonexistent";
           ALSA_CONFIG_PATH = "${pkgs.writeText "asound-null.conf" "pcm.!default { type null }\n"}";
           doInstallCargoArtifacts = false;
@@ -384,7 +384,7 @@
             runtimeInputs = [ pkgs.coreutils pkgs.nix pkgs.git ];
             text = ''
               repo="''${ELEMENTIUM_REPO:-$PWD}"
-              if [ ! -f "$repo/crates/elementium-app/Cargo.toml" ]; then
+              if [ ! -f "$repo/crates/photon-bevy/Cargo.toml" ]; then
                 echo "Run this from the Elementium checkout, or set ELEMENTIUM_REPO." >&2
                 exit 1
               fi
@@ -394,9 +394,9 @@
               dest="$root/$stamp-$rev"
 
               echo "Building a release snapshot from $repo ($rev)..." >&2
-              ( cd "$repo" && nix develop -c cargo build --release -p elementium-app )
+              ( cd "$repo" && nix develop -c cargo build --release -p photon-bevy )
 
-              binary="$repo/target/release/elementium-app"
+              binary="$repo/target/release/photon-bevy"
               if [ ! -x "$binary" ]; then
                 echo "The build did not produce $binary." >&2
                 exit 1
@@ -438,7 +438,7 @@
                 copyDesktopItems
               ];
               inherit buildInputs;
-              cargoExtraArgs = "--locked -p elementium-app";
+              cargoExtraArgs = "--locked -p photon-bevy";
               # The workspace tests need the client fake and a display; CI runs them.
               doCheck = false;
               LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
@@ -469,11 +469,11 @@
             postInstall = ''
               # The real binary keeps the name photon (not .photon-wrapped): winit takes the
               # window's app id and class from the executable's name.
-              install -Dm755 $out/bin/elementium-app $out/libexec/photon/photon
-              rm $out/bin/elementium-app
+              install -Dm755 $out/bin/photon-bevy $out/libexec/photon/photon
+              rm $out/bin/photon-bevy
               makeWrapper $out/libexec/photon/photon $out/bin/photon \
                 --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs}
-              install -Dm644 crates/elementium-app/assets/branding/photon-logo.png \
+              install -Dm644 crates/photon-bevy/assets/branding/photon-logo.png \
                 $out/share/icons/hicolor/1024x1024/apps/photon.png
             '';
 

@@ -34,8 +34,8 @@ import { connectTestControl, type AppEvent, type TestControl } from "./elementiu
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../../..");
 
-/** Where `cargo build -p elementium-app --features test-control` leaves the binary. */
-export const NATIVE_BINARY = path.join(REPO, "target/debug/elementium-app");
+/** Where `cargo build -p photon-bevy --features test-control` leaves the binary. */
+export const NATIVE_BINARY = path.join(REPO, "target/debug/photon-bevy");
 
 /** The application's product id: its data directory name (`elementium-types` `product`). */
 const DATA_DIR_NAME = "com.alisonjenkins.photon";

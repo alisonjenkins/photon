@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Idle footprint of `photon-headless` against the Bevy `elementium-app` (spec 016 T020, idle part).
+"""Idle footprint of `photon-headless` against the Bevy `photon-bevy` (spec 016 T020, idle part).
 
 Both release binaries are signed in to the same local-stack account (200 joined rooms by
 default), with the session restored from a copy of one seeded data root, sync running, and
@@ -8,7 +8,7 @@ scripts/measure-footprint.sh (RSS, PSS, threads, CPU ticks every MEASURE_INTERVA
 
     ./test-env/measure-footprint-idle.py --bin-dir DIR --out DIR [--secs 600] [--rooms 200]
 
-DIR holds elementium-app and photon-headless, both built with `--features test-control`
+DIR holds photon-bevy and photon-headless, both built with `--features test-control`
 (the headless binary reads the test secret passphrase only in such a build).
 
 Isolation, as in measure-us1.py: HOME and every XDG dir (data, config, cache, state, runtime)
@@ -290,7 +290,7 @@ def main():
         xvfb = Xvfb(seed)
         env["DISPLAY"] = xvfb.display
         control = (free_port(), secrets.token_urlsafe(24))
-        proc, logf = start(bins / "elementium-app", env, seed, "seed", control)
+        proc, logf = start(bins / "photon-bevy", env, seed, "seed", control)
         try:
             sock, reader = connect(proc, *control)
             sign_in(sock, reader, control[1], homeserver=us1.HS,
@@ -307,7 +307,7 @@ def main():
                   "interval_s": 10, "warmup_s": WARMUP_S,
                   "loadavg_1m_start": round(os.getloadavg()[0], 2)}
         for name, binary, bevy in (("headless", bins / "photon-headless", False),
-                                   ("bevy", bins / "elementium-app", True)):
+                                   ("bevy", bins / "photon-bevy", True)):
             log(event="measure", name=name)
             result[name] = measure(name, binary, base, seed, work, out, args.secs,
                                    passphrase, args.rooms, bevy)

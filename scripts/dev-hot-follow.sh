@@ -43,9 +43,9 @@ jobs="${FOLLOW_JOBS:-2}"
 otlp_endpoint="${FOLLOW_OTLP_ENDPOINT:-http://127.0.0.1:4318}"
 wait_for_call="${FOLLOW_WAIT_FOR_CALL:-1}"
 
-app_src="crates/elementium-app/src/"
+app_src="crates/photon-bevy/src/"
 # Code here runs on threads the call starts, not in Bevy systems, so a patch never reaches it.
-thread_src="crates/elementium-app/src/call/"
+thread_src="crates/photon-bevy/src/call/"
 
 # An added or removed line that changes a type's layout or what the app registers at start-up,
 # which a running app cannot take as a patch. Field-like lines (`name: Type,`) also catch
@@ -106,10 +106,10 @@ start_dx() {
     mkdir -p "$(dirname "$log")"
     (
         cd "$worktree"
-        export CARGO_BUILD_JOBS="$jobs" CARGO_MANIFEST_DIR="$worktree/crates/elementium-app"
+        export CARGO_BUILD_JOBS="$jobs" CARGO_MANIFEST_DIR="$worktree/crates/photon-bevy"
         export OTEL_EXPORTER_OTLP_ENDPOINT="$otlp_endpoint"
-        exec dx serve --hot-patch --interactive false --platform linux -p elementium-app \
-            --bin elementium-app --features hot
+        exec dx serve --hot-patch --interactive false --platform linux -p photon-bevy \
+            --bin photon-bevy --features hot
     ) >>"$log" 2>&1 &
     dx_pid=$!
     say "event=dx_start pid=$dx_pid log=$log"

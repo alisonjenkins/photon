@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""In-call footprint of `photon-headless` against the Bevy `elementium-app` (spec 016 T020, call part).
+"""In-call footprint of `photon-headless` against the Bevy `photon-bevy` (spec 016 T020, call part).
 
 Same account, session restore, sampler and statistics as measure-footprint-idle.py (this reuses
 its functions), but each binary sits in a MatrixRTC call for --secs seconds with two local
@@ -360,7 +360,7 @@ def main():
         xvfb = idle.Xvfb(seed)
         env["DISPLAY"] = xvfb.display
         control = (idle.free_port(), secrets.token_urlsafe(24))
-        proc, logf = idle.start(bins / "elementium-app", env, seed, "seed", control)
+        proc, logf = idle.start(bins / "photon-bevy", env, seed, "seed", control)
         try:
             sock, reader = idle.connect(proc, *control)
             idle.command(sock, reader, control[1], "sign_in", homeserver=us1.HS,
@@ -377,7 +377,7 @@ def main():
                   "interval_s": 10, "warmup_s": WARMUP_S, "peers_expected": 2,
                   "loadavg_1m_start": round(os.getloadavg()[0], 2)}
         for name, binary in (("headless", bins / "photon-headless"),
-                             ("bevy", bins / "elementium-app")):
+                             ("bevy", bins / "photon-bevy")):
             if args.only and args.only != name:
                 continue
             log(event="measure", name=name)

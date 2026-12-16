@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Bevy `elementium-app` in a call, drawing on the machine's GPU (spec 016 T052, SC-007).
+"""The Bevy `photon-bevy` in a call, drawing on the machine's GPU (spec 016 T052, SC-007).
 
 Same stack, participants, account, sound safety and sampler as measure-footprint-call.py (this
 reuses its functions). The difference is the display: a headless sway on the GPU's render node
@@ -74,7 +74,7 @@ services:
 """
 DECODER_CHOICE = re.compile(r"H\.264 will be decoded (on the GPU|in software)")
 # Warnings worth counting: anything the video path (tiles, lent frames, GPU import) warned about.
-GPU_WARNING = re.compile(r"\b(WARN|ERROR)\s+(elementium_app::call|photon_core::call::frames)")
+GPU_WARNING = re.compile(r"\b(WARN|ERROR)\s+(photon_bevy::call|photon_core::call::frames)")
 
 
 class HeadlessSway:
@@ -337,7 +337,7 @@ def main():
         sway = HeadlessSway(seed, args.render_node)
         env = wayland_env(idle.private_env(base, seed, passphrase), sway)
         control = (idle.free_port(), secrets.token_urlsafe(24))
-        proc, logf = idle.start(bins / "elementium-app", env, seed, "seed", control)
+        proc, logf = idle.start(bins / "photon-bevy", env, seed, "seed", control)
         try:
             sock, reader = idle.connect(proc, *control)
             idle.command(sock, reader, control[1], "sign_in", homeserver=us1.HS,
@@ -355,7 +355,7 @@ def main():
                   "interval_s": 10, "warmup_s": WARMUP_S, "peers_expected": 2,
                   "render_node": args.render_node,
                   "loadavg_1m_start": round(os.getloadavg()[0], 2)}
-        result["bevy"] = measure(bins / "elementium-app", base, seed, work, out, args.secs,
+        result["bevy"] = measure(bins / "photon-bevy", base, seed, work, out, args.secs,
                                  passphrase, room, peers, peers_log, call.TONE, alsa_conf,
                                  args.render_node)
         result["loadavg_1m_end"] = round(os.getloadavg()[0], 2)
