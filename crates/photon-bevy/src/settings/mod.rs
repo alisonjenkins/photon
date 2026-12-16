@@ -15,6 +15,7 @@
 //!
 //! The screen itself is [`crate::ui::settings`]. The first pages are in [`sections`].
 
+pub mod core_pages;
 pub mod mirror;
 pub mod pages;
 pub mod sections;
@@ -36,7 +37,8 @@ impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SettingsDir>()
             .init_resource::<SettingsPages>()
-            .add_message::<SettingEdited>();
+            .add_message::<SettingEdited>()
+            .add_plugins(core_pages::CorePagesPlugin);
     }
 }
 

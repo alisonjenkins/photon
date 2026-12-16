@@ -20,11 +20,11 @@ use photon_bevy::core_events::CoreEvent;
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::notifications::{MENTIONED, NotificationPlugin, ShowNotification, unread_line};
 use photon_bevy::runtime::RuntimePlugin;
-use photon_bevy::settings::sections::notifications::NotificationPrefs;
 use photon_bevy::ui::ChatLogicPlugin;
 use elementium_client::fake::FakeClient;
 use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
 use photon_api::events::Event;
+use photon_api::settings::{Edit, SettingsApi};
 use photon_api::sounds::SoundId;
 
 const USER: &str = "@tester1:example.org";
@@ -76,6 +76,15 @@ fn collect_sounds(mut reader: MessageReader<CoreEvent>, mut sounds: ResMut<Sound
             Event::PlaySound { sound, .. } => Some(*sound),
             _ => None,
         }));
+}
+
+/// Turns desktop notifications on or off, as the settings screen does.
+fn set_desktop(app: &App, on: bool) {
+    app.world()
+        .resource::<ClientHandle>()
+        .core()
+        .edit_setting("notifications", "desktop", Edit::Toggle(on))
+        .expect("the core keeps the notifications page");
 }
 
 fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
@@ -177,7 +186,7 @@ fn a_mention_says_so() {
 #[test]
 fn a_mention_reaches_the_app_as_the_mention_sound_even_with_notifications_off() {
     let (mut app, port) = signed_in_app();
-    app.world_mut().resource_mut::<NotificationPrefs>().desktop = false;
+    set_desktop(&app, false);
     report(
         &mut app,
         &port,
@@ -203,14 +212,14 @@ fn a_mention_reaches_the_app_as_the_mention_sound_even_with_notifications_off() 
 #[test]
 fn turning_notifications_back_on_does_not_replay_what_came_in_meanwhile() {
     let (mut app, port) = signed_in_app();
-    app.world_mut().resource_mut::<NotificationPrefs>().desktop = false;
+    set_desktop(&app, false);
     report(
         &mut app,
         &port,
         room(GENERAL, "General", 2),
         room(RELEASES, "Releases", 3),
     );
-    app.world_mut().resource_mut::<NotificationPrefs>().desktop = true;
+    set_desktop(&app, true);
     report(
         &mut app,
         &port,
