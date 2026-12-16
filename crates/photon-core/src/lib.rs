@@ -60,6 +60,7 @@ use settings::SettingsService;
 use settings::sections::account as account_page;
 use settings::sections::account::AccountPage;
 use settings::sections::sounds as sounds_page;
+use settings::sections::telemetry as telemetry_page;
 use tracing::Instrument;
 
 use crate::client_port::{CallsPort, RoomsPort, SessionPort};
@@ -68,6 +69,7 @@ use crate::client_port::{CallsPort, RoomsPort, SessionPort};
 fn register_core_pages(settings: &SettingsService) {
     settings.register::<settings::sections::notifications::NotificationPrefs>();
     settings.register::<settings::sections::sounds::SoundPrefs>();
+    settings.show(telemetry_page::page(None));
 }
 
 /// Ask the UI for a frame. The `fn()` every `Observable` of the core is built with:
@@ -128,6 +130,12 @@ impl<P> Core<P> {
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         Self { settings, ..self }
+    }
+
+    /// Shows on the telemetry page that this run sends telemetry to `endpoint`, or, for
+    /// `None`, how to turn sending on. The frontend reads it where logging starts.
+    pub fn show_telemetry(&self, endpoint: Option<&str>) {
+        self.settings.show(telemetry_page::page(endpoint));
     }
 
     /// The core timing the sounds' repeat gap by `clock`, in place of the platform's.
@@ -485,6 +493,13 @@ impl<P> SettingsApi for Core<P> {
             && edit == Edit::Action(sounds_page::TEST_ACTION)
         {
             self.events.play(sounds_page::TEST_SOUND);
+            return Ok(());
+        }
+        if page == telemetry_page::PAGE.id
+            && row == telemetry_page::DIAGNOSTICS_ROW
+            && edit == Edit::Action(telemetry_page::SAVE_ACTION)
+        {
+            self.events.push(Event::SaveDiagnostics);
             return Ok(());
         }
         if page == account_page::PAGE.id
