@@ -1,0 +1,5 @@
+error[E0599]: no associated function or constant named `granted` found for struct `CanEditRoom` in the current scope
+ --> tests/ui/edit_room_without_capability.rs:7:18
+  |
+7 |     CanEditRoom::granted()
+  |                  ^^^^^^^ associated function or constant not found in `CanEditRoom`
