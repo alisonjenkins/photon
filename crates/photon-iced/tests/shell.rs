@@ -8,8 +8,8 @@ use photon_core::{Core, FakeCore, FakePort};
 use photon_iced::shell::Shell;
 
 fn shell() -> Shell<FakeCore> {
-    let (core, _signed_out) = Core::new(FakePort::new(FakeClient::new()));
-    Shell::new(Arc::new(core))
+    let (core, signed_out) = Core::new(FakePort::new(FakeClient::new()));
+    Shell::new(Arc::new(core), signed_out)
 }
 
 #[test]
@@ -18,7 +18,7 @@ fn the_window_names_each_area_this_gui_has_not_built() {
     let mut ui = simulator(shell.view());
 
     for line in [
-        "Sign in: this GUI has not built this area yet",
+        "Rooms: this GUI has not built this area yet",
         "Call: this GUI has not built this area yet",
         "Keymap: this GUI has not built this area yet",
     ] {

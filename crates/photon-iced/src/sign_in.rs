@@ -1,0 +1,107 @@
+//! The sign-in area: the account form, and where the session stands.
+//!
+//! The core's `SessionVm` says where the session stands; the area keeps only that copy and the
+//! text being typed, which no other part of Photon needs until the form is sent.
+
+use iced::Element;
+use iced::widget::{button, column, text, text_input};
+use photon_api::frontend::SignInView;
+use photon_api::session::{Password, PasswordSignIn, SessionState, SessionVm};
+
+use crate::shell::Message;
+
+/// A text field of the form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Homeserver,
+    Username,
+    Password,
+}
+
+/// The sign-in area as the iced GUI draws it.
+#[derive(Debug)]
+pub struct SignInArea {
+    session: SessionVm,
+    homeserver: String,
+    username: String,
+    password: Password,
+}
+
+impl Default for SignInArea {
+    fn default() -> Self {
+        Self {
+            session: SessionVm::default(),
+            homeserver: String::new(),
+            username: String::new(),
+            password: Password::new(String::new()),
+        }
+    }
+}
+
+impl SignInView for SignInArea {
+    fn show_session(&mut self, session: &SessionVm) {
+        self.session.clone_from(session);
+    }
+}
+
+impl SignInArea {
+    /// Take what was typed into `field`.
+    pub fn edit(&mut self, field: Field, value: String) {
+        match field {
+            Field::Homeserver => self.homeserver = value,
+            Field::Username => self.username = value,
+            Field::Password => self.password = Password::new(value),
+        }
+    }
+
+    /// The form as a sign-in request. The password leaves the form, so it is not kept.
+    #[must_use]
+    pub fn take_request(&mut self) -> PasswordSignIn {
+        PasswordSignIn {
+            homeserver: self.homeserver.trim().to_owned(),
+            username: self.username.trim().to_owned(),
+            password: std::mem::replace(&mut self.password, Password::new(String::new())),
+        }
+    }
+
+    #[must_use]
+    pub fn view(&self) -> Element<'_, Message> {
+        match &self.session.state {
+            SessionState::SignedIn => {
+                let who = self
+                    .session
+                    .user
+                    .as_ref()
+                    .map_or_else(String::new, |user| user.user_id.to_string());
+                text(format!("Signed in as {who}")).into()
+            }
+            SessionState::SigningIn => text("Signing in…").into(),
+            SessionState::SigningOut => text("Signing out…").into(),
+            SessionState::SignedOut => self.form(None),
+            SessionState::Failed(failure) => self.form(Some(failure.to_string())),
+        }
+    }
+
+    fn form(&self, failure: Option<String>) -> Element<'_, Message> {
+        let mut form = column![
+            text("Homeserver"),
+            text_input("example.org", &self.homeserver)
+                .on_input(|value| Message::SignIn(Field::Homeserver, value)),
+            text("Username"),
+            text_input("@you:example.org", &self.username)
+                .on_input(|value| Message::SignIn(Field::Username, value)),
+            text("Password"),
+            text_input("", self.password.expose())
+                .secure(true)
+                .on_input(|value| Message::SignIn(Field::Password, value))
+                .on_submit(Message::SubmitSignIn),
+            button("Sign in").on_press(Message::SubmitSignIn),
+        ]
+        .spacing(6)
+        .max_width(360);
+        if let Some(failure) = failure {
+            form = form.push(text(failure));
+        }
+        form.into()
+    }
+}

@@ -27,6 +27,7 @@ name = "photon-iced"
 required-features = ["fake"]
 
 [dev-dependencies]
+tokio = { workspace = true }
 # Drives `view()` without a window.
 iced_test = "0.14"
 photon-core = { workspace = true, features = ["fake"] }

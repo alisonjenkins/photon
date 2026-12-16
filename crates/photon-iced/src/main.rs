@@ -7,7 +7,7 @@ use elementium_client::fake::FakeClient;
 use iced::Subscription;
 use photon_core::{Core, FakePort};
 use photon_iced::launch::Launch;
-use photon_iced::shell::{Message, Shell};
+use photon_iced::shell::{Handoff, Message, Shell};
 
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
@@ -23,11 +23,18 @@ fn main() -> ExitCode {
     };
     tracing::info!(exit_after = ?launch.exit_after, "starting the iced spike on the in-memory back-end");
 
-    let (core, _signed_out) = Core::new(FakePort::new(FakeClient::new()));
+    let (core, signed_out) = Core::new(FakePort::new(FakeClient::new()));
     let core = Arc::new(core);
+    // iced boots the app once; the session goes to that first shell.
+    let signed_out = Handoff::new(signed_out);
     let exit_after = launch.exit_after;
     let result = iced::application(
-        move || Shell::new(Arc::clone(&core)),
+        move || {
+            signed_out.take().map_or_else(
+                || Shell::without_session(Arc::clone(&core)),
+                |session| Shell::new(Arc::clone(&core), session),
+            )
+        },
         Shell::update,
         Shell::view,
     )

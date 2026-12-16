@@ -2,11 +2,16 @@
 //!
 //! Each spike task replaces one area's `Unsupported<NotYetBuilt>` here with the real view.
 
+use iced::Element;
+use iced::widget::column;
 use photon_api::Frontend;
 use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
     RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
+
+use crate::shell::Message;
+use crate::sign_in::SignInArea;
 
 /// An area the iced GUI does not draw yet.
 type Unbuilt = Unsupported<NotYetBuilt>;
@@ -14,7 +19,7 @@ type Unbuilt = Unsupported<NotYetBuilt>;
 /// The iced GUI: the latest view-model of every area it draws, for `view()` to render.
 #[derive(Debug, Default)]
 pub struct IcedFrontend {
-    sign_in: Unbuilt,
+    sign_in: SignInArea,
     room_list: Unbuilt,
     timeline: Unbuilt,
     composer: Unbuilt,
@@ -79,10 +84,21 @@ impl IcedFrontend {
         .map(|(area, _)| area)
         .collect()
     }
+
+    /// Every built area, from the latest view-models it was shown.
+    #[must_use]
+    pub fn view(&self) -> Element<'_, Message> {
+        column![self.sign_in.view()].into()
+    }
+
+    /// The sign-in area, for the form's own messages.
+    pub const fn sign_in_area(&mut self) -> &mut SignInArea {
+        &mut self.sign_in
+    }
 }
 
 impl Frontend for IcedFrontend {
-    type SignIn = Unbuilt;
+    type SignIn = SignInArea;
     type RoomList = Unbuilt;
     type Timeline = Unbuilt;
     type Composer = Unbuilt;

@@ -1,5 +1,5 @@
-//! Which areas the iced GUI draws. The spike starts with none built; each later task swaps one
-//! `Unsupported<NotYetBuilt>` for a real view, and this list says which.
+//! Which areas the iced GUI draws. Each spike task swaps one `Unsupported<NotYetBuilt>` for a
+//! real view, and this list says which.
 
 use photon_api::Frontend;
 use photon_api::frontend::{
@@ -11,7 +11,7 @@ use photon_iced::IcedFrontend;
 type Gui = IcedFrontend;
 
 #[test]
-fn no_area_is_built_yet() {
+fn only_the_built_areas_say_so() {
     let built = [
         (
             "sign in",
@@ -56,11 +56,14 @@ fn no_area_is_built_yet() {
         .filter(|(_, on)| *on)
         .map(|(area, _)| *area)
         .collect();
-    assert!(built.is_empty(), "areas built before their task: {built:?}");
+    assert_eq!(built, ["sign in"], "the built areas changed");
 }
 
 #[test]
 fn every_unbuilt_area_says_why() {
     let mut gui = IcedFrontend::new();
-    assert_eq!(gui.sign_in().why(), "this GUI has not built this area yet");
+    assert_eq!(
+        gui.room_list().why(),
+        "this GUI has not built this area yet"
+    );
 }

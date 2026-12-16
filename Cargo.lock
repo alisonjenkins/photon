@@ -9340,6 +9340,7 @@ dependencies = [
  "photon-api",
  "photon-core",
  "thiserror 2.0.21",
+ "tokio",
  "tracing",
  "tracing-subscriber",
 ]

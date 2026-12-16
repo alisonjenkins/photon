@@ -5,5 +5,6 @@
 pub mod frontend;
 pub mod launch;
 pub mod shell;
+pub mod sign_in;
 
 pub use frontend::IcedFrontend;
