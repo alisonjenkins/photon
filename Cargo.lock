@@ -9332,6 +9332,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "photon-headless"
+version = "0.1.0"
+dependencies = [
+ "elementium-client",
+ "elementium-keyring",
+ "elementium-network",
+ "elementium-platform",
+ "elementium-types",
+ "photon-api",
+ "photon-core",
+ "photon-native",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "photon-iced"
 version = "0.1.0"
 dependencies = [

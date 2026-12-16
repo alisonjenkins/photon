@@ -18,6 +18,7 @@ members = [
     "crates/photon-api",
     "crates/photon-core",
     "crates/photon-native",
+    "crates/photon-headless",
     "crates/photon-iced",
 ]
 # Patched third-party crates (see vendor/README.md), built as dependencies, not members.
