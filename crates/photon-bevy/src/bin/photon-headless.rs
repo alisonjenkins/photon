@@ -15,8 +15,9 @@ use std::time::Duration;
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::prelude::*;
 use photon_bevy::assembly;
+use photon_bevy::call::CallJoinRequested;
+use photon_bevy::call::owner::CallOwner;
 use photon_bevy::call::state::CallState;
-use photon_bevy::call::{CallJoinRequested, CallStatus};
 use photon_bevy::client_bridge::{AuthState, ClientHandle};
 use photon_bevy::platform;
 
@@ -103,8 +104,10 @@ fn join_once_signed_in(
 
 /// Say on stdout when the call's state or its remote participant count changes, so a measuring
 /// script can wait for either.
-fn report_call(status: Res<CallStatus>, mut last: Local<Option<(CallState, usize)>>) {
-    let now = (status.state.clone(), status.participants);
+#[allow(clippy::needless_pass_by_value)]
+fn report_call(owner: Option<Res<CallOwner>>, mut last: Local<Option<(CallState, usize)>>) {
+    let status = owner.map(|owner| owner.call()).unwrap_or_default();
+    let now = (status.state, status.participants);
     if last.as_ref() != Some(&now) {
         let state = format!("{:?}", now.0).to_lowercase();
         println!("call {state} participants={}", now.1);
