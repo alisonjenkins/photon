@@ -8,6 +8,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Local, Res, Resource};
 use photon_api::Frontend;
+use photon_api::calls::CallVm;
 use photon_api::frontend::{NotYetMoved, Unsupported};
 use photon_api::rooms::{RoomRow, RoomsVm};
 
@@ -60,6 +61,12 @@ impl BevyFrontend {
     pub const fn shown_rooms(&self) -> &RoomListPanel {
         &self.room_list
     }
+
+    /// The call as the core last showed it, for the systems that draw it.
+    #[must_use]
+    pub const fn shown_call(&self) -> &CallVm {
+        self.call.shown()
+    }
 }
 
 /// The room list as the core last showed it, for a system that draws from it.
@@ -92,6 +99,30 @@ impl ShownRooms<'_, '_> {
     /// is harmless.
     pub fn changed(&mut self) -> bool {
         let now = Some(self.gui.room_list.generation());
+        let changed = *self.seen != now;
+        *self.seen = now;
+        changed
+    }
+}
+
+/// The call as the core last showed it, for a system that draws from it.
+#[derive(SystemParam)]
+pub struct ShownCall<'w, 's> {
+    gui: Res<'w, BevyFrontend>,
+    seen: Local<'s, Option<u64>>,
+}
+
+impl ShownCall<'_, '_> {
+    #[must_use]
+    pub fn vm(&self) -> &CallVm {
+        self.gui.call.shown()
+    }
+
+    /// Whether the call changed since this system last asked; true on its first ask. A system
+    /// that skips the ask on a frame (behind `||`) redraws once more on its next ask, which
+    /// is harmless.
+    pub fn changed(&mut self) -> bool {
+        let now = Some(self.gui.call.generation());
         let changed = *self.seen != now;
         *self.seen = now;
         changed

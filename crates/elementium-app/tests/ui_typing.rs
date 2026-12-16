@@ -21,8 +21,6 @@ use bevy::input_focus::{AcquireFocus, InputDispatchPlugin, InputFocus, InputFocu
 use bevy::prelude::*;
 use bevy::text::{EditableText, TextEdit};
 use bevy::window::PrimaryWindow;
-use elementium_app::call::CallStatus;
-use elementium_app::call::state::CallState;
 use elementium_app::client_bridge::{
     ClientHandle, OpenRoomRequested, SignInRequested, TimelineState,
 };
@@ -37,6 +35,9 @@ use elementium_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomSummary, SendState,
     Sender, TimelineItem, UnreadCounts,
 };
+use photon_api::Frontend;
+use photon_api::calls::{CallStatus, CallVm};
+use photon_api::frontend::CallView;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -237,12 +238,7 @@ fn clicking_the_composer_lets_typing_reach_it() {
 #[test]
 fn clicking_the_composer_during_a_call_lets_typing_reach_it() {
     let (mut app, window, composer) = app();
-    *app.world_mut().resource_mut::<CallStatus>() =
-        CallStatus(elementium_app::call::CoreCallStatus {
-            room_id: Some(ROOM.to_owned()),
-            state: CallState::Connected,
-            participants: 2,
-        });
+    show_call(&mut app, CallStatus::Connected);
     app.update();
     assert!(app.world().resource::<OpenPanels>().room_list_hidden);
 
@@ -272,4 +268,16 @@ fn clicking_elsewhere_while_in_the_composer_keeps_typing_in_it() {
         (FocusStop::Composer, Some(composer))
     );
     assert_eq!(typed(&app, composer), "hi");
+}
+
+/// Shows the GUI the call in `ROOM`, as the core does when it publishes one.
+fn show_call(app: &mut App, status: CallStatus) {
+    app.world_mut()
+        .resource_mut::<BevyFrontend>()
+        .call()
+        .show_call(&CallVm {
+            status,
+            room: Some(photon_api::RoomId::new(ROOM)),
+            ..CallVm::default()
+        });
 }

@@ -12,13 +12,14 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use photon_api::rooms::RoomRow;
 
-use crate::call::CallStatus;
 use crate::client_bridge::{AuthState, OpenRoomRequested, RoomOpenState};
 use crate::frontend::ShownRooms;
+use crate::frontend::{BevyFrontend, ShownCall};
 use crate::ui::call_bar::{held_call_room, open_room_id};
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
 use crate::ui::room_list::{RoomNav, moved_to, row_label};
+use photon_api::calls::CallVm;
 
 pub use view::{RoomSwitcherViewPlugin, window_start};
 
@@ -51,11 +52,7 @@ pub fn switcher_label(room: &RoomRow, call_room: Option<&str>) -> String {
 /// What the switcher highlights when it opens: the open room, else the call's room, else the
 /// first room.
 #[must_use]
-pub fn first_selection(
-    rooms: &[RoomRow],
-    open: &RoomOpenState,
-    call: &CallStatus,
-) -> Option<String> {
+pub fn first_selection(rooms: &[RoomRow], open: &RoomOpenState, call: &CallVm) -> Option<String> {
     let listed = |id: &str| rooms.iter().any(|room| room.id.as_str() == id);
     open_room_id(open)
         .filter(|id| listed(id))
@@ -75,7 +72,7 @@ impl Plugin for RoomSwitcherPlugin {
             .add_message::<OpenRoomRequested>()
             .init_resource::<Keymap>()
             .init_resource::<RoomSwitcher>()
-            .init_resource::<CallStatus>()
+            .init_resource::<BevyFrontend>()
             .add_systems(
                 Update,
                 (
@@ -142,7 +139,7 @@ fn open_switcher(
     auth: Res<AuthState>,
     rooms: ShownRooms,
     open: Res<RoomOpenState>,
-    call: Res<CallStatus>,
+    call: ShownCall,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
@@ -164,7 +161,7 @@ fn open_switcher(
         return;
     }
     panels.room_switcher = true;
-    switcher.selected = first_selection(rooms.rows(), &open, &call);
+    switcher.selected = first_selection(rooms.rows(), &open, call.vm());
     focus.stop = FocusStop::RoomSwitcher;
     input.clear();
 }
@@ -213,19 +210,20 @@ fn handle_keys(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::call::state::CallState;
     use crate::ui::room_list::test_row;
+    use photon_api::RoomId;
+    use photon_api::calls::CallStatus;
 
     fn room(id: &str) -> RoomRow {
         test_row(id, id.trim_start_matches('!'))
     }
 
-    fn in_call(room_id: &str) -> CallStatus {
-        CallStatus(crate::call::CoreCallStatus {
-            room_id: Some(room_id.to_owned()),
-            state: CallState::Connected,
-            participants: 1,
-        })
+    fn in_call(room_id: &str) -> CallVm {
+        CallVm {
+            status: CallStatus::Connected,
+            room: Some(RoomId::new(room_id)),
+            ..CallVm::default()
+        }
     }
 
     #[test]
@@ -254,11 +252,11 @@ mod tests {
             Some("!b")
         );
         assert_eq!(
-            first_selection(&rooms, &RoomOpenState::Idle, &CallStatus::default()).as_deref(),
+            first_selection(&rooms, &RoomOpenState::Idle, &CallVm::default()).as_deref(),
             Some("!a")
         );
         assert_eq!(
-            first_selection(&[], &RoomOpenState::Idle, &CallStatus::default()),
+            first_selection(&[], &RoomOpenState::Idle, &CallVm::default()),
             None
         );
     }

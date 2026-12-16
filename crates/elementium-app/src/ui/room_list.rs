@@ -62,10 +62,10 @@ use bevy::prelude::*;
 use photon_api::frontend::RoomListView;
 use photon_api::rooms::{RoomRow, RoomsVm, UnreadBadge};
 
-use crate::call::CallStatus;
 use crate::call::controls::ControlsStatus;
 use crate::client_bridge::{AuthState, OpenRoomRequested, RoomOpenState};
 use crate::frontend::ShownRooms;
+use crate::frontend::{BevyFrontend, ShownCall};
 use crate::ui::call_bar::open_room_id;
 use crate::ui::call_bar::view_model;
 use crate::ui::fit::PlacedChat;
@@ -249,7 +249,7 @@ impl Plugin for RoomListPlugin {
             .init_resource::<Keymap>()
             .add_message::<OpenRoomRequested>()
             .init_resource::<RailSelection>()
-            .init_resource::<CallStatus>()
+            .init_resource::<BevyFrontend>()
             .init_resource::<ControlsStatus>()
             .init_resource::<OpenPanels>()
             .add_systems(
@@ -275,13 +275,13 @@ impl Plugin for RoomListPlugin {
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn hide_in_a_call(
-    call: Res<CallStatus>,
+    call: ShownCall,
     controls: Res<ControlsStatus>,
     placed: Option<Res<PlacedChat>>,
     mut panels: ResMut<OpenPanels>,
 ) {
     // The user can hide it too.
-    let hidden = view_model(&call, &controls).is_some()
+    let hidden = view_model(call.vm(), &controls).is_some()
         || placed.is_some_and(|placed| !placed.0.rooms_shown);
     if panels.room_list_hidden != hidden {
         panels.room_list_hidden = hidden;

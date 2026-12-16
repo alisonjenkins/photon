@@ -14,9 +14,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
+use elementium_app::call::CallJoinRequested;
 use elementium_app::call::controls::{CallControlMsg, CallControlRequest};
-use elementium_app::call::state::CallState;
-use elementium_app::call::{CallJoinRequested, CallStatus};
 use elementium_app::client_bridge::{
     ClientHandle, OpenRoomRequested, RoomOpenState, SignInRequested,
 };
@@ -28,6 +27,9 @@ use elementium_app::ui::focus::{FocusStop, OpenPanels, UiFocus};
 use elementium_app::ui::room_switcher::RoomSwitcher;
 use elementium_client::fake::FakeClient;
 use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_api::Frontend;
+use photon_api::calls::{CallStatus, CallVm};
+use photon_api::frontend::CallView;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -115,12 +117,7 @@ fn in_a_call() -> App {
         .len()
         == 2));
     open(&mut app, CALL_ROOM);
-    *app.world_mut().resource_mut::<CallStatus>() =
-        CallStatus(elementium_app::call::CoreCallStatus {
-            room_id: Some(CALL_ROOM.to_owned()),
-            state: CallState::Connected,
-            participants: 2,
-        });
+    show_call(&mut app, CallStatus::Connected);
     app.update();
     app
 }
@@ -153,7 +150,12 @@ fn stop(app: &App) -> FocusStop {
 }
 
 fn call_room(app: &App) -> Option<String> {
-    app.world().resource::<CallStatus>().room_id.clone()
+    app.world()
+        .resource::<BevyFrontend>()
+        .shown_call()
+        .room
+        .as_ref()
+        .map(|room| room.as_str().to_owned())
 }
 
 #[test]
@@ -164,8 +166,8 @@ fn opening_another_room_keeps_the_call_in_its_room() {
 
     assert_eq!(call_room(&app).as_deref(), Some(CALL_ROOM));
     assert_eq!(
-        app.world().resource::<CallStatus>().state,
-        CallState::Connected
+        app.world().resource::<BevyFrontend>().shown_call().status,
+        CallStatus::Connected
     );
     let sent = app.world().resource::<Sent>();
     assert!(sent.joins.is_empty(), "{:?}", sent.joins);
@@ -190,7 +192,7 @@ fn tab_skips_the_room_list_while_it_is_hidden_by_the_call() {
 #[test]
 fn the_room_list_comes_back_to_tab_after_the_call() {
     let mut app = in_a_call();
-    app.world_mut().resource_mut::<CallStatus>().state = CallState::Idle;
+    show_call(&mut app, CallStatus::Idle);
     app.update();
 
     tap(&mut app, &[KeyCode::Escape]);
@@ -242,7 +244,7 @@ fn escape_closes_the_switcher_without_switching() {
 #[test]
 fn the_switcher_works_out_of_a_call_too() {
     let mut app = in_a_call();
-    app.world_mut().resource_mut::<CallStatus>().state = CallState::Idle;
+    show_call(&mut app, CallStatus::Idle);
     app.update();
 
     ctrl(&mut app, KeyCode::KeyK);
@@ -282,4 +284,16 @@ fn the_call_shortcut_leaves_from_the_calls_own_room() {
         vec![CallControlRequest::Leave]
     );
     assert_eq!(call_room(&app).as_deref(), Some(CALL_ROOM));
+}
+
+/// Shows the GUI the call in `CALL_ROOM`, as the core does when it publishes one.
+fn show_call(app: &mut App, status: CallStatus) {
+    app.world_mut()
+        .resource_mut::<BevyFrontend>()
+        .call()
+        .show_call(&CallVm {
+            status,
+            room: Some(photon_api::RoomId::new(CALL_ROOM)),
+            ..CallVm::default()
+        });
 }

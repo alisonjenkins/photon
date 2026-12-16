@@ -16,10 +16,10 @@ use bevy::window::PrimaryWindow;
 
 use super::layout::{self, ChatLayout, ChatPanel, PanelSizes, SIGNED_OUT};
 use super::panel::{PanelSpec, PanelSurface};
-use crate::call::CallStatus;
 use crate::call::controls::ControlsStatus;
 use crate::call::stage::ShownFocus;
 use crate::client_bridge::RoomOpenState;
+use crate::frontend::BevyFrontend;
 use crate::redraw::NextFrame;
 use crate::ui::call_bar::view_model;
 use crate::ui::chat_fold::{ChatFold, chat_folded};
@@ -199,7 +199,10 @@ fn refresh_resized_materials(
 }
 
 /// Whether a call is held: its status and the controls'.
-type CallShown<'w> = (Option<Res<'w, CallStatus>>, Option<Res<'w, ControlsStatus>>);
+type CallShown<'w> = (
+    Option<Res<'w, BevyFrontend>>,
+    Option<Res<'w, ControlsStatus>>,
+);
 
 /// Whether a watch party folds the chat away.
 type FoldShown<'w> = (Option<Res<'w, ShownFocus>>, Option<Res<'w, ChatFold>>);
@@ -247,7 +250,7 @@ fn fit_chat_to_window(
     };
     let in_call = call
         .zip(controls)
-        .is_some_and(|(call, controls)| view_model(&call, &controls).is_some());
+        .is_some_and(|(call, controls)| view_model(call.shown_call(), &controls).is_some());
     let watching = fold.0.as_ref().is_some_and(|view| view.watch);
     let folded = match fold {
         (Some(view), Some(fold)) => chat_folded(&view, *fold),

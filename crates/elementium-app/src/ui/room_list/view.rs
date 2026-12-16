@@ -12,9 +12,9 @@ use photon_api::rooms::RoomRow;
 
 use super::rail::{RailEntry, RailSelection, rail_entries, rail_title, rail_unread, visible_rooms};
 use super::{RoomSelection, badge_count, is_unread, room_list_shown};
-use crate::call::CallStatus;
 use crate::call::controls::ControlsStatus;
 use crate::client_bridge::{AuthState, OpenRoomRequested};
+use crate::frontend::ShownCall;
 use crate::frontend::ShownRooms;
 use crate::ui::avatars::picture_of;
 use crate::ui::call_bar::view_model;
@@ -760,13 +760,13 @@ fn rebuild_rows(
 #[allow(clippy::needless_pass_by_value)]
 fn show_when_signed_in_out_of_a_call(
     auth: Res<AuthState>,
-    call: Res<CallStatus>,
+    call: ShownCall,
     controls: Res<ControlsStatus>,
     placed: Option<Res<PlacedChat>>,
     mut quads: Query<&mut Visibility, (With<RoomListQuad>, With<PanelQuad>)>,
 ) {
     let signed_in = matches!(*auth, AuthState::SignedIn(_));
-    let in_call = view_model(&call, &controls).is_some();
+    let in_call = view_model(call.vm(), &controls).is_some();
     let room_for_it = placed.map_or(!in_call, |placed| placed.0.rooms_shown);
     // The layout also drops it where the user hid it, out of a call too.
     let wanted = if room_list_shown(signed_in, in_call, room_for_it) && room_for_it {

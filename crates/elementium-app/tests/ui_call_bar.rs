@@ -6,12 +6,12 @@
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
+use elementium_app::call::CallJoinRequested;
 use elementium_app::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use elementium_app::call::presence::CallPresence;
-use elementium_app::call::state::{CallState, JoiningProgress, LeavingProgress};
-use elementium_app::call::{CallJoinRequested, CallStatus};
 use elementium_app::client_bridge::{AuthState, RoomOpenState};
 use elementium_app::client_port::{AccountInfo, OpenedRoom};
+use elementium_app::frontend::BevyFrontend;
 use elementium_app::share::indicator::{
     AudioIndicator, ShareIndicator, ShareIndicatorState, VideoIndicator,
 };
@@ -24,6 +24,9 @@ use elementium_app::ui::focus::{FocusPlugin, FocusStop, UiFocus};
 use elementium_app::ui::keymap::{Keymap, ModifierStyle, Shortcut, key_code};
 use elementium_platform::AudioScope;
 use elementium_types::CorrelationId;
+use photon_api::calls::{CallStatus, CallVm};
+use photon_api::frontend::CallView;
+use photon_api::{Frontend, RoomId};
 
 #[derive(Resource, Default)]
 struct Sent(Vec<CallControlRequest>);
@@ -33,23 +36,40 @@ fn collect(mut requests: MessageReader<CallControlMsg>, mut sent: ResMut<Sent>) 
         .extend(requests.read().map(|message| message.0.clone()));
 }
 
-fn app_in(state: CallState) -> App {
+/// The call the core would publish: `status` in `room_id`.
+fn call_vm(room_id: Option<&str>, status: CallStatus) -> CallVm {
+    CallVm {
+        status,
+        room: room_id.map(RoomId::new),
+        ..CallVm::default()
+    }
+}
+
+/// Shows the GUI a call, as the core does when it publishes one.
+fn call_in(app: &mut App, room_id: &str, status: CallStatus) {
+    app.world_mut()
+        .resource_mut::<BevyFrontend>()
+        .call()
+        .show_call(&call_vm(Some(room_id), status));
+}
+
+fn shown_call(app: &App) -> &CallVm {
+    app.world().resource::<BevyFrontend>().shown_call()
+}
+
+fn app_in(status: CallStatus) -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, CallBarPlugin))
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<Sent>()
-        .add_systems(Update, collect)
-        .insert_resource(CallStatus(elementium_app::call::CoreCallStatus {
-            room_id: Some("!room:example.test".to_owned()),
-            state,
-            participants: 0,
-        }));
+        .add_systems(Update, collect);
+    call_in(&mut app, "!room:example.test", status);
     app.update();
     app
 }
 
 fn connected() -> App {
-    app_in(CallState::Connected)
+    app_in(CallStatus::Connected)
 }
 
 /// Press `keys` together for one frame, release them, and let the request reach `Sent`.
@@ -193,11 +213,7 @@ fn a_letter_without_ctrl_and_shift_sends_nothing() {
 
 #[test]
 fn the_buttons_show_the_state_the_controls_report() {
-    let call = CallStatus(elementium_app::call::CoreCallStatus {
-        room_id: None,
-        state: CallState::Connected,
-        participants: 0,
-    });
+    let call = call_vm(None, CallStatus::Connected);
     let mut controls = ControlsStatus::default();
     let labels = |controls: &ControlsStatus| -> Vec<(&'static str, bool)> {
         view_model(&call, controls)
@@ -231,11 +247,7 @@ fn the_buttons_show_the_state_the_controls_report() {
 
 #[test]
 fn each_button_shows_an_icon_and_a_tone_for_its_state() {
-    let call = CallStatus(elementium_app::call::CoreCallStatus {
-        room_id: None,
-        state: CallState::Connected,
-        participants: 0,
-    });
+    let call = call_vm(None, CallStatus::Connected);
     let looks = |controls: &ControlsStatus| -> Vec<(CallIcon, ButtonTone)> {
         view_model(&call, controls)
             .expect("a connected call has a bar")
@@ -271,24 +283,18 @@ fn each_button_shows_an_icon_and_a_tone_for_its_state() {
 #[test]
 fn before_the_call_is_up_only_leave_is_offered_and_without_a_call_nothing() {
     let controls = ControlsStatus::default();
-    let call = |state| {
-        CallStatus(elementium_app::call::CoreCallStatus {
-            room_id: None,
-            state,
-            participants: 0,
-        })
-    };
+    let call = |state| call_vm(None, state);
     let only_leave = |state| {
         view_model(&call(state), &controls)
             .map(|view| view.buttons.iter().map(|b| b.action).collect::<Vec<_>>())
     };
     assert_eq!(
-        only_leave(CallState::Joining(JoiningProgress::default())),
+        only_leave(CallStatus::Joining),
         Some(vec![CallBarAction::Leave])
     );
-    assert_eq!(only_leave(CallState::Idle), None);
+    assert_eq!(only_leave(CallStatus::Idle), None);
 
-    let mut app = app_in(CallState::Joining(JoiningProgress::default()));
+    let mut app = app_in(CallStatus::Joining);
     press(&mut app, CallBarAction::Microphone);
     press(&mut app, CallBarAction::Share);
     assert_eq!(sent(&mut app), vec![]);
@@ -368,7 +374,7 @@ fn open_room(app: &mut App, room_id: &str) {
     app.update();
 }
 
-fn joins_in(state: CallState) -> App {
+fn joins_in(state: CallStatus) -> App {
     let mut app = app_in(state);
     app.init_resource::<Joins>()
         .add_systems(Update, collect_joins);
@@ -382,7 +388,7 @@ fn join_keys(app: &mut App) -> Vec<CallJoinRequested> {
 
 fn hint(app: &App) -> Option<String> {
     join_hint(
-        app.world().resource::<CallStatus>(),
+        shown_call(app),
         app.world().resource::<RoomOpenState>(),
         app.world().resource::<CallPresence>(),
         &Keymap::with_style(ModifierStyle::Pc),
@@ -398,7 +404,7 @@ fn set_presence(app: &mut App, room_id: &str, people: usize) {
 
 #[test]
 fn the_join_shortcut_asks_to_join_the_open_room() {
-    let mut app = joins_in(CallState::Idle);
+    let mut app = joins_in(CallStatus::Idle);
     open_room(&mut app, "!open:example.test");
     assert_eq!(
         join_keys(&mut app),
@@ -413,7 +419,7 @@ fn the_join_shortcut_asks_to_join_the_open_room() {
 
 #[test]
 fn the_join_shortcut_sends_nothing_without_an_open_room() {
-    let mut app = joins_in(CallState::Idle);
+    let mut app = joins_in(CallStatus::Idle);
     assert_eq!(join_keys(&mut app), vec![]);
 }
 
@@ -421,7 +427,7 @@ fn the_join_shortcut_sends_nothing_without_an_open_room() {
 /// button must not wait for them.
 #[test]
 fn a_call_can_be_started_or_joined_while_the_room_is_still_loading_its_messages() {
-    let mut app = joins_in(CallState::Idle);
+    let mut app = joins_in(CallStatus::Idle);
     *app.world_mut().resource_mut::<RoomOpenState>() = RoomOpenState::Opening {
         room_id: "!opening:example.test".to_owned(),
     };
@@ -439,10 +445,7 @@ fn a_call_can_be_started_or_joined_while_the_room_is_still_loading_its_messages(
 
 #[test]
 fn the_join_shortcut_sends_nothing_while_a_call_is_held() {
-    for state in [
-        CallState::Joining(JoiningProgress::default()),
-        CallState::Connected,
-    ] {
+    for state in [CallStatus::Joining, CallStatus::Connected] {
         let mut app = joins_in(state);
         open_room(&mut app, "!open:example.test");
         assert_eq!(join_keys(&mut app), vec![]);
@@ -451,17 +454,17 @@ fn the_join_shortcut_sends_nothing_while_a_call_is_held() {
 
 #[test]
 fn the_join_hint_shows_only_with_an_open_room_and_no_call() {
-    let mut app = joins_in(CallState::Idle);
+    let mut app = joins_in(CallStatus::Idle);
     assert_eq!(hint(&app), None, "no room is open");
     open_room(&mut app, "!open:example.test");
     assert_eq!(hint(&app).as_deref(), Some("Ctrl+Shift+H to start a call"));
-    app.world_mut().resource_mut::<CallStatus>().state = CallState::Connected;
+    call_in(&mut app, "!room:example.test", CallStatus::Connected);
     assert_eq!(hint(&app), None, "the call bar replaces it");
 }
 
 #[test]
 fn the_join_hint_says_when_the_open_room_has_a_call_going() {
-    let mut app = joins_in(CallState::Idle);
+    let mut app = joins_in(CallStatus::Idle);
     open_room(&mut app, "!open:example.test");
     set_presence(&mut app, "!open:example.test", 3);
     assert_eq!(
@@ -479,7 +482,7 @@ fn the_join_hint_says_when_the_open_room_has_a_call_going() {
 
 fn label(app: &App) -> Option<&'static str> {
     join_label(
-        app.world().resource::<CallStatus>(),
+        shown_call(app),
         app.world().resource::<RoomOpenState>(),
         app.world().resource::<CallPresence>(),
     )
@@ -487,7 +490,7 @@ fn label(app: &App) -> Option<&'static str> {
 
 #[test]
 fn the_header_call_button_starts_or_joins_only_with_an_open_room_and_no_call() {
-    let mut app = joins_in(CallState::Idle);
+    let mut app = joins_in(CallStatus::Idle);
     assert_eq!(label(&app), None, "no room is open");
     open_room(&mut app, "!open:example.test");
     assert_eq!(label(&app), Some("Start call"));
@@ -495,14 +498,14 @@ fn the_header_call_button_starts_or_joins_only_with_an_open_room_and_no_call() {
     assert_eq!(label(&app), Some("Join call"));
     set_presence(&mut app, "!elsewhere:example.test", 2);
     assert_eq!(label(&app), Some("Start call"));
-    app.world_mut().resource_mut::<CallStatus>().state = CallState::Connected;
+    call_in(&mut app, "!room:example.test", CallStatus::Connected);
     open_room(&mut app, "!room:example.test");
     assert_eq!(label(&app), None, "the call bar replaces it");
 }
 
 #[test]
 fn a_presence_reading_for_another_room_is_not_shown() {
-    let mut app = joins_in(CallState::Idle);
+    let mut app = joins_in(CallStatus::Idle);
     open_room(&mut app, "!open:example.test");
     set_presence(&mut app, "!other:example.test", 4);
     assert_eq!(hint(&app).as_deref(), Some("Ctrl+Shift+H to start a call"));
@@ -597,7 +600,7 @@ fn a_click_outside_every_button_or_on_a_button_not_offered_does_nothing() {
     assert_eq!(sent(&mut app), vec![]);
 
     // Joining offers only Leave; a stale area under the mic must not mute.
-    let mut app = app_in(CallState::Joining(JoiningProgress::default()));
+    let mut app = app_in(CallStatus::Joining);
     *app.world_mut().resource_mut::<CallBarHitAreas>() = areas();
     click(&mut app, 50.0, 25.0);
     assert_eq!(sent(&mut app), vec![]);
@@ -613,7 +616,7 @@ fn a_click_outside_every_button_or_on_a_button_not_offered_does_nothing() {
 
 #[test]
 fn a_click_on_the_join_hint_joins_only_with_an_open_room_and_no_call() {
-    let mut app = joins_in(CallState::Idle);
+    let mut app = joins_in(CallStatus::Idle);
     *app.world_mut().resource_mut::<CallBarHitAreas>() = areas();
     click(&mut app, 50.0, 80.0);
     assert!(app.world().resource::<Joins>().0.is_empty(), "no room open");
@@ -627,7 +630,7 @@ fn a_click_on_the_join_hint_joins_only_with_an_open_room_and_no_call() {
         }]
     );
 
-    app.world_mut().resource_mut::<CallStatus>().state = CallState::Connected;
+    call_in(&mut app, "!room:example.test", CallStatus::Connected);
     click(&mut app, 50.0, 80.0);
     assert!(app.world().resource::<Joins>().0.is_empty(), "call held");
 }
@@ -658,11 +661,7 @@ fn sharing_two_streams(status: &mut ControlsStatus, audio: AudioIndicator) {
 }
 
 fn actions(controls: &ControlsStatus) -> Vec<CallBarAction> {
-    let call = CallStatus(elementium_app::call::CoreCallStatus {
-        room_id: None,
-        state: CallState::Connected,
-        participants: 0,
-    });
+    let call = call_vm(None, CallStatus::Connected);
     view_model(&call, controls)
         .expect("a connected call has a bar")
         .buttons
@@ -741,26 +740,14 @@ fn ctrl_shift_a_does_nothing_while_the_button_is_not_offered() {
     assert_eq!(sent(&mut app), vec![]);
 }
 
-fn call_in(app: &mut App, room_id: &str, state: CallState) {
-    *app.world_mut().resource_mut::<CallStatus>() =
-        CallStatus(elementium_app::call::CoreCallStatus {
-            room_id: Some(room_id.to_owned()),
-            state,
-            participants: 2,
-        });
-}
-
 #[test]
 fn from_another_room_the_header_button_goes_back_to_the_call() {
-    let mut app = joins_in(CallState::Idle);
-    call_in(&mut app, "!call:example.test", CallState::Connected);
+    let mut app = joins_in(CallStatus::Idle);
+    call_in(&mut app, "!call:example.test", CallStatus::Connected);
     open_room(&mut app, "!other:example.test");
     assert_eq!(label(&app), Some("Back to call"));
     assert_eq!(
-        call_elsewhere(
-            app.world().resource::<CallStatus>(),
-            app.world().resource::<RoomOpenState>()
-        ),
+        call_elsewhere(shown_call(&app), app.world().resource::<RoomOpenState>()),
         Some("!call:example.test")
     );
 
@@ -768,11 +755,7 @@ fn from_another_room_the_header_button_goes_back_to_the_call() {
     assert_eq!(label(&app), None, "the call bar is the way out");
 
     open_room(&mut app, "!other:example.test");
-    call_in(
-        &mut app,
-        "!call:example.test",
-        CallState::Leaving(LeavingProgress::default()),
-    );
+    call_in(&mut app, "!call:example.test", CallStatus::Leaving);
     assert_eq!(
         label(&app),
         None,
@@ -782,16 +765,13 @@ fn from_another_room_the_header_button_goes_back_to_the_call() {
 
 #[test]
 fn ctrl_shift_j_from_another_room_opens_the_calls_room_and_joins_nothing() {
-    let mut app = joins_in(CallState::Idle);
+    let mut app = joins_in(CallStatus::Idle);
     app.add_message::<elementium_app::client_bridge::OpenRoomRequested>();
-    call_in(&mut app, "!call:example.test", CallState::Connected);
+    call_in(&mut app, "!call:example.test", CallStatus::Connected);
     open_room(&mut app, "!other:example.test");
     assert_eq!(
-        back_to_call_request(
-            app.world().resource::<CallStatus>(),
-            app.world().resource::<RoomOpenState>()
-        )
-        .map(|request| request.room_id),
+        back_to_call_request(shown_call(&app), app.world().resource::<RoomOpenState>())
+            .map(|request| request.room_id),
         Some("!call:example.test".to_owned())
     );
     assert_eq!(join_keys(&mut app), vec![]);
@@ -953,11 +933,7 @@ fn enter_elsewhere_does_not_toggle_follow() {
 }
 
 fn bar_actions(controls: &ControlsStatus) -> Vec<(CallBarAction, &'static str, bool)> {
-    let call = CallStatus(elementium_app::call::CoreCallStatus {
-        room_id: None,
-        state: CallState::Connected,
-        participants: 0,
-    });
+    let call = call_vm(None, CallStatus::Connected);
     view_model(&call, controls)
         .expect("a connected call has a bar")
         .buttons
@@ -1026,11 +1002,7 @@ fn the_obs_button_waits_then_shares_and_a_press_stops_either() {
         share_buttons(&controls),
         vec![(CallBarAction::ShareObs, "Sharing OBS", true)]
     );
-    let call = CallStatus(elementium_app::call::CoreCallStatus {
-        room_id: None,
-        state: CallState::Connected,
-        participants: 0,
-    });
+    let call = call_vm(None, CallStatus::Connected);
     let obs_icon = |controls: &ControlsStatus| {
         view_model(&call, controls).and_then(|view| {
             view.buttons
