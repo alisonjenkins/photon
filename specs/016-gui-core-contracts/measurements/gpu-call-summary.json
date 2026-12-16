@@ -1,0 +1,204 @@
+{
+  "measured_at": "2026-12-15T22:56:54Z",
+  "rooms": 200,
+  "secs": 600,
+  "clk_tck": 100,
+  "interval_s": 10,
+  "warmup_s": 60,
+  "peers_expected": 2,
+  "render_node": "/dev/dri/renderD128",
+  "loadavg_1m_start": 18.43,
+  "bevy": {
+    "started_utc": "2026-12-15T22:56:54Z",
+    "join_command_to_ready_s": 0.3,
+    "end_state": {
+      "joined": true,
+      "call": "Connected",
+      "participants": 2,
+      "microphone": "published"
+    },
+    "peers_hear_at_end": {
+      "@tester2": "1/2",
+      "@tester3": "2/2"
+    },
+    "display": {
+      "HEADLESS-1": {
+        "width": 1280,
+        "height": 800,
+        "refresh": 60000
+      }
+    },
+    "decoder_choices": {
+      "on the GPU": 2
+    },
+    "gpu_decisions": [
+      {
+        "adapter": "AMD Radeon RX 9070 XT (RADV GFX1201)",
+        "backend": "Vulkan",
+        "renderer": "PciIds { vendor: 4098, device: 30032 }",
+        "decoder": "Some(PciIds { vendor: 4098, device: 30032 })",
+        "refusal": "None"
+      }
+    ],
+    "tiles_removed": [
+      {
+        "frames_shown": 10028,
+        "frames_imported_gpu": 0,
+        "frames_cpu_copied": 10028,
+        "remote": false,
+        "kind": "video-camera"
+      },
+      {
+        "frames_shown": 13220,
+        "frames_imported_gpu": 13220,
+        "frames_cpu_copied": 0,
+        "remote": true,
+        "kind": "video-camera"
+      },
+      {
+        "frames_shown": 13221,
+        "frames_imported_gpu": 13221,
+        "frames_cpu_copied": 0,
+        "remote": true,
+        "kind": "video-camera"
+      }
+    ],
+    "frame_times": {
+      "fps_mean": 52.35128237528601,
+      "fps_worst": 16.028829067268493,
+      "frames": 31494,
+      "max_ms": 62.387589,
+      "mean_ms": 19.101728833142776,
+      "median_ms": 13.348985,
+      "p99_ms": 50.53626
+    },
+    "snd_checks": [
+      {
+        "at_utc": "2026-12-15T22:56:54Z",
+        "label": "before start",
+        "processes": 21,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T22:56:55Z",
+        "label": "signed in",
+        "processes": 22,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T22:56:56Z",
+        "label": "joined",
+        "processes": 22,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T22:57:56Z",
+        "label": "warm-up end",
+        "processes": 22,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T22:58:56Z",
+        "label": "bevy t+60s",
+        "processes": 22,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T22:59:56Z",
+        "label": "bevy t+120s",
+        "processes": 22,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T23:00:56Z",
+        "label": "bevy t+180s",
+        "processes": 22,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T23:01:56Z",
+        "label": "bevy t+240s",
+        "processes": 22,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T23:02:56Z",
+        "label": "bevy t+300s",
+        "processes": 22,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T23:03:56Z",
+        "label": "bevy t+360s",
+        "processes": 22,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T23:04:56Z",
+        "label": "bevy t+420s",
+        "processes": 22,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T23:05:56Z",
+        "label": "bevy t+480s",
+        "processes": 22,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T23:06:56Z",
+        "label": "bevy t+540s",
+        "processes": 22,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T23:07:56Z",
+        "label": "bevy t+600s",
+        "processes": 22,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T23:07:57Z",
+        "label": "bevy end",
+        "processes": 22,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-15T23:08:04Z",
+        "label": "left",
+        "processes": 22,
+        "hits": []
+      }
+    ],
+    "snd_hits": [],
+    "samples": 60,
+    "first_utc": "2026-12-15T22:57:56Z",
+    "last_utc": "2026-12-15T23:07:47Z",
+    "cpu_pct_whole_window": 49.29,
+    "rss_kb": {
+      "median": 549800.0,
+      "max": 551440
+    },
+    "pss_kb": {
+      "median": 480268.0,
+      "max": 481929
+    },
+    "threads": {
+      "median": 50.0,
+      "max": 50
+    },
+    "cpu_pct_interval": {
+      "median": 49.3,
+      "max": 52.4
+    },
+    "remote_frames_imported_gpu": 26441,
+    "remote_frames_cpu_copied": 0,
+    "warnings_matching_broad_filter": {
+      "elementium_keyring::keyring_backend: opening the OS keyring failed; trying again": 2,
+      "No previous asset to copy from for image: Image { data: None, data_order: LayerMajor, texture_descriptor: TextureDescrip": 20,
+      "elementium_keyring: Secret Service unavailable (keyring error: Platform failure: zbus error: Failed to connect to addres": 1,
+      "ELEMENTIUM_FAKE_MIC: no microphone will be opened; this file is being played as capture instead": 1
+    }
+  },
+  "loadavg_1m_end": 12.67
+}
