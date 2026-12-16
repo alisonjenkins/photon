@@ -925,7 +925,9 @@ mod call {
     };
     use photon_bevy::call::session::{CallSession, CallSessionConfig, MembershipPort};
     use photon_bevy::call::state::ReconnectPolicy;
-    use photon_bevy::call::{CallJoinRequested, CallPlugin, CallStatus};
+    use photon_bevy::call::owner::{CallOwner, UnwiredCallBuilder};
+    use photon_bevy::call::{CallJoinRequested, CallPlugin, CoreCallStatus};
+    use photon_core::call::status::CallDetail;
     use elementium_matrixrtc::membership_send::SendError;
     use elementium_matrixrtc::sfu_grant::{
         GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError, SfuGrantProvider,
@@ -982,17 +984,21 @@ mod call {
         runtime: tokio::runtime::Runtime,
         session: Session,
         controls: Controls,
+        /// The room of the current or last call, as the core reports it.
+        room: Option<String>,
     }
 
+    #[allow(clippy::needless_pass_by_value)]
     fn drive(
         mut joins: MessageReader<CallJoinRequested>,
         mut requests: MessageReader<CallControlMsg>,
         mut owner: NonSendMut<Owner>,
-        mut call: ResMut<CallStatus>,
+        service: Res<CallOwner>,
         mut controls: ResMut<ControlsStatus>,
     ) {
         let owner = &mut *owner;
-        for _ in joins.read() {
+        for join in joins.read() {
+            owner.room = Some(join.room_id.clone());
             // A refused join leaves the session `Failed`; the status reports it below.
             if owner.runtime.block_on(owner.session.join(NOW)).is_ok() {
                 owner
@@ -1012,7 +1018,18 @@ mod call {
                 applied.unwrap();
             }
         }
-        call.state = owner.session.state().clone();
+        let call = CoreCallStatus {
+            room_id: owner.room.clone(),
+            state: owner.session.state().clone(),
+            participants: 0,
+        };
+        // Published only on a change, as the core's call task does.
+        if service.call() != call {
+            service.shared().publish_detail(CallDetail {
+                call,
+                ..CallDetail::default()
+            });
+        }
         *controls = owner.controls.status().into();
     }
 
@@ -1053,8 +1070,10 @@ mod call {
                 capture: screen,
                 audio: Arc::new(FakeShareAudio::default()),
             }),
+            room: None,
         };
         app.world_mut().insert_non_send(owner);
+        app.insert_resource(CallOwner::new(Arc::new(UnwiredCallBuilder)));
         app.add_systems(Update, drive);
         app
     }
