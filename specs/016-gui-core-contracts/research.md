@@ -297,3 +297,16 @@ down).
   keep what only the real codecs show.
 - **Revisit when**: a back-end needs a type the platform traits cannot express.
 
+## R18. Where the headless bin lives
+
+- **Decision.** `photon-headless` moves into a crate of its own, `crates/photon-headless`,
+  not into `photon-core`. It depends on `photon-core` and on the native call back-end crate
+  that T065 creates. It moves after T065, so it keeps a real `--join` the whole way.
+- **Rationale.** Under R17 the core may not link `elementium-webrtc`, `elementium-media` or
+  `elementium-codec`; back-ends are injected at each binary's wiring point. A bin inside
+  `photon-core` would make the core's package depend on them. A crate of its own is one
+  more wiring point, wired the same way as the Bevy and iced apps.
+- **Alternatives.** Move the bin into `photon-core` now (rejected: breaks R17, or drops the
+  real `--join` until the call stack leaves `photon-bevy`). Keep restore, sync and idle in a
+  core bin and the call in the Bevy bin (rejected: two bins with one job).
+- **Revisit when**: the core gains a back-end-free call path that the bin can use alone.

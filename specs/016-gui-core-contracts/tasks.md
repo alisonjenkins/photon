@@ -140,7 +140,8 @@ closes a PR; tasks between two PR markers land together.
 
 ## Phase 8: Step 14 - rename and completeness
 
-- [ ] T054 Rename `crates/elementium-app` to `crates/photon-bevy` (package, paths, justfile, CI, `check-*` scripts); move `photon-headless` bin to `photon-core` **PR**
+- [ ] T054 Rename `crates/elementium-app` to `crates/photon-bevy` (package, paths, justfile, CI, `check-*` scripts); move the `photon-headless` bin into a crate of its own, `crates/photon-headless` (R18), after T065 **PR**
+- [ ] T065 After T028 and T040: move the native call stack out of `photon-bevy` (`call/real.rs` `RealCallBuilder`, `devices`, `native_encoders`, `screen`, `stream_share`, `share/control`) into a back-end crate that every native binary wires the same way (R17, R18), so iced and the headless bin can join real calls **PR**
 - [x] T055 Re-run US1 measurements with the real core; update `measurements.md`
 
 ---
@@ -172,7 +173,7 @@ closes a PR; tasks between two PR markers land together.
 - Phase 2 blocks US2 to US6. US1 (T017-T020) needs only Phase 1.
 - T033 (step 5) unblocks T034, T035, T037, T038, T039 in parallel.
 - T036 after T035; T040 after T039 and T028; T040a after T040; T049 after T039; T050-T052 after T049.
-- T054 after T034-T040 and T049; US6 after T054.
+- T065 after T028 and T040; T054 after T034-T040, T049 and T065; US6 after T054.
 
 ## Parallel execution plan
 
