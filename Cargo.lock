@@ -9282,6 +9282,7 @@ dependencies = [
  "parley",
  "photon-api",
  "photon-core",
+ "photon-native",
  "regex",
  "serde",
  "serde_json",
@@ -9346,6 +9347,14 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "photon-native"
+version = "0.1.0"
+dependencies = [
+ "elementium-platform",
+ "photon-core",
 ]
 
 [[package]]

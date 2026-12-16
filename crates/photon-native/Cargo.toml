@@ -1,0 +1,19 @@
+[package]
+name = "photon-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The native call stack every Photon binary wires the same way (spec 016, R17)"
+
+[features]
+# In-memory test doubles for the tests; never on by default.
+fake = ["elementium-platform/fake", "photon-core/fake"]
+# Synthetic camera and microphone for the test harness; never in a release build.
+test-control = []
+
+[dependencies]
+photon-core = { workspace = true }
+elementium-platform = { workspace = true }
+
+[lints]
+workspace = true
