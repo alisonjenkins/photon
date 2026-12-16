@@ -141,7 +141,7 @@ closes a PR; tasks between two PR markers land together.
 ## Phase 8: Step 14 - rename and completeness
 
 - [ ] T054 Rename `crates/elementium-app` to `crates/photon-bevy` (package, paths, justfile, CI, `check-*` scripts); move `photon-headless` bin to `photon-core` **PR**
-- [ ] T055 Re-run US1 measurements with the real core; update `measurements.md`
+- [x] T055 Re-run US1 measurements with the real core; update `measurements.md`
 
 ---
 
