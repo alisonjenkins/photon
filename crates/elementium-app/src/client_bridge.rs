@@ -2,7 +2,7 @@
 //!
 //! The UI writes request [`Message`]s. The systems here hand each one to the
 //! [`AsyncBridge`](crate::runtime::AsyncBridge); when the future finishes, its completion
-//! updates the state resources ([`AuthState`], [`RoomsState`], [`RoomOpenState`]) that the
+//! updates the state resources ([`AuthState`], [`RoomOpenState`]) that the
 //! panels read. Nothing here holds a lock or waits.
 //!
 //! Secrets: the password travels only inside [`SignInRequested`], whose `Debug` hides it.
@@ -12,7 +12,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy::prelude::*;
-use elementium_client::{RoomSummary, TimelineItem, apply_diffs};
+use elementium_client::{TimelineItem, apply_diffs};
 
 use crate::client_port::{
     AccountInfo, ClientPort, ClientPortError, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
@@ -204,15 +204,6 @@ pub enum AuthState {
 #[derive(Resource, Debug, Default)]
 pub struct SignInError(pub Option<SessionFailure>);
 
-/// The room list as the UI sees it.
-#[derive(Resource, Debug, Default)]
-pub struct RoomsState {
-    pub rooms: Vec<RoomSummary>,
-    /// The list is open and has delivered its first batch.
-    pub loaded: bool,
-    pub error: Option<RoomsFailure>,
-}
-
 /// Where opening a room stands.
 #[derive(Resource, Debug, Default)]
 pub enum RoomOpenState {
@@ -339,7 +330,6 @@ impl Plugin for ClientBridgePlugin {
             .init_resource::<AuthState>()
             .init_resource::<SignInError>()
             .init_resource::<session::SessionDriver>()
-            .init_resource::<RoomsState>()
             .init_resource::<RoomsActivity>()
             .init_resource::<RoomsMirrored>()
             .init_resource::<crate::frontend::BevyFrontend>()
@@ -403,7 +393,6 @@ pub const fn sso_press(auth: &AuthState, sso_running: bool) -> SsoPress {
 
 /// Empty everything the signed-in screens showed, so the next account starts clean.
 fn forget_signed_in_state(world: &mut World) {
-    world.insert_resource(RoomsState::default());
     world.insert_resource(RoomOpenState::default());
     world.insert_resource(TimelineState::default());
     world.resource::<ClientHandle>().core().show_room(None);

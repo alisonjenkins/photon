@@ -1,16 +1,15 @@
 //! The room list, through the core's `RoomsApi`.
 //!
 //! The core drains the port's room-list diffs; [`mirror_rooms`] shows each new snapshot to the
-//! Bevy GUI's room list panel, and copies it into [`RoomsState`] (the summaries the panels still
-//! read whole) and [`RoomsActivity`] (where creating a room, starting a direct message and
-//! answering an invite stand).
+//! Bevy GUI's room list panel, and copies into [`RoomsActivity`] where creating a room, starting
+//! a direct message and answering an invite stand.
 
 use bevy::prelude::*;
 use photon_api::frontend::{Frontend, RoomListView};
 use photon_api::rooms::{Activity, InviteActivity, RoomsApi};
 
 use super::session::SessionDriver;
-use super::{ClientHandle, LoadRoomList, RoomsState};
+use super::{ClientHandle, LoadRoomList};
 use crate::frontend::BevyFrontend;
 use crate::runtime::AsyncBridge;
 
@@ -25,7 +24,6 @@ pub struct RoomsActivity {
 /// The versions of the core's snapshots that [`mirror_rooms`] last copied.
 #[derive(Resource, Debug, Default)]
 pub struct RoomsMirrored {
-    summaries: u64,
     list: u64,
     vm: u64,
     /// The room list is to be opened as soon as the driver holds the session.
@@ -75,16 +73,10 @@ pub fn poll_room_list(client: Res<ClientHandle>, driver: Res<SessionDriver>) {
 pub fn mirror_rooms(
     client: Res<ClientHandle>,
     mut seen: ResMut<RoomsMirrored>,
-    mut rooms: ResMut<RoomsState>,
     mut activity: ResMut<RoomsActivity>,
     mut gui: ResMut<BevyFrontend>,
 ) {
     let core = client.core();
-    let summaries = core.room_summaries();
-    if seen.summaries != summaries.version() {
-        seen.summaries = summaries.version();
-        rooms.rooms.clone_from(&summaries.snapshot().0);
-    }
     let (list, vm) = (core.room_list(), core.rooms());
     if seen.list != list.version() || seen.vm != vm.version() {
         seen.list = list.version();
@@ -93,12 +85,6 @@ pub fn mirror_rooms(
     if seen.vm != vm.version() {
         seen.vm = vm.version();
         let vm = vm.snapshot();
-        if rooms.loaded != vm.loaded {
-            rooms.loaded = vm.loaded;
-        }
-        if rooms.error != vm.list_failure {
-            rooms.error.clone_from(&vm.list_failure);
-        }
         let next = RoomsActivity {
             create: vm.create.clone(),
             start_dm: vm.start_dm.clone(),
