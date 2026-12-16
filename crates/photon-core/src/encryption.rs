@@ -1,7 +1,7 @@
 //! Verification and recovery, served through `EncryptionApi`.
 
 use std::error::Error as _;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_api::Observable;
 use photon_api::encryption::{
@@ -12,6 +12,7 @@ use photon_api::session::{BoxFuture, Session, SignedIn};
 use tracing::Instrument;
 
 use crate::client_port::{ClientPortError, EncryptionPort, VerificationUpdate};
+use crate::settings::sections::account::AccountPage;
 use crate::{Core, request_ui_wake};
 
 /// What the encryption service shares with the futures it hands out.
@@ -19,13 +20,15 @@ use crate::{Core, request_ui_wake};
 pub struct EncryptionShared {
     vm: Observable<EncryptionVm>,
     state: Mutex<EncryptionVm>,
+    account: Arc<AccountPage>,
 }
 
 impl EncryptionShared {
-    pub fn new() -> Self {
+    pub fn new(account: Arc<AccountPage>) -> Self {
         Self {
             vm: Observable::new(EncryptionVm::default(), request_ui_wake),
             state: Mutex::new(EncryptionVm::default()),
+            account,
         }
     }
 
@@ -39,6 +42,7 @@ impl EncryptionShared {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let (changed, result) = change(&mut state);
         if changed {
+            self.account.encryption(state.status.as_ref());
             self.vm.publish(state.clone());
         }
         result
@@ -357,10 +361,16 @@ async fn finish_recovery(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::SettingsService;
+
+    fn shared() -> EncryptionShared {
+        let settings = Arc::new(SettingsService::in_memory(|| {}));
+        EncryptionShared::new(Arc::new(AccountPage::new(settings)))
+    }
 
     #[test]
     fn qr_bytes_never_reach_the_view_model() {
-        let shared = EncryptionShared::new();
+        let shared = shared();
         shared.apply(VerificationUpdate::Began {
             other_user_id: String::new(),
             we_started: true,
@@ -378,7 +388,7 @@ mod tests {
 
     #[test]
     fn a_state_with_no_flow_is_dropped() {
-        let shared = EncryptionShared::new();
+        let shared = shared();
         shared.apply(VerificationUpdate::State(VerificationState::Done));
         assert_eq!(shared.vm().snapshot().verification.session, None);
     }
