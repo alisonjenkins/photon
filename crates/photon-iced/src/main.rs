@@ -1,12 +1,12 @@
-//! The iced spike over the real core on its in-memory back-end.
+//! The iced spike over the real core, on the in-memory back-end or a test account.
 
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use elementium_client::fake::FakeClient;
-use iced::Subscription;
-use photon_core::{Core, FakePort};
-use photon_iced::launch::Launch;
+use iced::{Subscription, Task};
+use photon_api::PhotonCore;
+use photon_api::session::{Session, SignedOut};
+use photon_iced::launch::{Backend, Launch};
 use photon_iced::shell::{Handoff, Message, Shell};
 
 fn main() -> ExitCode {
@@ -21,18 +21,74 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    tracing::info!(exit_after = ?launch.exit_after, "starting the iced spike on the in-memory back-end");
+    tracing::info!(backend = ?launch.backend, exit_after = ?launch.exit_after, "starting the iced spike");
+    match launch.backend {
+        Backend::InMemory => in_memory(&launch),
+        Backend::TestAccount => test_account(&launch),
+    }
+}
+
+#[cfg(feature = "fake")]
+fn in_memory(launch: &Launch) -> ExitCode {
+    use elementium_client::fake::FakeClient;
+    use photon_core::{Core, FakePort};
 
     let (core, signed_out) = Core::new(FakePort::new(FakeClient::new()));
-    let core = Arc::new(core);
+    run(launch, Arc::new(core), signed_out, |core, session| {
+        (Shell::new(core, session), Task::none())
+    })
+}
+
+#[cfg(not(feature = "fake"))]
+fn in_memory(_: &Launch) -> ExitCode {
+    eprintln!("photon-iced: this build has no in-memory back-end; build with --features fake");
+    ExitCode::from(2)
+}
+
+#[cfg(feature = "test-account")]
+fn test_account(launch: &Launch) -> ExitCode {
+    match photon_iced::test_account::core() {
+        Ok((core, signed_out)) => run(launch, Arc::new(core), signed_out, Shell::restoring),
+        Err(error) => {
+            eprintln!("photon-iced: {error}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(not(feature = "test-account"))]
+fn test_account(_: &Launch) -> ExitCode {
+    eprintln!(
+        "photon-iced: this build has no test-account back-end; build with --features test-account"
+    );
+    ExitCode::from(2)
+}
+
+/// Builds the first shell, and the task it starts with, from the signed-out session.
+type FirstShell<C> = fn(Arc<C>, Session<SignedOut>) -> (Shell<C>, Task<Message>);
+
+/// Open the window over `core`; `first` builds the first shell from the signed-out session.
+#[cfg_attr(
+    not(any(feature = "fake", feature = "test-account")),
+    allow(dead_code, reason = "a build with no back-end never opens the window")
+)]
+fn run<C>(
+    launch: &Launch,
+    core: Arc<C>,
+    signed_out: Session<SignedOut>,
+    first: FirstShell<C>,
+) -> ExitCode
+where
+    C: PhotonCore + 'static,
+{
     // iced boots the app once; the session goes to that first shell.
     let signed_out = Handoff::new(signed_out);
     let exit_after = launch.exit_after;
     let result = iced::application(
         move || {
             signed_out.take().map_or_else(
-                || Shell::without_session(Arc::clone(&core)),
-                |session| Shell::new(Arc::clone(&core), session),
+                || (Shell::without_session(Arc::clone(&core)), Task::none()),
+                |session| first(Arc::clone(&core), session),
             )
         },
         Shell::update,
