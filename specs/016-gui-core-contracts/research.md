@@ -180,7 +180,7 @@ down).
 
 ## R11. Measurement method (step 1)
 
-- **Decision**: `photon-core/src/bin/photon-headless.rs` signs in from the saved session,
+- **Decision**: `photon-headless` (first a bin of `photon-core`, since R18 the crate `crates/photon-headless`) signs in from the saved session,
   syncs, optionally joins a named call, and idles. `scripts/measure-footprint.sh <pid>`
   samples `/proc/<pid>/smaps_rollup` (RSS, PSS), `/proc/<pid>/status` (threads) and
   `/proc/<pid>/stat` (CPU ticks) every 10 s for 10 minutes and writes CSV. Run on

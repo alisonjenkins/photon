@@ -117,8 +117,8 @@ crates/
 │   │   ├── session.rs  rooms.rs  timeline.rs  unread.rs  notify.rs  encryption.rs
 │   │   ├── call/        # session, media_pipeline, state, participants, owner task, ...
 │   │   ├── share/  obs/  settings/  sounds/  keymap.rs  strings.rs  present.rs
-│   │   └── bin/photon-headless.rs   # step 1 measurement binary
 │   └── tests/           # the 52 Bevy-App logic tests, rewritten against the contracts
+├── photon-headless/     # step 1 measurement binary (R18); photon-core + photon-native, no renderer
 ├── photon-bevy/         # RENAMED from elementium-app in step 14 (views, scene, XR, adapter)
 ├── photon-iced/         # NEW in step 15 (spike): sign-in, room list, timeline, video tile
 ├── elementium-client/ elementium-matrixrtc/ elementium-webrtc/ elementium-media/
