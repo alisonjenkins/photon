@@ -300,6 +300,15 @@
           cargoTestExtraArgs = "-p photon-api";
           doInstallCargoArtifacts = false;
         });
+        # `just prove-view-contract`: a contract change must break every GUI at compile time
+        # (SC-004). The script edits photon-api in its own copy of the source and checks again.
+        ciViewContract = craneLib.mkCargoDerivation (ciArgs // {
+          cargoArtifacts = ciDeps;
+          pnameSuffix = "-view-contract";
+          buildPhaseCargoCommand = "bash scripts/prove-view-contract.sh";
+          doInstallCargoArtifacts = false;
+          installPhaseCommand = "mkdir -p $out";
+        });
 
       in {
         devShells.default = mkDevShell { toolchain = rustToolchain; };
@@ -308,6 +317,7 @@
           clippy = ciClippy;
           smoke = ciSmoke;
           contracts = ciContracts;
+          view-contract = ciViewContract;
         };
 
         # Pinned by CI under the host's gcroots so its auto-GC keeps the compiled
