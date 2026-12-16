@@ -9,9 +9,13 @@
     clippy::unwrap_used
 )]
 
+#[path = "support/call_wait.rs"]
+mod call_wait;
+use call_wait::run_until;
+
 use photon_bevy::call::members::CallMembersRes;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy::prelude::*;
 use elementium_client::fake::FakeClient;
@@ -40,28 +44,6 @@ fn app() -> App {
     ));
     app.update();
     app
-}
-
-/// Updates until `done` holds, for at most five seconds, so a broken owner fails the test
-/// instead of hanging it. `CallOwner::call` reads the call task's live report, which can land
-/// after this frame copied the controls into `ControlsStatus`; so it also waits for the copy
-/// to match, and a test reads one report, not two.
-fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        app.update();
-        if done(app.world()) && controls_copied(app.world()) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    false
-}
-
-/// Whether the app's `ControlsStatus` is the controls of the call's latest report.
-fn controls_copied(world: &World) -> bool {
-    let live = world.resource::<CallOwner>().shared().detail().1.controls;
-    *world.resource::<ControlsStatus>() == ControlsStatus::from(live)
 }
 
 fn status(app: &App) -> CoreCallStatus {
