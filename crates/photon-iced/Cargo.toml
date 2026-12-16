@@ -11,6 +11,7 @@ elementium-platform = { workspace = true }
 # iced 0.14 renders through wgpu 27 (Bevy is on wgpu 30); photon-api names no wgpu type, so
 # the two never meet (spec 016, research R14).
 iced = "0.14"
+thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]

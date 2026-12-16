@@ -9338,6 +9338,7 @@ dependencies = [
  "iced_test",
  "photon-api",
  "photon-core",
+ "thiserror 2.0.21",
  "tracing",
 ]
 
