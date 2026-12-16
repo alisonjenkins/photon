@@ -145,6 +145,7 @@ closes a PR; tasks between two PR markers land together.
 - [x] T065 After T028 and T040: move the native call stack out of `photon-bevy` (`call/real.rs` `RealCallBuilder`, `devices`, `native_encoders`, `screen`, `stream_share`, `share/control`) into a back-end crate that every native binary wires the same way (R17, R18), so iced and the headless bin can join real calls **PR**
   - Done as `crates/photon-native`: those modules plus the Bevy-free `share/*` publish path move with their unit tests; photon-bevy re-exports each at its old path. The integration tests stay in photon-bevy over those re-exports. `check-crate-boundaries.sh` keeps bevy, winit, iced and wgpu out of the crate.
 - [ ] T067 After T065: point every caller of the moved call stack (photon-bevy's own modules and `crates/photon-bevy/tests`) at `photon_native` paths, then delete the re-exports T065 left at the old `photon-bevy` paths, so each item is defined in one crate and reached by one path **PR**
+- [ ] T068 After T054: move the network-change rule (wait for the network to settle for `SETTLE`, then restart sync and send `NetworkChanged` to the call) into `photon-core`, and have `photon-bevy`'s `network.rs` and `photon-headless` both call it, so the rule has one owner **PR**
 - [x] T055 Re-run US1 measurements with the real core; update `measurements.md`
 
 ---
@@ -176,7 +177,7 @@ closes a PR; tasks between two PR markers land together.
 - Phase 2 blocks US2 to US6. US1 (T017-T020) needs only Phase 1.
 - T033 (step 5) unblocks T034, T035, T037, T038, T039 in parallel.
 - T036 after T035; T040 after T039 and T028; T040a after T040; T049 after T039; T050-T052 after T049.
-- T065 after T028 and T040; T067 after T065; T054 after T034-T040, T049 and T065; US6 after T054.
+- T065 after T028 and T040; T067 after T065; T068 after T054; T054 after T034-T040, T049 and T065; US6 after T054.
 
 ## Parallel execution plan
 
