@@ -262,6 +262,42 @@ pub const CONTEXT_KEYS: [(ActionGroup, &str, &str); 11] = [
     (ActionGroup::Window, "Ctrl+C", "Copy the selected text"),
 ];
 
+/// One line of the shortcuts list: the keys, and what they do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelpRow {
+    pub keys: String,
+    pub description: &'static str,
+}
+
+/// The shortcuts list's sections in order, each with its lines: the bound chords first, then
+/// the keys that only act in one place. Unbound shortcuts are left out.
+#[must_use]
+pub fn sections(keymap: &Keymap) -> Vec<(ActionGroup, Vec<HelpRow>)> {
+    ActionGroup::ALL
+        .iter()
+        .map(|&in_group| {
+            let chords = Action::ALL
+                .iter()
+                .filter(|&&action| group(action) == in_group)
+                .filter_map(|&action| {
+                    keymap.label(action).map(|keys| HelpRow {
+                        keys,
+                        description: description(action),
+                    })
+                });
+            let context = CONTEXT_KEYS
+                .iter()
+                .filter(|(group, _, _)| *group == in_group)
+                .map(|&(_, keys, description)| HelpRow {
+                    keys: keys.to_owned(),
+                    description,
+                });
+            (in_group, chords.chain(context).collect())
+        })
+        .filter(|(_, rows): &(ActionGroup, Vec<HelpRow>)| !rows.is_empty())
+        .collect()
+}
+
 /// Two actions given the same chord.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("{chord:?} is already bound to {taken_by:?}")]
