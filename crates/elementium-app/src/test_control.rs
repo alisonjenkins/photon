@@ -52,6 +52,7 @@ use elementium_client::{
     VerificationState,
 };
 use futures_channel::oneshot;
+use photon_api::rooms::{RoomRow, UnreadBadge};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
@@ -61,10 +62,11 @@ use crate::call::state::CallState;
 use crate::call::{CallJoinRequested, CallStatus};
 use crate::client_bridge::{
     AuthState, BridgeSet, OpenRoomRequested, OutgoingState, RecoveryFlow, RestoreRecoveryRequested,
-    RoomOpenState, RoomsState, SendMessageRequested, SetupRecoveryRequested, SignInError,
-    SignInRequested, TimelineState, VerificationFlow,
+    RoomOpenState, SendMessageRequested, SetupRecoveryRequested, SignInError, SignInRequested,
+    TimelineState, VerificationFlow,
 };
 use crate::client_port::PasswordSignIn;
+use crate::frontend::BevyFrontend;
 use crate::platform::LineHandler;
 use crate::runtime::AsyncBridge;
 use crate::ui::composer::compose;
@@ -559,11 +561,24 @@ const fn verification_name(state: &VerificationState) -> &'static str {
     }
 }
 
+/// A listed room as the snapshot reports it; `unread` counts the notifying messages.
+fn room_entry(room: &RoomRow) -> RoomEntry {
+    RoomEntry {
+        id: room.id.as_str().to_owned(),
+        name: room.name.to_string(),
+        unread: match room.unread {
+            UnreadBadge::Count(count) => u64::from(count),
+            UnreadBadge::None | UnreadBadge::Dot => 0,
+        },
+    }
+}
+
 /// Read the app's state resources into a snapshot.
 #[must_use]
 pub fn snapshot(world: &World) -> StateSnapshot {
     let auth = world.resource::<AuthState>();
-    let rooms = world.resource::<RoomsState>();
+    let shown = world.resource::<BevyFrontend>().shown_rooms();
+    let rooms = shown.state();
     let open = world.resource::<RoomOpenState>();
     let timeline = world.resource::<TimelineState>();
     let encryption = world.resource::<RecoveryFlow>();
@@ -577,7 +592,7 @@ pub fn snapshot(world: &World) -> StateSnapshot {
     };
     let sync = if !signed_in {
         "not_started"
-    } else if rooms.error.is_some() {
+    } else if rooms.list_failure.is_some() {
         "error"
     } else if rooms.loaded {
         "ready"
@@ -603,16 +618,8 @@ pub fn snapshot(world: &World) -> StateSnapshot {
             .as_ref()
             .map(ToString::to_string),
         sync,
-        sync_error: rooms.error.as_ref().map(ToString::to_string),
-        rooms: rooms
-            .rooms
-            .iter()
-            .map(|room| RoomEntry {
-                id: room.room_id.clone(),
-                name: room.display_name.clone(),
-                unread: room.unread.notifications,
-            })
-            .collect(),
+        sync_error: rooms.list_failure.as_ref().map(ToString::to_string),
+        rooms: shown.rows().iter().map(room_entry).collect(),
         open_room,
         open_state,
         open_error,
@@ -1339,7 +1346,7 @@ impl Plugin for TestControlPlugin {
         }
         app.init_resource::<AuthState>()
             .init_resource::<SignInError>()
-            .init_resource::<RoomsState>()
+            .init_resource::<BevyFrontend>()
             .init_resource::<RoomOpenState>()
             .init_resource::<TimelineState>()
             .init_resource::<OutgoingState>()
