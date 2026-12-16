@@ -1,16 +1,14 @@
 //! The Bevy GUI as a `photon_api::Frontend` (spec 016).
 //!
-//! This is the registry each migration lane edits: a lane that moves an area behind the
-//! contract replaces that area's `Unsupported<NotYetMoved>` here with the real view, in the
-//! same change that deletes the Bevy-side logic it replaces. When no `NotYetMoved` is left
-//! (task T045), the reason is deleted so it cannot be reused.
+//! Every area has a real view here: the core pushes each one's snapshot to its panel, and the
+//! Bevy systems draw from the panels.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Local, Res, Resource};
 use photon_api::Frontend;
 use photon_api::calls::CallVm;
-use photon_api::frontend::{NotYetMoved, Unsupported};
 use photon_api::rooms::{RoomRow, RoomsVm};
+use photon_api::settings::Page;
 
 use crate::call::panel::CallPanel;
 use crate::notifications::NotificationsPanel;
@@ -19,13 +17,11 @@ use crate::ui::composer::ComposerPanel;
 use crate::ui::keymap::panel::KeymapPanel;
 use crate::ui::recovery::EncryptionPanel;
 use crate::ui::room_list::RoomListPanel;
+use crate::ui::settings::SettingsPanel;
 use crate::ui::sign_in::SignInPanel;
 use crate::ui::timeline::TimelinePanel;
 
-/// An area that still runs on the old Bevy-side logic.
-type Pending = Unsupported<NotYetMoved>;
-
-/// The Bevy GUI. Every view is [`Unsupported`] until its area moves.
+/// The Bevy GUI: one panel per area, each kept up to date by the core.
 #[derive(Debug, Default, Resource)]
 pub struct BevyFrontend {
     sign_in: SignInPanel,
@@ -35,7 +31,7 @@ pub struct BevyFrontend {
     encryption: EncryptionPanel,
     call: CallPanel,
     screen_share: ScreenSharePanel,
-    settings: Pending,
+    settings: SettingsPanel,
     notifications: NotificationsPanel,
     keymap: KeymapPanel,
 }
@@ -51,7 +47,7 @@ impl BevyFrontend {
             encryption: EncryptionPanel::new(),
             call: CallPanel::new(),
             screen_share: ScreenSharePanel::new(),
-            settings: Unsupported::new(),
+            settings: SettingsPanel::new(),
             notifications: NotificationsPanel,
             keymap: KeymapPanel::new(),
         }
@@ -67,6 +63,35 @@ impl BevyFrontend {
     #[must_use]
     pub const fn shown_call(&self) -> &CallVm {
         self.call.shown()
+    }
+
+    /// The settings pages as the core last showed them, for the systems that draw them.
+    #[must_use]
+    pub const fn shown_settings(&self) -> &SettingsPanel {
+        &self.settings
+    }
+}
+
+/// The settings pages as the core last showed them, for a system that draws from them.
+#[derive(SystemParam)]
+pub struct ShownSettings<'w, 's> {
+    gui: Res<'w, BevyFrontend>,
+    seen: Local<'s, Option<u64>>,
+}
+
+impl ShownSettings<'_, '_> {
+    /// The pages in the order the screen lists them.
+    #[must_use]
+    pub fn pages(&self) -> &[Page] {
+        self.gui.settings.pages()
+    }
+
+    /// Whether the pages changed since this system last asked; true on its first ask.
+    pub fn changed(&mut self) -> bool {
+        let now = Some(self.gui.settings.generation());
+        let changed = *self.seen != now;
+        *self.seen = now;
+        changed
     }
 }
 
@@ -138,7 +163,7 @@ impl Frontend for BevyFrontend {
     type Encryption = EncryptionPanel;
     type Call = CallPanel;
     type ScreenShare = ScreenSharePanel;
-    type Settings = Pending;
+    type Settings = SettingsPanel;
     type Notifications = NotificationsPanel;
     type Keymap = KeymapPanel;
 
@@ -185,7 +210,6 @@ impl Frontend for BevyFrontend {
 
 #[cfg(test)]
 mod tests {
-    use photon_api::Reason;
     use photon_api::frontend::{
         CallView, ComposerView, EncryptionView, KeymapView, NotificationView, RoomListView,
         ScreenShareView, SettingsView, SignInView, TimelineView,
@@ -219,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn every_area_but_settings_has_moved_behind_the_contract() {
+    fn every_area_has_moved_behind_the_contract() {
         assert_eq!(
             supported_areas::<BevyFrontend>(),
             vec![
@@ -230,6 +254,7 @@ mod tests {
                 "encryption",
                 "call",
                 "screen_share",
+                "settings",
                 "notifications",
                 "keymap"
             ]
@@ -237,9 +262,29 @@ mod tests {
     }
 
     #[test]
-    fn every_pending_view_says_why() {
+    fn the_settings_panel_keeps_the_pages_it_is_shown() {
+        use photon_api::settings::{PageInfo, Row, SettingsVm};
+
         let mut gui = BevyFrontend::new();
-        assert_eq!(gui.settings().why(), <NotYetMoved as Reason>::WHY);
+        let before = gui.shown_settings().generation();
+        let shown = SettingsVm {
+            pages: [Page {
+                info: PageInfo {
+                    id: "calls",
+                    title: "Calls",
+                    order: 30,
+                },
+                rows: vec![Row::toggle("notify", "Notify", true)],
+            }]
+            .into(),
+        };
+        gui.settings().show_settings(&shown);
+        assert_eq!(gui.shown_settings().pages(), &*shown.pages);
+        assert_ne!(
+            gui.shown_settings().generation(),
+            before,
+            "readers notice the new pages without Bevy change detection"
+        );
     }
 
     #[test]

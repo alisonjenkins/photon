@@ -32,6 +32,15 @@ use photon_bevy::call::mic_muted::MicMutedRes;
 use std::sync::Arc;
 
 use bevy::prelude::*;
+use elementium_client::fake::FakeClient;
+use elementium_client::{
+    Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, Membership, QuotedEvent,
+    Reaction, ReplyQuote, RoomMember, RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
+};
+use elementium_platform::AudioScope;
+use elementium_platform::call_media::{FrameSlot, ParticipantId, TrackId, TrackKind};
+use elementium_types::VideoFrame;
+use photon_api::frames::VideoTrack;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use photon_bevy::call::members::{CallMembers, Speaking};
 use photon_bevy::call::mic_muted::MicMuted;
@@ -56,15 +65,6 @@ use photon_bevy::ui::room_list::RoomSelection;
 use photon_bevy::ui::room_list::rail::{RailEntry, RailSelection};
 use photon_bevy::ui::timeline::{Attachment, TimelineView};
 use photon_bevy::{assembly, platform};
-use elementium_client::fake::FakeClient;
-use elementium_client::{
-    Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, Membership, QuotedEvent,
-    Reaction, ReplyQuote, RoomMember, RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
-};
-use elementium_platform::AudioScope;
-use elementium_platform::call_media::{FrameSlot, ParticipantId, TrackId, TrackKind};
-use elementium_types::VideoFrame;
-use photon_api::frames::VideoTrack;
 use photon_core::call::frames::target;
 
 const USER: &str = "@preview:example.org";
@@ -721,7 +721,7 @@ fn open_the_picker(
 #[allow(clippy::needless_pass_by_value)]
 fn open_the_settings(
     view: Res<TimelineView>,
-    pages: Res<photon_bevy::settings::SettingsPages>,
+    shown: photon_bevy::frontend::ShownSettings,
     mut screen: ResMut<photon_bevy::ui::settings::SettingsScreen>,
     mut asked: Local<bool>,
     mut requests: MessageWriter<photon_bevy::ui::settings::OpenSettingsRequested>,
@@ -730,7 +730,11 @@ fn open_the_settings(
         return;
     }
     let wanted = std::env::var("PREVIEW_SETTINGS").unwrap_or_default();
-    screen.page = pages.position(&wanted).unwrap_or_default();
+    screen.page = shown
+        .pages()
+        .iter()
+        .position(|page| page.info.id == wanted)
+        .unwrap_or_default();
     requests.write(photon_bevy::ui::settings::OpenSettingsRequested);
     *asked = true;
 }

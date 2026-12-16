@@ -18,16 +18,19 @@
 //! keyboard over them and sends [`SettingEdited`] for each change. [`press`] and [`click`] are
 //! that logic as plain functions, tested without Bevy.
 
+mod panel;
 mod view;
 
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 
 use crate::client_bridge::AuthState;
-use crate::settings::{Control, Edit, Row, SettingEdited, SettingsPages};
+use crate::frontend::ShownSettings;
+use crate::settings::{Control, Edit, Page, Row, SettingEdited};
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
 
+pub use panel::SettingsPanel;
 pub use view::SettingsViewPlugin;
 
 /// The most digits a number being typed holds.
@@ -45,7 +48,7 @@ pub struct CloseSettings;
 /// Where the keyboard is on the screen.
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
 pub struct SettingsScreen {
-    /// The page shown, by its place in [`SettingsPages::pages`].
+    /// The page shown, by its place in the list the core keeps.
     pub page: usize,
     /// The control the keyboard is on, by its place in [`targets`] of the page; `None` is the
     /// page list.
@@ -150,19 +153,15 @@ pub fn parse_number(draft: &str, min: i64, max: i64) -> Result<i64, NumberRefuse
 }
 
 /// The rows of the page `screen` shows.
-fn rows<'a>(screen: &SettingsScreen, pages: &'a SettingsPages) -> &'a [Row] {
+fn rows<'a>(screen: &SettingsScreen, pages: &'a [Page]) -> &'a [Row] {
     pages
-        .pages()
         .get(screen.page)
         .map_or(&[], |page| page.rows.as_slice())
 }
 
 /// The edit to row `target` of the page shown, as a message.
-fn edit(screen: &SettingsScreen, pages: &SettingsPages, row: &Row, edit: Edit) -> Effect {
-    let page = pages
-        .pages()
-        .get(screen.page)
-        .map_or("", |page| page.info.id);
+fn edit(screen: &SettingsScreen, pages: &[Page], row: &Row, edit: Edit) -> Effect {
+    let page = pages.get(screen.page).map_or("", |page| page.info.id);
     Effect::Edit(SettingEdited {
         page,
         row: row.id,
@@ -182,7 +181,7 @@ fn moved(mut screen: SettingsScreen, focus: Option<usize>) -> SettingsScreen {
 #[must_use]
 pub fn press(
     screen: &SettingsScreen,
-    pages: &SettingsPages,
+    pages: &[Page],
     key: Key,
 ) -> (SettingsScreen, Option<Effect>) {
     let rows = rows(screen, pages);
@@ -219,7 +218,7 @@ pub fn press(
             let page = screen
                 .page
                 .saturating_add(1)
-                .min(pages.pages().len().saturating_sub(1));
+                .min(pages.len().saturating_sub(1));
             (
                 SettingsScreen {
                     page,
@@ -244,7 +243,7 @@ pub fn press(
 /// [`press`] for a key on a control or button.
 fn on_target(
     screen: SettingsScreen,
-    pages: &SettingsPages,
+    pages: &[Page],
     key: Key,
     index: usize,
     target: Target,
@@ -301,7 +300,7 @@ fn on_target(
 /// [`press`] for a key on a number.
 fn on_number(
     mut screen: SettingsScreen,
-    pages: &SettingsPages,
+    pages: &[Page],
     key: Key,
     row: &Row,
     (value, min, max): (i64, i64, i64),
@@ -371,12 +370,12 @@ pub enum Clicked {
 #[must_use]
 pub fn click(
     screen: &SettingsScreen,
-    pages: &SettingsPages,
+    pages: &[Page],
     clicked: Clicked,
 ) -> (SettingsScreen, Option<Effect>) {
     match clicked {
         Clicked::Page(page) => {
-            let page = page.min(pages.pages().len().saturating_sub(1));
+            let page = page.min(pages.len().saturating_sub(1));
             (
                 SettingsScreen {
                     page,
@@ -582,7 +581,7 @@ fn handle_keys(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     panels: Res<OpenPanels>,
     focus: Res<UiFocus>,
-    pages: Res<SettingsPages>,
+    shown: ShownSettings,
     mut screen: ResMut<SettingsScreen>,
     mut closes: MessageWriter<CloseSettings>,
     mut edits: MessageWriter<SettingEdited>,
@@ -594,7 +593,7 @@ fn handle_keys(
         return;
     }
     for key in keys_pressed(&keys) {
-        let (next, effect) = press(&screen, &pages, key);
+        let (next, effect) = press(&screen, shown.pages(), key);
         screen.set_if_neq(next);
         apply(effect, &mut closes, &mut edits);
     }
@@ -650,12 +649,13 @@ fn open_screen(
 /// The page shown stays one that exists as pages come and go.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn keep_on_a_page(pages: Res<SettingsPages>, mut screen: ResMut<SettingsScreen>) {
-    if !pages.is_changed() {
+fn keep_on_a_page(mut shown: ShownSettings, mut screen: ResMut<SettingsScreen>) {
+    if !shown.changed() {
         return;
     }
-    let count = pages.pages().len();
-    let targets = targets(rows(&screen, &pages)).len();
+    let pages = shown.pages();
+    let count = pages.len();
+    let targets = targets(rows(&screen, pages)).len();
     let page = screen.page.min(count.saturating_sub(1));
     let focus = screen.focus.filter(|index| *index < targets);
     if page != screen.page || focus != screen.focus {
@@ -674,28 +674,32 @@ mod tests {
     use super::*;
     use crate::settings::PageInfo;
 
-    fn pages() -> SettingsPages {
-        let mut pages = SettingsPages::default();
-        for (id, order) in [("account", 10), ("calls", 30), ("about", 90)] {
-            pages.add(PageInfo {
+    fn pages() -> Vec<Page> {
+        let page = |id, order, rows| Page {
+            info: PageInfo {
                 id,
                 title: id,
                 order,
-            });
-        }
-        pages.set_rows(
-            "calls",
-            vec![
-                Row::note("intro", "About calls"),
-                Row::choice("speaking", "Speaking", ["Glow", "Edge", "Off"], 0),
-                Row::toggle("notify", "Notify", true),
-                Row::number("port", "Port", 8189, 1024..=65535),
-                Row::value("token", "Token", "••••")
-                    .action("copy", "Copy")
-                    .action("regenerate", "Regenerate"),
-            ],
-        );
-        pages
+            },
+            rows,
+        };
+        vec![
+            page("account", 10, Vec::new()),
+            page(
+                "calls",
+                30,
+                vec![
+                    Row::note("intro", "About calls"),
+                    Row::choice("speaking", "Speaking", ["Glow", "Edge", "Off"], 0),
+                    Row::toggle("notify", "Notify", true),
+                    Row::number("port", "Port", 8189, 1024..=65535),
+                    Row::value("token", "Token", "••••")
+                        .action("copy", "Copy")
+                        .action("regenerate", "Regenerate"),
+                ],
+            ),
+            page("about", 90, Vec::new()),
+        ]
     }
 
     fn on_calls(focus: Option<usize>) -> SettingsScreen {
@@ -718,7 +722,7 @@ mod tests {
     #[test]
     fn the_keyboard_stops_on_controls_and_buttons_but_not_on_text() {
         let pages = pages();
-        let rows = &pages.page("calls").expect("calls").rows;
+        let rows = &pages[1].rows;
         let all = targets(rows);
         assert_eq!(
             all,

@@ -14,7 +14,8 @@ use bevy::window::PrimaryWindow;
 
 use super::{Clicked, CloseSettings, Part, SettingsScreen, apply, click, targets};
 use crate::client_bridge::AuthState;
-use crate::settings::{Control, Row, SettingEdited, SettingsPages};
+use crate::frontend::{BevyFrontend, ShownSettings};
+use crate::settings::{Control, Page, Row, SettingEdited};
 use crate::ui::fit::{RefreshMaterial, resize_image};
 use crate::ui::focus::OpenPanels;
 use crate::ui::layout::{OVERLAY_Z, over_window};
@@ -170,20 +171,21 @@ fn show_when_open(
 fn rebuild_card(
     mut commands: Commands,
     panels: Res<OpenPanels>,
-    pages: Res<SettingsPages>,
+    mut shown: ShownSettings,
     screen: Res<SettingsScreen>,
     card: Single<Entity, With<SettingsCard>>,
     mut was_open: Local<bool>,
 ) {
     let opened = panels.settings && !*was_open;
     *was_open = panels.settings;
-    if !panels.settings || !(opened || pages.is_changed() || screen.is_changed()) {
+    let changed = shown.changed();
+    if !panels.settings || !(opened || changed || screen.is_changed()) {
         return;
     }
     commands.entity(*card).despawn_children();
     commands.entity(*card).with_children(|card| {
-        spawn_nav(card, &pages, &screen);
-        spawn_page(card, &pages, &screen);
+        spawn_nav(card, shown.pages(), &screen);
+        spawn_page(card, shown.pages(), &screen);
     });
 }
 
@@ -196,21 +198,21 @@ fn on_click(
     clicked: Clicked,
 ) -> impl FnMut(
     On<PointerClick>,
-    Res<SettingsPages>,
+    Res<BevyFrontend>,
     ResMut<SettingsScreen>,
     MessageWriter<CloseSettings>,
     MessageWriter<SettingEdited>,
 ) {
-    move |mut event, pages, mut screen, mut closes, mut edits| {
+    move |mut event, gui, mut screen, mut closes, mut edits| {
         event.propagate(false);
-        let (next, effect) = click(&screen, &pages, clicked);
+        let (next, effect) = click(&screen, gui.shown_settings().pages(), clicked);
         screen.set_if_neq(next);
         apply(effect, &mut closes, &mut edits);
     }
 }
 
 /// The page list down the card's left, with the screen's title over it.
-fn spawn_nav(card: &mut ChildSpawnerCommands, pages: &SettingsPages, screen: &SettingsScreen) {
+fn spawn_nav(card: &mut ChildSpawnerCommands, pages: &[Page], screen: &SettingsScreen) {
     card.spawn((
         Node {
             width: px(NAV_WIDTH),
@@ -236,7 +238,7 @@ fn spawn_nav(card: &mut ChildSpawnerCommands, pages: &SettingsPages, screen: &Se
                 TextColor(TEXT),
             )],
         ));
-        for (index, page) in pages.pages().iter().enumerate() {
+        for (index, page) in pages.iter().enumerate() {
             let chosen = index == screen.page;
             let keyboard_here = chosen && screen.focus.is_none();
             nav.spawn((
@@ -291,8 +293,8 @@ fn spawn_nav(card: &mut ChildSpawnerCommands, pages: &SettingsPages, screen: &Se
 }
 
 /// The chosen page: its title, then its rows, scrolling when they do not fit.
-fn spawn_page(card: &mut ChildSpawnerCommands, pages: &SettingsPages, screen: &SettingsScreen) {
-    let Some(page) = pages.pages().get(screen.page) else {
+fn spawn_page(card: &mut ChildSpawnerCommands, pages: &[Page], screen: &SettingsScreen) {
+    let Some(page) = pages.get(screen.page) else {
         return;
     };
     let all = targets(&page.rows);

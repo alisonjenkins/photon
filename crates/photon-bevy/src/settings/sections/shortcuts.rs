@@ -37,12 +37,14 @@ mod tests {
     use photon_core::FakePort;
 
     use super::*;
-    use crate::settings::{Control, SettingsPages, SettingsPlugin};
+    use crate::frontend::BevyFrontend;
+    use crate::settings::{Control, SettingsPlugin};
     use crate::ui::keymap::{Chord, Key, ModifierStyle, Shortcut};
 
     fn keys_for_settings(app: &App) -> Option<Control> {
         app.world()
-            .resource::<SettingsPages>()
+            .resource::<BevyFrontend>()
+            .shown_settings()
             .page("shortcuts")
             .and_then(|page| page.rows.iter().find(|row| row.id == "Settings"))
             .map(|row| row.control.clone())
