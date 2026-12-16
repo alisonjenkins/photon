@@ -30,6 +30,7 @@ pub mod sync_retry;
 pub mod strings;
 pub mod timeline;
 mod unread;
+pub mod watch_calm;
 
 use std::sync::Arc;
 

@@ -7,8 +7,6 @@
 //! No frame runs to time the rest: the system asks [`NextFrame`] for one at the moment the
 //! controls are due to hide, and input wakes the app on its own.
 
-use std::time::Duration;
-
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::{MouseButtonInput, MouseWheel};
 use bevy::platform::time::Instant;
@@ -18,25 +16,11 @@ use bevy::window::{CursorOptions, PrimaryWindow};
 use crate::call::stage::ShownFocus;
 use crate::redraw::NextFrame;
 
-/// How long the mouse rests before the controls hide.
-pub const CALM_AFTER: Duration = Duration::from_secs(2);
+pub use photon_core::watch_calm::{CALM_AFTER, calm};
 
 /// Whether the watch party's controls are hidden, because the mouse is resting.
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct WatchCalm(pub bool);
-
-/// Whether the controls are hidden `rested` after the last input, and if not, how long until
-/// they are: never out of a watch party.
-#[must_use]
-pub fn calm(watching: bool, rested: Duration) -> (bool, Option<Duration>) {
-    if !watching {
-        return (false, None);
-    }
-    CALM_AFTER
-        .checked_sub(rested)
-        .filter(|left| !left.is_zero())
-        .map_or((true, None), |left| (false, Some(left)))
-}
 
 /// When the last input came, and whether a watch party was on then.
 ///
@@ -128,23 +112,5 @@ impl Plugin for WatchCalmPlugin {
                     .chain()
                     .after(bevy::input::InputSystems),
             );
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn out_of_a_watch_party_the_controls_always_show() {
-        assert_eq!(calm(false, Duration::from_mins(1)), (false, None));
-    }
-
-    #[test]
-    fn the_controls_hide_once_the_mouse_has_rested_long_enough() {
-        let soon = calm(true, Duration::from_millis(500));
-        assert_eq!(soon, (false, Some(Duration::from_millis(1500))));
-        assert_eq!(calm(true, CALM_AFTER), (true, None));
-        assert_eq!(calm(true, Duration::from_secs(9)), (true, None));
     }
 }
