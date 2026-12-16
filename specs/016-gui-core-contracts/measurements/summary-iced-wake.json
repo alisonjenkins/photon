@@ -1,0 +1,97 @@
+{
+  "measured_at": "2026-12-16T09:59:45Z",
+  "rooms": 200,
+  "secs": 600,
+  "clk_tck": 100,
+  "interval_s": 10,
+  "warmup_s": 60,
+  "display": "xvfb",
+  "loadavg_1m_start": 3.85,
+  "headless": {
+    "started_utc": "2026-12-16T09:59:45Z",
+    "dev_snd_fds": [],
+    "child_pids": [],
+    "end_state": {},
+    "samples": 60,
+    "first_utc": "2026-12-16T10:00:45Z",
+    "last_utc": "2026-12-16T10:10:36Z",
+    "cpu_pct_whole_window": 1.98,
+    "rss_kb": {
+      "median": 113816.0,
+      "max": 113904
+    },
+    "pss_kb": {
+      "median": 108389.0,
+      "max": 108475
+    },
+    "threads": {
+      "median": 48.0,
+      "max": 48
+    },
+    "cpu_pct_interval": {
+      "median": 2.0,
+      "max": 2.2
+    }
+  },
+  "bevy": {
+    "started_utc": "2026-12-16T10:10:46Z",
+    "dev_snd_fds": [],
+    "child_pids": [],
+    "end_state": {
+      "auth": "signed_in",
+      "sync": "ready",
+      "rooms": 200
+    },
+    "samples": 60,
+    "first_utc": "2026-12-16T10:12:47Z",
+    "last_utc": "2026-12-16T10:22:38Z",
+    "cpu_pct_whole_window": 0.57,
+    "rss_kb": {
+      "median": 742724.0,
+      "max": 742816
+    },
+    "pss_kb": {
+      "median": 726422.0,
+      "max": 726518
+    },
+    "threads": {
+      "median": 90.0,
+      "max": 90
+    },
+    "cpu_pct_interval": {
+      "median": 0.4,
+      "max": 1.7
+    }
+  },
+  "iced": {
+    "started_utc": "2026-12-16T10:23:47Z",
+    "dev_snd_fds": [],
+    "child_pids": [],
+    "end_state": {
+      "alive": true,
+      "rooms": 200,
+      "warnings": 7
+    },
+    "samples": 60,
+    "first_utc": "2026-12-16T10:24:48Z",
+    "last_utc": "2026-12-16T10:34:38Z",
+    "cpu_pct_whole_window": 0.32,
+    "rss_kb": {
+      "median": 197702.0,
+      "max": 197728
+    },
+    "pss_kb": {
+      "median": 183363.0,
+      "max": 183390
+    },
+    "threads": {
+      "median": 175.0,
+      "max": 175
+    },
+    "cpu_pct_interval": {
+      "median": 0.3,
+      "max": 0.5
+    }
+  },
+  "loadavg_1m_end": 0.47
+}

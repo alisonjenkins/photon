@@ -291,3 +291,60 @@ XVFB=$(command -v Xvfb) ./test-env/measure-footprint-idle.py \
 `--apps iced` runs iced alone; the seed sign-in still uses `photon-bevy`.
 
 Raw data: `measurements/headless-iced-real.csv`, `measurements/bevy-iced-real.csv`, `measurements/iced-real.csv`, `measurements/summary-iced-real.json`.
+
+## iced drained on core wakes, without the 16 ms tick (2026-12-16)
+
+Measured 2026-12-16T09:59:45Z to 10:45:49Z on ali-desktop, with the harness, seed and account of the section above.
+
+### What changed
+
+The signed-in iced shell no longer has a timer. It drains the core's room list and timeline when the core wakes the UI, and once after the room list or a room opens.
+
+No core change was needed. The section above guessed the core would first have to wake the UI when updates are waiting. It already does: the client's room list, timeline and typing feeds are read through `ui_wake::poll_once`. Draining a feed that is empty leaves a waker, and the next batch on that feed calls `ui_wake::request()`. The shell already turned each request into a `CoreChanged` message; it now drains on that message instead of on the tick.
+
+### Method
+
+- Same harness and method as the section above: headless, then Bevy, then iced, on private Xvfb with lavapipe, 60 s warm-up, 600 s sampled every 10 s.
+- Binaries: one `cargo build --release --locked -p photon-bevy -p photon-iced --features photon-bevy/test-control,photon-iced/test-account` of the commit that drains on wakes (the commits after it change no Rust).
+- Then a fourth run, iced alone, with `--display sway`: a private headless sway on the RX 9070 XT's render node, as in T052, instead of Xvfb. The seed sign-in still used Xvfb. The machine has a second AMD GPU (the CPU's integrated one), so a 60 s check run afterwards logged the adapter iced chose and the render nodes it held: "AMD Radeon RX 9070 XT (RADV GFX1201)", Vulkan, device `0x7550`. iced opened both render nodes, as Vulkan enumeration does.
+- The test account had 201 rooms by the GPU run, 203 by the check run. The harness provisions up to 200 and the stack's data was kept between the two runs. The run counted only once iced listed them all.
+
+### Result (60 samples each)
+
+| | headless | Bevy | iced, tick (above) | iced, wakes | iced, wakes, GPU |
+|---|---|---|---|---|---|
+| RSS median / max | 113.8 / 113.9 MB | 742.7 / 742.8 MB | 198.9 / 198.9 MB | 197.7 / 197.7 MB | 142.3 / 142.4 MB |
+| PSS median / max | 108.4 / 108.5 MB | 726.4 / 726.5 MB | 184.4 / 184.5 MB | 183.4 / 183.4 MB | 109.9 / 110.0 MB |
+| Threads median / max | 48 / 48 | 90 / 90 | 181 / 181 | 175 / 175 | 59 / 59 |
+| CPU%, whole window | 1.98 | 0.57 | 38.35 | 0.32 | 0.32 |
+| CPU%, per 10 s interval median / max | 2.0 / 2.2 | 0.4 / 1.7 | 38.3 / 40.1 | 0.3 / 0.5 | 0.3 / 0.4 |
+
+Headless and Bevy match the section above within 3.2 MB RSS and 0.05 CPU points.
+
+### Reading it
+
+- **CPU.** Idle with 200 rooms, iced fell from 38.35% to 0.32% of one core. That is below Bevy (0.57%) and headless (1.98%). The 16 ms tick was the whole of iced's idle CPU.
+- **The room list still arrives.** All 200 rows were listed before the warm-up and still listed at the end, with no timer, so the wake path delivers the room list on its own.
+- **GPU.** On the RX 9070 XT, iced holds 142 MB RSS and 110 MB PSS, 55 MB and 73 MB less than on lavapipe. Its threads fall from 175 to 59, so most of the lavapipe run's threads were the rasteriser pool. iced on the GPU is 28 MB RSS above headless and about a fifth of Bevy on lavapipe.
+- No process held `/dev/snd` or had a child process. iced logged 7 warnings on Xvfb and 3 on sway, all from winit or wgpu at start-up.
+
+### What is unfair or different
+
+- **Bevy was not run on the GPU here.** The GPU column has only iced. T052 measured Bevy on the GPU in a call, which is not comparable with idle.
+- **201 rooms in the GPU run**, against 200 in the others.
+- **The adapter comes from the check run**, not the 600 s run: the harness started logging it after. Same binaries and display; the check run's CPU (0.34%), RSS (142.0 MB) and threads (61) are within 1 MB and 2 threads of the 600 s run.
+- **Threads on Xvfb fell from 181 to 175** between the tick and wake runs. This run did not look into it.
+- One run each. The 1-minute load average was 3.85 at the start of the Xvfb runs and 1.10 at the end of the GPU run.
+
+### Re-run
+
+```sh
+cargo build --release --locked -p photon-bevy -p photon-iced \
+  --features photon-bevy/test-control,photon-iced/test-account --bins
+XVFB=$(command -v Xvfb) ./test-env/measure-footprint-idle.py \
+  --bin-dir target/release --out /tmp/idle-iced-wake
+XVFB=$(command -v Xvfb) SWAY=$(command -v sway) ./test-env/measure-footprint-idle.py \
+  --bin-dir target/release --out /tmp/idle-iced-gpu --apps iced --display sway
+```
+
+Raw data: `measurements/headless-iced-wake.csv`, `measurements/bevy-iced-wake.csv`, `measurements/iced-wake.csv`, `measurements/summary-iced-wake.json`, `measurements/iced-wake-gpu.csv`, `measurements/summary-iced-wake-gpu.json`, `measurements/summary-iced-wake-gpu-check.json` (the 60 s check, with the adapter and render nodes).

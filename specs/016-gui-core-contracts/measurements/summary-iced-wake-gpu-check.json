@@ -1,0 +1,58 @@
+{
+  "measured_at": "2026-12-16T10:50:34Z",
+  "rooms": 200,
+  "secs": 60,
+  "clk_tck": 100,
+  "interval_s": 10,
+  "warmup_s": 60,
+  "display": "sway",
+  "loadavg_1m_start": 1.16,
+  "iced": {
+    "started_utc": "2026-12-16T10:50:34Z",
+    "dev_snd_fds": [],
+    "child_pids": [],
+    "gpu": {
+      "render_nodes": {
+        "/dev/dri/renderD128": "1002:7550",
+        "/dev/dri/renderD129": "1002:164e"
+      },
+      "driver_libs": [
+        "libEGL_mesa.so",
+        "libvulkan_asahi.so",
+        "libvulkan_lvp.so",
+        "libvulkan_radeon.so"
+      ]
+    },
+    "end_state": {
+      "alive": true,
+      "rooms": 203,
+      "warnings": 3,
+      "adapter": {
+        "name": "AMD Radeon RX 9070 XT (RADV GFX1201)",
+        "device": "30032",
+        "backend": "Vulkan"
+      }
+    },
+    "samples": 6,
+    "first_utc": "2026-12-16T10:51:35Z",
+    "last_utc": "2026-12-16T10:52:25Z",
+    "cpu_pct_whole_window": 0.34,
+    "rss_kb": {
+      "median": 141968.0,
+      "max": 141976
+    },
+    "pss_kb": {
+      "median": 109480.0,
+      "max": 109489
+    },
+    "threads": {
+      "median": 61.0,
+      "max": 61
+    },
+    "cpu_pct_interval": {
+      "median": 0.4,
+      "max": 0.4
+    }
+  },
+  "loadavg_1m_end": 0.46
+}
