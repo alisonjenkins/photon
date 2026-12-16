@@ -74,10 +74,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      # A prebuilt binary from GitHub releases. cargo-deny-action builds a Docker
+      # image from Docker Hub's rust image on every run, and Docker Hub refuses
+      # GitHub's shared runner IPs at times (401/429), failing every PR at once.
+      - uses: taiki-e/install-action@v2
         with:
-          command: check
-          arguments: --locked
+          tool: cargo-deny
+      - run: cargo deny --locked check
 
   # `just ci`, the same command as locally. The merge queue lands a PR only once
   # this job has passed on its head, so a skipped run never counts.
