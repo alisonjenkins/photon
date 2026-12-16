@@ -32,12 +32,10 @@ use photon_bevy::call::mic_muted::MicMutedRes;
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use photon_bevy::call::CallStatus;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use photon_bevy::call::members::{CallMembers, Speaking};
 use photon_bevy::call::mic_muted::MicMuted;
 use photon_bevy::call::remote::{RemoteMedia, RemoteMediaRes, RemotePlayback};
-use photon_bevy::call::state::CallState;
 use photon_bevy::call::tiles::{TileRoster, TileTrack};
 use photon_bevy::client_bridge::{
     AuthState, ClientHandle, OpenRoomRequested, OpenThreadRequested, RoomOpenState,
@@ -837,7 +835,6 @@ fn open_the_thread(
 fn fake_call(
     selection: Res<RoomSelection>,
     mut shown: Local<bool>,
-    mut call: ResMut<CallStatus>,
     mut controls: ResMut<ControlsStatus>,
     mut members: ResMut<CallMembersRes>,
     mut speaking: ResMut<SpeakingRes>,
@@ -845,9 +842,9 @@ fn fake_call(
     mut roster: ResMut<TileRoster>,
     mut remote: ResMut<RemoteMediaRes>,
 ) {
-    let Some(room_id) = selection.room_id.clone() else {
+    if selection.room_id.is_none() {
         return;
-    };
+    }
     if *shown {
         return;
     }
@@ -855,11 +852,6 @@ fn fake_call(
         user_id: user.to_owned(),
         device_id: "PREVIEW".to_owned(),
     };
-    *call = CallStatus(photon_bevy::call::CoreCallStatus {
-        room_id: Some(room_id),
-        state: CallState::Connected,
-        participants: 2,
-    });
     controls.microphone_live = true;
     if std::env::var_os("PREVIEW_SHARE").is_some() {
         share_a_tab(&mut controls);
