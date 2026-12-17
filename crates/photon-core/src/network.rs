@@ -3,7 +3,7 @@
 //! A change is heard as [`NetworkSettle::changed`], which arms a deadline [`SETTLE`] away
 //! and pushes it out again on every further change. [`NetworkSettle::poll`] says whether
 //! that deadline has passed. When it has, the caller restarts sync and tells the call to
-//! reconnect. [`settled`] logs that moment, so every frontend reports it the same way.
+//! reconnect. `settled` logs that moment, so every frontend reports it the same way.
 //!
 //! This module decides when to act, and [`Core::network_settled`] is what to do then: restart
 //! sync if signed in and tell the call. A frontend only forwards the OS change and its clock.
@@ -82,7 +82,7 @@ impl<P: SessionPort> Core<P> {
 }
 
 /// Log that the network settled after a change and the app is reconnecting.
-pub fn settled(signed_in: bool) {
+fn settled(signed_in: bool) {
     tracing::info!(
         signed_in,
         "the network settled after a change; reconnecting"
