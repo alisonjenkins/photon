@@ -1,0 +1,144 @@
+//! The spaces rail and the People list: which rooms each rail entry shows, its unread badge and
+//! heading, and how the rail moves.
+#![cfg(feature = "fake")]
+#![allow(clippy::indexing_slicing)]
+
+use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_api::rooms::RoomRow;
+use photon_core::rail::{
+    RailEntry, rail_entries, rail_moved, rail_title, rail_unread, visible_rooms,
+};
+
+fn summary(id: &str, name: &str, kind: RoomKind, unread: u64, highlights: u64) -> RoomSummary {
+    RoomSummary {
+        powers: elementium_client::RoomPowers::default(),
+        call: Vec::new(),
+        avatar: None,
+        room_id: id.to_owned(),
+        display_name: name.to_owned(),
+        encrypted: true,
+        unread: UnreadCounts {
+            messages: 0,
+            notifications: unread,
+            highlights,
+        },
+        membership: Membership::Joined,
+        kind,
+    }
+}
+
+fn space(id: &str, name: &str, children: &[&str]) -> RoomSummary {
+    let children = children.iter().map(|c| (*c).to_owned()).collect();
+    summary(id, name, RoomKind::Space { children }, 0, 0)
+}
+
+/// A workspace space holding a team room and a subspace with a design room; a lone room in
+/// no space; and two direct messages.
+fn rooms() -> Vec<RoomSummary> {
+    vec![
+        summary("!lone", "Lone", RoomKind::Room, 1, 0),
+        space("!work", "Work", &["!team", "!sub"]),
+        summary("!team", "Team", RoomKind::Room, 2, 1),
+        space("!sub", "Design space", &["!design", "!work"]),
+        summary("!design", "Design", RoomKind::Room, 4, 0),
+        summary("!ana", "Ana", RoomKind::Direct, 3, 3),
+        summary("!bo", "Bo", RoomKind::Direct, 0, 0),
+    ]
+}
+
+/// The fixture as the core shows it to the GUI.
+fn rows() -> Vec<RoomRow> {
+    rooms().iter().map(row).collect()
+}
+
+fn row(room: &RoomSummary) -> RoomRow {
+    photon_core::row_of(0, room)
+}
+
+fn ids(rooms: Vec<&RoomRow>) -> Vec<&str> {
+    rooms.into_iter().map(|r| r.id.as_str()).collect()
+}
+
+#[test]
+fn the_rail_lists_people_home_then_top_level_spaces() {
+    let rooms = rows();
+    // "!sub" is a child of "!work", so it has no entry of its own, even though the two
+    // spaces name each other.
+    assert_eq!(
+        rail_entries(&rooms),
+        [
+            RailEntry::People,
+            RailEntry::Home,
+            RailEntry::Space("!work".to_owned())
+        ]
+    );
+}
+
+#[test]
+fn people_shows_only_direct_messages() {
+    let rooms = rows();
+    assert_eq!(
+        ids(visible_rooms(&rooms, &RailEntry::People)),
+        ["!ana", "!bo"]
+    );
+}
+
+#[test]
+fn home_shows_rooms_in_no_space_and_no_direct_messages() {
+    let rooms = rows();
+    assert_eq!(ids(visible_rooms(&rooms, &RailEntry::Home)), ["!lone"]);
+}
+
+#[test]
+fn a_space_shows_its_rooms_and_its_subspaces_rooms_but_no_spaces() {
+    let rooms = rows();
+    let work = RailEntry::Space("!work".to_owned());
+    assert_eq!(ids(visible_rooms(&rooms, &work)), ["!team", "!design"]);
+}
+
+#[test]
+fn a_space_with_a_child_not_joined_shows_only_what_is_joined() {
+    let rooms = vec![row(&space("!s", "S", &["!unknown"]))];
+    let entry = RailEntry::Space("!s".to_owned());
+    assert!(visible_rooms(&rooms, &entry).is_empty());
+}
+
+#[test]
+fn the_badge_sums_the_unread_rooms_of_an_entry() {
+    let rooms = rows();
+    let work = rail_unread(&rooms, &RailEntry::Space("!work".to_owned()));
+    assert_eq!((work.count, work.mentioned, work.unread), (6, true, true));
+    let people = rail_unread(&rooms, &RailEntry::People);
+    assert_eq!((people.count, people.mentioned), (3, true));
+    let home = rail_unread(&rooms, &RailEntry::Home);
+    assert_eq!((home.count, home.mentioned), (1, false));
+}
+
+#[test]
+fn the_heading_names_the_entry() {
+    let rooms = rows();
+    assert_eq!(rail_title(&rooms, &RailEntry::People), "People");
+    assert_eq!(rail_title(&rooms, &RailEntry::Home), "Home");
+    assert_eq!(
+        rail_title(&rooms, &RailEntry::Space("!work".to_owned())),
+        "Work"
+    );
+}
+
+#[test]
+fn the_rail_moves_one_step_and_stops_at_the_ends() {
+    let entries = rail_entries(&rows());
+    let work = RailEntry::Space("!work".to_owned());
+    assert_eq!(rail_moved(&entries, &RailEntry::Home, true), work);
+    assert_eq!(rail_moved(&entries, &work, true), work);
+    assert_eq!(
+        rail_moved(&entries, &RailEntry::Home, false),
+        RailEntry::People
+    );
+    assert_eq!(
+        rail_moved(&entries, &RailEntry::People, false),
+        RailEntry::People
+    );
+    let gone = RailEntry::Space("!gone".to_owned());
+    assert_eq!(rail_moved(&entries, &gone, true), RailEntry::Home);
+}

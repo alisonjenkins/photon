@@ -22,6 +22,7 @@ pub mod notifications;
 pub mod obs;
 pub mod paths;
 pub mod present;
+pub mod rail;
 pub mod room_label;
 pub mod room_panel;
 pub mod room_step;
