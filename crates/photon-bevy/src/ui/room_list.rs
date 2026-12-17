@@ -330,22 +330,7 @@ fn keep_in_view(
 /// A joined room row with nothing unread and no call, for unit tests.
 #[cfg(test)]
 pub(crate) fn test_row(id: &str, name: &str) -> RoomRow {
-    use photon_api::RoomId;
-    use photon_api::rooms::{Membership, RoomKind, UnreadBadge};
-
-    RoomRow {
-        edit_room: None,
-        moderate: None,
-        id: RoomId::new(id),
-        name: name.into(),
-        membership: Membership::Joined,
-        kind: RoomKind::Room,
-        unread: UnreadBadge::None,
-        mentions: 0,
-        avatar: None,
-        call: [].into(),
-        order_key: 0,
-    }
+    RoomRow::new(photon_api::RoomId::new(id), name)
 }
 
 #[cfg(test)]
