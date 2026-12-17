@@ -416,6 +416,28 @@ pub fn someone_elses_message_opens_no_delete_card() {
 }
 
 #[test]
+pub fn a_moderator_can_open_the_delete_card_on_someone_elses_message() {
+    let mut theirs = message("2", "bob", "hi");
+    if let ItemBody::Event(event) = &mut theirs.body {
+        event.send_state = None;
+    }
+    let mut moderated = room("!a:example.org", "General", 0);
+    moderated.powers.redact_others = true;
+    let client = FakeClient::new()
+        .with_account(USER, PASSWORD)
+        .with_room(moderated, vec![theirs]);
+    let mut app = signed_in_app(&client);
+    open(&mut app, "!a:example.org");
+
+    ask_to_delete(&mut app, "$2");
+
+    assert_eq!(
+        pending_delete(&app).map(|delete| delete.event_id),
+        Some("$2".to_owned())
+    );
+}
+
+#[test]
 pub fn only_own_sent_messages_that_are_not_deleted_can_be_deleted() {
     let mut theirs = message("9", "bob", "hi");
     if let ItemBody::Event(event) = &mut theirs.body {
