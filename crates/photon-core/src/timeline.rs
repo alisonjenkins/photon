@@ -194,6 +194,12 @@ impl TimelineShared {
         }
     }
 
+    /// Whether the open room's rows were built for an account that may delete other people's
+    /// messages.
+    pub fn redact_others(&self) -> bool {
+        self.lock().rows.redact_others()
+    }
+
     fn showing(state: &State) -> Option<Showing> {
         Some(Showing {
             room: state.room.clone()?,
