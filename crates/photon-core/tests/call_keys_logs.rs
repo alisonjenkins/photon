@@ -3,7 +3,7 @@
 //!
 //! The subscriber here is unfiltered and has no redaction layer, so what it captures is what the
 //! code itself emits. It is the process's global subscriber, so this is the only test in this file.
-#![cfg(not(target_arch = "wasm32"))]
+#![cfg(feature = "fake")]
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::expect_used,
@@ -11,19 +11,19 @@
     clippy::unwrap_used
 )]
 
+#[path = "support/call_harness.rs"]
+mod call_harness;
+use call_harness::{Call, ROOM, run_for, wait_for};
+
 use std::fmt::Write as _;
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use bevy::prelude::*;
-use photon_bevy::call::CallJoinRequested;
-use photon_bevy::call::owner::CallOwnerPlugin;
-use photon_bevy::call::owner::fake::FakeCallHarness;
-use photon_bevy::runtime::RuntimePlugin;
 use elementium_matrixrtc::keys::{CallKey, EVENT_TYPE, Recipient, key_content};
 use elementium_matrixrtc::to_device::ReceivedToDevice;
 use elementium_platform::call_media::ParticipantId;
+use photon_core::call::owner::fake::FakeCallHarness;
 use tracing_subscriber::fmt::MakeWriter;
 
 #[derive(Clone, Default)]
@@ -56,18 +56,6 @@ impl MakeWriter<'_> for Sink {
     fn make_writer(&self) -> Self {
         self.clone()
     }
-}
-
-fn run_until(app: &mut App, done: impl Fn() -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        app.update();
-        if done() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    false
 }
 
 fn peer(user: &str, device: &str) -> ParticipantId {
@@ -114,24 +102,15 @@ fn no_key_bytes_reach_the_logs_through_join_rotation_receive_and_refusal() {
     let stays = peer("peer", "PEERDEVICE");
     let leaves = peer("gone", "GONEDEVICE");
     let harness = FakeCallHarness::new(vec![stays.clone(), leaves]);
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        RuntimePlugin,
-        CallOwnerPlugin::new(harness.clone()),
-    ));
-    app.update();
-    app.world_mut().write_message(CallJoinRequested {
-        room_id: "!call:example.test".to_owned(),
-    });
-    assert!(run_until(&mut app, || harness.sent().len() == 2));
+    let _call = Call::connected(&harness);
+    assert!(wait_for(|| harness.sent().len() == 2));
 
     harness.set_participants(vec![stays.clone()]);
-    assert!(run_until(&mut app, || harness.frame_keys().len() == 2));
+    assert!(wait_for(|| harness.frame_keys().len() == 2));
 
     let theirs = CallKey::from_bytes(vec![0x5A, 0xC3, 0x99, 0x17, 0xE4, 0x0B, 0x6D, 0x21]);
     let content = key_content(
-        "!call:example.test",
+        ROOM,
         &Recipient::new(&stays.user_id, &stays.device_id),
         7,
         &theirs,
@@ -142,11 +121,11 @@ fn no_key_bytes_reach_the_logs_through_join_rotation_receive_and_refusal() {
         device_id: stays.device_id.clone(),
         content,
     }));
-    assert!(run_until(&mut app, || harness.frame_keys().len() == 3));
+    assert!(wait_for(|| harness.frame_keys().len() == 3));
 
     let refused = CallKey::from_bytes(vec![0xD1, 0x42, 0x8E, 0x70, 0x33, 0xAA, 0x5F, 0x04]);
     let bad = key_content(
-        "!call:example.test",
+        ROOM,
         &Recipient::new("@other:example.test", "OTHERDEVICE"),
         9,
         &refused,
@@ -158,11 +137,7 @@ fn no_key_bytes_reach_the_logs_through_join_rotation_receive_and_refusal() {
         content: bad,
     }));
     // The owner has to read the refused event; give it a moment, then look at the logs.
-    let settle = Instant::now() + Duration::from_millis(400);
-    while Instant::now() < settle {
-        app.update();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    run_for(Duration::from_millis(400));
 
     let logs = sink.text();
     assert!(

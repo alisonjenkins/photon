@@ -1,7 +1,7 @@
-//! The call key exchange in the running owner, over the fakes: our key is set on join and sent to
+//! The call key exchange in the running call, over the fakes: our key is set on join and sent to
 //! the people in the call, a joiner gets it, a leaver triggers a rotation, and a key a peer sends
 //! reaches the media session.
-#![cfg(not(target_arch = "wasm32"))]
+#![cfg(feature = "fake")]
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::expect_used,
@@ -9,16 +9,14 @@
     clippy::unwrap_used
 )]
 
+#[path = "support/call_harness.rs"]
+mod call_harness;
+use call_harness::{Call, ROOM, wait_for};
+
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use bevy::prelude::*;
-use photon_bevy::call::CallJoinRequested;
-use photon_bevy::call::keys::{KeyClock, KeyExchange, KeyState};
-use photon_bevy::call::owner::CallOwnerPlugin;
-use photon_bevy::call::owner::fake::FakeCallHarness;
-use photon_bevy::runtime::RuntimePlugin;
 use elementium_matrixrtc::keys::{
     CallKey, CallKeyRing, EVENT_TYPE, KeySource, OsKeySource, Recipient, key_content,
 };
@@ -27,43 +25,14 @@ use elementium_matrixrtc::to_device::{
 };
 use elementium_platform::BoxFuture;
 use elementium_platform::call_media::ParticipantId;
-
-const ROOM: &str = "!call:example.test";
+use photon_core::call::keys::{KeyClock, KeyExchange, KeyState};
+use photon_core::call::owner::fake::FakeCallHarness;
 
 fn peer(user: &str, device: &str) -> ParticipantId {
     ParticipantId {
         user_id: format!("@{user}:example.test"),
         device_id: device.to_owned(),
     }
-}
-
-fn app(harness: &FakeCallHarness) -> App {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        RuntimePlugin,
-        CallOwnerPlugin::new(harness.clone()),
-    ));
-    app.update();
-    app
-}
-
-fn run_until(app: &mut App, done: impl Fn() -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        app.update();
-        if done() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    false
-}
-
-fn join(app: &mut App) {
-    app.world_mut().write_message(CallJoinRequested {
-        room_id: ROOM.to_owned(),
-    });
 }
 
 /// The key bytes a to-device message carries, from its wire content.
@@ -82,10 +51,9 @@ fn index_in(content: &serde_json::Value) -> u64 {
 #[test]
 fn our_key_is_set_on_the_media_session_when_the_call_connects() {
     let harness = FakeCallHarness::new(vec![]);
-    let mut app = app(&harness);
-    join(&mut app);
+    let _call = Call::connected(&harness);
 
-    assert!(run_until(&mut app, || !harness.frame_keys().is_empty()));
+    assert!(wait_for(|| !harness.frame_keys().is_empty()));
 
     let keys = harness.frame_keys();
     assert_eq!(keys.len(), 1);
@@ -98,10 +66,9 @@ fn our_key_is_set_on_the_media_session_when_the_call_connects() {
 fn our_key_is_sent_to_a_participant_already_in_the_call() {
     let existing = peer("peer", "PEERDEVICE");
     let harness = FakeCallHarness::new(vec![existing.clone()]);
-    let mut app = app(&harness);
-    join(&mut app);
+    let _call = Call::connected(&harness);
 
-    assert!(run_until(&mut app, || !harness.sent().is_empty()));
+    assert!(wait_for(|| !harness.sent().is_empty()));
 
     let sent = harness.sent();
     assert_eq!(sent.len(), 1);
@@ -118,12 +85,11 @@ fn a_joiner_gets_the_current_key_and_nobody_else_gets_it_again() {
     let first = peer("peer", "PEERDEVICE");
     let second = peer("late", "LATEDEVICE");
     let harness = FakeCallHarness::new(vec![first.clone()]);
-    let mut app = app(&harness);
-    join(&mut app);
-    assert!(run_until(&mut app, || harness.sent().len() == 1));
+    let _call = Call::connected(&harness);
+    assert!(wait_for(|| harness.sent().len() == 1));
 
     harness.set_participants(vec![first.clone(), second.clone()]);
-    assert!(run_until(&mut app, || harness.sent().len() == 2));
+    assert!(wait_for(|| harness.sent().len() == 2));
 
     let sent = harness.sent();
     assert_eq!(sent[1].user_id, second.user_id);
@@ -144,9 +110,8 @@ fn a_device_that_joins_anew_gets_the_current_key_again_and_is_subscribed_to_agai
     let reloads = peer("peer", "PEERDEVICE");
     let stays = peer("stays", "STAYSDEVICE");
     let harness = FakeCallHarness::new(vec![reloads.clone(), stays.clone()]);
-    let mut app = app(&harness);
-    join(&mut app);
-    assert!(run_until(&mut app, || harness.sent().len() == 2));
+    let _call = Call::connected(&harness);
+    assert!(wait_for(|| harness.sent().len() == 2));
     let subscribes = |who: &ParticipantId| {
         harness
             .subscribed()
@@ -154,11 +119,11 @@ fn a_device_that_joins_anew_gets_the_current_key_again_and_is_subscribed_to_agai
             .filter(|(participant, _)| participant == who)
             .count()
     };
-    assert!(run_until(&mut app, || subscribes(&reloads) == 2));
+    assert!(wait_for(|| subscribes(&reloads) == 2));
 
     harness.rejoin(&reloads);
     assert!(
-        run_until(&mut app, || harness.sent().len() == 3),
+        wait_for(|| harness.sent().len() == 3),
         "no second key message to the device that joined anew; sent: {}",
         harness.sent().len()
     );
@@ -173,7 +138,7 @@ fn a_device_that_joins_anew_gets_the_current_key_again_and_is_subscribed_to_agai
         "a rejoin is not a leave: no rotation"
     );
     assert!(
-        run_until(&mut app, || subscribes(&reloads) == 4),
+        wait_for(|| subscribes(&reloads) == 4),
         "their tracks were not subscribed to again"
     );
     assert_eq!(
@@ -193,13 +158,12 @@ fn a_leave_rotates_the_key_to_those_who_remain_and_switches_after_the_delay() {
     let stays = peer("peer", "PEERDEVICE");
     let leaves = peer("gone", "GONEDEVICE");
     let harness = FakeCallHarness::new(vec![stays.clone(), leaves]);
-    let mut app = app(&harness);
-    join(&mut app);
-    assert!(run_until(&mut app, || harness.sent().len() == 2));
+    let _call = Call::connected(&harness);
+    assert!(wait_for(|| harness.sent().len() == 2));
     let first_key = harness.frame_keys()[0].bytes.clone();
 
     harness.set_participants(vec![stays.clone()]);
-    assert!(run_until(&mut app, || harness.sent().len() == 3));
+    assert!(wait_for(|| harness.sent().len() == 3));
 
     let sent = harness.sent();
     assert_eq!(sent[2].user_id, stays.user_id);
@@ -210,7 +174,7 @@ fn a_leave_rotates_the_key_to_those_who_remain_and_switches_after_the_delay() {
         "the new key is not used before its delay"
     );
 
-    assert!(run_until(&mut app, || harness.frame_keys().len() == 2));
+    assert!(wait_for(|| harness.frame_keys().len() == 2));
     let switched = &harness.frame_keys()[1];
     assert_eq!(switched.participant, harness.own());
     assert_eq!(switched.index, 1);
@@ -221,10 +185,9 @@ fn a_leave_rotates_the_key_to_those_who_remain_and_switches_after_the_delay() {
 fn a_key_a_peer_sends_reaches_the_media_session() {
     let sender = peer("peer", "PEERDEVICE");
     let harness = FakeCallHarness::new(vec![sender.clone()]);
-    let mut app = app(&harness);
-    join(&mut app);
+    let _call = Call::connected(&harness);
     // The first key is ours; wait for it before injecting.
-    assert!(run_until(&mut app, || !harness.frame_keys().is_empty()));
+    assert!(wait_for(|| !harness.frame_keys().is_empty()));
 
     let theirs = CallKey::from_bytes(vec![0x42; 16]);
     let content = key_content(
@@ -240,7 +203,7 @@ fn a_key_a_peer_sends_reaches_the_media_session() {
         content,
     }));
 
-    assert!(run_until(&mut app, || harness.frame_keys().len() == 2));
+    assert!(wait_for(|| harness.frame_keys().len() == 2));
     let got = &harness.frame_keys()[1];
     assert_eq!(got.participant, sender);
     assert_eq!(got.index, 3);
@@ -251,9 +214,8 @@ fn a_key_a_peer_sends_reaches_the_media_session() {
 fn a_key_claimed_for_another_device_is_refused() {
     let sender = peer("peer", "PEERDEVICE");
     let harness = FakeCallHarness::new(vec![sender.clone()]);
-    let mut app = app(&harness);
-    join(&mut app);
-    assert!(run_until(&mut app, || !harness.frame_keys().is_empty()));
+    let _call = Call::connected(&harness);
+    assert!(wait_for(|| !harness.frame_keys().is_empty()));
 
     let content = key_content(
         ROOM,
@@ -269,7 +231,7 @@ fn a_key_claimed_for_another_device_is_refused() {
     }));
 
     // Let the owner see it; a refused key never reaches the session.
-    let _ = run_until(&mut app, || harness.frame_keys().len() > 1);
+    let _ = wait_for(|| harness.frame_keys().len() > 1);
     assert_eq!(harness.frame_keys().len(), 1);
 }
 
@@ -415,12 +377,11 @@ fn a_key_send_that_fails_is_sent_again_on_a_later_tick() {
     let existing = peer("peer", "PEERDEVICE");
     let harness = FakeCallHarness::new(vec![existing.clone()]);
     harness.refuse_sends(1);
-    let mut app = app(&harness);
-    join(&mut app);
+    let _call = Call::connected(&harness);
 
     // The first send fails. Nothing but the owner's own tick can send it again.
     assert!(
-        run_until(&mut app, || !harness.sent().is_empty()),
+        wait_for(|| !harness.sent().is_empty()),
         "the key never reached the peer after its first send failed"
     );
 
@@ -478,11 +439,10 @@ fn a_key_send_that_never_returns_does_not_hold_up_the_subscribe() {
     let existing = peer("peer", "PEERDEVICE");
     let harness = FakeCallHarness::new(vec![existing.clone()]);
     harness.hang_sends();
-    let mut app = app(&harness);
-    join(&mut app);
+    let _call = Call::connected(&harness);
 
     assert!(
-        run_until(&mut app, || !harness.subscribed().is_empty()),
+        wait_for(|| !harness.subscribed().is_empty()),
         "the peer's tracks were never subscribed while the key send hung"
     );
 

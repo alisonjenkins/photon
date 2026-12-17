@@ -70,6 +70,19 @@ impl Call {
     }
 }
 
+/// Whether `done` holds before the deadline, for state the test reads off the harness rather
+/// than off the call's published detail.
+pub fn wait_for(done: impl Fn() -> bool) -> bool {
+    let deadline = Instant::now() + DEADLINE;
+    while Instant::now() < deadline {
+        if done() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    false
+}
+
 /// Lets the call run for `wait`.
 pub fn run_for(wait: Duration) {
     std::thread::sleep(wait);

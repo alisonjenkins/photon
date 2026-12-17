@@ -1,7 +1,7 @@
-//! A call whose media transport loses the SFU reconnects in the running owner, over the fakes:
+//! A call whose media transport loses the SFU reconnects in the running call, over the fakes:
 //! the machine goes `Reconnecting`, the media session is rebuilt with our tracks and every frame
 //! key, and the call is `Connected` again; when every attempt fails the call is `Failed`.
-#![cfg(not(target_arch = "wasm32"))]
+#![cfg(feature = "fake")]
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::expect_used,
@@ -9,23 +9,17 @@
     clippy::unwrap_used
 )]
 
-#[path = "support/call_wait.rs"]
-mod call_wait;
-use call_wait::run_until;
+#[path = "support/call_harness.rs"]
+mod call_harness;
+use call_harness::{Call, ROOM, wait_for};
 
-
-use bevy::prelude::*;
-use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
-use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
-use photon_bevy::call::owner::fake::FakeCallHarness;
-use photon_bevy::call::state::{CallError, CallState};
-use photon_bevy::call::CallJoinRequested;
-use photon_bevy::runtime::RuntimePlugin;
 use elementium_matrixrtc::keys::{CallKey, EVENT_TYPE, Recipient, key_content};
 use elementium_matrixrtc::to_device::ReceivedToDevice;
 use elementium_platform::call_media::{ParticipantId, TrackKind};
-
-const ROOM: &str = "!call:example.test";
+use photon_core::call::controls::CallControlRequest;
+use photon_core::call::owner::fake::FakeCallHarness;
+use photon_core::call::state::{CallError, CallState};
+use photon_core::call::status::CallDetail;
 
 fn peer() -> ParticipantId {
     ParticipantId {
@@ -34,31 +28,14 @@ fn peer() -> ParticipantId {
     }
 }
 
-fn app(harness: &FakeCallHarness) -> App {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        RuntimePlugin,
-        CallOwnerPlugin::new(harness.clone()),
-    ));
-    app.update();
-    app
-}
-
-fn state(world: &World) -> CallState {
-    world.resource::<CallOwner>().call().state
+fn state(d: &CallDetail) -> CallState {
+    d.call.state.clone()
 }
 
 /// A call that is connected, has both our tracks published and has the peer's key installed.
-fn connected_call(harness: &FakeCallHarness) -> App {
-    let mut app = app(harness);
-    app.world_mut().write_message(CallJoinRequested {
-        room_id: ROOM.to_owned(),
-    });
-    assert!(run_until(&mut app, |w| state(w) == CallState::Connected));
-    assert!(run_until(&mut app, |w| {
-        w.resource::<CallOwner>().call().participants == 1
-    }));
+fn connected_call(harness: &FakeCallHarness) -> Call {
+    let call = Call::connected(harness);
+    assert!(call.run_until(|d| d.call.participants == 1));
     let sender = peer();
     let content = key_content(
         ROOM,
@@ -72,14 +49,14 @@ fn connected_call(harness: &FakeCallHarness) -> App {
         device_id: sender.device_id,
         content,
     }));
-    assert!(run_until(&mut app, |_| harness.frame_keys().len() == 2));
-    app
+    assert!(wait_for(|| harness.frame_keys().len() == 2));
+    call
 }
 
 #[test]
 fn a_lost_transport_reconnects_with_tracks_republished_and_keys_reinstalled() {
     let harness = FakeCallHarness::new(vec![peer()]);
-    let mut app = connected_call(&harness);
+    let call = connected_call(&harness);
     assert_eq!(harness.connects(), 1);
     let before = harness.frame_keys();
     let published_before = harness.published().len();
@@ -87,14 +64,13 @@ fn a_lost_transport_reconnects_with_tracks_republished_and_keys_reinstalled() {
     harness.drop_transport();
 
     assert!(
-        run_until(&mut app, |w| harness.connects() == 2
-            && state(w) == CallState::Connected),
+        call.run_until(|d| harness.connects() == 2 && state(d) == CallState::Connected),
         "the call should be connected again on a second media session"
     );
     // A quick reconnect never leaves Connected, and the second connect is counted before the
     // tracks and keys go out on it.
     assert!(
-        run_until(&mut app, |_| harness.published().len() >= published_before * 2
+        wait_for(|| harness.published().len() >= published_before * 2
             && harness.frame_keys().len() >= before.len() * 2),
         "the tracks and keys should go out again on the new session"
     );
@@ -119,7 +95,7 @@ fn a_lost_transport_reconnects_with_tracks_republished_and_keys_reinstalled() {
         );
     }
     assert!(
-        run_until(&mut app, |w| w.resource::<CallOwner>().call().participants == 1),
+        call.run_until(|d| d.call.participants == 1),
         "the remote tracks are subscribed again"
     );
 }
@@ -127,18 +103,14 @@ fn a_lost_transport_reconnects_with_tracks_republished_and_keys_reinstalled() {
 #[test]
 fn a_reconnect_that_fails_is_retried_after_a_back_off() {
     let harness = FakeCallHarness::new(vec![peer()]);
-    let mut app = connected_call(&harness);
+    let call = connected_call(&harness);
 
     harness.refuse_connects(2);
     harness.drop_transport();
 
-    assert!(run_until(&mut app, |w| matches!(
-        state(w),
-        CallState::Reconnecting { .. }
-    )));
+    assert!(call.run_until(|d| matches!(state(d), CallState::Reconnecting { .. })));
     assert!(
-        run_until(&mut app, |w| harness.connects() == 2
-            && state(w) == CallState::Connected),
+        call.run_until(|d| harness.connects() == 2 && state(d) == CallState::Connected),
         "the third attempt connects"
     );
 }
@@ -146,18 +118,18 @@ fn a_reconnect_that_fails_is_retried_after_a_back_off() {
 #[test]
 fn tracks_survive_a_failed_attempt_and_go_out_on_the_attempt_that_connects() {
     let harness = FakeCallHarness::new(vec![peer()]);
-    let mut app = connected_call(&harness);
+    let call = connected_call(&harness);
     let published_before = harness.published().len();
 
     harness.refuse_connects(1);
     harness.drop_transport();
 
     // The fake counts a connect when it starts, and the retry publishes later on the call task,
-    // while the app can still show the first session's Connected. So the end state is awaited
+    // while the call can still show the first session's Connected. So the end state is awaited
     // whole: the second session connected and everything published again.
     assert!(
-        run_until(&mut app, |w| harness.connects() == 2
-            && state(w) == CallState::Connected
+        call.run_until(|d| harness.connects() == 2
+            && state(d) == CallState::Connected
             && harness.published().len() == published_before * 2),
         "the retry connects and publishes what the first attempt had to give up"
     );
@@ -166,13 +138,13 @@ fn tracks_survive_a_failed_attempt_and_go_out_on_the_attempt_that_connects() {
 #[test]
 fn a_call_whose_attempts_all_fail_ends_failed() {
     let harness = FakeCallHarness::new(vec![peer()]);
-    let mut app = connected_call(&harness);
+    let call = connected_call(&harness);
 
     harness.refuse_connects(100);
     harness.drop_transport();
 
-    assert!(run_until(&mut app, |w| matches!(
-        state(w),
+    assert!(call.run_until(|d| matches!(
+        state(d),
         CallState::Failed(CallError::ReconnectGaveUp { attempts: 3 })
     )));
 }
@@ -182,16 +154,15 @@ fn a_network_change_reconnects_a_connected_call_at_once() {
     // After a Wi-Fi or VPN switch the transport looks alive but carries nothing; the call
     // does not wait for it to notice.
     let harness = FakeCallHarness::new(vec![peer()]);
-    let mut app = connected_call(&harness);
+    let call = connected_call(&harness);
     let published_before = harness.published().len();
 
-    app.world_mut()
-        .write_message(CallControlMsg::from(CallControlRequest::NetworkChanged));
+    call.send(CallControlRequest::NetworkChanged);
 
     // As above: Connected and the connect count arrive before the republish does.
     assert!(
-        run_until(&mut app, |w| harness.connects() == 2
-            && state(w) == CallState::Connected
+        call.run_until(|d| harness.connects() == 2
+            && state(d) == CallState::Connected
             && harness.published().len() == published_before * 2),
         "the call should be on a second media session with its tracks published again"
     );
@@ -200,21 +171,19 @@ fn a_network_change_reconnects_a_connected_call_at_once() {
 #[test]
 fn a_call_that_gave_up_reconnects_when_the_network_comes_back() {
     let harness = FakeCallHarness::new(vec![peer()]);
-    let mut app = connected_call(&harness);
+    let call = connected_call(&harness);
 
     harness.refuse_connects(3);
     harness.drop_transport();
-    assert!(run_until(&mut app, |w| matches!(
-        state(w),
+    assert!(call.run_until(|d| matches!(
+        state(d),
         CallState::Failed(CallError::ReconnectGaveUp { attempts: 3 })
     )));
 
-    app.world_mut()
-        .write_message(CallControlMsg::from(CallControlRequest::NetworkChanged));
+    call.send(CallControlRequest::NetworkChanged);
 
     assert!(
-        run_until(&mut app, |w| harness.connects() == 2
-            && state(w) == CallState::Connected),
+        call.run_until(|d| harness.connects() == 2 && state(d) == CallState::Connected),
         "the network coming back should bring the call back"
     );
 }
@@ -225,7 +194,7 @@ fn a_call_that_gave_up_reconnects_when_the_network_comes_back() {
 #[test]
 fn a_peer_not_back_on_the_sfu_when_the_call_reconnects_is_subscribed_once_they_are() {
     let harness = FakeCallHarness::new(vec![peer()]);
-    let mut app = connected_call(&harness);
+    let call = connected_call(&harness);
     let attempts = || {
         harness
             .subscribed()
@@ -237,18 +206,16 @@ fn a_peer_not_back_on_the_sfu_when_the_call_reconnects_is_subscribed_once_they_a
 
     harness.restart_sfu_without(vec![peer()]);
     assert!(
-        run_until(&mut app, |w| harness.connects() == 2
-            && state(w) == CallState::Connected
+        call.run_until(|d| harness.connects() == 2
+            && state(d) == CallState::Connected
             && attempts() > before),
         "the call reconnects and tries the peer's tracks again"
     );
-    assert!(run_until(&mut app, |w| {
-        w.resource::<CallOwner>().call().participants == 0
-    }));
+    assert!(call.run_until(|d| d.call.participants == 0));
 
     harness.set_off_sfu(Vec::new());
     assert!(
-        run_until(&mut app, |w| w.resource::<CallOwner>().call().participants == 1),
+        call.run_until(|d| d.call.participants == 1),
         "the peer back on the SFU has no tracks; subscribe attempts: {:?}",
         harness.subscribed()
     );

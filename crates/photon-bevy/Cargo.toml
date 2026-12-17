@@ -269,14 +269,6 @@ name = "share_signals"
 required-features = ["fake"]
 
 [[test]]
-name = "call_keys"
-required-features = ["fake"]
-
-[[test]]
-name = "call_keys_logs"
-required-features = ["fake"]
-
-[[test]]
 name = "call_media_pipeline"
 required-features = ["fake"]
 
@@ -293,10 +285,6 @@ name = "ui_verify_user"
 required-features = ["fake"]
 
 [[test]]
-name = "call_reconnect"
-required-features = ["fake"]
-
-[[test]]
 name = "share_reconnect"
 required-features = ["fake"]
 
@@ -310,10 +298,6 @@ required-features = ["fake"]
 
 [[test]]
 name = "share_follow_tab"
-required-features = ["fake"]
-
-[[test]]
-name = "call_remote_media"
 required-features = ["fake"]
 
 [[test]]
