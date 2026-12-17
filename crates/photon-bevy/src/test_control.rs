@@ -65,7 +65,7 @@ use crate::call::{CallJoinRequested, CoreCallStatus};
 use crate::client_bridge::{
     AuthState, BridgeSet, OpenRoomRequested, OutgoingState, RecoveryFlow, RestoreRecoveryRequested,
     RoomOpenState, SendMessageRequested, SessionControl, SessionShown, SetupRecoveryRequested,
-    SignInError, SignInRequested, TimelineState, VerificationFlow,
+    SignInError, TimelineState, VerificationFlow,
 };
 use crate::client_port::PasswordSignIn;
 use crate::frontend::BevyFrontend;
@@ -1390,7 +1390,6 @@ impl Plugin for TestControlPlugin {
             .init_resource::<ControlsStatus>()
             .init_resource::<ControlWaiters>()
             .insert_resource(ControlConfig(config))
-            .add_message::<SignInRequested>()
             .add_message::<OpenRoomRequested>()
             .add_message::<SendMessageRequested>()
             .add_message::<CallJoinRequested>()

@@ -17,8 +17,7 @@ use photon_api::session::{
 };
 
 use super::{
-    AuthState, AutoRestoreRequested, ClientHandle, LoadRoomList, RestoreRequested, SessionShown,
-    SignInError, SignInRequested, SignOutRequested, SsoPress, SsoSignInRequested,
+    AuthState, ClientHandle, LoadRoomList, SessionShown, SignInError, SignOutRequested, SsoPress,
     forget_signed_in_state, sso_press,
 };
 use crate::client_port::{AccountInfo, PasswordSignIn};
@@ -233,41 +232,6 @@ impl SessionControl<'_> {
                 }
             },
         );
-    }
-}
-
-// Until the panels call [`SessionControl`] themselves, the request messages are forwarded to it.
-pub fn handle_sign_in(
-    mut requests: ResMut<Messages<SignInRequested>>,
-    mut control: SessionControl,
-) {
-    // Taking the requests out of the queue gives this system their one ownership; the
-    // password is moved, never cloned.
-    for SignInRequested(request) in requests.drain() {
-        control.sign_in_password(request);
-    }
-}
-
-pub fn handle_sso_sign_in(
-    mut requests: MessageReader<SsoSignInRequested>,
-    mut control: SessionControl,
-) {
-    for SsoSignInRequested(request) in requests.read() {
-        control.sign_in_sso(request.clone());
-    }
-}
-
-pub fn handle_restore(
-    mut requests: MessageReader<RestoreRequested>,
-    mut automatic: MessageReader<AutoRestoreRequested>,
-    mut control: SessionControl,
-) {
-    let asked = requests.read().count() > 0;
-    let started = automatic.read().count() > 0;
-    if asked {
-        control.restore();
-    } else if started {
-        control.restore_at_start();
     }
 }
 

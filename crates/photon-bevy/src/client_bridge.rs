@@ -13,9 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use bevy::prelude::*;
 use elementium_client::{TimelineItem, apply_diffs};
 
-use crate::client_port::{
-    AccountInfo, ClientPort, ClientPortError, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
-};
+use crate::client_port::{AccountInfo, ClientPort, ClientPortError, OpenedRoom, OutgoingText};
 use crate::frontend::ShownRooms;
 use crate::runtime::AsyncBridge;
 use photon_api::rooms::{Membership, RoomsApi, RoomsFailure};
@@ -101,23 +99,6 @@ impl ClientHandle {
         Arc::clone(&self.0)
     }
 }
-
-/// Ask to sign in with a password. Not `Clone`: the password has one owner.
-#[derive(Message, Debug)]
-pub struct SignInRequested(pub PasswordSignIn);
-
-/// Ask to sign in through the homeserver's single sign-on, in the user's browser.
-#[derive(Message, Debug, Clone, PartialEq, Eq)]
-pub struct SsoSignInRequested(pub SsoSignIn);
-
-/// Ask to sign in from the saved session.
-#[derive(Message, Debug, Clone, Copy, Default)]
-pub struct RestoreRequested;
-
-/// Ask to sign in from the saved session as the app starts. Unlike [`RestoreRequested`],
-/// finding no saved session is the normal first launch, so it is not shown as an error.
-#[derive(Message, Debug, Clone, Copy, Default)]
-pub struct AutoRestoreRequested;
 
 /// Ask to open a room.
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
@@ -376,11 +357,7 @@ pub struct ClientBridgePlugin;
 
 impl Plugin for ClientBridgePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SignInRequested>()
-            .add_message::<SsoSignInRequested>()
-            .add_message::<RestoreRequested>()
-            .add_message::<AutoRestoreRequested>()
-            .add_message::<OpenRoomRequested>()
+        app.add_message::<OpenRoomRequested>()
             .add_message::<SendMessageRequested>()
             .add_message::<SendFileRequested>()
             .add_message::<ToggleReactionRequested>()
@@ -409,9 +386,6 @@ impl Plugin for ClientBridgePlugin {
                     session::start_session,
                     session::poll_session_ended,
                     session::handle_sign_out,
-                    session::handle_sign_in,
-                    session::handle_sso_sign_in,
-                    session::handle_restore,
                     session::mirror_session,
                     rooms::load_room_list,
                     rooms::poll_room_list,
