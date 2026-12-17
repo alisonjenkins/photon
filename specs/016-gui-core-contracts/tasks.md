@@ -164,7 +164,7 @@ closes a PR; tasks between two PR markers land together.
   - A wasm32 clippy check, as for `photon-bevy`, not a linked wasm build.
 - [x] T061 [US6] Measure as US1 next to Bevy; write the comparison into `measurements.md`; report to Alison **PR**
   - Measured at the sign-in screen over the in-memory back-end, not as US1: the spike has no real port and needs Alison's OK for one. See `measurements.md`, T061 section.
-- [ ] T066 [US6] `FocusableButton` in `photon-iced` (R19): iced 0.14 buttons are not Tab stops, which breaks the accessibility rule (every control reachable by Tab, Shift+Tab back, Enter and Space activate). Done when a test in `crates/photon-iced/tests` shows Tab reaches a button after the text fields, Shift+Tab goes back, and Enter and Space each fire its message, and sign-in and the room list use the wrapper
+- [x] T066 [US6] `FocusableButton` in `photon-iced` (R19): iced 0.14 buttons are not Tab stops, which breaks the accessibility rule (every control reachable by Tab, Shift+Tab back, Enter and Space activate). Done when a test in `crates/photon-iced/tests` shows Tab reaches a button after the text fields, Shift+Tab goes back, and Enter and Space each fire its message, and sign-in and the room list use the wrapper
 
 ---
 
