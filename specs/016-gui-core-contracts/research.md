@@ -69,8 +69,8 @@ down).
 
 - **Decision**: `*View` traits in `photon-api/src/frontend.rs` have no default method
   bodies. `scripts/check-view-traits.sh` (run by `just check`) fails if any `*View` trait
-  method has a body; it uses a tiny `syn`-based checker binary in `photon-api` (dev-only) so
-  it is exact, not a regex.
+  method has a body; it uses the `check_view_traits` example in `photon-api`, which reads the source with
+  `syn`, so it is exact, not a regex.
 - **Rationale**: Rust has no lint for "no default methods"; a default would let a GUI skip a
   feature silently (User Story 3).
 - **Alternatives**: review only (rejected: constitution VI wants scripts, not review);
@@ -164,8 +164,8 @@ down).
 
 ## R9. Executor ownership
 
-- **Decision**: `photon-core::runtime` owns the executor (`elementium-app/src/platform.rs`
-  `Executor` moves: tokio natively, the page's event loop on wasm32). Completions update
+- **Decision**: `photon-core::runtime` owns the executor (the `Executor` in `photon-bevy/src/platform.rs`,
+  formerly `elementium-app`, moves: tokio natively, the page's event loop on wasm32). Completions update
   core state and call `ui_wake::request()`; nothing receives `&mut World`.
 - **Rationale**: FR-003. `platform.rs` (1,325 lines) mixes Bevy wiring with platform
   wiring and must be split: the Bevy half stays in the GUI.
@@ -254,7 +254,7 @@ down).
   be made. The constructors of `Session<S>` stay behind the `implementor` feature, which
   only `photon-core` enables. The `gui_builds_session` compile-fail case checks that a
   crate without the feature cannot build one. Cargo unifies features in one build, so
-  `scripts/check-crate-boundaries.sh` is what keeps `elementium-app` from enabling it.
+  `scripts/check-crate-boundaries.sh` is what keeps any crate but `photon-core` from enabling it.
 - **`AuthState` and the sign-in request messages stay for now.** They are a Bevy mirror of
   `SessionVm`, because many files still read them. Step 14 removes the mirror and renames
   or completes them.
@@ -264,7 +264,7 @@ down).
 - **Decision.** `photon-core` may depend on `elementium-matrixrtc` and `elementium-platform`
   (traits and types). It must not depend on the concrete back-ends `elementium-webrtc`,
   `elementium-media` or `elementium-codec`. Each binary injects those at its single wiring
-  point (`elementium-app`'s assembly) through the existing `elementium-platform` traits
+  point (`photon-bevy/src/assembly.rs` and the matching wiring in each other binary) through the existing `elementium-platform` traits
   (`CallMediaBackend`, the capture and device traits). A new port trait is added only where
   no platform trait exists. The core does not route calls through `elementium-client`.
   `scripts/check-crate-boundaries.sh` enforces the dependency rule.

@@ -170,7 +170,8 @@ closes a PR; tasks between two PR markers land together.
 
 ## Phase 10: Polish
 
-- [ ] T062 [P] Update `docs/` architecture notes and the plan doc with the final crate map
+- [x] T062 [P] Update `docs/` architecture notes and the plan doc with the final crate map
+  - Done: `docs/architecture/crates.md` holds the crate map (table, path-dependency graph, boundary rules) and is linked from the README; plan.md, research.md and quickstart.md now match it.
 - [ ] T063 [P] Remove any remaining Bevy-side logic found by `rg 'Res<|ResMut<' crates/photon-bevy/src` that is not drawing
 - [ ] T064 Final incremental mutation run across `photon-api` and `photon-core`; record caught percentage
 
