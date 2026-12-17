@@ -25,10 +25,12 @@ pub fn focusable_button<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     message: Message,
 ) -> FocusableButton<'a, Message> {
-    FocusableButton {
-        button: button(content).on_press(message.clone()),
-        message,
-    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place a raw iced button is built, inside its focus wrapper"
+    )]
+    let button = button(content).on_press(message.clone());
+    FocusableButton { button, message }
 }
 
 /// The builder [`focusable_button`] returns; it becomes an [`Element`] where it is used.
