@@ -179,10 +179,7 @@ fn handle_start_verification(
         .map_or(VerifyWith::OwnSessions, |room_id| {
             VerifyWith::DirectMessage { room_id }
         });
-    bridge.spawn(
-        client.core().start_verification(token, with),
-        |(), _: &mut World| {},
-    );
+    bridge.run(client.core().start_verification(token, with));
 }
 
 // Bevy systems take their parameters by value.
@@ -198,10 +195,7 @@ fn handle_verification_command(
         let Some(token) = driver.signed_in() else {
             continue;
         };
-        bridge.spawn(
-            client.core().verification_step(token, request.0),
-            |(), _: &mut World| {},
-        );
+        bridge.run(client.core().verification_step(token, request.0));
     }
 }
 
@@ -225,10 +219,7 @@ fn handle_refresh(
         return;
     };
     *pending = false;
-    bridge.spawn(
-        client.core().refresh_encryption(token),
-        |(), _: &mut World| {},
-    );
+    bridge.run(client.core().refresh_encryption(token));
 }
 
 // Bevy systems take their parameters by value.
@@ -269,10 +260,11 @@ fn handle_restore(
         let Some(token) = driver.signed_in() else {
             continue;
         };
-        bridge.spawn(
-            client.core().restore_recovery(token, key),
-            |_, _: &mut World| {},
-        );
+        let restore = client.core().restore_recovery(token, key);
+        bridge.run(async move {
+            // The core records failures in the recovery view-model; Busy means another run reports.
+            let _ = restore.await;
+        });
     }
 }
 

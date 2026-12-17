@@ -109,7 +109,7 @@ fn react_to_network_change(
             let signed_in = shown.is_some_and(|shown| shown.is_signed_in());
             photon_core::network::settled(signed_in);
             if signed_in && let (Some(client), Some(bridge)) = (client, bridge) {
-                bridge.spawn(client.port().restart_sync(), |(), _world: &mut World| {});
+                bridge.run(client.port().restart_sync());
             }
             // Reaches the call only while there is one; otherwise it is dropped.
             calls.write(CallControlMsg::from(CallControlRequest::NetworkChanged));
