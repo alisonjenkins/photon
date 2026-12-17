@@ -46,20 +46,11 @@ fn handle_answer(
     else {
         return;
     };
-    bridge.spawn(
-        client.core().answer_invite(session, room, accept),
-        move |result, world: &mut World| {
-            if result.is_ok()
-                && !accept
-                && matches!(
-                    world.resource::<RoomOpenState>(),
-                    RoomOpenState::Invited { room_id: open } if *open == room_id
-                )
-            {
-                *world.resource_mut::<RoomOpenState>() = RoomOpenState::Idle;
-            }
-        },
-    );
+    let answering = client.core().answer_invite(session, room, accept);
+    bridge.run(async move {
+        // The core records the answer and closes a declined invite's card.
+        let _ = answering.await;
+    });
 }
 
 /// An open invite that was answered, here or on another device, becomes the room or goes away.
@@ -68,7 +59,7 @@ fn handle_answer(
 fn follow_membership(
     rooms: ShownRooms,
     client: Res<ClientHandle>,
-    mut state: ResMut<RoomOpenState>,
+    state: Res<RoomOpenState>,
     mut open: MessageWriter<OpenRoomRequested>,
 ) {
     // An error belongs to the invite it was about.
@@ -81,13 +72,12 @@ fn follow_membership(
     if !rooms.state().loaded {
         return;
     }
-    match rooms.row(room_id) {
-        Some(room) if room.membership == Membership::Invited => {}
-        Some(_) => {
-            open.write(OpenRoomRequested {
-                room_id: room_id.clone(),
-            });
-        }
-        None => *state = RoomOpenState::Idle,
+    // A room gone from the list closes the card in the core.
+    if let Some(room) = rooms.row(room_id)
+        && room.membership != Membership::Invited
+    {
+        open.write(OpenRoomRequested {
+            room_id: room_id.clone(),
+        });
     }
 }
