@@ -9,7 +9,7 @@ use std::fs::OpenOptions;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
-use crate::download_name::{may_open, variant};
+use crate::download_name::{may_open, safe_name, variant};
 
 /// How many "name (n).ext" variants are tried before giving up on a free name.
 const MAX_VARIANTS: u32 = 999;
@@ -90,6 +90,52 @@ pub fn saved_line(
         Err(error) => {
             tracing::warn!(%error, "saved file not opened");
             format!("Saved {saved} to Downloads, but couldn't open it: {error}")
+        }
+    }
+}
+
+/// The end of one save: the line to show, and whether it reads as a problem.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finished {
+    pub text: String,
+    pub failed: bool,
+}
+
+/// Finish saving a file asked for as `requested`, once its bytes were fetched.
+///
+/// `fetched` holds why they were not, when they were not. The name is cleaned first so it
+/// cannot leave `dir`; nothing is written when the download failed.
+#[must_use]
+#[tracing::instrument(name = "saved_file.finish", skip_all, fields(fetched = fetched.is_ok(), open))]
+pub fn finish<E: std::fmt::Display>(
+    dir: &Path,
+    requested: &str,
+    fetched: Result<Vec<u8>, E>,
+    open: bool,
+    opener: &dyn Fn(&Path) -> io::Result<()>,
+) -> Finished {
+    let name = safe_name(requested);
+    let bytes = match fetched {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            tracing::warn!(%error, "file not fetched");
+            return Finished {
+                text: download_failed_line(&name, &error),
+                failed: true,
+            };
+        }
+    };
+    match write_new(dir, &name, &bytes) {
+        Ok(path) => Finished {
+            text: saved_line(&name, &path, open, opener),
+            failed: false,
+        },
+        Err(error) => {
+            tracing::warn!(%error, "file not saved");
+            Finished {
+                text: save_failed_line(&name, &error),
+                failed: true,
+            }
         }
     }
 }

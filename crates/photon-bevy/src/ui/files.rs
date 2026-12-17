@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures::check_ready};
 use elementium_client::{Media, MediaSize};
 use photon_core::download_name::safe_name;
-use photon_core::saved_file::{download_failed_line, save_failed_line, saved_line, saving_line};
+use photon_core::saved_file::{Finished, finish, saving_line};
 
 pub use photon_core::saved_file::{OpenFile, write_new};
 
@@ -95,13 +95,7 @@ impl FileNotice {
 
 /// Saves being written to disk.
 #[derive(Resource, Default)]
-struct Writing(Vec<(Pending, Task<io::Result<PathBuf>>)>);
-
-#[derive(Debug, Clone)]
-struct Pending {
-    name: String,
-    open: bool,
-}
+struct Writing(Vec<Task<Finished>>);
 
 /// Saving and opening files. No rendering.
 #[derive(Debug, Default, Clone, Copy)]
@@ -135,6 +129,7 @@ fn say(notice: &mut FileNotice, time: &Time, text: String, failed: bool) {
 fn start_saves(
     mut requests: MessageReader<SaveFileRequested>,
     downloads: Res<Downloads>,
+    opener: Res<FileOpener>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
     time: Res<Time>,
@@ -152,70 +147,51 @@ fn start_saves(
             continue;
         };
         say(&mut notice, &time, saving_line(&name), false);
-        let pending = Pending {
-            name: name.clone(),
-            open: request.open,
-        };
         let fetch = client
             .port()
             .fetch_media(request.media.clone(), MediaSize::Full);
-        bridge.spawn(fetch, move |result, world: &mut World| match result {
-            Ok(bytes) => {
-                let task = IoTaskPool::get().spawn(write_off_thread(dir, name, bytes));
-                world.resource_mut::<Writing>().0.push((pending, task));
-            }
-            Err(error) => {
-                tracing::warn!(%error, cause = ?std::error::Error::source(&error), "file not fetched");
-                let elapsed = world.resource::<Time>().elapsed_secs_f64();
-                let mut notice = world.resource_mut::<FileNotice>();
-                notice.text = download_failed_line(&pending.name, &error);
-                notice.failed = true;
-                notice.shown_at = elapsed;
-            }
+        let requested = request.name.clone();
+        let open = request.open;
+        let opener = Arc::clone(&opener.0);
+        bridge.spawn(fetch, move |result, world: &mut World| {
+            let task =
+                IoTaskPool::get().spawn(finish_off_thread(dir, requested, result, open, opener));
+            world.resource_mut::<Writing>().0.push(task);
         });
     }
 }
 
-/// What the write task runs: write, then wake the UI, which may be idle, so that "Saving…"
-/// gives way to the outcome now and not with the next unrelated frame.
+/// What the write task runs: the core finishes the save, then the UI is woken, which may be
+/// idle, so that "Saving…" gives way to the outcome now and not with the next unrelated frame.
 // Async so that the task pool can run it as is.
 #[allow(clippy::unused_async)]
-async fn write_off_thread(dir: PathBuf, name: String, bytes: Vec<u8>) -> io::Result<PathBuf> {
-    let written = write_new(&dir, &name, &bytes);
+async fn finish_off_thread<E: std::fmt::Display>(
+    dir: PathBuf,
+    requested: String,
+    fetched: Result<Vec<u8>, E>,
+    open: bool,
+    opener: Arc<OpenFile>,
+) -> Finished {
+    let finished = finish(&dir, &requested, fetched, open, opener.as_ref());
     elementium_platform::ui_wake::request();
-    written
+    finished
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn finish_saves(
-    mut writing: ResMut<Writing>,
-    opener: Res<FileOpener>,
-    time: Res<Time>,
-    mut notice: ResMut<FileNotice>,
-) {
+fn finish_saves(mut writing: ResMut<Writing>, time: Res<Time>, mut notice: ResMut<FileNotice>) {
     if writing.0.is_empty() {
         return;
     }
     let mut finished = Vec::new();
-    writing.0.retain_mut(|(pending, task)| {
+    writing.0.retain_mut(|task| {
         check_ready(task).is_none_or(|result| {
-            finished.push((pending.clone(), result));
+            finished.push(result);
             false
         })
     });
-    for (pending, result) in finished {
-        match result {
-            Err(error) => {
-                tracing::warn!(%error, "file not saved");
-                let text = save_failed_line(&pending.name, &error);
-                say(&mut notice, &time, text, true);
-            }
-            Ok(path) => {
-                let text = saved_line(&pending.name, &path, pending.open, opener.0.as_ref());
-                say(&mut notice, &time, text, false);
-            }
-        }
+    for Finished { text, failed } in finished {
+        say(&mut notice, &time, text, failed);
     }
 }
 
@@ -243,6 +219,7 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::*;
+    use crate::client_port::ClientPortError;
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
@@ -254,14 +231,16 @@ mod tests {
         let before = ui_wake::wakes();
         ui_wake::frame_started();
 
-        let written = bevy::tasks::block_on(write_off_thread(
+        let finished = bevy::tasks::block_on(finish_off_thread(
             dir.path().to_owned(),
             "a.txt".to_owned(),
-            b"one".to_vec(),
-        ))
-        .expect("written");
+            Ok::<_, ClientPortError>(b"one".to_vec()),
+            false,
+            Arc::new(|_: &Path| Ok(())),
+        ));
 
-        assert_eq!(written, dir.path().join("a.txt"));
+        assert_eq!(finished.text, "Saved a.txt to Downloads.");
+        assert!(dir.path().join("a.txt").is_file());
         assert!(
             ui_wake::wakes() > before,
             "\"Saving…\" stays until a frame is drawn"

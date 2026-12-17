@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use photon_core::saved_file::{
-    download_failed_line, save_failed_line, saved_line, saving_line, write_new,
+    Finished, download_failed_line, finish, save_failed_line, saved_line, saving_line, write_new,
 };
 
 #[test]
@@ -124,4 +124,70 @@ fn progress_and_failure_lines_name_the_file_and_the_cause() {
         save_failed_line("a.pdf", &"disk full"),
         "Couldn't save a.pdf: disk full"
     );
+}
+
+fn finish_with(
+    dir: &Path,
+    requested: &str,
+    fetched: Result<Vec<u8>, &str>,
+    open: bool,
+    opened: &Mutex<Vec<PathBuf>>,
+) -> Finished {
+    finish(dir, requested, fetched, open, &open_recording(opened))
+}
+
+#[test]
+fn a_name_cannot_leave_the_downloads_folder() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let opened = Mutex::new(Vec::new());
+    let done = finish_with(
+        dir.path(),
+        "../../escape.txt",
+        Ok(b"x".to_vec()),
+        false,
+        &opened,
+    );
+    assert_eq!(done.text, "Saved escape.txt to Downloads.");
+    assert!(!done.failed);
+    assert!(dir.path().join("escape.txt").is_file());
+}
+
+#[test]
+fn a_failed_download_says_so_and_writes_nothing() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let opened = Mutex::new(Vec::new());
+    let done = finish_with(dir.path(), "notes.pdf", Err("server down"), true, &opened);
+    assert_eq!(done.text, "Couldn't download notes.pdf: server down");
+    assert!(done.failed);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    assert!(opened.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_finished_save_never_replaces_and_opens_harmless_kinds_only() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let opened = Mutex::new(Vec::new());
+    let first = finish_with(dir.path(), "photo.png", Ok(b"1".to_vec()), true, &opened);
+    let second = finish_with(dir.path(), "photo.png", Ok(b"2".to_vec()), false, &opened);
+    let script = finish_with(dir.path(), "run.sh", Ok(b"3".to_vec()), true, &opened);
+    assert_eq!(first.text, "Opened photo.png.");
+    assert_eq!(second.text, "Saved photo (1).png to Downloads.");
+    assert!(script.text.ends_with("doesn't open this kind of file."));
+    assert_eq!(*opened.lock().unwrap(), [dir.path().join("photo.png")]);
+}
+
+#[test]
+fn a_folder_that_cannot_be_written_says_so_without_the_contents() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let blocked = dir.path().join("file");
+    std::fs::write(&blocked, b"x").unwrap();
+    let opened = Mutex::new(Vec::new());
+    let done = finish_with(&blocked, "a.pdf", Ok(b"secret".to_vec()), false, &opened);
+    assert!(
+        done.text.starts_with("Couldn't save a.pdf: "),
+        "{}",
+        done.text
+    );
+    assert!(!done.text.contains("secret"));
+    assert!(done.failed);
 }

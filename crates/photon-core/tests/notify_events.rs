@@ -267,3 +267,35 @@ fn with_desktop_notifications_off_no_notice_is_pushed_but_the_mention_sound_is()
         "the mention sound follows the sound settings only"
     );
 }
+
+#[test]
+fn turning_notifications_back_on_does_not_replay_what_came_in_meanwhile() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 0, 0), joined(RELEASES, 3, 0)]);
+    let set_desktop = |on| {
+        world
+            .core
+            .edit_setting("notifications", "desktop", Edit::Toggle(on))
+            .expect("the notifications page takes the edit");
+    };
+    set_desktop(false);
+    world.list(vec![joined(GENERAL, 2, 0), joined(RELEASES, 3, 0)]);
+    set_desktop(true);
+    world.list(vec![joined(GENERAL, 2, 0), joined(RELEASES, 3, 0)]);
+    assert_eq!(
+        world.notices(),
+        Vec::new(),
+        "the unread kept while off replayed"
+    );
+
+    world.list(vec![joined(GENERAL, 3, 0), joined(RELEASES, 3, 0)]);
+    assert_eq!(
+        world.notices(),
+        vec![notice(
+            GENERAL,
+            unread_line(3),
+            NotificationKind::Messages(3)
+        )],
+        "a message after turning them on still notifies"
+    );
+}

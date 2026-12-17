@@ -379,3 +379,37 @@ fn an_unreachable_store_offers_a_retry() {
     gate.probed(Err(VaultError::Storage));
     assert!(view_model(&gate).offers_retry);
 }
+
+#[test]
+fn the_saved_session_is_restored_once_and_only_after_the_store_opens() {
+    let vault = FakeVault::with_saved(PASSPHRASE);
+    let mut gate = probed_against(&vault);
+    assert!(!gate.take_restore(), "restored before the store opened");
+
+    let attempt = gate.submit("not it".to_owned(), String::new()).unwrap();
+    assert!(!gate.take_restore(), "restored while the store was working");
+    gate.opened(attempt.run(&vault).now_or_never().unwrap());
+    assert!(!gate.take_restore(), "restored after a wrong passphrase");
+
+    submit(&mut gate, &vault, PASSPHRASE, "");
+    assert!(gate.is_open());
+    assert!(gate.take_restore(), "the open store did not restore");
+    assert!(!gate.take_restore(), "restored a second time");
+}
+
+#[test]
+fn the_sign_in_form_does_nothing_while_the_store_is_shut() {
+    let vault = FakeVault::with_saved(PASSPHRASE);
+    let mut gate = Gate::new();
+    assert!(!gate.allows_sign_in(), "allowed while checking");
+    gate.probed(vault.exists().now_or_never().unwrap());
+    assert!(!gate.allows_sign_in(), "allowed while asking");
+    let attempt = gate.submit(PASSPHRASE.to_owned(), String::new()).unwrap();
+    assert!(!gate.allows_sign_in(), "allowed while opening");
+    gate.opened(attempt.run(&vault).now_or_never().unwrap());
+    assert!(gate.allows_sign_in(), "refused once the store is open");
+
+    let mut unreachable = Gate::new();
+    unreachable.probed(Err(VaultError::Storage));
+    assert!(!unreachable.allows_sign_in(), "allowed with no storage");
+}

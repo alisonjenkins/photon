@@ -77,7 +77,7 @@ pub const fn gate_stops(stage: Stage) -> GateStops {
 #[must_use]
 #[allow(clippy::needless_pass_by_value)]
 pub fn vault_open(gate: Option<Res<PassphraseGate>>) -> bool {
-    gate.is_none_or(|gate| gate.0.is_open())
+    gate.is_none_or(|gate| gate.0.allows_sign_in())
 }
 
 /// The prompt's logic: start-up probe, submit, forget and retry. No rendering.
@@ -285,13 +285,8 @@ fn keep_keys_off_the_form(
 /// The saved session is restored once the store is open, not at start-up.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn restore_when_open(
-    gate: Res<PassphraseGate>,
-    mut done: Local<bool>,
-    mut control: SessionControl,
-) {
-    if gate.0.is_open() && !*done {
-        *done = true;
+fn restore_when_open(mut gate: ResMut<PassphraseGate>, mut control: SessionControl) {
+    if gate.0.take_restore() {
         control.restore_at_start();
     }
 }

@@ -5,7 +5,9 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use elementium_platform::BoxFuture;
 use elementium_platform::call_media::ParticipantId;
+use futures_util::future::{AbortHandle, abortable};
 
 use super::participants::{CallMemberSource, SyncParticipants};
 use crate::client_port::ClientPort;
@@ -98,4 +100,95 @@ pub fn people(devices: &[ParticipantId]) -> usize {
     users.sort_unstable();
     users.dedup();
     users.len()
+}
+
+/// The watch task of one room. Dropping it stops the task.
+struct Active {
+    room_id: String,
+    task: AbortHandle,
+}
+
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Which room's call is watched, and the latest reading of it. One watch runs at a time: the
+/// room a GUI says is wanted, switched, kept or stopped as that changes.
+pub struct PresenceWatcher {
+    feed: Arc<dyn PresenceFeed>,
+    slot: PresenceSlot,
+    active: Option<Active>,
+}
+
+impl PresenceWatcher {
+    #[must_use]
+    pub fn new(feed: Arc<dyn PresenceFeed>) -> Self {
+        Self {
+            feed,
+            slot: PresenceSlot::default(),
+            active: None,
+        }
+    }
+
+    /// Watch `wanted`, the room the GUI has open or is still opening (the call button shows
+    /// while the room's messages load, so who is in the call is wanted by then too). The
+    /// same room as before keeps its watch running, with no new read. Another room, or
+    /// `None`, stops the old watch and drops its reading; `spawn` runs the new one.
+    ///
+    /// Returns true when the watch moved on, so the GUI drops the count it showed. A room
+    /// that cannot be watched (no `spawn`, or the feed refuses) shows no count, and is tried
+    /// again at the next call.
+    #[tracing::instrument(name = "presence_watcher.follow", skip_all, fields(watching = wanted.is_some()))]
+    pub fn follow(
+        &mut self,
+        wanted: Option<&str>,
+        spawn: Option<&dyn Fn(BoxFuture<'static, ()>)>,
+    ) -> bool {
+        if self.active.as_ref().map(|active| active.room_id.as_str()) == wanted {
+            return false;
+        }
+        // Dropping the old watch stops it.
+        self.active = None;
+        *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        let Some(room_id) = wanted else { return true };
+        let Some(spawn) = spawn else {
+            tracing::warn!("not watching the room's call: nothing to run the watch on");
+            return true;
+        };
+        let participants = match self.feed.watch(room_id) {
+            Ok(participants) => participants,
+            Err(error) => {
+                tracing::warn!(%error, "not watching the room's call");
+                return true;
+            }
+        };
+        let (task, handle) = abortable(watch(
+            participants,
+            room_id.to_owned(),
+            Arc::clone(&self.slot),
+        ));
+        spawn(Box::pin(async move {
+            let _ = task.await;
+        }));
+        self.active = Some(Active {
+            room_id: room_id.to_owned(),
+            task: handle,
+        });
+        true
+    }
+
+    /// The latest reading of the room being watched. A reading from a room switched away from
+    /// is never returned.
+    #[must_use]
+    pub fn reading(&self) -> Option<PresenceReading> {
+        let reading = self
+            .slot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()?;
+        let current = self.active.as_ref().map(|active| active.room_id.as_str());
+        (current == Some(reading.room_id.as_str())).then_some(reading)
+    }
 }
