@@ -27,6 +27,7 @@ pub mod room_step;
 pub mod room_switcher;
 mod rooms;
 pub mod recent_emoji;
+pub mod reply_label;
 pub mod runtime;
 mod session;
 pub mod session_meta;
