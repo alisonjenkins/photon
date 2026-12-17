@@ -25,7 +25,7 @@ pub fn call_member_names(room: &RoomRow) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use photon_api::RoomId;
-    use photon_api::rooms::{CallPerson, Membership, RoomKind, UnreadBadge};
+    use photon_api::rooms::CallPerson;
 
     use super::*;
 
@@ -39,15 +39,8 @@ mod tests {
             })
             .collect();
         RoomRow {
-            id: RoomId::new(id),
-            name: id.into(),
-            membership: Membership::Joined,
-            kind: RoomKind::Room,
-            unread: UnreadBadge::None,
-            mentions: 0,
-            avatar: None,
             call: call.into(),
-            order_key: 0,
+            ..RoomRow::new(RoomId::new(id), id)
         }
     }
 

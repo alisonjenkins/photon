@@ -21,22 +21,12 @@ pub fn switcher_label(room: &RoomRow, call_room: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use photon_api::RoomId;
-    use photon_api::rooms::{Membership, RoomKind, UnreadBadge};
+    use photon_api::rooms::UnreadBadge;
 
     use super::*;
 
     fn room(id: &str) -> RoomRow {
-        RoomRow {
-            id: RoomId::new(id),
-            name: id.trim_start_matches('!').into(),
-            membership: Membership::Joined,
-            kind: RoomKind::Room,
-            unread: UnreadBadge::None,
-            mentions: 0,
-            avatar: None,
-            call: [].into(),
-            order_key: 0,
-        }
+        RoomRow::new(RoomId::new(id), id.trim_start_matches('!'))
     }
 
     #[test]
