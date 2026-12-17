@@ -42,7 +42,7 @@ async fn a_key_is_encrypted_to_one_device_and_arrives_decrypted_from_that_sender
     let (alice, bob) = server.set_up_alice_and_bob_for_encryption().await;
     let queue: Arc<Mutex<PendingToDeviceMessages>> = Arc::default();
     let guard = server
-        .capture_put_to_device_traffic(alice.user_id().unwrap(), queue.clone())
+        .capture_put_to_device_traffic(queue.clone())
         .await;
     let mut feed = CallKeyInbox::start(&bob).feed(ROOM);
     let port = ClientToDevice::new(alice.clone());
@@ -75,7 +75,7 @@ async fn a_device_the_client_does_not_know_is_a_failed_send_not_a_plaintext_one(
     let (alice, _bob) = server.set_up_alice_and_bob_for_encryption().await;
     let queue: Arc<Mutex<PendingToDeviceMessages>> = Arc::default();
     let _guard = server
-        .capture_put_to_device_traffic(alice.user_id().unwrap(), queue.clone())
+        .capture_put_to_device_traffic(queue.clone())
         .await;
     let port = ClientToDevice::new(alice);
 
@@ -131,7 +131,7 @@ async fn events_of_other_types_are_not_delivered() {
     let (alice, bob) = server.set_up_alice_and_bob_for_encryption().await;
     let queue: Arc<Mutex<PendingToDeviceMessages>> = Arc::default();
     let _guard = server
-        .capture_put_to_device_traffic(alice.user_id().unwrap(), queue.clone())
+        .capture_put_to_device_traffic(queue.clone())
         .await;
     let mut feed = CallKeyInbox::start(&bob).feed(ROOM);
     let port = ClientToDevice::new(alice);
@@ -157,7 +157,7 @@ async fn call_account_carries_a_to_device_port_and_a_feed_for_its_client() {
     let mut feed = account.key_feed(ROOM);
     let queue: Arc<Mutex<PendingToDeviceMessages>> = Arc::default();
     let _guard = server
-        .capture_put_to_device_traffic(alice.user_id().unwrap(), queue)
+        .capture_put_to_device_traffic(queue)
         .await;
     assert!(feed.events.try_recv().is_err(), "a new feed starts empty");
     let _port: &ClientToDevice = &account.to_device;
@@ -170,7 +170,7 @@ async fn a_split_feed_delivers_until_its_guard_is_dropped() {
     let (alice, bob) = server.set_up_alice_and_bob_for_encryption().await;
     let queue: Arc<Mutex<PendingToDeviceMessages>> = Arc::default();
     let _guard = server
-        .capture_put_to_device_traffic(alice.user_id().unwrap(), queue.clone())
+        .capture_put_to_device_traffic(queue.clone())
         .await;
     let (mut events, handler) = CallKeyInbox::start(&bob).feed(ROOM).into_parts();
     let port = ClientToDevice::new(alice);
@@ -204,7 +204,7 @@ async fn a_key_that_arrived_before_the_call_opened_reaches_the_call() {
     let (alice, bob) = server.set_up_alice_and_bob_for_encryption().await;
     let queue: Arc<Mutex<PendingToDeviceMessages>> = Arc::default();
     let _guard = server
-        .capture_put_to_device_traffic(alice.user_id().unwrap(), queue.clone())
+        .capture_put_to_device_traffic(queue.clone())
         .await;
     let inbox = CallKeyInbox::start(&bob);
     let port = ClientToDevice::new(alice);
@@ -233,7 +233,7 @@ async fn a_key_for_another_room_does_not_reach_the_call() {
     let (alice, bob) = server.set_up_alice_and_bob_for_encryption().await;
     let queue: Arc<Mutex<PendingToDeviceMessages>> = Arc::default();
     let _guard = server
-        .capture_put_to_device_traffic(alice.user_id().unwrap(), queue.clone())
+        .capture_put_to_device_traffic(queue.clone())
         .await;
     let inbox = CallKeyInbox::start(&bob);
     let mut feed = inbox.feed("!other:example.org");
@@ -278,7 +278,7 @@ async fn dropping_one_feeds_guard_stops_only_that_feed() {
     let (alice, bob) = server.set_up_alice_and_bob_for_encryption().await;
     let queue: Arc<Mutex<PendingToDeviceMessages>> = Arc::default();
     let _guard = server
-        .capture_put_to_device_traffic(alice.user_id().unwrap(), queue.clone())
+        .capture_put_to_device_traffic(queue.clone())
         .await;
     let inbox = CallKeyInbox::start(&bob);
     let (mut dropped, dropped_guard) = inbox.feed(ROOM).into_parts();
