@@ -33,6 +33,7 @@ mod rooms;
 pub mod recent_emoji;
 pub mod reply_label;
 pub mod runtime;
+pub mod saved_file;
 mod session;
 pub mod session_meta;
 pub mod settings;
