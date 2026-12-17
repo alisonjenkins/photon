@@ -20,6 +20,7 @@ pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
+pub mod passphrase;
 pub mod paths;
 pub mod present;
 pub mod room_label;
