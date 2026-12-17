@@ -24,7 +24,7 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use bevy::text::EditableText;
 
-use crate::client_bridge::AutoRestoreRequested;
+use crate::client_bridge::SessionControl;
 use crate::runtime::AsyncBridge;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use gate::{Gate, Mode, Stage, VaultPort, Work};
@@ -374,11 +374,11 @@ fn keep_keys_off_the_form(
 fn restore_when_open(
     gate: Res<PassphraseGate>,
     mut done: Local<bool>,
-    mut requests: MessageWriter<AutoRestoreRequested>,
+    mut control: SessionControl,
 ) {
     if gate.0.is_open() && !*done {
         *done = true;
-        requests.write(AutoRestoreRequested);
+        control.restore_at_start();
     }
 }
 

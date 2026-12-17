@@ -17,7 +17,7 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use bevy::text::EditableText;
 use photon_bevy::client_bridge::{
-    ClientHandle, RecoveryFlow, SetupRecoveryRequested, SignInRequested, VerificationFlow,
+    ClientHandle, RecoveryFlow, SetupRecoveryRequested, SessionControl, VerificationFlow,
     VerificationSession,
 };
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
@@ -71,12 +71,14 @@ fn signed_in_app(client: &FakeClient) -> App {
     app.add_plugins((MinimalPlugins, RuntimePlugin, ChatLogicPlugin))
         .insert_resource(ClientHandle::new(Arc::new(FakePort::new(client.clone()))))
         .init_resource::<ButtonInput<KeyCode>>();
-    app.world_mut()
-        .write_message(SignInRequested(PasswordSignIn {
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(PasswordSignIn {
             homeserver: "https://example.org".to_owned(),
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
-        }));
+        });
+    })
+    .expect("the bridge resources");
     // The first status read lands too, so a test can set the status before this or after.
     assert!(run_until(&mut app, |w| w
         .resource::<RecoveryFlow>()

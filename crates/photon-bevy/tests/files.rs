@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use photon_bevy::client_bridge::{ClientHandle, SignInRequested};
+use photon_bevy::client_bridge::{ClientHandle, SessionControl};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::runtime::RuntimePlugin;
@@ -79,12 +79,14 @@ fn harness(setup: impl FnOnce(&FakeClient)) -> Harness {
             record.lock().unwrap().push(path.to_owned());
             Ok(())
         })));
-    app.world_mut()
-        .write_message(SignInRequested(PasswordSignIn {
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(PasswordSignIn {
             homeserver: "https://example.org".to_owned(),
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
-        }));
+        });
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| w
         .resource::<BevyFrontend>()
         .shown_rooms()

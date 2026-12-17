@@ -17,8 +17,8 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
 use photon_bevy::client_bridge::{
-    AuthState, ClientHandle, OpenRoomRequested, RestoreRequested, RoomOpenState, SignInError,
-    SignInRequested, SignOutRequested, TimelineState,
+    AuthState, ClientHandle, OpenRoomRequested, RoomOpenState, SignInError, SessionControl,
+    SignOutRequested, TimelineState,
 };
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
@@ -84,17 +84,20 @@ fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
     true
 }
 
-fn sign_in_request() -> SignInRequested {
-    SignInRequested(PasswordSignIn {
+fn sign_in_request() -> PasswordSignIn {
+    PasswordSignIn {
         homeserver: "https://example.org".to_owned(),
         username: USER.to_owned(),
         password: Password::new(PASSWORD.to_owned()),
-    })
+    }
 }
 
 fn signed_in_app(client: &FakeClient) -> App {
     let mut app = app_over(client);
-    app.world_mut().write_message(sign_in_request());
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(sign_in_request());
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| w
         .resource::<BevyFrontend>()
         .shown_rooms()
@@ -144,7 +147,10 @@ fn signing_out_empties_the_chat_and_forgets_the_saved_session() {
     ));
     assert!(world.resource::<TimelineState>().items.is_empty());
 
-    app.world_mut().write_message(RestoreRequested);
+    SessionControl::apply(app.world_mut(), |control| {
+        control.restore();
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| w
         .resource::<SignInError>()
         .0
@@ -161,7 +167,10 @@ fn signing_in_waits_until_signing_out_has_finished() {
     let mut app = signed_in_app(&client);
 
     app.world_mut().write_message(SignOutRequested);
-    app.world_mut().write_message(sign_in_request());
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(sign_in_request());
+    })
+    .expect("the bridge resources");
 
     assert!(run_until(&mut app, signed_out));
     for _ in 0..20 {

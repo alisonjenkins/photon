@@ -4,8 +4,8 @@
 //! without a window. The view ([`SignInViewPlugin`]) builds the fields as Bevy `EditableText`
 //! widgets on a texture-backed panel.
 //!
-//! The password never leaves memory it owns: [`submit_sign_in`] moves it into a
-//! [`SignInRequested`] (whose `Debug` hides it) and clears the field in the same frame. Bevy's
+//! The password never leaves memory it owns: [`submit_sign_in`] moves it into
+//! [`SessionControl::sign_in_password`] and clears the field in the same frame. Bevy's
 //! text widget has no password mode, so the view draws the password field's text
 //! transparent and shows bullets beside it. The widget's own buffer is Bevy's, and
 //! clearing it does not overwrite its old bytes; that is a known limit.
@@ -17,7 +17,7 @@ use bevy::text::EditableText;
 use photon_api::frontend::SignInView;
 use photon_api::session::{SessionState, SessionVm};
 
-use crate::client_bridge::{AuthState, SignInRequested, SsoSignInRequested};
+use crate::client_bridge::{AuthState, SessionControl};
 use crate::client_port::{Password, PasswordSignIn, SsoSignIn};
 use crate::ui::focus::{FocusSet, FocusStop, UiFocus};
 use crate::ui::passphrase::vault_open;
@@ -220,7 +220,7 @@ fn submit_sign_in(
     mut submits: MessageReader<SubmitSignIn>,
     mut fields: Query<(&SignInField, &mut EditableText)>,
     auth: Res<AuthState>,
-    mut requests: MessageWriter<SignInRequested>,
+    mut control: SessionControl,
     mut form_error: ResMut<SignInFormError>,
 ) {
     if submits.read().count() == 0 || matches!(*auth, AuthState::SigningIn | AuthState::SigningOut)
@@ -240,7 +240,7 @@ fn submit_sign_in(
     match validate(&homeserver, &username, password) {
         Ok(request) => {
             form_error.0 = None;
-            requests.write(SignInRequested(request));
+            control.sign_in_password(request);
             // Handed over: the field no longer holds it.
             for (field, mut input) in &mut fields {
                 if *field == SignInField::Password {
@@ -259,7 +259,7 @@ fn submit_sso(
     mut submits: MessageReader<SubmitSso>,
     fields: Query<(&SignInField, &EditableText)>,
     auth: Res<AuthState>,
-    mut requests: MessageWriter<SsoSignInRequested>,
+    mut control: SessionControl,
     mut form_error: ResMut<SignInFormError>,
 ) {
     // Not while signing in: a press then replaces a single sign-on still waiting on the browser,
@@ -275,7 +275,7 @@ fn submit_sso(
     match validate_sso(&homeserver) {
         Ok(request) => {
             form_error.0 = None;
-            requests.write(SsoSignInRequested(request));
+            control.sign_in_sso(request);
         }
         Err(error) => form_error.0 = Some(error),
     }

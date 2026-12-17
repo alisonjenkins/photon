@@ -20,8 +20,8 @@ pub use bevy::text::EditableText;
 pub use photon_bevy::client_bridge::{
     AuthState, ClientHandle, CloseThreadRequested, HistoryState, LoadOlderRequested,
     OpenRoomRequested, OpenThreadRequested, OutgoingState, ReactionState, ReadReceiptState,
-    RestoreRequested, RoomOpenState, SendFileRequested, SendMessageRequested, SignInError,
-    SignInRequested, ThreadRef, ThreadState, TimelineState, ToggleReactionRequested, TypingState,
+    RoomOpenState, SendFileRequested, SendMessageRequested, SignInError, SessionControl, ThreadRef,
+    ThreadState, TimelineState, ToggleReactionRequested, TypingState,
 };
 pub use photon_bevy::client_port::{ClientPortError, FakePort, Password, PasswordSignIn};
 pub use photon_bevy::frontend::BevyFrontend;
@@ -104,18 +104,20 @@ pub fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
     true
 }
 
-pub fn sign_in_request(user: &str, password: &str) -> SignInRequested {
-    SignInRequested(PasswordSignIn {
+pub fn sign_in_request(user: &str, password: &str) -> PasswordSignIn {
+    PasswordSignIn {
         homeserver: "https://example.org".to_owned(),
         username: user.to_owned(),
         password: Password::new(password.to_owned()),
-    })
+    }
 }
 
 pub fn signed_in_app(client: &FakeClient) -> App {
     let mut app = app_over(client);
-    app.world_mut()
-        .write_message(sign_in_request(USER, PASSWORD));
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(sign_in_request(USER, PASSWORD));
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| w
         .resource::<BevyFrontend>()
         .shown_rooms()

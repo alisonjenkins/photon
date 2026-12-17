@@ -48,7 +48,7 @@ use photon_bevy::call::remote::{RemoteMedia, RemoteMediaRes, RemotePlayback};
 use photon_bevy::call::tiles::{TileRoster, TileTrack};
 use photon_bevy::client_bridge::{
     AuthState, ClientHandle, OpenRoomRequested, OpenThreadRequested, RoomOpenState,
-    SendFileRequested, SignInRequested,
+    SendFileRequested, SessionControl,
 };
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
@@ -569,12 +569,12 @@ fn take_a_screenshot(
     }
 }
 
-fn sign_in(mut requests: MessageWriter<SignInRequested>) {
-    requests.write(SignInRequested(PasswordSignIn {
+fn sign_in(mut control: SessionControl) {
+    control.sign_in_password(PasswordSignIn {
         homeserver: "https://example.org".to_owned(),
         username: USER.to_owned(),
         password: Password::new(PASSWORD.to_owned()),
-    }));
+    });
 }
 
 /// Show the space, then select and open its first room once the list arrives.

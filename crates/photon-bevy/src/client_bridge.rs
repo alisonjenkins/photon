@@ -5,18 +5,15 @@
 //! updates the state resources ([`AuthState`], [`RoomOpenState`]) that the
 //! panels read. Nothing here holds a lock or waits.
 //!
-//! Secrets: the password travels only inside [`SignInRequested`], whose `Debug` hides it.
-//! The system that takes it owns it, moves it into the future, and the port drops (and so
-//! zeroes) it as soon as the client has it.
+//! Secrets: the password is moved into [`SessionControl::sign_in_password`], then into the
+//! future; the port drops (and so zeroes) it as soon as the client has it.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy::prelude::*;
 use elementium_client::{TimelineItem, apply_diffs};
 
-use crate::client_port::{
-    AccountInfo, ClientPort, ClientPortError, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
-};
+use crate::client_port::{AccountInfo, ClientPort, ClientPortError, OpenedRoom, OutgoingText};
 use crate::frontend::ShownRooms;
 use crate::runtime::AsyncBridge;
 use photon_api::rooms::{Membership, RoomsApi, RoomsFailure};
@@ -49,6 +46,7 @@ pub use invites::{AnswerInviteRequested, InviteBridgePlugin};
 pub use mentions::follow_caret as follow_mention_caret;
 pub use receipts::{ReadReceiptBridgePlugin, ReadReceiptState};
 pub use rooms::RoomsMirrored;
+pub use session::SessionControl;
 pub use start_dm::{StartDmBridgePlugin, StartDmRequested};
 pub use typing::{SetTypingRequested, TypingBridgePlugin, TypingState};
 
@@ -101,23 +99,6 @@ impl ClientHandle {
         Arc::clone(&self.0)
     }
 }
-
-/// Ask to sign in with a password. Not `Clone`: the password has one owner.
-#[derive(Message, Debug)]
-pub struct SignInRequested(pub PasswordSignIn);
-
-/// Ask to sign in through the homeserver's single sign-on, in the user's browser.
-#[derive(Message, Debug, Clone, PartialEq, Eq)]
-pub struct SsoSignInRequested(pub SsoSignIn);
-
-/// Ask to sign in from the saved session.
-#[derive(Message, Debug, Clone, Copy, Default)]
-pub struct RestoreRequested;
-
-/// Ask to sign in from the saved session as the app starts. Unlike [`RestoreRequested`],
-/// finding no saved session is the normal first launch, so it is not shown as an error.
-#[derive(Message, Debug, Clone, Copy, Default)]
-pub struct AutoRestoreRequested;
 
 /// Ask to open a room.
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
@@ -233,6 +214,15 @@ impl SessionShown {
     #[must_use]
     pub const fn is_signed_in(&self) -> bool {
         matches!(self.0.state, SessionState::SignedIn)
+    }
+
+    /// Nobody is signed in and nothing is under way: a sign-in may start.
+    #[must_use]
+    pub const fn is_signed_out(&self) -> bool {
+        matches!(
+            self.0.state,
+            SessionState::SignedOut | SessionState::Failed(_)
+        )
     }
 
     /// A sign-in or a sign-out is under way; nothing may start another until it ends.
@@ -367,11 +357,7 @@ pub struct ClientBridgePlugin;
 
 impl Plugin for ClientBridgePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SignInRequested>()
-            .add_message::<SsoSignInRequested>()
-            .add_message::<RestoreRequested>()
-            .add_message::<AutoRestoreRequested>()
-            .add_message::<OpenRoomRequested>()
+        app.add_message::<OpenRoomRequested>()
             .add_message::<SendMessageRequested>()
             .add_message::<SendFileRequested>()
             .add_message::<ToggleReactionRequested>()
@@ -400,9 +386,6 @@ impl Plugin for ClientBridgePlugin {
                     session::start_session,
                     session::poll_session_ended,
                     session::handle_sign_out,
-                    session::handle_sign_in,
-                    session::handle_sso_sign_in,
-                    session::handle_restore,
                     session::mirror_session,
                     rooms::load_room_list,
                     rooms::poll_room_list,
@@ -437,10 +420,10 @@ pub enum SsoPress {
 
 /// Decide a single sign-on press from the sign-in state and whether an attempt is waiting.
 #[must_use]
-pub const fn sso_press(auth: &AuthState, sso_running: bool) -> SsoPress {
-    match auth {
-        AuthState::SigningIn if sso_running => SsoPress::Replace,
-        AuthState::SigningIn | AuthState::SigningOut => SsoPress::Ignore,
+pub const fn sso_press(state: &SessionState, sso_running: bool) -> SsoPress {
+    match state {
+        SessionState::SigningIn if sso_running => SsoPress::Replace,
+        SessionState::SigningIn | SessionState::SigningOut => SsoPress::Ignore,
         _ => SsoPress::Start,
     }
 }
@@ -817,24 +800,25 @@ fn handle_delete_message(
 
 #[cfg(test)]
 mod sso_press_tests {
-    use super::{AuthState, SsoPress, sso_press};
+    use super::{SsoPress, sso_press};
+    use photon_api::session::SessionState;
 
     #[test]
     fn a_press_when_signed_out_starts_single_sign_on() {
-        assert_eq!(sso_press(&AuthState::SignedOut, false), SsoPress::Start);
+        assert_eq!(sso_press(&SessionState::SignedOut, false), SsoPress::Start);
     }
 
     /// A first press on the wrong server, or a closed browser tab, left the button dead until the
     /// five-minute wait ran out.
     #[test]
     fn a_press_while_single_sign_on_waits_on_the_browser_replaces_it() {
-        assert_eq!(sso_press(&AuthState::SigningIn, true), SsoPress::Replace);
+        assert_eq!(sso_press(&SessionState::SigningIn, true), SsoPress::Replace);
     }
 
     #[test]
     fn a_press_during_a_password_sign_in_or_a_sign_out_is_ignored() {
-        assert_eq!(sso_press(&AuthState::SigningIn, false), SsoPress::Ignore);
-        assert_eq!(sso_press(&AuthState::SigningOut, true), SsoPress::Ignore);
+        assert_eq!(sso_press(&SessionState::SigningIn, false), SsoPress::Ignore);
+        assert_eq!(sso_press(&SessionState::SigningOut, true), SsoPress::Ignore);
     }
 }
 

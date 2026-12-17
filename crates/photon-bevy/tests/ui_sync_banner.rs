@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use photon_bevy::client_bridge::{AuthState, ClientHandle, SignInRequested, SignOutRequested};
+use photon_bevy::client_bridge::{AuthState, ClientHandle, SessionControl, SignOutRequested};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
@@ -32,12 +32,14 @@ fn signed_in_app(client: &FakeClient) -> App {
         .insert_resource(ClientHandle::new(Arc::new(FakePort::new(client.clone()))))
         .insert_resource(TimeUpdateStrategy::ManualDuration(TICK))
         .init_resource::<ButtonInput<KeyCode>>();
-    app.world_mut()
-        .write_message(SignInRequested(PasswordSignIn {
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(PasswordSignIn {
             homeserver: "https://example.org".to_owned(),
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
-        }));
+        });
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| matches!(
         w.resource::<AuthState>(),
         AuthState::SignedIn(_)
