@@ -39,6 +39,7 @@ pub mod store_lock;
 pub mod sync_retry;
 pub mod strings;
 pub mod timeline;
+pub mod verify_user;
 mod unread;
 pub mod watch_calm;
 
