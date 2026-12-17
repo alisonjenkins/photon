@@ -42,14 +42,12 @@ pub fn load_room_list(
         return;
     };
     seen.load_pending = false;
-    bridge.spawn(
-        client.core().start_room_list(session),
-        |result, _: &mut World| {
-            if let Err(failure) = result {
-                tracing::warn!(%failure, "room list not opened");
-            }
-        },
-    );
+    let room_list = client.core().start_room_list(session);
+    bridge.run(async move {
+        if let Err(failure) = room_list.await {
+            tracing::warn!(%failure, "room list not opened");
+        }
+    });
 }
 
 // Bevy systems take their parameters by value.
