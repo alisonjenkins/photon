@@ -63,7 +63,7 @@ use photon_api::frontend::RoomListView;
 use photon_api::rooms::{RoomRow, RoomsVm};
 
 use crate::call::controls::ControlsStatus;
-use crate::client_bridge::{AuthState, OpenRoomRequested, RoomOpenState};
+use crate::client_bridge::{OpenRoomRequested, RoomOpenState, SessionShown};
 use crate::frontend::ShownRooms;
 use crate::frontend::{BevyFrontend, ShownCall};
 use crate::ui::call_bar::open_room_id;
@@ -200,10 +200,10 @@ fn hide_in_a_call(
 fn keys_to_nav(
     keys: Res<ButtonInput<KeyCode>>,
     focus: Res<UiFocus>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     mut nav: MessageWriter<RoomNav>,
 ) {
-    if !matches!(*auth, AuthState::SignedIn(_)) || focus.stop != FocusStop::RoomList {
+    if !shown.is_signed_in() || focus.stop != FocusStop::RoomList {
         return;
     }
     // Alt with an arrow is a room shortcut ([`step_rooms`]), not a move in the list.
@@ -235,12 +235,12 @@ fn keys_to_nav(
 fn step_rooms(
     keys: Res<ButtonInput<KeyCode>>,
     keymap: Res<Keymap>,
-    (auth, panels, open): (Res<AuthState>, Res<OpenPanels>, Res<RoomOpenState>),
+    (shown, panels, open): (Res<SessionShown>, Res<OpenPanels>, Res<RoomOpenState>),
     (rooms, rail): (ShownRooms, Res<RailSelection>),
     mut selection: ResMut<RoomSelection>,
     mut opens: MessageWriter<OpenRoomRequested>,
 ) {
-    if !matches!(*auth, AuthState::SignedIn(_)) || a_card_holds_the_keys(&panels) {
+    if !shown.is_signed_in() || a_card_holds_the_keys(&panels) {
         return;
     }
     let Some(step) = ROOM_STEPS

@@ -12,7 +12,7 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use photon_api::rooms::RoomRow;
 
-use crate::client_bridge::{AuthState, OpenRoomRequested, RoomOpenState};
+use crate::client_bridge::{OpenRoomRequested, RoomOpenState, SessionShown};
 use crate::frontend::ShownRooms;
 use crate::frontend::{BevyFrontend, ShownCall};
 use crate::ui::call_bar::{held_call_room, open_room_id};
@@ -110,13 +110,13 @@ fn shortcut_and_escape(
 #[allow(clippy::needless_pass_by_value)]
 fn close_switcher(
     mut closes: MessageReader<CloseRoomSwitcher>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
 ) {
     let asked = closes.read().count() > 0;
-    let signed_out = !matches!(*auth, AuthState::SignedIn(_));
+    let signed_out = !shown.is_signed_in();
     if panels.room_switcher && (asked || signed_out) {
         close(&mut panels, &mut focus, &mut input);
     }
@@ -126,7 +126,7 @@ fn close_switcher(
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn open_switcher(
     mut requests: MessageReader<OpenRoomSwitcherRequested>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     rooms: ShownRooms,
     open: Res<RoomOpenState>,
     call: ShownCall,
@@ -138,7 +138,7 @@ fn open_switcher(
     if requests.read().count() == 0 || panels.room_switcher {
         return;
     }
-    if !matches!(*auth, AuthState::SignedIn(_))
+    if !shown.is_signed_in()
         || panels.gate != GateStops::Open
         || panels.create_room
         || panels.start_dm

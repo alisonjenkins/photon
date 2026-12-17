@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use bevy::ui::UiTargetCamera;
 
 use super::{RoomSwitcher, switcher_label};
-use crate::client_bridge::AuthState;
+use crate::client_bridge::SessionShown;
 use crate::frontend::ShownCall;
 use crate::frontend::ShownRooms;
 use crate::ui::call_bar::held_call_room;
@@ -176,11 +176,11 @@ fn show_rows(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_when_open(
-    auth: Res<AuthState>,
+    session: Res<SessionShown>,
     panels: Res<OpenPanels>,
     mut quads: Query<&mut Visibility, (With<SwitcherQuad>, With<PanelQuad>)>,
 ) {
-    let shown = panels.room_switcher && matches!(*auth, AuthState::SignedIn(_));
+    let shown = panels.room_switcher && session.is_signed_in();
     let wanted = if shown {
         Visibility::Inherited
     } else {
