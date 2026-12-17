@@ -74,6 +74,7 @@ use crate::ui::keymap::{Keymap, Shortcut};
 use rail::{RailSelection, rail_entries, rail_moved, visible_rooms};
 
 pub use photon_core::room_label::{badge_count, is_unread, row_label};
+pub use photon_core::room_step::{RoomStep, step_room};
 pub use view::RoomListViewPlugin;
 
 /// A keyboard action on the room list.
@@ -138,59 +139,13 @@ pub fn moved_to<'a, R: std::borrow::Borrow<RoomRow>>(
     rooms.get(index).map(std::borrow::Borrow::borrow)
 }
 
-/// A move to another room from anywhere in the app.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RoomStep {
-    Previous,
-    Next,
-    /// The nearest room above with unread messages.
-    PreviousUnread,
-    /// The nearest room below with unread messages.
-    NextUnread,
-}
-
-impl RoomStep {
-    pub const ALL: [(Shortcut, Self); 4] = [
-        (Shortcut::PreviousRoom, Self::Previous),
-        (Shortcut::NextRoom, Self::Next),
-        (Shortcut::PreviousUnreadRoom, Self::PreviousUnread),
-        (Shortcut::NextUnreadRoom, Self::NextUnread),
-    ];
-}
-
-/// The room `step` opens from the `open` room, in room-list order, or `None` when there is
-/// none that way.
-///
-/// With no room open (or one the list does not show), Next starts at the top and Previous at
-/// the bottom. Moving past either end stops there, like Discord and Slack.
-#[must_use]
-pub fn step_room<'a, R: std::borrow::Borrow<RoomRow>>(
-    rooms: &'a [R],
-    open: Option<&str>,
-    step: RoomStep,
-) -> Option<&'a RoomRow> {
-    let current = open.and_then(|id| {
-        rooms
-            .iter()
-            .position(|room| room.borrow().id.as_str() == id)
-    });
-    let unread = |room: &&R| is_unread(room.borrow());
-    let found = match (step, current) {
-        (RoomStep::Next, None) => rooms.first(),
-        (RoomStep::Previous, None) => rooms.last(),
-        (RoomStep::Next, Some(at)) => rooms.get(at.saturating_add(1)),
-        (RoomStep::Previous, Some(at)) => at.checked_sub(1).and_then(|at| rooms.get(at)),
-        (RoomStep::NextUnread, at) => {
-            let from = at.map_or(0, |at| at.saturating_add(1));
-            rooms.iter().skip(from).find(unread)
-        }
-        (RoomStep::PreviousUnread, at) => {
-            let before = at.unwrap_or(rooms.len());
-            rooms.iter().take(before).rev().find(unread)
-        }
-    };
-    found.map(std::borrow::Borrow::borrow)
-}
+/// The room shortcuts and the step each takes.
+const ROOM_STEPS: [(Shortcut, RoomStep); 4] = [
+    (Shortcut::PreviousRoom, RoomStep::Previous),
+    (Shortcut::NextRoom, RoomStep::Next),
+    (Shortcut::PreviousUnreadRoom, RoomStep::PreviousUnread),
+    (Shortcut::NextUnreadRoom, RoomStep::NextUnread),
+];
 
 /// Whether a card that holds the keyboard is open, so the room shortcuts leave it alone.
 const fn a_card_holds_the_keys(panels: &OpenPanels) -> bool {
@@ -304,7 +259,7 @@ fn step_rooms(
     if !matches!(*auth, AuthState::SignedIn(_)) || a_card_holds_the_keys(&panels) {
         return;
     }
-    let Some(step) = RoomStep::ALL
+    let Some(step) = ROOM_STEPS
         .iter()
         .find_map(|&(shortcut, step)| keymap.just_pressed(shortcut, &keys).then_some(step))
     else {
@@ -393,94 +348,7 @@ pub(crate) fn test_row(id: &str, name: &str) -> RoomRow {
 
 #[cfg(test)]
 mod tests {
-    use photon_api::rooms::UnreadBadge;
-
-    use super::{RoomRow, RoomStep, room_list_shown, row_label, step_room, test_row};
-
-    fn room(id: &str, unread: u32) -> RoomRow {
-        let mut row = test_row(id, id);
-        if unread > 0 {
-            row.unread = UnreadBadge::Count(unread);
-        }
-        row
-    }
-
-    fn id(found: Option<&RoomRow>) -> Option<String> {
-        Some(found?.id.to_string())
-    }
-
-    #[test]
-    fn previous_and_next_step_through_the_list_and_stop_at_its_ends() {
-        let rooms = [room("a", 0), room("b", 0), room("c", 0)];
-        assert_eq!(
-            id(step_room(&rooms, Some("b"), RoomStep::Next)),
-            Some("c".to_owned())
-        );
-        assert_eq!(
-            id(step_room(&rooms, Some("b"), RoomStep::Previous)),
-            Some("a".to_owned())
-        );
-        assert_eq!(id(step_room(&rooms, Some("c"), RoomStep::Next)), None);
-        assert_eq!(id(step_room(&rooms, Some("a"), RoomStep::Previous)), None);
-        assert_eq!(
-            id(step_room(&rooms, None, RoomStep::Next)),
-            Some("a".to_owned())
-        );
-        assert_eq!(
-            id(step_room(&rooms, None, RoomStep::Previous)),
-            Some("c".to_owned())
-        );
-        assert_eq!(
-            id(step_room(&rooms, Some("gone"), RoomStep::Next)),
-            Some("a".to_owned())
-        );
-        assert_eq!(id(step_room::<RoomRow>(&[], None, RoomStep::Next)), None);
-    }
-
-    #[test]
-    fn the_unread_steps_skip_read_rooms() {
-        let rooms = [
-            room("a", 2),
-            room("b", 0),
-            room("c", 0),
-            room("d", 1),
-            room("e", 0),
-        ];
-        assert_eq!(
-            id(step_room(&rooms, Some("b"), RoomStep::NextUnread)),
-            Some("d".to_owned())
-        );
-        assert_eq!(
-            id(step_room(&rooms, Some("c"), RoomStep::PreviousUnread)),
-            Some("a".to_owned())
-        );
-        assert_eq!(id(step_room(&rooms, Some("d"), RoomStep::NextUnread)), None);
-        assert_eq!(
-            id(step_room(&rooms, Some("a"), RoomStep::PreviousUnread)),
-            None
-        );
-        assert_eq!(
-            id(step_room(&rooms, None, RoomStep::NextUnread)),
-            Some("a".to_owned())
-        );
-        assert_eq!(
-            id(step_room(&rooms, None, RoomStep::PreviousUnread)),
-            Some("d".to_owned())
-        );
-    }
-
-    #[test]
-    fn a_room_with_messages_that_do_not_notify_still_reads_as_unread() {
-        let mut quiet = room("quiet", 0);
-        quiet.unread = UnreadBadge::Dot;
-        assert_eq!(row_label(&quiet), "quiet  (unread)");
-        assert_eq!(row_label(&room("read", 0)), "read");
-        let rooms = [room("a", 0), quiet, room("c", 0)];
-        assert_eq!(
-            id(step_room(&rooms, Some("a"), RoomStep::NextUnread)),
-            Some("quiet".to_owned())
-        );
-    }
+    use super::room_list_shown;
 
     #[test]
     fn the_room_list_stays_beside_a_call_when_the_window_has_room() {

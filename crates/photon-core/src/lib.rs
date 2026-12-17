@@ -21,6 +21,7 @@ pub mod obs;
 pub mod paths;
 pub mod present;
 pub mod room_label;
+pub mod room_step;
 mod rooms;
 pub mod recent_emoji;
 pub mod runtime;
