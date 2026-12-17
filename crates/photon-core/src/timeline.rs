@@ -17,7 +17,7 @@ use photon_api::timeline::{
     MarkRead, OutgoingMessage, OutgoingStatus, TimelineApi, TimelineError, TimelineFailure,
     TimelineVm,
 };
-use photon_api::{EventId, Millis, Observable, RoomId};
+use photon_api::{EventId, Millis, Observable, RoomId, UserId};
 use tracing::Instrument;
 
 use crate::client_port::{
@@ -53,6 +53,23 @@ pub fn latest_remote_event(items: &[TimelineItem]) -> Option<&str> {
         },
         _ => None,
     })
+}
+
+/// Text that names an event: `$id`.
+#[must_use]
+pub fn parse_event_id(text: &str) -> Option<EventId> {
+    text.strip_prefix('$')
+        .is_some_and(|id| !id.is_empty())
+        .then(|| EventId::new(text))
+}
+
+/// Text that names a user: `@local:server`.
+#[must_use]
+pub fn parse_user_id(text: &str) -> Option<UserId> {
+    text.strip_prefix('@')
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(local, server)| !local.is_empty() && !server.is_empty())
+        .then(|| UserId::new(text))
 }
 
 /// Where marking the open room read stands.
@@ -524,6 +541,14 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     #[tracing::instrument(name = "timeline.pump", skip_all)]
     fn pump(&self) {
         self.timeline.pump(&self.port);
+    }
+
+    fn parse_event_id(&self, text: &str) -> Option<EventId> {
+        parse_event_id(text)
+    }
+
+    fn parse_user_id(&self, text: &str) -> Option<UserId> {
+        parse_user_id(text)
     }
 
     fn send(

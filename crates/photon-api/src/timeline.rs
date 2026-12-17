@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::capabilities::CanRedact;
 use crate::drafts::MentionSpan;
-use crate::ids::{EventId, Millis, RoomId};
+use crate::ids::{EventId, Millis, RoomId, UserId};
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
 
@@ -67,6 +67,12 @@ pub trait TimelineApi: Sized {
     /// Take what the client has for the open room since the last call: timeline updates and
     /// typing notices. Never blocks; call it once per frame.
     fn pump(&self);
+
+    /// Turn text (from the GUI's own state) into an event id, or `None` when it is not one.
+    fn parse_event_id(&self, text: &str) -> Option<EventId>;
+
+    /// Turn text (from the GUI's own state) into a user id, or `None` when it is not one.
+    fn parse_user_id(&self, text: &str) -> Option<UserId>;
 
     /// Send `message` to the open room. It shows up as a local echo; the future resolves once
     /// it is queued. Every call is passed on at once and in order, however many are still

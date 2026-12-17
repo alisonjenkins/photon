@@ -47,6 +47,7 @@ fn suite<C: TimelineSubject>() -> Contract<C> {
             "with_no_room_there_is_nothing_to_do",
             nothing_without_a_room,
         )
+        .check("ids_are_checked_before_they_are_trusted", ids_are_checked)
         .check("rows_follow_the_open_room", rows_follow_the_room)
         .check("showing_no_room_forgets_the_rows", forgets_the_rows)
         .check("rows_carry_a_formatted_time", rows_carry_a_time)
@@ -105,6 +106,31 @@ fn nothing_without_a_room<C: TimelineSubject>(subject: &C) -> Result<(), String>
         "send",
         &subject.block_on(subject.send(&session, OutgoingMessage::text("hello"))),
         &Err(TimelineError::NoRoomOpen),
+    )
+}
+
+fn ids_are_checked<C: TimelineSubject>(subject: &C) -> Result<(), String> {
+    let events: Vec<_> = ["$abc", "", "$", "abc", "!room:example.org"]
+        .into_iter()
+        .map(|text| {
+            subject
+                .parse_event_id(text)
+                .map(|id| id.as_str().to_owned())
+        })
+        .collect();
+    expect_eq(
+        "event ids",
+        &events,
+        &vec![Some("$abc".to_owned()), None, None, None, None],
+    )?;
+    let users: Vec<_> = ["@bob:example.org", "bob", "@bob", "@:example.org", "@bob:"]
+        .into_iter()
+        .map(|text| subject.parse_user_id(text).map(|id| id.as_str().to_owned()))
+        .collect();
+    expect_eq(
+        "user ids",
+        &users,
+        &vec![Some("@bob:example.org".to_owned()), None, None, None, None],
     )
 }
 
