@@ -5,10 +5,17 @@
 //! that deadline has passed. When it has, the caller restarts sync and tells the call to
 //! reconnect. [`settled`] logs that moment, so every frontend reports it the same way.
 //!
-//! This module decides when to act; the actions stay in each frontend, because each one
-//! reaches sync and the call through its own handle.
+//! This module decides when to act, and [`Core::network_settled`] is what to do then: restart
+//! sync if signed in and tell the call. A frontend only forwards the OS change and its clock.
 
 use std::time::Duration;
+
+use elementium_platform::BoxFuture;
+use photon_api::session::SessionState;
+
+use crate::Core;
+use crate::call::controls::CallControlRequest;
+use crate::client_port::SessionPort;
 
 /// How long the network must stay unchanged before the app acts.
 ///
@@ -52,6 +59,24 @@ impl NetworkSettle {
                 Settle::Settled
             }
             Some(due) => Settle::Wait(due.saturating_sub(now)),
+        }
+    }
+}
+
+impl<P: SessionPort> Core<P> {
+    /// The network has settled after a change: tell the call, which reconnects, and, if the
+    /// session is signed in, restart sync over the new network. The call is told now; sync
+    /// restarts when the returned future runs, so the caller runs it on its executor. With no
+    /// call running the call's part is dropped, and with nobody signed in there is no sync.
+    #[tracing::instrument(name = "network.settled", skip_all)]
+    pub fn network_settled(&self) -> BoxFuture<'static, ()> {
+        let signed_in = self.session.vm().snapshot().state == SessionState::SignedIn;
+        settled(signed_in);
+        self.calls.send(CallControlRequest::NetworkChanged);
+        if signed_in {
+            self.port.restart_sync()
+        } else {
+            Box::pin(async {})
         }
     }
 }
