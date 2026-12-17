@@ -1,0 +1,5 @@
+error[E0599]: no associated function or constant named `granted` found for struct `CanRedact` in the current scope
+ --> tests/ui/redact_without_capability.rs:6:16
+  |
+6 |     CanRedact::granted()
+  |                ^^^^^^^ associated function or constant not found in `CanRedact`

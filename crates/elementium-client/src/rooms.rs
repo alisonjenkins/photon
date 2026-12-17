@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::{OwnedMxcUri, RoomId};
 use matrix_sdk::{Client, Room, RoomState};
@@ -122,6 +123,15 @@ pub enum RoomKind {
     Space { children: Vec<String> },
 }
 
+/// What the signed-in account may do in a room, from the room's power levels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RoomPowers {
+    /// May kick and ban people.
+    pub moderate: bool,
+    /// May change the room's name and topic.
+    pub edit_room: bool,
+}
+
 /// One row of the room list. The key is `room_id`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoomSummary {
@@ -136,6 +146,7 @@ pub struct RoomSummary {
     /// The people in the room's call, once each however many devices they joined with, this
     /// account included. Empty when no call is going.
     pub call: Vec<CallMember>,
+    pub powers: RoomPowers,
 }
 
 /// One person in a room's call, as the room's member list knows them.
@@ -166,6 +177,7 @@ impl RoomSummary {
             kind: RoomKind::Room,
             avatar: None,
             call: Vec::new(),
+            powers: RoomPowers::default(),
         }
     }
 
@@ -208,8 +220,21 @@ impl RoomSummary {
             kind,
             avatar,
             call: call_members(room).await,
+            powers: room_powers(room).await,
             ..summary
         }
+    }
+}
+
+/// What the account may do in `room`. A room whose power levels are not stored yet gets the
+/// defaults the SDK assumes.
+async fn room_powers(room: &Room) -> RoomPowers {
+    let levels = room.power_levels_or_default().await;
+    let me = room.own_user_id();
+    RoomPowers {
+        moderate: levels.user_can_kick(me) && levels.user_can_ban(me),
+        edit_room: levels.user_can_send_state(me, StateEventType::RoomName)
+            && levels.user_can_send_state(me, StateEventType::RoomTopic),
     }
 }
 
