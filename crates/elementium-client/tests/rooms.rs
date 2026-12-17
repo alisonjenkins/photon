@@ -42,6 +42,7 @@ fn summary_carries_every_field() {
     assert_eq!(
         summary,
         RoomSummary {
+            powers: elementium_client::RoomPowers::default(),
             call: Vec::new(),
             avatar: None,
             room_id: "!r:example.org".into(),

@@ -30,6 +30,7 @@ const FILE: &str = "mxc://example.org/file";
 
 fn room() -> RoomSummary {
     RoomSummary {
+        powers: elementium_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: "!a:example.org".to_owned(),

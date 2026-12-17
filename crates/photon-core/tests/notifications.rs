@@ -12,6 +12,7 @@ const RELEASES: &str = "!releases:example.org";
 
 fn joined(id: &str, notifications: u64, highlights: u64) -> RoomSummary {
     RoomSummary {
+        powers: elementium_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

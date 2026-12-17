@@ -114,10 +114,12 @@ crates/
 │   ├── src/             #   Owns the executor, state, call task, settings store, sounds,
 │   │   ├── runtime.rs   #   unread rules, drafts, keymap actions, strings.
 │   │   ├── client_port/ # moved from elementium-app (unchanged API, ids become newtypes)
-│   │   ├── session.rs  rooms.rs  timeline.rs  unread.rs  notify.rs  encryption.rs
+│   │   ├── session.rs  rooms.rs  timeline.rs  unread.rs  notifications.rs  encryption.rs
 │   │   ├── call/        # session, media_pipeline, state, participants, owner task, ...
-│   │   ├── share/  obs/  settings/  sounds/  keymap.rs  strings.rs  present.rs
+│   │   ├── obs/  settings/  sounds/  keymap.rs  strings.rs  present.rs  network.rs
 │   └── tests/           # the 52 Bevy-App logic tests, rewritten against the contracts
+├── photon-native/       # NEW (T065). Native call stack: RealCallBuilder, devices, native_encoders,
+│   ├── src/             #   screen, stream_share, share/ (control, publish, indicator). No GUI toolkit.
 ├── photon-headless/     # step 1 measurement binary (R18); photon-core + photon-native, no renderer
 ├── photon-bevy/         # RENAMED from elementium-app in step 14 (views, scene, XR, adapter)
 ├── photon-iced/         # NEW in step 15 (spike): sign-in, room list, timeline, video tile
@@ -127,10 +129,11 @@ scripts/check-crate-boundaries.sh   # extended: core/api have no GUI deps; GUIs 
 scripts/check-view-traits.sh        #   on photon-core; NEW: no default bodies in *View traits
 ```
 
-**Structure Decision**: two new library crates (`photon-api`, `photon-core`) plus GUI
+**Structure Decision**: two new library crates (`photon-api`, `photon-core`), a native
+call back-end crate (`photon-native`) and a headless bin crate (`photon-headless`), plus GUI
 crates that depend only on `photon-api`; the binary crate of each GUI is the single wiring
 point that names `photon-core`'s concrete type. Existing lower crates keep their names
-(renaming them is out of scope).
+(renaming them is out of scope). The final map is in `docs/architecture/crates.md`.
 
 ## Migration Steps
 

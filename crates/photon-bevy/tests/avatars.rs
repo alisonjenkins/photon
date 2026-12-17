@@ -33,6 +33,7 @@ const BROKEN: &str = "mxc://example.org/broken";
 
 fn room(id: &str, avatar: Option<&str>) -> RoomSummary {
     RoomSummary {
+        powers: elementium_client::RoomPowers::default(),
         avatar: avatar.map(Media::plain),
         call: Vec::new(),
         room_id: id.to_owned(),

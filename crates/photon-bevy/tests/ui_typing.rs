@@ -43,6 +43,7 @@ const ROOM: &str = "!a:example.org";
 
 fn client() -> FakeClient {
     let room = RoomSummary {
+        powers: elementium_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: ROOM.to_owned(),

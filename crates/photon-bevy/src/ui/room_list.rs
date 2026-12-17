@@ -411,6 +411,8 @@ pub(crate) fn test_row(id: &str, name: &str) -> RoomRow {
     use photon_api::rooms::{Membership, RoomKind};
 
     RoomRow {
+        edit_room: None,
+        moderate: None,
         id: RoomId::new(id),
         name: name.into(),
         membership: Membership::Joined,
