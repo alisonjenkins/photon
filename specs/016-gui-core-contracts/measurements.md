@@ -439,7 +439,7 @@ core tests with no GUI toolkit, and that the core suite runs faster than those t
 |---|---|
 | full (2) | `call_presence_feed`, `notifications` |
 | partial (10) | `call_camera_off`, `call_keys`, `call_keys_logs`, `call_leaver`, `call_mic_muted`, `call_owner`, `call_real_builder`, `call_reconnect`, `call_remote_media`, `call_ui` |
-| none (8) | `avatars`, `call_late_peer`, `call_membership_renewal`, `call_speakers`, `files`, `network_reconnect`, `passphrase`, `room_open_superseded` |
+| none (8) | `avatars`, `call_late_peer`, `call_membership_renewal`, `call_speakers`, `files`, `network_reconnect`, `passphrase`, `room_open_view` |
 
   (`window_focus` and `session_control` are new since the baseline and not counted; both are
   partial.)

@@ -14,10 +14,9 @@ use bevy::prelude::*;
 use elementium_client::{TimelineItem, apply_diffs};
 
 use crate::client_port::{ClientPort, ClientPortError, OpenedRoom};
-use crate::frontend::ShownRooms;
 use crate::runtime::AsyncBridge;
 use photon_api::drafts::MentionSpan;
-use photon_api::rooms::{Membership, RoomsApi, RoomsFailure};
+use photon_api::rooms::{RoomsApi, RoomsFailure};
 use photon_api::session::{
     Session, SessionFailure, SessionState, SessionVm, SignedOut, UserSummary,
 };
@@ -244,8 +243,8 @@ impl SessionShown {
     }
 }
 
-/// Where opening a room stands.
-#[derive(Resource, Debug, Default)]
+/// Where opening a room stands: the core's `RoomOpenState`, copied by `mirror_room_open`.
+#[derive(Resource, Debug, Default, PartialEq, Eq)]
 pub enum RoomOpenState {
     #[default]
     Idle,
@@ -261,6 +260,28 @@ pub enum RoomOpenState {
     Invited {
         room_id: String,
     },
+}
+
+impl From<&photon_api::rooms::RoomOpenState> for RoomOpenState {
+    fn from(open: &photon_api::rooms::RoomOpenState) -> Self {
+        use photon_api::rooms::RoomOpenState as Core;
+        match open {
+            Core::Idle => Self::Idle,
+            Core::Opening { room } => Self::Opening {
+                room_id: room.to_string(),
+            },
+            Core::Open { room } => Self::Open(OpenedRoom {
+                room_id: room.to_string(),
+            }),
+            Core::Failed { room, failure } => Self::Failed {
+                room_id: room.to_string(),
+                error: failure.clone(),
+            },
+            Core::Invited { room } => Self::Invited {
+                room_id: room.to_string(),
+            },
+        }
+    }
 }
 
 /// The open room's timeline as the UI sees it.
@@ -386,6 +407,7 @@ impl Plugin for ClientBridgePlugin {
                     rooms::poll_room_list,
                     rooms::mirror_rooms,
                     handle_open_room,
+                    mirror_room_open,
                     forward_focus,
                     poll_timeline,
                     handle_close_thread,
@@ -425,7 +447,6 @@ pub const fn sso_press(state: &SessionState, sso_running: bool) -> SsoPress {
 
 /// Empty everything the signed-in screens showed, so the next account starts clean.
 fn forget_signed_in_state(world: &mut World) {
-    world.insert_resource(RoomOpenState::default());
     world.insert_resource(TimelineState::default());
     world.resource::<ClientHandle>().core().show_room(None);
     world.insert_resource(ThreadState::default());
@@ -436,10 +457,8 @@ fn forget_signed_in_state(world: &mut World) {
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn handle_open_room(
     mut requests: MessageReader<OpenRoomRequested>,
-    mut state: ResMut<RoomOpenState>,
     mut timeline: ResMut<TimelineState>,
     mut thread: ResMut<ThreadState>,
-    rooms: ShownRooms,
     client: Res<ClientHandle>,
     driver: Res<session::SessionDriver>,
     bridge: Res<AsyncBridge>,
@@ -449,9 +468,6 @@ fn handle_open_room(
         return;
     };
     let room_id = request.room_id.clone();
-    let invited = rooms
-        .row(&room_id)
-        .is_some_and(|room| room.membership == Membership::Invited);
     // A thread belongs to the room it was opened in.
     client.0.close_thread();
     *thread = ThreadState::default();
@@ -461,54 +477,45 @@ fn handle_open_room(
         ..TimelineState::default()
     };
     client.core().show_room(Some(&room_id));
-    if invited {
-        *state = RoomOpenState::Invited { room_id };
+    let room = match client.1.parse_room_id(&room_id) {
+        Ok(room) => room,
+        Err(failure) => {
+            client.core().reject_open_room(&room_id, failure);
+            return;
+        }
+    };
+    let Some(session) = driver.signed_in() else {
+        client
+            .core()
+            .reject_open_room(&room_id, RoomsFailure::NotSignedIn);
+        return;
+    };
+    // The core keeps where the open stands; `mirror_room_open` shows it.
+    let opening = client.1.open_room(session, room);
+    bridge.run(async move {
+        // The core records the result and logs it.
+        let _ = opening.await;
+    });
+}
+
+/// Show the core's open-room state, once per change of the rooms view.
+// Bevy systems take their parameters by value.
+#[allow(clippy::needless_pass_by_value)]
+pub fn mirror_room_open(
+    client: Res<ClientHandle>,
+    mut state: ResMut<RoomOpenState>,
+    mut seen: Local<Option<u64>>,
+) {
+    let rooms = client.core().rooms();
+    let version = rooms.version();
+    if *seen == Some(version) {
         return;
     }
-    let (Some(session), Ok(room)) = (driver.signed_in(), client.1.parse_room_id(&room_id)) else {
-        let error = client
-            .1
-            .parse_room_id(&room_id)
-            .err()
-            .unwrap_or(RoomsFailure::NotSignedIn);
-        *state = RoomOpenState::Failed { room_id, error };
-        return;
-    };
-    *state = RoomOpenState::Opening {
-        room_id: room_id.clone(),
-    };
-    let asked_at = bevy::platform::time::Instant::now();
-    bridge.spawn(
-        client.1.open_room(session, room),
-        move |result, world: &mut World| {
-            let elapsed_ms = asked_at.elapsed().as_millis();
-            // A newer request may have replaced this one while it ran.
-            let current = matches!(
-                world.resource::<RoomOpenState>(),
-                RoomOpenState::Opening { room_id: id } if *id == room_id
-            );
-            if !current {
-                return;
-            }
-            // The same room asked for twice: the port keeps the later open, which reports next.
-            if matches!(result, Err(RoomsFailure::Superseded)) {
-                return;
-            }
-            *world.resource_mut::<RoomOpenState>() = match result {
-                Ok(opened) => {
-                    // A startup milestone: how long the room took to give its timeline.
-                    tracing::info!(%room_id, elapsed_ms, "room opened");
-                    RoomOpenState::Open(OpenedRoom {
-                        room_id: opened.to_string(),
-                    })
-                }
-                Err(error) => {
-                    tracing::warn!(%error, %room_id, elapsed_ms, "room not opened");
-                    RoomOpenState::Failed { room_id, error }
-                }
-            };
-        },
-    );
+    *seen = Some(version);
+    let shown = RoomOpenState::from(&rooms.snapshot().open);
+    if *state != shown {
+        *state = shown;
+    }
 }
 
 /// Tells the core when the user can or cannot see the app: some window has focus, or there

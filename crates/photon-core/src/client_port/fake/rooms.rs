@@ -51,7 +51,11 @@ impl RoomsPort for FakePort {
     ) -> BoxFuture<'static, Result<OpenedRoom, ClientPortError>> {
         let client = self.client.clone();
         let timeline = Arc::clone(&self.timeline);
+        let held = self.open_gate.enter();
         Box::pin(async move {
+            if let Some(held) = held {
+                held.await?;
+            }
             // Reading the timeline is the call that fails for a room that does not exist or
             // when nobody is signed in.
             let items = client

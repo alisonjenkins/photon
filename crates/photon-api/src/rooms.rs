@@ -191,9 +191,35 @@ pub struct InviteActivity {
     pub failure: Option<RoomsFailure>,
 }
 
+/// Where opening a room stands. The core owns it; a GUI shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum RoomOpenState {
+    /// No room has been asked for since sign-in.
+    #[default]
+    Idle,
+    /// The newest request is with the port.
+    Opening {
+        room: RoomId,
+    },
+    Open {
+        room: RoomId,
+    },
+    /// The newest request did not open `room`.
+    Failed {
+        room: RoomId,
+        failure: RoomsFailure,
+    },
+    /// The account is invited to `room` and has not answered: it has no timeline to show.
+    Invited {
+        room: RoomId,
+    },
+}
+
 /// The state of the rooms area besides the list itself.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RoomsVm {
+    /// The room the newest [`RoomsApi::open_room`] asked for.
+    pub open: RoomOpenState,
     /// The list is open and has delivered its first batch.
     pub loaded: bool,
     /// Why the list could not open or update.
@@ -231,12 +257,20 @@ pub trait RoomsApi: Sized {
     /// Move what the homeserver reported since the last call into the list. Never blocks.
     fn poll_room_list(&self, session: &Session<SignedIn>);
 
-    /// Open `room` and its timeline, replacing the room opened before.
+    /// Open `room` and its timeline, replacing the room opened before, and report it through
+    /// [`RoomsVm::open`]. Only the newest request writes there: an older one that finishes
+    /// later, or that the port reports as [`RoomsFailure::Superseded`], leaves it alone. An
+    /// invited room is not opened: the state reads [`RoomOpenState::Invited`] and the result
+    /// is `Ok`.
     fn open_room(
         &self,
         session: &Session<SignedIn>,
         room: RoomId,
     ) -> BoxFuture<Result<RoomId, RoomsFailure>>;
+
+    /// Record that `room` could not be opened before the core was asked, for a GUI whose text
+    /// is no room id or that has no signed-in session. Replaces any request still running.
+    fn reject_open_room(&self, room: &str, failure: RoomsFailure);
 
     /// Create `room` and report it through [`RoomsVm::create`]. Ignored while one is running.
     fn create_room(

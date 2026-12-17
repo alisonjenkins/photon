@@ -1,6 +1,5 @@
-//! A room asked for twice while it opens: the port keeps the later open and reports the
-//! earlier one as superseded. The bridge must wait for the later one instead of calling the
-//! room open (or failed) on the earlier answer.
+//! The view shows the core's open-room state. Which answer counts (newest request, not
+//! superseded) is the core's rule, tested in `photon-core`'s `room_open.rs`.
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::arithmetic_side_effects, clippy::expect_used)]
 
@@ -9,6 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
+use elementium_client::{CorrelationId, EncryptionStatus, ListDiff, RecoveryKey, RoomSummary};
+use elementium_platform::BoxFuture;
+use photon_api::rooms::RoomsFailure;
 use photon_bevy::client_bridge::{
     ClientBridgePlugin, ClientHandle, OpenRoomRequested, RoomOpenState, SessionControl,
     SessionShown,
@@ -22,8 +24,6 @@ use photon_bevy::client_port::{
     TypingPort,
 };
 use photon_bevy::runtime::RuntimePlugin;
-use elementium_client::{CorrelationId, EncryptionStatus, ListDiff, RecoveryKey, RoomSummary};
-use elementium_platform::BoxFuture;
 use tokio::sync::oneshot;
 
 const ROOM: &str = "!a:example.org";
@@ -190,30 +190,31 @@ fn ask_for_room(app: &mut App, port: &HeldOpens, opens_so_far: usize) {
     );
 }
 
-#[test]
-fn a_superseded_open_leaves_the_room_opening_until_the_later_open_answers() {
-    let port = Arc::new(HeldOpens::default());
+fn app_with(port: &Arc<HeldOpens>) -> App {
     let handle: Arc<dyn ClientPort + Send + Sync> = port.clone();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, RuntimePlugin, ClientBridgePlugin))
         .insert_resource(ClientHandle::new(handle));
     sign_in(&mut app);
-    ask_for_room(&mut app, &port, 0);
-    ask_for_room(&mut app, &port, 1);
+    app
+}
 
-    // The earlier open finishes; the port dropped it for the later one.
-    port.answer_oldest(Err(ClientPortError::Superseded));
-    for _ in 0..50 {
-        app.update();
-        std::thread::sleep(Duration::from_millis(2));
-    }
+fn room_state(app: &App) -> &RoomOpenState {
+    app.world().resource::<RoomOpenState>()
+}
+
+#[test]
+fn the_view_shows_the_room_opening_and_then_open() {
+    let port = Arc::new(HeldOpens::default());
+    let mut app = app_with(&port);
+    ask_for_room(&mut app, &port, 0);
     assert!(
-        matches!(
-            app.world().resource::<RoomOpenState>(),
+        run_until(&mut app, |world| matches!(
+            world.resource::<RoomOpenState>(),
             RoomOpenState::Opening { room_id } if room_id == ROOM
-        ),
-        "still opening, not {:?}",
-        app.world().resource::<RoomOpenState>()
+        )),
+        "opening, not {:?}",
+        room_state(&app)
     );
 
     port.answer_oldest(Ok(OpenedRoom {
@@ -224,7 +225,43 @@ fn a_superseded_open_leaves_the_room_opening_until_the_later_open_answers() {
             world.resource::<RoomOpenState>(),
             RoomOpenState::Open(opened) if opened.room_id == ROOM
         )),
-        "the later open opens the room, not {:?}",
-        app.world().resource::<RoomOpenState>()
+        "open, not {:?}",
+        room_state(&app)
     );
+}
+
+#[test]
+fn the_view_shows_why_the_room_did_not_open() {
+    let port = Arc::new(HeldOpens::default());
+    let mut app = app_with(&port);
+    ask_for_room(&mut app, &port, 0);
+
+    port.answer_oldest(Err(ClientPortError::NotSignedIn));
+    assert!(
+        run_until(&mut app, |world| matches!(
+            world.resource::<RoomOpenState>(),
+            RoomOpenState::Failed { room_id, error: RoomsFailure::NotSignedIn } if room_id == ROOM
+        )),
+        "failed, not {:?}",
+        room_state(&app)
+    );
+}
+
+#[test]
+fn text_that_is_no_room_id_shows_as_failed() {
+    let port = Arc::new(HeldOpens::default());
+    let mut app = app_with(&port);
+    app.world_mut().write_message(OpenRoomRequested {
+        room_id: "not a room".to_owned(),
+    });
+    assert!(
+        run_until(&mut app, |world| matches!(
+            world.resource::<RoomOpenState>(),
+            RoomOpenState::Failed { room_id, error: RoomsFailure::UnknownRoom { .. } }
+                if room_id == "not a room"
+        )),
+        "failed, not {:?}",
+        room_state(&app)
+    );
+    assert_eq!(port.waiting(), 0, "the port was not asked");
 }

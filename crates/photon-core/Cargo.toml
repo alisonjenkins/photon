@@ -31,6 +31,8 @@ futures-channel = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 # Clears a request line that may carry a password (runtime::Executor::serve_lines).
 zeroize = "1"
+# A clock that also runs in the page (the time a room takes to open).
+web-time = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The executor: one tokio runtime natively; wasm uses the page's event loop.

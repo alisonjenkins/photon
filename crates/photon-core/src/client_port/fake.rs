@@ -16,6 +16,8 @@ use super::{
 };
 mod calls;
 pub use calls::{FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand};
+mod open_gate;
+pub use open_gate::OpenGate;
 mod encryption;
 mod messages;
 mod receipts;
@@ -39,6 +41,7 @@ pub struct FakePort {
     verification: Arc<Mutex<VecDeque<VerificationUpdate>>>,
     sent: Arc<Mutex<Vec<OutgoingText>>>,
     calls: Arc<Mutex<calls::FakeCalls>>,
+    open_gate: OpenGate,
 }
 
 /// The open room and the diffs not yet polled.
@@ -66,7 +69,16 @@ impl FakePort {
             verification: Arc::default(),
             sent: Arc::default(),
             calls: Arc::default(),
+            open_gate: OpenGate::default(),
         }
+    }
+
+    /// Hold every later [`open_room`](super::RoomsPort::open_room) until the returned gate
+    /// answers it, so a test decides which open finishes first.
+    #[must_use]
+    pub fn hold_opens(&self) -> OpenGate {
+        self.open_gate.hold();
+        self.open_gate.clone()
     }
 
     /// The fake behind the port, to script failures or add rooms from a test.
