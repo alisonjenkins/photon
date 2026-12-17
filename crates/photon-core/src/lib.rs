@@ -16,6 +16,7 @@ mod events;
 pub mod keymap;
 pub mod links;
 mod mentions;
+pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;

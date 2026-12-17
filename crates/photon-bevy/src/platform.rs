@@ -123,7 +123,7 @@ fn build_backends(id: &CorrelationId, secret_passphrase: Option<String>) -> Plat
     use elementium_screen::x11::X11ScreenBackend;
     use elementium_webrtc::LiveKitCallMedia;
 
-    let screen: Box<dyn ScreenCaptureBackend> = if wayland_session() {
+    let screen: Box<dyn ScreenCaptureBackend> = if photon_native::wayland_session() {
         // The capture is told what a share is sent at, so a monitor far larger than that is
         // shrunk as it is read instead of converted whole and scaled afterwards.
         let (width, height) = crate::call::media_pipeline::SCREEN_MAX_SIZE;
@@ -219,19 +219,6 @@ pub fn network_watch() -> Option<Box<dyn elementium_platform::NetworkWatch>> {
 #[must_use]
 pub fn network_watch() -> Option<Box<dyn elementium_platform::NetworkWatch>> {
     None
-}
-
-/// Whether the desktop session is Wayland, from the two variables session managers set.
-#[cfg(target_os = "linux")]
-pub(crate) fn wayland_session() -> bool {
-    let session_type = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
-    let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_default();
-    is_wayland_session(&session_type, &display)
-}
-
-#[cfg(target_os = "linux")]
-fn is_wayland_session(session_type: &str, wayland_display: &str) -> bool {
-    session_type == "wayland" || !wayland_display.is_empty()
 }
 
 /// A secret store that opens the keyring (or the encrypted file) on first use, not at build.
@@ -959,7 +946,7 @@ pub fn default_recent_emoji_path() -> Option<std::path::PathBuf> {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::{dialog_commands, is_wayland_session};
+    use super::dialog_commands;
 
     #[test]
     #[allow(clippy::expect_used)]
@@ -971,12 +958,5 @@ mod tests {
         assert!(first.args.iter().any(|arg| arg.contains("line two")));
         let programs: Vec<_> = commands.iter().map(|c| c.program).collect();
         assert_eq!(programs, ["zenity", "kdialog"]);
-    }
-
-    #[test]
-    fn a_wayland_session_is_named_by_either_variable() {
-        assert!(is_wayland_session("wayland", ""));
-        assert!(is_wayland_session("", "wayland-0"));
-        assert!(!is_wayland_session("x11", ""));
     }
 }

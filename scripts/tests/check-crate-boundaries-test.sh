@@ -95,6 +95,22 @@ expect "GUI forwards implementor through a feature" fail "$(workspace gui-forwar
     "photon-bevy|$api|sneaky = [\"photon-api/implementor\"]")" \
     "photon-bevy enables photon-api/implementor"
 
+expect "headless names photon-core and photon-native" pass "$(workspace headless-clean \
+    'photon-api||' \
+    "photon-core|$core_with_seal|" \
+    'photon-native||' \
+    "photon-headless|$core\nphoton-native = { path = \"../photon-native\" }|")"
+
+expect "bevy in photon-headless" fail "$(workspace headless-bevy \
+    'photon-api||' \
+    "photon-core|$core_with_seal|" \
+    'photon-headless|bevy = "0.20"|')" "photon-headless depends on bevy"
+
+expect "iced in photon-headless" fail "$(workspace headless-iced \
+    'photon-api||' \
+    "photon-core|$core_with_seal|" \
+    'photon-headless|iced = "0.14"|')" "photon-headless depends on iced"
+
 echo
 if [[ $failures -ne 0 ]]; then
     echo "$failures case(s) failed"

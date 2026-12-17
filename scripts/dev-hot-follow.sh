@@ -31,6 +31,9 @@
 #   FOLLOW_JOBS            cargo jobs for dx builds (default: 2)
 #   FOLLOW_OTLP_ENDPOINT   OTLP endpoint for the app (default: http://127.0.0.1:4318)
 #   FOLLOW_WAIT_FOR_CALL   1 to hold restarts while the app is in a call (default: 1)
+#   FOLLOW_PAUSE_FILE      while this file exists, each round only logs event=paused: no fetch,
+#                          checkout or restart (default: $XDG_RUNTIME_DIR/photon-dev-hot-follow.pause,
+#                          else /tmp/...). `touch` it to pause, `rm` it to resume.
 set -euo pipefail
 
 worktree="${FOLLOW_WORKTREE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -42,6 +45,7 @@ log="${FOLLOW_LOG:-$worktree/target/dev-hot-follow.log}"
 jobs="${FOLLOW_JOBS:-2}"
 otlp_endpoint="${FOLLOW_OTLP_ENDPOINT:-http://127.0.0.1:4318}"
 wait_for_call="${FOLLOW_WAIT_FOR_CALL:-1}"
+pause_file="${FOLLOW_PAUSE_FILE:-${XDG_RUNTIME_DIR:-/tmp}/photon-dev-hot-follow.pause}"
 
 app_src="crates/photon-bevy/src/"
 # Code here runs on threads the call starts, not in Bevy systems, so a patch never reaches it.
@@ -194,6 +198,11 @@ apply() {
             report patch "$from" "$to" "$reason"
             return
         fi
+        if in_call; then
+            git -C "$worktree" checkout -q --detach "$from"
+            say "event=skip reason=in-call to=${to:0:9} wanted=restart"
+            return 1
+        fi
         reason="no-patch-within-${patch_timeout}s"
         mode=restart
     fi
@@ -205,6 +214,34 @@ apply() {
         git -C "$worktree" checkout -q --detach "$to"
     fi
     report "$mode" "$from" "$to" "$reason"
+}
+
+# One pass of the follow loop: restart a dead dx, else fetch and apply a moved main. Does
+# nothing while the pause file exists.
+follow_round() {
+    local head target
+    if [[ -e "$pause_file" ]]; then
+        say "event=paused file=$pause_file"
+        return
+    fi
+    if ! kill -0 "$dx_pid" 2>/dev/null; then
+        head="$(git -C "$worktree" rev-parse HEAD)"
+        start_dx
+        report restart "$head" "$head" dx-exited
+        return
+    fi
+    if ! git -C "$worktree" fetch -q "$remote" "$branch"; then
+        say "event=fetch_failed remote=$remote branch=$branch"
+        return
+    fi
+    head="$(git -C "$worktree" rev-parse HEAD)"
+    target="$(git -C "$worktree" rev-parse "$remote/$branch")"
+    [[ "$head" == "$target" ]] && return
+    if [[ -n "$(git -C "$worktree" status --porcelain --untracked-files=no)" ]]; then
+        say "event=skip reason=uncommitted-changes worktree=$worktree"
+        return
+    fi
+    apply "$head" "$target" || true
 }
 
 main() {
@@ -225,7 +262,6 @@ main() {
         FOLLOW_RUNNING_COPY=1 FOLLOW_WORKTREE="$worktree" exec bash "$copy"
     fi
 
-    local head target
     if [[ -n "${FOLLOW_DX_PID:-}" ]]; then
         dx_pid="$FOLLOW_DX_PID"
         kill -0 "$dx_pid" || { echo "FOLLOW_DX_PID=$dx_pid is not running" >&2; exit 1; }
@@ -239,25 +275,8 @@ main() {
 
     while true; do
         sleep "$interval"
-        if ! kill -0 "$dx_pid" 2>/dev/null; then
-            head="$(git -C "$worktree" rev-parse HEAD)"
-            start_dx
-            report restart "$head" "$head" dx-exited
-            continue
-        fi
-        if ! git -C "$worktree" fetch -q "$remote" "$branch"; then
-            say "event=fetch_failed remote=$remote branch=$branch"
-            continue
-        fi
-        head="$(git -C "$worktree" rev-parse HEAD)"
-        target="$(git -C "$worktree" rev-parse "$remote/$branch")"
-        [[ "$head" == "$target" ]] && continue
-        if [[ -n "$(git -C "$worktree" status --porcelain --untracked-files=no)" ]]; then
-            say "event=skip reason=uncommitted-changes worktree=$worktree"
-            continue
-        fi
-        apply "$head" "$target" || true
+        follow_round
     done
 }
 
-main "$@"
+[[ "${BASH_SOURCE[0]}" != "$0" ]] || main "$@"

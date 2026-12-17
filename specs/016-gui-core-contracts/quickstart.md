@@ -4,7 +4,7 @@ Long runs go on ali-desktop (standing rule); cloud fallback is said explicitly.
 
 ## Story 1: footprint before moving code
 
-1. `cargo build --release -p photon-core --bin photon-headless` and the release Bevy build.
+1. `cargo build --release -p photon-headless --features test-control` and the release Bevy build.
 2. Start each, signed in, idle; run `scripts/measure-footprint.sh <pid> 600 > idle-<build>.csv`.
 3. Join the same test call with one remote video; repeat for 10 minutes.
 4. Expected: four CSVs (headless/Bevy x idle/call) with RSS, PSS, threads, CPU; growth
@@ -13,7 +13,8 @@ Long runs go on ali-desktop (standing rule); cloud fallback is said explicitly.
 ## Story 2: core has no GUI
 
 1. `just check`. Expected: `check-crate-boundaries` passes, and fails if `bevy`, `winit` or
-   `iced` is added to `photon-core` or `photon-api`, or a GUI depends on `photon-core`.
+   `iced` is added to `photon-core` or `photon-api`, or a crate other than the GUI binaries,
+   `photon-headless` and `photon-native` depends on `photon-core`.
 2. `cargo test -p photon-core`. Expected: sign-in, open room and send pass against
    `FakeCore` with no window.
 
@@ -23,8 +24,8 @@ Long runs go on ali-desktop (standing rule); cloud fallback is said explicitly.
    `TimelineView`. `cargo check --workspace`. Expected: every GUI crate fails with
    "not all trait items implemented".
 2. Add a default body to it instead. `just check`. Expected: `check-view-traits` fails.
-3. In `photon-iced`, `type ScreenShare = Unsupported<NotYetBuilt>;` compiles, and the core
-   hides screen share on that GUI.
+3. In `photon-iced`, `type ScreenShare = Unbuilt;` compiles (`Unbuilt` is a local alias for
+   `Unsupported<NotYetBuilt>`), and the core hides screen share on that GUI.
 
 ## Story 4: misuse does not compile
 

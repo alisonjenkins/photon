@@ -40,22 +40,14 @@ pub fn is_unread(room: &RoomRow) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use photon_api::RoomId;
-    use photon_api::rooms::{Membership, RoomKind};
-
     use super::*;
+    use photon_api::RoomId;
 
     fn room(name: &str, unread: UnreadBadge, mentions: u32) -> RoomRow {
         RoomRow {
-            id: RoomId::new(name),
-            name: name.into(),
-            membership: Membership::Joined,
-            kind: RoomKind::Room,
             unread,
             mentions,
-            avatar: None,
-            call: [].into(),
-            order_key: 0,
+            ..RoomRow::new(RoomId::new(name), name)
         }
     }
 

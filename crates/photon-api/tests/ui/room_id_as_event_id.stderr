@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/ui/room_id_as_event_id.rs:13:35
+   |
+13 |     drop(timeline.redact(session, room, cap));
+   |                   ------          ^^^^ expected `&EventId`, found `&RoomId`
+   |                   |
+   |                   arguments to this method are incorrect
+   |
+   = note: expected reference `&EventId`
+              found reference `&RoomId`
+note: method defined here
+  --> src/timeline.rs
+   |
+   |     fn redact(
+   |        ^^^^^^

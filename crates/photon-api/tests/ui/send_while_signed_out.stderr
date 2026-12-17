@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/ui/send_while_signed_out.rs:6:24
+  |
+6 |     drop(timeline.send(session, String::new()));
+  |                   ---- ^^^^^^^ expected `&Session<SignedIn>`, found `&Session<SignedOut>`
+  |                   |
+  |                   arguments to this method are incorrect
+  |
+  = note: expected reference `&Session<photon_api::session::SignedIn>`
+             found reference `&Session<photon_api::session::SignedOut>`
+note: method defined here
+ --> src/timeline.rs
+  |
+  |     fn send(&self, s: &Session<SignedIn>, text: String) -> BoxFuture<Result<(), TimelineError>>;
+  |        ^^^^

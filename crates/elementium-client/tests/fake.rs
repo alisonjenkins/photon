@@ -18,6 +18,7 @@ const ROOM: &str = "!room:example.org";
 
 fn room() -> RoomSummary {
     RoomSummary {
+        powers: elementium_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: ROOM.into(),

@@ -85,7 +85,7 @@ mod tests {
                 source: "stuck".into(),
             })
         })));
-        let stopped = bevy::tasks::block_on(feed.stop());
+        let stopped = futures_lite::future::block_on(feed.stop());
         assert!(matches!(stopped, Err(ShareStopError::Capture(_))));
     }
 }

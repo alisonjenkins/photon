@@ -303,21 +303,11 @@ mod tests {
     #[test]
     fn the_room_list_panel_keeps_the_snapshot_it_is_shown() {
         use photon_api::RoomId;
-        use photon_api::rooms::{Membership, RoomKind, RoomRow, RoomsVm, UnreadBadge};
+        use photon_api::rooms::{RoomRow, RoomsVm};
 
         let mut gui = BevyFrontend::new();
         let before = gui.shown_rooms().generation();
-        let rows = [RoomRow {
-            id: RoomId::new("!a:example.org"),
-            name: "General".into(),
-            membership: Membership::Joined,
-            kind: RoomKind::Room,
-            unread: UnreadBadge::None,
-            mentions: 0,
-            avatar: None,
-            call: [].into(),
-            order_key: 0,
-        }];
+        let rows = [RoomRow::new(RoomId::new("!a:example.org"), "General")];
         let state = RoomsVm {
             loaded: true,
             ..RoomsVm::default()

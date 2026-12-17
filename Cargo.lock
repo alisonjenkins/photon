@@ -5019,9 +5019,9 @@ checksum = "53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed"
 
 [[package]]
 name = "futures-lite"
-version = "2.6.1"
+version = "2.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f78e10609fe0e0b3f4157ffab1876319b5b0db102a2c60dc4626306dc46b44ad"
+checksum = "28aadd44bf60a243dd4f49b467a5ff30fee9e4dbaed326795d433ffa8a561730"
 dependencies = [
  "fastrand",
  "futures-core",
@@ -9282,6 +9282,7 @@ dependencies = [
  "parley",
  "photon-api",
  "photon-core",
+ "photon-native",
  "regex",
  "serde",
  "serde_json",
@@ -9332,6 +9333,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "photon-headless"
+version = "0.1.0"
+dependencies = [
+ "elementium-client",
+ "elementium-keyring",
+ "elementium-network",
+ "elementium-platform",
+ "elementium-types",
+ "photon-api",
+ "photon-core",
+ "photon-native",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "photon-iced"
 version = "0.1.0"
 dependencies = [
@@ -9347,6 +9367,28 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "photon-native"
+version = "0.1.0"
+dependencies = [
+ "elementium-client",
+ "elementium-codec",
+ "elementium-matrixrtc",
+ "elementium-media",
+ "elementium-platform",
+ "elementium-screen",
+ "elementium-types",
+ "elementium-webrtc",
+ "futures-channel",
+ "futures-lite",
+ "futures-util",
+ "image",
+ "photon-core",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

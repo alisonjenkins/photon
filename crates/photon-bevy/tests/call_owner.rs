@@ -9,14 +9,22 @@
     clippy::unwrap_used
 )]
 
+#[path = "support/call_wait.rs"]
+mod call_wait;
+use call_wait::run_until;
+
 use photon_bevy::call::members::CallMembersRes;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy::prelude::*;
+use elementium_client::fake::FakeClient;
+use elementium_platform::call_media::TrackKind;
+use photon_api::RoomId;
+use photon_api::calls::CallStatus as CallVmStatus;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
-use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
 use photon_bevy::call::owner::fake::FakeCallBuilder;
+use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
 use photon_bevy::call::state::CallState;
 use photon_bevy::call::tiles::TileRoster;
 use photon_bevy::call::{CallJoinRequested, CoreCallStatus};
@@ -24,10 +32,6 @@ use photon_bevy::client_bridge::ClientHandle;
 use photon_bevy::client_port::FakePort;
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::runtime::RuntimePlugin;
-use elementium_client::fake::FakeClient;
-use elementium_platform::call_media::TrackKind;
-use photon_api::RoomId;
-use photon_api::calls::CallStatus as CallVmStatus;
 
 const ROOM: &str = "!call:example.test";
 
@@ -40,20 +44,6 @@ fn app() -> App {
     ));
     app.update();
     app
-}
-
-/// Updates until `done` holds, for at most five seconds, so a broken owner fails the test
-/// instead of hanging it.
-fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        app.update();
-        if done(app.world()) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    false
 }
 
 fn status(app: &App) -> CoreCallStatus {
@@ -90,7 +80,10 @@ fn a_join_request_connects_and_subscribes_to_the_remote_participant() {
 fn leaving_ends_the_call_and_a_second_call_can_follow() {
     let mut app = app();
     join(&mut app);
-    assert!(run_until(&mut app, |w| w.resource::<CallOwner>().call().state
+    assert!(run_until(&mut app, |w| w
+        .resource::<CallOwner>()
+        .call()
+        .state
         == CallState::Connected));
     app.world_mut()
         .write_message(CallControlMsg::from(CallControlRequest::Leave));
@@ -106,6 +99,36 @@ fn leaving_ends_the_call_and_a_second_call_can_follow() {
         let call = w.resource::<CallOwner>().call();
         call.state == CallState::Connected && call.participants == 1
     }));
+}
+
+/// Join and leave many times in one app: each time the call state settles, the controls the
+/// app shows must already say the same thing, not lag a frame behind.
+#[test]
+fn the_controls_status_keeps_step_with_the_call_over_many_joins() {
+    let mut app = app();
+    for round in 0..30 {
+        join(&mut app);
+        assert!(run_until(&mut app, |w| w
+            .resource::<CallOwner>()
+            .call()
+            .state
+            == CallState::Connected));
+        assert!(
+            app.world().resource::<ControlsStatus>().microphone_live,
+            "round {round}: connected but the microphone shows off"
+        );
+        app.world_mut()
+            .write_message(CallControlMsg::from(CallControlRequest::Leave));
+        assert!(run_until(&mut app, |w| w
+            .resource::<CallOwner>()
+            .call()
+            .state
+            == CallState::Idle));
+        assert!(
+            !app.world().resource::<ControlsStatus>().microphone_live,
+            "round {round}: left but the microphone still shows live"
+        );
+    }
 }
 
 #[test]
@@ -127,7 +150,10 @@ fn muting_in_the_call_reaches_the_controls_status() {
 fn a_second_join_while_in_a_call_is_ignored() {
     let mut app = app();
     join(&mut app);
-    assert!(run_until(&mut app, |w| w.resource::<CallOwner>().call().state
+    assert!(run_until(&mut app, |w| w
+        .resource::<CallOwner>()
+        .call()
+        .state
         == CallState::Connected));
     app.world_mut().write_message(CallJoinRequested {
         room_id: "!other:example.test".to_owned(),

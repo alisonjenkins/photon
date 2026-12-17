@@ -49,19 +49,21 @@ use elementium_types::CorrelationId;
 use elementium_webrtc::LiveKitCallMedia;
 use futures_channel::mpsc::UnboundedReceiver;
 
-use super::controls::{CallControlRequest, CallControls, ShareControlsExt};
-use super::devices::{CallAudio, CallCamera, synthetic_requested};
-use super::keys::KeyExchange;
-use super::media_pipeline::MediaPipeline;
-use super::native_encoders::NativeCallEncoders;
-use super::owner::{CallBuilder, CallParts, CallShared, fail_until_left, run_call};
-use super::participants::SyncParticipants;
-use super::screen;
-use super::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
-use super::state::{CallError, ReconnectPolicy};
-use super::stream_share::{SpawnPump, StreamShares};
-use crate::client_port::ClientPort;
-use crate::share::control::AppShare;
+use photon_core::call::controls::CallControlRequest;
+use photon_core::call::keys::KeyExchange;
+use photon_core::call::media_pipeline::MediaPipeline;
+use photon_core::call::owner::{CallBuilder, CallParts, fail_until_left, run_call};
+use photon_core::call::participants::SyncParticipants;
+use photon_core::call::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
+use photon_core::call::state::{CallError, ReconnectPolicy};
+use photon_core::client_port::ClientPort;
+use photon_core::CallShared;
+
+use crate::devices::{CallAudio, CallCamera, synthetic_requested};
+use crate::native_encoders::NativeCallEncoders;
+use crate::screen;
+use crate::share::control::{AppShare, CallControls, ShareControlsExt};
+use crate::stream_share::{SpawnPump, StreamShares};
 use elementium_platform::VideoDecoderFactory;
 use elementium_platform::encoded_share::EncodedShareProvider;
 
@@ -218,7 +220,7 @@ fn assemble(
             DEFAULT_KEY_SWITCH_DELAY_MS,
         ),
         own,
-        clock: crate::platform::call_clock(),
+        clock: photon_core::runtime::call_clock(),
         hold: Some(Box::new(feed_guard)),
     };
     let grants = SelectingGrant::new(
@@ -295,8 +297,7 @@ fn assemble(
             id.clone(),
         ));
         controls = controls.with_stream_shares(
-            StreamShares::new(provider)
-                .with_spawner(spawn)
+            StreamShares::new(provider, spawn)
                 .with_transcoder(decoders)
                 .with_self_view(screen_preview.clone()),
         );

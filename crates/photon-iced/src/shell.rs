@@ -28,6 +28,10 @@ pub enum Message {
     SignIn(Field, String),
     /// Send the sign-in form to the core.
     SubmitSignIn,
+    /// Sign in through the homeserver's single sign-on, in the user's browser.
+    SubmitSso,
+    /// Stop a single sign-on that waits on the browser.
+    CancelSso,
     /// A sign-in ended, with the session it hands back.
     SignInFinished(Handoff<Result<Session<SignedIn>, SignInFailed>>),
     /// The restore of the saved session ended, signed in or not.
@@ -38,6 +42,34 @@ pub enum Message {
     OpenRoom(RoomId),
     /// A room finished opening, or could not.
     RoomOpened(Result<RoomId, RoomsFailure>),
+    /// Tab: move keyboard focus to the next text field.
+    FocusNext,
+    /// Shift+Tab: move keyboard focus to the previous text field.
+    FocusPrevious,
+}
+
+/// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
+/// Tab with another modifier held, asks for none.
+#[must_use]
+// Subscription::filter_map hands the event by value.
+#[allow(clippy::needless_pass_by_value)]
+pub fn tab_key(event: iced::keyboard::Event) -> Option<Message> {
+    use iced::keyboard::{Event, Key, key::Named};
+    let Event::KeyPressed {
+        key: Key::Named(Named::Tab),
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    if modifiers == iced::keyboard::Modifiers::SHIFT {
+        Some(Message::FocusPrevious)
+    } else if modifiers.is_empty() {
+        Some(Message::FocusNext)
+    } else {
+        None
+    }
 }
 
 /// A value that is not `Clone`, carried in a message, which iced needs to be `Clone`. The
@@ -157,7 +189,14 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             Message::SubmitSignIn => self.submit_sign_in(),
+            Message::SubmitSso => self.submit_sso(),
+            Message::CancelSso => {
+                tracing::info!("cancelling single sign-on");
+                self.core.cancel_sign_in();
+                Task::none()
+            }
             Message::SignInFinished(result) => {
+                self.gui.sign_in_area().set_sso_waiting(false);
                 match result.take() {
                     Some(Ok(session)) => {
                         tracing::info!("signed in");
@@ -197,6 +236,8 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             Message::OpenRoom(room) => self.open_room(room),
+            Message::FocusNext => iced::widget::operation::focus_next(),
+            Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::RoomOpened(result) => {
                 match result {
                     Ok(room) => tracing::info!(%room, "room opened"),
@@ -241,6 +282,21 @@ impl<C: PhotonCore> Shell<C> {
         })
     }
 
+    /// Hand the homeserver to the core's single sign-on, under the same guard as a password
+    /// sign-in. The core opens the browser and waits; the result is a `SignInFinished`.
+    fn submit_sso(&mut self) -> Task<Message> {
+        let Held::SignedOut(session) = std::mem::replace(&mut self.session, Held::Lent) else {
+            tracing::debug!("single sign-on ignored: a session is signed in or busy");
+            return Task::none();
+        };
+        let request = self.gui.sign_in_area().sso_request();
+        self.gui.sign_in_area().set_sso_waiting(true);
+        tracing::info!("signing in through single sign-on");
+        Task::perform(self.core.sign_in_sso(session, request), |result| {
+            Message::SignInFinished(Handoff::new(result))
+        })
+    }
+
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         let mut lines = column![text("Photon").size(24), self.gui.view()]
@@ -252,10 +308,15 @@ impl<C: PhotonCore> Shell<C> {
         lines.into()
     }
 
-    /// A message each time the core asks the UI to wake. The room list and timeline need no
+    /// A message each time the core asks the UI to wake, and one for each Tab press. The room list and timeline need no
     /// timer: draining them leaves a waker that wakes the UI when the next batch arrives.
     pub fn subscription(&self) -> Subscription<Message> {
-        Subscription::run(core_wakes)
+        // A focused text field keeps the keys it uses; Tab reaches the shell only when
+        // no widget took it, which is when focus should move.
+        Subscription::batch([
+            Subscription::run(core_wakes),
+            iced::keyboard::listen().filter_map(tab_key),
+        ])
     }
 
     /// Take what the client has queued for the room list and the open room. Each feed found

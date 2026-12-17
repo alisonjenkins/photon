@@ -8,7 +8,7 @@ mod support;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use elementium_client::fake::{FakeClient, Operation};
-use elementium_client::{CallMember, Media, UnreadCounts};
+use elementium_client::{CallMember, Media, RoomPowers, UnreadCounts};
 use elementium_client::{Membership as PortMembership, RoomKind as PortKind, RoomSummary};
 use photon_api::contract::rooms::{RoomsSubject, rooms_contract};
 use photon_api::rooms::{
@@ -36,6 +36,7 @@ fn summary(id: &str, name: &str, membership: PortMembership) -> RoomSummary {
         unread: UnreadCounts::default(),
         membership,
         kind: PortKind::Room,
+        powers: RoomPowers::default(),
     }
 }
 
@@ -440,4 +441,49 @@ fn one_room_changing_in_500_arrives_as_one_set() {
             );
         }
     }
+}
+
+#[test]
+fn only_a_room_the_user_moderates_has_the_moderate_token() {
+    let mut moderated = summary(JOINED, "General", PortMembership::Joined);
+    moderated.powers = RoomPowers {
+        moderate: true,
+        edit_room: false,
+    };
+    let plain = summary("!plain:example.org", "Plain", PortMembership::Joined);
+    let client = FakeClient::new()
+        .with_account(USER, PASSWORD)
+        .with_room(moderated, vec![])
+        .with_room(plain, vec![]);
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
+
+    open_list(&core, &session);
+
+    let rows = core.room_list().snapshot();
+    assert!(rows[0].moderate.is_some());
+    assert!(rows[1].moderate.is_none());
+}
+
+#[test]
+fn only_a_room_the_user_may_edit_has_the_edit_token() {
+    let mut editable = summary(JOINED, "General", PortMembership::Joined);
+    editable.powers = RoomPowers {
+        moderate: false,
+        edit_room: true,
+    };
+    let plain = summary("!plain:example.org", "Plain", PortMembership::Joined);
+    let client = FakeClient::new()
+        .with_account(USER, PASSWORD)
+        .with_room(editable, vec![])
+        .with_room(plain, vec![]);
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
+
+    open_list(&core, &session);
+
+    let rows = core.room_list().snapshot();
+    assert!(rows[0].edit_room.is_some());
+    assert!(rows[0].moderate.is_none());
+    assert!(rows[1].edit_room.is_none());
 }
