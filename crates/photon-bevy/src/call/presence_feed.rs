@@ -10,37 +10,22 @@
 //! A failed read keeps the last count. A store blip should not flip the hint to "start a call";
 //! the next good read replaces it.
 
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use bevy::prelude::*;
-use futures_util::future::{AbortHandle, abortable};
+use elementium_platform::BoxFuture;
 
 pub use photon_core::call::presence_feed::{
-    ClientPresence, PresenceFeed, PresenceReading, PresenceSlot, RoomParticipants, watch,
+    ClientPresence, PresenceFeed, PresenceReading, PresenceSlot, PresenceWatcher, RoomParticipants,
+    watch,
 };
 
 use super::presence::CallPresence;
 use crate::client_bridge::RoomOpenState;
 use crate::runtime::AsyncBridge;
 
-/// The watch task of the open room. Dropping it stops the task.
-struct Watcher {
-    room_id: String,
-    task: AbortHandle,
-}
-
-impl Drop for Watcher {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
 #[derive(Resource)]
-struct PresenceWatch {
-    feed: Arc<dyn PresenceFeed>,
-    slot: PresenceSlot,
-    active: Option<Watcher>,
-}
+struct PresenceWatch(PresenceWatcher);
 
 /// Registers [`CallPresence`] and the systems that keep it current. Add
 /// [`crate::runtime::RuntimePlugin`] too: without the async bridge nothing is watched.
@@ -61,11 +46,7 @@ impl Plugin for CallPresencePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CallPresence>()
             .init_resource::<RoomOpenState>()
-            .insert_resource(PresenceWatch {
-                feed: Arc::clone(&self.feed),
-                slot: PresenceSlot::default(),
-                active: None,
-            })
+            .insert_resource(PresenceWatch(PresenceWatcher::new(Arc::clone(&self.feed))))
             .add_systems(Update, (follow_room, publish).chain());
     }
 }
@@ -84,51 +65,24 @@ fn follow_room(
         RoomOpenState::Opening { room_id } => Some(room_id.as_str()),
         _ => None,
     };
-    if watching.active.as_ref().map(|w| w.room_id.as_str()) == wanted {
-        return;
-    }
-    // Dropping the old watcher stops it.
-    watching.active = None;
-    *watching.slot.lock().unwrap_or_else(PoisonError::into_inner) = None;
-    if *presence != CallPresence::default() {
-        *presence = CallPresence::default();
-    }
-    let Some(room_id) = wanted else { return };
-    let Some(bridge) = bridge.as_deref() else {
-        tracing::warn!(%room_id, "not watching the room's call: the async bridge is not running");
-        return;
-    };
-    let participants = match watching.feed.watch(room_id) {
-        Ok(participants) => participants,
-        Err(error) => {
-            tracing::warn!(%error, %room_id, "not watching the room's call");
-            return;
+    let bridge = bridge.as_deref();
+    let run = |task: BoxFuture<'static, ()>| {
+        if let Some(bridge) = bridge {
+            bridge.spawn(task, |(), _: &mut World| {});
         }
     };
-    let (task, handle) = abortable(watch(
-        participants,
-        room_id.to_owned(),
-        Arc::clone(&watching.slot),
-    ));
-    bridge.spawn(task, |_, _| {});
-    watching.active = Some(Watcher {
-        room_id: room_id.to_owned(),
-        task: handle,
-    });
+    let run: &dyn Fn(BoxFuture<'static, ()>) = &run;
+    let spawn = bridge.map(|_| run);
+    if watching.0.follow(wanted, spawn) && *presence != CallPresence::default() {
+        *presence = CallPresence::default();
+    }
 }
 
 #[allow(clippy::needless_pass_by_value)]
 fn publish(watching: Res<PresenceWatch>, mut presence: ResMut<CallPresence>) {
-    let reading = watching
-        .slot
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
-    let Some(reading) = reading else { return };
-    let current = watching.active.as_ref().map(|w| w.room_id.as_str());
-    if current != Some(reading.room_id.as_str()) {
+    let Some(reading) = watching.0.reading() else {
         return;
-    }
+    };
     let next = CallPresence {
         room_id: Some(reading.room_id),
         people: reading.people,
