@@ -20,6 +20,7 @@ pub mod notifications;
 pub mod obs;
 pub mod paths;
 pub mod present;
+pub mod room_label;
 mod rooms;
 pub mod recent_emoji;
 pub mod runtime;

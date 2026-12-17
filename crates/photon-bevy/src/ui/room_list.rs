@@ -60,7 +60,7 @@ impl RoomListView for RoomListPanel {
 
 use bevy::prelude::*;
 use photon_api::frontend::RoomListView;
-use photon_api::rooms::{RoomRow, RoomsVm, UnreadBadge};
+use photon_api::rooms::{RoomRow, RoomsVm};
 
 use crate::call::controls::ControlsStatus;
 use crate::client_bridge::{AuthState, OpenRoomRequested, RoomOpenState};
@@ -73,6 +73,7 @@ use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
 use rail::{RailSelection, rail_entries, rail_moved, visible_rooms};
 
+pub use photon_core::room_label::{badge_count, is_unread, row_label};
 pub use view::RoomListViewPlugin;
 
 /// A keyboard action on the room list.
@@ -94,39 +95,6 @@ pub enum RoomNav {
 #[derive(Resource, Debug, Default, PartialEq, Eq)]
 pub struct RoomSelection {
     pub room_id: Option<String>,
-}
-
-/// The text of one row: the name, then the unread count when there is one, or "unread" for
-/// messages that do not notify.
-#[must_use]
-pub fn row_label(room: &RoomRow) -> String {
-    let unread = badge_count(room.unread).max(room.mentions);
-    if unread == 0 {
-        if is_unread(room) {
-            format!("{}  (unread)", room.name)
-        } else {
-            room.name.to_string()
-        }
-    } else if room.mentions > 0 {
-        format!("{}  ({unread} unread, mentioned)", room.name)
-    } else {
-        format!("{}  ({unread} unread)", room.name)
-    }
-}
-
-/// The count a badge shows: 0 for none or a dot.
-#[must_use]
-pub const fn badge_count(badge: UnreadBadge) -> u32 {
-    match badge {
-        UnreadBadge::Count(count) => count,
-        UnreadBadge::None | UnreadBadge::Dot => 0,
-    }
-}
-
-/// Whether a room has anything new, notifying or not.
-#[must_use]
-pub fn is_unread(room: &RoomRow) -> bool {
-    room.unread != UnreadBadge::None || room.mentions > 0
 }
 
 /// Whether the room list shows: while signed in, and in a call only when the window keeps room
@@ -408,7 +376,7 @@ fn keep_in_view(
 #[cfg(test)]
 pub(crate) fn test_row(id: &str, name: &str) -> RoomRow {
     use photon_api::RoomId;
-    use photon_api::rooms::{Membership, RoomKind};
+    use photon_api::rooms::{Membership, RoomKind, UnreadBadge};
 
     RoomRow {
         id: RoomId::new(id),
@@ -512,14 +480,6 @@ mod tests {
             id(step_room(&rooms, Some("a"), RoomStep::NextUnread)),
             Some("quiet".to_owned())
         );
-    }
-
-    #[test]
-    fn a_mention_the_server_could_not_count_still_shows_a_count() {
-        let mut encrypted = room("e2ee", 0);
-        encrypted.unread = UnreadBadge::Dot;
-        encrypted.mentions = 1;
-        assert_eq!(row_label(&encrypted), "e2ee  (1 unread, mentioned)");
     }
 
     #[test]
