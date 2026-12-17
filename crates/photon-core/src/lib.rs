@@ -20,15 +20,18 @@ pub mod obs;
 pub mod paths;
 pub mod present;
 mod rooms;
+pub mod recent_emoji;
 pub mod runtime;
 mod session;
 pub mod session_meta;
 pub mod settings;
 pub mod sounds;
 pub mod store_lock;
+pub mod sync_retry;
 pub mod strings;
 pub mod timeline;
 mod unread;
+pub mod watch_calm;
 
 use std::sync::Arc;
 

@@ -14,14 +14,8 @@ use elementium_client::SyncStatus;
 use crate::client_bridge::{AuthState, BridgeSet, ClientHandle};
 use crate::runtime::AsyncBridge;
 
+pub use photon_core::sync_retry::{FIRST_RETRY_DELAY, MAX_RETRY_DELAY, retry_delay};
 pub use view::SyncBannerViewPlugin;
-
-/// The longest wait between two restarts of a failed sync: long enough not to hammer a
-/// homeserver that keeps refusing, short enough that a fixed one is noticed soon.
-pub const MAX_RETRY_DELAY: Duration = Duration::from_secs(30);
-
-/// The wait before the first restart; each later one doubles it, up to [`MAX_RETRY_DELAY`].
-pub const FIRST_RETRY_DELAY: Duration = Duration::from_secs(1);
 
 /// Where sync stands, as the banner shows it.
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
@@ -42,15 +36,6 @@ pub struct SyncRetry {
     pub attempt: u32,
     /// When the next restart is due, on the real clock; `None` when none is planned.
     pub due: Option<Duration>,
-}
-
-/// How long to wait before restart number `attempt` (counted from 0).
-#[must_use]
-pub fn retry_delay(attempt: u32) -> Duration {
-    1_u32
-        .checked_shl(attempt)
-        .and_then(|factor| FIRST_RETRY_DELAY.checked_mul(factor))
-        .map_or(MAX_RETRY_DELAY, |delay| delay.min(MAX_RETRY_DELAY))
 }
 
 /// What the banner says, or `None` when it is hidden.
