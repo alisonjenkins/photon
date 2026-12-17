@@ -1,0 +1,90 @@
+{
+  "measured_at": "2026-12-17T08:33:26Z",
+  "rooms": 200,
+  "secs": 180,
+  "clk_tck": 100,
+  "interval_s": 10,
+  "warmup_s": 60,
+  "peers_expected": 2,
+  "loadavg_1m_start": 16.05,
+  "headless": {
+    "started_utc": "2026-12-17T08:33:26Z",
+    "participants_at_join": 3,
+    "join_command_to_ready_s": null,
+    "end_state": {
+      "state": "connected",
+      "participants": 3
+    },
+    "peers_hear_at_end": {
+      "@tester2": "1/2",
+      "@tester3": "2/2"
+    },
+    "child_pids": [],
+    "snd_checks": [
+      {
+        "at_utc": "2026-12-17T08:33:26Z",
+        "label": "headless before start",
+        "processes": 17,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-17T08:33:28Z",
+        "label": "headless joined",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-17T08:34:28Z",
+        "label": "headless warm-up end",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-17T08:35:28Z",
+        "label": "headless t+60s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-17T08:36:28Z",
+        "label": "headless t+120s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-17T08:37:28Z",
+        "label": "headless t+180s",
+        "processes": 18,
+        "hits": []
+      },
+      {
+        "at_utc": "2026-12-17T08:37:29Z",
+        "label": "headless end",
+        "processes": 18,
+        "hits": []
+      }
+    ],
+    "snd_hits": [],
+    "samples": 18,
+    "first_utc": "2026-12-17T08:34:28Z",
+    "last_utc": "2026-12-17T08:37:18Z",
+    "cpu_pct_whole_window": 8.16,
+    "rss_kb": {
+      "median": 153920.0,
+      "max": 154020
+    },
+    "pss_kb": {
+      "median": 140715.0,
+      "max": 140814
+    },
+    "threads": {
+      "median": 29.0,
+      "max": 29
+    },
+    "cpu_pct_interval": {
+      "median": 8.2,
+      "max": 8.4
+    }
+  },
+  "loadavg_1m_end": 5.32
+}

@@ -1,0 +1,88 @@
+? Verifying lockfile against supply-chain policies (102 entries)...
+Update available! 12.9.0 → 12.29.0.
+Changelog: https://pnpm.io/v/12.29.0
+To update, run: curl -fsSL https://get.pnpm.io/install.sh | sh -
+✓ Lockfile passes supply-chain policies (102 entries in 670ms)
+Lockfile is up to date, resolution step is skipped
+Packages: +25 -37
++++++++++++++++++++++++++-------------------------------------
+Error:   × installing dependencies
+  ╰─▶ Failed to create directory at "<repo>/.claude/
+      worktrees/hl-call/frontend/node_modules": workspace hoist directory is
+      not a real directory
+
+[WARN] The install that runs before scripts failed, so your node_modules may be out of sync with your lockfile. Set "verifyDepsBeforeRun: false" to skip this install.
+[test-env] stack already running; leaving it alone afterwards
+[test-env] 3 participants in !cYBGh3vUCO5JbR9ZROMsSQIKkfEQO6fbYvpYxfNGMP0
+
+Running 1 test using 1 worker
+
+  room !cYBGh3vUCO5JbR9ZROMsSQIKkfEQO6fbYvpYxfNGMP0
+[fetch] Downloading Element Web v1.12.25 from https://github.com/element-hq/element-web/releases/download/v1.12.25/element-v1.12.25.tar.gz
+  % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
+                                 Dload  Upload  Total   Spent   Left   Speed
+  0      0   0      0   0      0      0      0                              0  0      0   0      0   0      0      0      0                              0  0      0   0      0   0      0      0      0                              0
+  0      0   0      0   0      0      0      0                              0 91 38.55M  91 35.20M   0      0 24.99M      0   00:01   00:01         35.18M100 38.55M 100 38.55M   0      0 26.21M      0   00:01   00:01         35.18M100 38.55M 100 38.55M   0      0 26.21M      0   00:01   00:01         35.18M100 38.55M 100 38.55M   0      0 26.21M      0   00:01   00:01         35.18M
+[fetch] Element Web v1.12.25 is in test-env/element-web/
+  [@tester2:localhost] loading the room
+  [@tester2:localhost] opening the call
+  [@tester2:localhost] widget loaded; waiting for the lobby
+  [@tester2:localhost] join clicked; waiting to be in the call
+  [@tester2:localhost] in the call
+  [@tester3:localhost] loading the room
+  [@tester3:localhost] opening the call
+  [@tester3:localhost] widget loaded; waiting for the lobby
+  [@tester3:localhost] join clicked; waiting to be in the call
+  [@tester3:localhost] in the call
+
+  ┌─ the other side is in the call ─────────────────────────────
+  │ room     !cYBGh3vUCO5JbR9ZROMsSQIKkfEQO6fbYvpYxfNGMP0
+  │ joined   @tester2:localhost
+  │ joined   @tester3:localhost
+  │
+  │ Now run `just dev`, sign in as tester1 (test-password-1)
+  │ and join the video call in the same room.
+  │
+  │ These participants publish a continuous 440Hz tone, not Chromium's
+  │ own fake microphone -- that one is a pulsed beep, so a gap in it means
+  │ nothing. With a solid tone, any gap you hear is real.
+  │
+  │ Below, each line is what these participants can hear. If Elementium
+  │ publishes audio they can use, the count goes up when it joins.
+  └─────────────────────────────────────────────────────────────
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/2 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 2/2 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester2:localhost: hears 1/1 streams; keys from [@tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]
+  @tester3:localhost: hears 1/1 streams; keys from [@tester1:localhost:WYVSIIOLPC, @tester2:localhost:KUACAGIEZU, @tester3:localhost:ISOTMBCBWP]

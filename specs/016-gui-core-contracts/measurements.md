@@ -348,3 +348,62 @@ XVFB=$(command -v Xvfb) SWAY=$(command -v sway) ./test-env/measure-footprint-idl
 ```
 
 Raw data: `measurements/headless-iced-wake.csv`, `measurements/bevy-iced-wake.csv`, `measurements/iced-wake.csv`, `measurements/summary-iced-wake.json`, `measurements/iced-wake-gpu.csv`, `measurements/summary-iced-wake-gpu.json`, `measurements/summary-iced-wake-gpu-check.json` (the 60 s check, with the adapter and render nodes).
+
+## Headless test call with the Bevy-free `photon-headless` (2026-12-17, Alison approved the run)
+
+The in-call part above measured `photon-headless` when it was still a bin inside the Bevy app crate. It is now a crate of its own that drives `photon-core` through `photon-native`, with no Bevy linked (the release binary holds no `bevy_` or `elementium_app` symbol). This short run checks that it really joins a call and carries media, and gives its footprint next to the old numbers.
+
+### Method
+
+- Harness and setup as in the in-call part: `test-env/measure-footprint-call.py --only headless --secs 180`, the same peers (`tester2` and `tester3` in Chromium, each publishing a tone), `tester1` with 200 provisioned rooms, signed in once by `photon-bevy` on a private Xvfb to seed the session.
+- Binaries: `photon-headless` and `photon-bevy` (seed only) at `3c447df9`, release, `--features test-control`.
+- Window: join, confirm the remote participants, 60 s warm-up, then **180 s** sampled every 10 s (18 samples). The earlier run sampled 600 s; this one is short on purpose.
+- Sound safety unchanged: private HOME, XDG dirs and `XDG_RUNTIME_DIR` per process tree, dead D-Bus, no PulseAudio or PipeWire, ALSA playback to the null device, Chromium muted with fake devices. 7 `/dev/snd` scans of 17 to 18 processes each, zero hits. Nothing played.
+- Media counters come from the client's periodic `call diagnostics` line.
+- Raw data: `measurements/core-call-headless.csv`, `measurements/core-call-summary.json` (every `/dev/snd` scan), `measurements/core-call-headless.log.txt` (last 300 lines), `measurements/core-call-peers.log.txt`.
+
+### Result
+
+The call reached `connected` and stayed there to the end of the window. Both remote participants were in it (the binary's own count now includes its own member, so it prints `participants=3`; the diagnostics list `tester2` and `tester3`).
+
+Media, from the last diagnostics line before the window closed:
+
+| | frames |
+|---|---|
+| Sent camera (VA-API H.264 encode, about 17 fps) | 3592 captured, 3787 encoded |
+| Sent microphone (tone file) | 11853 captured and encoded |
+| Received from each remote participant, video | 4723 received = decrypted = decoded |
+| Received from each remote participant, audio | 11802 received = decrypted = decoded |
+
+Decrypt failures: 0 for both participants. The peers' own report matches the earlier run: `tester3` hears 2/2 streams, `tester2` hears 1/2 (the key matter noted in the in-call part).
+
+Footprint, next to the earlier in-call headless:
+
+| | headless in call, 2026-12-14 (bin in the Bevy crate, 600 s) | headless in call, 2026-12-17 (own crate, 180 s) |
+|---|---|---|
+| RSS median / max | 207.4 / 207.5 MB | 153.9 / 154.0 MB (153920 / 154020 KiB) |
+| PSS median / max | 170.1 / 170.2 MB | 140.7 / 140.8 MB (140715 / 140814 KiB) |
+| Threads median / max | 63 / 63 | 29 / 29 |
+| CPU%, whole window | 11.11 | 8.16 |
+| CPU%, per 10 s interval median / max | 11.2 / 11.7 | 8.2 / 8.4 |
+
+### Reading it
+
+- The Bevy-free build joins, sends camera and microphone, and receives, decrypts and decodes both participants' audio and video with no failures.
+- In the call it uses about 154 MB RSS, 53 MB (26%) less than the old bin, and 34 fewer threads. It is now close to the 150 MB idle target while in a call.
+- CPU fell from about 11% to 8% of one core. The window was shorter and the machine busier (below), so read that as "no worse", not as a measured gain.
+
+### What is unfair or different
+
+- 180 s against 600 s. RSS was flat across the 18 samples (max 0.1 MB over the median), so the short window is unlikely to hide growth, but it is not proof.
+- The camera was encoded on the GPU (VA-API) here; the earlier diagnostics show the same encoder kind, so the encode path is like for like.
+- Load average 16.1 at the start (other builds on the machine) and 5.3 at the end; the earlier run started at 2.0.
+- One run, one machine.
+
+### Re-run
+
+```
+MEASURE_FOOTPRINT_SH=$PWD/scripts/measure-footprint.sh XVFB=<path to Xvfb> \
+  ./test-env/measure-footprint-call.py --bin-dir <dir with photon-headless and photon-bevy> \
+  --out <dir> --only headless --secs 180
+```
