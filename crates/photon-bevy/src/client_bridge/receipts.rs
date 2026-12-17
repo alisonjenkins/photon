@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use photon_api::Millis;
 use photon_api::timeline::{MarkRead, TimelineApi, TimelineError};
 
-use super::{AuthState, BridgeSet, ClientHandle};
+use super::{BridgeSet, ClientHandle, SessionShown};
 use crate::client_port::ClientPortError;
 use crate::runtime::AsyncBridge;
 
@@ -44,7 +44,7 @@ fn millis(elapsed: Duration) -> Millis {
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 #[tracing::instrument(name = "client_bridge.mark_read", skip_all)]
 fn mark_open_room_read(
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     windows: Query<&Window>,
     mut receipts: ResMut<ReadReceiptState>,
     client: Res<ClientHandle>,
@@ -52,7 +52,7 @@ fn mark_open_room_read(
     time: Res<Time<Real>>,
     next: Option<ResMut<crate::redraw::NextFrame>>,
 ) {
-    let signed_in = matches!(*auth, AuthState::SignedIn(_));
+    let signed_in = shown.is_signed_in();
     let core = client.core();
     let vm = core.timeline().snapshot();
     let room_id = vm

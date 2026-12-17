@@ -13,7 +13,7 @@ use bevy::ui::UiTargetCamera;
 use bevy::window::PrimaryWindow;
 
 use super::{Clicked, CloseSettings, Part, SettingsScreen, apply, click, targets};
-use crate::client_bridge::AuthState;
+use crate::client_bridge::SessionShown;
 use crate::frontend::{BevyFrontend, ShownSettings};
 use crate::settings::{Control, Page, Row, SettingEdited};
 use crate::ui::fit::{RefreshMaterial, resize_image};
@@ -153,10 +153,10 @@ fn spawn_view(
 #[allow(clippy::needless_pass_by_value)]
 fn show_when_open(
     panels: Res<OpenPanels>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     mut quads: Query<&mut Visibility, (With<SettingsQuad>, With<PanelQuad>)>,
 ) {
-    let wanted = if panels.settings && matches!(*auth, AuthState::SignedIn(_)) {
+    let wanted = if panels.settings && shown.is_signed_in() {
         Visibility::Inherited
     } else {
         Visibility::Hidden

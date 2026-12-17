@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy::ui::UiTargetCamera;
 
 use super::{VerificationSelection, direct_person, view_model_with};
-use crate::client_bridge::{AuthState, RoomOpenState, VerificationFlow};
+use crate::client_bridge::{RoomOpenState, SessionShown, VerificationFlow};
 use crate::frontend::ShownRooms;
 use crate::ui::focus::OpenPanels;
 use crate::ui::layout;
@@ -115,11 +115,11 @@ fn show_text(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_when_open(
-    auth: Res<AuthState>,
+    session: Res<SessionShown>,
     panels: Res<OpenPanels>,
     mut quads: Query<&mut Visibility, (With<VerificationQuad>, With<PanelQuad>)>,
 ) {
-    let shown = panels.verification && matches!(*auth, AuthState::SignedIn(_));
+    let shown = panels.verification && session.is_signed_in();
     let wanted = if shown {
         Visibility::Inherited
     } else {

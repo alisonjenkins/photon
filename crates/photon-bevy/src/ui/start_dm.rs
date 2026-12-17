@@ -13,7 +13,7 @@ use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::text::EditableText;
 
-use crate::client_bridge::{AuthState, ClientHandle, StartDmRequested};
+use crate::client_bridge::{ClientHandle, SessionShown, StartDmRequested};
 use crate::frontend::ShownRooms;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
@@ -136,7 +136,7 @@ fn shortcut_and_escape(
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn open_dialog(
     mut requests: MessageReader<OpenStartDmRequested>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
@@ -156,7 +156,7 @@ fn open_dialog(
     {
         return;
     }
-    if !matches!(*auth, AuthState::SignedIn(_)) || panels.gate != GateStops::Open {
+    if !shown.is_signed_in() || panels.gate != GateStops::Open {
         return;
     }
     panels.start_dm = true;

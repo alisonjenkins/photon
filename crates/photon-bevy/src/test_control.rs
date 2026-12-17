@@ -54,6 +54,7 @@ use elementium_client::{
 };
 use futures_channel::oneshot;
 use photon_api::rooms::{RoomRow, UnreadBadge};
+use photon_api::session::SessionState;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
@@ -575,10 +576,24 @@ fn room_entry(room: &RoomRow) -> RoomEntry {
     }
 }
 
+/// The status fields the control reply reports for the shown session.
+fn session_status(session: &SessionShown) -> (bool, Option<String>, &'static str) {
+    match &session.vm().state {
+        SessionState::SignedOut | SessionState::Failed(_) => (false, None, "signed_out"),
+        SessionState::SigningIn => (false, None, "signing_in"),
+        SessionState::SignedIn => (
+            true,
+            session.user().map(|user| user.user_id.to_string()),
+            "signed_in",
+        ),
+        SessionState::SigningOut => (false, None, "signing_out"),
+    }
+}
+
 /// Read the app's state resources into a snapshot.
 #[must_use]
 pub fn snapshot(world: &World) -> StateSnapshot {
-    let auth = world.resource::<AuthState>();
+    let session = world.resource::<SessionShown>();
     let shown = world.resource::<BevyFrontend>().shown_rooms();
     let rooms = shown.state();
     let open = world.resource::<RoomOpenState>();
@@ -586,12 +601,7 @@ pub fn snapshot(world: &World) -> StateSnapshot {
     let encryption = world.resource::<RecoveryFlow>();
     let verification = world.resource::<VerificationFlow>();
 
-    let (signed_in, user_id, auth_name) = match auth {
-        AuthState::SignedOut => (false, None, "signed_out"),
-        AuthState::SigningIn => (false, None, "signing_in"),
-        AuthState::SignedIn(info) => (true, Some(info.user_id.clone()), "signed_in"),
-        AuthState::SigningOut => (false, None, "signing_out"),
-    };
+    let (signed_in, user_id, auth_name) = session_status(session);
     let sync = if !signed_in {
         "not_started"
     } else if rooms.list_failure.is_some() {
@@ -960,11 +970,8 @@ fn frames(world: &mut World, clear: bool) -> Started {
 }
 
 fn start(world: &mut World, command: Command) -> Result<Started, ControlError> {
-    let (signed_out, busy) = match world.resource::<AuthState>() {
-        AuthState::SignedOut => (true, false),
-        AuthState::SigningIn | AuthState::SigningOut => (false, true),
-        AuthState::SignedIn(_) => (false, false),
-    };
+    let session = world.resource::<SessionShown>();
+    let (signed_out, busy) = (session.is_signed_out(), session.is_busy());
     let signed_in = !signed_out && !busy;
     match command {
         Command::State => Ok(Started::Done(
@@ -1100,13 +1107,16 @@ fn poll_share_started(world: &World) -> Option<Reply> {
 /// Settle a sign-in once the app is signed in, or signed out after a failure. An error written
 /// after `since` is this attempt's, even when the busy state came and went between two frames.
 fn poll_sign_in(world: &World, seen_busy: &mut bool, since: Tick) -> Option<Reply> {
-    match world.resource::<AuthState>() {
-        AuthState::SigningIn => {
+    let session = world.resource::<SessionShown>();
+    match &session.vm().state {
+        SessionState::SigningIn => {
             *seen_busy = true;
             None
         }
-        AuthState::SignedIn(info) => Some(Ok(json!({ "user_id": info.user_id }))),
-        AuthState::SignedOut => {
+        SessionState::SignedIn => Some(Ok(json!({
+            "user_id": session.user().map(|user| user.user_id.to_string())
+        }))),
+        SessionState::SignedOut | SessionState::Failed(_) => {
             let error = world.resource_ref::<SignInError>();
             let failed_since = error.0.is_some()
                 && error
@@ -1121,7 +1131,7 @@ fn poll_sign_in(world: &World, seen_busy: &mut bool, since: Tick) -> Option<Repl
                 ToString::to_string,
             ))))
         }
-        AuthState::SigningOut => None,
+        SessionState::SigningOut => None,
     }
 }
 

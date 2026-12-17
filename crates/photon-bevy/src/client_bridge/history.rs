@@ -6,7 +6,7 @@
 use bevy::prelude::*;
 use photon_api::timeline::{TimelineApi, TimelineError};
 
-use super::{AuthState, BridgeSet, ClientHandle, RoomOpenState, TimelineState, mirror_rows};
+use super::{BridgeSet, ClientHandle, RoomOpenState, SessionShown, TimelineState, mirror_rows};
 use crate::client_port::ClientPortError;
 use crate::runtime::AsyncBridge;
 
@@ -46,13 +46,13 @@ impl Plugin for HistoryBridgePlugin {
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn mirror_history(
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     open: Res<RoomOpenState>,
     client: Res<ClientHandle>,
     mut timeline: ResMut<TimelineState>,
     mut history: ResMut<HistoryState>,
 ) {
-    let signed_in = matches!(*auth, AuthState::SignedIn(_));
+    let signed_in = shown.is_signed_in();
     // The core can change between the frame's copy of the rows and here (a load of older
     // history finishes on another thread); "at the start" over rows from before the page
     // would say they are all there is. So the rows are brought up to date first, and the
@@ -134,9 +134,11 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use elementium_client::fake::FakeClient;
     use photon_api::RoomId;
+    use photon_api::UserId;
+    use photon_api::session::{SessionState, SessionVm, UserSummary};
     use photon_api::timeline::TimelineVm;
     use photon_core::FakePort;
-    use photon_core::client_port::{AccountInfo, OpenedRoom};
+    use photon_core::client_port::OpenedRoom;
 
     use super::*;
 
@@ -153,9 +155,12 @@ mod tests {
         });
         let mut world = World::new();
         world.insert_resource(client);
-        world.insert_resource(AuthState::SignedIn(AccountInfo {
-            user_id: "@me:example.org".to_owned(),
-            session_id: elementium_types::CorrelationId::new(),
+        world.insert_resource(SessionShown::from_vm(SessionVm {
+            state: SessionState::SignedIn,
+            user: Some(UserSummary {
+                user_id: UserId::new("@me:example.org"),
+                session_id: elementium_client::CorrelationId::new(),
+            }),
         }));
         world.insert_resource(RoomOpenState::Open(OpenedRoom {
             room_id: ROOM.to_owned(),

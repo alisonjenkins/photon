@@ -7,7 +7,7 @@ use bevy::post_process::bloom::{Bloom, BloomPrefilter};
 use bevy::prelude::*;
 
 use super::{Photon, beam_pulse, photon_pose, prism_rotation};
-use crate::client_bridge::AuthState;
+use crate::client_bridge::SessionShown;
 use crate::ui::fit::FitToView;
 use crate::ui::layout;
 use crate::ui::logo::{LOGO_CROP, logo_image};
@@ -263,7 +263,7 @@ fn spawn_logo(
     reason = "the filters keep the four transform queries disjoint"
 )]
 fn animate(
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     next: Option<ResMut<crate::redraw::NextFrame>>,
     time: Res<Time>,
     mut photons: Query<(&PhotonOf, &mut Transform), (Without<Prism>, Without<Ring>, Without<Beam>)>,
@@ -273,7 +273,7 @@ fn animate(
 ) {
     // Behind the chat the photons hold still: moving them would mean drawing every frame
     // for as long as the app is open, which is most of a laptop's battery.
-    if !signed_out(&auth) {
+    if !signed_out(&shown) {
         return;
     }
     if let Some(mut next) = next {
@@ -297,22 +297,22 @@ fn animate(
     }
 }
 
-const fn signed_out(auth: &AuthState) -> bool {
-    !matches!(auth, AuthState::SignedIn(_))
+const fn signed_out(shown: &SessionShown) -> bool {
+    !shown.is_signed_in()
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn show_only_when_signed_out(auth: Res<AuthState>, mut shown: Query<&mut Visibility, Shown>) {
-    if !auth.is_changed() {
+fn show_only_when_signed_out(shown: Res<SessionShown>, mut marked: Query<&mut Visibility, Shown>) {
+    if !shown.is_changed() {
         return;
     }
-    let wanted = if signed_out(&auth) {
+    let wanted = if signed_out(&shown) {
         Visibility::Inherited
     } else {
         Visibility::Hidden
     };
-    for mut visibility in &mut shown {
+    for mut visibility in &mut marked {
         visibility.set_if_neq(wanted);
     }
 }
@@ -323,10 +323,10 @@ fn show_only_when_signed_out(auth: Res<AuthState>, mut shown: Query<&mut Visibil
 #[allow(clippy::needless_pass_by_value)]
 fn bloom_while_signed_out(
     mut commands: Commands,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     cameras: Query<(Entity, Has<Bloom>), SceneCamera>,
 ) {
-    let wanted = signed_out(&auth);
+    let wanted = signed_out(&shown);
     for (camera, has) in &cameras {
         if wanted && !has {
             commands.entity(camera).insert((
@@ -351,12 +351,13 @@ fn bloom_while_signed_out(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client_port::AccountInfo;
     use elementium_client::CorrelationId;
+    use photon_api::UserId;
+    use photon_api::session::{SessionState, SessionVm, UserSummary};
 
-    fn shown_after(auth: AuthState) -> (Visibility, Visibility) {
+    fn shown_after(shown: SessionShown) -> (Visibility, Visibility) {
         let mut app = App::new();
-        app.insert_resource(auth)
+        app.insert_resource(shown)
             .add_systems(Update, show_only_when_signed_out);
         let prism = app
             .world_mut()
@@ -377,12 +378,15 @@ mod tests {
 
     #[test]
     fn signed_in_hides_the_prism_and_keeps_the_photons() {
-        let auth = AuthState::SignedIn(AccountInfo {
-            user_id: "@someone:example.org".to_owned(),
-            session_id: CorrelationId::new(),
+        let shown = SessionShown::from_vm(SessionVm {
+            state: SessionState::SignedIn,
+            user: Some(UserSummary {
+                user_id: UserId::new("@someone:example.org"),
+                session_id: CorrelationId::new(),
+            }),
         });
         assert_eq!(
-            shown_after(auth),
+            shown_after(shown),
             (Visibility::Hidden, Visibility::Inherited)
         );
     }
@@ -390,7 +394,7 @@ mod tests {
     #[test]
     fn signed_out_shows_the_prism() {
         assert_eq!(
-            shown_after(AuthState::default()),
+            shown_after(SessionShown::default()),
             (Visibility::Inherited, Visibility::Inherited)
         );
     }

@@ -6,7 +6,7 @@ use bevy::ui::UiTargetCamera;
 
 use super::{DeviceChoice, DevicePicker, choice_label, choices};
 use crate::call::controls::ControlsStatus;
-use crate::client_bridge::AuthState;
+use crate::client_bridge::SessionShown;
 use crate::ui::fit::FitToView;
 use crate::ui::focus::OpenPanels;
 use crate::ui::layout::OVERLAY_Z;
@@ -174,11 +174,11 @@ fn show_rows(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_when_open(
-    auth: Res<AuthState>,
+    session: Res<SessionShown>,
     panels: Res<OpenPanels>,
     mut quads: Query<&mut Visibility, (With<PickerQuad>, With<PanelQuad>)>,
 ) {
-    let shown = panels.device_picker && matches!(*auth, AuthState::SignedIn(_));
+    let shown = panels.device_picker && session.is_signed_in();
     let wanted = if shown {
         Visibility::Inherited
     } else {

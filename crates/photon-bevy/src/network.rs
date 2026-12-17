@@ -17,7 +17,7 @@ use elementium_platform::{BoxAny, NetworkWatch};
 use photon_core::network::{NetworkSettle, Settle};
 
 use crate::call::controls::{CallControlMsg, CallControlRequest};
-use crate::client_bridge::{AuthState, BridgeSet, ClientHandle};
+use crate::client_bridge::{BridgeSet, ClientHandle, SessionShown};
 use crate::runtime::AsyncBridge;
 
 pub use photon_core::network::SETTLE;
@@ -89,7 +89,7 @@ struct WatchGuard(#[allow(dead_code, reason = "held only to keep the watch runni
 fn react_to_network_change(
     time: Res<Time<Real>>,
     mut changes: ResMut<NetworkChanges>,
-    auth: Option<Res<AuthState>>,
+    shown: Option<Res<SessionShown>>,
     client: Option<Res<ClientHandle>>,
     bridge: Option<Res<AsyncBridge>>,
     mut calls: MessageWriter<CallControlMsg>,
@@ -106,7 +106,7 @@ fn react_to_network_change(
         Settle::Wait(remaining) => remaining,
         Settle::Settled => {
             changes.acted = changes.acted.saturating_add(1);
-            let signed_in = auth.is_some_and(|auth| matches!(*auth, AuthState::SignedIn(_)));
+            let signed_in = shown.is_some_and(|shown| shown.is_signed_in());
             photon_core::network::settled(signed_in);
             if signed_in && let (Some(client), Some(bridge)) = (client, bridge) {
                 bridge.spawn(client.port().restart_sync(), |(), _world: &mut World| {});
