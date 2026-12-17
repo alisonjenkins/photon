@@ -5,6 +5,7 @@
 //! and hands it to the GUI generically. This is the skeleton: one struct that is a
 //! `PhotonCore`, which each migration step fills in.
 
+pub mod avatars;
 pub mod call;
 mod calls;
 pub mod client_port;
@@ -21,6 +22,7 @@ pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
 pub mod passphrase;
+pub mod picture;
 pub mod paths;
 pub mod present;
 pub mod room_label;
