@@ -6987,9 +6987,9 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "livekit-protocol"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce05f552e3afb7833330d2c46c46fe79efc5ad6192c25aa69a6c01053fdbce65"
+checksum = "8b72910dbc3e663a00d35fb3839d2bcfb41b37eeec666c9f8bfcc860f0833e6b"
 dependencies = [
  "pbjson",
  "pbjson-types",
