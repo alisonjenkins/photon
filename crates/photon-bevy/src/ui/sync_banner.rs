@@ -6,45 +6,34 @@
 
 mod view;
 
-use std::time::Duration;
-
 use bevy::prelude::*;
-use elementium_client::SyncStatus;
+use photon_core::sync_retry::SyncMonitor;
 
 use crate::client_bridge::{BridgeSet, ClientHandle, SessionShown};
 use crate::runtime::AsyncBridge;
 
-pub use photon_core::sync_retry::{FIRST_RETRY_DELAY, MAX_RETRY_DELAY, retry_delay};
+pub use photon_core::sync_retry::{
+    FIRST_RETRY_DELAY, MAX_RETRY_DELAY, SyncConnection, SyncRetry, banner_text, retry_delay,
+};
 pub use view::SyncBannerViewPlugin;
 
-/// Where sync stands, as the banner shows it.
+/// Where sync stands and when a failed one restarts: the core's [`SyncMonitor`], as a resource.
+///
+/// Marked changed only when the connection does, so the banner redraws only then.
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
-pub enum SyncConnection {
-    /// Syncing, or not signed in: no banner.
-    #[default]
-    Connected,
-    /// The homeserver cannot be reached; sync keeps trying by itself.
-    Offline,
-    /// Sync stopped with an error; the app starts it again after [`retry_delay`].
-    Failed { message: String },
-}
+pub struct SyncState(SyncMonitor);
 
-/// The restarts of a failed sync.
-#[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
-pub struct SyncRetry {
-    /// Restarts since sync last worked.
-    pub attempt: u32,
-    /// When the next restart is due, on the real clock; `None` when none is planned.
-    pub due: Option<Duration>,
-}
+impl SyncState {
+    /// Where sync stands.
+    #[must_use]
+    pub const fn connection(&self) -> &SyncConnection {
+        self.0.connection()
+    }
 
-/// What the banner says, or `None` when it is hidden.
-#[must_use]
-pub fn banner_text(connection: &SyncConnection) -> Option<String> {
-    match connection {
-        SyncConnection::Connected => None,
-        SyncConnection::Offline => Some("Can't reach the homeserver. Reconnecting…".to_owned()),
-        SyncConnection::Failed { message } => Some(format!("Sync stopped: {message}. Retrying…")),
+    /// The restarts of a failed sync.
+    #[must_use]
+    pub const fn retry(&self) -> &SyncRetry {
+        self.0.retry()
     }
 }
 
@@ -54,14 +43,12 @@ pub struct SyncBannerPlugin;
 
 impl Plugin for SyncBannerPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<SyncConnection>()
-            .init_resource::<SyncRetry>()
-            .add_systems(
-                Update,
-                (poll_sync_status, restart_failed_sync)
-                    .chain()
-                    .after(BridgeSet),
-            );
+        app.init_resource::<SyncState>().add_systems(
+            Update,
+            (poll_sync_status, restart_failed_sync)
+                .chain()
+                .after(BridgeSet),
+        );
     }
 }
 
@@ -71,32 +58,22 @@ fn poll_sync_status(
     shown: Res<SessionShown>,
     client: Res<ClientHandle>,
     time: Res<Time<Real>>,
-    mut connection: ResMut<SyncConnection>,
-    mut retry: ResMut<SyncRetry>,
+    mut state: ResMut<SyncState>,
 ) {
-    if !shown.is_signed_in() {
-        connection.set_if_neq(SyncConnection::Connected);
-        retry.set_if_neq(SyncRetry::default());
-        return;
-    }
-    while let Some(status) = client.port().poll_sync_status() {
-        tracing::info!(?status, "sync status changed");
-        match status {
-            SyncStatus::Idle | SyncStatus::Running => {
-                connection.set_if_neq(SyncConnection::Connected);
-                retry.set_if_neq(SyncRetry::default());
-            }
-            SyncStatus::Offline => {
-                connection.set_if_neq(SyncConnection::Offline);
-                retry.due = None;
-            }
-            SyncStatus::Error { message } => {
-                connection.set_if_neq(SyncConnection::Failed { message });
-                if retry.due.is_none() {
-                    retry.due = Some(time.elapsed().saturating_add(retry_delay(retry.attempt)));
-                }
-            }
+    let before = state.connection().clone();
+    if shown.is_signed_in() {
+        while let Some(status) = client.port().poll_sync_status() {
+            tracing::info!(?status, "sync status changed");
+            state
+                .bypass_change_detection()
+                .0
+                .on_status(status, time.elapsed());
         }
+    } else {
+        state.bypass_change_detection().0.reset();
+    }
+    if *state.connection() != before {
+        state.set_changed();
     }
 }
 
@@ -106,24 +83,17 @@ fn restart_failed_sync(
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
     time: Res<Time<Real>>,
-    connection: Res<SyncConnection>,
-    mut retry: ResMut<SyncRetry>,
+    mut state: ResMut<SyncState>,
     next: Option<ResMut<crate::redraw::NextFrame>>,
 ) {
-    if !matches!(*connection, SyncConnection::Failed { .. }) {
-        return;
-    }
     let now = time.elapsed();
-    if let (Some(due), Some(mut next)) = (retry.due, next) {
+    let state = state.bypass_change_detection();
+    if let (Some(wake), Some(mut next)) = (state.0.wake_in(now), next) {
         // Wake for the retry even if nothing else happens until then.
-        next.within(due.saturating_sub(now));
+        next.within(wake);
     }
-    if retry.due.is_none_or(|due| now < due) {
-        return;
+    if let Some(attempt) = state.0.restart_due(now) {
+        tracing::info!(attempt, "restarting failed sync");
+        bridge.run(client.port().restart_sync());
     }
-    tracing::info!(attempt = retry.attempt, "restarting failed sync");
-    bridge.run(client.port().restart_sync());
-    retry.attempt = retry.attempt.saturating_add(1);
-    // Still failed after this restart means the next one waits longer.
-    retry.due = Some(now.saturating_add(retry_delay(retry.attempt)));
 }

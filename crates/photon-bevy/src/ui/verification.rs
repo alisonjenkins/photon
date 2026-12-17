@@ -15,7 +15,7 @@ mod view;
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use elementium_client::VerificationState;
-use photon_api::rooms::{RoomKind, RoomRow};
+use photon_api::rooms::RoomRow;
 
 use crate::client_bridge::{
     RoomOpenState, SessionShown, StartVerificationRequested, VerificationCommandRequested,
@@ -26,6 +26,7 @@ use crate::frontend::ShownRooms;
 use crate::ui::focus::{FocusSet, FocusStop, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
 
+pub use photon_core::verify_user::DirectPerson;
 pub use view::VerificationViewPlugin;
 
 /// Something the user can do in the panel.
@@ -159,26 +160,14 @@ fn session_view(session: &VerificationSession) -> VerificationView {
     VerificationView { lines, actions }
 }
 
-/// The other person in the open direct message, whom the panel can offer to verify.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DirectPerson {
-    pub room_id: String,
-    pub name: String,
-}
-
 /// The person to offer, when the open room is a direct message.
 #[must_use]
 pub fn direct_person(open: &RoomOpenState, rooms: &[RoomRow]) -> Option<DirectPerson> {
-    let RoomOpenState::Open(opened) = open else {
-        return None;
+    let opened = match open {
+        RoomOpenState::Open(opened) => Some(opened.room_id.as_str()),
+        _ => None,
     };
-    rooms
-        .iter()
-        .find(|room| room.id.as_str() == opened.room_id && room.kind == RoomKind::Direct)
-        .map(|room| DirectPerson {
-            room_id: room.id.as_str().to_owned(),
-            name: room.name.to_string(),
-        })
+    photon_core::verify_user::direct_person(opened, rooms)
 }
 
 /// What to show for `flow`, with no direct message open.

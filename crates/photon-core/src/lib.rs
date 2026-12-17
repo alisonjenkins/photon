@@ -25,6 +25,7 @@ pub mod passphrase;
 pub mod picture;
 pub mod paths;
 pub mod present;
+pub mod rail;
 pub mod room_label;
 pub mod room_panel;
 pub mod room_step;
@@ -42,6 +43,7 @@ pub mod store_lock;
 pub mod sync_retry;
 pub mod strings;
 pub mod timeline;
+pub mod verify_user;
 mod unread;
 pub mod watch_calm;
 
