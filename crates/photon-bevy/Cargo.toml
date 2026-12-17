@@ -289,10 +289,6 @@ name = "ui_verify_user"
 required-features = ["fake"]
 
 [[test]]
-name = "call_reconnect"
-required-features = ["fake"]
-
-[[test]]
 name = "share_reconnect"
 required-features = ["fake"]
 
