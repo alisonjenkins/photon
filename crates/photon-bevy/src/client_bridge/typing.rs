@@ -80,6 +80,6 @@ fn send_typing(
             tracing::debug!(%room_id, "typing notice for a room that is not open");
             continue;
         }
-        bridge.spawn(core.set_typing(*typing), |(), _| {});
+        bridge.run(core.set_typing(*typing));
     }
 }
