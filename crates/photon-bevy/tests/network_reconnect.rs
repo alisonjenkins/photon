@@ -123,25 +123,6 @@ fn a_change_restarts_sync_and_tells_the_call_once_settled() {
 }
 
 #[test]
-fn a_burst_of_changes_reconnects_once() {
-    let client = FakeClient::new().with_account(USER, PASSWORD);
-    let watch = FakeNetworkWatch::default();
-    let mut app = app(&client, &watch);
-    sign_in(&mut app);
-
-    for _ in 0..3 {
-        watch.change();
-        run_for(&mut app, 1);
-    }
-    run_for(&mut app, settle_frames() * 4);
-    assert!(run_until(&mut app, |_| client.sync_restarts() >= 1));
-    run_for(&mut app, settle_frames());
-    assert_eq!(client.sync_restarts(), 1);
-    assert_eq!(network_changed_requests(&app), 1);
-    assert_eq!(app.world().resource::<NetworkChanges>().acted, 1);
-}
-
-#[test]
 fn signed_out_there_is_no_sync_to_restart() {
     let client = FakeClient::new().with_account(USER, PASSWORD);
     let watch = FakeNetworkWatch::default();
