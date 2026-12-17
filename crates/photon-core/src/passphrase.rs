@@ -108,6 +108,7 @@ impl Attempt {
 pub struct Gate {
     stage: Stage,
     error: Option<GateError>,
+    restore_taken: bool,
 }
 
 impl Default for Gate {
@@ -122,6 +123,7 @@ impl Gate {
         Self {
             stage: Stage::Checking,
             error: None,
+            restore_taken: false,
         }
     }
 
@@ -138,6 +140,23 @@ impl Gate {
     #[must_use]
     pub const fn is_open(&self) -> bool {
         matches!(self.stage, Stage::Open)
+    }
+
+    /// The sign-in form may act only once the store is open: its session could not be saved
+    /// before then.
+    #[must_use]
+    pub const fn allows_sign_in(&self) -> bool {
+        self.is_open()
+    }
+
+    /// True exactly once, when the store is open: the saved session is restored then and not
+    /// at start-up, because it is sealed under the passphrase.
+    pub const fn take_restore(&mut self) -> bool {
+        if self.is_open() && !self.restore_taken {
+            self.restore_taken = true;
+            return true;
+        }
+        false
     }
 
     /// The store answered whether it exists.
