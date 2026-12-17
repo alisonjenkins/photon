@@ -2,6 +2,8 @@
 //! iced runtime's part, played by hand.
 #![allow(dead_code, clippy::expect_used)]
 
+pub mod keyboard;
+
 use std::sync::Arc;
 
 use elementium_client::fake::FakeClient;
@@ -70,7 +72,10 @@ pub fn click(shell: &mut Shell<FakeCore>, label: &str) {
     let messages: Vec<Message> = {
         let mut ui = simulator(shell.view());
         let clicked = ui.click(label).is_ok();
-        assert!(clicked, "the window has nothing to click labelled {label:?}");
+        assert!(
+            clicked,
+            "the window has nothing to click labelled {label:?}"
+        );
         ui.into_messages().collect()
     };
     for message in messages {
