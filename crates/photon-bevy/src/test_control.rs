@@ -34,7 +34,7 @@
 //! A reply is `{"ok":true,...}` or `{"ok":false,"error":"<text>"}`. A command that waits
 //! (sign in, open, send, join, leave) gives up after [`COMMAND_TIMEOUT`] with an error reply.
 //!
-//! Commands go through the messages the UI itself writes ([`SignInRequested`],
+//! Commands go through the calls and messages the UI itself makes ([`SessionControl`],
 //! [`OpenRoomRequested`], [`SendMessageRequested`], [`CallJoinRequested`],
 //! [`CallControlRequest::Leave`]); there is no second path to the client.
 //! The password is validated and wrapped as the sign-in form does and is never logged.
@@ -46,8 +46,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
-use bevy::prelude::*;
 use bevy::ecs::change_detection::Tick;
+use bevy::prelude::*;
 use elementium_client::{
     BackupStatus, Decryption, ItemBody, ItemContent, OlderHistory, RecoveryKey, RecoveryStatus,
     VerificationState,
@@ -64,8 +64,8 @@ use crate::call::state::CallState;
 use crate::call::{CallJoinRequested, CoreCallStatus};
 use crate::client_bridge::{
     AuthState, BridgeSet, OpenRoomRequested, OutgoingState, RecoveryFlow, RestoreRecoveryRequested,
-    RoomOpenState, SendMessageRequested, SessionShown, SetupRecoveryRequested, SignInError,
-    SignInRequested, TimelineState, VerificationFlow,
+    RoomOpenState, SendMessageRequested, SessionControl, SessionShown, SetupRecoveryRequested,
+    SignInError, SignInRequested, TimelineState, VerificationFlow,
 };
 use crate::client_port::PasswordSignIn;
 use crate::frontend::BevyFrontend;
@@ -805,12 +805,22 @@ struct Pending {
 /// What a waiting command is waiting for.
 enum Wait {
     /// `since`: the tick the request was sent at; a later write of the error is this attempt's.
-    SignIn { since: Tick },
+    SignIn {
+        since: Tick,
+    },
     SetupRecovery,
-    RestoreRecovery { restored_before: u64 },
-    OpenRoom { room_id: String },
-    Send { sent_before: u64 },
-    Join { room_id: String },
+    RestoreRecovery {
+        restored_before: u64,
+    },
+    OpenRoom {
+        room_id: String,
+    },
+    Send {
+        sent_before: u64,
+    },
+    Join {
+        room_id: String,
+    },
     Leave,
     StartScreenShare,
     StopScreenShare,
@@ -1004,7 +1014,8 @@ fn start(world: &mut World, command: Command) -> Result<Started, ControlError> {
                 return Err(ControlError::AlreadySignedIn);
             }
             let since = world.change_tick();
-            world.write_message(SignInRequested(request));
+            SessionControl::apply(world, |control| control.sign_in_password(request))
+                .map_err(|error| ControlError::SignIn(error.to_string()))?;
             Ok(Started::Wait(Wait::SignIn { since }))
         }
         Command::OpenRoom { room_id } => {

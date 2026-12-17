@@ -17,9 +17,9 @@ use std::time::{Duration, Instant};
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use photon_bevy::client_bridge::{
-    AuthState, AutoRestoreRequested, ClientHandle, SignInRequested,
-};
+use elementium_client::fake::FakeClient;
+use elementium_platform::BoxFuture;
+use photon_bevy::client_bridge::{AuthState, ClientHandle, SignInRequested};
 use photon_bevy::client_port::{FakePort, Password};
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
@@ -29,8 +29,6 @@ use photon_bevy::ui::passphrase::{
     ForgetSavedSession, PassphraseField, PassphraseGate, SubmitPassphrase, VaultHandle,
 };
 use photon_bevy::ui::sign_in::{SignInField, SubmitSignIn};
-use elementium_client::fake::FakeClient;
-use elementium_platform::BoxFuture;
 
 const PASSPHRASE: &str = "correct horse battery staple";
 
@@ -104,21 +102,25 @@ impl VaultPort for FakeVault {
     }
 }
 
-#[derive(Resource, Default)]
-struct Restores(u32);
+/// A client with a saved session, so a restore shows as a sign-in.
+fn saved_session_client() -> FakeClient {
+    let client = FakeClient::new().with_account("@saved:example.org", "pw");
+    bevy::tasks::block_on(client.sign_in_with_password("@saved:example.org", "pw")).unwrap();
+    client
+}
 
-fn count_restores(mut requests: MessageReader<AutoRestoreRequested>, mut seen: ResMut<Restores>) {
-    seen.0 += u32::try_from(requests.read().count()).unwrap();
+fn restored(app: &App) -> bool {
+    matches!(app.world().resource::<AuthState>(), AuthState::SignedIn(_))
 }
 
 fn app_over(vault: Option<&FakeVault>) -> App {
+    app_with(vault, FakeClient::new())
+}
+
+fn app_with(vault: Option<&FakeVault>, client: FakeClient) -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, RuntimePlugin, ChatLogicPlugin))
-        .insert_resource(ClientHandle::new(Arc::new(
-            FakePort::new(FakeClient::new()),
-        )))
-        .init_resource::<Restores>()
-        .add_systems(Update, count_restores);
+        .insert_resource(ClientHandle::new(Arc::new(FakePort::new(client))));
     if let Some(vault) = vault {
         app.insert_resource(VaultHandle(Arc::new(vault.clone())));
     }
@@ -293,20 +295,20 @@ fn forgetting_deletes_the_store_and_asks_for_a_new_passphrase() {
 #[test]
 fn the_saved_session_is_restored_once_and_only_after_the_store_opens() {
     let vault = FakeVault::with_saved(PASSPHRASE);
-    let mut app = app_over(Some(&vault));
+    let mut app = app_with(Some(&vault), saved_session_client());
     wait_for(&mut app, Stage::Ask(Mode::Unlock));
     for _ in 0..3 {
         app.update();
     }
-    assert_eq!(app.world().resource::<Restores>().0, 0);
+    assert!(!restored(&app));
 
     type_into(&mut app, PASSPHRASE, "");
     submit(&mut app);
     wait_for(&mut app, Stage::Open);
-    for _ in 0..3 {
-        app.update();
-    }
-    assert_eq!(app.world().resource::<Restores>().0, 1);
+    assert!(run_until(&mut app, |w| matches!(
+        w.resource::<AuthState>(),
+        AuthState::SignedIn(_)
+    )));
 }
 
 #[test]
@@ -472,10 +474,11 @@ fn opening_the_store_hands_the_keys_back_to_the_sign_in_form() {
 
 #[test]
 fn without_a_vault_there_is_no_prompt_and_the_form_is_not_held_back() {
-    let mut app = app_over(None);
+    let mut app = app_with(None, saved_session_client());
     for _ in 0..3 {
         app.update();
     }
     assert!(app.world().get_resource::<PassphraseGate>().is_none());
-    assert_eq!(app.world().resource::<Restores>().0, 0);
+    // The assembly restores at start-up; the chat logic alone asks for nothing.
+    assert!(!restored(&app));
 }
