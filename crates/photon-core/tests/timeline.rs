@@ -49,12 +49,18 @@ impl TimelineApi for Fake {
     fn pump(&self) {
         self.core.pump();
     }
+    fn parse_event_id(&self, text: &str) -> Option<photon_api::EventId> {
+        self.core.parse_event_id(text)
+    }
+    fn parse_user_id(&self, text: &str) -> Option<photon_api::UserId> {
+        self.core.parse_user_id(text)
+    }
     fn send(
         &self,
         session: &Session<SignedIn>,
-        text: String,
+        message: photon_api::timeline::OutgoingMessage,
     ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
-        self.core.send(session, text)
+        self.core.send(session, message)
     }
     fn load_older(&self) -> Option<BoxFuture<()>> {
         self.core.load_older()

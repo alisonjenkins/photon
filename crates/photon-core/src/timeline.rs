@@ -10,15 +10,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use elementium_client::{EventRef, ItemBody, ListDiff, TimelineItem, apply_diffs};
+use elementium_client::{EventRef, ItemBody, ListDiff, Mention, TimelineItem, apply_diffs};
 use photon_api::capabilities::CanRedact;
 use photon_api::session::{BoxFuture, Session, SignedIn};
-use photon_api::timeline::{MarkRead, TimelineApi, TimelineError, TimelineFailure, TimelineVm};
-use photon_api::{EventId, Millis, Observable, RoomId};
+use photon_api::timeline::{
+    MarkRead, OutgoingMessage, OutgoingStatus, TimelineApi, TimelineError, TimelineFailure,
+    TimelineVm,
+};
+use photon_api::{EventId, Millis, Observable, RoomId, UserId};
 use tracing::Instrument;
 
 use crate::client_port::{
-    ClientPortError, MessagesPort, ReceiptsPort, TimelineUpdate, TypingPort, TypingUpdate,
+    ClientPortError, MessagesPort, OutgoingText, ReceiptsPort, ThreadsPort, TimelineUpdate,
+    TypingPort, TypingUpdate,
 };
 use crate::unread::{self, Anchor};
 use crate::{Core, present, request_ui_wake};
@@ -49,6 +53,23 @@ pub fn latest_remote_event(items: &[TimelineItem]) -> Option<&str> {
         },
         _ => None,
     })
+}
+
+/// Text that names an event: `$id`.
+#[must_use]
+pub fn parse_event_id(text: &str) -> Option<EventId> {
+    text.strip_prefix('$')
+        .is_some_and(|id| !id.is_empty())
+        .then(|| EventId::new(text))
+}
+
+/// Text that names a user: `@local:server`.
+#[must_use]
+pub fn parse_user_id(text: &str) -> Option<UserId> {
+    text.strip_prefix('@')
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(local, server)| !local.is_empty() && !server.is_empty())
+        .then(|| UserId::new(text))
 }
 
 /// Where marking the open room read stands.
@@ -90,6 +111,8 @@ struct State {
     anchor: Anchor,
     /// How many messages the room list counted unread when the room was shown.
     unread_at_open: u64,
+    /// Kept across rooms: a send outlives the room it started in.
+    outgoing: OutgoingStatus,
     /// The rows last published, so an unchanged message keeps its strings.
     rows: present::RowCache,
 }
@@ -156,6 +179,7 @@ impl TimelineShared {
             new_messages_line,
             new_messages,
             failure: state.failure,
+            outgoing: state.outgoing.clone(),
         });
     }
 
@@ -179,6 +203,7 @@ impl TimelineShared {
             generation,
             room: room.map(str::to_owned),
             unread_at_open,
+            outgoing: std::mem::take(&mut state.outgoing),
             ..State::default()
         };
         self.publish(&mut state);
@@ -205,6 +230,47 @@ impl TimelineShared {
             room: state.room.clone()?,
             generation: state.generation,
         })
+    }
+
+    /// Record that a send has been asked for, so a GUI sees it pending at once.
+    fn send_asked(&self) {
+        let mut state = self.lock();
+        state.outgoing.pending = state.outgoing.pending.saturating_add(1);
+        self.publish(&mut state);
+    }
+
+    /// One send is no longer pending.
+    fn send_left(&self) {
+        let mut state = self.lock();
+        state.outgoing.pending = state.outgoing.pending.saturating_sub(1);
+        self.publish(&mut state);
+    }
+
+    /// Record how a send ended: either counted or the reason it failed.
+    fn send_done(
+        &self,
+        room: &str,
+        result: Result<(), ClientPortError>,
+    ) -> Result<(), TimelineError> {
+        let mut state = self.lock();
+        state.outgoing.pending = state.outgoing.pending.saturating_sub(1);
+        let outcome = match result {
+            Ok(()) => {
+                state.outgoing.sent = state.outgoing.sent.saturating_add(1);
+                state.outgoing.error = None;
+                Ok(())
+            }
+            Err(error) => {
+                tracing::warn!(room_id = %room, %error, cause = ?std::error::Error::source(&error), "message not sent");
+                let error = TimelineError::Failed {
+                    operation: "Sending the message",
+                };
+                state.outgoing.error = Some(error);
+                Err(error)
+            }
+        };
+        self.publish(&mut state);
+        outcome
     }
 
     /// The room open now, if any.
@@ -400,6 +466,35 @@ impl TimelineShared {
     }
 }
 
+/// A send that has been asked for and not yet finished. Dropping it, as when the future that
+/// holds it is dropped before it runs, takes the send out of the pending count.
+struct PendingSend(Option<Arc<TimelineShared>>);
+
+impl PendingSend {
+    fn begin(shared: Arc<TimelineShared>) -> Self {
+        shared.send_asked();
+        Self(Some(shared))
+    }
+
+    fn finish(
+        mut self,
+        room: &str,
+        result: Result<(), ClientPortError>,
+    ) -> Result<(), TimelineError> {
+        self.0
+            .take()
+            .map_or(Ok(()), |shared| shared.send_done(room, result))
+    }
+}
+
+impl Drop for PendingSend {
+    fn drop(&mut self) {
+        if let Some(shared) = self.0.take() {
+            shared.send_left();
+        }
+    }
+}
+
 /// What [`TimelineShared::begin_receipt`] decided.
 #[derive(Debug)]
 pub enum Receipting {
@@ -412,7 +507,7 @@ pub enum Receipting {
 ///
 /// The queues it drains and the requests it makes. Wider than the feature ports because paging
 /// back lives with the rooms port, which a shared handle does not forward.
-pub trait TimelinePort: MessagesPort + TypingPort + ReceiptsPort {
+pub trait TimelinePort: MessagesPort + ThreadsPort + TypingPort + ReceiptsPort {
     /// Load older history into the open room `room_id`; resolves `true` at the room's start.
     fn paginate_older(
         &self,
@@ -477,25 +572,41 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         self.timeline.pump(&self.port);
     }
 
+    fn parse_event_id(&self, text: &str) -> Option<EventId> {
+        parse_event_id(text)
+    }
+
+    fn parse_user_id(&self, text: &str) -> Option<UserId> {
+        parse_user_id(text)
+    }
+
     fn send(
         &self,
         _session: &Session<SignedIn>,
-        text: String,
+        message: OutgoingMessage,
     ) -> BoxFuture<Result<(), TimelineError>> {
         let Some(showing) = self.timeline.open() else {
             return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
         };
-        let sent = self.port.send_text(showing.room.clone(), text);
-        Box::pin(
-            async move {
-                sent.await.map_err(|error| {
-                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "message not sent");
-                    TimelineError::Failed {
-                        operation: "Sending the message",
-                    }
+        let sent = self.port.send_message(OutgoingText {
+            room_id: showing.room.clone(),
+            body: message.body,
+            thread_root: message.thread_root.map(|id| id.to_string()),
+            in_reply_to: message.in_reply_to.map(|id| id.to_string()),
+            mentions: message
+                .mentions
+                .into_iter()
+                .map(|span| Mention {
+                    user_id: span.user.to_string(),
+                    start: span.start,
+                    end: span.end,
                 })
-            }
-            .instrument(tracing::info_span!("timeline.send")),
+                .collect(),
+        });
+        let pending = PendingSend::begin(Arc::clone(&self.timeline));
+        Box::pin(
+            async move { pending.finish(&showing.room, sent.await) }
+                .instrument(tracing::info_span!("timeline.send")),
         )
     }
 
