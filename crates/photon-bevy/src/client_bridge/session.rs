@@ -15,9 +15,9 @@ use photon_api::session::{
 };
 
 use super::{
-    AuthState, AutoRestoreRequested, ClientHandle, LoadRoomList, RestoreRequested, SignInError,
-    SignInRequested, SignOutRequested, SsoPress, SsoSignInRequested, forget_signed_in_state,
-    sso_press,
+    AuthState, AutoRestoreRequested, ClientHandle, LoadRoomList, RestoreRequested, SessionShown,
+    SignInError, SignInRequested, SignOutRequested, SsoPress, SsoSignInRequested,
+    forget_signed_in_state, sso_press,
 };
 use crate::client_port::AccountInfo;
 use crate::runtime::AsyncBridge;
@@ -270,6 +270,7 @@ pub fn mirror_session(
     mut driver: ResMut<SessionDriver>,
     mut auth: ResMut<AuthState>,
     mut error: ResMut<SignInError>,
+    mut shown: ResMut<SessionShown>,
     mut loads: MessageWriter<LoadRoomList>,
     mut commands: Commands,
 ) {
@@ -312,4 +313,5 @@ pub fn mirror_session(
         _ => {}
     }
     *auth = next;
+    *shown = SessionShown((*vm).clone());
 }
