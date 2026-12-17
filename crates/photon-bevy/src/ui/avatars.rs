@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use elementium_client::{Media, MediaSize};
 use photon_api::rooms::RoomRow;
+use photon_core::avatars::AvatarBook;
 
 use crate::client_bridge::{BridgeSet, ClientHandle};
 use crate::frontend::ShownRooms;
@@ -27,6 +28,7 @@ pub const AVATAR_SIDE: u32 = 96;
 /// Every listed room's and shown sender's picture, by its `mxc://` URI.
 #[derive(Resource, Default)]
 pub struct AvatarCache {
+    book: AvatarBook,
     entries: HashMap<String, MediaState>,
     decoding: Vec<(String, Task<Result<Image, DecodeError>>)>,
 }
@@ -156,10 +158,7 @@ fn request_listed(
             .decoding
             .retain(|(key, _)| keys.contains(key.as_str()));
     }
-    for media in listed {
-        if cache.entries.contains_key(media.key()) {
-            continue;
-        }
+    for media in cache.book.sync(&listed) {
         let key = media.key().to_owned();
         cache.entries.insert(key.clone(), MediaState::Loading);
         let fetch = client
@@ -182,6 +181,7 @@ fn request_listed(
                 }
                 Err(error) => {
                     tracing::warn!(%key, %error, "avatar not fetched");
+                    cache.book.settle(&key, false);
                     cache.entries.insert(key, MediaState::Failed);
                 }
             }
@@ -211,6 +211,9 @@ fn finish_decoding(mut cache: ResMut<AvatarCache>, mut images: ResMut<Assets<Ima
                 MediaState::Failed
             }
         };
+        cache
+            .book
+            .settle(&key, matches!(state, MediaState::Ready(_)));
         cache.entries.insert(key, state);
     }
 }
