@@ -65,6 +65,26 @@ pub struct RoomRow {
 }
 
 impl RoomRow {
+    /// A plain joined room: [`RoomKind::Room`], nothing unread, no mentions, no picture, no
+    /// call, first in the list, and no capability granted. Struct update from it keeps a
+    /// hand-built row, such as a test's, from naming every field.
+    #[must_use]
+    pub fn new(id: RoomId, name: impl Into<Arc<str>>) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            membership: Membership::Joined,
+            kind: RoomKind::Room,
+            unread: UnreadBadge::None,
+            mentions: 0,
+            avatar: None,
+            call: Arc::from([]),
+            order_key: 0,
+            moderate: None,
+            edit_room: None,
+        }
+    }
+
     /// Somebody is in the room's call.
     #[must_use]
     pub fn in_call(&self) -> bool {
@@ -241,4 +261,25 @@ pub trait RoomsApi: Sized {
         room: RoomId,
         accept: bool,
     ) -> BoxFuture<Result<(), RoomsFailure>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_row_is_a_plain_joined_room_with_no_rights() {
+        let row = RoomRow::new(RoomId::new("!a:example.org"), "General");
+        assert_eq!(row.id, RoomId::new("!a:example.org"));
+        assert_eq!(&*row.name, "General");
+        assert_eq!(row.membership, Membership::Joined);
+        assert_eq!(row.kind, RoomKind::Room);
+        assert_eq!(row.unread, UnreadBadge::None);
+        assert_eq!(row.mentions, 0);
+        assert_eq!(row.avatar, None);
+        assert!(!row.in_call());
+        assert_eq!(row.order_key, 0);
+        assert_eq!(row.moderate, None);
+        assert_eq!(row.edit_room, None);
+    }
 }
