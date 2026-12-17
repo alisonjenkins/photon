@@ -12,7 +12,7 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 
 use crate::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
-use crate::client_bridge::AuthState;
+use crate::client_bridge::SessionShown;
 use crate::frontend::{BevyFrontend, ShownCall};
 use crate::ui::call_bar::held_call_room;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
@@ -181,14 +181,14 @@ fn shortcut_and_escape(
 #[allow(clippy::needless_pass_by_value)]
 fn close_picker(
     mut closes: MessageReader<CloseDevicePicker>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     call: ShownCall,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
 ) {
     let asked = closes.read().count() > 0;
-    let gone = !matches!(*auth, AuthState::SignedIn(_)) || held_call_room(call.vm()).is_none();
+    let gone = !shown.is_signed_in() || held_call_room(call.vm()).is_none();
     if panels.device_picker && (asked || gone) {
         close(&mut panels, &mut focus, &mut input);
     }
@@ -198,7 +198,7 @@ fn close_picker(
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn open_picker(
     mut requests: MessageReader<OpenDevicePickerRequested>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     call: ShownCall,
     controls: Res<ControlsStatus>,
     mut panels: ResMut<OpenPanels>,
@@ -210,7 +210,7 @@ fn open_picker(
     if requests.read().count() == 0 || panels.device_picker {
         return;
     }
-    if !matches!(*auth, AuthState::SignedIn(_))
+    if !shown.is_signed_in()
         || held_call_room(call.vm()).is_none()
         || panels.gate != GateStops::Open
         || panels.create_room

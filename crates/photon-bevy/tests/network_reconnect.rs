@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
-use photon_bevy::client_bridge::{AuthState, ClientHandle, SignInRequested};
+use photon_bevy::client_bridge::{ClientHandle, SessionControl, SessionShown};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::network::{NetworkChanges, NetworkPlugin, SETTLE};
 use photon_bevy::runtime::RuntimePlugin;
@@ -51,16 +51,17 @@ fn app(client: &FakeClient, watch: &FakeNetworkWatch) -> App {
 }
 
 fn sign_in(app: &mut App) {
-    app.world_mut()
-        .write_message(SignInRequested(PasswordSignIn {
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(PasswordSignIn {
             homeserver: "https://example.org".to_owned(),
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
-        }));
-    assert!(run_until(app, |w| matches!(
-        w.resource::<AuthState>(),
-        AuthState::SignedIn(_)
-    )));
+        });
+    })
+    .expect("the bridge resources");
+    assert!(run_until(app, |w| w
+        .resource::<SessionShown>()
+        .is_signed_in()));
 }
 
 fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {

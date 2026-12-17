@@ -19,7 +19,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use elementium_client::{Media, MediaSize};
 
 use crate::call::zoom::ZOOM_STEP;
-use crate::client_bridge::{AuthState, BridgeSet, ClientHandle, RoomOpenState};
+use crate::client_bridge::{BridgeSet, ClientHandle, RoomOpenState, SessionShown};
 use crate::runtime::AsyncBridge;
 use crate::ui::files::SaveFileRequested;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
@@ -239,7 +239,7 @@ fn escape_closes(
 #[tracing::instrument(name = "image_viewer.close", skip_all)]
 fn close_viewer(
     mut closes: MessageReader<CloseImageViewer>,
-    auth: Res<AuthState>,
+    session: Res<SessionShown>,
     open: Res<RoomOpenState>,
     view: Res<TimelineView>,
     mut viewer: ResMut<ImageViewer>,
@@ -254,7 +254,7 @@ fn close_viewer(
         }
         return;
     };
-    let signed_in = matches!(*auth, AuthState::SignedIn(_));
+    let signed_in = session.is_signed_in();
     let same_room = matches!(&*open, RoomOpenState::Open(room) if room.room_id == shown.room_id);
     let still_shown = place(&view, shown.picture.media.key()).is_some();
     if asked || !signed_in || !same_room || !still_shown {

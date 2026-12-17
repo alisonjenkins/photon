@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use photon_bevy::assembly::{self, SetupError, build, build_logic, real_port_from};
-use photon_bevy::client_bridge::{AuthState, ClientHandle, SignInError};
+use photon_bevy::client_bridge::{AuthState, ClientHandle, SessionShown, SignInError};
 use photon_bevy::client_port::FakePort;
 use photon_bevy::diagnostics_export::CallDiagnosticsLines;
 use photon_bevy::frontend::BevyFrontend;
@@ -81,10 +81,14 @@ fn a_saved_session_is_restored_at_start_up_without_a_click() {
         .shown_rooms()
         .state()
         .loaded));
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedIn(info) if info.user_id == USER
-    ));
+    assert!(
+        app.world()
+            .resource::<SessionShown>()
+            .vm()
+            .user
+            .as_ref()
+            .is_some_and(|account| account.user_id.as_str() == USER)
+    );
     let shown = app.world().resource::<BevyFrontend>().shown_rooms();
     assert!(
         shown.state().loaded,
@@ -92,6 +96,23 @@ fn a_saved_session_is_restored_at_start_up_without_a_click() {
     );
     let core = app.world().resource::<ClientHandle>().core();
     assert_eq!(shown.rows(), &*core.room_list().snapshot());
+}
+
+#[test]
+fn the_shown_session_follows_the_core_after_sign_in() {
+    let client = client();
+    sign_in_once(&client);
+    let mut app = logic_app(&client);
+
+    assert!(run_until(&mut app, |w| w
+        .resource::<SessionShown>()
+        .is_signed_in()));
+    let core = app.world().resource::<ClientHandle>().core();
+    let snapshot = core.session().snapshot();
+    let shown = app.world().resource::<SessionShown>();
+    assert_eq!(shown.vm(), &*snapshot);
+    assert!(shown.is_signed_in());
+    assert!(matches!(shown.user(), Some(user) if user.user_id.to_string() == USER));
 }
 
 #[test]
@@ -115,10 +136,7 @@ fn with_nothing_saved_the_sign_in_panel_is_left_without_an_error() {
     }));
     // One more frame copies the core's last state into the app.
     app.update();
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedOut
-    ));
+    assert!(app.world().resource::<SessionShown>().is_signed_out());
     assert!(app.world().resource::<SignInError>().0.is_none());
 }
 
@@ -133,10 +151,7 @@ fn a_restore_that_fails_for_another_reason_is_shown() {
         .resource::<SignInError>()
         .0
         .is_some()));
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedOut
-    ));
+    assert!(app.world().resource::<SessionShown>().is_signed_out());
 }
 
 #[test]

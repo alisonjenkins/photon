@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use elementium_client::StoreLocation;
 use elementium_platform::SecretStore;
 
-use crate::client_bridge::{AutoRestoreRequested, ClientHandle};
+use crate::client_bridge::{ClientHandle, SessionControl};
 use crate::client_port::{RealPort, RealPortConfig};
 use crate::diagnostics_buffer::DiagnosticsBuffer;
 use crate::diagnostics_export::CallDiagnosticsLines;
@@ -112,12 +112,9 @@ pub fn build_logic(app: &mut App, handle: ClientHandle) {
 /// request once the store is open.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn restore_saved_session(
-    vault: Option<Res<VaultHandle>>,
-    mut requests: MessageWriter<AutoRestoreRequested>,
-) {
+fn restore_saved_session(vault: Option<Res<VaultHandle>>, mut control: SessionControl) {
     if vault.is_none() {
-        requests.write(AutoRestoreRequested);
+        control.restore_at_start();
     }
 }
 

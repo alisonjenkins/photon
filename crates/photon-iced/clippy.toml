@@ -1,0 +1,13 @@
+# iced 0.14 controls other than text inputs are not Tab stops (spec 016, research R19).
+# Build them through the focus wrapper in src/focusable_button.rs so every control stays
+# reachable by Tab, Shift+Tab, Enter and Space.
+disallowed-methods = [
+    { path = "iced::widget::button", reason = "not a Tab stop in iced 0.14; use focusable_button (R19)" },
+    { path = "iced::widget::Button::new", reason = "not a Tab stop in iced 0.14; use focusable_button (R19)" },
+    { path = "iced::widget::checkbox", reason = "not a Tab stop in iced 0.14; wrap it like focusable_button (R19, T069)" },
+    { path = "iced::widget::Checkbox::new", reason = "not a Tab stop in iced 0.14; wrap it like focusable_button (R19, T069)" },
+    { path = "iced::widget::toggler", reason = "not a Tab stop in iced 0.14; wrap it like focusable_button (R19, T069)" },
+    { path = "iced::widget::Toggler::new", reason = "not a Tab stop in iced 0.14; wrap it like focusable_button (R19, T069)" },
+    { path = "iced::widget::radio", reason = "not a Tab stop in iced 0.14; wrap it like focusable_button (R19, T069)" },
+    { path = "iced::widget::Radio::new", reason = "not a Tab stop in iced 0.14; wrap it like focusable_button (R19, T069)" },
+]

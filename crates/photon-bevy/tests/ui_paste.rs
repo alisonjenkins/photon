@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::text::EditableText;
 use photon_bevy::client_bridge::{
-    ClientHandle, OpenRoomRequested, OutgoingState, SignInRequested, TimelineState,
+    ClientHandle, OpenRoomRequested, OutgoingState, SessionControl, TimelineState,
 };
 use photon_bevy::client_port::{ClientPortError, FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
@@ -184,12 +184,14 @@ fn composer_text(app: &mut App) -> String {
 /// Signed in, the first room open, a composer holding `text` with the focus.
 fn ready(client: &FakeClient, source: ClipboardImages, text: &str) -> App {
     let mut app = app_over(client, source);
-    app.world_mut()
-        .write_message(SignInRequested(PasswordSignIn {
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(PasswordSignIn {
             homeserver: "https://example.org".to_owned(),
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
-        }));
+        });
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| w
         .resource::<BevyFrontend>()
         .shown_rooms()

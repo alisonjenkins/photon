@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 use photon_api::timeline::TimelineApi;
 
-use super::{AuthState, BridgeSet, ClientHandle};
+use super::{BridgeSet, ClientHandle, SessionShown};
 use crate::runtime::AsyncBridge;
 
 /// Tell the open room `room_id` whether this account is typing.
@@ -41,8 +41,12 @@ impl Plugin for TypingBridgePlugin {
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn mirror_typing(auth: Res<AuthState>, client: Res<ClientHandle>, mut typing: ResMut<TypingState>) {
-    let signed_in = matches!(*auth, AuthState::SignedIn(_));
+fn mirror_typing(
+    shown: Res<SessionShown>,
+    client: Res<ClientHandle>,
+    mut typing: ResMut<TypingState>,
+) {
+    let signed_in = shown.is_signed_in();
     let vm = client.core().timeline().snapshot();
     let room_id = vm
         .room

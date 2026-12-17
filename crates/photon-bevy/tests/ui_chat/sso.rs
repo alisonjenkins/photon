@@ -27,10 +27,14 @@ pub fn single_sign_on_needs_only_the_server_and_signs_in() {
         .shown_rooms()
         .state()
         .loaded));
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedIn(info) if info.user_id == "@oauth:example.org"
-    ));
+    assert!(
+        app.world()
+            .resource::<SessionShown>()
+            .vm()
+            .user
+            .as_ref()
+            .is_some_and(|account| account.user_id.as_str() == "@oauth:example.org")
+    );
 }
 
 #[test]
@@ -44,10 +48,14 @@ pub fn ctrl_enter_in_a_sign_in_field_signs_in_with_single_sign_on() {
         .shown_rooms()
         .state()
         .loaded));
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedIn(info) if info.user_id == "@oauth:example.org"
-    ));
+    assert!(
+        app.world()
+            .resource::<SessionShown>()
+            .vm()
+            .user
+            .as_ref()
+            .is_some_and(|account| account.user_id.as_str() == "@oauth:example.org")
+    );
     assert_eq!(
         app.world().resource::<SignInFormError>().0,
         None,
@@ -68,10 +76,7 @@ pub fn single_sign_on_without_a_server_is_reported_and_nothing_is_sent() {
         app.world().resource::<SignInFormError>().0,
         Some(FormError::MissingHomeserver)
     );
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedOut
-    ));
+    assert!(app.world().resource::<SessionShown>().is_signed_out());
 }
 
 #[test]

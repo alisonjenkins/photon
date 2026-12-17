@@ -17,8 +17,8 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
 use photon_bevy::client_bridge::{
-    AuthState, ClientHandle, OpenRoomRequested, RestoreRequested, RoomOpenState, SignInError,
-    SignInRequested, SignOutRequested, TimelineState,
+    ClientHandle, OpenRoomRequested, RoomOpenState, SessionControl, SessionShown, SignInError,
+    SignOutRequested, TimelineState,
 };
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
@@ -84,17 +84,20 @@ fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
     true
 }
 
-fn sign_in_request() -> SignInRequested {
-    SignInRequested(PasswordSignIn {
+fn sign_in_request() -> PasswordSignIn {
+    PasswordSignIn {
         homeserver: "https://example.org".to_owned(),
         username: USER.to_owned(),
         password: Password::new(PASSWORD.to_owned()),
-    })
+    }
 }
 
 fn signed_in_app(client: &FakeClient) -> App {
     let mut app = app_over(client);
-    app.world_mut().write_message(sign_in_request());
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(sign_in_request());
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| w
         .resource::<BevyFrontend>()
         .shown_rooms()
@@ -111,7 +114,7 @@ fn signed_in_app(client: &FakeClient) -> App {
 }
 
 fn signed_out(world: &World) -> bool {
-    matches!(world.resource::<AuthState>(), AuthState::SignedOut)
+    world.resource::<SessionShown>().is_signed_out()
 }
 
 #[test]
@@ -144,7 +147,10 @@ fn signing_out_empties_the_chat_and_forgets_the_saved_session() {
     ));
     assert!(world.resource::<TimelineState>().items.is_empty());
 
-    app.world_mut().write_message(RestoreRequested);
+    SessionControl::apply(app.world_mut(), |control| {
+        control.restore();
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| w
         .resource::<SignInError>()
         .0
@@ -161,7 +167,10 @@ fn signing_in_waits_until_signing_out_has_finished() {
     let mut app = signed_in_app(&client);
 
     app.world_mut().write_message(SignOutRequested);
-    app.world_mut().write_message(sign_in_request());
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(sign_in_request());
+    })
+    .expect("the bridge resources");
 
     assert!(run_until(&mut app, signed_out));
     for _ in 0..20 {
@@ -234,10 +243,7 @@ fn open_sign_out_shortcut_asks_and_escape_keeps_the_session() {
 
     assert!(!card_open(&app));
     assert_ne!(app.world().resource::<UiFocus>().stop, FocusStop::SignOut);
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedIn(_)
-    ));
+    assert!(app.world().resource::<SessionShown>().is_signed_in());
 }
 
 #[test]
@@ -277,10 +283,7 @@ fn in_a_call_the_call_is_left_before_signing_out() {
         app.world().resource::<Controls>().0,
         [CallControlRequest::Leave]
     );
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedIn(_)
-    ));
+    assert!(app.world().resource::<SessionShown>().is_signed_in());
     assert!(card_open(&app), "the card stays while the call ends");
 
     tap(&mut app, &[KeyCode::Escape]);

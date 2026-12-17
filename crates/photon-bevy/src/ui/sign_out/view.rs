@@ -6,7 +6,7 @@ use bevy::ui::UiTargetCamera;
 use bevy::ui_widgets::{Activate, Button};
 
 use super::{CloseSignOut, ConfirmSignOut, SignOutCard, loses_history};
-use crate::client_bridge::{AuthState, RecoveryFlow};
+use crate::client_bridge::{RecoveryFlow, SessionShown};
 use crate::ui::fit::FitToView;
 use crate::ui::focus::OpenPanels;
 use crate::ui::layout::OVERLAY_Z;
@@ -176,7 +176,7 @@ fn spawn_view(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
 fn show_text(
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     card: Res<SignOutCard>,
     recovery: Option<Res<RecoveryFlow>>,
     mut titles: Query<&mut Text, (With<TitleText>, Without<StatusText>)>,
@@ -184,11 +184,11 @@ fn show_text(
     mut warnings: Query<&mut Visibility, With<WarningText>>,
 ) {
     let recovery_changed = recovery.as_ref().is_some_and(Res::is_changed);
-    if !(auth.is_changed() || card.is_changed() || recovery_changed) {
+    if !(shown.is_changed() || card.is_changed() || recovery_changed) {
         return;
     }
-    if let AuthState::SignedIn(info) = &*auth {
-        let wanted = title(&info.user_id);
+    if let Some(user) = shown.user().filter(|_| shown.is_signed_in()) {
+        let wanted = title(user.user_id.as_str());
         for mut text in &mut titles {
             if text.0 != wanted {
                 text.0.clone_from(&wanted);
@@ -217,11 +217,11 @@ fn show_text(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_when_open(
-    auth: Res<AuthState>,
+    session: Res<SessionShown>,
     panels: Res<OpenPanels>,
     mut quads: Query<&mut Visibility, (With<SignOutQuad>, With<PanelQuad>)>,
 ) {
-    let shown = panels.sign_out && !matches!(*auth, AuthState::SignedOut);
+    let shown = panels.sign_out && !session.is_signed_out();
     let wanted = if shown {
         Visibility::Inherited
     } else {

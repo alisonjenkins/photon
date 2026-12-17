@@ -107,3 +107,26 @@ fn the_cancel_button_is_gone_once_the_sign_in_ends() {
         "the window still offers to cancel a finished sign-in"
     );
 }
+
+#[test]
+fn tab_walks_the_form_to_the_sign_in_buttons_and_enter_presses_them() {
+    use support::keyboard::{Key, Keyboard};
+
+    let shell = shell(client());
+    let mut keys = Keyboard::new();
+    for _ in 0..4 {
+        let _ = keys.press(shell.view(), Key::Tab);
+    }
+    assert_eq!(
+        keys.press(shell.view(), Key::Enter),
+        vec![Message::SubmitSignIn],
+        "the fourth Tab stop is not the Sign in button"
+    );
+
+    let _ = keys.press(shell.view(), Key::Tab);
+    assert_eq!(
+        keys.press(shell.view(), Key::Space),
+        vec![Message::SubmitSso],
+        "the fifth Tab stop is not the single sign-on button"
+    );
+}

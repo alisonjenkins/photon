@@ -11,7 +11,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use elementium_client::SyncStatus;
 
-use crate::client_bridge::{AuthState, BridgeSet, ClientHandle};
+use crate::client_bridge::{BridgeSet, ClientHandle, SessionShown};
 use crate::runtime::AsyncBridge;
 
 pub use photon_core::sync_retry::{FIRST_RETRY_DELAY, MAX_RETRY_DELAY, retry_delay};
@@ -68,13 +68,13 @@ impl Plugin for SyncBannerPlugin {
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn poll_sync_status(
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     client: Res<ClientHandle>,
     time: Res<Time<Real>>,
     mut connection: ResMut<SyncConnection>,
     mut retry: ResMut<SyncRetry>,
 ) {
-    if !matches!(*auth, AuthState::SignedIn(_)) {
+    if !shown.is_signed_in() {
         connection.set_if_neq(SyncConnection::Connected);
         retry.set_if_neq(SyncRetry::default());
         return;

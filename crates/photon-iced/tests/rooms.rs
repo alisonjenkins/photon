@@ -50,3 +50,33 @@ fn the_timeline_asks_for_a_room_before_one_is_open() {
         "the empty timeline says nothing"
     );
 }
+
+#[test]
+fn tab_reaches_each_room_and_enter_opens_it() {
+    use photon_api::RoomId;
+    use support::keyboard::{Key, Keyboard};
+
+    let client = client()
+        .with_room(room(GENERAL, "General"), Vec::new())
+        .with_room(room("!random:example.org", "Random"), Vec::new());
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+
+    let mut keys = Keyboard::new();
+    let mut opened = Vec::new();
+    for _ in 0..2 {
+        let _ = keys.press(shell.view(), Key::Tab);
+        opened.extend(keys.press(shell.view(), Key::Enter));
+    }
+    opened.sort_by_key(|message| format!("{message:?}"));
+
+    assert_eq!(
+        opened,
+        vec![
+            Message::OpenRoom(RoomId::new(GENERAL)),
+            Message::OpenRoom(RoomId::new("!random:example.org")),
+        ],
+        "Tab then Enter does not open each room in turn"
+    );
+}

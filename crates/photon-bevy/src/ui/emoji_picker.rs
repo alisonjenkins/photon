@@ -23,7 +23,7 @@ use bevy::text::EditableText;
 use emojis::Emoji;
 
 use crate::client_bridge::{
-    AuthState, BridgeSet, RoomOpenState, ThreadState, ToggleReactionRequested,
+    BridgeSet, RoomOpenState, SessionShown, ThreadState, ToggleReactionRequested,
 };
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 
@@ -303,7 +303,7 @@ fn escape_closes(
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn close_picker(
     mut closes: MessageReader<CloseEmojiPicker>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     open: Res<RoomOpenState>,
     thread: Res<ThreadState>,
     mut picker: ResMut<EmojiPicker>,
@@ -316,7 +316,7 @@ fn close_picker(
     if !panels.emoji_picker {
         return;
     }
-    let signed_in = matches!(*auth, AuthState::SignedIn(_));
+    let signed_in = shown.is_signed_in();
     let same_room = picker.target.as_ref().is_some_and(
         |target| matches!(&*open, RoomOpenState::Open(room) if room.room_id == target.room_id),
     );

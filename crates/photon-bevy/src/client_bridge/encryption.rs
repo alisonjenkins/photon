@@ -14,7 +14,7 @@ use elementium_client::{EncryptionStatus, RecoveryKey};
 use photon_api::encryption::{EncryptionApi, EncryptionFailure, EncryptionVm, VerifyWith};
 
 use super::session::SessionDriver;
-use super::{AuthState, BridgeSet, ClientHandle};
+use super::{BridgeSet, ClientHandle, SessionShown};
 use crate::client_port::VerificationCommand;
 use crate::runtime::{AsyncBridge, apply_completions};
 
@@ -123,21 +123,21 @@ impl Plugin for EncryptionBridgePlugin {
     }
 }
 
-const fn signed_in(auth: &AuthState) -> bool {
-    matches!(auth, AuthState::SignedIn(_))
+const fn signed_in(shown: &SessionShown) -> bool {
+    shown.is_signed_in()
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn refresh_on_sign_in(
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     client: Res<ClientHandle>,
     mut was: Local<bool>,
     mut refresh: MessageWriter<RefreshEncryptionRequested>,
     mut verification: ResMut<VerificationFlow>,
     mut recovery: ResMut<RecoveryFlow>,
 ) {
-    let now = signed_in(&auth);
+    let now = signed_in(&shown);
     if now && !*was {
         refresh.write(RefreshEncryptionRequested);
     } else if !now && *was {

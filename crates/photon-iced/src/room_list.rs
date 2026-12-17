@@ -3,10 +3,11 @@
 use std::sync::Arc;
 
 use iced::Element;
-use iced::widget::{button, column, scrollable, text};
+use iced::widget::{column, scrollable, text};
 use photon_api::frontend::RoomListView;
 use photon_api::rooms::{RoomRow, RoomsVm};
 
+use crate::focusable_button::focusable_button;
 use crate::shell::Message;
 
 /// The room list as the iced GUI draws it.
@@ -34,8 +35,7 @@ impl RoomListArea {
         }
         for row in self.rows.iter() {
             list = list.push(
-                button(text(row.name.as_ref()))
-                    .on_press(Message::OpenRoom(row.id.clone()))
+                focusable_button(text(row.name.as_ref()), Message::OpenRoom(row.id.clone()))
                     .width(iced::Fill),
             );
         }

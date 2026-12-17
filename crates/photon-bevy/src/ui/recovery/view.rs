@@ -13,7 +13,7 @@ use photon_api::strings::MessageId;
 use photon_core::strings;
 
 use super::{RecoveryAction, RecoveryActionPicked, RecoveryInput, RecoverySelection, view_model};
-use crate::client_bridge::{AuthState, RecoveryFlow};
+use crate::client_bridge::{RecoveryFlow, SessionShown};
 use crate::ui::focus::{FocusStop, OpenPanels, UiFocus};
 use crate::ui::layout;
 use crate::ui::panel::{
@@ -434,11 +434,11 @@ fn mask_input(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_when_open(
-    auth: Res<AuthState>,
+    session: Res<SessionShown>,
     panels: Res<OpenPanels>,
     mut quads: Query<&mut Visibility, (With<RecoveryQuad>, With<PanelQuad>)>,
 ) {
-    let shown = panels.recovery && matches!(*auth, AuthState::SignedIn(_));
+    let shown = panels.recovery && session.is_signed_in();
     let wanted = if shown {
         Visibility::Inherited
     } else {

@@ -24,7 +24,7 @@ use elementium_client::{
 use elementium_platform::BoxFuture;
 use futures_channel::oneshot;
 use photon_bevy::client_bridge::{
-    AuthState, ClientHandle, OutgoingState, RoomOpenState, TimelineState,
+    ClientHandle, OutgoingState, RoomOpenState, SessionShown, TimelineState,
 };
 use photon_bevy::client_port::{
     AccountInfo, ClientPortError, FakePort, OpenedRoom, PasswordSignIn, SsoSignIn, TimelineUpdate,
@@ -393,10 +393,14 @@ fn sign_in_signs_the_app_in_and_answers_with_the_user() {
     let reply = run(&mut app, parse(&sign_in_line()).unwrap()).unwrap();
 
     assert_eq!(reply, json!({"user_id": USER}));
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedIn(info) if info.user_id == USER
-    ));
+    assert!(
+        app.world()
+            .resource::<SessionShown>()
+            .vm()
+            .user
+            .as_ref()
+            .is_some_and(|account| account.user_id.as_str() == USER)
+    );
 }
 
 #[test]
@@ -412,10 +416,7 @@ fn a_rejected_sign_in_answers_with_the_error_text() {
 
     assert!(matches!(error, ControlError::SignIn(_)), "{error}");
     assert!(!error.to_string().contains("hunter2"));
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedOut
-    ));
+    assert!(app.world().resource::<SessionShown>().is_signed_out());
 }
 
 #[test]

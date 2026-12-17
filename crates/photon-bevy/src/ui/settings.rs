@@ -24,7 +24,7 @@ mod view;
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 
-use crate::client_bridge::AuthState;
+use crate::client_bridge::SessionShown;
 use crate::frontend::ShownSettings;
 use crate::settings::{Control, Edit, Page, Row, SettingEdited};
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
@@ -604,14 +604,14 @@ fn handle_keys(
 #[allow(clippy::needless_pass_by_value)]
 fn close_screen(
     mut closes: MessageReader<CloseSettings>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
     mut screen: ResMut<SettingsScreen>,
 ) {
     let asked = closes.read().count() > 0;
-    let ended = !matches!(*auth, AuthState::SignedIn(_));
+    let ended = !shown.is_signed_in();
     if panels.settings && (asked || ended) {
         close(&mut panels, &mut focus, &mut input);
         let page = screen.page;
@@ -626,7 +626,7 @@ fn close_screen(
 #[allow(clippy::needless_pass_by_value)]
 fn open_screen(
     mut requests: MessageReader<OpenSettingsRequested>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
@@ -634,10 +634,7 @@ fn open_screen(
     if requests.read().count() == 0 || panels.settings {
         return;
     }
-    if !matches!(*auth, AuthState::SignedIn(_))
-        || panels.gate != GateStops::Open
-        || modal_open(&panels)
-    {
+    if !shown.is_signed_in() || panels.gate != GateStops::Open || modal_open(&panels) {
         return;
     }
     tracing::info!("settings.open");

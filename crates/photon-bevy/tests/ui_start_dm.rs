@@ -17,7 +17,7 @@ use bevy::prelude::*;
 use bevy::text::EditableText;
 use elementium_client::fake::{FakeClient, Operation};
 use photon_api::rooms::RoomKind;
-use photon_bevy::client_bridge::{ClientHandle, RoomOpenState, SignInRequested};
+use photon_bevy::client_bridge::{ClientHandle, RoomOpenState, SessionControl};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::runtime::RuntimePlugin;
@@ -62,12 +62,14 @@ fn app(client: &FakeClient) -> App {
 
 fn signed_in_app(client: &FakeClient) -> App {
     let mut app = app(client);
-    app.world_mut()
-        .write_message(SignInRequested(PasswordSignIn {
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(PasswordSignIn {
             homeserver: "https://example.org".to_owned(),
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
-        }));
+        });
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| w
         .resource::<BevyFrontend>()
         .shown_rooms()

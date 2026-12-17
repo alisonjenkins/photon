@@ -18,7 +18,7 @@ use elementium_client::VerificationState;
 use photon_api::rooms::{RoomKind, RoomRow};
 
 use crate::client_bridge::{
-    AuthState, RoomOpenState, StartVerificationRequested, VerificationCommandRequested,
+    RoomOpenState, SessionShown, StartVerificationRequested, VerificationCommandRequested,
     VerificationFlow, VerificationSession,
 };
 use crate::client_port::VerificationCommand;
@@ -274,14 +274,14 @@ impl Plugin for VerificationPlugin {
 fn open_panel(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     keymap: Res<Keymap>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     flow: Res<VerificationFlow>,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
     mut was_pending: Local<bool>,
 ) {
-    if !matches!(*auth, AuthState::SignedIn(_)) {
+    if !shown.is_signed_in() {
         return;
     }
     let pending = incoming_pending(&flow);

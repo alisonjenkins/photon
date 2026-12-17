@@ -9,7 +9,7 @@ use bevy::time::TimeUpdateStrategy;
 use photon_bevy::call::CallJoinRequested;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use photon_bevy::call::presence::CallPresence;
-use photon_bevy::client_bridge::{AuthState, RoomOpenState};
+use photon_bevy::client_bridge::{AuthState, RoomOpenState, SessionShown};
 use photon_bevy::client_port::{AccountInfo, OpenedRoom};
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::share::indicator::{
@@ -26,7 +26,8 @@ use elementium_platform::AudioScope;
 use elementium_types::CorrelationId;
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::frontend::CallView;
-use photon_api::{Frontend, RoomId};
+use photon_api::session::{SessionState, SessionVm, UserSummary};
+use photon_api::{Frontend, RoomId, UserId};
 
 #[derive(Resource, Default)]
 struct Sent(Vec<CallControlRequest>);
@@ -864,6 +865,13 @@ fn focusable() -> App {
         .insert_resource(AuthState::SignedIn(AccountInfo {
             user_id: "@me:example.test".to_owned(),
             session_id: CorrelationId::new(),
+        }))
+        .insert_resource(SessionShown::from_vm(SessionVm {
+            state: SessionState::SignedIn,
+            user: Some(UserSummary {
+                user_id: UserId::new("@me:example.test"),
+                session_id: CorrelationId::new(),
+            }),
         }));
     app.update();
     app

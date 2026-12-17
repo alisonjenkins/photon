@@ -10,7 +10,7 @@ use bevy::ui_widgets::{Activate, Button, TextInput};
 use super::{CancelStartDm, StartDmField, StartDmForm, SubmitStartDm};
 use photon_api::rooms::RoomsVm;
 
-use crate::client_bridge::AuthState;
+use crate::client_bridge::SessionShown;
 use crate::frontend::ShownRooms;
 use crate::ui::fit::FitToView;
 use crate::ui::focus::{FocusStop, OpenPanels, UiFocus};
@@ -229,11 +229,11 @@ fn show_status(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_when_open(
-    auth: Res<AuthState>,
+    session: Res<SessionShown>,
     panels: Res<OpenPanels>,
     mut quads: Query<&mut Visibility, (With<StartDmQuad>, With<PanelQuad>)>,
 ) {
-    let shown = panels.start_dm && matches!(*auth, AuthState::SignedIn(_));
+    let shown = panels.start_dm && session.is_signed_in();
     let wanted = if shown {
         Visibility::Inherited
     } else {

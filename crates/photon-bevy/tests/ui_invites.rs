@@ -17,7 +17,7 @@ use elementium_client::fake::{FakeClient, Operation};
 use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
 use photon_api::rooms::Membership as Shown;
 use photon_bevy::client_bridge::{
-    AnswerInviteRequested, ClientHandle, OpenRoomRequested, RoomOpenState, SignInRequested,
+    AnswerInviteRequested, ClientHandle, OpenRoomRequested, RoomOpenState, SessionControl,
 };
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
@@ -69,12 +69,14 @@ fn signed_in_app(client: &FakeClient) -> App {
     app.add_plugins((MinimalPlugins, RuntimePlugin, ChatLogicPlugin))
         .insert_resource(ClientHandle::new(Arc::new(FakePort::new(client.clone()))))
         .init_resource::<ButtonInput<KeyCode>>();
-    app.world_mut()
-        .write_message(SignInRequested(PasswordSignIn {
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(PasswordSignIn {
             homeserver: "https://example.org".to_owned(),
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
-        }));
+        });
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| w
         .resource::<BevyFrontend>()
         .shown_rooms()

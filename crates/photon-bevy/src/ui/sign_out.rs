@@ -12,9 +12,10 @@ use std::time::Duration;
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use elementium_client::{BackupStatus, EncryptionStatus, RecoveryStatus};
+use photon_api::session::SessionState;
 
 use crate::call::controls::{CallControlMsg, CallControlRequest};
-use crate::client_bridge::{AuthState, SignOutRequested};
+use crate::client_bridge::{SessionShown, SignOutRequested};
 use crate::frontend::{BevyFrontend, ShownCall};
 use crate::ui::call_bar::held_call_room;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
@@ -126,14 +127,14 @@ fn shortcut_and_escape(
 #[allow(clippy::needless_pass_by_value)]
 fn close_card(
     mut closes: MessageReader<CloseSignOut>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     card: Res<SignOutCard>,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
 ) {
     let asked = closes.read().count() > 0 && *card == SignOutCard::Asking;
-    let ended = matches!(*auth, AuthState::SignedOut | AuthState::SigningIn);
+    let ended = shown.is_signed_out() || matches!(shown.vm().state, SessionState::SigningIn);
     if panels.sign_out && (asked || ended) {
         close(&mut panels, &mut focus, &mut input);
     }
@@ -143,7 +144,7 @@ fn close_card(
 #[allow(clippy::needless_pass_by_value)]
 fn open_card(
     mut requests: MessageReader<OpenSignOutRequested>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
@@ -152,7 +153,7 @@ fn open_card(
     if requests.read().count() == 0 || panels.sign_out {
         return;
     }
-    if !matches!(*auth, AuthState::SignedIn(_))
+    if !shown.is_signed_in()
         || panels.gate != GateStops::Open
         || panels.create_room
         || panels.start_dm
