@@ -5,8 +5,7 @@
 //! that cannot run code are opened; anything else is saved and the notice says why it was not
 //! opened. [`FileNotice`] holds the line the composer shows about the latest save.
 
-use std::fs::OpenOptions;
-use std::io::{self, Write as _};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,13 +13,13 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures::check_ready};
 use elementium_client::{Media, MediaSize};
-use photon_core::download_name::{may_open, safe_name, variant};
+use photon_core::download_name::safe_name;
+use photon_core::saved_file::{download_failed_line, save_failed_line, saved_line, saving_line};
+
+pub use photon_core::saved_file::{OpenFile, write_new};
 
 use crate::client_bridge::{BridgeSet, ClientHandle};
 use crate::runtime::AsyncBridge;
-
-/// How many "name (n).ext" variants are tried before giving up on a free name.
-const MAX_VARIANTS: u32 = 999;
 
 /// How long the composer shows a notice about a save, in seconds.
 const NOTICE_SECONDS: f64 = 8.0;
@@ -50,9 +49,6 @@ impl Default for Downloads {
         Self { dir }
     }
 }
-
-/// Opens one saved file.
-pub type OpenFile = dyn Fn(&Path) -> io::Result<()> + Send + Sync;
 
 /// Opens a saved file with the desktop's default app. Tests swap in one that only records.
 #[derive(Resource, Clone)]
@@ -107,37 +103,6 @@ struct Pending {
     open: bool,
 }
 
-/// Write `bytes` into `dir` under `name`, or the first free variant of it. Never replaces a
-/// file, and creates the file without the permission to run it.
-///
-/// # Errors
-/// The folder cannot be made or written, or every variant up to "(999)" is taken.
-pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
-    std::fs::create_dir_all(dir)?;
-    for n in 0..=MAX_VARIANTS {
-        let path = dir.join(variant(name, n));
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            options.mode(0o644);
-        }
-        match options.open(&path) {
-            Ok(mut file) => {
-                file.write_all(bytes)?;
-                return Ok(path);
-            }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        format!("no free name for {name}"),
-    ))
-}
-
 /// Saving and opening files. No rendering.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct FilesPlugin;
@@ -186,7 +151,7 @@ fn start_saves(
             );
             continue;
         };
-        say(&mut notice, &time, format!("Saving {name}…"), false);
+        say(&mut notice, &time, saving_line(&name), false);
         let pending = Pending {
             name: name.clone(),
             open: request.open,
@@ -203,7 +168,7 @@ fn start_saves(
                 tracing::warn!(%error, cause = ?std::error::Error::source(&error), "file not fetched");
                 let elapsed = world.resource::<Time>().elapsed_secs_f64();
                 let mut notice = world.resource_mut::<FileNotice>();
-                notice.text = format!("Couldn't download {}: {error}", pending.name);
+                notice.text = download_failed_line(&pending.name, &error);
                 notice.failed = true;
                 notice.shown_at = elapsed;
             }
@@ -243,33 +208,13 @@ fn finish_saves(
         match result {
             Err(error) => {
                 tracing::warn!(%error, "file not saved");
-                let text = format!("Couldn't save {}: {error}", pending.name);
+                let text = save_failed_line(&pending.name, &error);
                 say(&mut notice, &time, text, true);
             }
             Ok(path) => {
-                let text = saved_text(&pending, &path, &opener);
+                let text = saved_line(&pending.name, &path, pending.open, opener.0.as_ref());
                 say(&mut notice, &time, text, false);
             }
-        }
-    }
-}
-
-fn saved_text(pending: &Pending, path: &Path, opener: &FileOpener) -> String {
-    let saved = path.file_name().map_or_else(
-        || pending.name.clone(),
-        |name| name.to_string_lossy().into_owned(),
-    );
-    if !pending.open {
-        return format!("Saved {saved} to Downloads.");
-    }
-    if !may_open(&saved) {
-        return format!("Saved {saved} to Downloads. Photon doesn't open this kind of file.");
-    }
-    match (opener.0)(path) {
-        Ok(()) => format!("Opened {saved}."),
-        Err(error) => {
-            tracing::warn!(%error, "saved file not opened");
-            format!("Saved {saved} to Downloads, but couldn't open it: {error}")
         }
     }
 }
@@ -298,18 +243,6 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::*;
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn writing_never_replaces_a_file() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let first = write_new(dir.path(), "a.txt", b"one").expect("first");
-        let second = write_new(dir.path(), "a.txt", b"two").expect("second");
-        assert_eq!(first, dir.path().join("a.txt"));
-        assert_eq!(second, dir.path().join("a (1).txt"));
-        assert_eq!(std::fs::read(&first).expect("read"), b"one");
-        assert_eq!(std::fs::read(&second).expect("read"), b"two");
-    }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
