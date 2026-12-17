@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use photon_bevy::assembly::{self, SetupError, build, build_logic, real_port_from};
-use photon_bevy::client_bridge::{AuthState, ClientHandle, SignInError};
+use photon_bevy::client_bridge::{AuthState, ClientHandle, SessionShown, SignInError};
 use photon_bevy::client_port::FakePort;
 use photon_bevy::diagnostics_export::CallDiagnosticsLines;
 use photon_bevy::frontend::BevyFrontend;
@@ -92,6 +92,24 @@ fn a_saved_session_is_restored_at_start_up_without_a_click() {
     );
     let core = app.world().resource::<ClientHandle>().core();
     assert_eq!(shown.rows(), &*core.room_list().snapshot());
+}
+
+#[test]
+fn the_shown_session_follows_the_core_after_sign_in() {
+    let client = client();
+    sign_in_once(&client);
+    let mut app = logic_app(&client);
+
+    assert!(run_until(&mut app, |w| matches!(
+        w.resource::<AuthState>(),
+        AuthState::SignedIn(_)
+    )));
+    let core = app.world().resource::<ClientHandle>().core();
+    let snapshot = core.session().snapshot();
+    let shown = app.world().resource::<SessionShown>();
+    assert_eq!(shown.vm(), &*snapshot);
+    assert!(shown.is_signed_in());
+    assert!(matches!(shown.user(), Some(user) if user.user_id.to_string() == USER));
 }
 
 #[test]

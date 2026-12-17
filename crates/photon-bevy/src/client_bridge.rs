@@ -20,7 +20,9 @@ use crate::client_port::{
 use crate::frontend::ShownRooms;
 use crate::runtime::AsyncBridge;
 use photon_api::rooms::{Membership, RoomsApi, RoomsFailure};
-use photon_api::session::{Session, SessionFailure, SignedOut};
+use photon_api::session::{
+    Session, SessionFailure, SessionState, SessionVm, SignedOut, UserSummary,
+};
 use photon_api::timeline::TimelineApi;
 use photon_core::Core;
 
@@ -218,6 +220,44 @@ pub enum AuthState {
 #[derive(Resource, Debug, Default)]
 pub struct SignInError(pub Option<SessionFailure>);
 
+/// The core's session view, mirrored for Bevy systems; written only by `mirror_session`.
+#[derive(Resource, Debug, Clone, Default)]
+pub struct SessionShown(SessionVm);
+
+impl SessionShown {
+    #[must_use]
+    pub const fn vm(&self) -> &SessionVm {
+        &self.0
+    }
+
+    #[must_use]
+    pub const fn is_signed_in(&self) -> bool {
+        matches!(self.0.state, SessionState::SignedIn)
+    }
+
+    /// A sign-in or a sign-out is under way; nothing may start another until it ends.
+    #[must_use]
+    pub const fn is_busy(&self) -> bool {
+        matches!(
+            self.0.state,
+            SessionState::SigningIn | SessionState::SigningOut
+        )
+    }
+
+    #[must_use]
+    pub const fn user(&self) -> Option<&UserSummary> {
+        self.0.user.as_ref()
+    }
+
+    #[must_use]
+    pub const fn failure(&self) -> Option<&SessionFailure> {
+        match &self.0.state {
+            SessionState::Failed(failure) => Some(failure),
+            _ => None,
+        }
+    }
+}
+
 /// Where opening a room stands.
 #[derive(Resource, Debug, Default)]
 pub enum RoomOpenState {
@@ -342,6 +382,7 @@ impl Plugin for ClientBridgePlugin {
             .add_message::<SignOutRequested>()
             .add_message::<LoadRoomList>()
             .init_resource::<AuthState>()
+            .init_resource::<SessionShown>()
             .init_resource::<SignInError>()
             .init_resource::<session::SessionDriver>()
             .init_resource::<RoomsMirrored>()
@@ -794,5 +835,68 @@ mod sso_press_tests {
     fn a_press_during_a_password_sign_in_or_a_sign_out_is_ignored() {
         assert_eq!(sso_press(&AuthState::SigningIn, false), SsoPress::Ignore);
         assert_eq!(sso_press(&AuthState::SigningOut, true), SsoPress::Ignore);
+    }
+}
+
+#[cfg(test)]
+mod session_shown_tests {
+    use super::{SessionFailure, SessionShown, SessionVm};
+    use elementium_client::CorrelationId;
+    use photon_api::UserId;
+    use photon_api::session::{SessionState, UserSummary};
+
+    fn shown(state: SessionState) -> SessionShown {
+        let user = matches!(state, SessionState::SignedIn).then(|| UserSummary {
+            user_id: UserId::new("@a:x"),
+            session_id: CorrelationId::new(),
+        });
+        SessionShown(SessionVm { state, user })
+    }
+
+    #[test]
+    fn the_default_shown_session_is_signed_out_with_no_user() {
+        let shown = SessionShown::default();
+        assert!(!shown.is_signed_in());
+        assert!(!shown.is_busy());
+        assert!(shown.user().is_none());
+        assert!(shown.failure().is_none());
+    }
+
+    #[test]
+    fn a_signed_out_session_is_neither_busy_nor_failed() {
+        let shown = shown(SessionState::SignedOut);
+        assert!(!shown.is_signed_in());
+        assert!(!shown.is_busy());
+        assert!(shown.failure().is_none());
+    }
+
+    #[test]
+    fn a_session_being_signed_in_or_out_is_busy_and_not_signed_in() {
+        for state in [SessionState::SigningIn, SessionState::SigningOut] {
+            let shown = shown(state);
+            assert!(!shown.is_signed_in());
+            assert!(shown.is_busy());
+            assert!(shown.failure().is_none());
+        }
+    }
+
+    #[test]
+    fn a_signed_in_session_has_its_user_and_is_not_busy() {
+        let shown = shown(SessionState::SignedIn);
+        assert!(shown.is_signed_in());
+        assert!(!shown.is_busy());
+        assert!(shown.user().is_some());
+        assert!(shown.failure().is_none());
+    }
+
+    #[test]
+    fn a_failed_session_shows_its_failure_and_is_not_signed_in() {
+        let shown = shown(SessionState::Failed(SessionFailure::BadCredentials));
+        assert!(!shown.is_signed_in());
+        assert!(!shown.is_busy());
+        assert!(matches!(
+            shown.failure(),
+            Some(SessionFailure::BadCredentials)
+        ));
     }
 }
