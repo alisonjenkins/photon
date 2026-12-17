@@ -17,11 +17,17 @@ pub use std::time::{Duration, Instant};
 pub use bevy::input_focus::{FocusCause, InputFocus};
 pub use bevy::prelude::*;
 pub use bevy::text::EditableText;
+pub use elementium_client::fake::{FakeClient, Operation};
+pub use elementium_client::{
+    CallMember, Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, Membership,
+    Reaction, RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
+};
+pub use photon_api::rooms::UnreadBadge;
 pub use photon_bevy::client_bridge::{
     ClientHandle, CloseThreadRequested, HistoryState, LoadOlderRequested, OpenRoomRequested,
-    OpenThreadRequested, OutgoingState, ReactionState, ReadReceiptState, RoomOpenState,
-    SendFileRequested, SendMessageRequested, SessionShown, SignInError, SessionControl, ThreadRef,
-    ThreadState, TimelineState, ToggleReactionRequested, TypingState,
+    OpenThreadRequested, OutgoingState, ReadReceiptState, RoomOpenState, SendFileRequested,
+    SendMessageRequested, SessionControl, SessionShown, SignInError, ThreadRef, ThreadState,
+    TimelineState, ToggleReactionRequested, TypingState,
 };
 pub use photon_bevy::client_port::{ClientPortError, FakePort, Password, PasswordSignIn};
 pub use photon_bevy::frontend::BevyFrontend;
@@ -44,12 +50,6 @@ pub use photon_bevy::ui::sign_in::{
 };
 pub use photon_bevy::ui::timeline::{self, TimelineView};
 pub use photon_bevy::ui::typing::typing_line;
-pub use elementium_client::fake::{FakeClient, Operation};
-pub use elementium_client::{
-    CallMember, Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, Membership,
-    Reaction, RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
-};
-pub use photon_api::rooms::UnreadBadge;
 
 pub const USER: &str = "@tester1:example.org";
 pub const PASSWORD: &str = "correct horse battery staple";

@@ -96,6 +96,16 @@ pub trait TimelineApi: Sized {
         cap: &CanRedact,
     ) -> BoxFuture<Result<(), TimelineError>>;
 
+    /// Add this account's `key` reaction (an emoji) to `event` in the open room, or take it
+    /// back when it is already there. The change arrives in [`Self::timeline`] as the row's
+    /// reaction chips.
+    fn react(
+        &self,
+        s: &Session<SignedIn>,
+        event: &EventId,
+        key: &str,
+    ) -> BoxFuture<Result<(), TimelineError>>;
+
     /// Mark the open room read up to its newest event the server has. `now` is a monotonic
     /// clock that only the caller reads, so a failed receipt is retried after a growing wait.
     fn mark_read(&self, now: Millis) -> MarkRead;

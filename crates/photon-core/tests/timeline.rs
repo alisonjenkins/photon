@@ -73,6 +73,14 @@ impl TimelineApi for Fake {
     ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
         self.core.redact(session, event, cap)
     }
+    fn react(
+        &self,
+        session: &Session<SignedIn>,
+        event: &photon_api::EventId,
+        key: &str,
+    ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
+        self.core.react(session, event, key)
+    }
     fn mark_read(&self, now: Millis) -> MarkRead {
         self.core.mark_read(now)
     }

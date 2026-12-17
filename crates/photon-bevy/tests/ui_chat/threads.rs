@@ -282,7 +282,10 @@ pub fn enter_in_the_composer_replies_in_the_open_thread() {
 
     tap(&mut app, &[KeyCode::Enter]);
 
-    assert!(run_until(&mut app, |w| w.resource::<OutgoingState>().sent == 1));
+    // The core counts the send before the thread's echo diff is polled.
+    assert!(run_until(&mut app, |w| {
+        w.resource::<OutgoingState>().sent == 1 && w.resource::<ThreadState>().items.len() == 3
+    }));
     assert_eq!(thread_bodies(&app), ["plans?", "friday", "count me in"]);
     assert_eq!(
         bodies(&app),
@@ -305,8 +308,8 @@ pub fn a_picture_sent_from_the_composer_in_a_thread_goes_to_the_thread() {
     open(&mut app, "!a:example.org");
     open_thread(&mut app, "!a:example.org", "$1");
     spawn_composer(&mut app, "");
-    let image = photon_bevy::ui::paste::from_file("shot.png", vec![1, 2, 3], 1024)
-        .expect("small enough");
+    let image =
+        photon_bevy::ui::paste::from_file("shot.png", vec![1, 2, 3], 1024).expect("small enough");
     app.insert_resource(photon_bevy::ui::paste::PendingAttachment(Some(
         photon_bevy::ui::paste::Attachment {
             room_id: "!a:example.org".to_owned(),

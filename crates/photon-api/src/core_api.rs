@@ -175,6 +175,14 @@ mod tests {
         ) -> BoxFuture<Result<(), TimelineError>> {
             unimplemented!()
         }
+        fn react(
+            &self,
+            _: &Session<SignedIn>,
+            _: &crate::EventId,
+            _: &str,
+        ) -> BoxFuture<Result<(), TimelineError>> {
+            unimplemented!()
+        }
         fn load_older(&self) -> Option<BoxFuture<()>> {
             None
         }
