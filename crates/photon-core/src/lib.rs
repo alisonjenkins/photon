@@ -31,6 +31,7 @@ pub mod recent_emoji;
 pub mod reply_label;
 pub mod runtime;
 mod session;
+pub mod sign_out;
 pub mod session_meta;
 pub mod settings;
 pub mod sounds;
