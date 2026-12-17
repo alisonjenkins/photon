@@ -162,7 +162,11 @@ mod tests {
         }
         fn show_room(&self, _: Option<&str>) {}
         fn pump(&self) {}
-        fn send(&self, _: &Session<SignedIn>, _: String) -> BoxFuture<Result<(), TimelineError>> {
+        fn send(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::timeline::OutgoingMessage,
+        ) -> BoxFuture<Result<(), TimelineError>> {
             unimplemented!()
         }
         fn load_older(&self) -> Option<BoxFuture<()>> {

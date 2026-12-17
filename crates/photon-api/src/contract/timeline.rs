@@ -4,7 +4,7 @@
 use super::{Contract, Failures, expect_eq};
 use crate::Millis;
 use crate::session::{BoxFuture, Session, SignedIn};
-use crate::timeline::{MarkRead, TimelineApi, TimelineError, TimelineRow};
+use crate::timeline::{MarkRead, OutgoingMessage, TimelineApi, TimelineError, TimelineRow};
 
 /// A core to test, plus what a suite needs that the contract cannot say: a way to run a
 /// future to the end and to arrange rooms at the client.
@@ -103,7 +103,7 @@ fn nothing_without_a_room<C: TimelineSubject>(subject: &C) -> Result<(), String>
     }
     expect_eq(
         "send",
-        &subject.block_on(subject.send(&session, "hello".to_owned())),
+        &subject.block_on(subject.send(&session, OutgoingMessage::text("hello"))),
         &Err(TimelineError::NoRoomOpen),
     )
 }
@@ -152,7 +152,7 @@ fn send_shows_a_row<C: TimelineSubject>(subject: &C) -> Result<(), String> {
     show(subject, &["one"], &[]);
     let session = subject.signed_in();
     subject
-        .block_on(subject.send(&session, "hello there".to_owned()))
+        .block_on(subject.send(&session, OutgoingMessage::text("hello there")))
         .map_err(|error| format!("send failed: {error}"))?;
     subject.pump();
     let vm = subject.timeline().snapshot();

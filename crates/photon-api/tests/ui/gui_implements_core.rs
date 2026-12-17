@@ -183,7 +183,7 @@ impl TimelineApi for Gui {
     fn send(
         &self,
         _: &Session<SignedIn>,
-        _: String,
+        _: photon_api::timeline::OutgoingMessage,
     ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
         unimplemented!()
     }

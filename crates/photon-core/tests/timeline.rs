@@ -52,9 +52,9 @@ impl TimelineApi for Fake {
     fn send(
         &self,
         session: &Session<SignedIn>,
-        text: String,
+        message: photon_api::timeline::OutgoingMessage,
     ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
-        self.core.send(session, text)
+        self.core.send(session, message)
     }
     fn load_older(&self) -> Option<BoxFuture<()>> {
         self.core.load_older()
