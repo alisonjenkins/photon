@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use bevy::ui::UiTargetCamera;
 
-use super::{SyncConnection, banner_text};
+use super::{SyncState, banner_text};
 use crate::ui::fit::FitToView;
 use crate::ui::layout::OVERLAY_Z;
 use crate::ui::panel::{Panel, PanelLook, PanelQuad, PanelSpec, PanelSurface, spawn_panel_with};
@@ -94,14 +94,14 @@ fn spawn_view(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_connection(
-    connection: Res<SyncConnection>,
+    state: Res<SyncState>,
     mut texts: Query<&mut Text, With<BannerText>>,
     mut quads: Query<&mut Visibility, (With<BannerQuad>, With<PanelQuad>)>,
 ) {
-    if !connection.is_changed() {
+    if !state.is_changed() {
         return;
     }
-    let line = banner_text(&connection);
+    let line = banner_text(state.connection());
     if let Some(line) = &line {
         for mut text in &mut texts {
             if text.0 != *line {
