@@ -21,6 +21,7 @@ pub mod obs;
 pub mod paths;
 pub mod present;
 pub mod room_label;
+pub mod room_panel;
 pub mod room_step;
 pub mod room_switcher;
 mod rooms;
