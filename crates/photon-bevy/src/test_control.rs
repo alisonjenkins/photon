@@ -64,7 +64,7 @@ use crate::call::owner::CallOwner;
 use crate::call::state::CallState;
 use crate::call::{CallJoinRequested, CoreCallStatus};
 use crate::client_bridge::{
-    AuthState, BridgeSet, OpenRoomRequested, OutgoingState, RecoveryFlow, RestoreRecoveryRequested,
+    BridgeSet, OpenRoomRequested, OutgoingState, RecoveryFlow, RestoreRecoveryRequested,
     RoomOpenState, SendMessageRequested, SessionControl, SessionShown, SetupRecoveryRequested,
     SignInError, TimelineState, VerificationFlow,
 };
@@ -1395,8 +1395,7 @@ impl Plugin for TestControlPlugin {
         if !app.is_plugin_added::<FrameTimeDiagnosticsPlugin>() {
             app.add_plugins(FrameTimeDiagnosticsPlugin::new(FRAME_HISTORY));
         }
-        app.init_resource::<AuthState>()
-            .init_resource::<SessionShown>()
+        app.init_resource::<SessionShown>()
             .init_resource::<SignInError>()
             .init_resource::<BevyFrontend>()
             .init_resource::<RoomOpenState>()

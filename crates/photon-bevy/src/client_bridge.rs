@@ -2,7 +2,7 @@
 //!
 //! The UI writes request [`Message`]s. The systems here hand each one to the
 //! [`AsyncBridge`](crate::runtime::AsyncBridge); when the future finishes, its completion
-//! updates the state resources ([`AuthState`], [`RoomOpenState`]) that the
+//! updates the state resources ([`SessionShown`], [`RoomOpenState`]) that the
 //! panels read. Nothing here holds a lock or waits.
 //!
 //! Secrets: the password is moved into [`SessionControl::sign_in_password`], then into the
@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use bevy::prelude::*;
 use elementium_client::{TimelineItem, apply_diffs};
 
-use crate::client_port::{AccountInfo, ClientPort, ClientPortError, OpenedRoom};
+use crate::client_port::{ClientPort, ClientPortError, OpenedRoom};
 use crate::frontend::ShownRooms;
 use crate::runtime::AsyncBridge;
 use photon_api::drafts::MentionSpan;
@@ -185,18 +185,6 @@ pub struct SignOutRequested;
 /// Internal: sign-in finished, load the room list.
 #[derive(Message, Debug, Clone, Copy)]
 struct LoadRoomList;
-
-/// Where sign-in stands.
-#[derive(Resource, Debug, Default)]
-pub enum AuthState {
-    /// Nobody is signed in; [`SignInError`] says why the latest attempt failed.
-    #[default]
-    SignedOut,
-    SigningIn,
-    SignedIn(AccountInfo),
-    /// Signing out is under way; nothing may sign in until it ends.
-    SigningOut,
-}
 
 /// The text to show under the sign-in form, if the latest attempt failed.
 #[derive(Resource, Debug, Default)]
@@ -382,7 +370,6 @@ impl Plugin for ClientBridgePlugin {
             .add_message::<CloseThreadRequested>()
             .add_message::<SignOutRequested>()
             .add_message::<LoadRoomList>()
-            .init_resource::<AuthState>()
             .init_resource::<SessionShown>()
             .init_resource::<SignInError>()
             .init_resource::<session::SessionDriver>()

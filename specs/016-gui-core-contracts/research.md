@@ -255,9 +255,9 @@ down).
   only `photon-core` enables. The `gui_builds_session` compile-fail case checks that a
   crate without the feature cannot build one. Cargo unifies features in one build, so
   `scripts/check-crate-boundaries.sh` is what keeps any crate but `photon-core` from enabling it.
-- **`AuthState` and the sign-in request messages stay for now.** They are a Bevy mirror of
-  `SessionVm`, because many files still read them. Step 14 removes the mirror and renames
-  or completes them.
+- **`AuthState` and the sign-in request messages stayed at first.** They were a Bevy mirror of
+  `SessionVm`, because many files still read them. T031 replaced `AuthState` with
+  `SessionShown`, a copy of the `SessionVm` itself, and then deleted it.
 
 ## R17. Step 11 (calls): what the core may depend on, and how the app is split
 
