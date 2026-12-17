@@ -12,16 +12,16 @@ use std::time::{Duration, Instant};
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
+use elementium_client::fake::{FakeClient, Operation};
+use photon_api::rooms::RoomsApi;
+use photon_api::session::{SessionApi, SessionState};
 use photon_bevy::assembly::{self, SetupError, build, build_logic, real_port_from};
-use photon_bevy::client_bridge::{AuthState, ClientHandle, SessionShown, SignInError};
+use photon_bevy::client_bridge::{ClientHandle, SessionShown, SignInError};
 use photon_bevy::client_port::FakePort;
 use photon_bevy::diagnostics_export::CallDiagnosticsLines;
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::ui::panel::ensure_scene_camera;
 use photon_bevy::ui::{ChatLogicPlugin, ChatViewPlugin};
-use elementium_client::fake::{FakeClient, Operation};
-use photon_api::rooms::RoomsApi;
-use photon_api::session::{SessionApi, SessionState};
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -67,7 +67,7 @@ fn the_logic_half_registers_the_chat_screens_and_the_client() {
         app.world()
             .contains_resource::<photon_bevy::runtime::AsyncBridge>()
     );
-    assert!(app.world().contains_resource::<AuthState>());
+    assert!(app.world().contains_resource::<SessionShown>());
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn with_nothing_saved_the_sign_in_panel_is_left_without_an_error() {
 
     // The restore ran in the core and found nothing. The core shows SigningIn when the restore
     // starts and SignedOut when it ends, on the async runtime; the fake ends at once, and the
-    // app copies only the latest state each frame, so SigningIn may never reach AuthState.
+    // app copies only the latest state each frame, so SigningIn may never reach SessionShown.
     // The core's own state is checked instead, then the frame that copies it.
     assert!(run_until(&mut app, |w| {
         let session = w.resource::<ClientHandle>().core().session();

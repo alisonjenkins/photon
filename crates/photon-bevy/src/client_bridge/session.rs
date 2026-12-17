@@ -2,7 +2,7 @@
 //!
 //! [`SessionControl`] hands a sign-in, single sign-on or restore to the core with the session
 //! token the driver holds, and puts the token the core hands back where the next request finds
-//! it. Sign-out still goes by message. [`AuthState`] and [`SignInError`] are a mirror of the
+//! it. Sign-out still goes by message. [`SessionShown`] and [`SignInError`] are a mirror of the
 //! core's `SessionVm`: [`mirror_session`] copies each new snapshot into them.
 //!
 //! Secrets: the password is moved from the panel into [`SessionControl::sign_in_password`] and
@@ -17,10 +17,10 @@ use photon_api::session::{
 };
 
 use super::{
-    AuthState, ClientHandle, LoadRoomList, SessionShown, SignInError, SignOutRequested, SsoPress,
+    ClientHandle, LoadRoomList, SessionShown, SignInError, SignOutRequested, SsoPress,
     forget_signed_in_state, sso_press,
 };
-use crate::client_port::{AccountInfo, PasswordSignIn};
+use crate::client_port::PasswordSignIn;
 use crate::runtime::AsyncBridge;
 
 /// The session token the app holds, and what it needs to mirror the core's view-model.
@@ -29,7 +29,7 @@ pub struct SessionDriver {
     /// `None` while a call to the core holds the token.
     slot: Option<SessionSlot>,
     started: bool,
-    /// The view-model version [`AuthState`] last copied.
+    /// The view-model version [`SessionShown`] last copied.
     mirrored: u64,
     /// A single sign-on waits on the browser.
     sso_running: bool,
@@ -339,7 +339,7 @@ pub fn poll_session_ended(
     }
 }
 
-/// Copy the core's session view-model into [`AuthState`] and [`SignInError`] when it changed,
+/// Copy the core's session view-model into [`SessionShown`] and [`SignInError`] when it changed,
 /// and do what each change brings: load the rooms on signing in, empty the signed-in screens
 /// on leaving.
 // Bevy systems take their parameters by value.
@@ -347,7 +347,6 @@ pub fn poll_session_ended(
 pub fn mirror_session(
     client: Res<ClientHandle>,
     mut driver: ResMut<SessionDriver>,
-    mut auth: ResMut<AuthState>,
     mut error: ResMut<SignInError>,
     mut shown: ResMut<SessionShown>,
     mut loads: MessageWriter<LoadRoomList>,
@@ -360,37 +359,26 @@ pub fn mirror_session(
     }
     driver.mirrored = version;
     let vm = core.session().snapshot();
-    let next = match &vm.state {
-        SessionState::SignedOut | SessionState::Failed(_) => AuthState::SignedOut,
-        SessionState::SigningIn => AuthState::SigningIn,
-        SessionState::SigningOut => AuthState::SigningOut,
-        SessionState::SignedIn => {
-            let Some(user) = &vm.user else {
-                return;
-            };
-            AuthState::SignedIn(AccountInfo {
-                user_id: user.user_id.to_string(),
-                session_id: user.session_id.clone(),
-            })
-        }
-    };
+    // A signed-in view without its user is not shown; the next version will carry it.
+    if matches!(vm.state, SessionState::SignedIn) && vm.user.is_none() {
+        return;
+    }
     match &vm.state {
         SessionState::SignedIn => error.0 = None,
         SessionState::Failed(SessionFailure::Cancelled) => {}
         SessionState::Failed(failure) => error.0 = Some(failure.clone()),
         _ => {}
     }
-    let was_signed_in = matches!(*auth, AuthState::SignedIn(_));
-    let was_in_session = was_signed_in || matches!(*auth, AuthState::SigningOut);
-    match &next {
-        AuthState::SignedIn(_) if !was_signed_in => {
+    let was_signed_in = shown.is_signed_in();
+    let was_in_session = was_signed_in || matches!(shown.vm().state, SessionState::SigningOut);
+    match &vm.state {
+        SessionState::SignedIn if !was_signed_in => {
             loads.write(LoadRoomList);
         }
-        AuthState::SignedOut if was_in_session => {
+        SessionState::SignedOut | SessionState::Failed(_) if was_in_session => {
             commands.queue(forget_signed_in_state);
         }
         _ => {}
     }
-    *auth = next;
     *shown = SessionShown((*vm).clone());
 }
