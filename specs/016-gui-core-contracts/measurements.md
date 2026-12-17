@@ -408,69 +408,117 @@ MEASURE_FOOTPRINT_SH=$PWD/scripts/measure-footprint.sh XVFB=<path to Xvfb> \
   --out <dir> --only headless --secs 180
 ```
 
-## T042 SC-003 check: logic tests in the core (2026-12-17)
+## T042 SC-003 check: logic tests in the core (2026-12-17, re-measured)
 
 SC-003 asks that at least 90% of the logic tests that built a windowless Bevy `App` run as
 core tests with no GUI toolkit, and that the core suite runs faster than those tests did.
-**The count half is not met. The speed half is.** T042 stays open.
+**Re-measured 2026-12-17T13:50Z on origin/main bab00ab9. The count half is still not met
+(13 of 20 baseline files, 65%). The speed half is no longer met either.** T042 stays open.
 
 ### Method
 
 - Baseline: `crates/elementium-app/tests` at 7523fe0d (the plan commit). 52 files built a Bevy
   `App` (matched by `App::new()`, `MinimalPlugins`, `test_app(` or `build_app`, minus the
   `support` helper), holding 401 tests. This matches the 52 in plan.md and research R13.
-- Today: `crates/photon-bevy/tests` and `crates/photon-core/tests` on origin/main 3c447df9.
+- Today: `crates/photon-bevy/tests` and `crates/photon-core/tests` on origin/main bab00ab9.
 - Each Bevy test file was sorted by what its tests assert: `logic` (state, what reaches the
   port, retries, keys, errors, persistence), `view` (nodes, layout, drawing, focus; R13 lets
   these stay) or `harness` (plugin wiring, the test-control server). Each logic file was then
   matched against `photon-core/tests`: `full` when every behaviour has a core test, `partial`,
-  or `none`. The sort was by test names and a read of the core tests; assertion bodies were
-  not all read, so a `partial` may be a `full`.
+  or `none`.
+- This pass read the bodies of every Bevy test that remains in a logic file, not only the
+  names. It is stricter than the first pass. Two files the first pass called `full` by name
+  (`call_presence_feed`, `notifications`) are `partial` now because a remaining Bevy test
+  asserts logic with no core twin.
 
-### Result
+### Counts
 
-- 49 of the 52 files are still in `photon-bevy/tests` and still build a Bevy `App`. Only
-  `read_receipt_retry` and `ui_dm` are gone. The Bevy-App test count went from 401 to 415.
-- `photon-core/tests` holds 33 files and 209 tests. These are new contract tests written as
-  each slice moved its logic; they were added next to the Bevy tests, not moved from them.
-- Of the 20 baseline files that are not `ui_*` and test logic:
+| | 7523fe0d (baseline) | 3c447df9 (first check) | bab00ab9 (now) |
+|---|---|---|---|
+| Bevy-App test files | 52 | 49 | 41 |
+| Bevy-App tests | 401 | 415 | 349 |
+| `photon-core/tests` files | n/a | 33 | 55 |
+| `photon-core/tests` tests | n/a | 209 | 347 |
 
-| Coverage in `photon-core/tests` | Files |
-|---|---|
-| full (2) | `call_presence_feed`, `notifications` |
-| partial (10) | `call_camera_off`, `call_keys`, `call_keys_logs`, `call_leaver`, `call_mic_muted`, `call_owner`, `call_real_builder`, `call_reconnect`, `call_remote_media`, `call_ui` |
-| none (8) | `avatars`, `call_late_peer`, `call_membership_renewal`, `call_speakers`, `files`, `network_reconnect`, `passphrase`, `room_open_view` |
+The Bevy-App count uses the baseline regex, so it leaves out the 107 tests under
+`photon-bevy/tests/ui_chat` (they build the app through `ui_chat/support.rs`, which the
+baseline also left out). The first check reported 415 with a different count; 349 is the
+number the baseline method gives today.
 
-  (`window_focus` and `session_control` are new since the baseline and not counted; both are
-  partial.)
-- Six `ui_*` files are mostly logic too: `ui_sync_banner` (retry delays), `ui_sign_out`
-  (sign-out and call leave), `ui_spaces` (entry filtering, unread badge), `ui_verify_user`
-  (verify-start choice), and partly `ui_links` and `ui_call_bar`.
-- View (`call_stage`, `call_tiles`, `share_indicator`, most `ui_*`) and harness
-  (`app_assembly`, `call_plugins`, `runtime`, `test_control`) files may stay by R13.
-- Share of baseline logic files now fully run as core tests: 2 of 20, 10%. Counting partial
-  as covered: 12 of 20, 60%. Both are under 90%.
-- Some `none` behaviours have unit tests inside `photon-core/src` or `photon-native/src`
-  (for example key rotation, download names, network change). SC-003 counts
-  `photon-core/tests`, so they are not counted here.
+### Result per baseline logic file
+
+The 20 baseline files that are not `ui_*` and test logic, plus the six logic-heavy `ui_*`
+files (26 in all).
+
+| File | Now | What is left in Bevy, or why it counts |
+|---|---|---|
+| `call_camera_off`, `call_keys`, `call_keys_logs`, `call_late_peer`, `call_leaver`, `call_membership_renewal`, `call_mic_muted`, `call_reconnect`, `call_remote_media`, `call_speakers` | full | Bevy file gone. Core file of the same name holds the same number of tests (late_peer: 2 became 4). |
+| `call_ui` | full | Bevy file gone. `photon-core/tests/call_controls.rs` has the same 16 test names. |
+| `room_open_view` | full | 3 view tests stay (R13). `room_open.rs` holds the logic. |
+| `call_owner` | full | 4 wiring tests stay (resource sync, tile roster, panel). Core `call_owner.rs` holds the logic. |
+| `avatars` | partial | Bevy `a_missing_avatar_fails_without_asking_again` and `an_avatar_that_cannot_be_read_fails_so_the_initial_stays`: the failed-fetch state and no re-ask. Core has decode and shrink only. |
+| `call_presence_feed` | partial | Bevy `switching_rooms_drops_the_old_count_and_reads_the_new_room`, `an_open_room_with_no_membership_change_is_not_read_again`, `a_room_still_loading_its_messages_is_watched_and_kept_once_it_opens`: which room the feed watches. Core `call_participants` covers the membership reading only. |
+| `call_real_builder` | partial | The single test asserts the real builder turns a port with no homeserver into `MembershipNotSent` with a reason. Borderline: it may count as adapter wiring. |
+| `files` | partial | Bevy `a_name_cannot_leave_the_downloads_folder` and `a_failed_download_says_so_and_writes_nothing`. Core `saved_file` covers write, no-replace, open and the message lines. |
+| `network_reconnect` | partial | Bevy `a_refused_watch_leaves_the_app_running_without_one`. Core `network.rs` has no refused-watch test. Borderline: it may count as wiring. |
+| `notifications` | partial | Bevy `turning_notifications_back_on_does_not_replay_what_came_in_meanwhile`. Core `notify_events` has the mention sound with notifications off, not this. |
+| `passphrase` | partial | Bevy `the_saved_session_is_restored_once_and_only_after_the_store_opens` and `the_sign_in_form_does_nothing_while_the_store_is_shut`: how the passphrase gate holds back session restore and sign-in. The other 10 Bevy tests are keyboard and wiring. |
+| `ui_sign_out` | partial | Bevy `signing_out_empties_the_chat_and_forgets_the_saved_session` (the saved-session half), `signing_out_when_nobody_is_signed_in_does_nothing`. Core covers call leave, hand-back and the emptied list. |
+| `ui_spaces` | partial | Bevy `switching_the_rail_walks_the_new_entry_and_drops_a_selection_outside_it` and `a_space_that_left_the_rail_falls_back_to_home`: the rail selection. Core `rail` covers the entry lists and badges. |
+| `ui_verify_user` | partial | Bevy `enter_starts_verifying_the_person_not_our_sessions` (session state after start) and `while_starting_the_panel_names_the_person`. Core covers who is offered and the not-a-DM refusal. |
+| `ui_sync_banner` | none | All 4 Bevy tests (offline banner, restart after the delay, longer delays, sign-out forgets). The logic is in `photon-core/src/sync_retry.rs` with unit tests, but nothing in `tests/`. |
+| `ui_links` | none | Link safety, Matrix URI and permalink resolution, loading older history to find a linked message, copy link. Core has `src/links.rs` with 2 unit tests and nothing in `tests/`. |
+| `ui_call_bar` | none | 36 Bevy tests. The button to request mapping, the join shortcut and hint conditions, the audio and follow choices have no core twin. The hit test, icons and tones are view and may stay. |
+
+| Coverage in `photon-core/tests` | All 26 | The 20 non-`ui_*` files |
+|---|---|---|
+| full | 13 (50%) | 13 (65%) |
+| partial | 10 | 7 |
+| none | 3 | 0 |
+
+- SC-003 share fully covered: **13 of 20, 65%** on the same 20 files as the first check
+  (it was 2 of 20, 10%). On all 26 files it is 13 of 26, 50%. Both are under 90%.
+- Counting partial as covered the 20 files reach 20 of 20, but that is not the criterion.
+- Reaching 90% of the 20 needs 18 files full, so 5 more. Reaching it on 26 needs 24, so 11 more.
+- Some `none` and `partial` behaviours have unit tests inside `photon-core/src` (for
+  example `sync_retry`). SC-003 counts `photon-core/tests`, so they are not counted here.
 
 ### Speed
 
 Test run time only (the `finished in` of each test binary, summed; build time excluded),
-one run each, ali-desktop, load from other builds not controlled:
+one run each on ali-desktop. Load average was above 100 during the run (other builds), but
+the slow core binaries sit at round figures (2.01 s, 4.01 s, 8.02 s), so they are fixed
+waits in the tests, not load.
 
 | Suite | Binaries | Tests | Summed run time | Slowest binary |
 |---|---|---|---|---|
-| `cargo test -p photon-core --features fake` | 35 | 435 | 1.5 s | 1.3 s |
-| `cargo test -p photon-bevy --features fake,test-control --tests` | 88 | 1149 | 39.4 s | 8.1 s |
+| `cargo test -p photon-core --features fake` (log t042r-1) | 57 | 580 | 35.3 s | 8.0 s (`call_keys`, `call_late_peer`) |
+| `cargo test -p photon-bevy --features fake,test-control --tests` (log t042r-2) | 77 | 1063 | 13.5 s | 1.2 s |
 
-The core suite includes its unit and doc tests; the Bevy suite includes its unit tests. The
-core is faster, as SC-003 asks, but the comparison is suite against suite rather than moved
-test against original test, because few tests moved.
+First check, for comparison: core 1.5 s, Bevy 39.4 s. The moved call tests are real-time
+tests (they wait on timers, 2 s to 8 s a binary). They took the time out of the Bevy suite
+and put it into the core suite. Together the two suites take 48.8 s now against 40.9 s then.
+The core suite is now slower than the Bevy suite, so the speed half of SC-003 is not met as
+a suite comparison. The like-for-like comparison, the moved tests against their Bevy
+originals, was not run, because the originals no longer exist on main. The fixed waits in
+the moved tests are the cheapest thing to fix (inject the clock, as the testing rules ask).
 
 ### What closing it would take
 
-Rewrite the logic tests in the `none` and `partial` files (and the six logic-heavy `ui_*`
-files) as `photon-core/tests` against `FakeCore`, then delete the Bevy copies, keeping a
-thin Bevy test only where it checks drawing. That is a decision for the spec owner: it is
-new work beyond the ticked migration tasks, or SC-003 could be reworded.
+Eleven files still have Bevy tests that assert logic. In order of size:
+
+1. `ui_call_bar`: move the request mapping and the join, audio and follow conditions into a
+   core call-bar view model with `photon-core/tests`.
+2. `ui_links`: add `tests/` for link safety, URI and permalink resolution, and the
+   find-linked-message loop (the `links.rs` units can move over).
+3. `ui_sync_banner`: move the `sync_retry` unit tests (or a sync-restart test against
+   `FakeCore`) into `tests/`.
+4. `passphrase`, `ui_sign_out`, `ui_spaces`, `ui_verify_user`: one or two behaviours each
+   (gate holds back restore and sign-in; saved session forgotten; rail selection fallback;
+   user verification start state).
+5. `avatars`, `call_presence_feed`, `files`, `notifications`: one to three behaviours each
+   (see the table).
+6. `call_real_builder`, `network_reconnect`: either add a core test or rule them wiring.
+
+Separately, the call tests in the core need a fake clock so the suite is faster than the
+Bevy suite again.
