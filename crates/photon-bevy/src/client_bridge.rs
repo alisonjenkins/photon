@@ -13,14 +13,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use bevy::prelude::*;
 use elementium_client::{TimelineItem, apply_diffs};
 
-use crate::client_port::{AccountInfo, ClientPort, ClientPortError, OpenedRoom, OutgoingText};
+use crate::client_port::{AccountInfo, ClientPort, ClientPortError, OpenedRoom};
 use crate::frontend::ShownRooms;
 use crate::runtime::AsyncBridge;
+use photon_api::drafts::MentionSpan;
 use photon_api::rooms::{Membership, RoomsApi, RoomsFailure};
 use photon_api::session::{
     Session, SessionFailure, SessionState, SessionVm, SignedOut, UserSummary,
 };
-use photon_api::timeline::TimelineApi;
+use photon_api::timeline::{OutgoingMessage, TimelineApi, TimelineError};
 use photon_core::Core;
 
 mod create_room;
@@ -325,7 +326,12 @@ impl ThreadState {
 /// shows `error` otherwise.
 #[derive(Resource, Debug, Default)]
 pub struct OutgoingState {
+    /// A file is being sent. Text goes through the core and is counted in `texts_pending`.
     pub in_flight: bool,
+    /// Messages asked for that the client has not yet accepted.
+    pub texts_pending: usize,
+    /// What the core last said, so [`mirror_outgoing`] writes only on change.
+    pub mirrored: photon_api::timeline::OutgoingStatus,
     /// How many messages the client has accepted.
     pub sent: u64,
     /// How many files the client has accepted. Kept apart from `sent`, which clears the
@@ -403,7 +409,7 @@ impl Plugin for ClientBridgePlugin {
                     handle_close_thread,
                     handle_open_thread,
                     poll_thread,
-                    (handle_send_message, handle_send_file),
+                    (handle_send_message, handle_send_file, mirror_outgoing).chain(),
                     handle_toggle_reaction,
                     (handle_edit_message, handle_delete_message),
                 )
@@ -666,38 +672,111 @@ fn poll_thread(
 fn handle_send_message(
     mut requests: MessageReader<SendMessageRequested>,
     mut outgoing: ResMut<OutgoingState>,
+    driver: Res<session::SessionDriver>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
     for request in requests.read() {
-        // One message at a time keeps the order and lets the composer show one outcome.
-        if outgoing.in_flight {
+        let core = client.core();
+        let Some(session) = driver.signed_in() else {
+            tracing::debug!("a message was asked for with nobody signed in");
+            continue;
+        };
+        if core
+            .timeline()
+            .snapshot()
+            .room
+            .as_ref()
+            .map(photon_api::RoomId::as_str)
+            != Some(request.room_id.as_str())
+        {
+            // The composer belongs to the open room, so this should never happen; say so
+            // rather than lose the message without a word.
+            tracing::warn!(room_id = %request.room_id, "a message was asked for a room that is not open");
+            outgoing.error = Some(send_failed());
             continue;
         }
-        outgoing.in_flight = true;
-        outgoing.error = None;
-        let send = client.0.send_message(OutgoingText {
-            room_id: request.room_id.clone(),
-            body: request.body.clone(),
-            thread_root: request.thread_root.clone(),
-            in_reply_to: request.in_reply_to.clone(),
-            mentions: request.mentions.clone(),
+        let Some(message) = outgoing_message(core, request) else {
+            outgoing.error = Some(send_failed());
+            continue;
+        };
+        let sending = core.send(session, message);
+        // The core records the outcome and wakes the UI; nothing is left to do with it here.
+        bridge.spawner().spawn(async move {
+            let _ = sending.await;
         });
-        bridge.spawn(
-            send,
-            |result, world: &mut World| {
-                let mut outgoing = world.resource_mut::<OutgoingState>();
-                outgoing.in_flight = false;
-                match result {
-                    Ok(()) => outgoing.sent = outgoing.sent.saturating_add(1),
-                    Err(error) => {
-                        tracing::warn!(%error, cause = ?std::error::Error::source(&error), "message not sent");
-                        outgoing.error = Some(error);
-                    }
-                }
-            },
-        );
     }
+}
+
+/// The error shown when a message could not be handed to the core at all.
+fn send_failed() -> ClientPortError {
+    ClientPortError::Failed {
+        operation: "Sending the message",
+        source: Box::new(TimelineError::Failed {
+            operation: "Sending the message",
+        }),
+    }
+}
+
+/// The core's form of `request`, or `None` when an id in it is not one.
+fn outgoing_message(core: &AppCore, request: &SendMessageRequested) -> Option<OutgoingMessage> {
+    let event = |field: &'static str, text: Option<&str>| {
+        text.map_or(Some(None), |text| {
+            let id = core.parse_event_id(text);
+            if id.is_none() {
+                tracing::warn!(field, "an id in a message to send is not an event id");
+            }
+            id.map(Some)
+        })
+    };
+    let mentions = request
+        .mentions
+        .iter()
+        .map(|mention| {
+            let user = core.parse_user_id(&mention.user_id);
+            if user.is_none() {
+                tracing::warn!(
+                    field = "mentions",
+                    "an id in a message to send is not a user id"
+                );
+            }
+            Some(MentionSpan {
+                start: mention.start,
+                end: mention.end,
+                user: user?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(OutgoingMessage {
+        body: request.body.clone(),
+        thread_root: event("thread_root", request.thread_root.as_deref())?,
+        in_reply_to: event("in_reply_to", request.in_reply_to.as_deref())?,
+        mentions,
+    })
+}
+
+/// Copy the core's outgoing status into [`OutgoingState`] when it changed. Sends that go
+/// through the core are only ever recorded here.
+// Bevy systems take their parameters by value.
+#[allow(clippy::needless_pass_by_value)]
+fn mirror_outgoing(client: Res<ClientHandle>, mut outgoing: ResMut<OutgoingState>) {
+    let status = client.core().timeline().snapshot().outgoing.clone();
+    if status == outgoing.mirrored {
+        return;
+    }
+    outgoing.texts_pending = status.pending;
+    outgoing.sent = status.sent;
+    match (&status.error, &outgoing.mirrored.error) {
+        (Some(error), _) => {
+            outgoing.error = Some(ClientPortError::Failed {
+                operation: "Sending the message",
+                source: Box::new(*error),
+            });
+        }
+        (None, Some(_)) => outgoing.error = None,
+        (None, None) => {}
+    }
+    outgoing.mirrored = status;
 }
 
 // Bevy systems take their parameters by value.
