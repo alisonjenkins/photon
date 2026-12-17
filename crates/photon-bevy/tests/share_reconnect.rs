@@ -7,11 +7,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use photon_bevy::call::controls::{
-    CallControlRequest, CallControls, ScreenBackends, ShareControlsExt,
-};
-use photon_bevy::call::session::{CallSession, CallSessionConfig, MembershipPort};
-use photon_bevy::call::state::{CallState, ReconnectPolicy};
 use elementium_matrixrtc::membership_send::SendError;
 use elementium_matrixrtc::sfu_grant::{
     GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError, SfuGrantProvider,
@@ -24,6 +19,10 @@ use elementium_platform::capture::{AudioFrameSink, VideoFrameSink};
 use elementium_platform::fake::{
     FakeAudioDevices, FakeCallMedia, FakeCamera, FakeScreenCapture, FakeShareAudio,
 };
+use photon_bevy::call::controls::{CallControlRequest, CallControls};
+use photon_bevy::call::session::{CallSession, CallSessionConfig, MembershipPort};
+use photon_bevy::call::state::{CallState, ReconnectPolicy};
+use photon_native::share::control::{ScreenBackends, ShareControlsExt};
 
 /// The fake transport, shared so the test can script it after the session owns it.
 struct SharedFake(Arc<FakeCallMedia>);

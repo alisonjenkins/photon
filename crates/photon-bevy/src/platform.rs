@@ -123,7 +123,7 @@ fn build_backends(id: &CorrelationId, secret_passphrase: Option<String>) -> Plat
     use elementium_screen::x11::X11ScreenBackend;
     use elementium_webrtc::LiveKitCallMedia;
 
-    let screen: Box<dyn ScreenCaptureBackend> = if wayland_session() {
+    let screen: Box<dyn ScreenCaptureBackend> = if photon_native::wayland_session() {
         // The capture is told what a share is sent at, so a monitor far larger than that is
         // shrunk as it is read instead of converted whole and scaled afterwards.
         let (width, height) = crate::call::media_pipeline::SCREEN_MAX_SIZE;
@@ -220,9 +220,6 @@ pub fn network_watch() -> Option<Box<dyn elementium_platform::NetworkWatch>> {
 pub fn network_watch() -> Option<Box<dyn elementium_platform::NetworkWatch>> {
     None
 }
-
-#[cfg(target_os = "linux")]
-pub(crate) use photon_native::wayland_session;
 
 /// A secret store that opens the keyring (or the encrypted file) on first use, not at build.
 #[cfg(target_os = "linux")]
