@@ -28,6 +28,10 @@ pub enum Message {
     SignIn(Field, String),
     /// Send the sign-in form to the core.
     SubmitSignIn,
+    /// Sign in through the homeserver's single sign-on, in the user's browser.
+    SubmitSso,
+    /// Stop a single sign-on that waits on the browser.
+    CancelSso,
     /// A sign-in ended, with the session it hands back.
     SignInFinished(Handoff<Result<Session<SignedIn>, SignInFailed>>),
     /// The restore of the saved session ended, signed in or not.
@@ -185,7 +189,14 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             Message::SubmitSignIn => self.submit_sign_in(),
+            Message::SubmitSso => self.submit_sso(),
+            Message::CancelSso => {
+                tracing::info!("cancelling single sign-on");
+                self.core.cancel_sign_in();
+                Task::none()
+            }
             Message::SignInFinished(result) => {
+                self.gui.sign_in_area().set_sso_waiting(false);
                 match result.take() {
                     Some(Ok(session)) => {
                         tracing::info!("signed in");
@@ -267,6 +278,21 @@ impl<C: PhotonCore> Shell<C> {
         let request = self.gui.sign_in_area().take_request();
         tracing::info!("signing in");
         Task::perform(self.core.sign_in_password(session, request), |result| {
+            Message::SignInFinished(Handoff::new(result))
+        })
+    }
+
+    /// Hand the homeserver to the core's single sign-on, under the same guard as a password
+    /// sign-in. The core opens the browser and waits; the result is a `SignInFinished`.
+    fn submit_sso(&mut self) -> Task<Message> {
+        let Held::SignedOut(session) = std::mem::replace(&mut self.session, Held::Lent) else {
+            tracing::debug!("single sign-on ignored: a session is signed in or busy");
+            return Task::none();
+        };
+        let request = self.gui.sign_in_area().sso_request();
+        self.gui.sign_in_area().set_sso_waiting(true);
+        tracing::info!("signing in through single sign-on");
+        Task::perform(self.core.sign_in_sso(session, request), |result| {
             Message::SignInFinished(Handoff::new(result))
         })
     }

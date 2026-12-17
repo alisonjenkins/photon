@@ -6,7 +6,7 @@
 use iced::Element;
 use iced::widget::{button, column, text, text_input};
 use photon_api::frontend::SignInView;
-use photon_api::session::{Password, PasswordSignIn, SessionState, SessionVm};
+use photon_api::session::{Password, PasswordSignIn, SessionState, SessionVm, SsoSignIn};
 
 use crate::shell::Message;
 
@@ -25,6 +25,8 @@ pub struct SignInArea {
     homeserver: String,
     username: String,
     password: Password,
+    /// A single sign-on is waiting on the user's browser.
+    sso_waiting: bool,
 }
 
 impl Default for SignInArea {
@@ -34,6 +36,7 @@ impl Default for SignInArea {
             homeserver: String::new(),
             username: String::new(),
             password: Password::new(String::new()),
+            sso_waiting: false,
         }
     }
 }
@@ -64,8 +67,30 @@ impl SignInArea {
         }
     }
 
+    /// Note that a single sign-on has started or ended, so the form can offer to cancel it.
+    pub const fn set_sso_waiting(&mut self, waiting: bool) {
+        self.sso_waiting = waiting;
+    }
+
+    /// The homeserver as a single sign-on request: the credentials are typed into the identity
+    /// provider's page, so the form keeps nothing else.
+    #[must_use]
+    pub fn sso_request(&self) -> SsoSignIn {
+        SsoSignIn {
+            homeserver: self.homeserver.trim().to_owned(),
+        }
+    }
+
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
+        if self.sso_waiting {
+            return column![
+                text("Waiting for your browser…"),
+                button("Cancel").on_press(Message::CancelSso),
+            ]
+            .spacing(6)
+            .into();
+        }
         match &self.session.state {
             SessionState::SignedIn => {
                 let who = self
@@ -96,6 +121,7 @@ impl SignInArea {
                 .on_input(|value| Message::SignIn(Field::Password, value))
                 .on_submit(Message::SubmitSignIn),
             button("Sign in").on_press(Message::SubmitSignIn),
+            button("Sign in with SSO").on_press(Message::SubmitSso),
         ]
         .spacing(6)
         .max_width(360);
