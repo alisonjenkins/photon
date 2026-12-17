@@ -97,6 +97,7 @@ check: check-release-static check-no-platform-cfg check-crate-boundaries check-v
 test-scripts:
     ./scripts/tests/build-slot-test.sh
     ./scripts/tests/measure-footprint-test.sh
+    ./scripts/tests/dev-hot-follow-test.sh
 
 # Fail if the release app links the Bevy dylib (the `dev` feature must never ship)
 check-release-static:
