@@ -53,6 +53,8 @@ wasm-bindgen = "0.2.130"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tempfile = "3"
+# Pauses the clock so the call tests wait on virtual time, not real time.
+tokio = { workspace = true, features = ["test-util"] }
 # Counts heap allocations on the frame path (tests/frames_allocation.rs).
 dhat = "0.3"
 
