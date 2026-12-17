@@ -71,6 +71,11 @@ impl AsyncBridge {
         self.executor.spawn(task);
     }
 
+    /// Run `task` on the executor with no completion; its result is discarded.
+    pub fn run(&self, task: impl Future<Output = ()> + MaybeSend + 'static) {
+        self.executor.spawn(task);
+    }
+
     /// A handle that spawns onto this bridge's executor, for work that reports back through
     /// its own state rather than a completion, such as a call task.
     #[must_use]
@@ -123,5 +128,32 @@ impl Plugin for RuntimePlugin {
             }
             Err(error) => tracing::error!(%error, "async bridge unavailable"),
         }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    use super::AsyncBridge;
+
+    #[test]
+    fn run_executes_future_without_queuing_a_completion() {
+        let bridge = AsyncBridge::new().unwrap();
+        let ran = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&ran);
+        bridge.run(async move {
+            flag.store(true, Ordering::SeqCst);
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !ran.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(ran.load(Ordering::SeqCst), "run never executed its future");
+        assert!(bridge.drain().is_empty(), "run queued a World completion");
     }
 }

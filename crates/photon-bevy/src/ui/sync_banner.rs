@@ -122,7 +122,7 @@ fn restart_failed_sync(
         return;
     }
     tracing::info!(attempt = retry.attempt, "restarting failed sync");
-    bridge.spawn(client.port().restart_sync(), |(), _world: &mut World| {});
+    bridge.run(client.port().restart_sync());
     retry.attempt = retry.attempt.saturating_add(1);
     // Still failed after this restart means the next one waits longer.
     retry.due = Some(now.saturating_add(retry_delay(retry.attempt)));

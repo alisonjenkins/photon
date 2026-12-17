@@ -10,7 +10,7 @@ mod support;
 
 use elementium_observability_test::LogCapture;
 use photon_api::Millis;
-use photon_api::timeline::{MarkRead, TimelineApi};
+use photon_api::timeline::{MarkRead, OutgoingMessage, TimelineApi};
 use photon_core::client_port::RoomsPort;
 use support::{block_on, fake_client, fake_core, message_from_other, room_summary, fresh_signed_in};
 
@@ -33,7 +33,7 @@ fn every_method_runs_in_its_own_span_and_none_shows_message_text() {
 
     core.show_room(Some(room));
     core.pump();
-    block_on(core.send(&session, SECRET_BODY.to_owned())).expect("the message is sent");
+    block_on(core.send(&session, OutgoingMessage::text(SECRET_BODY))).expect("the message is sent");
     core.pump();
     block_on(core.load_older().expect("history can be asked for"));
     let MarkRead::Send(receipt) = core.mark_read(Millis(0)) else {

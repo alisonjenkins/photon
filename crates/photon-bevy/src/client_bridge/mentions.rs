@@ -52,7 +52,7 @@ pub fn follow_caret(
     }
     if let Some(read) = client.core().mention_caret(session, id, at) {
         // The core publishes the list when the read ends; nothing is left to do here.
-        bridge.spawn(read, |(), _: &mut World| {});
+        bridge.run(read);
     }
     *told = Some((id.clone(), text, at));
 }

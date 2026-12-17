@@ -121,7 +121,7 @@ fn handle_load_older(
         return;
     }
     if let Some(loading) = core.load_older() {
-        bridge.spawn(loading, |(), _| {});
+        bridge.run(loading);
     }
 }
 

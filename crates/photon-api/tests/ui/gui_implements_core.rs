@@ -180,10 +180,16 @@ impl TimelineApi for Gui {
     }
     fn show_room(&self, _: Option<&str>) {}
     fn pump(&self) {}
+    fn parse_event_id(&self, _: &str) -> Option<photon_api::EventId> {
+        None
+    }
+    fn parse_user_id(&self, _: &str) -> Option<photon_api::UserId> {
+        None
+    }
     fn send(
         &self,
         _: &Session<SignedIn>,
-        _: String,
+        _: photon_api::timeline::OutgoingMessage,
     ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
         unimplemented!()
     }

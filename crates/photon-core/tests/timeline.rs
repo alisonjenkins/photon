@@ -49,12 +49,18 @@ impl TimelineApi for Fake {
     fn pump(&self) {
         self.core.pump();
     }
+    fn parse_event_id(&self, text: &str) -> Option<photon_api::EventId> {
+        self.core.parse_event_id(text)
+    }
+    fn parse_user_id(&self, text: &str) -> Option<photon_api::UserId> {
+        self.core.parse_user_id(text)
+    }
     fn send(
         &self,
         session: &Session<SignedIn>,
-        text: String,
+        message: photon_api::timeline::OutgoingMessage,
     ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
-        self.core.send(session, text)
+        self.core.send(session, message)
     }
     fn load_older(&self) -> Option<BoxFuture<()>> {
         self.core.load_older()
@@ -397,4 +403,34 @@ fn a_finished_page_of_older_history_is_shown_with_the_news_that_it_finished() {
             format!("{room}-n0")
         ]
     );
+}
+
+fn open_with_powers(redact_others: bool) -> Vec<photon_api::timeline::TimelineRow> {
+    let client = fake_client();
+    let core = fake_core(&client);
+    let session = fresh_signed_in(&core);
+    let room = "!powers:example.org";
+    let mut summary = room_summary(room);
+    summary.powers.redact_others = redact_others;
+    let _ = client.with_room(summary, vec![message_from_other("m", "hello")]);
+    block_on(core.start_room_list(&session)).expect("the room list opens");
+    core.poll_room_list(&session);
+    block_on(core.port().open_room(room.to_owned())).expect("the room opens");
+    core.show_room(Some(room));
+    core.pump();
+    core.timeline().snapshot().rows.to_vec()
+}
+
+#[test]
+fn a_moderated_room_offers_delete_on_other_peoples_messages() {
+    let rows = open_with_powers(true);
+    assert_eq!(rows.len(), 1);
+    assert!(rows.iter().all(|row| row.redact.is_some()));
+}
+
+#[test]
+fn an_ordinary_room_does_not_offer_delete_on_other_peoples_messages() {
+    let rows = open_with_powers(false);
+    assert_eq!(rows.len(), 1);
+    assert!(rows.iter().all(|row| row.redact.is_none()));
 }

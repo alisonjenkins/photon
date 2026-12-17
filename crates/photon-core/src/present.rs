@@ -111,9 +111,10 @@ fn is_editable(event: &EventItem) -> bool {
         && !matches!(event.decryption, Decryption::UnableToDecrypt { .. })
 }
 
-/// Own events only, as for [`is_editable`]; pictures and files count, deleted ones do not.
-fn is_deletable(event: &EventItem) -> bool {
-    event.send_state.is_some()
+/// Own events, as for [`is_editable`], and other people's too when `redact_others`; pictures
+/// and files count, deleted ones do not.
+fn is_deletable(event: &EventItem, redact_others: bool) -> bool {
+    (event.send_state.is_some() || redact_others)
         && remote_id(event).is_some()
         && !matches!(&event.content, ItemContent::Unsupported { event_type } if event_type == "redacted")
 }
@@ -424,7 +425,16 @@ const SAME_CALL_MS: u64 = 2 * 60 * 1_000;
 /// (Element Call sends the current and the legacy event together) and is left out.
 #[must_use]
 pub fn rows(items: &[TimelineItem]) -> Vec<TimelineRow> {
-    rows_reusing(items, &mut RowCache::default())
+    rows_for(items, false)
+}
+
+/// [`rows`] for a room where the account may delete other people's messages if
+/// `redact_others`.
+#[must_use]
+pub fn rows_for(items: &[TimelineItem], redact_others: bool) -> Vec<TimelineRow> {
+    let mut cache = RowCache::default();
+    cache.set_redact_others(redact_others);
+    rows_reusing(items, &mut cache)
 }
 
 /// The rows built for the last update, by item id, each with the event it was built from.
@@ -432,12 +442,31 @@ pub fn rows(items: &[TimelineItem]) -> Vec<TimelineRow> {
 /// An event that has not changed since gets its row back, strings and all, so an update to
 /// one message does not copy the text of every other message in the room.
 #[derive(Debug, Default)]
-pub struct RowCache(HashMap<String, (Box<EventItem>, TimelineRow)>);
+pub struct RowCache {
+    rows: HashMap<String, (Box<EventItem>, TimelineRow)>,
+    redact_others: bool,
+}
+
+impl RowCache {
+    /// Whether the account may delete other people's messages in the room the rows are for.
+    /// A change drops every kept row, since each was built with the old answer.
+    pub fn set_redact_others(&mut self, redact_others: bool) {
+        if self.redact_others != redact_others {
+            self.redact_others = redact_others;
+            self.rows.clear();
+        }
+    }
+
+    #[must_use]
+    pub const fn redact_others(&self) -> bool {
+        self.redact_others
+    }
+}
 
 /// [`rows`], taking back from `cache` the row of each event that has not changed, and leaving
 /// in it the rows built now.
 pub fn rows_reusing(items: &[TimelineItem], cache: &mut RowCache) -> Vec<TimelineRow> {
-    let mut previous = std::mem::take(&mut cache.0);
+    let mut previous = std::mem::take(&mut cache.rows);
     let mut day: Option<String> = None;
     let mut rows: Vec<TimelineRow> = Vec::new();
     // The sender and time of the last call notice shown, until a message comes between.
@@ -451,7 +480,7 @@ pub fn rows_reusing(items: &[TimelineItem], cache: &mut RowCache) -> Vec<Timelin
             ItemBody::Event(event) => {
                 let (kept, mut row) = match previous.remove_entry(&item.id) {
                     Some((id, (old, row))) if *old == **event => (Some((id, old)), row),
-                    _ => (None, build_row(&item.id, event)),
+                    _ => (None, build_row(&item.id, event, cache.redact_others)),
                 };
                 let timestamp_ms = event.timestamp_ms;
                 if row.kind == RowKind::Call {
@@ -496,11 +525,11 @@ fn keep(
         (None, ItemBody::Event(event)) => (item.id.clone(), event.clone()),
         (None, _) => return,
     };
-    cache.0.insert(id, (event, row));
+    cache.rows.insert(id, (event, row));
 }
 
 /// The row of `event`, whose item is `id`, before it is placed after a date divider.
-fn build_row(id: &str, event: &EventItem) -> TimelineRow {
+fn build_row(id: &str, event: &EventItem, redact_others: bool) -> TimelineRow {
     let sender = sender_name(event);
     let kind = row_kind(event);
     TimelineRow {
@@ -517,7 +546,8 @@ fn build_row(id: &str, event: &EventItem) -> TimelineRow {
         reactions: event.reactions.iter().map(chip).collect(),
         edited: event.edited,
         editable: is_editable(event),
-        redact: (is_deletable(event) && kind == RowKind::Message).then(CanRedact::granted),
+        redact: (is_deletable(event, redact_others) && kind == RowKind::Message)
+            .then(CanRedact::granted),
         attachment: attachment(event),
         sender: sender.into(),
         day: None,

@@ -240,9 +240,16 @@ pub fn note(row: &TimelineRow) -> Option<String> {
 /// client's media handles, which the core's rows name by key only.
 #[must_use]
 pub fn rows(items: &[TimelineItem]) -> Vec<TimelineRow> {
+    rows_with(items, false)
+}
+
+/// [`rows`] for a room where the account may delete other people's messages if
+/// `redact_others`.
+#[must_use]
+pub fn rows_with(items: &[TimelineItem], redact_others: bool) -> Vec<TimelineRow> {
     let by_id: std::collections::HashMap<&str, &TimelineItem> =
         items.iter().map(|item| (item.id.as_str(), item)).collect();
-    photon_core::present::rows(items)
+    photon_core::present::rows_for(items, redact_others)
         .iter()
         .map(|row| mirror_row(row, by_id.get(&*row.id).copied()))
         .collect()
@@ -457,9 +464,9 @@ pub fn view_model(
         .as_ref()
         .is_some_and(|open| open.room_id == *room_id)
     {
-        return thread_view(title, thread);
+        return thread_view(title, thread, timeline.redact_others);
     }
-    let rows = rows(&timeline.items);
+    let rows = rows_with(&timeline.items, timeline.redact_others);
     let notice = timeline.error.as_ref().map_or_else(
         || {
             rows.is_empty().then(|| {
@@ -482,8 +489,8 @@ pub fn view_model(
     }
 }
 
-fn thread_view(title: String, thread: &ThreadState) -> TimelineView {
-    let mut rows = rows(&thread.items);
+fn thread_view(title: String, thread: &ThreadState, redact_others: bool) -> TimelineView {
+    let mut rows = rows_with(&thread.items, redact_others);
     for row in &mut rows {
         row.thread = None;
     }

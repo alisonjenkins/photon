@@ -272,3 +272,53 @@ pub fn a_failed_send_is_shown_as_text_and_counts_as_not_sent() {
     );
     assert_eq!(bodies(&app), ["hello", "hi"]);
 }
+
+#[test]
+pub fn a_send_with_an_id_that_is_not_one_is_not_sent_and_says_so() {
+    let client = chatty();
+    let mut app = signed_in_app(&client);
+    open(&mut app, "!a:example.org");
+
+    app.world_mut().write_message(SendMessageRequested {
+        room_id: "!a:example.org".to_owned(),
+        body: "to nowhere".to_owned(),
+        thread_root: None,
+        in_reply_to: Some("not-an-event".to_owned()),
+        mentions: Vec::new(),
+    });
+
+    assert!(run_until(&mut app, |w| w
+        .resource::<OutgoingState>()
+        .error
+        .is_some()));
+    let outgoing = app.world().resource::<OutgoingState>();
+    assert_eq!((outgoing.sent, outgoing.texts_pending), (0, 0));
+    assert_eq!(
+        outgoing.error.as_ref().map(ToString::to_string).as_deref(),
+        Some("Sending the message failed. The log has details.")
+    );
+    assert_eq!(bodies(&app), ["hello", "hi"]);
+}
+
+#[test]
+pub fn a_send_for_a_room_that_is_not_open_is_not_sent_and_says_so() {
+    let client = chatty();
+    let mut app = signed_in_app(&client);
+    open(&mut app, "!a:example.org");
+
+    app.world_mut().write_message(SendMessageRequested {
+        room_id: "!b:example.org".to_owned(),
+        body: "to the wrong room".to_owned(),
+        thread_root: None,
+        in_reply_to: None,
+        mentions: Vec::new(),
+    });
+
+    assert!(run_until(&mut app, |w| w
+        .resource::<OutgoingState>()
+        .error
+        .is_some()));
+    let outgoing = app.world().resource::<OutgoingState>();
+    assert_eq!((outgoing.sent, outgoing.texts_pending), (0, 0));
+    assert_eq!(bodies(&app), ["hello", "hi"]);
+}

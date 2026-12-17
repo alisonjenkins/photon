@@ -98,6 +98,7 @@ impl MessagesPort for AnyPort {
     }
 }
 
+impl photon_core::client_port::ThreadsPort for AnyPort {}
 impl TypingPort for AnyPort {}
 impl ReceiptsPort for AnyPort {}
 

@@ -827,6 +827,8 @@ enum Wait {
     },
     Send {
         sent_before: u64,
+        /// An error was already showing, so a new one cannot be told from it.
+        had_error: bool,
     },
     Join {
         room_id: String,
@@ -1051,6 +1053,7 @@ fn start(world: &mut World, command: Command) -> Result<Started, ControlError> {
                 return Err(ControlError::SendInFlight);
             }
             let sent_before = outgoing.sent;
+            let had_error = outgoing.error.is_some();
             world.write_message(SendMessageRequested {
                 room_id,
                 body,
@@ -1058,7 +1061,10 @@ fn start(world: &mut World, command: Command) -> Result<Started, ControlError> {
                 in_reply_to: None,
                 mentions: Vec::new(),
             });
-            Ok(Started::Wait(Wait::Send { sent_before }))
+            Ok(Started::Wait(Wait::Send {
+                sent_before,
+                had_error,
+            }))
         }
     }
 }
@@ -1198,14 +1204,17 @@ fn poll_waiter(world: &World, waiter: &mut Waiter) -> Option<Reply> {
         Wait::StopScreenShare => {
             (!world.resource::<ControlsStatus>().screen_live).then(|| Ok(json!({})))
         }
-        Wait::Send { sent_before } => {
+        Wait::Send {
+            sent_before,
+            had_error,
+        } => {
             let outgoing = world.resource::<OutgoingState>();
-            if outgoing.in_flight {
+            if outgoing.in_flight || outgoing.texts_pending > 0 {
                 waiter.seen_busy = true;
                 None
             } else if outgoing.sent > *sent_before {
                 Some(Ok(json!({})))
-            } else if waiter.seen_busy {
+            } else if waiter.seen_busy || (!*had_error && outgoing.error.is_some()) {
                 Some(Err(ControlError::Send(
                     outgoing.error.as_ref().map_or_else(
                         || "the message was not accepted".to_owned(),

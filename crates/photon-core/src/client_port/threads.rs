@@ -73,3 +73,37 @@ pub trait ThreadsPort: MessagesPort {
         }
     }
 }
+
+impl<T: ThreadsPort + ?Sized> ThreadsPort for std::sync::Arc<T> {
+    fn open_thread(
+        &self,
+        room_id: String,
+        root: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).open_thread(room_id, root)
+    }
+
+    fn poll_thread(&self) -> Option<ThreadUpdate> {
+        (**self).poll_thread()
+    }
+
+    fn close_thread(&self) {
+        (**self).close_thread();
+    }
+
+    fn send_thread_text(
+        &self,
+        room_id: String,
+        root: String,
+        body: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).send_thread_text(room_id, root, body)
+    }
+
+    fn send_message(
+        &self,
+        message: OutgoingText,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).send_message(message)
+    }
+}

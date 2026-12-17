@@ -4,7 +4,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::capabilities::CanRedact;
-use crate::ids::{EventId, Millis, RoomId};
+use crate::drafts::MentionSpan;
+use crate::ids::{EventId, Millis, RoomId, UserId};
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
 
@@ -67,9 +68,20 @@ pub trait TimelineApi: Sized {
     /// typing notices. Never blocks; call it once per frame.
     fn pump(&self);
 
-    /// Send a plain-text message to the open room. It shows up as a local echo; the future
-    /// resolves once it is queued.
-    fn send(&self, s: &Session<SignedIn>, text: String) -> BoxFuture<Result<(), TimelineError>>;
+    /// Turn text (from the GUI's own state) into an event id, or `None` when it is not one.
+    fn parse_event_id(&self, text: &str) -> Option<EventId>;
+
+    /// Turn text (from the GUI's own state) into a user id, or `None` when it is not one.
+    fn parse_user_id(&self, text: &str) -> Option<UserId>;
+
+    /// Send `message` to the open room. It shows up as a local echo; the future resolves once
+    /// it is queued. Every call is passed on at once and in order, however many are still
+    /// pending; [`TimelineVm::outgoing`] says how they stand.
+    fn send(
+        &self,
+        s: &Session<SignedIn>,
+        message: OutgoingMessage,
+    ) -> BoxFuture<Result<(), TimelineError>>;
 
     /// Load older history into the open room. `None` when there is nothing to ask: no room is
     /// open, a request is running, or the start of the room is loaded. Older rows arrive in
@@ -96,6 +108,41 @@ pub trait TimelineApi: Sized {
     /// losing focus with no "New messages" line showing moves the line after the newest
     /// message, so what arrives meanwhile shows as new.
     fn focus_changed(&self, focused: bool);
+}
+
+/// A message to send: its text, and where it goes in the open room.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OutgoingMessage {
+    pub body: String,
+    /// The root of the thread to reply in, or `None` for the room itself.
+    pub thread_root: Option<EventId>,
+    /// The message this answers. Ignored inside a thread.
+    pub in_reply_to: Option<EventId>,
+    /// The people the body mentions, by where their names sit in it.
+    pub mentions: Vec<MentionSpan>,
+}
+
+impl OutgoingMessage {
+    /// A plain message to the room itself.
+    #[must_use]
+    pub fn text(body: impl Into<String>) -> Self {
+        Self {
+            body: body.into(),
+            ..Self::default()
+        }
+    }
+}
+
+/// How the user's sends stand. Kept across rooms: a send outlives the room it started in.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OutgoingStatus {
+    /// Sends asked for that the client has not yet accepted.
+    pub pending: usize,
+    /// Sends the client has accepted.
+    pub sent: u64,
+    /// Why the latest failed send failed. Cleared by the next send that succeeds, not by
+    /// asking again.
+    pub error: Option<TimelineError>,
 }
 
 /// What a row is, which decides how it is drawn.
@@ -274,6 +321,7 @@ pub struct TimelineVm {
     /// How many messages from someone else came in from the line on.
     pub new_messages: usize,
     pub failure: Option<TimelineFailure>,
+    pub outgoing: OutgoingStatus,
 }
 
 // Names of people typing are not for logs.
@@ -291,6 +339,7 @@ impl fmt::Debug for TimelineVm {
             .field("new_messages_line", &self.new_messages_line)
             .field("new_messages", &self.new_messages)
             .field("failure", &self.failure)
+            .field("outgoing", &self.outgoing)
             .finish()
     }
 }

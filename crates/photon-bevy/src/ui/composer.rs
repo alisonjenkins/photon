@@ -150,7 +150,7 @@ fn sent_mentions(client: &ClientHandle, draft: &DraftId, text: &str, body: &str)
 /// The line under the field: that a send is in progress, or why the last one failed.
 #[must_use]
 pub fn composer_notice(outgoing: &OutgoingState) -> String {
-    if outgoing.in_flight {
+    if outgoing.in_flight || outgoing.texts_pending > 0 {
         strings::text(MessageId::Sending).to_owned()
     } else {
         outgoing

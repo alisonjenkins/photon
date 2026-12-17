@@ -102,7 +102,7 @@ fn mark_open_room_read(
         }
         MarkRead::Send(sending) => {
             receipts.retry_due = None;
-            bridge.spawn(sending, |(), _| {});
+            bridge.run(sending);
         }
     }
 }
