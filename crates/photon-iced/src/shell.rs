@@ -38,6 +38,34 @@ pub enum Message {
     OpenRoom(RoomId),
     /// A room finished opening, or could not.
     RoomOpened(Result<RoomId, RoomsFailure>),
+    /// Tab: move keyboard focus to the next text field.
+    FocusNext,
+    /// Shift+Tab: move keyboard focus to the previous text field.
+    FocusPrevious,
+}
+
+/// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
+/// Tab with another modifier held, asks for none.
+#[must_use]
+// Subscription::filter_map hands the event by value.
+#[allow(clippy::needless_pass_by_value)]
+pub fn tab_key(event: iced::keyboard::Event) -> Option<Message> {
+    use iced::keyboard::{Event, Key, key::Named};
+    let Event::KeyPressed {
+        key: Key::Named(Named::Tab),
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    if modifiers == iced::keyboard::Modifiers::SHIFT {
+        Some(Message::FocusPrevious)
+    } else if modifiers.is_empty() {
+        Some(Message::FocusNext)
+    } else {
+        None
+    }
 }
 
 /// A value that is not `Clone`, carried in a message, which iced needs to be `Clone`. The
@@ -197,6 +225,8 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             Message::OpenRoom(room) => self.open_room(room),
+            Message::FocusNext => iced::widget::operation::focus_next(),
+            Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::RoomOpened(result) => {
                 match result {
                     Ok(room) => tracing::info!(%room, "room opened"),
@@ -252,10 +282,15 @@ impl<C: PhotonCore> Shell<C> {
         lines.into()
     }
 
-    /// A message each time the core asks the UI to wake. The room list and timeline need no
+    /// A message each time the core asks the UI to wake, and one for each Tab press. The room list and timeline need no
     /// timer: draining them leaves a waker that wakes the UI when the next batch arrives.
     pub fn subscription(&self) -> Subscription<Message> {
-        Subscription::run(core_wakes)
+        // A focused text field keeps the keys it uses; Tab reaches the shell only when
+        // no widget took it, which is when focus should move.
+        Subscription::batch([
+            Subscription::run(core_wakes),
+            iced::keyboard::listen().filter_map(tab_key),
+        ])
     }
 
     /// Take what the client has queued for the room list and the open room. Each feed found
