@@ -191,7 +191,32 @@ pub fn a_toggled_reaction_shows_on_the_message_and_goes_again() {
 
     toggle(&mut app);
     assert!(run_until(&mut app, |w| reactions(w).is_empty()));
-    assert!(app.world().resource::<ReactionState>().error.is_none());
+}
+
+#[test]
+pub fn a_reaction_for_a_room_that_is_not_open_is_not_sent() {
+    let mut app = signed_in_app(&chatty());
+    open(&mut app, "!a:example.org");
+
+    app.world_mut().write_message(ToggleReactionRequested {
+        room_id: "!b:example.org".to_owned(),
+        event_id: "$3".to_owned(),
+        key: "🎉".to_owned(),
+    });
+    for _ in 0..30 {
+        app.update();
+    }
+
+    open(&mut app, "!b:example.org");
+    let reactions = match &app.world().resource::<TimelineState>().items[0].body {
+        ItemBody::Event(event) => event.reactions.clone(),
+        _ => Vec::new(),
+    };
+    assert_eq!(
+        reactions,
+        [],
+        "the core only reacts in the room it has open"
+    );
 }
 
 #[test]

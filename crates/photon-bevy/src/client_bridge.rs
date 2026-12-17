@@ -341,12 +341,6 @@ pub struct OutgoingState {
     pub error: Option<ClientPortError>,
 }
 
-/// Why the latest reaction did not go through; cleared when the next one starts.
-#[derive(Resource, Debug, Default)]
-pub struct ReactionState {
-    pub error: Option<ClientPortError>,
-}
-
 /// Why the latest edit did not go through; cleared when the next one starts.
 #[derive(Resource, Debug, Default)]
 pub struct EditState {
@@ -390,7 +384,6 @@ impl Plugin for ClientBridgePlugin {
             .init_resource::<TimelineState>()
             .init_resource::<ThreadState>()
             .init_resource::<OutgoingState>()
-            .init_resource::<ReactionState>()
             .init_resource::<EditState>()
             .init_resource::<DeleteState>()
             .add_systems(
@@ -820,22 +813,36 @@ fn handle_send_file(
 #[tracing::instrument(name = "client_bridge.toggle_reaction", skip_all)]
 fn handle_toggle_reaction(
     mut requests: MessageReader<ToggleReactionRequested>,
-    mut reactions: ResMut<ReactionState>,
+    driver: Res<session::SessionDriver>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
     for request in requests.read() {
-        reactions.error = None;
-        let toggle = client.0.toggle_reaction(
-            request.room_id.clone(),
-            request.event_id.clone(),
-            request.key.clone(),
-        );
-        bridge.spawn(toggle, |result, world: &mut World| {
-            if let Err(error) = result {
-                tracing::warn!(%error, cause = ?std::error::Error::source(&error), "reaction not changed");
-                world.resource_mut::<ReactionState>().error = Some(error);
-            }
+        let core = client.core();
+        let Some(session) = driver.signed_in() else {
+            tracing::debug!("a reaction was asked for with nobody signed in");
+            continue;
+        };
+        if core
+            .timeline()
+            .snapshot()
+            .room
+            .as_ref()
+            .map(photon_api::RoomId::as_str)
+            != Some(request.room_id.as_str())
+        {
+            tracing::warn!(room_id = %request.room_id, "a reaction was asked for a room that is not open");
+            continue;
+        }
+        let Some(event) = core.parse_event_id(&request.event_id) else {
+            tracing::warn!("an id in a reaction to toggle is not an event id");
+            continue;
+        };
+        let toggling = core.react(session, &event, &request.key);
+        // The core logs a failure and the chips follow the timeline; nothing is left to do
+        // with the outcome here.
+        bridge.spawner().spawn(async move {
+            let _ = toggling.await;
         });
     }
 }
