@@ -14,26 +14,16 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures::check_ready};
 use elementium_client::{Media, MediaSize};
+use photon_core::download_name::{may_open, safe_name, variant};
 
 use crate::client_bridge::{BridgeSet, ClientHandle};
 use crate::runtime::AsyncBridge;
-
-/// What a file is called when its sender gave no usable name.
-const FALLBACK_NAME: &str = "file";
 
 /// How many "name (n).ext" variants are tried before giving up on a free name.
 const MAX_VARIANTS: u32 = 999;
 
 /// How long the composer shows a notice about a save, in seconds.
 const NOTICE_SECONDS: f64 = 8.0;
-
-/// File kinds Photon opens with the desktop's default app: documents, pictures, sound and
-/// video. Everything else, scripts and programs above all, is only saved.
-const OPENABLE: &[&str] = &[
-    "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "heic", "svg", "pdf", "txt", "md", "csv",
-    "odt", "ods", "odp", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "rtf", "epub", "mp3", "ogg",
-    "oga", "opus", "flac", "wav", "m4a", "aac", "mp4", "m4v", "mkv", "webm", "mov", "avi",
-];
 
 /// Ask for a message's file to be saved, and opened too when `open` is set.
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
@@ -115,40 +105,6 @@ struct Writing(Vec<(Pending, Task<io::Result<PathBuf>>)>);
 struct Pending {
     name: String,
     open: bool,
-}
-
-/// A remote file name made safe to create in the Downloads folder: only its last path part,
-/// with control characters gone. Empty, `.` and `..` become "file".
-#[must_use]
-pub fn safe_name(remote: &str) -> String {
-    let last = remote.rsplit(['/', '\\']).next().unwrap_or_default();
-    let cleaned: String = last.chars().filter(|c| !c.is_control()).collect();
-    let cleaned = cleaned.trim();
-    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
-        FALLBACK_NAME.to_owned()
-    } else {
-        cleaned.to_owned()
-    }
-}
-
-/// The `n`th name to try for `name`: the name itself, then "stem (1).ext", "stem (2).ext"...
-#[must_use]
-pub fn variant(name: &str, n: u32) -> String {
-    if n == 0 {
-        return name.to_owned();
-    }
-    match name.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() => format!("{stem} ({n}).{ext}"),
-        _ => format!("{name} ({n})"),
-    }
-}
-
-/// Whether Photon opens a file called `name`, by its extension. See [`OPENABLE`].
-#[must_use]
-pub fn may_open(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(stem, ext)| {
-        !stem.is_empty() && OPENABLE.contains(&ext.to_ascii_lowercase().as_str())
-    })
 }
 
 /// Write `bytes` into `dir` under `name`, or the first free variant of it. Never replaces a
@@ -343,36 +299,6 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn safe_name_keeps_only_the_last_part() {
-        assert_eq!(safe_name("../../.bashrc"), ".bashrc");
-        assert_eq!(safe_name("C:\\Users\\a\\notes.pdf"), "notes.pdf");
-        assert_eq!(safe_name("a/b/"), FALLBACK_NAME);
-        assert_eq!(safe_name(".."), FALLBACK_NAME);
-        assert_eq!(safe_name("  "), FALLBACK_NAME);
-        assert_eq!(safe_name("bad\u{7}\nname.txt"), "badname.txt");
-    }
-
-    #[test]
-    fn variants_number_before_the_extension() {
-        assert_eq!(variant("notes.pdf", 0), "notes.pdf");
-        assert_eq!(variant("notes.pdf", 2), "notes (2).pdf");
-        assert_eq!(variant("README", 1), "README (1)");
-        assert_eq!(variant(".bashrc", 1), ".bashrc (1)");
-    }
-
-    #[test]
-    fn only_harmless_kinds_open() {
-        assert!(may_open("photo.JPG"));
-        assert!(may_open("notes.pdf"));
-        assert!(!may_open("run.sh"));
-        assert!(!may_open("app.desktop"));
-        assert!(!may_open("tool.AppImage"));
-        assert!(!may_open("setup.exe"));
-        assert!(!may_open("pdf"));
-        assert!(!may_open(".pdf"));
-    }
-
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn writing_never_replaces_a_file() {
@@ -403,6 +329,9 @@ mod tests {
         .expect("written");
 
         assert_eq!(written, dir.path().join("a.txt"));
-        assert!(ui_wake::wakes() > before, "\"Saving…\" stays until a frame is drawn");
+        assert!(
+            ui_wake::wakes() > before,
+            "\"Saving…\" stays until a frame is drawn"
+        );
     }
 }

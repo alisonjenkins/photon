@@ -9,6 +9,7 @@ pub mod call;
 mod calls;
 pub mod client_port;
 mod drafts;
+pub mod download_name;
 mod encryption;
 mod events;
 pub mod keymap;
