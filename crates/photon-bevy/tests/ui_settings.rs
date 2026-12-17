@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use elementium_client::fake::FakeClient;
 use elementium_client::{Membership, RoomSummary, UnreadCounts};
 use photon_api::settings::{Control, SettingsApi};
-use photon_bevy::client_bridge::{ClientHandle, OpenRoomRequested, RoomOpenState, SignInRequested};
+use photon_bevy::client_bridge::{ClientHandle, OpenRoomRequested, RoomOpenState, SessionControl};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::notifications::NotificationPlugin;
@@ -91,12 +91,14 @@ fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
 
 fn signed_in_app(client: &FakeClient, dir: Option<&Path>) -> App {
     let mut app = app_over(client, dir);
-    app.world_mut()
-        .write_message(SignInRequested(PasswordSignIn {
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(PasswordSignIn {
             homeserver: "https://example.org".to_owned(),
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
-        }));
+        });
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| w
         .resource::<BevyFrontend>()
         .shown_rooms()

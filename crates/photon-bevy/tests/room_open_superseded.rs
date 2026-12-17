@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use photon_bevy::client_bridge::{
-    AuthState, ClientBridgePlugin, ClientHandle, OpenRoomRequested, RoomOpenState, SignInRequested,
+    AuthState, ClientBridgePlugin, ClientHandle, OpenRoomRequested, RoomOpenState, SessionControl,
 };
 use photon_bevy::client_port::{
     AccountInfo, ClientPort, ClientPortError, OpenedRoom, Password, PasswordSignIn, SsoSignIn,
@@ -165,12 +165,14 @@ fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
 }
 
 fn sign_in(app: &mut App) {
-    app.world_mut()
-        .write_message(SignInRequested(PasswordSignIn {
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(PasswordSignIn {
             homeserver: "https://example.org".to_owned(),
             username: "me".to_owned(),
             password: Password::new("not-a-real-password".to_owned()),
-        }));
+        });
+    })
+    .expect("the bridge resources");
     assert!(
         run_until(app, |world| matches!(
             world.resource::<AuthState>(),

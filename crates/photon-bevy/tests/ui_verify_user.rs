@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use photon_bevy::client_bridge::{
-    ClientHandle, RoomOpenState, SignInRequested, StartDmRequested, StartVerificationRequested,
+    ClientHandle, RoomOpenState, SessionControl, StartDmRequested, StartVerificationRequested,
     VerificationFlow,
 };
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
@@ -55,12 +55,14 @@ fn signed_in_app(client: &FakeClient) -> App {
     app.add_plugins((MinimalPlugins, RuntimePlugin, ChatLogicPlugin))
         .insert_resource(ClientHandle::new(Arc::new(FakePort::new(client.clone()))))
         .init_resource::<ButtonInput<KeyCode>>();
-    app.world_mut()
-        .write_message(SignInRequested(PasswordSignIn {
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(PasswordSignIn {
             homeserver: "https://example.org".to_owned(),
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
-        }));
+        });
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| w
         .resource::<BevyFrontend>()
         .shown_rooms()

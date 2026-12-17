@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::text::EditableText;
 use photon_bevy::client_bridge::{
-    ClientHandle, OpenRoomRequested, OutgoingState, RoomOpenState, SignInRequested, TimelineState,
+    ClientHandle, OpenRoomRequested, OutgoingState, RoomOpenState, SessionControl, TimelineState,
 };
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
@@ -125,12 +125,14 @@ fn app_in_room(client: &FakeClient) -> (App, FakePort, Entity) {
     app.add_plugins((MinimalPlugins, RuntimePlugin, ChatLogicPlugin))
         .insert_resource(ClientHandle::new(Arc::new(port.clone())))
         .init_resource::<ButtonInput<KeyCode>>();
-    app.world_mut()
-        .write_message(SignInRequested(PasswordSignIn {
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(PasswordSignIn {
             homeserver: "https://example.org".to_owned(),
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
-        }));
+        });
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| w
         .resource::<BevyFrontend>()
         .shown_rooms()

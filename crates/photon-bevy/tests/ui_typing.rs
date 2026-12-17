@@ -21,9 +21,7 @@ use bevy::input_focus::{AcquireFocus, InputDispatchPlugin, InputFocus, InputFocu
 use bevy::prelude::*;
 use bevy::text::{EditableText, TextEdit};
 use bevy::window::PrimaryWindow;
-use photon_bevy::client_bridge::{
-    ClientHandle, OpenRoomRequested, SignInRequested, TimelineState,
-};
+use photon_bevy::client_bridge::{ClientHandle, OpenRoomRequested, SessionControl, TimelineState};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::runtime::RuntimePlugin;
@@ -119,12 +117,14 @@ fn app() -> (App, Entity, Entity) {
     .add_observer(queue_typed_text)
     .insert_resource(ClientHandle::new(Arc::new(FakePort::new(client()))));
 
-    app.world_mut()
-        .write_message(SignInRequested(PasswordSignIn {
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(PasswordSignIn {
             homeserver: "https://example.org".to_owned(),
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
-        }));
+        });
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| w
         .resource::<BevyFrontend>()
         .shown_rooms()

@@ -17,8 +17,10 @@ use crate::timeline_sending::*;
 #[test]
 pub fn sign_in_shows_the_rooms() {
     let mut app = app_over(&fake());
-    app.world_mut()
-        .write_message(sign_in_request(USER, PASSWORD));
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(sign_in_request(USER, PASSWORD));
+    })
+    .expect("the bridge resources");
 
     assert!(run_until(&mut app, |w| w
         .resource::<BevyFrontend>()
@@ -73,7 +75,10 @@ pub fn a_session_the_homeserver_ends_returns_to_sign_in_with_the_reason() {
 pub fn restoring_with_nothing_saved_says_so() {
     let mut app = app_over(&fake());
 
-    app.world_mut().write_message(RestoreRequested);
+    SessionControl::apply(app.world_mut(), |control| {
+        control.restore();
+    })
+    .expect("the bridge resources");
 
     // Restore failing is not a sign-in failure the user caused; it still reads as text.
     assert!(run_until(&mut app, |w| w

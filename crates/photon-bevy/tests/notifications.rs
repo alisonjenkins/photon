@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use photon_bevy::client_bridge::{ClientHandle, SignInRequested};
+use photon_bevy::client_bridge::{ClientHandle, SessionControl};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::core_events::CoreEvent;
 use photon_bevy::frontend::BevyFrontend;
@@ -117,12 +117,14 @@ fn signed_in_app() -> (App, FakePort) {
     .init_resource::<Shown>()
     .init_resource::<Sounds>()
     .add_systems(PostUpdate, (collect, collect_sounds));
-    app.world_mut()
-        .write_message(SignInRequested(PasswordSignIn {
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(PasswordSignIn {
             homeserver: "https://example.org".to_owned(),
             username: USER.to_owned(),
             password: Password::new(PASSWORD.to_owned()),
-        }));
+        });
+    })
+    .expect("the bridge resources");
     assert!(run_until(&mut app, |w| w
         .resource::<BevyFrontend>()
         .shown_rooms()

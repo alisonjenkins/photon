@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use bevy::text::EditableText;
 use elementium_client::fake::FakeClient;
 use elementium_platform::BoxFuture;
-use photon_bevy::client_bridge::{AuthState, ClientHandle, SignInRequested};
+use photon_bevy::client_bridge::{AuthState, ClientHandle};
 use photon_bevy::client_port::{FakePort, Password};
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
@@ -334,8 +334,6 @@ fn the_sign_in_form_does_nothing_while_the_store_is_shut() {
         app.world().resource::<AuthState>(),
         AuthState::SignedOut
     ));
-    let requests = app.world().resource::<Messages<SignInRequested>>();
-    assert_eq!(requests.len(), 0);
 }
 
 #[test]
