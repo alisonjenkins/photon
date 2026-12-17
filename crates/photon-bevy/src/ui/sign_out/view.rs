@@ -5,6 +5,8 @@ use bevy::prelude::*;
 use bevy::ui::UiTargetCamera;
 use bevy::ui_widgets::{Activate, Button};
 
+use photon_core::sign_out::SignOutStage;
+
 use super::{CloseSignOut, ConfirmSignOut, SignOutCard, loses_history};
 use crate::client_bridge::{RecoveryFlow, SessionShown};
 use crate::ui::fit::FitToView;
@@ -55,11 +57,11 @@ pub fn title(user_id: &str) -> String {
 
 /// What the card says it is doing, or the hint while it is still asking.
 #[must_use]
-pub const fn status_line(card: SignOutCard) -> &'static str {
-    match card {
-        SignOutCard::Asking => "Enter signs out, Escape cancels.",
-        SignOutCard::LeavingCall { .. } => "Leaving the call…",
-        SignOutCard::Sent => "Signing out…",
+pub const fn status_line(stage: SignOutStage) -> &'static str {
+    match stage {
+        SignOutStage::Asking => "Enter signs out, Escape cancels.",
+        SignOutStage::LeavingCall { .. } => "Leaving the call…",
+        SignOutStage::Sent => "Signing out…",
     }
 }
 
@@ -158,14 +160,14 @@ fn spawn_view(
                 |_: On<Activate>,
                  card: Res<SignOutCard>,
                  mut closes: MessageWriter<CloseSignOut>| {
-                    if *card == SignOutCard::Asking {
+                    if card.0.is_asking() {
                         closes.write(CloseSignOut);
                     }
                 },
             );
         });
         root.spawn((
-            Text::new(status_line(SignOutCard::Asking)),
+            Text::new(status_line(SignOutStage::Asking)),
             font(HINT_FONT),
             TextColor(MUTED_TEXT),
             StatusText,
@@ -195,7 +197,7 @@ fn show_text(
             }
         }
     }
-    let status = status_line(*card);
+    let status = status_line(card.0.stage());
     for mut text in &mut statuses {
         if text.0 != status {
             status.clone_into(&mut text.0);
@@ -244,15 +246,15 @@ mod tests {
     fn the_card_names_the_account_and_says_what_it_is_doing() {
         assert_eq!(title("@me:example.org"), "Sign out of @me:example.org?");
         assert_eq!(
-            status_line(SignOutCard::Asking),
+            status_line(SignOutStage::Asking),
             "Enter signs out, Escape cancels."
         );
         assert_eq!(
-            status_line(SignOutCard::LeavingCall {
+            status_line(SignOutStage::LeavingCall {
                 since: Duration::ZERO
             }),
             "Leaving the call…"
         );
-        assert_eq!(status_line(SignOutCard::Sent), "Signing out…");
+        assert_eq!(status_line(SignOutStage::Sent), "Signing out…");
     }
 }
