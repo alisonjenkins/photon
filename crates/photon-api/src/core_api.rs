@@ -122,6 +122,8 @@ mod tests {
         }
         fn forget_dialog_results(&self) {}
         fn forget_invite_failure(&self) {}
+
+        fn reject_open_room(&self, _: &str, _: RoomsFailure) {}
         fn start_room_list(&self, _: &Session<SignedIn>) -> BoxFuture<Result<(), RoomsFailure>> {
             unimplemented!()
         }

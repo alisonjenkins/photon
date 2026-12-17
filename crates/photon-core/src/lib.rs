@@ -592,7 +592,7 @@ impl<P> EventsApi for Core<P> {
 
 /// The in-memory back-end for tests: it has no network, no disk and no devices.
 #[cfg(feature = "fake")]
-pub use client_port::{FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand, FakePort};
+pub use client_port::{FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand, FakePort, OpenGate};
 
 /// The real core over fakes. There is no second implementation of the contracts (FR-024).
 #[cfg(feature = "fake")]

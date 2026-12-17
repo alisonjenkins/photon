@@ -108,6 +108,10 @@ impl RoomsApi for Subject {
         self.0.forget_invite_failure();
     }
 
+    fn reject_open_room(&self, room: &str, failure: RoomsFailure) {
+        self.0.reject_open_room(room, failure);
+    }
+
     fn start_room_list(&self, s: &Session<SignedIn>) -> BoxFuture<Result<(), RoomsFailure>> {
         self.0.start_room_list(s)
     }

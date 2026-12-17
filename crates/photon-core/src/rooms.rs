@@ -10,8 +10,8 @@ use elementium_client::{
 };
 use photon_api::capabilities::{CanEditRoom, CanModerate};
 use photon_api::rooms::{
-    Activity, CallPerson, Membership, NewRoom, RoomKind, RoomRow, RoomsFailure, RoomsVm,
-    UnreadBadge,
+    Activity, CallPerson, Membership, NewRoom, RoomKind, RoomOpenState, RoomRow, RoomsFailure,
+    RoomsVm, UnreadBadge,
 };
 use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
@@ -32,6 +32,26 @@ struct State {
     /// The rooms as last seen for notifications; cleared with the rest at sign-out, so the
     /// next account's first list only sets the baseline.
     watch: NotificationWatch,
+    /// Which `open_room` request is the newest. Only its answer may write `vm.open`; it
+    /// survives [`RoomsShared::clear`], so a request from before a sign-out stays stale.
+    open_seq: u64,
+}
+
+impl State {
+    /// An invite that is no longer listed (answered on another device) has nothing left to show.
+    fn forget_gone_invite(&mut self) {
+        let RoomOpenState::Invited { room } = &self.vm.open else {
+            return;
+        };
+        if self.vm.loaded
+            && !self
+                .rooms
+                .iter()
+                .any(|summary| summary.room_id == room.as_str())
+        {
+            self.vm.open = RoomOpenState::Idle;
+        }
+    }
 }
 
 /// What the rooms service shares with the futures it hands out.
@@ -104,7 +124,10 @@ impl RoomsShared {
     /// Forget every room and result, so the next account starts clean.
     pub fn clear(&self) {
         let mut state = self.lock();
-        *state = State::default();
+        *state = State {
+            open_seq: state.open_seq.saturating_add(1),
+            ..State::default()
+        };
         self.publish_rooms(&state.rooms);
         self.vm.publish(state.vm.clone());
     }
@@ -139,6 +162,7 @@ impl RoomsShared {
         }
         if changed {
             self.publish_rooms(&state.rooms);
+            state.forget_gone_invite();
         }
         if changed || failure.is_some() {
             if failure.is_some() {
@@ -155,6 +179,50 @@ impl RoomsShared {
         };
         drop(state);
         notices
+    }
+
+    /// Start a request to open `room`: it is now the newest, and the state reads `Opening`, or
+    /// `Invited` when the list shows the account invited (the second value).
+    fn begin_open(&self, room: &RoomId) -> (u64, bool) {
+        let mut state = self.lock();
+        state.open_seq = state.open_seq.saturating_add(1);
+        let invited = state.rooms.iter().any(|summary| {
+            summary.room_id == room.as_str() && summary.membership == PortMembership::Invited
+        });
+        state.vm.open = if invited {
+            RoomOpenState::Invited { room: room.clone() }
+        } else {
+            RoomOpenState::Opening { room: room.clone() }
+        };
+        self.vm.publish(state.vm.clone());
+        (state.open_seq, invited)
+    }
+
+    /// Record how request `seq` ended, unless a newer request replaced it, or the port
+    /// dropped it for one ([`RoomsFailure::Superseded`]): that one reports next.
+    fn end_open(&self, seq: u64, room: &RoomId, result: &Result<RoomId, RoomsFailure>) {
+        let mut state = self.lock();
+        if state.open_seq != seq || matches!(result, Err(RoomsFailure::Superseded)) {
+            return;
+        }
+        state.vm.open = match result {
+            Ok(opened) => RoomOpenState::Open {
+                room: opened.clone(),
+            },
+            Err(failure) => RoomOpenState::Failed {
+                room: room.clone(),
+                failure: failure.clone(),
+            },
+        };
+        self.vm.publish(state.vm.clone());
+    }
+
+    /// Replace any running open request with a failure that never reached the port.
+    fn reject_open(&self, room: RoomId, failure: RoomsFailure) {
+        let mut state = self.lock();
+        state.open_seq = state.open_seq.saturating_add(1);
+        state.vm.open = RoomOpenState::Failed { room, failure };
+        self.vm.publish(state.vm.clone());
     }
 
     /// Mark one request of the user as running. `false` when one already is.
@@ -219,6 +287,13 @@ impl RoomsShared {
         self.edit_vm(|vm| {
             vm.invite.busy = false;
             vm.invite.failure = result.as_ref().err().cloned();
+            // The invite card closes once the invite is turned down.
+            if !accepted
+                && result.is_ok()
+                && matches!(&vm.open, RoomOpenState::Invited { room: open } if open == room)
+            {
+                vm.open = RoomOpenState::Idle;
+            }
         });
     }
 
@@ -402,16 +477,37 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         _: &Session<SignedIn>,
         room: RoomId,
     ) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+        let shared = Arc::clone(&self.rooms);
+        let (seq, invited) = shared.begin_open(&room);
+        let span = tracing::info_span!("rooms.open", %room, invited);
+        if invited {
+            return Box::pin(std::future::ready(Ok(room)));
+        }
         let attempt = self.port.open_room(room.to_string());
+        let asked_at = web_time::Instant::now();
         Box::pin(
             async move {
-                attempt
+                let result = attempt
                     .await
                     .map(|opened| RoomId::new(opened.room_id))
-                    .map_err(|error| failure_of(&error, "Opening the room"))
+                    .map_err(|error| failure_of(&error, "Opening the room"));
+                let elapsed_ms = asked_at.elapsed().as_millis();
+                match &result {
+                    // A startup milestone: how long the room took to give its timeline.
+                    Ok(_) => tracing::info!(%room, elapsed_ms, "room opened"),
+                    Err(RoomsFailure::Superseded) => {}
+                    Err(failure) => tracing::warn!(%failure, %room, elapsed_ms, "room not opened"),
+                }
+                shared.end_open(seq, &room, &result);
+                result
             }
-            .instrument(tracing::info_span!("rooms.open", %room)),
+            .instrument(span),
         )
+    }
+
+    fn reject_open_room(&self, room: &str, failure: RoomsFailure) {
+        tracing::warn!(%failure, room, "room not opened");
+        self.rooms.reject_open(RoomId::new(room), failure);
     }
 
     fn create_room(
