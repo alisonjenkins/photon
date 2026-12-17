@@ -305,10 +305,6 @@ name = "share_follow_tab"
 required-features = ["fake"]
 
 [[test]]
-name = "call_remote_media"
-required-features = ["fake"]
-
-[[test]]
 name = "ui_create_room"
 required-features = ["fake"]
 

@@ -1,30 +1,22 @@
 //! Remote playback reaches the media: a share is offered but not watched until chosen,
 //! watching subscribes to it and lets its audio play, a share that ends is forgotten, and a
 //! person's volume reaches the media as a gain.
-#![cfg(not(target_arch = "wasm32"))]
+#![cfg(feature = "fake")]
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::expect_used,
     clippy::unwrap_used
 )]
 
-#[path = "support/call_wait.rs"]
-mod call_wait;
-use call_wait::run_until;
+#[path = "support/call_harness.rs"]
+mod call_harness;
+use call_harness::Call;
 
-
-use bevy::prelude::*;
-use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
-use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
-use photon_bevy::call::owner::fake::FakeCallHarness;
-use photon_bevy::call::remote::{RemoteMedia, RemoteMediaRes};
-use photon_bevy::call::state::CallState;
-use photon_bevy::call::CallJoinRequested;
-use photon_bevy::runtime::RuntimePlugin;
 use elementium_platform::call_media::{ParticipantId, TrackKind};
 use elementium_platform::fake::PlaybackChange;
+use photon_core::call::controls::CallControlRequest;
+use photon_core::call::owner::fake::FakeCallHarness;
 
-const ROOM: &str = "!call:example.test";
 const PEER: &str = "@peer:example.test";
 
 fn peer() -> ParticipantId {
@@ -32,27 +24,6 @@ fn peer() -> ParticipantId {
         user_id: PEER.to_owned(),
         device_id: "PEERDEVICE".to_owned(),
     }
-}
-
-fn connected(harness: &FakeCallHarness) -> App {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        RuntimePlugin,
-        CallOwnerPlugin::new(harness.clone()),
-    ));
-    app.update();
-    app.world_mut().write_message(CallJoinRequested {
-        room_id: ROOM.to_owned(),
-    });
-    assert!(run_until(&mut app, |w| {
-        w.resource::<CallOwner>().call().state == CallState::Connected
-    }));
-    app
-}
-
-fn remote(world: &World) -> &RemoteMedia {
-    &world.resource::<RemoteMediaRes>().0
 }
 
 fn screen_subscribes(harness: &FakeCallHarness) -> usize {
@@ -66,23 +37,22 @@ fn screen_subscribes(harness: &FakeCallHarness) -> usize {
 #[test]
 fn a_share_is_offered_and_only_watched_once_chosen() {
     let harness = FakeCallHarness::new(vec![peer()]);
-    let mut app = connected(&harness);
+    let call = Call::connected(&harness);
 
     harness.set_sharers(vec![peer()]);
     assert!(
-        run_until(&mut app, |w| remote(w).is_sharing(PEER)),
+        call.run_until(|d| d.remote.is_sharing(PEER)),
         "the peer's share was never offered"
     );
-    assert!(!remote(app.world()).is_watching(PEER));
+    assert!(!call.detail().remote.is_watching(PEER));
     assert_eq!(screen_subscribes(&harness), 0, "subscribed before watching");
 
-    app.world_mut()
-        .write_message(CallControlMsg::from(CallControlRequest::WatchShare {
-            user_id: PEER.to_owned(),
-            watched: true,
-        }));
+    call.send(CallControlRequest::WatchShare {
+        user_id: PEER.to_owned(),
+        watched: true,
+    });
     assert!(
-        run_until(&mut app, |w| remote(w).is_watching(PEER)),
+        call.run_until(|d| d.remote.is_watching(PEER)),
         "watching never took"
     );
     assert_eq!(screen_subscribes(&harness), 1);
@@ -97,18 +67,18 @@ fn a_share_is_offered_and_only_watched_once_chosen() {
 
     harness.set_sharers(Vec::new());
     assert!(
-        run_until(&mut app, |w| {
-            let now = remote(w);
+        call.run_until(|d| {
+            let now = &d.remote;
             !now.is_sharing(PEER) && !now.is_watching(PEER)
         }),
         "an ended share stayed watched: {:?}",
-        remote(app.world())
+        call.detail().remote
     );
 
     harness.set_sharers(vec![peer()]);
-    assert!(run_until(&mut app, |w| remote(w).is_sharing(PEER)));
+    assert!(call.run_until(|d| d.remote.is_sharing(PEER)));
     assert!(
-        !remote(app.world()).is_watching(PEER),
+        !call.detail().remote.is_watching(PEER),
         "a new share was watched without being chosen"
     );
 }
@@ -116,17 +86,16 @@ fn a_share_is_offered_and_only_watched_once_chosen() {
 #[test]
 fn a_volume_reaches_the_media_as_a_gain() {
     let harness = FakeCallHarness::new(vec![peer()]);
-    let mut app = connected(&harness);
+    let call = Call::connected(&harness);
 
-    app.world_mut()
-        .write_message(CallControlMsg::from(CallControlRequest::SetVolume {
-            user_id: PEER.to_owned(),
-            percent: 150,
-        }));
+    call.send(CallControlRequest::SetVolume {
+        user_id: PEER.to_owned(),
+        percent: 150,
+    });
     assert!(
-        run_until(&mut app, |w| remote(w).volume(PEER) == 150),
+        call.run_until(|d| d.remote.volume(PEER) == 150),
         "the volume never showed: {:?}",
-        remote(app.world())
+        call.detail().remote
     );
     assert!(
         harness
@@ -141,19 +110,18 @@ fn a_volume_reaches_the_media_as_a_gain() {
 #[test]
 fn a_share_volume_reaches_the_media_apart_from_the_voice() {
     let harness = FakeCallHarness::new(vec![peer()]);
-    let mut app = connected(&harness);
+    let call = Call::connected(&harness);
 
-    app.world_mut()
-        .write_message(CallControlMsg::from(CallControlRequest::SetShareVolume {
-            user_id: PEER.to_owned(),
-            percent: 50,
-        }));
+    call.send(CallControlRequest::SetShareVolume {
+        user_id: PEER.to_owned(),
+        percent: 50,
+    });
     assert!(
-        run_until(&mut app, |w| remote(w).share_volume(PEER) == 50),
+        call.run_until(|d| d.remote.share_volume(PEER) == 50),
         "the share volume never showed: {:?}",
-        remote(app.world())
+        call.detail().remote
     );
-    assert_eq!(remote(app.world()).volume(PEER), 100);
+    assert_eq!(call.detail().remote.volume(PEER), 100);
     let changes = harness.playback_changes();
     assert!(changes.contains(&PlaybackChange::ShareVolume {
         user_id: PEER.to_owned(),
