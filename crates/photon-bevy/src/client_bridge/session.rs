@@ -294,12 +294,12 @@ impl SessionControl<'_> {
 #[tracing::instrument(name = "client_bridge.sign_out", skip_all)]
 pub fn handle_sign_out(
     mut requests: MessageReader<SignOutRequested>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     mut driver: ResMut<SessionDriver>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
-    if requests.read().count() == 0 || !matches!(*auth, AuthState::SignedIn(_)) {
+    if requests.read().count() == 0 || !shown.is_signed_in() {
         return;
     }
     let Some(session) = driver.take_signed_in() else {
@@ -318,12 +318,12 @@ pub fn handle_sign_out(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 pub fn poll_session_ended(
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     mut driver: ResMut<SessionDriver>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
-    if !matches!(*auth, AuthState::SignedIn(_)) {
+    if !shown.is_signed_in() {
         return;
     }
     let Some(session) = driver.take_signed_in() else {

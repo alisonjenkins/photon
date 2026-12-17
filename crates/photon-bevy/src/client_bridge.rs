@@ -545,11 +545,11 @@ fn forward_focus(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn poll_timeline(
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     client: Res<ClientHandle>,
     mut timeline: ResMut<TimelineState>,
 ) {
-    if !matches!(*auth, AuthState::SignedIn(_)) {
+    if !shown.is_signed_in() {
         return;
     }
     let core = client.core();
@@ -634,8 +634,12 @@ fn handle_open_thread(
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn poll_thread(auth: Res<AuthState>, client: Res<ClientHandle>, mut thread: ResMut<ThreadState>) {
-    if !matches!(*auth, AuthState::SignedIn(_)) {
+fn poll_thread(
+    shown: Res<SessionShown>,
+    client: Res<ClientHandle>,
+    mut thread: ResMut<ThreadState>,
+) {
+    if !shown.is_signed_in() {
         return;
     }
     while let Some(update) = client.0.poll_thread() {
