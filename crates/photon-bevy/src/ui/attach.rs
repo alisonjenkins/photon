@@ -11,6 +11,8 @@ use crate::client_bridge::{OutgoingState, RoomOpenState, SendFileRequested, Thre
 use crate::client_port::ClientPortError;
 use crate::runtime::AsyncBridge;
 use crate::ui::keymap::{Keymap, Shortcut};
+#[cfg(target_os = "linux")]
+use photon_core::file_uri::path_from_uri;
 
 /// The largest file the chooser will attach. Matrix servers commonly refuse uploads past
 /// 50 to 100 MiB, and the whole file is held in memory while it is sent.
@@ -103,17 +105,6 @@ fn open_chooser(
     });
 }
 
-/// The path a `file://` URI names, or `None` for any other kind of URI.
-#[cfg(target_os = "linux")]
-#[must_use]
-pub fn path_from_uri(uri: &str) -> Option<std::path::PathBuf> {
-    let url = url::Url::parse(uri).ok()?;
-    if url.scheme() != "file" {
-        return None;
-    }
-    url.to_file_path().ok()
-}
-
 #[cfg(target_os = "linux")]
 fn failed(error: impl std::error::Error + Send + Sync + 'static) -> ClientPortError {
     ClientPortError::Failed {
@@ -172,19 +163,4 @@ async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
     Err(ClientPortError::Unsupported {
         operation: "Attaching a file",
     })
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_file_uri_decodes_to_its_path() {
-        assert_eq!(
-            path_from_uri("file:///tmp/two%20words.png"),
-            Some(std::path::PathBuf::from("/tmp/two words.png"))
-        );
-        assert_eq!(path_from_uri("https://example.org/a.png"), None);
-        assert_eq!(path_from_uri("not a uri"), None);
-    }
 }
