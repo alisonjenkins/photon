@@ -3,6 +3,7 @@
 //! built yet is `Unsupported<NotYetBuilt>`.
 
 pub mod call;
+pub mod focusable_button;
 pub mod frontend;
 pub mod launch;
 pub mod room_list;

@@ -164,7 +164,9 @@ closes a PR; tasks between two PR markers land together.
   - A wasm32 clippy check, as for `photon-bevy`, not a linked wasm build.
 - [x] T061 [US6] Measure as US1 next to Bevy; write the comparison into `measurements.md`; report to Alison **PR**
   - Measured at the sign-in screen over the in-memory back-end, not as US1: the spike has no real port and needs Alison's OK for one. See `measurements.md`, T061 section.
-- [ ] T066 [US6] `FocusableButton` in `photon-iced` (R19): iced 0.14 buttons are not Tab stops, which breaks the accessibility rule (every control reachable by Tab, Shift+Tab back, Enter and Space activate). Done when a test in `crates/photon-iced/tests` shows Tab reaches a button after the text fields, Shift+Tab goes back, and Enter and Space each fire its message, and sign-in and the room list use the wrapper
+- [x] T066 [US6] `FocusableButton` in `photon-iced` (R19): iced 0.14 buttons are not Tab stops, which breaks the accessibility rule (every control reachable by Tab, Shift+Tab back, Enter and Space activate). Done when a test in `crates/photon-iced/tests` shows Tab reaches a button after the text fields, Shift+Tab goes back, and Enter and Space each fire its message, and sign-in and the room list use the wrapper
+  - Guard: `crates/photon-iced/clippy.toml` denies raw `button`, `checkbox`, `toggler` and `radio` (and their `::new`), so a control that skips the focus wrapper fails clippy
+- [ ] T069 [US6] Focusable checkbox, toggler and radio in `photon-iced` (R19): the first screen that needs one (settings) adds `focusable_checkbox` / `focusable_toggler` / `focusable_radio` on the same focus wrapper as `focusable_button` (the `Ring` widget takes any `Element` plus the message Enter or Space sends), not a second focus implementation. Done when a test shows Tab reaches it and Enter and Space toggle or select it; the clippy guard already blocks the raw widgets until then
 
 ---
 

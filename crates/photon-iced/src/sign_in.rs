@@ -4,10 +4,11 @@
 //! text being typed, which no other part of Photon needs until the form is sent.
 
 use iced::Element;
-use iced::widget::{button, column, text, text_input};
+use iced::widget::{column, text, text_input};
 use photon_api::frontend::SignInView;
 use photon_api::session::{Password, PasswordSignIn, SessionState, SessionVm, SsoSignIn};
 
+use crate::focusable_button::focusable_button;
 use crate::shell::Message;
 
 /// A text field of the form.
@@ -86,7 +87,7 @@ impl SignInArea {
         if self.sso_waiting {
             return column![
                 text("Waiting for your browser…"),
-                button("Cancel").on_press(Message::CancelSso),
+                focusable_button("Cancel", Message::CancelSso),
             ]
             .spacing(6)
             .into();
@@ -120,8 +121,8 @@ impl SignInArea {
                 .secure(true)
                 .on_input(|value| Message::SignIn(Field::Password, value))
                 .on_submit(Message::SubmitSignIn),
-            button("Sign in").on_press(Message::SubmitSignIn),
-            button("Sign in with SSO").on_press(Message::SubmitSso),
+            focusable_button("Sign in", Message::SubmitSignIn),
+            focusable_button("Sign in with SSO", Message::SubmitSso),
         ]
         .spacing(6)
         .max_width(360);
