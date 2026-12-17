@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use elementium_client::fake::{FakeClient, Operation};
-use photon_api::session::SessionFailure;
+use photon_api::session::{SessionApi, SessionFailure, SessionState};
 use photon_bevy::client_bridge::{AuthState, ClientHandle, SessionControl, SignInError};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn, SsoSignIn};
 use photon_bevy::runtime::RuntimePlugin;
@@ -62,6 +62,22 @@ fn ask_until(
         std::thread::sleep(Duration::from_millis(2));
     }
     true
+}
+
+/// Make the core fail a sign-in and show the failure, with the session token still out: the
+/// failure is published before the bridge hands the token back, and only the `Update` schedule
+/// runs, so the completion that returns it waits for the next full frame.
+fn failed_with_the_token_out(app: &mut App, core: &impl Fn() -> SessionState) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !matches!(core(), SessionState::Failed(_)) {
+        assert!(Instant::now() < deadline, "the core publishes the failure");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    app.world_mut().run_schedule(Update);
+    assert!(
+        app.world().resource::<SignInError>().0.is_some(),
+        "the failure is shown"
+    );
 }
 
 fn signed_in(world: &World) -> bool {
@@ -224,4 +240,70 @@ fn restoring_a_saved_session_through_the_control_signs_in() {
         AuthState::SignedIn(_)
     )));
     assert!(signed_in_as(&app, USER));
+}
+
+fn core_state(app: &App) -> impl Fn() -> SessionState + use<> {
+    let handle = app.world().resource::<ClientHandle>().clone();
+    move || handle.core().session().snapshot().state.clone()
+}
+
+#[test]
+fn a_sign_in_asked_the_frame_the_failure_shows_is_not_dropped() {
+    let mut app = app_over(&client());
+    let core = core_state(&app);
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(password(USER, "wrong"));
+    })
+    .expect("the bridge resources");
+    failed_with_the_token_out(&mut app, &core);
+
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(password(USER, PASSWORD));
+    })
+    .expect("the bridge resources");
+
+    assert!(run_until(&mut app, signed_in));
+    assert!(signed_in_as(&app, USER));
+}
+
+#[test]
+fn of_two_requests_held_for_the_token_the_later_one_wins() {
+    let mut app = app_over(&client());
+    let core = core_state(&app);
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(password(USER, "wrong"));
+    })
+    .expect("the bridge resources");
+    failed_with_the_token_out(&mut app, &core);
+
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(password(USER, "also wrong"));
+        control.sign_in_password(password(USER, PASSWORD));
+    })
+    .expect("the bridge resources");
+
+    assert!(run_until(&mut app, signed_in));
+    assert!(signed_in_as(&app, USER));
+}
+
+#[test]
+fn a_restore_asked_the_frame_the_failure_shows_is_not_dropped() {
+    let mut app = app_over(&client());
+    let core = core_state(&app);
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(password(USER, "wrong"));
+    })
+    .expect("the bridge resources");
+    failed_with_the_token_out(&mut app, &core);
+    app.world_mut().resource_mut::<SignInError>().0 = None;
+
+    SessionControl::apply(app.world_mut(), |control| {
+        control.restore();
+    })
+    .expect("the bridge resources");
+
+    assert!(run_until(&mut app, |w| matches!(
+        w.resource::<SignInError>().0,
+        Some(SessionFailure::NoSavedSession)
+    )));
 }
