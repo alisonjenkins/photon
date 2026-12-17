@@ -18,9 +18,10 @@ use crate::frontend::{BevyFrontend, ShownCall};
 use crate::ui::call_bar::{held_call_room, open_room_id};
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
-use crate::ui::room_list::{RoomNav, moved_to, row_label};
+use crate::ui::room_list::{RoomNav, moved_to};
 use photon_api::calls::CallVm;
 
+pub use photon_core::room_switcher::switcher_label;
 pub use view::{RoomSwitcherViewPlugin, window_start};
 
 /// Ask for the switcher to open. Ignored while signed out, while the passphrase prompt is up,
@@ -36,17 +37,6 @@ pub struct CloseRoomSwitcher;
 #[derive(Resource, Debug, Default, PartialEq, Eq)]
 pub struct RoomSwitcher {
     pub selected: Option<String>,
-}
-
-/// A row's text: the room list's label, marked when the call is in that room.
-#[must_use]
-pub fn switcher_label(room: &RoomRow, call_room: Option<&str>) -> String {
-    let label = row_label(room);
-    if call_room == Some(room.id.as_str()) {
-        format!("{label}  (in call)")
-    } else {
-        label
-    }
 }
 
 /// What the switcher highlights when it opens: the open room, else the call's room, else the
@@ -224,13 +214,6 @@ mod tests {
             room: Some(RoomId::new(room_id)),
             ..CallVm::default()
         }
-    }
-
-    #[test]
-    fn the_calls_room_is_marked() {
-        assert_eq!(switcher_label(&room("!a"), Some("!a")), "a  (in call)");
-        assert_eq!(switcher_label(&room("!b"), Some("!a")), "b");
-        assert_eq!(switcher_label(&room("!b"), None), "b");
     }
 
     #[test]

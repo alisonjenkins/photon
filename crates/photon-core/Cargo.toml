@@ -22,6 +22,8 @@ elementium-client = { path = "../elementium-client" }
 elementium-types = { workspace = true }
 thiserror = { workspace = true }
 serde_json = { workspace = true }
+# Reads a file:// URI the desktop portal hands back (file_uri.rs).
+url = { workspace = true }
 # Polls the verification state stream without blocking (client_port/real.rs).
 futures-util = { workspace = true }
 futures-channel = "0.3"

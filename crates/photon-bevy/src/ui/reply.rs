@@ -11,10 +11,8 @@ use bevy::prelude::*;
 use crate::client_bridge::{BridgeSet, RoomOpenState, ThreadState};
 use crate::ui::composer::ComposerInput;
 use crate::ui::focus::{FocusSet, FocusStop, UiFocus};
-use crate::ui::timeline::{TimelineRow, TimelineView, preview};
-
-/// How much of the replied-to message the pill shows, in characters.
-const LABEL_CHARS: usize = 60;
+use crate::ui::timeline::TimelineView;
+use photon_core::reply_label::reply_label;
 
 /// Ask to start a reply to a message of the open room.
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
@@ -38,16 +36,6 @@ pub struct Reply {
 /// The reply being written, if any.
 #[derive(Resource, Debug, Default, PartialEq, Eq)]
 pub struct ReplyDraft(pub Option<Reply>);
-
-/// What the pill says for a reply to `row`.
-#[must_use]
-pub fn reply_label(row: &TimelineRow) -> String {
-    format!(
-        "Replying to {}: {}",
-        row.sender,
-        preview(&row.body, LABEL_CHARS)
-    )
-}
 
 /// Starting, cancelling and dropping replies. No rendering.
 #[derive(Debug, Default, Clone, Copy)]
@@ -122,7 +110,7 @@ fn start_reply(
     draft.0 = Some(Reply {
         room_id: room.room_id.clone(),
         event_id: request.event_id.clone(),
-        label: reply_label(row),
+        label: reply_label(&row.sender, &row.body),
     });
     focus.stop = FocusStop::Composer;
     if let Some(composer) = composers.iter().next() {
