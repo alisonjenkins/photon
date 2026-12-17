@@ -18,9 +18,9 @@ pub use bevy::input_focus::{FocusCause, InputFocus};
 pub use bevy::prelude::*;
 pub use bevy::text::EditableText;
 pub use photon_bevy::client_bridge::{
-    AuthState, ClientHandle, CloseThreadRequested, HistoryState, LoadOlderRequested,
-    OpenRoomRequested, OpenThreadRequested, OutgoingState, ReactionState, ReadReceiptState,
-    RoomOpenState, SendFileRequested, SendMessageRequested, SignInError, SessionControl, ThreadRef,
+    ClientHandle, CloseThreadRequested, HistoryState, LoadOlderRequested, OpenRoomRequested,
+    OpenThreadRequested, OutgoingState, ReactionState, ReadReceiptState, RoomOpenState,
+    SendFileRequested, SendMessageRequested, SessionShown, SignInError, SessionControl, ThreadRef,
     ThreadState, TimelineState, ToggleReactionRequested, TypingState,
 };
 pub use photon_bevy::client_port::{ClientPortError, FakePort, Password, PasswordSignIn};
