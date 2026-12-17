@@ -17,7 +17,7 @@ use bevy::text::EditableText;
 use photon_api::frontend::SignInView;
 use photon_api::session::{SessionState, SessionVm};
 
-use crate::client_bridge::{AuthState, SessionControl};
+use crate::client_bridge::{SessionControl, SessionShown};
 use crate::client_port::{Password, PasswordSignIn, SsoSignIn};
 use crate::ui::focus::{FocusSet, FocusStop, UiFocus};
 use crate::ui::passphrase::vault_open;
@@ -27,7 +27,7 @@ pub use view::{DEFAULT_SERVER, RememberedServer, SignInViewPlugin, initial_serve
 /// The sign-in panel as a [`SignInView`].
 ///
 /// The core hands it each new session snapshot and it keeps the latest. The panel's text and
-/// busy state still come from the resources [`crate::client_bridge::AuthState`] and
+/// busy state still come from the resources [`crate::client_bridge::SessionShown`] and
 /// [`SignInError`], which mirror the same snapshot.
 #[derive(Debug)]
 pub struct SignInPanel {
@@ -219,12 +219,11 @@ fn press_focused_button(
 fn submit_sign_in(
     mut submits: MessageReader<SubmitSignIn>,
     mut fields: Query<(&SignInField, &mut EditableText)>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     mut control: SessionControl,
     mut form_error: ResMut<SignInFormError>,
 ) {
-    if submits.read().count() == 0 || matches!(*auth, AuthState::SigningIn | AuthState::SigningOut)
-    {
+    if submits.read().count() == 0 || shown.is_busy() {
         return;
     }
     let mut homeserver = String::new();
@@ -258,13 +257,13 @@ fn submit_sign_in(
 fn submit_sso(
     mut submits: MessageReader<SubmitSso>,
     fields: Query<(&SignInField, &EditableText)>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     mut control: SessionControl,
     mut form_error: ResMut<SignInFormError>,
 ) {
     // Not while signing in: a press then replaces a single sign-on still waiting on the browser,
     // and the client bridge decides that.
-    if submits.read().count() == 0 || matches!(*auth, AuthState::SigningOut) {
+    if submits.read().count() == 0 || matches!(shown.vm().state, SessionState::SigningOut) {
         return;
     }
     let homeserver = fields

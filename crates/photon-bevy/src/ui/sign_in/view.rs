@@ -9,7 +9,7 @@ use photon_api::strings::MessageId;
 use photon_core::strings;
 
 use super::{SignInField, SignInFormError, SubmitSignIn, SubmitSso, mask};
-use crate::client_bridge::{AuthState, SignInError};
+use crate::client_bridge::{SessionShown, SignInError};
 use crate::ui::fit::FitToView;
 use crate::ui::focus::{FocusStop, UiFocus};
 use crate::ui::focus_ring::{focus_on, ring};
@@ -297,11 +297,11 @@ fn focus_first_field(
 #[allow(clippy::needless_pass_by_value)]
 fn remove_form_when_signed_in(
     mut commands: Commands,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     roots: Query<Entity, With<FormRoot>>,
     focus: Option<ResMut<InputFocus>>,
 ) {
-    if !matches!(*auth, AuthState::SignedIn(_)) || roots.is_empty() {
+    if !shown.is_signed_in() || roots.is_empty() {
         return;
     }
     for root in &roots {
@@ -318,12 +318,12 @@ fn remove_form_when_signed_in(
 #[allow(clippy::needless_pass_by_value)]
 fn restore_form_when_signed_out(
     mut commands: Commands,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     camera: Option<Res<FormCamera>>,
     roots: Query<(), With<FormRoot>>,
     remembered: Res<RememberedServer>,
 ) {
-    if !matches!(*auth, AuthState::SignedOut) || !roots.is_empty() {
+    if !shown.is_signed_out() || !roots.is_empty() {
         return;
     }
     if let Some(camera) = camera {
@@ -356,12 +356,12 @@ fn show_error(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_only_when_signed_out(
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     gate: Option<Res<PassphraseGate>>,
     mut quads: Query<&mut Visibility, (With<SignInQuad>, With<PanelQuad>)>,
 ) {
     let shut = gate.is_some_and(|gate| !gate.0.is_open());
-    let wanted = if shut || matches!(*auth, AuthState::SignedIn(_)) {
+    let wanted = if shut || shown.is_signed_in() {
         Visibility::Hidden
     } else {
         Visibility::Inherited

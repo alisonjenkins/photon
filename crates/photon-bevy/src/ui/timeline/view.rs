@@ -22,9 +22,9 @@ use super::{
 use crate::call::CallJoinRequested;
 use crate::call::presence::CallPresence;
 use crate::client_bridge::{
-    AnswerInviteRequested, AuthState, CloseThreadRequested, HistoryState, LoadOlderRequested,
-    OpenRoomRequested, OpenThreadRequested, OutgoingState, RoomOpenState, TimelineState,
-    ToggleReactionRequested, TypingState,
+    AnswerInviteRequested, CloseThreadRequested, HistoryState, LoadOlderRequested,
+    OpenRoomRequested, OpenThreadRequested, OutgoingState, RoomOpenState, SessionShown,
+    TimelineState, ToggleReactionRequested, TypingState,
 };
 use crate::frontend::ShownCall;
 use crate::frontend::ShownRooms;
@@ -2015,16 +2015,14 @@ fn show_diagnostics_status(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_only_with_a_room(
-    auth: Res<AuthState>,
+    session: Res<SessionShown>,
     open: Res<RoomOpenState>,
     placed: Option<Res<PlacedChat>>,
     mut quads: Query<&mut Visibility, (With<TimelineQuad>, With<PanelQuad>)>,
 ) {
     // A watch party can fold the chat away.
     let room_for_it = placed.is_none_or(|placed| placed.0.chat_shown);
-    let shown = matches!(*auth, AuthState::SignedIn(_))
-        && !matches!(*open, RoomOpenState::Idle)
-        && room_for_it;
+    let shown = session.is_signed_in() && !matches!(*open, RoomOpenState::Idle) && room_for_it;
     let wanted = if shown {
         Visibility::Inherited
     } else {

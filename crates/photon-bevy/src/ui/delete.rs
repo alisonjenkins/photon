@@ -11,7 +11,7 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 
 use crate::client_bridge::{
-    AuthState, BridgeSet, DeleteMessageRequested, RoomOpenState, ThreadState,
+    BridgeSet, DeleteMessageRequested, RoomOpenState, SessionShown, ThreadState,
 };
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::timeline::{TimelineView, preview};
@@ -108,7 +108,7 @@ fn escape_cancels(
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn close_card(
     mut cancels: MessageReader<CancelDelete>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     open: Res<RoomOpenState>,
     thread: Res<ThreadState>,
     mut pending: ResMut<PendingDelete>,
@@ -120,7 +120,7 @@ fn close_card(
     if !panels.delete_confirm {
         return;
     }
-    let signed_in = matches!(*auth, AuthState::SignedIn(_));
+    let signed_in = shown.is_signed_in();
     let same_room = pending.0.as_ref().is_some_and(
         |delete| matches!(&*open, RoomOpenState::Open(room) if room.room_id == delete.room_id),
     );

@@ -27,8 +27,8 @@ use photon_api::strings::MessageId;
 use photon_core::strings;
 
 use crate::client_bridge::{
-    AuthState, EncryptionMirrorSet, RecoveryBusy, RecoveryFlow, RefreshEncryptionRequested,
-    RestoreRecoveryRequested, SetupRecoveryRequested,
+    EncryptionMirrorSet, RecoveryBusy, RecoveryFlow, RefreshEncryptionRequested,
+    RestoreRecoveryRequested, SessionShown, SetupRecoveryRequested,
 };
 use crate::ui::focus::{FocusSet, FocusStop, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
@@ -260,7 +260,7 @@ pub fn keys_missing(flow: &RecoveryFlow) -> bool {
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn prompt_when_keys_missing(
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     flow: Res<RecoveryFlow>,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
@@ -268,7 +268,7 @@ fn prompt_when_keys_missing(
     entities: Query<Entity, With<RecoveryInput>>,
     mut prompted: Local<bool>,
 ) {
-    if !matches!(*auth, AuthState::SignedIn(_)) {
+    if !shown.is_signed_in() {
         *prompted = false;
         return;
     }
@@ -293,7 +293,7 @@ fn prompt_when_keys_missing(
 fn open_panel(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     keymap: Res<Keymap>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
@@ -303,7 +303,7 @@ fn open_panel(
     mut requests: MessageReader<OpenRecoveryRequested>,
 ) {
     let asked = requests.read().count() > 0;
-    if !matches!(*auth, AuthState::SignedIn(_)) {
+    if !shown.is_signed_in() {
         return;
     }
     let toggled = keys.is_some_and(|keys| keymap.just_pressed(Shortcut::Recovery, &keys));

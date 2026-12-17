@@ -11,7 +11,9 @@ use bevy::picking::{InteractionPlugin, PickingPlugin};
 use bevy::prelude::*;
 use bevy::text::TextPlugin;
 use bevy::ui::UiPlugin;
-use photon_bevy::client_bridge::{AuthState, SignInError};
+use photon_api::UserId;
+use photon_api::session::{SessionState, SessionVm, UserSummary};
+use photon_bevy::client_bridge::{AuthState, SessionShown, SignInError};
 use photon_bevy::client_port::AccountInfo;
 use bevy::text::EditableText;
 use photon_bevy::session_meta::SessionMetaFile;
@@ -45,6 +47,7 @@ fn app_remembering(remembered: RememberedServer) -> App {
     .init_asset::<StandardMaterial>()
     .init_resource::<InputFocus>()
     .init_resource::<AuthState>()
+    .init_resource::<SessionShown>()
     .init_resource::<SignInError>()
     .init_resource::<SignInFormError>()
     .add_plugins(SignInViewPlugin);
@@ -60,9 +63,27 @@ fn fields(app: &mut App) -> Vec<SignInField> {
 }
 
 fn set_auth(app: &mut App, auth: AuthState) {
+    *app.world_mut().resource_mut::<SessionShown>() = shown_for(&auth);
     *app.world_mut().resource_mut::<AuthState>() = auth;
     app.update();
     app.update();
+}
+
+// The session the core would show for `auth`, so the readers see the same state.
+fn shown_for(auth: &AuthState) -> SessionShown {
+    let (state, user) = match auth {
+        AuthState::SignedOut => (SessionState::SignedOut, None),
+        AuthState::SigningIn => (SessionState::SigningIn, None),
+        AuthState::SigningOut => (SessionState::SigningOut, None),
+        AuthState::SignedIn(info) => (
+            SessionState::SignedIn,
+            Some(UserSummary {
+                user_id: UserId::new(info.user_id.clone()),
+                session_id: info.session_id.clone(),
+            }),
+        ),
+    };
+    SessionShown::from_vm(SessionVm { state, user })
 }
 
 fn signed_in() -> AuthState {

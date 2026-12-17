@@ -11,7 +11,7 @@
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 
-use crate::client_bridge::{AuthState, BridgeSet, RoomOpenState};
+use crate::client_bridge::{BridgeSet, RoomOpenState, SessionShown};
 use crate::ui::composer::ComposerInput;
 use crate::ui::create_room::CreateRoomField;
 use crate::ui::emoji_picker::EmojiSearchField;
@@ -452,7 +452,7 @@ fn shift(keys: &ButtonInput<KeyCode>) -> bool {
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn update_focus(
     keys: Res<ButtonInput<KeyCode>>,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     open: Res<RoomOpenState>,
     panels: Res<OpenPanels>,
     mut ui: ResMut<UiFocus>,
@@ -465,7 +465,7 @@ fn update_focus(
     start_dm_fields: Query<Entity, With<StartDmField>>,
     emoji_fields: Query<Entity, With<EmojiSearchField>>,
 ) {
-    let signed_in = matches!(*auth, AuthState::SignedIn(_));
+    let signed_in = shown.is_signed_in();
     let room_open = matches!(*open, RoomOpenState::Open(_));
     let tab = keys.just_pressed(KeyCode::Tab);
     let escape = keys.just_pressed(KeyCode::Escape);
