@@ -7,16 +7,6 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use photon_bevy::call::controls::{
-    CallControlRequest, CallControls, ControlsError, MediaTap, ScreenBackends, ShareControlsExt,
-    ShareError,
-};
-use photon_bevy::call::media_pipeline::MediaPipeline;
-use photon_bevy::call::native_encoders::NativeCallEncoders;
-use photon_bevy::call::session::{CallSession, CallSessionConfig, MembershipPort};
-use photon_bevy::call::state::ReconnectPolicy;
-use photon_bevy::share::indicator::AudioIndicator;
-use photon_bevy::share::publish::ScreenShare;
 use elementium_matrixrtc::membership_send::SendError;
 use elementium_matrixrtc::sfu_grant::{
     GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError, SfuGrantProvider,
@@ -38,6 +28,14 @@ use elementium_platform::{
     PickError, ScreenCaptureBackend, ShareAudioBackend, ShareAudioError, ShareSource,
 };
 use elementium_types::{AudioFrame, MediaDevice, VideoFrame};
+use photon_bevy::call::controls::{CallControlRequest, CallControls, ControlsError, MediaTap};
+use photon_bevy::call::media_pipeline::MediaPipeline;
+use photon_bevy::call::session::{CallSession, CallSessionConfig, MembershipPort};
+use photon_bevy::call::state::ReconnectPolicy;
+use photon_bevy::share::indicator::AudioIndicator;
+use photon_native::native_encoders::NativeCallEncoders;
+use photon_native::share::control::{ScreenBackends, ShareControlsExt, ShareError};
+use photon_native::share::publish::ScreenShare;
 
 /// The fake transport, shared so the test can read what was written to it.
 struct SharedFake(Arc<FakeCallMedia>);

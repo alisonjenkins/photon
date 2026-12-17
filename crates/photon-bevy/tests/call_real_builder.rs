@@ -9,32 +9,23 @@
     clippy::unwrap_used
 )]
 
+#[path = "support/call_wait.rs"]
+mod call_wait;
+use call_wait::run_until;
+
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
+use elementium_client::fake::FakeClient;
+use photon_bevy::call::CallJoinRequested;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
 use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
-use photon_bevy::call::real::RealCallBuilder;
 use photon_bevy::call::state::{CallError, CallState};
-use photon_bevy::call::CallJoinRequested;
 use photon_bevy::client_port::FakePort;
 use photon_bevy::runtime::RuntimePlugin;
-use elementium_client::fake::FakeClient;
+use photon_native::real::RealCallBuilder;
 
 const ROOM: &str = "!call:example.test";
-
-fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        app.update();
-        if done(app.world()) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    false
-}
 
 #[test]
 fn a_port_with_no_homeserver_fails_the_join_with_a_reason_and_leaving_clears_it() {

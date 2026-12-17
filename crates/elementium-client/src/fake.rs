@@ -865,6 +865,7 @@ impl FakeClient {
         let room_id = format!("!created-{}:fake.invalid", state.next_local);
         let name = room.name.trim();
         let summary = RoomSummary {
+            powers: crate::RoomPowers::default(),
             call: Vec::new(),
             avatar: None,
             display_name: if name.is_empty() {
@@ -950,6 +951,7 @@ impl FakeClient {
         state.next_local = state.next_local.saturating_add(1);
         let room_id = format!("!dm-{}:fake.invalid", state.next_local);
         state.rooms.push(RoomSummary {
+            powers: crate::RoomPowers::default(),
             call: Vec::new(),
             avatar: None,
             room_id: room_id.clone(),

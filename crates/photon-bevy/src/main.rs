@@ -85,7 +85,7 @@ fn main() -> AppExit {
     );
     #[cfg(all(not(feature = "fake"), target_os = "linux"))]
     app.add_plugins(photon_bevy::call::owner::CallOwnerPlugin::new(
-        photon_bevy::call::real::RealCallBuilder::new(handle.port()).with_stream_provider(obs),
+        photon_native::real::RealCallBuilder::new(handle.port()).with_stream_provider(obs),
     ));
     #[cfg(all(not(feature = "fake"), target_arch = "wasm32"))]
     app.add_plugins(photon_bevy::call::owner::CallOwnerPlugin::new(

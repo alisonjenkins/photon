@@ -1,6 +1,6 @@
 //! The Linux [`EncodedShareProvider`] for OBS: arms the WHIP endpoint on the chosen port.
 //!
-//! It is opened on standby for the whole call (see [`crate::call::stream_share`]), and the
+//! It is opened on standby for the whole call (see [`photon_native::stream_share`]), and the
 //! endpoint closes when the stream ends or the call does.
 
 use std::io::ErrorKind;

@@ -9,7 +9,10 @@
     clippy::unwrap_used
 )]
 
-use std::time::{Duration, Instant};
+#[path = "support/call_wait.rs"]
+mod call_wait;
+use call_wait::run_until;
+
 
 use bevy::prelude::*;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
@@ -40,18 +43,6 @@ fn app(harness: &FakeCallHarness) -> App {
     ));
     app.update();
     app
-}
-
-fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(8);
-    while Instant::now() < deadline {
-        app.update();
-        if done(app.world()) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    false
 }
 
 fn state(world: &World) -> CallState {
@@ -99,6 +90,13 @@ fn a_lost_transport_reconnects_with_tracks_republished_and_keys_reinstalled() {
         run_until(&mut app, |w| harness.connects() == 2
             && state(w) == CallState::Connected),
         "the call should be connected again on a second media session"
+    );
+    // A quick reconnect never leaves Connected, and the second connect is counted before the
+    // tracks and keys go out on it.
+    assert!(
+        run_until(&mut app, |_| harness.published().len() >= published_before * 2
+            && harness.frame_keys().len() >= before.len() * 2),
+        "the tracks and keys should go out again on the new session"
     );
     let published = harness.published();
     assert_eq!(published.len(), published_before * 2);

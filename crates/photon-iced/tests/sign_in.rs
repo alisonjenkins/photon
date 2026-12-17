@@ -2,13 +2,22 @@
 
 mod support;
 
+use elementium_client::fake::Operation;
+use photon_iced::shell::Message;
+use photon_iced::sign_in::Field;
 use support::{USER, click, client, fill, shell, shows};
 
 #[test]
 fn a_signed_out_window_asks_for_an_account() {
     let shell = shell(client());
 
-    for label in ["Homeserver", "Username", "Password", "Sign in"] {
+    for label in [
+        "Homeserver",
+        "Username",
+        "Password",
+        "Sign in",
+        "Sign in with SSO",
+    ] {
         assert!(shows(&shell, label), "the window does not show {label:?}");
     }
 }
@@ -37,5 +46,64 @@ fn a_wrong_password_says_why_and_offers_the_form_again() {
     assert!(
         shows(&shell, "The username or password is wrong."),
         "the window does not say why the sign-in failed"
+    );
+}
+
+#[test]
+fn single_sign_on_signs_in_through_the_browser_and_names_the_account() {
+    let mut shell = shell(client());
+    let _ = shell.update(Message::SignIn(Field::Homeserver, "example.org".to_owned()));
+    click(&mut shell, "Sign in with SSO");
+
+    assert!(
+        shows(&shell, "Signed in as @oauth:example.org"),
+        "the window does not say who signed in through single sign-on"
+    );
+}
+
+#[test]
+fn a_failed_single_sign_on_says_so_and_offers_the_form_again() {
+    let client = client();
+    client.fail_next(Operation::SignInOauth, "browser closed");
+    let mut shell = shell(client);
+    click(&mut shell, "Sign in with SSO");
+
+    assert!(
+        shows(&shell, "Sign in with SSO"),
+        "the form is gone after a failed single sign-on"
+    );
+    assert!(
+        shows(
+            &shell,
+            "Signing in with single sign-on failed. The log has details."
+        ),
+        "the window does not say the single sign-on failed"
+    );
+}
+
+#[test]
+fn a_single_sign_on_waiting_on_the_browser_can_be_cancelled() {
+    let mut shell = shell(client());
+    // The browser step has started but not ended: the task is not run.
+    let _pending = shell.update(Message::SubmitSso);
+
+    assert!(
+        shows(&shell, "Cancel"),
+        "nothing offers to stop the wait on the browser"
+    );
+    assert!(
+        !shows(&shell, "Sign in with SSO"),
+        "the form is still offered while the browser step runs"
+    );
+}
+
+#[test]
+fn the_cancel_button_is_gone_once_the_sign_in_ends() {
+    let mut shell = shell(client());
+    click(&mut shell, "Sign in with SSO");
+
+    assert!(
+        !shows(&shell, "Cancel"),
+        "the window still offers to cancel a finished sign-in"
     );
 }

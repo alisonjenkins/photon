@@ -69,8 +69,8 @@ down).
 
 - **Decision**: `*View` traits in `photon-api/src/frontend.rs` have no default method
   bodies. `scripts/check-view-traits.sh` (run by `just check`) fails if any `*View` trait
-  method has a body; it uses a tiny `syn`-based checker binary in `photon-api` (dev-only) so
-  it is exact, not a regex.
+  method has a body; it uses the `check_view_traits` example in `photon-api`, which reads the source with
+  `syn`, so it is exact, not a regex.
 - **Rationale**: Rust has no lint for "no default methods"; a default would let a GUI skip a
   feature silently (User Story 3).
 - **Alternatives**: review only (rejected: constitution VI wants scripts, not review);
@@ -164,8 +164,8 @@ down).
 
 ## R9. Executor ownership
 
-- **Decision**: `photon-core::runtime` owns the executor (`elementium-app/src/platform.rs`
-  `Executor` moves: tokio natively, the page's event loop on wasm32). Completions update
+- **Decision**: `photon-core::runtime` owns the executor (the `Executor` in `photon-bevy/src/platform.rs`,
+  formerly `elementium-app`, moves: tokio natively, the page's event loop on wasm32). Completions update
   core state and call `ui_wake::request()`; nothing receives `&mut World`.
 - **Rationale**: FR-003. `platform.rs` (1,325 lines) mixes Bevy wiring with platform
   wiring and must be split: the Bevy half stays in the GUI.
@@ -180,7 +180,7 @@ down).
 
 ## R11. Measurement method (step 1)
 
-- **Decision**: `photon-core/src/bin/photon-headless.rs` signs in from the saved session,
+- **Decision**: `photon-headless` (first a bin of `photon-core`, since R18 the crate `crates/photon-headless`) signs in from the saved session,
   syncs, optionally joins a named call, and idles. `scripts/measure-footprint.sh <pid>`
   samples `/proc/<pid>/smaps_rollup` (RSS, PSS), `/proc/<pid>/status` (threads) and
   `/proc/<pid>/stat` (CPU ticks) every 10 s for 10 minutes and writes CSV. Run on
@@ -254,7 +254,7 @@ down).
   be made. The constructors of `Session<S>` stay behind the `implementor` feature, which
   only `photon-core` enables. The `gui_builds_session` compile-fail case checks that a
   crate without the feature cannot build one. Cargo unifies features in one build, so
-  `scripts/check-crate-boundaries.sh` is what keeps `elementium-app` from enabling it.
+  `scripts/check-crate-boundaries.sh` is what keeps any crate but `photon-core` from enabling it.
 - **`AuthState` and the sign-in request messages stay for now.** They are a Bevy mirror of
   `SessionVm`, because many files still read them. Step 14 removes the mirror and renames
   or completes them.
@@ -264,7 +264,7 @@ down).
 - **Decision.** `photon-core` may depend on `elementium-matrixrtc` and `elementium-platform`
   (traits and types). It must not depend on the concrete back-ends `elementium-webrtc`,
   `elementium-media` or `elementium-codec`. Each binary injects those at its single wiring
-  point (`elementium-app`'s assembly) through the existing `elementium-platform` traits
+  point (`photon-bevy/src/assembly.rs` and the matching wiring in each other binary) through the existing `elementium-platform` traits
   (`CallMediaBackend`, the capture and device traits). A new port trait is added only where
   no platform trait exists. The core does not route calls through `elementium-client`.
   `scripts/check-crate-boundaries.sh` enforces the dependency rule.
@@ -295,6 +295,12 @@ down).
   stays a port method because its implementation is in `elementium-media`. Its unit tests run
   over `elementium_platform::fake::FakeCallEncoders`; the app's `call_media_native` tests
   keep what only the real codecs show.
+- **Moved to `photon-native` (T065).** The native call stack (`RealCallBuilder`, devices,
+  `native_encoders`, screen backends, stream share, the share controls and publish path)
+  lives in `crates/photon-native`, which names no GUI toolkit and builds on wasm for the
+  share code the web call path shares. Bevy resources stay in `photon-bevy`: the share
+  indicator is a plain state in `photon-native` wrapped by a resource there. The default
+  stream-share pump spawner is a thread, not Bevy's I/O pool.
 - **Revisit when**: a back-end needs a type the platform traits cannot express.
 
 ## R18. Where the headless bin lives
@@ -310,3 +316,51 @@ down).
   real `--join` until the call stack leaves `photon-bevy`). Keep restore, sync and idle in a
   core bin and the call in the Bevy bin (rejected: two bins with one job).
 - **Revisit when**: the core gains a back-end-free call path that the bin can use alone.
+
+## R19. iced 0.14 buttons cannot take keyboard focus (blocking gap)
+
+- **Rule broken.** Every control, buttons included, is reachable with Tab; Shift+Tab goes
+  back; Enter and Space activate it. In `photon-iced` Tab reaches text inputs only (PR #533),
+  so the "Sign in" button and every room-list row are mouse-only. Until this closes, the iced
+  GUI fails the rule and cannot ship as a Photon front end.
+- **What iced 0.14 does.** Sources: `iced_core` 0.14.0, `iced_widget` 0.14.2.
+  - `Focusable` (`iced_core/src/widget/operation/focusable.rs:7`) has `is_focused`, `focus`,
+    `unfocus`. `Operation::focusable(id, bounds, state)` (`operation.rs:44`) is the hook a
+    widget calls from `Widget::operate` (`iced_core/src/widget.rs:100`).
+  - `focus_next` (`focusable.rs:165`) and `focus_previous` (`:122`) first run `count()`
+    (`:83`), then walk the tree again; the Nth `focusable` call is the Nth stop, in tree
+    order. A widget that never calls `operation.focusable` is not a stop.
+  - `text_input` does call it (`iced_widget/src/text_input.rs:690-691`, `impl Focusable for
+    State` at `:1554`). Only `text_input`, `text_editor` and a helper in `helpers.rs` use
+    `focusable`.
+  - `button` does not: its `operate` (`button.rs:257-273`) only reports a container and
+    traverses; its private `State` (`:202`) holds `is_pressed` and nothing else; `update`
+    (`:275`) handles pointer and touch only; `draw` (`:363`) has no focus style. `checkbox`,
+    `toggler` and `radio` have the same gap (no `focusable` in them).
+  - iced master (`0.15.0-dev`, `widget/src/button.rs`, fetched 2026-12-16) has no focus code
+    in `button` either. Waiting for 0.15 does not close this.
+- **Design: `FocusableButton` in `photon-iced`.** A widget that wraps an
+  `Element` built from `button::Button` and adds focus:
+  1. State in its own `Tree` (`tag`/`state`): `struct FocusState { focused: bool }` with
+     `impl Focusable`. `children` is the inner button's tree.
+  2. `operate`: `operation.focusable(self.id, layout.bounds(), &mut state)`, then
+     `operation.traverse` into the inner button (so containers keep working).
+  3. `update`: pass the event to the inner button first (mouse and touch press still fire
+     `on_press`). A left press inside the bounds sets `focused = true`; a press outside clears
+     it, as `text_input` does. When focused and not captured: `KeyPressed` of `Named::Enter`
+     or `Named::Space` calls `shell.publish(on_press.clone())` and `shell.capture_event()`.
+     Space fires on press, not release, to match `text_input`'s Enter handling.
+  4. `draw`: inner button first, then `renderer.fill_quad` with a border-only `Quad` (2 px,
+     theme primary) over `layout.bounds()` while focused.
+  5. Delegate `layout`, `size`, `mouse_interaction`. Helper `focusable_button(content,
+     message)` so call sites change by one word.
+  6. Same wrapper (or a generic `Focusable<W>`) later covers checkbox and toggler if the GUI
+     uses them; not built until a screen needs it.
+- **Alternative rejected.** Handling Tab ourselves by tracking a "focused control" index in
+  the shell: it forks the focus order from iced's tree order and breaks as soon as a
+  scrollable or container reorders rows. The operation walk is the one source of order.
+- **Open points.** `Enter` in a focused text input is `on_submit`; a focused button must not
+  steal it, which the capture order in step 3 gives. Screen readers: iced 0.14 exposes no
+  accessibility tree, so focus order and the ring are keyboard-only until that changes.
+- **Effort.** ~1 day: widget (~150 lines), a headless test with `iced_test` for Tab then
+  Enter and Space, and swapping the two buttons in sign-in and the room list.

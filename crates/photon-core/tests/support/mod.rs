@@ -135,6 +135,7 @@ pub fn fresh_signed_in(core: &FakeCore) -> Session<SignedIn> {
 
 pub fn room_summary(id: &str) -> RoomSummary {
     RoomSummary {
+        powers: elementium_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

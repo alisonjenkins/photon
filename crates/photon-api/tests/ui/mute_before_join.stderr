@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/ui/mute_before_join.rs:5:32
+  |
+5 |     calls.set_microphone_muted(call, true);
+  |           -------------------- ^^^^ expected `&Call<Joined>`, found `&Call<Idle>`
+  |           |
+  |           arguments to this method are incorrect
+  |
+  = note: expected reference `&photon_api::calls::Call<photon_api::calls::Joined>`
+             found reference `&photon_api::calls::Call<photon_api::calls::Idle>`
+note: method defined here
+ --> src/calls.rs
+  |
+  |     fn set_microphone_muted(&self, call: &Call<Joined>, muted: bool);
+  |        ^^^^^^^^^^^^^^^^^^^^
