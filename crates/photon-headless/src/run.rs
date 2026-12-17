@@ -12,7 +12,6 @@ use photon_api::calls::CallStatus;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{Session, SessionApi, SessionSlot, SignedIn, SignedOut};
 use photon_core::Core;
-use photon_core::call::controls::CallControlRequest;
 use photon_core::client_port::ClientPort;
 use photon_core::network::{NetworkSettle, Settle};
 use tokio::sync::Notify;
@@ -77,8 +76,7 @@ pub async fn run<P>(
             Settle::Idle => None,
             Settle::Wait(remaining) => Instant::now().checked_add(remaining),
             Settle::Settled => {
-                photon_core::network::settled(session.is_some());
-                reconnect(&core, session.is_some()).await;
+                core.network_settled().await;
                 None
             }
         };
@@ -148,14 +146,6 @@ fn watch_network(
             None
         }
     }
-}
-
-/// Restart sync over the new network and tell the call, which reconnects.
-async fn reconnect<P: ClientPort + 'static>(core: &Core<P>, signed_in: bool) {
-    if signed_in {
-        core.port().restart_sync().await;
-    }
-    core.calls().send(CallControlRequest::NetworkChanged);
 }
 
 /// Leave the call, if one runs, so the room does not keep a member that is gone.
