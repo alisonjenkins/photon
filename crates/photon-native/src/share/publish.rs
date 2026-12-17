@@ -28,7 +28,7 @@ use tracing::Instrument as _;
 
 use super::audio::{ShareAudio, ShareAudioStopError};
 use super::feed::{CapturedFeed, ShareFeed};
-use crate::call::session::{CallSession, CallSessionError, MembershipPort};
+use photon_core::call::session::{CallSession, CallSessionError, MembershipPort};
 
 /// The part of a call a share needs: publish and unpublish a track, and the call's id for
 /// correlation. [`CallSession`] is the implementation; a test can use its own.

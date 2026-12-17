@@ -2,17 +2,10 @@
 
 use bevy::prelude::*;
 
-pub mod audio;
-pub mod control;
-pub mod feed;
-pub mod follow;
+pub use photon_native::share::{audio, control, feed, follow, passthrough, picker, preview, publish, transcode};
+
 pub mod indicator;
 pub mod panel;
-pub mod passthrough;
-pub mod picker;
-pub mod preview;
-pub mod publish;
-pub mod transcode;
 
 /// Registers the share resources and systems. The systems arrive with US2.
 pub struct SharePlugin;

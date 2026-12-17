@@ -1,0 +1,42 @@
+[package]
+name = "photon-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The native call stack every Photon binary wires the same way (spec 016, R17)"
+
+[features]
+# In-memory test doubles for the tests; never on by default.
+fake = ["elementium-platform/fake", "photon-core/fake"]
+# Synthetic camera and microphone for the test harness; never in a release build.
+test-control = []
+
+[dependencies]
+photon-core = { workspace = true }
+elementium-platform = { workspace = true }
+elementium-types = { workspace = true }
+tracing = { workspace = true }
+thiserror = { workspace = true }
+elementium-matrixrtc = { workspace = true }
+futures-util = { workspace = true }
+# Blocks on the transcoder's pump on its own thread.
+futures-lite = "2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Asks a capture backend about the shared window off the async threads (share/control.rs).
+tokio = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+elementium-client = { path = "../elementium-client" }
+elementium-codec = { workspace = true }
+elementium-media = { workspace = true }
+elementium-screen = { workspace = true }
+elementium-webrtc = { workspace = true }
+futures-channel = "0.3"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Builds the JPEG the encoder test feeds in.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+
+[lints]
+workspace = true

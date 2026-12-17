@@ -269,7 +269,7 @@ mod tests {
     #[test]
     fn frames_go_to_the_writer_as_they_are() {
         let media = FakeCallMedia::default();
-        let session = bevy::tasks::block_on(media.connect(grant()));
+        let session = futures_lite::future::block_on(media.connect(grant()));
         let writer = session.ok().and_then(|s| s.media_writer());
         assert!(writer.is_some(), "the fake session has a writer");
         let Some(writer) = writer else { return };
@@ -282,7 +282,7 @@ mod tests {
             EncodedShareEnd::SourceStopped,
         ));
         let (feed, pump) = PassthroughFeed::start(source, writer, None);
-        bevy::tasks::block_on(pump);
+        futures_lite::future::block_on(pump);
         assert_eq!(
             media.written(),
             vec![
@@ -298,7 +298,7 @@ mod tests {
     #[test]
     fn video_before_the_first_keyframe_is_held_back() {
         let media = FakeCallMedia::default();
-        let session = bevy::tasks::block_on(media.connect(grant()));
+        let session = futures_lite::future::block_on(media.connect(grant()));
         let writer = session.ok().and_then(|s| s.media_writer());
         assert!(writer.is_some(), "the fake session has a writer");
         let Some(writer) = writer else { return };
@@ -312,7 +312,7 @@ mod tests {
             EncodedShareEnd::SourceStopped,
         ));
         let (_feed, pump) = PassthroughFeed::start(source, writer, None);
-        bevy::tasks::block_on(pump);
+        futures_lite::future::block_on(pump);
         assert_eq!(
             media.written(),
             vec![
@@ -325,7 +325,7 @@ mod tests {
 
     /// The writer of a session on `media`.
     fn writer_of(media: &FakeCallMedia) -> Option<Arc<dyn MediaWriter>> {
-        bevy::tasks::block_on(media.connect(grant()))
+        futures_lite::future::block_on(media.connect(grant()))
             .ok()
             .and_then(|session| session.media_writer())
     }
@@ -350,7 +350,7 @@ mod tests {
             EncodedShareEnd::SourceStopped,
         ));
         let (_feed, pump) = PassthroughFeed::start(source, writer, None);
-        bevy::tasks::block_on(pump);
+        futures_lite::future::block_on(pump);
         assert_eq!(
             media.written(),
             vec![
@@ -381,7 +381,7 @@ mod tests {
             EncodedShareEnd::SourceStopped,
         ));
         let (_feed, pump) = PassthroughFeed::start(source, writer, None);
-        bevy::tasks::block_on(pump);
+        futures_lite::future::block_on(pump);
         assert_eq!(
             media.written(),
             vec![(TrackKind::Screen, 2000), (TrackKind::Screen, 21)]
@@ -409,7 +409,7 @@ mod tests {
         ));
         let (_feed, pump) =
             PassthroughFeed::start(Arc::<FakeEncodedShareSource>::clone(&source), writer, None);
-        bevy::tasks::block_on(pump);
+        futures_lite::future::block_on(pump);
         assert_eq!(
             media.written(),
             vec![(TrackKind::Screen, 2000), (TrackKind::Screen, 21)]
@@ -438,7 +438,7 @@ mod tests {
             EncodedShareEnd::SourceStopped,
         ));
         let (_feed, pump) = PassthroughFeed::start(source, writer, None);
-        bevy::tasks::block_on(pump);
+        futures_lite::future::block_on(pump);
         assert_eq!(
             media.written(),
             vec![
@@ -453,7 +453,7 @@ mod tests {
     #[test]
     fn a_keyframe_ask_reaches_the_source() {
         let media = FakeCallMedia::default();
-        let session = bevy::tasks::block_on(media.connect(grant()));
+        let session = futures_lite::future::block_on(media.connect(grant()));
         let writer = session.ok().and_then(|s| s.media_writer());
         assert!(writer.is_some(), "the fake session has a writer");
         let Some(writer) = writer else { return };
@@ -467,7 +467,7 @@ mod tests {
         media.request_keyframe(TrackKind::Screen);
         let (_feed, pump) =
             PassthroughFeed::start(Arc::<FakeEncodedShareSource>::clone(&source), writer, None);
-        bevy::tasks::block_on(pump);
+        futures_lite::future::block_on(pump);
         assert_eq!(
             source.keyframe_requests(),
             2,
@@ -480,7 +480,7 @@ mod tests {
     #[test]
     fn an_unshareable_stream_ends_with_a_notice() {
         let media = FakeCallMedia::default();
-        let session = bevy::tasks::block_on(media.connect(grant()));
+        let session = futures_lite::future::block_on(media.connect(grant()));
         let writer = session.ok().and_then(|s| s.media_writer());
         assert!(writer.is_some(), "the fake session has a writer");
         let Some(writer) = writer else { return };
@@ -491,7 +491,7 @@ mod tests {
             },
         ));
         let (feed, pump) = PassthroughFeed::start(source, writer, None);
-        bevy::tasks::block_on(pump);
+        futures_lite::future::block_on(pump);
         assert_eq!(feed.ended(), Some(ShareEnd::SourceGone));
         assert_eq!(
             feed.end_notice().as_deref(),
@@ -507,7 +507,7 @@ mod tests {
     #[test]
     fn stopping_stops_the_source() {
         let media = FakeCallMedia::default();
-        let session = bevy::tasks::block_on(media.connect(grant()));
+        let session = futures_lite::future::block_on(media.connect(grant()));
         let writer = session.ok().and_then(|s| s.media_writer());
         assert!(writer.is_some(), "the fake session has a writer");
         let Some(writer) = writer else { return };
@@ -515,8 +515,8 @@ mod tests {
         let (feed, pump) =
             PassthroughFeed::start(Arc::<FakeEncodedShareSource>::clone(&source), writer, None);
         let feed: Box<dyn crate::share::feed::ShareFeed> = Box::new(feed);
-        assert!(bevy::tasks::block_on(feed.stop()).is_ok());
-        bevy::tasks::block_on(pump);
+        assert!(futures_lite::future::block_on(feed.stop()).is_ok());
+        futures_lite::future::block_on(pump);
         assert_eq!(
             elementium_platform::encoded_share::EncodedShareSource::end_reason(&*source),
             Some(EncodedShareEnd::Stopped)
