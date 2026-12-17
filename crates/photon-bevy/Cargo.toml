@@ -317,10 +317,6 @@ name = "call_remote_media"
 required-features = ["fake"]
 
 [[test]]
-name = "call_speakers"
-required-features = ["fake"]
-
-[[test]]
 name = "ui_create_room"
 required-features = ["fake"]
 
