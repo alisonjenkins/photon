@@ -13,7 +13,7 @@ use photon_api::rooms::RoomRow;
 use super::rail::{RailEntry, RailSelection, rail_entries, rail_title, rail_unread, visible_rooms};
 use super::{RoomSelection, badge_count, is_unread, room_list_shown};
 use crate::call::controls::ControlsStatus;
-use crate::client_bridge::{AuthState, OpenRoomRequested};
+use crate::client_bridge::{OpenRoomRequested, SessionShown};
 use crate::frontend::ShownCall;
 use crate::frontend::ShownRooms;
 use crate::ui::avatars::picture_of;
@@ -511,7 +511,7 @@ fn show_clicked_entry(
 #[allow(clippy::needless_pass_by_value)]
 fn rebuild_rail(
     mut commands: Commands,
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     mut rooms: ShownRooms,
     rail: Res<RailSelection>,
     gear: Option<Res<GearIcon>>,
@@ -519,7 +519,7 @@ fn rebuild_rail(
 ) {
     let gear_changed = gear.as_ref().is_some_and(Res::is_changed);
     let rooms_changed = rooms.changed();
-    if !auth.is_changed() && !rooms_changed && !rail.is_changed() && !gear_changed {
+    if !shown.is_changed() && !rooms_changed && !rail.is_changed() && !gear_changed {
         return;
     }
     commands.entity(*container).despawn_children();
@@ -528,9 +528,9 @@ fn rebuild_rail(
             spawn_rail_icon(icons, rooms.rows(), &entry, entry == rail.entry);
         }
         spawn_create_room_icon(icons);
-        if let AuthState::SignedIn(info) = &*auth {
+        if let Some(user) = shown.user().filter(|_| shown.is_signed_in()) {
             spawn_settings_icon(icons, gear.as_deref());
-            spawn_account_icon(icons, &info.user_id);
+            spawn_account_icon(icons, user.user_id.as_str());
         }
     });
 }
@@ -759,13 +759,13 @@ fn rebuild_rows(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_when_signed_in_out_of_a_call(
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     call: ShownCall,
     controls: Res<ControlsStatus>,
     placed: Option<Res<PlacedChat>>,
     mut quads: Query<&mut Visibility, (With<RoomListQuad>, With<PanelQuad>)>,
 ) {
-    let signed_in = matches!(*auth, AuthState::SignedIn(_));
+    let signed_in = shown.is_signed_in();
     let in_call = view_model(call.vm(), &controls).is_some();
     let room_for_it = placed.map_or(!in_call, |placed| placed.0.rooms_shown);
     // The layout also drops it where the user hid it, out of a call too.
