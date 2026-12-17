@@ -184,6 +184,22 @@ impl TimelineShared {
         self.publish(&mut state);
     }
 
+    /// Whether the account may delete other people's messages in the open room. Rows are built
+    /// again, and published if they differ, when this changes.
+    pub fn set_redact_others(&self, redact_others: bool) {
+        let mut state = self.lock();
+        if state.rows.redact_others() != redact_others {
+            state.rows.set_redact_others(redact_others);
+            self.publish(&mut state);
+        }
+    }
+
+    /// Whether the open room's rows were built for an account that may delete other people's
+    /// messages.
+    pub fn redact_others(&self) -> bool {
+        self.lock().rows.redact_others()
+    }
+
     fn showing(state: &State) -> Option<Showing> {
         Some(Showing {
             room: state.room.clone()?,
@@ -432,6 +448,17 @@ impl TimelinePort for crate::client_port::RealPort {
     }
 }
 
+impl<P: TimelinePort + Clone + Send + 'static> Core<P> {
+    /// Give the open room's rows the power the room list knows for it.
+    fn sync_powers(&self) {
+        let redact_others = self
+            .timeline
+            .open()
+            .is_some_and(|showing| self.rooms.redact_others_in(&showing.room));
+        self.timeline.set_redact_others(redact_others);
+    }
+}
+
 impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     fn timeline(&self) -> &Observable<TimelineVm> {
         self.timeline.vm()
@@ -441,10 +468,12 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     fn show_room(&self, room: Option<&str>) {
         let unread = room.map_or(0, |room| self.rooms.unread_in(room));
         self.timeline.show_room(room, unread);
+        self.sync_powers();
     }
 
     #[tracing::instrument(name = "timeline.pump", skip_all)]
     fn pump(&self) {
+        self.sync_powers();
         self.timeline.pump(&self.port);
     }
 

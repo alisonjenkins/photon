@@ -1,6 +1,6 @@
-//! Deleting a message this account sent, after asking.
+//! Deleting a message, after asking.
 //!
-//! An own message's Delete button asks for a [`DeleteRequested`]. That opens the delete card
+//! A message's Delete button asks for a [`DeleteRequested`]. That opens the delete card
 //! with the message's text, and the card holds the keyboard ([`FocusStop::DeleteConfirm`]):
 //! Enter or the card's Delete button deletes it, Escape or Cancel keeps it. Moving to another
 //! room or into a thread closes the card without deleting.

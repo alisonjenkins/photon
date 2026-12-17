@@ -7,7 +7,7 @@ use elementium_client::{
     ReplyQuote, SendState, Sender, TimelineItem,
 };
 use photon_api::timeline::{ReactionChip, RowKind, SendStatus};
-use photon_core::present::{format_day, format_time, rows};
+use photon_core::present::{RowCache, format_day, format_time, rows, rows_for, rows_reusing};
 
 /// 2023-11-14T22:13:20Z, a Tuesday.
 const TIME: u64 = 1_700_000_000_000;
@@ -74,7 +74,10 @@ fn a_message_row_has_the_formatted_time_and_the_sender_name() {
     assert_eq!(&*rows[0].sender, "alice");
     assert_eq!(&*rows[0].time, "22:13");
     assert_eq!(rows[0].kind, RowKind::Message);
-    assert_eq!(rows[0].event_id.as_ref().map(photon_api::EventId::as_str), Some("$a"));
+    assert_eq!(
+        rows[0].event_id.as_ref().map(photon_api::EventId::as_str),
+        Some("$a")
+    );
 }
 
 #[test]
@@ -239,4 +242,66 @@ fn the_read_marker_and_start_of_room_are_not_rows() {
         },
     ];
     assert!(rows(&items).is_empty());
+}
+
+#[test]
+fn a_moderator_can_delete_other_peoples_delivered_messages_but_not_edit_them() {
+    let theirs = text("b", "bob", "theirs");
+    let rows = rows_for(&[item("b", theirs)], true);
+    assert!(rows[0].redact.is_some());
+    assert!(!rows[0].editable);
+}
+
+#[test]
+fn without_the_power_other_peoples_messages_cannot_be_deleted() {
+    let theirs = text("b", "bob", "theirs");
+    let rows = rows_for(&[item("b", theirs)], false);
+    assert!(rows[0].redact.is_none());
+}
+
+#[test]
+fn own_messages_can_be_deleted_without_the_power() {
+    let mut own = text("a", "alice", "mine");
+    own.send_state = Some(SendState::Sent);
+    let rows = rows_for(&[item("a", own)], false);
+    assert!(rows[0].redact.is_some());
+}
+
+#[test]
+fn a_moderator_cannot_delete_what_is_already_deleted_or_not_yet_sent_or_not_a_message() {
+    let gone = event(
+        "g",
+        "bob",
+        ItemContent::Unsupported {
+            event_type: "redacted".to_owned(),
+        },
+    );
+    let mut echo = text("e", "bob", "sending");
+    echo.event_ref = EventRef::LocalEcho {
+        transaction_id: "t".to_owned(),
+    };
+    let joined = event(
+        "j",
+        "bob",
+        ItemContent::Member {
+            user_id: "@bob:example.org".to_owned(),
+            name: Some("bob".to_owned()),
+            change: MemberChange::Joined,
+        },
+    );
+    let rows = rows_for(&[item("g", gone), item("e", echo), item("j", joined)], true);
+    assert!(rows.iter().all(|row| row.redact.is_none()));
+}
+
+#[test]
+fn a_change_of_power_does_not_serve_the_row_built_before_it() {
+    let items = [item("b", text("b", "bob", "theirs"))];
+    let mut cache = RowCache::default();
+    assert!(rows_reusing(&items, &mut cache)[0].redact.is_none());
+
+    cache.set_redact_others(true);
+    assert!(rows_reusing(&items, &mut cache)[0].redact.is_some());
+
+    cache.set_redact_others(false);
+    assert!(rows_reusing(&items, &mut cache)[0].redact.is_none());
 }

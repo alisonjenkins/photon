@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::MediaSource;
-use matrix_sdk::ruma::{OwnedMxcUri, RoomId};
+use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
+use matrix_sdk::ruma::{OwnedMxcUri, RoomId, UserId};
 use matrix_sdk::{Client, Room, RoomState};
 use matrix_sdk_ui::sync_service::{State, SyncService};
 use tokio::sync::{mpsc, watch};
@@ -130,6 +131,8 @@ pub struct RoomPowers {
     pub moderate: bool,
     /// May change the room's name and topic.
     pub edit_room: bool,
+    /// May delete other people's messages.
+    pub redact_others: bool,
 }
 
 /// One row of the room list. The key is `room_id`.
@@ -229,12 +232,15 @@ impl RoomSummary {
 /// What the account may do in `room`. A room whose power levels are not stored yet gets the
 /// defaults the SDK assumes.
 async fn room_powers(room: &Room) -> RoomPowers {
-    let levels = room.power_levels_or_default().await;
-    let me = room.own_user_id();
+    powers_from(&room.power_levels_or_default().await, room.own_user_id())
+}
+
+fn powers_from(levels: &RoomPowerLevels, me: &UserId) -> RoomPowers {
     RoomPowers {
         moderate: levels.user_can_kick(me) && levels.user_can_ban(me),
         edit_room: levels.user_can_send_state(me, StateEventType::RoomName)
             && levels.user_can_send_state(me, StateEventType::RoomTopic),
+        redact_others: levels.user_can_redact_event_of_other(me),
     }
 }
 
@@ -569,7 +575,49 @@ pub fn spawn_guarded(future: impl std::future::Future<Output = ()> + 'static) ->
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+    use matrix_sdk::ruma::events::room::power_levels::{
+        RoomPowerLevelsEventContent, RoomPowerLevelsSource,
+    };
+    use matrix_sdk::ruma::room_version_rules::AuthorizationRules;
+    use matrix_sdk::ruma::{int, user_id};
     use std::time::Duration;
+
+    fn levels(change: impl FnOnce(&mut RoomPowerLevelsEventContent)) -> RoomPowerLevels {
+        let rules = AuthorizationRules::V10;
+        let mut content = RoomPowerLevelsEventContent::new(&rules);
+        change(&mut content);
+        RoomPowerLevels::new(RoomPowerLevelsSource::Original(content), &rules, Vec::new())
+    }
+
+    #[test]
+    fn a_default_member_may_not_delete_other_peoples_messages() {
+        let powers = powers_from(&levels(|_| {}), user_id!("@alice:example.org"));
+        assert!(!powers.redact_others);
+    }
+
+    #[test]
+    fn a_moderator_may_delete_other_peoples_messages() {
+        let alice = user_id!("@alice:example.org");
+        let powers = powers_from(
+            &levels(|content| {
+                content.users.insert(alice.to_owned(), int!(50));
+            }),
+            alice,
+        );
+        assert!(powers.redact_others);
+    }
+
+    #[test]
+    fn deleting_needs_the_rooms_own_redact_level() {
+        let alice = user_id!("@alice:example.org");
+        let raised = levels(|content| {
+            content.users.insert(alice.to_owned(), int!(50));
+            content.redact = int!(100);
+        });
+        assert!(!powers_from(&raised, alice).redact_others);
+        let lowered = levels(|content| content.redact = int!(0));
+        assert!(powers_from(&lowered, alice).redact_others);
+    }
 
     const WAIT: Duration = Duration::from_secs(5);
 

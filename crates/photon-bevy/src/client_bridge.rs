@@ -289,6 +289,8 @@ pub struct TimelineState {
     pub new_messages_line: Option<String>,
     /// How many messages came in from the line on.
     pub new_messages: usize,
+    /// The account may delete other people's messages in the room.
+    pub redact_others: bool,
     /// The version of the core's timeline view-model the items were last copied at.
     pub mirrored: u64,
 }
@@ -567,6 +569,7 @@ fn mirror_rows(core: &AppCore, timeline: &mut TimelineState) {
     let service = core.timeline_service();
     timeline.items = service.items();
     timeline.synced = service.synced();
+    timeline.redact_others = service.redact_others();
     let vm = core.timeline().snapshot();
     timeline.new_messages_line = vm.new_messages_line.as_ref().map(ToString::to_string);
     timeline.new_messages = vm.new_messages;

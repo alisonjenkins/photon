@@ -448,7 +448,7 @@ fn only_a_room_the_user_moderates_has_the_moderate_token() {
     let mut moderated = summary(JOINED, "General", PortMembership::Joined);
     moderated.powers = RoomPowers {
         moderate: true,
-        edit_room: false,
+        ..RoomPowers::default()
     };
     let plain = summary("!plain:example.org", "Plain", PortMembership::Joined);
     let client = FakeClient::new()
@@ -469,8 +469,8 @@ fn only_a_room_the_user_moderates_has_the_moderate_token() {
 fn only_a_room_the_user_may_edit_has_the_edit_token() {
     let mut editable = summary(JOINED, "General", PortMembership::Joined);
     editable.powers = RoomPowers {
-        moderate: false,
         edit_room: true,
+        ..RoomPowers::default()
     };
     let plain = summary("!plain:example.org", "Plain", PortMembership::Joined);
     let client = FakeClient::new()
