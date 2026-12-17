@@ -13,8 +13,7 @@ use bevy::text::TextPlugin;
 use bevy::ui::UiPlugin;
 use photon_api::UserId;
 use photon_api::session::{SessionState, SessionVm, UserSummary};
-use photon_bevy::client_bridge::{AuthState, SessionShown, SignInError};
-use photon_bevy::client_port::AccountInfo;
+use photon_bevy::client_bridge::{SessionShown, SignInError};
 use bevy::text::EditableText;
 use photon_bevy::session_meta::SessionMetaFile;
 use photon_bevy::ui::sign_in::{
@@ -46,7 +45,6 @@ fn app_remembering(remembered: RememberedServer) -> App {
     .init_asset::<SkinnedMeshInverseBindposes>()
     .init_asset::<StandardMaterial>()
     .init_resource::<InputFocus>()
-    .init_resource::<AuthState>()
     .init_resource::<SessionShown>()
     .init_resource::<SignInError>()
     .init_resource::<SignInFormError>()
@@ -62,35 +60,15 @@ fn fields(app: &mut App) -> Vec<SignInField> {
     found
 }
 
-fn set_auth(app: &mut App, auth: AuthState) {
-    *app.world_mut().resource_mut::<SessionShown>() = shown_for(&auth);
-    *app.world_mut().resource_mut::<AuthState>() = auth;
-    app.update();
-    app.update();
-}
-
-// The session the core would show for `auth`, so the readers see the same state.
-fn shown_for(auth: &AuthState) -> SessionShown {
-    let (state, user) = match auth {
-        AuthState::SignedOut => (SessionState::SignedOut, None),
-        AuthState::SigningIn => (SessionState::SigningIn, None),
-        AuthState::SigningOut => (SessionState::SigningOut, None),
-        AuthState::SignedIn(info) => (
-            SessionState::SignedIn,
-            Some(UserSummary {
-                user_id: UserId::new(info.user_id.clone()),
-                session_id: info.session_id.clone(),
-            }),
-        ),
-    };
-    SessionShown::from_vm(SessionVm { state, user })
-}
-
-fn signed_in() -> AuthState {
-    AuthState::SignedIn(AccountInfo {
-        user_id: "@someone:example.org".into(),
+fn set_session(app: &mut App, state: SessionState) {
+    let user = (state == SessionState::SignedIn).then(|| UserSummary {
+        user_id: UserId::new("@someone:example.org"),
         session_id: CorrelationId::new(),
-    })
+    });
+    *app.world_mut().resource_mut::<SessionShown>() =
+        SessionShown::from_vm(SessionVm { state, user });
+    app.update();
+    app.update();
 }
 
 #[test]
@@ -104,18 +82,18 @@ fn the_form_is_there_at_start() {
 #[test]
 fn the_form_comes_back_after_signing_out() {
     let mut app = app();
-    set_auth(&mut app, signed_in());
+    set_session(&mut app, SessionState::SignedIn);
     assert!(
         fields(&mut app).is_empty(),
         "the form leaves once signed in"
     );
 
-    set_auth(&mut app, AuthState::SigningOut);
-    set_auth(&mut app, AuthState::SignedOut);
+    set_session(&mut app, SessionState::SigningOut);
+    set_session(&mut app, SessionState::SignedOut);
     assert_eq!(fields(&mut app).len(), 3, "{:?}", fields(&mut app));
 
-    set_auth(&mut app, signed_in());
-    set_auth(&mut app, AuthState::SignedOut);
+    set_session(&mut app, SessionState::SignedIn);
+    set_session(&mut app, SessionState::SignedOut);
     assert_eq!(
         fields(&mut app).len(),
         3,
@@ -149,8 +127,8 @@ fn the_form_offers_the_last_server_signed_in_to_even_after_signing_out() {
     let mut app = app_remembering(RememberedServer(Some(file)));
     assert_eq!(server_field(&mut app).as_deref(), Some("https://redwood.example"));
 
-    set_auth(&mut app, signed_in());
-    set_auth(&mut app, AuthState::SigningOut);
-    set_auth(&mut app, AuthState::SignedOut);
+    set_session(&mut app, SessionState::SignedIn);
+    set_session(&mut app, SessionState::SigningOut);
+    set_session(&mut app, SessionState::SignedOut);
     assert_eq!(server_field(&mut app).as_deref(), Some("https://redwood.example"));
 }
