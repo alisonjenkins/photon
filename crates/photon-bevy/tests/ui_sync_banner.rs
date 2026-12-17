@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use photon_bevy::client_bridge::{AuthState, ClientHandle, SessionControl, SignOutRequested};
+use photon_bevy::client_bridge::{SessionShown, ClientHandle, SessionControl, SignOutRequested};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
@@ -40,10 +40,9 @@ fn signed_in_app(client: &FakeClient) -> App {
         });
     })
     .expect("the bridge resources");
-    assert!(run_until(&mut app, |w| matches!(
-        w.resource::<AuthState>(),
-        AuthState::SignedIn(_)
-    )));
+    assert!(run_until(&mut app, |w| w
+        .resource::<SessionShown>()
+        .is_signed_in()));
     app
 }
 
@@ -152,10 +151,9 @@ fn signing_out_forgets_the_lost_connection() {
 
     app.world_mut().write_message(SignOutRequested);
 
-    assert!(run_until(&mut app, |w| matches!(
-        w.resource::<AuthState>(),
-        AuthState::SignedOut
-    )));
+    assert!(run_until(&mut app, |w| w
+        .resource::<SessionShown>()
+        .is_signed_out()));
     run_for(&mut app, 1);
     assert_eq!(connection(&app), SyncConnection::Connected);
 }

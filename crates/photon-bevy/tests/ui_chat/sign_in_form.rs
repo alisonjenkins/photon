@@ -71,9 +71,6 @@ pub fn a_missing_field_is_reported_and_nothing_is_sent() {
         }
 
         assert_eq!(app.world().resource::<SignInFormError>().0, Some(expected));
-        assert!(matches!(
-            app.world().resource::<AuthState>(),
-            AuthState::SignedOut
-        ));
+        assert!(app.world().resource::<SessionShown>().is_signed_out());
     }
 }

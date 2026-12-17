@@ -29,10 +29,14 @@ pub fn sign_in_shows_the_rooms() {
         .loaded));
 
     let world = app.world();
-    assert!(matches!(
-        world.resource::<AuthState>(),
-        AuthState::SignedIn(info) if info.user_id == USER
-    ));
+    assert!(
+        world
+            .resource::<SessionShown>()
+            .vm()
+            .user
+            .as_ref()
+            .is_some_and(|account| account.user_id.as_str() == USER)
+    );
     let rooms = world.resource::<BevyFrontend>().shown_rooms().rows();
     let names: Vec<_> = rooms.iter().map(|r| &*r.name).collect();
     assert_eq!(names, ["General", "Releases"]);
@@ -46,10 +50,9 @@ pub fn a_session_the_homeserver_ends_returns_to_sign_in_with_the_reason() {
 
     client.end_session();
 
-    assert!(run_until(&mut app, |w| matches!(
-        w.resource::<AuthState>(),
-        AuthState::SignedOut
-    )));
+    assert!(run_until(&mut app, |w| w
+        .resource::<SessionShown>()
+        .is_signed_out()));
     let world = app.world();
     assert!(matches!(
         world.resource::<SignInError>().0,

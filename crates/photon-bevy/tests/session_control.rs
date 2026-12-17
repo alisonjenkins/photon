@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use elementium_client::fake::{FakeClient, Operation};
 use photon_api::session::{SessionApi, SessionFailure, SessionState};
-use photon_bevy::client_bridge::{AuthState, ClientHandle, SessionControl, SignInError};
+use photon_bevy::client_bridge::{ClientHandle, SessionControl, SessionShown, SignInError};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn, SsoSignIn};
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
@@ -61,7 +61,7 @@ fn failed_with_the_token_out(app: &mut App, core: &impl Fn() -> SessionState) {
 }
 
 fn signed_in(world: &World) -> bool {
-    matches!(world.resource::<AuthState>(), AuthState::SignedIn(_))
+    world.resource::<SessionShown>().is_signed_in()
 }
 
 fn password(user: &str, password: &str) -> PasswordSignIn {
@@ -73,7 +73,12 @@ fn password(user: &str, password: &str) -> PasswordSignIn {
 }
 
 fn signed_in_as(app: &App, user: &str) -> bool {
-    matches!(app.world().resource::<AuthState>(), AuthState::SignedIn(info) if info.user_id == user)
+    app.world()
+        .resource::<SessionShown>()
+        .vm()
+        .user
+        .as_ref()
+        .is_some_and(|account| account.user_id.as_str() == user)
 }
 
 #[test]
@@ -85,10 +90,9 @@ fn a_password_sign_in_through_the_control_signs_in() {
     })
     .expect("the bridge resources");
 
-    assert!(run_until(&mut app, |w| matches!(
-        w.resource::<AuthState>(),
-        AuthState::SignedIn(_)
-    )));
+    assert!(run_until(&mut app, |w| w
+        .resource::<SessionShown>()
+        .is_signed_in()));
     assert!(signed_in_as(&app, USER));
 }
 
@@ -104,10 +108,7 @@ fn a_refused_password_is_shown_and_the_next_try_signs_in() {
         .resource::<SignInError>()
         .0
         .is_some()));
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedOut
-    ));
+    assert!(app.world().resource::<SessionShown>().is_signed_out());
 
     SessionControl::apply(app.world_mut(), |control| {
         control.sign_in_password(password(USER, PASSWORD));
@@ -128,10 +129,9 @@ fn a_second_sign_in_while_one_runs_is_dropped() {
     })
     .expect("the bridge resources");
 
-    assert!(run_until(&mut app, |w| matches!(
-        w.resource::<AuthState>(),
-        AuthState::SignedIn(_)
-    )));
+    assert!(run_until(&mut app, |w| w
+        .resource::<SessionShown>()
+        .is_signed_in()));
     assert!(app.world().resource::<SignInError>().0.is_none());
 }
 
@@ -146,14 +146,17 @@ fn a_single_sign_on_through_the_control_signs_in() {
     })
     .expect("the bridge resources");
 
-    assert!(run_until(&mut app, |w| matches!(
-        w.resource::<AuthState>(),
-        AuthState::SignedIn(_)
-    )));
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedIn(info) if info.user_id.ends_with(":example.org")
-    ));
+    assert!(run_until(&mut app, |w| w
+        .resource::<SessionShown>()
+        .is_signed_in()));
+    assert!(
+        app.world()
+            .resource::<SessionShown>()
+            .vm()
+            .user
+            .as_ref()
+            .is_some_and(|account| account.user_id.as_str().ends_with(":example.org"))
+    );
 }
 
 #[test]
@@ -216,10 +219,9 @@ fn restoring_a_saved_session_through_the_control_signs_in() {
     })
     .expect("the bridge resources");
 
-    assert!(run_until(&mut app, |w| matches!(
-        w.resource::<AuthState>(),
-        AuthState::SignedIn(_)
-    )));
+    assert!(run_until(&mut app, |w| w
+        .resource::<SessionShown>()
+        .is_signed_in()));
     assert!(signed_in_as(&app, USER));
 }
 

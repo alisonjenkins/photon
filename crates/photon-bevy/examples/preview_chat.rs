@@ -47,8 +47,8 @@ use photon_bevy::call::mic_muted::MicMuted;
 use photon_bevy::call::remote::{RemoteMedia, RemoteMediaRes, RemotePlayback};
 use photon_bevy::call::tiles::{TileRoster, TileTrack};
 use photon_bevy::client_bridge::{
-    AuthState, ClientHandle, OpenRoomRequested, OpenThreadRequested, RoomOpenState,
-    SendFileRequested, SessionControl,
+    ClientHandle, OpenRoomRequested, OpenThreadRequested, RoomOpenState, SendFileRequested,
+    SessionControl, SessionShown,
 };
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
@@ -581,14 +581,14 @@ fn sign_in(mut control: SessionControl) {
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn open_first_room(
-    auth: Res<AuthState>,
+    shown: Res<SessionShown>,
     gui: Res<BevyFrontend>,
     mut opened: Local<bool>,
     mut selection: ResMut<RoomSelection>,
     mut rail: ResMut<RailSelection>,
     mut requests: MessageWriter<OpenRoomRequested>,
 ) {
-    if *opened || !matches!(*auth, AuthState::SignedIn(_)) {
+    if *opened || !shown.is_signed_in() {
         return;
     }
     let Some(first) = gui.shown_rooms().rows().first() else {

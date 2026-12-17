@@ -200,10 +200,14 @@ pub fn enter_on_the_sign_in_button_submits_the_password_form() {
         .state()
         .loaded));
     assert_eq!(password_field_text(&mut app), "");
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedIn(info) if info.user_id != "@oauth:example.org"
-    ));
+    assert!(
+        app.world()
+            .resource::<SessionShown>()
+            .vm()
+            .user
+            .as_ref()
+            .is_some_and(|account| account.user_id.as_str() != "@oauth:example.org")
+    );
 }
 
 #[test]
@@ -218,10 +222,14 @@ pub fn space_on_the_sso_button_signs_in_with_sso_and_does_not_submit_the_form() 
         .shown_rooms()
         .state()
         .loaded));
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedIn(info) if info.user_id == "@oauth:example.org"
-    ));
+    assert!(
+        app.world()
+            .resource::<SessionShown>()
+            .vm()
+            .user
+            .as_ref()
+            .is_some_and(|account| account.user_id.as_str() == "@oauth:example.org")
+    );
     assert_eq!(
         app.world().resource::<SignInFormError>().0,
         None,
@@ -264,10 +272,7 @@ pub fn a_focused_button_leaves_the_fields_and_the_keyboard_alone() {
     tap(&mut app, &[KeyCode::KeyA]);
     assert_eq!(focused(&app), None);
     assert_eq!(password_field_text(&mut app), PASSWORD);
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedOut
-    ));
+    assert!(app.world().resource::<SessionShown>().is_signed_out());
 }
 
 #[test]

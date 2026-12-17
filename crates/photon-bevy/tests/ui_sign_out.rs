@@ -17,7 +17,7 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
 use photon_bevy::client_bridge::{
-    AuthState, ClientHandle, OpenRoomRequested, RoomOpenState, SignInError, SessionControl,
+    ClientHandle, OpenRoomRequested, RoomOpenState, SessionControl, SessionShown, SignInError,
     SignOutRequested, TimelineState,
 };
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
@@ -114,7 +114,7 @@ fn signed_in_app(client: &FakeClient) -> App {
 }
 
 fn signed_out(world: &World) -> bool {
-    matches!(world.resource::<AuthState>(), AuthState::SignedOut)
+    world.resource::<SessionShown>().is_signed_out()
 }
 
 #[test]
@@ -243,10 +243,7 @@ fn open_sign_out_shortcut_asks_and_escape_keeps_the_session() {
 
     assert!(!card_open(&app));
     assert_ne!(app.world().resource::<UiFocus>().stop, FocusStop::SignOut);
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedIn(_)
-    ));
+    assert!(app.world().resource::<SessionShown>().is_signed_in());
 }
 
 #[test]
@@ -286,10 +283,7 @@ fn in_a_call_the_call_is_left_before_signing_out() {
         app.world().resource::<Controls>().0,
         [CallControlRequest::Leave]
     );
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedIn(_)
-    ));
+    assert!(app.world().resource::<SessionShown>().is_signed_in());
     assert!(card_open(&app), "the card stays while the call ends");
 
     tap(&mut app, &[KeyCode::Escape]);

@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use bevy::text::EditableText;
 use elementium_client::fake::FakeClient;
 use elementium_platform::BoxFuture;
-use photon_bevy::client_bridge::{AuthState, ClientHandle};
+use photon_bevy::client_bridge::{SessionShown, ClientHandle};
 use photon_bevy::client_port::{FakePort, Password};
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
@@ -110,7 +110,7 @@ fn saved_session_client() -> FakeClient {
 }
 
 fn restored(app: &App) -> bool {
-    matches!(app.world().resource::<AuthState>(), AuthState::SignedIn(_))
+    app.world().resource::<SessionShown>().is_signed_in()
 }
 
 fn app_over(vault: Option<&FakeVault>) -> App {
@@ -305,10 +305,9 @@ fn the_saved_session_is_restored_once_and_only_after_the_store_opens() {
     type_into(&mut app, PASSPHRASE, "");
     submit(&mut app);
     wait_for(&mut app, Stage::Open);
-    assert!(run_until(&mut app, |w| matches!(
-        w.resource::<AuthState>(),
-        AuthState::SignedIn(_)
-    )));
+    assert!(run_until(&mut app, |w| w
+        .resource::<SessionShown>()
+        .is_signed_in()));
 }
 
 #[test]
@@ -330,10 +329,7 @@ fn the_sign_in_form_does_nothing_while_the_store_is_shut() {
         app.update();
     }
 
-    assert!(matches!(
-        app.world().resource::<AuthState>(),
-        AuthState::SignedOut
-    ));
+    assert!(app.world().resource::<SessionShown>().is_signed_out());
 }
 
 #[test]
