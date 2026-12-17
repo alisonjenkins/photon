@@ -44,26 +44,6 @@ fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
     true
 }
 
-/// Ask until `done` holds. The core publishes a failure just before its future hands the session
-/// token back, so a request made the moment the failure shows can find the token still out and is
-/// dropped; asking again on the next frame lands.
-fn ask_until(
-    app: &mut App,
-    ask: impl Fn(&mut SessionControl<'_>),
-    done: impl Fn(&World) -> bool,
-) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !done(app.world()) {
-        if Instant::now() >= deadline {
-            return false;
-        }
-        SessionControl::apply(app.world_mut(), &ask).expect("the bridge resources");
-        app.update();
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    true
-}
-
 /// Make the core fail a sign-in and show the failure, with the session token still out: the
 /// failure is published before the bridge hands the token back, and only the `Update` schedule
 /// runs, so the completion that returns it waits for the next full frame.
@@ -129,11 +109,11 @@ fn a_refused_password_is_shown_and_the_next_try_signs_in() {
         AuthState::SignedOut
     ));
 
-    assert!(ask_until(
-        &mut app,
-        |control| control.sign_in_password(password(USER, PASSWORD)),
-        signed_in
-    ));
+    SessionControl::apply(app.world_mut(), |control| {
+        control.sign_in_password(password(USER, PASSWORD));
+    })
+    .expect("the bridge resources");
+    assert!(run_until(&mut app, signed_in));
     assert!(signed_in_as(&app, USER));
 }
 
@@ -193,7 +173,8 @@ fn a_failed_single_sign_on_is_shown_and_can_be_pressed_again() {
         .0
         .is_some()));
 
-    assert!(ask_until(&mut app, press, signed_in));
+    SessionControl::apply(app.world_mut(), press).expect("the bridge resources");
+    assert!(run_until(&mut app, signed_in));
 }
 
 #[test]

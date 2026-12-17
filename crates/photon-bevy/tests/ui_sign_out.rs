@@ -146,18 +146,14 @@ fn signing_out_empties_the_chat_and_forgets_the_saved_session() {
     ));
     assert!(world.resource::<TimelineState>().items.is_empty());
 
-    // The core signals the end of sign-out just before its future hands the session token back, so
-    // a restore made the moment it shows can find the token still out; ask again next frame.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while app.world().resource::<SignInError>().0.is_none() {
-        assert!(Instant::now() < deadline, "restoring says nothing is saved");
-        SessionControl::apply(app.world_mut(), |control| {
-            control.restore();
-        })
-        .expect("the bridge resources");
-        app.update();
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    SessionControl::apply(app.world_mut(), |control| {
+        control.restore();
+    })
+    .expect("the bridge resources");
+    assert!(run_until(&mut app, |w| w
+        .resource::<SignInError>()
+        .0
+        .is_some()));
     assert!(matches!(
         app.world().resource::<SignInError>().0,
         Some(photon_api::session::SessionFailure::NoSavedSession)
