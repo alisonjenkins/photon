@@ -36,7 +36,7 @@ pub trait KeyClock: MaybeSend + MaybeSync {
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, Copy)]
 pub struct TokioClock {
-    start: std::time::Instant,
+    start: tokio::time::Instant,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -44,7 +44,7 @@ impl TokioClock {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            start: std::time::Instant::now(),
+            start: tokio::time::Instant::now(),
         }
     }
 }

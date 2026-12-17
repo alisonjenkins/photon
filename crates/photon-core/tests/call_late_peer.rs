@@ -11,7 +11,7 @@
 mod call_harness;
 use call_harness::{Call, run_for, wait_for};
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use elementium_platform::call_media::{ParticipantId, TrackKind};
 use photon_core::call::owner::fake::FakeCallHarness;
@@ -117,14 +117,11 @@ fn a_peer_backed_off_for_long_gets_a_tile_as_soon_as_they_reach_the_sfu() {
     }
 
     harness.set_off_sfu(Vec::new());
-    let reached = Instant::now();
+    let took = call
+        .run_until_elapsed(|d| has_camera_of(d, &late()))
+        .expect("no camera tile after the peer reached the SFU");
     assert!(
-        call.run_until(|d| has_camera_of(d, &late())),
-        "no camera tile after the peer reached the SFU"
-    );
-    assert!(
-        reached.elapsed() < Duration::from_secs(3),
-        "the tile took {:?}: the backoff held back a peer who is on the SFU",
-        reached.elapsed()
+        took < Duration::from_secs(3),
+        "the tile took {took:?}: the backoff held back a peer who is on the SFU"
     );
 }
