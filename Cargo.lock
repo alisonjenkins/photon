@@ -9282,6 +9282,7 @@ dependencies = [
  "parley",
  "photon-api",
  "photon-core",
+ "photon-native",
  "regex",
  "serde",
  "serde_json",
@@ -9331,6 +9332,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "photon-headless"
+version = "0.1.0"
+dependencies = [
+ "elementium-client",
+ "elementium-keyring",
+ "elementium-network",
+ "elementium-platform",
+ "elementium-types",
+ "photon-api",
+ "photon-core",
+ "photon-native",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "photon-iced"
 version = "0.1.0"
 dependencies = [
@@ -9346,6 +9366,28 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "photon-native"
+version = "0.1.0"
+dependencies = [
+ "elementium-client",
+ "elementium-codec",
+ "elementium-matrixrtc",
+ "elementium-media",
+ "elementium-platform",
+ "elementium-screen",
+ "elementium-types",
+ "elementium-webrtc",
+ "futures-channel",
+ "futures-lite",
+ "futures-util",
+ "image",
+ "photon-core",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

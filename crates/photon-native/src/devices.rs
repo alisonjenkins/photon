@@ -173,7 +173,7 @@ impl CameraBackend for CallCamera {
 }
 
 #[cfg(feature = "test-control")]
-pub(super) mod synthetic {
+pub mod synthetic {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
@@ -191,6 +191,7 @@ pub(super) mod synthetic {
 
     /// One RGBA frame: a grey field with a white bar at horizontal position `phase`, wrapping.
     /// Successive phases differ, so a receiver can tell a live picture from a frozen one.
+    #[must_use]
     pub fn frame(phase: u32, timestamp_us: u64) -> VideoFrame {
         let mut data = Vec::with_capacity(
             usize::try_from(WIDTH.saturating_mul(HEIGHT).saturating_mul(4)).unwrap_or(0),

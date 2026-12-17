@@ -2,7 +2,7 @@
 
 pub mod controls;
 #[cfg(target_os = "linux")]
-pub mod devices;
+pub use photon_native::devices;
 pub use photon_core::call::diagnostics;
 pub mod focused;
 #[cfg(target_os = "linux")]
@@ -13,7 +13,7 @@ pub use photon_core::call::media_pipeline;
 pub mod members;
 pub mod mic_muted;
 #[cfg(target_os = "linux")]
-pub mod native_encoders;
+pub use photon_native::native_encoders;
 pub mod owner;
 pub mod panel;
 pub use photon_core::call::participants;
@@ -22,14 +22,14 @@ pub mod pop_out;
 pub mod presence;
 pub mod presence_feed;
 #[cfg(target_os = "linux")]
-pub mod real;
+pub use photon_native::real;
 pub mod remote;
 #[cfg(target_os = "linux")]
-pub mod screen;
+pub use photon_native::screen;
 pub use photon_core::call::session;
 pub mod stage;
 pub use photon_core::call::state;
-pub mod stream_share;
+pub use photon_native::stream_share;
 pub mod tile_frames;
 #[cfg(target_os = "linux")]
 pub mod tile_gpu;

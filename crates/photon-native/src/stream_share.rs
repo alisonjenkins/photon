@@ -4,8 +4,8 @@
 //! and the stream's first picture, the source it opened. The screen track is published only
 //! once the source knows its picture size (after the first SPS), so receivers never see a
 //! blank tile; [`StreamShares::poll_start`] runs on the call's tick to catch that moment. The
-//! pump that moves frames to the call is handed to a spawner so the module carries no
-//! executor of its own; the default spawner is Bevy's I/O pool.
+//! pump that moves frames to the call is handed to the binary's spawner, so the module carries no
+//! executor and starts no thread of its own for it.
 //!
 //! While the call is up and nothing is shared, [`StreamShares::standby`] keeps the source open
 //! so OBS can connect before or after the user asks; its frames are thrown away until the ask
@@ -32,7 +32,7 @@ use elementium_platform::encoded_share::{
 
 use futures_util::future::{AbortHandle, Abortable};
 
-use crate::call::session::CallSessionError;
+use photon_core::call::session::CallSessionError;
 use crate::share::preview::SelfPreview;
 use crate::share::publish::{ScreenShare, ShareStartError, ShareTransport};
 use crate::share::transcode::TranscodeOutputs;
@@ -104,16 +104,12 @@ impl std::fmt::Debug for StreamShares {
 }
 
 impl StreamShares {
-    /// Shares from `provider`, with pumps spawned on Bevy's I/O pool.
+    /// Shares from `provider`, running each pump with `spawn`, the binary's executor.
     #[must_use]
-    pub fn new(provider: Arc<dyn EncodedShareProvider>) -> Self {
+    pub fn new(provider: Arc<dyn EncodedShareProvider>, spawn: SpawnPump) -> Self {
         Self {
             provider,
-            spawn: Arc::new(|pump| {
-                bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default)
-                    .spawn(pump)
-                    .detach();
-            }),
+            spawn,
             pending: None,
             asked: false,
             draining: None,
@@ -156,13 +152,6 @@ impl StreamShares {
                 tracing::warn!(%error, "no self-view for this share; it is sent all the same");
             })
             .ok()
-    }
-
-    /// Spawn pumps with `spawn` instead.
-    #[must_use]
-    pub fn with_spawner(mut self, spawn: SpawnPump) -> Self {
-        self.spawn = spawn;
-        self
     }
 
     /// What the user is told they share ("OBS").

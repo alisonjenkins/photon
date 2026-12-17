@@ -21,7 +21,7 @@ use tracing::Instrument as _;
 
 use super::indicator::ShareIndicatorState;
 use super::publish::ShareTransport;
-use crate::call::session::CallSessionError;
+use photon_core::call::session::CallSessionError;
 
 /// Share audio did not start. Nothing is published and nothing keeps capturing.
 #[derive(Debug, Error)]
