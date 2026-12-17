@@ -36,6 +36,7 @@ pub mod reply_label;
 pub mod runtime;
 pub mod saved_file;
 mod session;
+pub mod sign_out;
 pub mod session_meta;
 pub mod settings;
 pub mod sounds;

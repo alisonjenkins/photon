@@ -1,5 +1,6 @@
-//! A network change, headless, against the fakes: once the network settles, sync starts again
-//! and the call is told, once per burst of changes.
+//! A network change, headless, against the fakes: the plugin forwards it to the core once it has
+//! settled, which restarts sync. What the core does with it (and the call) is tested in
+//! `photon-core/tests/network.rs`.
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(
     clippy::arithmetic_side_effects,
@@ -13,39 +14,24 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
+use elementium_client::fake::FakeClient;
+use elementium_platform::fake::FakeNetworkWatch;
 use photon_bevy::client_bridge::{ClientHandle, SessionControl, SessionShown};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::network::{NetworkChanges, NetworkPlugin, SETTLE};
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
-use elementium_client::fake::FakeClient;
-use elementium_platform::fake::FakeNetworkWatch;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
 const TICK: Duration = Duration::from_millis(250);
-
-/// Counts the requests the call would have been sent.
-#[derive(Resource, Default)]
-struct CallRequests(Vec<CallControlRequest>);
-
-fn record_call_requests(
-    mut requests: MessageReader<CallControlMsg>,
-    mut seen: ResMut<CallRequests>,
-) {
-    seen.0
-        .extend(requests.read().map(|message| message.0.clone()));
-}
 
 fn app(client: &FakeClient, watch: &FakeNetworkWatch) -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, RuntimePlugin, ChatLogicPlugin))
         .insert_resource(ClientHandle::new(Arc::new(FakePort::new(client.clone()))))
         .insert_resource(TimeUpdateStrategy::ManualDuration(TICK))
-        .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<CallRequests>()
-        .add_systems(Last, record_call_requests);
+        .init_resource::<ButtonInput<KeyCode>>();
     NetworkPlugin::install(&mut app, Some(Box::new(watch.clone())));
     app
 }
@@ -82,15 +68,6 @@ fn run_for(app: &mut App, updates: u32) {
     }
 }
 
-fn network_changed_requests(app: &App) -> usize {
-    app.world()
-        .resource::<CallRequests>()
-        .0
-        .iter()
-        .filter(|request| **request == CallControlRequest::NetworkChanged)
-        .count()
-}
-
 /// Frames covering the settle time, with one to spare.
 fn settle_frames() -> u32 {
     u32::try_from(SETTLE.as_millis() / TICK.as_millis()).unwrap() + 2
@@ -104,7 +81,7 @@ fn the_plugin_keeps_the_watch_running() {
 }
 
 #[test]
-fn a_change_restarts_sync_and_tells_the_call_once_settled() {
+fn a_change_restarts_sync_once_settled() {
     let client = FakeClient::new().with_account(USER, PASSWORD);
     let watch = FakeNetworkWatch::default();
     let mut app = app(&client, &watch);
@@ -116,10 +93,8 @@ fn a_change_restarts_sync_and_tells_the_call_once_settled() {
     run_for(&mut app, 1);
     // Not yet: the network may still be moving.
     assert_eq!(client.sync_restarts(), 0);
-    assert_eq!(network_changed_requests(&app), 0);
 
     assert!(run_until(&mut app, |_| client.sync_restarts() == 1));
-    assert_eq!(network_changed_requests(&app), 1);
 }
 
 #[test]

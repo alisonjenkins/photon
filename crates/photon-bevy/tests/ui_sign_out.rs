@@ -15,6 +15,11 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
+use elementium_client::fake::FakeClient;
+use elementium_client::{Membership, RoomSummary, UnreadCounts};
+use photon_api::Frontend;
+use photon_api::calls::{CallStatus, CallVm};
+use photon_api::frontend::CallView;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
 use photon_bevy::client_bridge::{
     ClientHandle, OpenRoomRequested, RoomOpenState, SessionControl, SessionShown, SignInError,
@@ -26,11 +31,7 @@ use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::focus::{FocusStop, OpenPanels, UiFocus};
 use photon_bevy::ui::sign_out::{LEAVE_CALL_TIMEOUT, SignOutCard};
-use elementium_client::fake::FakeClient;
-use elementium_client::{Membership, RoomSummary, UnreadCounts};
-use photon_api::Frontend;
-use photon_api::calls::{CallStatus, CallVm};
-use photon_api::frontend::CallView;
+use photon_core::sign_out::SignOutStage;
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -303,8 +304,8 @@ fn a_call_that_will_not_end_does_not_hold_up_signing_out() {
     open_sign_out_shortcut(&mut app);
     tap(&mut app, &[KeyCode::Enter]);
     assert!(matches!(
-        *app.world().resource::<SignOutCard>(),
-        SignOutCard::LeavingCall { .. }
+        app.world().resource::<SignOutCard>().0.stage(),
+        SignOutStage::LeavingCall { .. }
     ));
 
     app.insert_resource(TimeUpdateStrategy::ManualDuration(LEAVE_CALL_TIMEOUT));

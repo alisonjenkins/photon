@@ -7,24 +7,19 @@
 
 mod view;
 
-use std::time::Duration;
-
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
-use elementium_client::{BackupStatus, EncryptionStatus, RecoveryStatus};
 use photon_api::session::SessionState;
+use photon_core::sign_out::{SignOutFlow, SignOutStep};
 
 use crate::call::controls::{CallControlMsg, CallControlRequest};
 use crate::client_bridge::{SessionShown, SignOutRequested};
 use crate::frontend::{BevyFrontend, ShownCall};
-use crate::ui::call_bar::held_call_room;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
 
+pub use photon_core::sign_out::{LEAVE_CALL_TIMEOUT, loses_history};
 pub use view::SignOutViewPlugin;
-
-/// How long to wait for a call to end before signing out anyway.
-pub const LEAVE_CALL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Ask for the card to open. Ignored while signed out, while the passphrase prompt is up, or
 /// while another dialog is open.
@@ -39,26 +34,9 @@ pub struct CloseSignOut;
 #[derive(Message, Debug, Clone, Copy, Default)]
 pub struct ConfirmSignOut;
 
-/// Where the card stands.
+/// Where the card stands: the core's sign-out flow, held for the systems and the view.
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum SignOutCard {
-    #[default]
-    Asking,
-    /// Waiting for the call to end; `since` is the app's elapsed time when it was asked to.
-    LeavingCall { since: Duration },
-    /// The sign-out request has gone to the client bridge.
-    Sent,
-}
-
-/// Whether signing out loses this device's encrypted history: true unless recovery is set up
-/// and the keys are backed up. Not knowing counts as losing it.
-#[must_use]
-pub fn loses_history(status: Option<&EncryptionStatus>) -> bool {
-    !status.is_some_and(|status| {
-        status.recovery == RecoveryStatus::Enabled
-            && !matches!(status.backup, BackupStatus::Disabled)
-    })
-}
+pub struct SignOutCard(pub SignOutFlow);
 
 /// The card's logic. No rendering.
 #[derive(Debug, Default, Clone, Copy)]
@@ -114,7 +92,7 @@ fn shortcut_and_escape(
     };
     let toggle = keymap.just_pressed(Shortcut::SignOut, &keys);
     if panels.sign_out {
-        if *card == SignOutCard::Asking && (toggle || keys.just_pressed(KeyCode::Escape)) {
+        if card.0.is_asking() && (toggle || keys.just_pressed(KeyCode::Escape)) {
             cancel.write(CloseSignOut);
         }
     } else if toggle {
@@ -133,7 +111,7 @@ fn close_card(
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
 ) {
-    let asked = closes.read().count() > 0 && *card == SignOutCard::Asking;
+    let asked = closes.read().count() > 0 && card.0.is_asking();
     let ended = shown.is_signed_out() || matches!(shown.vm().state, SessionState::SigningIn);
     if panels.sign_out && (asked || ended) {
         close(&mut panels, &mut focus, &mut input);
@@ -166,7 +144,7 @@ fn open_card(
         return;
     }
     panels.sign_out = true;
-    *card = SignOutCard::Asking;
+    *card = SignOutCard::default();
     focus.stop = FocusStop::SignOut;
     input.clear();
 }
@@ -189,7 +167,6 @@ fn handle_keys(
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-#[tracing::instrument(name = "sign_out.confirm", skip_all)]
 fn confirm(
     mut confirms: MessageReader<ConfirmSignOut>,
     panels: Res<OpenPanels>,
@@ -199,19 +176,11 @@ fn confirm(
     mut leaves: MessageWriter<CallControlMsg>,
     mut sign_outs: MessageWriter<SignOutRequested>,
 ) {
-    if confirms.read().count() == 0 || !panels.sign_out || *card != SignOutCard::Asking {
+    if confirms.read().count() == 0 || !panels.sign_out {
         return;
     }
-    if let Some(room_id) = held_call_room(call.vm()) {
-        tracing::info!(%room_id, "leaving the call before signing out");
-        leaves.write(CallControlMsg::from(CallControlRequest::Leave));
-        *card = SignOutCard::LeavingCall {
-            since: time.elapsed(),
-        };
-    } else {
-        sign_outs.write(SignOutRequested);
-        *card = SignOutCard::Sent;
-    }
+    let step = card.0.confirm(time.elapsed(), call.vm());
+    act(step, &mut leaves, &mut sign_outs, None);
 }
 
 /// Sign out once the call has ended, or once it has had [`LEAVE_CALL_TIMEOUT`] to.
@@ -221,60 +190,34 @@ fn finish_leaving_call(
     call: ShownCall,
     time: Res<Time>,
     mut card: ResMut<SignOutCard>,
+    mut leaves: MessageWriter<CallControlMsg>,
     mut sign_outs: MessageWriter<SignOutRequested>,
     next: Option<ResMut<crate::redraw::NextFrame>>,
 ) {
-    let SignOutCard::LeavingCall { since } = *card else {
-        return;
-    };
-    let left = held_call_room(call.vm()).is_none();
-    let waited = time.elapsed().saturating_sub(since);
-    if let Some(mut next) = next {
-        // Sign out on time even if the call never answers.
-        next.within(LEAVE_CALL_TIMEOUT.saturating_sub(waited));
-    }
-    if left || waited >= LEAVE_CALL_TIMEOUT {
-        if !left {
-            tracing::warn!(?waited, "the call did not end in time; signing out anyway");
-        }
-        sign_outs.write(SignOutRequested);
-        *card = SignOutCard::Sent;
-    }
+    let step = card.0.poll(time.elapsed(), call.vm());
+    act(step, &mut leaves, &mut sign_outs, next);
 }
 
-#[cfg(test)]
-mod tests {
-    use elementium_client::OlderHistory;
-
-    use super::*;
-
-    fn status(recovery: RecoveryStatus, backup: BackupStatus) -> EncryptionStatus {
-        EncryptionStatus {
-            recovery,
-            backup,
-            older_history: OlderHistory::Unknown,
+/// Do what the core's flow says.
+fn act(
+    step: SignOutStep,
+    leaves: &mut MessageWriter<CallControlMsg>,
+    sign_outs: &mut MessageWriter<SignOutRequested>,
+    next: Option<ResMut<crate::redraw::NextFrame>>,
+) {
+    match step {
+        SignOutStep::Idle => {}
+        SignOutStep::LeaveCall => {
+            leaves.write(CallControlMsg::from(CallControlRequest::Leave));
         }
-    }
-
-    #[test]
-    fn only_recovery_with_a_backup_keeps_the_history() {
-        let backed_up = BackupStatus::Enabled { version: None };
-        assert!(!loses_history(Some(&status(
-            RecoveryStatus::Enabled,
-            backed_up.clone()
-        ))));
-        assert!(loses_history(Some(&status(
-            RecoveryStatus::Enabled,
-            BackupStatus::Disabled
-        ))));
-        assert!(loses_history(Some(&status(
-            RecoveryStatus::Disabled,
-            backed_up.clone()
-        ))));
-        assert!(loses_history(Some(&status(
-            RecoveryStatus::Incomplete,
-            backed_up
-        ))));
-        assert!(loses_history(None));
+        // Sign out on time even if the call never answers.
+        SignOutStep::Wait(remaining) => {
+            if let Some(mut next) = next {
+                next.within(remaining);
+            }
+        }
+        SignOutStep::SignOut => {
+            sign_outs.write(SignOutRequested);
+        }
     }
 }
