@@ -15,7 +15,7 @@
 //! zeroing types at once, and clears the fields in the same frame. Bevy's text buffers are
 //! not wiped when they are replaced, which is a known limit shared with the sign-in form.
 
-pub mod gate;
+pub use photon_core::passphrase as gate;
 mod view;
 
 use std::sync::Arc;
@@ -27,7 +27,9 @@ use bevy::text::EditableText;
 use crate::client_bridge::SessionControl;
 use crate::runtime::AsyncBridge;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
-use gate::{Gate, Mode, Stage, VaultPort, Work};
+use gate::{Gate, Mode, Stage, VaultPort};
+
+pub use gate::{PromptFields, PromptView, view_model};
 
 pub use view::PassphraseViewPlugin;
 
@@ -57,90 +59,6 @@ pub struct ForgetSavedSession;
 /// Ask to look for the store again after the browser's storage could not be reached.
 #[derive(Message, Debug, Clone, Copy, Default)]
 pub struct RetryVault;
-
-/// Which text fields the prompt shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PromptFields {
-    None,
-    /// The passphrase alone.
-    Passphrase,
-    /// The passphrase and its repeat.
-    PassphraseAndConfirm,
-}
-
-/// What the prompt shows for a stage, as plain data.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PromptView {
-    pub title: &'static str,
-    pub body: &'static str,
-    /// The latest problem, or empty.
-    pub error: String,
-    pub fields: PromptFields,
-    /// The label of the main button, when there is one.
-    pub submit: Option<&'static str>,
-    pub offers_forget: bool,
-    pub offers_retry: bool,
-}
-
-/// What to show for `gate`.
-#[must_use]
-pub fn view_model(gate: &Gate) -> PromptView {
-    let error = gate
-        .error()
-        .map(|error| error.to_string())
-        .unwrap_or_default();
-    let base = PromptView {
-        title: "",
-        body: "",
-        error,
-        fields: PromptFields::None,
-        submit: None,
-        offers_forget: false,
-        offers_retry: false,
-    };
-    match gate.stage() {
-        Stage::Checking => PromptView {
-            title: "Looking for your saved sign-in",
-            ..base
-        },
-        Stage::Unavailable => PromptView {
-            title: "Photon cannot reach this browser's storage",
-            body: "Allow this site to store data, then try again.",
-            offers_retry: true,
-            ..base
-        },
-        Stage::Ask(Mode::Create) => PromptView {
-            title: "Choose a passphrase",
-            body: "It protects your sign-in on this browser. Photon cannot recover it.",
-            fields: PromptFields::PassphraseAndConfirm,
-            submit: Some("Save passphrase"),
-            ..base
-        },
-        Stage::Ask(Mode::Unlock) => PromptView {
-            title: "Enter your passphrase",
-            body: "It opens the sign-in saved in this browser.",
-            fields: PromptFields::Passphrase,
-            submit: Some("Unlock"),
-            offers_forget: true,
-            ..base
-        },
-        Stage::Working(Work::Opening(Mode::Create)) => PromptView {
-            title: "Saving your passphrase",
-            body: "This takes a moment.",
-            ..base
-        },
-        Stage::Working(Work::Opening(Mode::Unlock)) => PromptView {
-            title: "Unlocking",
-            body: "This takes a moment.",
-            ..base
-        },
-        Stage::Working(Work::Forgetting) => PromptView {
-            title: "Forgetting the saved sign-in",
-            ..base
-        },
-        Stage::Open => base,
-    }
-}
 
 /// Which of the prompt's fields the focus model offers at `stage`.
 #[must_use]
@@ -297,11 +215,7 @@ fn submit_passphrase(
     for (_, mut input) in &mut fields {
         input.clear();
     }
-    let port = Arc::clone(&vault.0);
-    let future = match attempt.mode {
-        Mode::Create => port.create(attempt.passphrase),
-        Mode::Unlock => port.unlock(attempt.passphrase),
-    };
+    let future = attempt.run(vault.0.as_ref());
     bridge.spawn(future, |result, world: &mut World| {
         if let Some(mut gate) = world.get_resource_mut::<PassphraseGate>() {
             gate.0.opened(result);
@@ -394,40 +308,18 @@ mod tests {
     }
 
     #[test]
-    fn create_asks_twice_and_unlock_asks_once_with_a_way_to_forget() {
-        let create = view_model(&asking(Mode::Create));
-        assert_eq!(create.fields, PromptFields::PassphraseAndConfirm);
-        assert!(!create.offers_forget);
-        let unlock = view_model(&asking(Mode::Unlock));
-        assert_eq!(unlock.fields, PromptFields::Passphrase);
-        assert!(unlock.offers_forget);
-    }
-
-    #[test]
-    fn nothing_can_be_typed_while_the_store_works() {
+    fn nothing_is_focusable_while_the_store_works() {
         let mut gate = asking(Mode::Unlock);
         let _ = gate.submit("x".into(), String::new());
-        let shown = view_model(&gate);
-        assert!(shown.fields == PromptFields::None && shown.submit.is_none());
         assert_eq!(gate_stops(gate.stage()), GateStops::Closed);
     }
 
     #[test]
-    fn a_wrong_passphrase_is_shown_beside_the_field() {
+    fn a_wrong_passphrase_leaves_the_passphrase_field_focusable() {
         let mut gate = asking(Mode::Unlock);
         let _ = gate.submit("x".into(), String::new());
         gate.opened(Err(VaultError::WrongPassphrase));
-        let shown = view_model(&gate);
-        assert!(shown.error.contains("does not open"));
-        assert_eq!(shown.fields, PromptFields::Passphrase);
         assert_eq!(gate_stops(gate.stage()), GateStops::Passphrase);
-    }
-
-    #[test]
-    fn an_unreachable_store_offers_a_retry() {
-        let mut gate = Gate::new();
-        gate.probed(Err(VaultError::Storage));
-        assert!(view_model(&gate).offers_retry);
     }
 
     #[test]
