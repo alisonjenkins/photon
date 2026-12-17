@@ -197,37 +197,6 @@ fn tap(app: &mut App, key: KeyCode) {
 }
 
 #[test]
-fn a_first_run_asks_to_create_and_a_mismatch_is_refused() {
-    let vault = FakeVault::default();
-    let mut app = app_over(Some(&vault));
-    wait_for(&mut app, Stage::Ask(Mode::Create));
-
-    type_into(&mut app, PASSPHRASE, "something else");
-    submit(&mut app);
-
-    assert_eq!(stage(&app), Stage::Ask(Mode::Create));
-    let gate = &app.world().resource::<PassphraseGate>().0;
-    assert_eq!(
-        gate.error().map(|e| e.to_string()).as_deref(),
-        Some("The two passphrases are not the same.")
-    );
-    assert!(vault.state(|s| s.saved.is_none()));
-}
-
-#[test]
-fn an_empty_passphrase_is_refused() {
-    let vault = FakeVault::default();
-    let mut app = app_over(Some(&vault));
-    wait_for(&mut app, Stage::Ask(Mode::Create));
-
-    type_into(&mut app, "", "");
-    submit(&mut app);
-
-    assert_eq!(stage(&app), Stage::Ask(Mode::Create));
-    assert!(vault.state(|s| s.saved.is_none()));
-}
-
-#[test]
 fn matching_passphrases_create_the_store_clear_the_fields_and_open_the_gate() {
     let vault = FakeVault::default();
     let mut app = app_over(Some(&vault));

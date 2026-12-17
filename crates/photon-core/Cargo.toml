@@ -27,6 +27,8 @@ url = { workspace = true }
 # Polls the verification state stream without blocking (client_port/real.rs).
 futures-util = { workspace = true }
 futures-channel = "0.3"
+# Decodes avatar and message pictures within a size and memory limit (picture.rs).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 # Clears a request line that may carry a password (runtime::Executor::serve_lines).
 zeroize = "1"
 

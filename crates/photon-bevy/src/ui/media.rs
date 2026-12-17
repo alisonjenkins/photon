@@ -6,7 +6,6 @@
 //! timeline's worth.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Cursor;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
@@ -26,9 +25,6 @@ pub const THUMBNAIL: MediaSize = MediaSize::Thumbnail {
 /// The longest side a decoded picture keeps. Encrypted pictures without a thumbnail come
 /// whole, and a phone photo is 4000 px or more.
 pub const MAX_SIDE: u32 = 1024;
-
-/// The most memory one decode may take. Stops a small file that claims a huge size.
-const MAX_DECODE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Where one picture is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,14 +51,7 @@ impl MediaCache {
     }
 }
 
-/// Why bytes are not a picture.
-#[derive(Debug, thiserror::Error)]
-pub enum DecodeError {
-    #[error("reading the picture's format: {0}")]
-    Format(#[from] std::io::Error),
-    #[error("decoding the picture: {0}")]
-    Decode(#[from] image::ImageError),
-}
+pub use photon_core::picture::DecodeError;
 
 /// Decode `bytes` into a texture no wider or taller than [`MAX_SIDE`], keeping its shape.
 ///
@@ -78,7 +67,7 @@ pub fn decode(bytes: &[u8]) -> Result<Image, DecodeError> {
 /// # Errors
 /// As [`decode`].
 pub fn decode_within(bytes: &[u8], max_side: u32) -> Result<Image, DecodeError> {
-    decode_bounded(bytes, max_side, MAX_DECODE_BYTES)
+    photon_core::picture::decode_within(bytes, max_side).map(into_texture)
 }
 
 /// Decode `bytes` into a texture no wider or taller than `max_side`, keeping its shape, using
@@ -87,24 +76,18 @@ pub fn decode_within(bytes: &[u8], max_side: u32) -> Result<Image, DecodeError> 
 /// # Errors
 /// As [`decode`], with `max_bytes` in place of 64 MiB.
 pub fn decode_bounded(bytes: &[u8], max_side: u32, max_bytes: u64) -> Result<Image, DecodeError> {
-    let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
-    let mut limits = image::Limits::default();
-    limits.max_alloc = Some(max_bytes);
-    reader.limits(limits);
-    let decoded = reader.decode()?;
-    let fitted = if decoded.width() > max_side || decoded.height() > max_side {
-        decoded.thumbnail(max_side, max_side)
-    } else {
-        decoded
-    };
-    Ok(Image::from_dynamic(
-        fitted,
+    photon_core::picture::decode_bounded(bytes, max_side, max_bytes).map(into_texture)
+}
+
+fn into_texture(picture: image::DynamicImage) -> Image {
+    Image::from_dynamic(
+        picture,
         true,
         // Render world only: once uploaded, the pixels live on the GPU alone. With the
         // default every picture shown would keep a CPU-side copy for life. Only the size
         // is read back, and that survives the upload.
         RenderAssetUsages::RENDER_WORLD,
-    ))
+    )
 }
 
 /// Fetching and decoding the timeline's pictures. Needs `Assets<Image>` to finish them.
@@ -213,6 +196,8 @@ fn finish_decoding(mut cache: ResMut<MediaCache>, mut images: ResMut<Assets<Imag
 #[cfg(test)]
 #[allow(clippy::expect_used, reason = "tests fail loudly")]
 mod tests {
+    use std::io::Cursor;
+
     use super::*;
 
     fn png(width: u32, height: u32) -> Vec<u8> {
@@ -244,18 +229,6 @@ mod tests {
     }
 
     #[test]
-    fn a_bounded_decode_keeps_more_detail_but_refuses_more_memory_than_allowed() {
-        let image = decode_bounded(&png(2048, 1024), 4096, 64 * 1024 * 1024).expect("decodes");
-        assert_eq!(image.size(), UVec2::new(2048, 1024));
-        assert!(decode_bounded(&png(2048, 1024), 4096, 1024).is_err());
-    }
-
-    #[test]
-    fn bytes_that_are_not_a_picture_fail() {
-        assert!(decode(b"not a picture").is_err());
-    }
-
-    #[test]
     fn a_finished_decode_wakes_the_idle_ui() {
         use elementium_platform::ui_wake;
         // The hook is process-wide; a no-op one makes `wakes` count the requests that reach it.
@@ -266,6 +239,9 @@ mod tests {
         let image = bevy::tasks::block_on(decode_off_thread(png(40, 30))).expect("decodes");
 
         assert_eq!(image.size(), UVec2::new(40, 30));
-        assert!(ui_wake::wakes() > before, "the placeholder stays until a frame is drawn");
+        assert!(
+            ui_wake::wakes() > before,
+            "the placeholder stays until a frame is drawn"
+        );
     }
 }

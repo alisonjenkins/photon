@@ -118,23 +118,7 @@ impl Plugin for AvatarsPlugin {
 /// every shown message sender's, each once.
 #[must_use]
 pub fn wanted(rooms: &[RoomRow], view: &TimelineView) -> Vec<Media> {
-    // Room and call pictures are plain room-state media, so the row's mxc URI is enough.
-    let listed = rooms
-        .iter()
-        .filter_map(|room| room.avatar.as_deref())
-        .chain(
-            rooms
-                .iter()
-                .flat_map(|room| room.call.iter())
-                .filter_map(|person| person.avatar.as_deref()),
-        )
-        .map(Media::plain);
-    let shown = view.rows.iter().filter_map(|row| row.avatar.clone());
-    let mut seen = HashSet::new();
-    listed
-        .chain(shown)
-        .filter(|media| seen.insert(media.key().to_owned()))
-        .collect()
+    photon_core::avatars::wanted(rooms, view.rows.iter().filter_map(|row| row.avatar.clone()))
 }
 
 // Bevy systems take their parameters by value.
@@ -256,67 +240,5 @@ fn show_ready(
             }
             (None, None) => {}
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use photon_api::UserId;
-    use photon_api::rooms::CallPerson;
-
-    use super::*;
-    use crate::ui::room_list::test_row;
-    use crate::ui::timeline::TimelineRow;
-
-    fn room(id: &str, avatar: Option<&str>) -> RoomRow {
-        RoomRow {
-            avatar: avatar.map(Into::into),
-            ..test_row(id, id)
-        }
-    }
-
-    fn said_by(avatar: Option<&str>) -> TimelineRow {
-        TimelineRow {
-            avatar: avatar.map(Media::plain),
-            ..TimelineRow::default()
-        }
-    }
-
-    #[test]
-    fn listed_rooms_their_callers_and_shown_senders_are_wanted_once_each() {
-        let rooms = [
-            room("!a:x", Some("mxc://x/room")),
-            room("!b:x", None),
-            room("!c:x", Some("mxc://x/alice")),
-            RoomRow {
-                call: [CallPerson {
-                    user: UserId::new("@carol:x"),
-                    name: "carol".into(),
-                    avatar: Some("mxc://x/carol".into()),
-                }]
-                .into(),
-                ..room("!d:x", Some("mxc://x/room"))
-            },
-        ];
-        let view = TimelineView {
-            rows: vec![
-                said_by(Some("mxc://x/alice")),
-                said_by(None),
-                said_by(Some("mxc://x/bob")),
-                said_by(Some("mxc://x/bob")),
-            ],
-            ..TimelineView::default()
-        };
-        let wanted = wanted(&rooms, &view);
-        let keys: Vec<&str> = wanted.iter().map(Media::key).collect();
-        assert_eq!(
-            keys,
-            [
-                "mxc://x/room",
-                "mxc://x/alice",
-                "mxc://x/carol",
-                "mxc://x/bob"
-            ]
-        );
     }
 }

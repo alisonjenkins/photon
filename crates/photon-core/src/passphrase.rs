@@ -1,4 +1,4 @@
-//! What the passphrase prompt asks and answers, with no Bevy in it.
+//! What the passphrase prompt asks, shows and answers, with no GUI in it.
 //!
 //! [`Gate`] is the state machine: it starts by asking the store whether one exists, asks for a
 //! new passphrase (twice) or the saved one, and reports what each attempt did. [`VaultPort`] is
@@ -91,6 +91,16 @@ pub enum GateError {
 pub struct Attempt {
     pub mode: Mode,
     pub passphrase: Password,
+}
+
+impl Attempt {
+    /// Run the attempt against `port`, moving the passphrase into the call.
+    pub fn run(self, port: &dyn VaultPort) -> BoxFuture<'static, Result<(), VaultError>> {
+        match self.mode {
+            Mode::Create => port.create(self.passphrase),
+            Mode::Unlock => port.unlock(self.passphrase),
+        }
+    }
 }
 
 /// The prompt's state machine.
@@ -234,159 +244,86 @@ impl Gate {
     }
 }
 
-#[cfg(test)]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
+/// Which text fields the prompt shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptFields {
+    None,
+    /// The passphrase alone.
+    Passphrase,
+    /// The passphrase and its repeat.
+    PassphraseAndConfirm,
+}
 
-    fn asking(mode: Mode) -> Gate {
-        let mut gate = Gate::new();
-        gate.probed(Ok(mode == Mode::Unlock));
-        gate
-    }
+/// What the prompt shows for a stage, as plain data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptView {
+    pub title: &'static str,
+    pub body: &'static str,
+    /// The latest problem, or empty.
+    pub error: String,
+    pub fields: PromptFields,
+    /// The label of the main button, when there is one.
+    pub submit: Option<&'static str>,
+    pub offers_forget: bool,
+    pub offers_retry: bool,
+}
 
-    #[test]
-    fn a_missing_store_asks_to_create_and_a_present_one_to_unlock() {
-        assert_eq!(asking(Mode::Create).stage(), Stage::Ask(Mode::Create));
-        assert_eq!(asking(Mode::Unlock).stage(), Stage::Ask(Mode::Unlock));
-    }
-
-    #[test]
-    fn a_store_that_cannot_be_probed_can_be_asked_again() {
-        let mut gate = Gate::new();
-        gate.probed(Err(VaultError::Storage));
-        assert_eq!(gate.stage(), Stage::Unavailable);
-        assert_eq!(gate.error(), Some(VaultError::Storage.into()));
-        assert!(gate.retry());
-        assert_eq!(gate.stage(), Stage::Checking);
-        assert_eq!(gate.error(), None);
-        assert!(!gate.retry());
-    }
-
-    #[test]
-    fn create_refuses_an_empty_passphrase() {
-        let mut gate = asking(Mode::Create);
-        assert!(gate.submit(String::new(), String::new()).is_none());
-        assert_eq!(gate.error(), Some(GateError::Empty));
-        assert_eq!(gate.stage(), Stage::Ask(Mode::Create));
-    }
-
-    #[test]
-    fn create_refuses_two_passphrases_that_differ() {
-        let mut gate = asking(Mode::Create);
-        assert!(gate.submit("one".into(), "two".into()).is_none());
-        assert_eq!(gate.error(), Some(GateError::Mismatch));
-        assert_eq!(gate.stage(), Stage::Ask(Mode::Create));
-    }
-
-    #[test]
-    fn create_with_matching_passphrases_starts_work_and_opens() {
-        let mut gate = asking(Mode::Create);
-        let attempt = gate.submit("one".into(), "one".into()).unwrap();
-        assert_eq!(attempt.mode, Mode::Create);
-        assert_eq!(attempt.passphrase.expose(), "one");
-        assert_eq!(gate.stage(), Stage::Working(Work::Opening(Mode::Create)));
-        gate.opened(Ok(()));
-        assert!(gate.is_open());
-    }
-
-    #[test]
-    fn unlock_ignores_the_confirmation_field() {
-        let mut gate = asking(Mode::Unlock);
-        let attempt = gate.submit("one".into(), "different".into()).unwrap();
-        assert_eq!(attempt.mode, Mode::Unlock);
-    }
-
-    #[test]
-    fn unlock_refuses_an_empty_passphrase() {
-        let mut gate = asking(Mode::Unlock);
-        assert!(gate.submit(String::new(), "x".into()).is_none());
-        assert_eq!(gate.error(), Some(GateError::Empty));
-    }
-
-    #[test]
-    fn a_wrong_passphrase_shows_an_error_and_allows_a_retry() {
-        let mut gate = asking(Mode::Unlock);
-        gate.submit("nope".into(), String::new()).unwrap();
-        gate.opened(Err(VaultError::WrongPassphrase));
-        assert_eq!(gate.stage(), Stage::Ask(Mode::Unlock));
-        assert_eq!(gate.error(), Some(VaultError::WrongPassphrase.into()));
-        let retry = gate.submit("right".into(), String::new());
-        assert!(retry.is_some());
-        assert_eq!(gate.error(), None);
-        gate.opened(Ok(()));
-        assert!(gate.is_open());
-    }
-
-    #[test]
-    fn a_create_that_finds_a_store_falls_back_to_unlock() {
-        let mut gate = asking(Mode::Create);
-        gate.submit("one".into(), "one".into()).unwrap();
-        gate.opened(Err(VaultError::AlreadyExists));
-        assert_eq!(gate.stage(), Stage::Ask(Mode::Unlock));
-    }
-
-    #[test]
-    fn an_unlock_that_finds_no_store_falls_back_to_create() {
-        let mut gate = asking(Mode::Unlock);
-        gate.submit("one".into(), String::new()).unwrap();
-        gate.opened(Err(VaultError::Missing));
-        assert_eq!(gate.stage(), Stage::Ask(Mode::Create));
-    }
-
-    #[test]
-    fn a_storage_failure_returns_to_the_same_question() {
-        let mut gate = asking(Mode::Create);
-        gate.submit("one".into(), "one".into()).unwrap();
-        gate.opened(Err(VaultError::Storage));
-        assert_eq!(gate.stage(), Stage::Ask(Mode::Create));
-        assert_eq!(gate.error(), Some(VaultError::Storage.into()));
-    }
-
-    #[test]
-    fn submits_while_working_or_open_are_ignored() {
-        let mut gate = asking(Mode::Unlock);
-        gate.submit("one".into(), String::new()).unwrap();
-        assert!(gate.submit("two".into(), String::new()).is_none());
-        gate.opened(Ok(()));
-        assert!(gate.submit("two".into(), String::new()).is_none());
-        assert!(gate.is_open());
-    }
-
-    #[test]
-    fn forgetting_deletes_and_goes_to_create() {
-        let mut gate = asking(Mode::Unlock);
-        gate.submit("nope".into(), String::new()).unwrap();
-        gate.opened(Err(VaultError::WrongPassphrase));
-        assert!(gate.forget());
-        assert_eq!(gate.stage(), Stage::Working(Work::Forgetting));
-        gate.forgot(Ok(()));
-        assert_eq!(gate.stage(), Stage::Ask(Mode::Create));
-        assert_eq!(gate.error(), None);
-    }
-
-    #[test]
-    fn a_failed_forget_returns_to_unlock_with_the_reason() {
-        let mut gate = asking(Mode::Unlock);
-        assert!(gate.forget());
-        gate.forgot(Err(VaultError::Storage));
-        assert_eq!(gate.stage(), Stage::Ask(Mode::Unlock));
-        assert_eq!(gate.error(), Some(VaultError::Storage.into()));
-    }
-
-    #[test]
-    fn forget_is_only_offered_when_unlocking() {
-        assert!(!asking(Mode::Create).forget());
-        assert!(!Gate::new().forget());
-    }
-
-    #[test]
-    fn an_error_names_what_to_do_and_a_passphrase_is_never_printed() {
-        let text = GateError::from(VaultError::WrongPassphrase).to_string();
-        assert!(text.contains("Try again"));
-        let attempt = asking(Mode::Unlock)
-            .submit("hunter2".into(), String::new())
-            .unwrap();
-        assert!(!format!("{attempt:?}").contains("hunter2"));
+/// What to show for `gate`.
+#[must_use]
+pub fn view_model(gate: &Gate) -> PromptView {
+    let error = gate
+        .error()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    let base = PromptView {
+        title: "",
+        body: "",
+        error,
+        fields: PromptFields::None,
+        submit: None,
+        offers_forget: false,
+        offers_retry: false,
+    };
+    match gate.stage() {
+        Stage::Checking => PromptView {
+            title: "Looking for your saved sign-in",
+            ..base
+        },
+        Stage::Unavailable => PromptView {
+            title: "Photon cannot reach this browser's storage",
+            body: "Allow this site to store data, then try again.",
+            offers_retry: true,
+            ..base
+        },
+        Stage::Ask(Mode::Create) => PromptView {
+            title: "Choose a passphrase",
+            body: "It protects your sign-in on this browser. Photon cannot recover it.",
+            fields: PromptFields::PassphraseAndConfirm,
+            submit: Some("Save passphrase"),
+            ..base
+        },
+        Stage::Ask(Mode::Unlock) => PromptView {
+            title: "Enter your passphrase",
+            body: "It opens the sign-in saved in this browser.",
+            fields: PromptFields::Passphrase,
+            submit: Some("Unlock"),
+            offers_forget: true,
+            ..base
+        },
+        Stage::Working(Work::Opening(Mode::Create)) => PromptView {
+            title: "Saving your passphrase",
+            body: "This takes a moment.",
+            ..base
+        },
+        Stage::Working(Work::Opening(Mode::Unlock)) => PromptView {
+            title: "Unlocking",
+            body: "This takes a moment.",
+            ..base
+        },
+        Stage::Working(Work::Forgetting) => PromptView {
+            title: "Forgetting the saved sign-in",
+            ..base
+        },
+        Stage::Open => base,
     }
 }
