@@ -55,25 +55,18 @@ pub fn step_room<'a, R: std::borrow::Borrow<RoomRow>>(
 #[cfg(test)]
 mod tests {
     use photon_api::RoomId;
-    use photon_api::rooms::{Membership, RoomKind, UnreadBadge};
+    use photon_api::rooms::UnreadBadge;
 
     use super::*;
 
     fn room(id: &str, unread: u32) -> RoomRow {
         RoomRow {
-            id: RoomId::new(id),
-            name: id.into(),
-            membership: Membership::Joined,
-            kind: RoomKind::Room,
             unread: if unread > 0 {
                 UnreadBadge::Count(unread)
             } else {
                 UnreadBadge::None
             },
-            mentions: 0,
-            avatar: None,
-            call: [].into(),
-            order_key: 0,
+            ..RoomRow::new(RoomId::new(id), id)
         }
     }
 
