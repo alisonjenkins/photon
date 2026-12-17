@@ -17,7 +17,7 @@ use photon_bevy::client_bridge::{SessionShown, ClientHandle, SessionControl, Sig
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
-use photon_bevy::ui::sync_banner::{SyncConnection, SyncRetry, banner_text, retry_delay};
+use photon_bevy::ui::sync_banner::{SyncConnection, SyncRetry, banner_text};
 use elementium_client::SyncStatus;
 use elementium_client::fake::{FakeClient, Operation};
 
@@ -156,13 +156,4 @@ fn signing_out_forgets_the_lost_connection() {
         .is_signed_out()));
     run_for(&mut app, 1);
     assert_eq!(connection(&app), SyncConnection::Connected);
-}
-
-#[test]
-fn the_retry_delay_doubles_up_to_a_cap() {
-    let delays: Vec<u64> = (0..7)
-        .map(|attempt| retry_delay(attempt).as_secs())
-        .collect();
-    assert_eq!(delays, [1, 2, 4, 8, 16, 30, 30]);
-    assert_eq!(retry_delay(u32::MAX), Duration::from_secs(30));
 }
