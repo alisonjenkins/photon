@@ -7,6 +7,10 @@
     clippy::unwrap_used
 )]
 
+#[path = "support/call_wait.rs"]
+mod call_wait;
+use call_wait::run_until;
+
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
@@ -20,18 +24,6 @@ const ROOM: &str = "!call:example.test";
 
 /// What the fake call's membership is sent with: four hours.
 const LIFETIME: Duration = Duration::from_hours(4);
-
-fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(8);
-    while Instant::now() < deadline {
-        app.update();
-        if done(app.world()) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    false
-}
 
 /// Updates for `wait`: longer than the owner's one-second tick.
 fn run_for(app: &mut App, wait: Duration) {

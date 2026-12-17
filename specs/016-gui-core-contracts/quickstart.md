@@ -4,7 +4,7 @@ Long runs go on ali-desktop (standing rule); cloud fallback is said explicitly.
 
 ## Story 1: footprint before moving code
 
-1. `cargo build --release -p photon-core --bin photon-headless` and the release Bevy build.
+1. `cargo build --release -p photon-headless --features test-control` and the release Bevy build.
 2. Start each, signed in, idle; run `scripts/measure-footprint.sh <pid> 600 > idle-<build>.csv`.
 3. Join the same test call with one remote video; repeat for 10 minutes.
 4. Expected: four CSVs (headless/Bevy x idle/call) with RSS, PSS, threads, CPU; growth
