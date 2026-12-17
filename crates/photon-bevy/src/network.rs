@@ -5,7 +5,9 @@
 //! on a dead route only fails when a timeout runs out, which for a call meant half a minute
 //! of silence and then no retry at all. The platform's [`NetworkWatch`] says when the network
 //! changed; once it has settled for [`SETTLE`], sync starts again over the new network and
-//! the call is told, which reconnects it (see `CallEvent::NetworkChanged`).
+//! the call is told, which reconnects it (see `CallEvent::NetworkChanged`). What to do then is
+//! the core's ([`photon_core::Core::network_settled`]); this module forwards the OS change and
+//! the clock.
 //!
 //! Event driven: nothing runs until the watch reports a change and wakes the UI.
 
@@ -16,8 +18,7 @@ use bevy::prelude::*;
 use elementium_platform::{BoxAny, NetworkWatch};
 use photon_core::network::{NetworkSettle, Settle};
 
-use crate::call::controls::{CallControlMsg, CallControlRequest};
-use crate::client_bridge::{BridgeSet, ClientHandle, SessionShown};
+use crate::client_bridge::{BridgeSet, ClientHandle};
 use crate::runtime::AsyncBridge;
 
 pub use photon_core::network::SETTLE;
@@ -49,7 +50,6 @@ impl NetworkPlugin {
             }
         }
         app.insert_resource(changes)
-            .add_message::<CallControlMsg>()
             .add_systems(Update, react_to_network_change.after(BridgeSet));
     }
 }
@@ -89,10 +89,8 @@ struct WatchGuard(#[allow(dead_code, reason = "held only to keep the watch runni
 fn react_to_network_change(
     time: Res<Time<Real>>,
     mut changes: ResMut<NetworkChanges>,
-    shown: Option<Res<SessionShown>>,
     client: Option<Res<ClientHandle>>,
     bridge: Option<Res<AsyncBridge>>,
-    mut calls: MessageWriter<CallControlMsg>,
     next: Option<ResMut<crate::redraw::NextFrame>>,
 ) {
     let now = time.elapsed();
@@ -106,13 +104,9 @@ fn react_to_network_change(
         Settle::Wait(remaining) => remaining,
         Settle::Settled => {
             changes.acted = changes.acted.saturating_add(1);
-            let signed_in = shown.is_some_and(|shown| shown.is_signed_in());
-            photon_core::network::settled(signed_in);
-            if signed_in && let (Some(client), Some(bridge)) = (client, bridge) {
-                bridge.run(client.port().restart_sync());
+            if let (Some(client), Some(bridge)) = (client, bridge) {
+                bridge.run(client.core().network_settled());
             }
-            // Reaches the call only while there is one; otherwise it is dropped.
-            calls.write(CallControlMsg::from(CallControlRequest::NetworkChanged));
             return;
         }
     };
