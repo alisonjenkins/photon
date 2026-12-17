@@ -22,6 +22,7 @@ pub mod paths;
 pub mod present;
 pub mod room_label;
 pub mod room_step;
+pub mod room_switcher;
 mod rooms;
 pub mod recent_emoji;
 pub mod runtime;
