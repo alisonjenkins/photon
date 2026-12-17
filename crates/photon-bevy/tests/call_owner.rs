@@ -1,6 +1,6 @@
-//! The app's call owner, headless over the platform fakes: a join request reaches `Connected`
-//! with a remote participant subscribed, and leaving returns to `Idle` (US1). No device or
-//! network is opened.
+//! The Bevy view of the call owner over the platform fakes: the controls, tile roster and call
+//! panel resources follow the core's call. The call logic itself is in photon-core's `call_owner`
+//! test. No device or network is opened.
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(
     clippy::arithmetic_side_effects,
@@ -13,21 +13,19 @@
 mod call_wait;
 use call_wait::run_until;
 
-use photon_bevy::call::members::CallMembersRes;
 use std::sync::Arc;
-use std::time::Duration;
 
 use bevy::prelude::*;
 use elementium_client::fake::FakeClient;
 use elementium_platform::call_media::TrackKind;
 use photon_api::RoomId;
 use photon_api::calls::CallStatus as CallVmStatus;
+use photon_bevy::call::CallJoinRequested;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use photon_bevy::call::owner::fake::FakeCallBuilder;
 use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};
 use photon_bevy::call::state::CallState;
 use photon_bevy::call::tiles::TileRoster;
-use photon_bevy::call::{CallJoinRequested, CoreCallStatus};
 use photon_bevy::client_bridge::ClientHandle;
 use photon_bevy::client_port::FakePort;
 use photon_bevy::frontend::BevyFrontend;
@@ -46,59 +44,10 @@ fn app() -> App {
     app
 }
 
-fn status(app: &App) -> CoreCallStatus {
-    app.world().resource::<CallOwner>().call()
-}
-
 fn join(app: &mut App) {
     app.world_mut().write_message(CallJoinRequested {
         room_id: ROOM.to_owned(),
     });
-}
-
-#[test]
-fn a_join_request_connects_and_subscribes_to_the_remote_participant() {
-    let mut app = app();
-    join(&mut app);
-    let connected = run_until(&mut app, |w| {
-        let call = w.resource::<CallOwner>().call();
-        call.state == CallState::Connected && call.participants > 0
-    });
-    assert!(
-        connected,
-        "never connected with a participant: {:?}",
-        status(&app)
-    );
-    let call = status(&app);
-    assert_eq!(call.room_id.as_deref(), Some(ROOM));
-    assert_eq!(call.participants, 1, "one peer, two tracks, counted once");
-    let controls = app.world().resource::<ControlsStatus>();
-    assert!(controls.microphone_live && controls.camera_live);
-}
-
-#[test]
-fn leaving_ends_the_call_and_a_second_call_can_follow() {
-    let mut app = app();
-    join(&mut app);
-    assert!(run_until(&mut app, |w| w
-        .resource::<CallOwner>()
-        .call()
-        .state
-        == CallState::Connected));
-    app.world_mut()
-        .write_message(CallControlMsg::from(CallControlRequest::Leave));
-    assert!(
-        run_until(&mut app, |w| w.resource::<CallOwner>().call().state
-            == CallState::Idle),
-        "{:?}",
-        status(&app)
-    );
-    assert!(!app.world().resource::<ControlsStatus>().microphone_live);
-    join(&mut app);
-    assert!(run_until(&mut app, |w| {
-        let call = w.resource::<CallOwner>().call();
-        call.state == CallState::Connected && call.participants == 1
-    }));
 }
 
 /// Join and leave many times in one app: each time the call state settles, the controls the
@@ -129,70 +78,6 @@ fn the_controls_status_keeps_step_with_the_call_over_many_joins() {
             "round {round}: left but the microphone still shows live"
         );
     }
-}
-
-#[test]
-fn muting_in_the_call_reaches_the_controls_status() {
-    let mut app = app();
-    join(&mut app);
-    assert!(run_until(&mut app, |w| w
-        .resource::<ControlsStatus>()
-        .microphone_live));
-    app.world_mut()
-        .write_message(CallControlMsg::from(CallControlRequest::SetMuted(true)));
-    assert!(run_until(&mut app, |w| !w
-        .resource::<ControlsStatus>()
-        .microphone_live));
-    assert_eq!(status(&app).state, CallState::Connected);
-}
-
-#[test]
-fn a_second_join_while_in_a_call_is_ignored() {
-    let mut app = app();
-    join(&mut app);
-    assert!(run_until(&mut app, |w| w
-        .resource::<CallOwner>()
-        .call()
-        .state
-        == CallState::Connected));
-    app.world_mut().write_message(CallJoinRequested {
-        room_id: "!other:example.test".to_owned(),
-    });
-    for _ in 0..20 {
-        app.update();
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    let call = status(&app);
-    assert_eq!(call.room_id.as_deref(), Some(ROOM));
-    assert_eq!(call.state, CallState::Connected);
-}
-
-#[test]
-fn the_members_list_this_device_and_the_peer_and_empties_on_leave() {
-    let mut app = app();
-    assert_eq!(app.world().resource::<CallMembersRes>().lines().len(), 0);
-    join(&mut app);
-    let listed = run_until(&mut app, |w| {
-        w.resource::<CallMembersRes>().lines().len() == 2
-    });
-    assert!(
-        listed,
-        "members: {:?}",
-        app.world().resource::<CallMembersRes>()
-    );
-    let lines = app.world().resource::<CallMembersRes>().lines();
-    assert!(lines[0].ends_with("(you)"), "{lines:?}");
-    assert_eq!(lines[1], "@peer:example.test");
-
-    app.world_mut()
-        .write_message(CallControlMsg::from(CallControlRequest::Leave));
-    assert!(
-        run_until(&mut app, |w| w
-            .resource::<CallMembersRes>()
-            .lines()
-            .is_empty()),
-        "members stayed after leaving"
-    );
 }
 
 fn roster_has_camera(w: &World, local: bool) -> bool {
