@@ -1,13 +1,15 @@
 //! Sign-in, restore, sign-out and the end of a session, through the core's `SessionApi`.
 //!
-//! The request messages stay the way the panels ask. Each system here hands the request to
-//! the core with the session token the driver holds, and puts the token the core hands back
-//! where the next request finds it. [`AuthState`] and [`SignInError`] are a mirror of the
+//! [`SessionControl`] hands a sign-in, single sign-on or restore to the core with the session
+//! token the driver holds, and puts the token the core hands back where the next request finds
+//! it. Sign-out still goes by message. [`AuthState`] and [`SignInError`] are a mirror of the
 //! core's `SessionVm`: [`mirror_session`] copies each new snapshot into them.
 //!
-//! Secrets: the password travels only inside [`SignInRequested`], whose `Debug` hides it.
-//! The system that takes it owns it and moves it into the core's call.
+//! Secrets: the password is moved from the panel into [`SessionControl::sign_in_password`] and
+//! on into the core's call; nothing holds a second copy and nothing logs it.
 
+use bevy::ecs::system::SystemParamValidationError;
+use bevy::ecs::system::{SystemParam, SystemState};
 use bevy::prelude::*;
 use photon_api::session::{
     Session, SessionApi, SessionFailure, SessionPoll, SessionSlot, SessionState, SignInFailed,
@@ -19,7 +21,7 @@ use super::{
     SignInError, SignInRequested, SignOutRequested, SsoPress, SsoSignInRequested,
     forget_signed_in_state, sso_press,
 };
-use crate::client_port::AccountInfo;
+use crate::client_port::{AccountInfo, PasswordSignIn};
 use crate::runtime::AsyncBridge;
 
 /// The session token the app holds, and what it needs to mirror the core's view-model.
@@ -37,6 +39,16 @@ pub struct SessionDriver {
 }
 
 impl SessionDriver {
+    /// Take the core's first session token, once.
+    fn start(&mut self, client: &ClientHandle) {
+        if self.started {
+            return;
+        }
+        self.started = true;
+        self.slot = client.take_entry().map(SessionSlot::SignedOut);
+        self.mirrored = client.1.session().version();
+    }
+
     fn take_signed_out(&mut self) -> Option<Session<SignedOut>> {
         match self.slot.take()? {
             SessionSlot::SignedOut(session) => Some(session),
@@ -71,12 +83,7 @@ impl SessionDriver {
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 pub fn start_session(client: Res<ClientHandle>, mut driver: ResMut<SessionDriver>) {
-    if driver.started {
-        return;
-    }
-    driver.started = true;
-    driver.slot = client.take_entry().map(SessionSlot::SignedOut);
-    driver.mirrored = client.1.session().version();
+    driver.start(&client);
 }
 
 fn finish_sign_in(result: Result<Session<SignedIn>, SignInFailed>, world: &mut World) {
@@ -85,30 +92,6 @@ fn finish_sign_in(result: Result<Session<SignedIn>, SignInFailed>, world: &mut W
         Ok(session) => SessionSlot::SignedIn(session),
         Err(failed) => SessionSlot::SignedOut(failed.session),
     });
-}
-
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-#[tracing::instrument(name = "client_bridge.sign_in", skip_all)]
-pub fn handle_sign_in(
-    mut requests: ResMut<Messages<SignInRequested>>,
-    auth: Res<AuthState>,
-    mut driver: ResMut<SessionDriver>,
-    client: Res<ClientHandle>,
-    bridge: Res<AsyncBridge>,
-) {
-    // Taking the requests out of the queue gives this system their one ownership; the
-    // password is moved, never cloned.
-    for SignInRequested(request) in requests.drain() {
-        if matches!(*auth, AuthState::SigningIn | AuthState::SigningOut) {
-            // One attempt at a time; `request` drops here and its password is zeroed.
-            continue;
-        }
-        let Some(session) = driver.take_signed_out() else {
-            continue;
-        };
-        bridge.spawn(client.1.sign_in_password(session, request), finish_sign_in);
-    }
 }
 
 fn start_sso(
@@ -150,64 +133,142 @@ fn finish_sso(result: Result<Session<SignedIn>, SignInFailed>, world: &mut World
     });
 }
 
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-#[tracing::instrument(name = "client_bridge.sso_sign_in", skip_all)]
-pub fn handle_sso_sign_in(
-    mut requests: MessageReader<SsoSignInRequested>,
-    auth: Res<AuthState>,
-    mut driver: ResMut<SessionDriver>,
-    client: Res<ClientHandle>,
-    bridge: Res<AsyncBridge>,
-) {
-    for SsoSignInRequested(request) in requests.read() {
-        match sso_press(&auth, driver.sso_running) {
+/// Asks the core to sign in, by direct call: what a panel, the start-up or a test control takes
+/// as a parameter instead of writing a request message.
+///
+/// A request while a sign-in or a sign-out runs is dropped, as is one the driver holds no
+/// signed-out token for. The password is moved into the core's call, never cloned or logged.
+#[derive(SystemParam)]
+pub struct SessionControl<'w> {
+    driver: ResMut<'w, SessionDriver>,
+    shown: Res<'w, SessionShown>,
+    client: Res<'w, ClientHandle>,
+    bridge: Res<'w, AsyncBridge>,
+}
+
+impl SessionControl<'_> {
+    /// Run `ask` with the control, for a caller that holds the whole world rather than being a
+    /// system.
+    ///
+    /// # Errors
+    /// The world lacks a resource the control needs, as when the client bridge is not added.
+    pub fn apply<R>(
+        world: &mut World,
+        ask: impl FnOnce(&mut SessionControl<'_>) -> R,
+    ) -> Result<R, SystemParamValidationError> {
+        let mut state = SystemState::<SessionControl>::new(world);
+        let mut control = state.get_mut(world)?;
+        Ok(ask(&mut control))
+    }
+
+    /// Sign in with a password. One attempt at a time: while a sign-in or sign-out runs,
+    /// `request` drops here and its password is zeroed.
+    #[tracing::instrument(name = "client_bridge.sign_in", skip_all)]
+    pub fn sign_in_password(&mut self, request: PasswordSignIn) {
+        self.driver.start(&self.client);
+        if self.shown.is_busy() {
+            return;
+        }
+        let Some(session) = self.driver.take_signed_out() else {
+            return;
+        };
+        self.bridge.spawn(
+            self.client.1.sign_in_password(session, request),
+            finish_sign_in,
+        );
+    }
+
+    /// Sign in through the homeserver's single sign-on. A press while one waits on the browser
+    /// cancels it and starts this one in its place.
+    #[tracing::instrument(name = "client_bridge.sso_sign_in", skip_all)]
+    pub fn sign_in_sso(&mut self, request: SsoSignIn) {
+        self.driver.start(&self.client);
+        match sso_press(&self.shown.vm().state, self.driver.sso_running) {
             SsoPress::Ignore => {}
             SsoPress::Replace => {
                 tracing::info!("single sign-on pressed again; cancelling the waiting attempt");
-                driver.replace_with = Some(request.clone());
-                client.1.replace_sign_in();
+                self.driver.replace_with = Some(request);
+                self.client.1.replace_sign_in();
             }
-            SsoPress::Start => start_sso(&mut driver, &client, &bridge, request.clone()),
+            SsoPress::Start => start_sso(&mut self.driver, &self.client, &self.bridge, request),
         }
+    }
+
+    /// Sign in from the saved session the user asked for: finding none is said.
+    pub fn restore(&mut self) {
+        self.restore_saved(true);
+    }
+
+    /// Sign in from the saved session as the app starts: finding none is the normal first
+    /// launch, so it is not shown as an error.
+    pub fn restore_at_start(&mut self) {
+        self.restore_saved(false);
+    }
+
+    #[tracing::instrument(name = "client_bridge.restore", skip(self))]
+    fn restore_saved(&mut self, asked: bool) {
+        self.driver.start(&self.client);
+        if !self.shown.is_signed_out() {
+            return;
+        }
+        let Some(session) = self.driver.take_signed_out() else {
+            return;
+        };
+        self.bridge.spawn(
+            self.client.1.restore(session),
+            move |slot, world: &mut World| {
+                // Finding nothing saved is the normal first launch; only a restore the user
+                // asked for says so.
+                let nothing_saved = matches!(slot, SessionSlot::SignedOut(_))
+                    && world
+                        .resource::<ClientHandle>()
+                        .1
+                        .session()
+                        .snapshot()
+                        .state
+                        == SessionState::SignedOut;
+                world.resource_mut::<SessionDriver>().slot = Some(slot);
+                if asked && nothing_saved {
+                    world.resource_mut::<SignInError>().0 = Some(SessionFailure::NoSavedSession);
+                }
+            },
+        );
     }
 }
 
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-#[tracing::instrument(name = "client_bridge.restore", skip_all)]
+// Until the panels call [`SessionControl`] themselves, the request messages are forwarded to it.
+pub fn handle_sign_in(
+    mut requests: ResMut<Messages<SignInRequested>>,
+    mut control: SessionControl,
+) {
+    // Taking the requests out of the queue gives this system their one ownership; the
+    // password is moved, never cloned.
+    for SignInRequested(request) in requests.drain() {
+        control.sign_in_password(request);
+    }
+}
+
+pub fn handle_sso_sign_in(
+    mut requests: MessageReader<SsoSignInRequested>,
+    mut control: SessionControl,
+) {
+    for SsoSignInRequested(request) in requests.read() {
+        control.sign_in_sso(request.clone());
+    }
+}
+
 pub fn handle_restore(
     mut requests: MessageReader<RestoreRequested>,
     mut automatic: MessageReader<AutoRestoreRequested>,
-    auth: Res<AuthState>,
-    mut driver: ResMut<SessionDriver>,
-    client: Res<ClientHandle>,
-    bridge: Res<AsyncBridge>,
+    mut control: SessionControl,
 ) {
     let asked = requests.read().count() > 0;
     let started = automatic.read().count() > 0;
-    if !(asked || started) || !matches!(*auth, AuthState::SignedOut) {
-        return;
+    if asked {
+        control.restore();
+    } else if started {
+        control.restore_at_start();
     }
-    let Some(session) = driver.take_signed_out() else {
-        return;
-    };
-    bridge.spawn(client.1.restore(session), move |slot, world: &mut World| {
-        // Finding nothing saved is the normal first launch; only a restore the user asked
-        // for says so.
-        let nothing_saved = matches!(slot, SessionSlot::SignedOut(_))
-            && world
-                .resource::<ClientHandle>()
-                .1
-                .session()
-                .snapshot()
-                .state
-                == SessionState::SignedOut;
-        world.resource_mut::<SessionDriver>().slot = Some(slot);
-        if asked && nothing_saved {
-            world.resource_mut::<SignInError>().0 = Some(SessionFailure::NoSavedSession);
-        }
-    });
 }
 
 // Bevy systems take their parameters by value.

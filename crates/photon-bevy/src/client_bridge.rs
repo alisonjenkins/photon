@@ -5,9 +5,8 @@
 //! updates the state resources ([`AuthState`], [`RoomOpenState`]) that the
 //! panels read. Nothing here holds a lock or waits.
 //!
-//! Secrets: the password travels only inside [`SignInRequested`], whose `Debug` hides it.
-//! The system that takes it owns it, moves it into the future, and the port drops (and so
-//! zeroes) it as soon as the client has it.
+//! Secrets: the password is moved into [`SessionControl::sign_in_password`], then into the
+//! future; the port drops (and so zeroes) it as soon as the client has it.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -49,6 +48,7 @@ pub use invites::{AnswerInviteRequested, InviteBridgePlugin};
 pub use mentions::follow_caret as follow_mention_caret;
 pub use receipts::{ReadReceiptBridgePlugin, ReadReceiptState};
 pub use rooms::RoomsMirrored;
+pub use session::SessionControl;
 pub use start_dm::{StartDmBridgePlugin, StartDmRequested};
 pub use typing::{SetTypingRequested, TypingBridgePlugin, TypingState};
 
@@ -233,6 +233,15 @@ impl SessionShown {
     #[must_use]
     pub const fn is_signed_in(&self) -> bool {
         matches!(self.0.state, SessionState::SignedIn)
+    }
+
+    /// Nobody is signed in and nothing is under way: a sign-in may start.
+    #[must_use]
+    pub const fn is_signed_out(&self) -> bool {
+        matches!(
+            self.0.state,
+            SessionState::SignedOut | SessionState::Failed(_)
+        )
     }
 
     /// A sign-in or a sign-out is under way; nothing may start another until it ends.
@@ -437,10 +446,10 @@ pub enum SsoPress {
 
 /// Decide a single sign-on press from the sign-in state and whether an attempt is waiting.
 #[must_use]
-pub const fn sso_press(auth: &AuthState, sso_running: bool) -> SsoPress {
-    match auth {
-        AuthState::SigningIn if sso_running => SsoPress::Replace,
-        AuthState::SigningIn | AuthState::SigningOut => SsoPress::Ignore,
+pub const fn sso_press(state: &SessionState, sso_running: bool) -> SsoPress {
+    match state {
+        SessionState::SigningIn if sso_running => SsoPress::Replace,
+        SessionState::SigningIn | SessionState::SigningOut => SsoPress::Ignore,
         _ => SsoPress::Start,
     }
 }
@@ -817,24 +826,25 @@ fn handle_delete_message(
 
 #[cfg(test)]
 mod sso_press_tests {
-    use super::{AuthState, SsoPress, sso_press};
+    use super::{SsoPress, sso_press};
+    use photon_api::session::SessionState;
 
     #[test]
     fn a_press_when_signed_out_starts_single_sign_on() {
-        assert_eq!(sso_press(&AuthState::SignedOut, false), SsoPress::Start);
+        assert_eq!(sso_press(&SessionState::SignedOut, false), SsoPress::Start);
     }
 
     /// A first press on the wrong server, or a closed browser tab, left the button dead until the
     /// five-minute wait ran out.
     #[test]
     fn a_press_while_single_sign_on_waits_on_the_browser_replaces_it() {
-        assert_eq!(sso_press(&AuthState::SigningIn, true), SsoPress::Replace);
+        assert_eq!(sso_press(&SessionState::SigningIn, true), SsoPress::Replace);
     }
 
     #[test]
     fn a_press_during_a_password_sign_in_or_a_sign_out_is_ignored() {
-        assert_eq!(sso_press(&AuthState::SigningIn, false), SsoPress::Ignore);
-        assert_eq!(sso_press(&AuthState::SigningOut, true), SsoPress::Ignore);
+        assert_eq!(sso_press(&SessionState::SigningIn, false), SsoPress::Ignore);
+        assert_eq!(sso_press(&SessionState::SigningOut, true), SsoPress::Ignore);
     }
 }
 
