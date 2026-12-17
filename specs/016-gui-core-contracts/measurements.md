@@ -407,3 +407,70 @@ MEASURE_FOOTPRINT_SH=$PWD/scripts/measure-footprint.sh XVFB=<path to Xvfb> \
   ./test-env/measure-footprint-call.py --bin-dir <dir with photon-headless and photon-bevy> \
   --out <dir> --only headless --secs 180
 ```
+
+## T042 SC-003 check: logic tests in the core (2026-12-17)
+
+SC-003 asks that at least 90% of the logic tests that built a windowless Bevy `App` run as
+core tests with no GUI toolkit, and that the core suite runs faster than those tests did.
+**The count half is not met. The speed half is.** T042 stays open.
+
+### Method
+
+- Baseline: `crates/elementium-app/tests` at 7523fe0d (the plan commit). 52 files built a Bevy
+  `App` (matched by `App::new()`, `MinimalPlugins`, `test_app(` or `build_app`, minus the
+  `support` helper), holding 401 tests. This matches the 52 in plan.md and research R13.
+- Today: `crates/photon-bevy/tests` and `crates/photon-core/tests` on origin/main 3c447df9.
+- Each Bevy test file was sorted by what its tests assert: `logic` (state, what reaches the
+  port, retries, keys, errors, persistence), `view` (nodes, layout, drawing, focus; R13 lets
+  these stay) or `harness` (plugin wiring, the test-control server). Each logic file was then
+  matched against `photon-core/tests`: `full` when every behaviour has a core test, `partial`,
+  or `none`. The sort was by test names and a read of the core tests; assertion bodies were
+  not all read, so a `partial` may be a `full`.
+
+### Result
+
+- 49 of the 52 files are still in `photon-bevy/tests` and still build a Bevy `App`. Only
+  `read_receipt_retry` and `ui_dm` are gone. The Bevy-App test count went from 401 to 415.
+- `photon-core/tests` holds 33 files and 209 tests. These are new contract tests written as
+  each slice moved its logic; they were added next to the Bevy tests, not moved from them.
+- Of the 20 baseline files that are not `ui_*` and test logic:
+
+| Coverage in `photon-core/tests` | Files |
+|---|---|
+| full (2) | `call_presence_feed`, `notifications` |
+| partial (10) | `call_camera_off`, `call_keys`, `call_keys_logs`, `call_leaver`, `call_mic_muted`, `call_owner`, `call_real_builder`, `call_reconnect`, `call_remote_media`, `call_ui` |
+| none (8) | `avatars`, `call_late_peer`, `call_membership_renewal`, `call_speakers`, `files`, `network_reconnect`, `passphrase`, `room_open_superseded` |
+
+  (`window_focus` and `session_control` are new since the baseline and not counted; both are
+  partial.)
+- Six `ui_*` files are mostly logic too: `ui_sync_banner` (retry delays), `ui_sign_out`
+  (sign-out and call leave), `ui_spaces` (entry filtering, unread badge), `ui_verify_user`
+  (verify-start choice), and partly `ui_links` and `ui_call_bar`.
+- View (`call_stage`, `call_tiles`, `share_indicator`, most `ui_*`) and harness
+  (`app_assembly`, `call_plugins`, `runtime`, `test_control`) files may stay by R13.
+- Share of baseline logic files now fully run as core tests: 2 of 20, 10%. Counting partial
+  as covered: 12 of 20, 60%. Both are under 90%.
+- Some `none` behaviours have unit tests inside `photon-core/src` or `photon-native/src`
+  (for example key rotation, download names, network change). SC-003 counts
+  `photon-core/tests`, so they are not counted here.
+
+### Speed
+
+Test run time only (the `finished in` of each test binary, summed; build time excluded),
+one run each, ali-desktop, load from other builds not controlled:
+
+| Suite | Binaries | Tests | Summed run time | Slowest binary |
+|---|---|---|---|---|
+| `cargo test -p photon-core --features fake` | 35 | 435 | 1.5 s | 1.3 s |
+| `cargo test -p photon-bevy --features fake,test-control --tests` | 88 | 1149 | 39.4 s | 8.1 s |
+
+The core suite includes its unit and doc tests; the Bevy suite includes its unit tests. The
+core is faster, as SC-003 asks, but the comparison is suite against suite rather than moved
+test against original test, because few tests moved.
+
+### What closing it would take
+
+Rewrite the logic tests in the `none` and `partial` files (and the six logic-heavy `ui_*`
+files) as `photon-core/tests` against `FakeCore`, then delete the Bevy copies, keeping a
+thin Bevy test only where it checks drawing. That is a decision for the spec owner: it is
+new work beyond the ticked migration tasks, or SC-003 could be reworded.
