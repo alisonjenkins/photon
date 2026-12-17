@@ -121,8 +121,8 @@ closes a PR; tasks between two PR markers land together.
 
 ## Phase 6: US4 - Misusing the core does not compile (P2)
 
-- [ ] T046 [P] [US4] trybuild cases in `photon-api/tests/ui/`: send while signed out; mute before join; `RoomId` as `EventId`; redact without `CanRedact`; GUI implementing `PhotonCore` (lands with the lane that adds each type)
-- [ ] T047 [P] [US4] Capability tokens `CanRedact`, `CanModerate`, `CanEditRoom` created from power levels in core, carried in rows
+- [x] T046 [P] [US4] trybuild cases in `photon-api/tests/ui/`: send while signed out; mute before join; `RoomId` as `EventId`; redact without `CanRedact`; GUI implementing `PhotonCore` (lands with the lane that adds each type)
+- [x] T047 [P] [US4] Capability tokens `CanRedact`, `CanModerate`, `CanEditRoom` created from power levels in core, carried in rows
 - [x] T048 [US4] SC-006: release-build check that contract calls are direct (`cargo asm` or a `#[inline]`/no-`dyn` audit test listing every `dyn` in `photon-api`, expected empty) **PR**
 
 ---
@@ -140,7 +140,7 @@ closes a PR; tasks between two PR markers land together.
 
 ## Phase 8: Step 14 - rename and completeness
 
-- [ ] T054 Rename `crates/elementium-app` to `crates/photon-bevy` (package, paths, justfile, CI, `check-*` scripts); move the `photon-headless` bin into a crate of its own, `crates/photon-headless` (R18), after T065 **PR**
+- [x] T054 Rename `crates/elementium-app` to `crates/photon-bevy` (package, paths, justfile, CI, `check-*` scripts); move the `photon-headless` bin into a crate of its own, `crates/photon-headless` (R18), after T065 **PR**
   - Headless half done as `crates/photon-headless`: a bin with the old flags (`--fake`, `--join`, `--exit-after`) that drives `photon-core` with no Bevy App. It restores the session, opens the room list and starts the call through `CallShared`, with `photon_native::real::RealCallBuilder` for real calls and the core's `FakePort::call_builder` for `--fake`. It wakes on `ui_wake` and the network watch, with timers only for `--exit-after` and the network settle. The smoke test moved with it; `check-crate-boundaries.sh` keeps bevy, winit, iced and wgpu out of the crate.
 - [x] T065 After T028 and T040: move the native call stack out of `photon-bevy` (`call/real.rs` `RealCallBuilder`, `devices`, `native_encoders`, `screen`, `stream_share`, `share/control`) into a back-end crate that every native binary wires the same way (R17, R18), so iced and the headless bin can join real calls **PR**
   - Done as `crates/photon-native`: those modules plus the Bevy-free `share/*` publish path move with their unit tests; photon-bevy re-exports each at its old path. The integration tests stay in photon-bevy over those re-exports. `check-crate-boundaries.sh` keeps bevy, winit, iced and wgpu out of the crate.
@@ -174,7 +174,7 @@ closes a PR; tasks between two PR markers land together.
 
 - [x] T062 [P] Update `docs/` architecture notes and the plan doc with the final crate map
   - Done: `docs/architecture/crates.md` holds the crate map (table, path-dependency graph, boundary rules) and is linked from the README; plan.md, research.md and quickstart.md now match it.
-- [ ] T063 [P] Remove any remaining Bevy-side logic found by `rg 'Res<|ResMut<' crates/photon-bevy/src` that is not drawing
+- [x] T063 [P] Remove any remaining Bevy-side logic found by `rg 'Res<|ResMut<' crates/photon-bevy/src` that is not drawing
 - [ ] T064 Final incremental mutation run across `photon-api` and `photon-core`; record caught percentage
 
 ## Dependencies
