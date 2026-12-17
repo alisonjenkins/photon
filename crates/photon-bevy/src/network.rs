@@ -11,21 +11,16 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 use bevy::prelude::*;
 use elementium_platform::{BoxAny, NetworkWatch};
+use photon_core::network::{NetworkSettle, Settle};
 
 use crate::call::controls::{CallControlMsg, CallControlRequest};
 use crate::client_bridge::{BridgeSet, ClientHandle, SessionShown};
 use crate::runtime::AsyncBridge;
 
-/// How long the network must stay unchanged before the app acts.
-///
-/// A switch arrives as a burst
-/// (an address goes, a route moves, the new address comes); reconnecting halfway through
-/// would only have to be done again.
-pub const SETTLE: Duration = Duration::from_secs(1);
+pub use photon_core::network::SETTLE;
 
 /// Watches the platform's network and reconnects sync and the call after a change.
 ///
@@ -66,8 +61,8 @@ pub struct NetworkChanges {
     heard: Arc<AtomicU64>,
     /// The count already seen by [`react_to_network_change`].
     seen: u64,
-    /// When the app acts, on the real clock, if the network stays put until then.
-    due: Option<Duration>,
+    /// The change waiting to settle, on the real clock.
+    settle: NetworkSettle,
     /// How many times the app has acted, for tests and the log.
     pub acted: u64,
 }
@@ -104,28 +99,25 @@ fn react_to_network_change(
     let heard = changes.heard.load(Ordering::Acquire);
     if heard != changes.seen {
         changes.seen = heard;
-        changes.due = Some(now.saturating_add(SETTLE));
+        changes.settle.changed(now);
     }
-    let Some(due) = changes.due else {
-        return;
-    };
-    if now < due {
-        if let Some(mut next) = next {
-            // Wake to act even if nothing else happens until then.
-            next.within(due.saturating_sub(now));
+    let remaining = match changes.settle.poll(now) {
+        Settle::Idle => return,
+        Settle::Wait(remaining) => remaining,
+        Settle::Settled => {
+            changes.acted = changes.acted.saturating_add(1);
+            let signed_in = shown.is_some_and(|shown| shown.is_signed_in());
+            photon_core::network::settled(signed_in);
+            if signed_in && let (Some(client), Some(bridge)) = (client, bridge) {
+                bridge.spawn(client.port().restart_sync(), |(), _world: &mut World| {});
+            }
+            // Reaches the call only while there is one; otherwise it is dropped.
+            calls.write(CallControlMsg::from(CallControlRequest::NetworkChanged));
+            return;
         }
-        return;
+    };
+    if let Some(mut next) = next {
+        // Wake to act even if nothing else happens until then.
+        next.within(remaining);
     }
-    changes.due = None;
-    changes.acted = changes.acted.saturating_add(1);
-    let signed_in = shown.is_some_and(|shown| shown.is_signed_in());
-    tracing::info!(
-        signed_in,
-        "the network settled after a change; reconnecting"
-    );
-    if signed_in && let (Some(client), Some(bridge)) = (client, bridge) {
-        bridge.spawn(client.port().restart_sync(), |(), _world: &mut World| {});
-    }
-    // Reaches the call only while there is one; otherwise it is dropped.
-    calls.write(CallControlMsg::from(CallControlRequest::NetworkChanged));
 }

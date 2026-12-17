@@ -25,13 +25,15 @@ just             # every other recipe
 
 | Path | What |
 |---|---|
-| `crates/photon-bevy` | The app: Bevy UI, calls, screen share |
+| `crates/photon-bevy` | The Bevy GUI: views, scene, XR |
+| `crates/photon-api`, `photon-core` | The GUI contract and the headless core behind it |
+| `crates/photon-native`, `photon-headless`, `photon-iced` | The native call stack, the no-window binary, and the iced GUI spike |
 | `crates/elementium-client` | The Matrix client, over matrix-rust-sdk |
-| `crates/elementium-webrtc`, `-media`, `-codec`, `-e2ee`, `-screen` | The native call stack |
+| `crates/elementium-webrtc`, `-media`, `-codec`, `-e2ee`, `-screen` | The native media and WebRTC back-ends |
 | `crates/elementium-matrixrtc` | MatrixRTC membership and SFU authorisation |
 | `frontend/tests`, `test-env` | The call harness: a local homeserver and SFU, with Element Web and Element Call participants as the far end |
 | `specs/` | Specs, plans and task lists |
-| `docs/` | Notes on observability and past investigations |
+| `docs/` | Notes on observability and past investigations; [crate map](docs/architecture/crates.md) |
 
 Crate names keep their old `elementium` prefix.
 

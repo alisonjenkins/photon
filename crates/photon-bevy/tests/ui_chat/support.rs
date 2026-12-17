@@ -56,6 +56,7 @@ pub const PASSWORD: &str = "correct horse battery staple";
 
 pub fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
     RoomSummary {
+        powers: elementium_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

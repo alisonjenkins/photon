@@ -76,6 +76,7 @@ const MINUTE_MS: u64 = 60_000;
 
 fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
     RoomSummary {
+        powers: elementium_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

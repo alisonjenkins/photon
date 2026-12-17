@@ -33,6 +33,7 @@ const JOINED: &str = "!joined:example.org";
 
 fn room(id: &str, name: &str, membership: Membership) -> RoomSummary {
     RoomSummary {
+        powers: elementium_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

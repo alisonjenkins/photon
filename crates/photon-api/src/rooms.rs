@@ -7,6 +7,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::capabilities::{CanEditRoom, CanModerate};
 use crate::ids::{RoomId, UserId};
 use crate::observable::{Observable, ObservableList};
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -57,6 +58,10 @@ pub struct RoomRow {
     pub call: Arc<[CallPerson]>,
     /// The row's place in the list, from 0. The list is already in this order.
     pub order_key: u32,
+    /// Present when the user may kick and ban people in the room.
+    pub moderate: Option<CanModerate>,
+    /// Present when the user may change the room's name and topic.
+    pub edit_room: Option<CanEditRoom>,
 }
 
 impl RoomRow {

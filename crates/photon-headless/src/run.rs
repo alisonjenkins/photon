@@ -14,13 +14,9 @@ use photon_api::session::{Session, SessionApi, SessionSlot, SignedIn, SignedOut}
 use photon_core::Core;
 use photon_core::call::controls::CallControlRequest;
 use photon_core::client_port::ClientPort;
+use photon_core::network::{NetworkSettle, Settle};
 use tokio::sync::Notify;
 use tokio::time::Instant;
-
-/// How long the network must stay unchanged before sync and the call reconnect. A switch
-/// arrives as a burst (an address goes, a route moves, the new one comes); acting halfway
-/// would only have to be done again.
-const SETTLE: Duration = Duration::from_secs(1);
 
 /// How long leaving the call at exit may take before the process goes anyway.
 const LEAVE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -72,9 +68,20 @@ pub async fn run<P>(
         deadline
     });
     let mut reported = None;
-    let mut settled_at = None;
+    let start = Instant::now();
+    let mut settle = NetworkSettle::default();
     report_call(&core, &mut reported);
     loop {
+        // Checked here so a settle that fell due while the loop was busy still runs.
+        let settle_at = match settle.poll(start.elapsed()) {
+            Settle::Idle => None,
+            Settle::Wait(remaining) => Instant::now().checked_add(remaining),
+            Settle::Settled => {
+                photon_core::network::settled(session.is_some());
+                reconnect(&core, session.is_some()).await;
+                None
+            }
+        };
         tokio::select! {
             () = wake.notified() => {
                 // The next change must wake the loop again.
@@ -84,11 +91,8 @@ pub async fn run<P>(
                 }
                 report_call(&core, &mut reported);
             }
-            () = network_changed.notified() => settled_at = Instant::now().checked_add(SETTLE),
-            () = until(settled_at) => {
-                settled_at = None;
-                reconnect(&core, session.is_some()).await;
-            }
+            () = network_changed.notified() => settle.changed(start.elapsed()),
+            () = until(settle_at) => {}
             () = until(deadline) => {
                 tracing::info!("exit-after reached; quitting");
                 break;
@@ -148,10 +152,6 @@ fn watch_network(
 
 /// Restart sync over the new network and tell the call, which reconnects.
 async fn reconnect<P: ClientPort + 'static>(core: &Core<P>, signed_in: bool) {
-    tracing::info!(
-        signed_in,
-        "the network settled after a change; reconnecting"
-    );
     if signed_in {
         core.port().restart_sync().await;
     }
