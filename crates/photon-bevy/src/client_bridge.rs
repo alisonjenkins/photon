@@ -206,6 +206,13 @@ pub struct SignInError(pub Option<SessionFailure>);
 pub struct SessionShown(SessionVm);
 
 impl SessionShown {
+    /// A shown session holding `vm`, for tests that fake the core's session.
+    #[cfg(any(test, feature = "test-control", feature = "fake"))]
+    #[must_use]
+    pub const fn from_vm(vm: SessionVm) -> Self {
+        Self(vm)
+    }
+
     #[must_use]
     pub const fn vm(&self) -> &SessionVm {
         &self.0
