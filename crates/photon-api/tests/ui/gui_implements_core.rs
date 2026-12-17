@@ -196,6 +196,14 @@ impl TimelineApi for Gui {
     fn load_older(&self) -> Option<BoxFuture<()>> {
         None
     }
+    fn react(
+        &self,
+        _: &Session<SignedIn>,
+        _: &photon_api::EventId,
+        _: &str,
+    ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
+        unimplemented!()
+    }
     fn redact(
         &self,
         _: &Session<SignedIn>,

@@ -617,6 +617,31 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         )
     }
 
+    fn react(
+        &self,
+        _session: &Session<SignedIn>,
+        event: &EventId,
+        key: &str,
+    ) -> BoxFuture<Result<(), TimelineError>> {
+        let Some(showing) = self.timeline.open() else {
+            return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
+        };
+        let toggled =
+            self.port
+                .toggle_reaction(showing.room.clone(), event.to_string(), key.to_owned());
+        Box::pin(
+            async move {
+                toggled.await.map_err(|error| {
+                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "reaction not changed");
+                    TimelineError::Failed {
+                        operation: "Reacting to the message",
+                    }
+                })
+            }
+            .instrument(tracing::info_span!("timeline.react")),
+        )
+    }
+
     #[tracing::instrument(name = "timeline.mark_read", skip(self))]
     fn mark_read(&self, now: Millis) -> MarkRead {
         match self.timeline.begin_receipt(now) {
