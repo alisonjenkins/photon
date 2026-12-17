@@ -167,4 +167,9 @@ exclude_globs = [
     "crates/elementium-web/src/time.rs",
     "crates/elementium-web/src/tracing_layer.rs",
     "crates/elementium-web/src/call_media/browser.rs",
+    # photon-api's contract module is test code: the generic suites that photon-core's tests
+    # run against FakeCore, built only with the `contract-tests` feature. A mutant there
+    # weakens a check rather than the code under test, so it is caught only if some
+    # implementation already breaks that contract.
+    "crates/photon-api/src/contract/**",
 ]
