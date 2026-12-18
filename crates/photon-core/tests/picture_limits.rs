@@ -9,10 +9,11 @@ use photon_core::picture::decode_within;
 
 fn source(width: u32, height: u32) -> image::RgbaImage {
     image::RgbaImage::from_fn(width, height, |x, y| {
+        let byte = |v: u32| u8::try_from(v & 0xff).expect("masked to a byte");
         image::Rgba([
-            (x.wrapping_mul(37) & 0xff) as u8,
-            (y.wrapping_mul(91) & 0xff) as u8,
-            (x.wrapping_add(y).wrapping_mul(13) & 0xff) as u8,
+            byte(x.wrapping_mul(37)),
+            byte(y.wrapping_mul(91)),
+            byte(x.wrapping_add(y).wrapping_mul(13)),
             255,
         ])
     })
