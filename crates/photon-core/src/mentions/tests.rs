@@ -180,3 +180,52 @@ fn one_read_runs_per_room_at_a_time() {
         Caret::Settled
     ));
 }
+
+#[test]
+fn a_caret_in_another_draft_opens_its_own_list_even_at_the_same_start() {
+    let shared = MentionsShared::new();
+    let first = DraftId::Composer(RoomId::new("!a:example.org"));
+    let second = DraftId::Composer(RoomId::new("!b:example.org"));
+    assert!(matches!(
+        shared.caret(&first, "@".into(), 1),
+        Caret::ReadMembers(_)
+    ));
+    assert!(matches!(
+        shared.caret(&second, "@".into(), 1),
+        Caret::ReadMembers(_)
+    ));
+}
+
+#[test]
+fn a_moved_at_sign_opens_its_list_again_once_the_read_has_ended() {
+    let shared = MentionsShared::new();
+    let room = RoomId::new("!a:example.org");
+    let id = DraftId::Composer(room.clone());
+    let own = UserId::new("@me:example.org");
+    assert!(matches!(
+        shared.caret(&id, "@".into(), 1),
+        Caret::ReadMembers(_)
+    ));
+    shared.members_read(&room, &own, Ok(Vec::new()));
+    assert!(matches!(
+        shared.caret(&id, "hi @".into(), 4),
+        Caret::ReadMembers(_)
+    ));
+}
+
+#[test]
+fn forgetting_a_draft_closes_its_list() {
+    let shared = MentionsShared::new();
+    let id = DraftId::Composer(RoomId::new("!a:example.org"));
+    shared.caret(&id, "@".into(), 1);
+    assert_eq!(shared.vm.snapshot().draft.as_ref(), Some(&id));
+    shared.forget(&id);
+    assert!(shared.vm.snapshot().draft.is_none());
+}
+
+#[test]
+fn a_query_of_exactly_the_longest_allowed_length_still_counts() {
+    let typed = "a".repeat(MAX_QUERY);
+    let text = format!("@{typed}");
+    assert_eq!(query(&text, text.len()), Some((0, text.len(), typed)));
+}

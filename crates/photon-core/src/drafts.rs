@@ -163,3 +163,53 @@ fn vm(text: &str, mentions: Vec<MentionSpan>) -> DraftVm {
         mentions: mentions.into(),
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::*;
+    use photon_api::{RoomId, UserId};
+
+    fn composer(room: &str) -> DraftId {
+        DraftId::Composer(RoomId::new(room))
+    }
+
+    fn mention(start: usize, end: usize, user: &str) -> DraftEdit {
+        DraftEdit::Mention(MentionSpan {
+            start,
+            end,
+            user: UserId::new(user),
+        })
+    }
+
+    #[test]
+    fn the_store_debug_counts_its_drafts_and_never_shows_their_text() {
+        let store = DraftStore::default();
+        assert_eq!(format!("{store:?}"), "DraftStore(0 drafts)");
+        store
+            .edit(
+                &composer("!room:example.org"),
+                DraftEdit::ReplaceAll("hello".to_owned()),
+            )
+            .expect("a draft is kept");
+        let shown = format!("{store:?}");
+        assert_eq!(shown, "DraftStore(1 drafts)");
+        assert!(!shown.contains("hello"));
+    }
+
+    #[test]
+    fn a_mention_starting_where_another_ends_is_not_an_overlap() {
+        let store = DraftStore::default();
+        let id = composer("!room:example.org");
+        store
+            .edit(&id, DraftEdit::ReplaceAll("hello world".to_owned()))
+            .expect("the text is kept");
+        store
+            .edit(&id, mention(0, 5, "@alice:example.org"))
+            .expect("the first mention is kept");
+        let vm = store
+            .edit(&id, mention(5, 11, "@bob:example.org"))
+            .expect("touching the first mention is not an overlap");
+        assert_eq!(vm.mentions.len(), 2);
+    }
+}
