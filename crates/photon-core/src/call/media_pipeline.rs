@@ -1670,6 +1670,24 @@ mod tests {
     }
 
     #[test]
+    fn a_video_stage_reports_its_encoder_and_holds_a_picture_only_while_it_has_one() {
+        let mut stage = VideoStage::new(CAMERA_VIDEO, fake());
+        assert_eq!(stage.encoder_kind(), None, "no encoder before a picture");
+        assert!(!stage.has_picture(), "no picture before one arrives");
+        stage.push(picture(64, 48).into(), Instant::now(), false, None);
+        assert_eq!(
+            stage.encoder_kind(),
+            Some(CodecImpl::Software {
+                codec: "fake".to_owned()
+            }),
+            "the encoder that made the picture is reported"
+        );
+        assert!(stage.has_picture(), "the picture is kept for a repeat");
+        stage.forget();
+        assert!(!stage.has_picture(), "a forgotten picture is gone");
+    }
+
+    #[test]
     fn screen_audio_with_an_unknown_channel_order_is_sent_as_mono() {
         let mut screen = AudioStage::new(SCREEN_AUDIO, fake());
         assert_eq!(screen.push(&buffer(3)).packets.len(), 1);
