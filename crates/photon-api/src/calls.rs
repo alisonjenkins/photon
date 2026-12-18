@@ -244,3 +244,40 @@ pub trait CallApi: Sized {
     /// Play `user`'s devices at `volume`.
     fn set_participant_volume(&self, call: &Call<Joined>, user: &UserId, volume: Volume);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_speaking_look_lights_the_edge_and_glows_as_its_name_says() {
+        let looks = [
+            (SpeakingLook::Glow, true, true),
+            (SpeakingLook::Edge, true, false),
+            (SpeakingLook::Off, false, false),
+        ];
+        for (look, edge, glow) in looks {
+            assert_eq!(look.lights_edge(), edge, "{look:?} edge");
+            assert_eq!(look.glows(), glow, "{look:?} glow");
+        }
+    }
+
+    #[test]
+    fn a_call_failure_says_what_went_wrong() {
+        let shown = [
+            (CallFailure::MembershipNotSent, "not told you are joining"),
+            (CallFailure::TokenRefused, "refused"),
+            (CallFailure::MediaServerUnreachable, "could not be reached"),
+            (
+                CallFailure::ReconnectGaveUp { attempts: 4 },
+                "after 4 tries",
+            ),
+            (CallFailure::Busy, "already in a call"),
+            (CallFailure::Unavailable, "not available"),
+        ];
+        for (failure, cause) in shown {
+            let text = failure.to_string();
+            assert!(text.contains(cause), "{failure:?}: {text}");
+        }
+    }
+}
