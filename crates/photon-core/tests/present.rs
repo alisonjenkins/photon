@@ -315,3 +315,44 @@ fn a_change_of_power_does_not_serve_the_row_built_before_it() {
     cache.set_redact_others(false);
     assert!(rows_reusing(&items, &mut cache)[0].redact.is_none());
 }
+
+#[test]
+fn a_deleted_message_says_so_and_is_a_message_row() {
+    let gone = event(
+        "g",
+        "bob",
+        ItemContent::Unsupported {
+            event_type: "redacted".to_owned(),
+        },
+    );
+    let rows = rows(&[item("g", gone)]);
+    assert_eq!(&*rows[0].body, "Message deleted.");
+    assert_eq!(rows[0].kind, RowKind::Message);
+}
+
+#[test]
+fn an_event_this_client_cannot_show_is_a_quiet_state_line() {
+    let cases = [
+        ("m.sticker", "alice sent a sticker"),
+        ("m.poll.start", "alice started a poll"),
+        ("m.beacon_info", "alice shared their live location"),
+        ("m.call.invite", "alice called"),
+        (
+            "org.example.custom",
+            "alice sent something Photon can't show yet",
+        ),
+    ];
+    for (event_type, said) in cases {
+        let other = event(
+            "u",
+            "alice",
+            ItemContent::Unsupported {
+                event_type: event_type.to_owned(),
+            },
+        );
+        let rows = rows(&[item("u", other)]);
+        assert_eq!(rows.len(), 1, "{event_type} is a row");
+        assert_eq!(&*rows[0].body, said, "{event_type}");
+        assert_eq!(rows[0].kind, RowKind::State, "{event_type}");
+    }
+}
