@@ -270,3 +270,16 @@ pub trait SessionApi: Sized {
     /// Check whether the homeserver has ended the session. Never blocks.
     fn poll_session_ended(&self, session: Session<SignedIn>) -> SessionPoll;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_of_a_password_names_the_type_and_hides_the_text() {
+        let password = Password::new("invented-hunter2".to_owned());
+        let shown = format!("{password:?}");
+        assert!(shown.contains("Password"), "{shown}");
+        assert!(!shown.contains("hunter2"), "{shown}");
+    }
+}

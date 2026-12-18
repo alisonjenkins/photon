@@ -416,6 +416,33 @@ mod tests {
         let shown = format!("{vm:?} {:?}", row("the secret plan"));
         assert!(!shown.contains("secret plan"), "{shown}");
         assert!(!shown.contains("Carol"), "{shown}");
+        assert!(shown.contains("TimelineVm"), "{shown}");
+        assert!(shown.contains("TimelineRow"), "{shown}");
+    }
+
+    #[test]
+    fn only_state_and_created_rows_are_room_notices() {
+        assert!(RowKind::State.is_state());
+        assert!(RowKind::Created.is_state());
+        assert!(!RowKind::Message.is_state());
+        assert!(!RowKind::Call.is_state());
+    }
+
+    #[test]
+    fn a_timeline_error_names_its_cause() {
+        assert!(
+            TimelineError::NoRoomOpen
+                .to_string()
+                .contains("Open a room")
+        );
+        let failed = TimelineError::Failed { operation: "Send" };
+        assert!(failed.to_string().contains("Send failed"));
+    }
+
+    #[test]
+    fn a_timeline_failure_says_the_timeline_is_out_of_date() {
+        let text = TimelineFailure::OutOfSync.to_string();
+        assert!(text.contains("Updating the timeline failed"), "{text}");
     }
 
     #[test]

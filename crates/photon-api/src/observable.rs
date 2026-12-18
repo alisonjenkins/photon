@@ -615,4 +615,81 @@ mod tests {
         list.remove(9).ok();
         assert_eq!(WAKES.load(Ordering::SeqCst), 0);
     }
+
+    #[test]
+    fn inserting_at_the_length_appends() {
+        let list = ObservableList::new(vec![1_u8], no_wake);
+        assert_eq!(list.insert(1, 2), Ok(1));
+        assert_eq!(&*list.snapshot(), &[1, 2]);
+    }
+
+    #[test]
+    fn an_edit_log_of_exactly_the_cap_keeps_every_diff() {
+        let list = ObservableList::new(vec![0_u32], no_wake);
+        for n in 0..MAX_RETAINED_DIFFS {
+            list.set(0, u32::try_from(n).unwrap_or(0)).ok();
+        }
+        let kept = list.diffs_since(0);
+        assert_eq!(kept.map(|diffs| diffs.len()), Some(MAX_RETAINED_DIFFS));
+
+        list.set(0, 9).ok();
+        assert!(list.diffs_since(0).is_none());
+        let kept = list.diffs_since(1);
+        assert_eq!(kept.map(|diffs| diffs.len()), Some(MAX_RETAINED_DIFFS));
+    }
+
+    #[test]
+    fn a_reconcile_log_of_exactly_the_cap_keeps_every_diff() {
+        let list = ObservableList::new(vec![0_u32, 0, 0, 0], no_wake);
+        for n in 1..=MAX_RETAINED_DIFFS {
+            list.reconcile(vec![u32::try_from(n).unwrap_or(0), 0, 0, 0]);
+        }
+        let kept = list.diffs_since(0);
+        assert_eq!(kept.map(|diffs| diffs.len()), Some(MAX_RETAINED_DIFFS));
+
+        list.reconcile(vec![0, 0, 0, 0]);
+        assert!(list.diffs_since(0).is_none());
+        let kept = list.diffs_since(1);
+        assert_eq!(kept.map(|diffs| diffs.len()), Some(MAX_RETAINED_DIFFS));
+    }
+
+    #[test]
+    fn debug_names_the_observable_and_its_version_but_not_its_value() {
+        let obs = Observable::new(String::from("hello secret room"), no_wake);
+        obs.publish(String::from("hello secret room"));
+        let text = format!("{obs:?}");
+        assert!(text.contains("Observable"), "{text}");
+        assert!(text.contains("version: 1"), "{text}");
+        assert!(!text.contains("secret"), "{text}");
+    }
+
+    #[test]
+    fn debug_names_the_list_and_its_version_but_not_its_rows() {
+        let list = ObservableList::new(vec![String::from("hello secret row")], no_wake);
+        list.insert(1, String::from("another secret row")).ok();
+        let text = format!("{list:?}");
+        assert!(text.contains("ObservableList"), "{text}");
+        assert!(text.contains("version: 1"), "{text}");
+        assert!(!text.contains("secret"), "{text}");
+    }
+
+    #[test]
+    fn list_operations_display_their_names() {
+        assert_eq!(ListOp::Insert.to_string(), "insert");
+        assert_eq!(ListOp::Remove.to_string(), "remove");
+        assert_eq!(ListOp::Set.to_string(), "set");
+    }
+
+    #[test]
+    fn a_list_error_names_the_operation_index_and_length() {
+        let error = ListError::IndexOutOfRange {
+            op: ListOp::Remove,
+            index: 7,
+            len: 3,
+        };
+        assert_eq!(
+            error.to_string(),
+            "cannot remove at index 7 of a list of 3 rows"
+        );
+    }
 }
