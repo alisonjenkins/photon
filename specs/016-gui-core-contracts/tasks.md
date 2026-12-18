@@ -76,7 +76,7 @@ closes a PR; tasks between two PR markers land together.
 - [x] T021 [US2] Contract test first: `photon-core/tests/runtime.rs` spawns work on the core executor and sees state published and `ui_wake` requested
 - [x] T022 [US2] Move `elementium-app/src/client_port/` to `photon-core/src/client_port/`; move `ui::links::{server_of, permalink}` into core; ids become newtypes at the port edge
 - [x] T023 [US2] Split `elementium-app/src/platform.rs`: `Executor`, call clock, session-meta IO to `photon-core/src/runtime.rs`; Bevy wiring stays
-- [ ] T024 [US2] `AsyncBridge` becomes a thin adapter forwarding to the core executor; delete its `FnOnce(&mut World)` path once no caller uses it
+- [x] T024 [US2] `AsyncBridge` becomes a thin adapter forwarding to the core executor; delete its `FnOnce(&mut World)` path once no caller uses it
 - [x] T025 [US2] **PR** Land step 3
 
 ### Step 4: settings (lane C, parallel with step 3)
