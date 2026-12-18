@@ -16,6 +16,11 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::text::EditableText;
+use elementium_client::fake::{FakeClient, Operation};
+use elementium_client::{
+    Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomSummary, SendState,
+    Sender, TimelineItem, UnreadCounts,
+};
 use photon_bevy::client_bridge::{
     ClientHandle, OpenRoomRequested, OutgoingState, SessionControl, TimelineState,
 };
@@ -28,11 +33,6 @@ use photon_bevy::ui::focus::{FocusStop, UiFocus};
 use photon_bevy::ui::paste::{
     ClipboardImages, ImagePasted, PastedImage, PendingAttachment, RemoveAttachment,
     attachment_label, from_file, from_rgba,
-};
-use elementium_client::fake::{FakeClient, Operation};
-use elementium_client::{
-    Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomSummary, SendState,
-    Sender, TimelineItem, UnreadCounts,
 };
 
 const USER: &str = "@tester1:example.org";
@@ -225,7 +225,12 @@ fn has_pending(w: &World) -> bool {
 
 /// What the room's timeline shows after the opening "hello": pictures as "[picture name]".
 fn sent(app: &App) -> Vec<String> {
-    app.world()
+    shown(app.world())
+}
+
+/// [`sent`], read from the world, for [`run_until`].
+fn shown(world: &World) -> Vec<String> {
+    world
         .resource::<TimelineState>()
         .items
         .iter()
@@ -341,7 +346,10 @@ fn enter_sends_the_picture_then_the_typed_text_and_clears_both() {
 
     tap(&mut app, &[KeyCode::Enter]);
 
-    assert!(run_until(&mut app, |w| w.resource::<OutgoingState>().sent == 1));
+    // The client accepts the text before its row reaches the timeline, so wait for the row.
+    assert!(run_until(&mut app, |w| w.resource::<OutgoingState>().sent
+        == 1
+        && shown(w).len() == 2));
     assert_eq!(sent(&app), ["[picture image.png]", "look at this"]);
     assert_eq!(pending(&app), None);
     assert_eq!(composer_text(&mut app), "");
