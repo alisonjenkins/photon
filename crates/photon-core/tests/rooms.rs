@@ -631,3 +631,36 @@ fn an_open_begun_before_a_sign_out_cannot_answer_a_newer_open() {
     assert!(gate.answer_oldest(Ok(())), "the second open is answered");
     drop(block_on(fresh));
 }
+
+#[test]
+fn a_room_id_needs_a_local_part_and_a_server() {
+    let (core, _entry) = core_over(&seeded());
+    assert!(core.parse_room_id("!room:example.org").is_ok());
+    assert!(core.parse_room_id("!:example.org").is_err());
+    assert!(core.parse_room_id("!room:").is_err());
+}
+
+#[test]
+fn a_created_room_keeps_the_name_it_was_given() {
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+
+    let created = block_on(core.create_room(
+        &session,
+        NewRoom {
+            name: "Planning".to_owned(),
+            ..NewRoom::default()
+        },
+    ))
+    .expect("the room is created");
+    core.poll_room_list(&session);
+
+    let name = core
+        .room_list()
+        .snapshot()
+        .iter()
+        .find(|row| row.id == created)
+        .map(|row| row.name.to_string());
+    assert_eq!(name.as_deref(), Some("Planning"));
+}
