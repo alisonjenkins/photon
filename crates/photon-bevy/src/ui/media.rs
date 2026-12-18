@@ -70,15 +70,6 @@ pub fn decode_within(bytes: &[u8], max_side: u32) -> Result<Image, DecodeError> 
 /// The bytes of a file, on their way from the client.
 pub(crate) type Fetched = Reply<Result<Vec<u8>, ClientPortError>>;
 
-/// Decode `bytes` into a texture no wider or taller than `max_side`, keeping its shape, using
-/// at most `max_bytes` of memory to decode.
-///
-/// # Errors
-/// As [`decode_within`], with `max_bytes` in place of 64 MiB.
-pub fn decode_bounded(bytes: &[u8], max_side: u32, max_bytes: u64) -> Result<Image, DecodeError> {
-    photon_core::picture::decode_bounded(bytes, max_side, max_bytes).map(into_texture)
-}
-
 fn into_texture(picture: image::DynamicImage) -> Image {
     Image::from_dynamic(picture, true, RENDER_ONLY)
 }
