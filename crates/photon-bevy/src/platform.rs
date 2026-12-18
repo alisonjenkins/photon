@@ -149,10 +149,12 @@ fn build_backends(id: &CorrelationId, secret_passphrase: Option<String>) -> Plat
             LiveKitCallMedia::default(),
             id.clone(),
         ))),
-        sounds: Some(crate::sounds::SoundBackend(Arc::new(Traced::new(
-            elementium_media::sound_effects::CpalSoundOutput::new(),
-            id.clone(),
-        )))),
+        sounds: Some(crate::sounds::SoundBackend(
+            photon_native::sounds::SoundPlayer::new(Arc::new(Traced::new(
+                elementium_media::sound_effects::CpalSoundOutput::new(),
+                id.clone(),
+            ))),
+        )),
         vault: None,
     }
 }

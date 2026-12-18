@@ -18,6 +18,7 @@ pub mod screen;
 #[cfg(target_os = "linux")]
 pub mod secrets;
 pub mod share;
+pub mod sounds;
 pub mod stream_share;
 
 /// Whether the desktop session is Wayland, from the two variables session managers set.
