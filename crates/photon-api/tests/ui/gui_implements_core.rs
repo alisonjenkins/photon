@@ -27,6 +27,7 @@ impl Sealed for Gui {}
 impl ShareApi for Gui {}
 // SettingsApi is implemented at the end of the file.
 impl SoundsApi for Gui {}
+// StringsApi is implemented at the end of the file.
 impl KeymapApi for Gui {}
 impl EventsApi for Gui {
     fn attach_events(&self, _: std::sync::Arc<dyn EventSink>) {}
@@ -304,5 +305,11 @@ impl CallApi for Gui {
         _: &photon_api::UserId,
         _: photon_api::Volume,
     ) {
+    }
+}
+
+impl photon_api::strings::StringsApi for Gui {
+    fn text(_: photon_api::strings::MessageId) -> &'static str {
+        ""
     }
 }

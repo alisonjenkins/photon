@@ -72,6 +72,7 @@ use photon_api::session::{
 use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
+use photon_api::strings::{MessageId, StringsApi};
 use photon_api::{DraftId, EventId, Observable, RoomId, UserId, Volume};
 use rooms::RoomsShared;
 #[cfg(feature = "fake")]
@@ -583,6 +584,11 @@ impl<P> SettingsApi for Core<P> {
     }
 }
 impl<P> SoundsApi for Core<P> {}
+impl<P> StringsApi for Core<P> {
+    fn text(id: MessageId) -> &'static str {
+        strings::text(id)
+    }
+}
 impl<P> KeymapApi for Core<P> {}
 impl<P> EventsApi for Core<P> {
     #[tracing::instrument(name = "events.attach", skip_all)]
