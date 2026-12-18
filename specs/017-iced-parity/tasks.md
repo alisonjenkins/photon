@@ -60,13 +60,12 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [ ] T024 [P] [US1] Call presence for the open room and unsupported-media notices per tile in `CallVm` (rows 72, 73)
 - [ ] T025 [P] [US1] `WatchVm` (controls calm while the mouse rests), from the `watch_calm` helper (row 76)
 - [ ] T026 [P] [US1] Settings page buttons as core settings actions (row 85)
-- [ ] T027 [P] [US7] Design tokens in `photon_api::style` (R8); Bevy's `ui/style.rs` reads them
 
 **Checkpoint**: `scripts/core-imports.allow` lists only Bevy's 3D-only files, or is empty.
 
 ## Phase 3: Chat in iced (US2) - dogfood parity, part 1
 
-- [ ] T028 [US2] iced shell (plan §6): islands layout, cards layer, theme from tokens, one module and `Message` sub-enum per area; waits for spec 016's iced settings PR
+- [ ] T028 [US2] iced shell (plan §6): the Bevy layout's areas (rail, rooms, timeline, call stage) and a cards layer on a plain iced theme, one module and `Message` sub-enum per area; waits for spec 016's iced settings PR
 - [ ] T029 [US2] iced starts with no flags on the real account through `photon_native::wire`; the test-account and fake back-ends stay as flags (row 3)
 - [ ] T030 [P] [US2] Room list rows through `RoomRowParts`: avatars, badges, lit mentions, call people (rows 11, 12, 13)
 - [ ] T031 [P] [US2] Spaces rail (row 14)
@@ -103,12 +102,9 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [ ] T057 [P] [US3] Share from OBS (row 70)
 - [ ] T058 [US2] [US3] **Dogfood parity check**, not a PR: the exploratory checklist's chat and call sections on iced with Alison's account on ali-desktop, a call with Element Call and one with Bevy, and the SC-005 measurements; results posted; this is a checkpoint, not the switch (Alison, 2026-12-18: switch only at full parity)
 
-## Phase 6: Look and layout (US7)
+## Phase 6: Layout (part of parity)
 
-- [ ] T060 [P] [US7] Signed-out screen: the prism as decided in Clarifications (row 9)
-- [ ] T061 [P] [US7] Resizable panels, hide the room list, narrow and portrait layouts with the rooms drawer (rows 20, 21)
-- [ ] T062 [P] [US7] Message arrival rise and channel-switch fade, frames only while running (row 31)
-- [ ] T063 [US7] Side-by-side screenshots against the redesign set in project files, at the same window sizes
+- [ ] T061 [P] [US2] Resizable panels, hide the room list, narrow and portrait layouts with the rooms drawer (rows 20, 21)
 
 ## Phase 7: Watch party (US5)
 
@@ -142,7 +138,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
   and T032 on T015; T034 on T002 and T014; T035 on T016; T036 on T012; T037 on T017; T040,
   T042, T043 on T018; T041 on T019; T044 on T014; T046 on T011 and T020; T047 on T013;
   T052 on T022; T053 on T003 and T024; T057 on T023; T065 on T025.
-- T028 before every iced drawing task; T027 before T028; T020 before T029 and T050.
+- T028 before every iced drawing task; T020 before T029 and T050.
 - T058 needs Phases 3 and 5. T080 needs Phases 3 to 9 (full parity). T081 needs every matrix row
   done or declined with a real reason.
 - T071 needs T070's answer.
@@ -157,3 +153,14 @@ With three build slots on ali-desktop:
 
 Small `[P]` contract tasks (T011, T012, T013, T017, T021, T023, T025, T026) fill gaps
 between the long ones in any lane.
+
+## Later: the look pass (US7, not part of full parity)
+
+Deferred by Alison (2026-12-18: "Plain iced theme for now"). Planned when parity is done, as
+its own small spec or an amendment here, starting with the blur and prism question.
+
+- [ ] T090 [US7] Design tokens in `photon_api::style` (R8); Bevy's `ui/style.rs` reads them
+- [ ] T091 [US7] iced theme from the tokens: floating islands, type scale, avatars, focus rings
+- [ ] T092 [US7] Signed-out screen with the Photon logo (row 9)
+- [ ] T093 [US7] Message arrival rise and channel-switch fade, frames only while running (row 31)
+- [ ] T094 [US7] Side-by-side screenshots against the redesign set in project files

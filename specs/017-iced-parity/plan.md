@@ -62,7 +62,7 @@ tasks, nearly all one PR each.
 | III. Tests first, shown to fail | Each contract task adds red contract-suite cases first; each iced task adds a red `iced_test` view test and its action-coverage entries first. Mutation runs on the diff only. |
 | IV. Secrets never logged | Recovery keys and passphrases cross as the existing zeroising types; message text stays out of `Debug` (as `TimelineRow` does). |
 | V. Memory safety | No new `unsafe` outside R1's import module; pure-Rust deps preferred. |
-| VI. Code stays easy to change | GUI-free wiring in `photon-native` (R7); the boundary ratchet (FR-002); design tokens as data (R8). |
+| VI. Code stays easy to change | GUI-free wiring in `photon-native` (R7); the boundary ratchet (FR-002); design tokens as data in the later look pass (R8). |
 | VII. Current protocol | No protocol change; edits, threads and files keep the client's existing Matrix forms. |
 
 ## Design
@@ -168,7 +168,6 @@ to them, deletes the Bevy-side logic, and shrinks the allowlist. Shapes, followi
 | Calls | device lists and choice in `CallVm`; room call presence; unsupported-media notices per tile; `WatchVm` (calm/idle) |
 | Share / OBS | OBS endpoint state on `ShareVm` |
 | Settings | page buttons (sign out, save diagnostics, telemetry target) as settings actions |
-| Style | `photon_api::style` tokens (R8) |
 
 ### 5. Shared native wiring (T020)
 
@@ -183,7 +182,8 @@ Alison's real account (row 3).
 
 Today `photon-iced` draws every built area in one column. T028 gives it the Bevy layout as
 2D islands: rail, rooms, timeline with composer, the call stage, and cards (dialogs,
-pickers, settings, viewer) over a dim layer, using the design tokens. Navigation state
+pickers, settings, viewer) over a dim layer, on a plain iced theme (Alison, 2026-12-18:
+the Photon look is a later pass). Navigation state
 (which card is open, which panel has focus) is GUI state and stays in iced. Each area
 lives in its own module with its own `Message` sub-enum, so lanes do not collide in one
 file: `shell.rs` only routes.
@@ -197,9 +197,9 @@ Event driven as now: the core's `ui_wake` becomes `Message::CoreChanged`; animat
 Phase 1 (ratchet, parts, actions)  ──►  Phase 2 contract tasks (parallel, per area)
                                             │
 T020 wiring ─► T029 real account            ├─► chat lane     T030–T046
-T027 tokens ─► T028 shell ─────────────────►├─► calls lane    T050–T057
+T028 shell ─────────────────────────────────►├─► calls lane    T050–T057
                                             ├─► crypto lane   T047–T048
-                                            └─► look lane     T060–T062
+                                            └─► layout        T061
                           dogfood checkpoint T058 (no switch yet)
                                             ├─► watch party   T065–T067
                                             ├─► GPU import    T070–T071 (after R1)
@@ -238,12 +238,10 @@ crates/photon-api/src/
 ├── media.rs           # MediaApi (T014)
 ├── navigation.rs      # rail, switcher, room steps (T015)
 ├── links.rs, emoji.rs # (T017, T019)
-└── style.rs           # design tokens (T027)
 crates/photon-core/src/   # implementations of each, Bevy-side logic moved here
 crates/photon-native/src/wire.rs  # shared platform wiring (T020)
 crates/photon-iced/src/
 ├── shell.rs           # routing only (T028)
-├── theme.rs           # tokens -> iced Theme (T028)
 ├── rooms/ timeline/ composer/ call/ share/ crypto/ settings/ cards/
 └── widgets/           # focusable_*, selectable text, emoji grid (T037, T041)
 scripts/check-crate-boundaries.sh, scripts/core-imports.allow  # (T001)

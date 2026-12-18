@@ -39,8 +39,8 @@ Two things stand in the way, and only the second is drawing:
 
 ## Scope: what "parity" means
 
-Parity is **functional and visual parity for everything a person can do or see in the Bevy
-GUI on a flat screen**, on every flat target spec 016 gave iced: Linux, Windows, macOS, the
+Parity is **functional parity for everything a person can do or see in the Bevy GUI on a
+flat screen**, on every flat target spec 016 gave iced: Linux, Windows, macOS, the
 BSDs, the browser, and later phones.
 
 Out of scope:
@@ -56,7 +56,7 @@ Out of scope:
 
 Priorities: **P1** is "dogfood parity", the checkpoint where chat and calls work in iced;
 **P2** completes parity, which is when Alison's daily client switches (Clarifications);
-**P3** retires the Bevy desktop build.
+**P3** retires the Bevy desktop build, and the look pass (US7) comes after parity.
 
 ### User Story 1 - Nothing Bevy draws is outside the contract (Priority: P1)
 
@@ -176,19 +176,18 @@ remote tile drawn by iced.
 
 ---
 
-### User Story 7 - It looks and moves like Photon (Priority: P2)
+### User Story 7 - It looks and moves like Photon (Priority: P3, later pass)
 
-iced uses the same design language as Bevy: the floating-islands layout, colours, type
-scale, spacing, radii, avatars, focus rings, the narrow and portrait layouts, resizable and
-hideable panels, message arrival and channel-switch fades. Every control is reachable by
-Tab and Shift+Tab and fires on Enter and Space (spec 016 R19).
+Deferred (Alison, 2026-12-18: "Plain iced theme for now"). Parity is functional first, on a
+plain iced theme. A later pass gives iced Photon's design language (the floating-islands
+look, colours, type scale, avatars, arrival and channel-switch animations), and how close
+to Bevy's frosted glass and animated prism it goes is decided then. Layout that changes what
+a person can do (resizable and hideable panels, narrow and portrait layouts) is functional
+and stays in parity (rows 20, 21). Keyboard reach stays in parity too: every control is a
+Tab stop that fires on Enter and Space (spec 016 R19).
 
-**Why this priority**: Alison chose this look in the redesign; a working but plain GUI is
-not one she will switch to. Some of it (blur, the 3D backdrop) costs GPU and battery, which
-is a choice for Alison (see Clarifications).
-
-**Independent Test**: the redesign screenshots in project files, retaken from iced at the
-same window sizes, side by side.
+**Not part of full parity**: rows 9 (signed-out backdrop) and 31 (arrival and fade
+animations) belong to this later pass, so they do not hold up the switch-over.
 
 ---
 
@@ -203,7 +202,7 @@ and iced runs on a phone-sized window with touch.
 
 ### User Story 9 - Switch over and retire the Bevy desktop GUI (Priority: P3)
 
-Once every row of the parity matrix is done (Stories 1 to 8), Alison's `photon-dev-hot`
+Once every row of the parity matrix is done (Stories 1 to 6 and 8), Alison's `photon-dev-hot`
 service runs iced, and the Bevy GUI stops building its desktop-only views (they become
 `Unsupported<VrOnly>`), so Bevy is the VR GUI only, and its 2D-only code is deleted.
 
@@ -247,7 +246,7 @@ service runs iced, and the Bevy GUI stops building its desktop-only views (they 
 - **FR-005**: Each GUI MUST have a test that drives every `UserAction` through the way in
   it names and checks that the fake core received the matching call.
 
-**Drawing (US2 to US7)**
+**Drawing (US2 to US6, US8)**
 
 - **FR-006**: iced MUST implement every row of the parity matrix, or decline it with a
   named `Reason` that is not `NotYetBuilt` once this spec is done.
@@ -263,8 +262,9 @@ service runs iced, and the Bevy GUI stops building its desktop-only views (they 
   R19; the clippy guard on raw widgets stays).
 - **FR-011**: iced MUST stay event driven: no frames between wake-ups beyond the backstop,
   no polling timers (spec 016 FR-004, SC-008).
-- **FR-012**: Design values (colours, type scale, spacing, radii, durations) MUST be
-  defined once, in `photon-api` as plain data, and read by both GUIs.
+- **FR-012**: Until the later look pass (US7), iced MUST use a plain iced theme and MUST
+  NOT copy Bevy's style values; when the look pass starts, design values are defined once
+  in `photon-api` as plain data and read by both GUIs.
 - **FR-013**: iced MUST implement `show_gpu_frame` with a real DMA-BUF import on Linux once
   its wgpu can (research R1), confining any `unsafe` to one module, to spec 011's bar.
 
@@ -286,7 +286,7 @@ service runs iced, and the Bevy GUI stops building its desktop-only views (they 
 - **`UserAction`**: the exhaustive list of what a user can ask the core to do.
 - **Way in**: how a GUI lets the user reach an action: a shortcut, a control or a menu entry.
 - **Wiring crate**: the GUI-free code both native binaries call to set up the platform.
-- **Design tokens**: the shared colours, type, spacing, radii and timings.
+- **Design tokens** (later look pass): the shared colours, type, spacing, radii and timings.
 
 ## Success Criteria *(mandatory)*
 
@@ -308,12 +308,11 @@ service runs iced, and the Bevy GUI stops building its desktop-only views (they 
 
 ## Clarifications
 
-### Open (asked 2026-12-18)
+### Session 2026-12-18
 
-- Q: How close to Bevy's glass look should iced be? Matching the frosted blur and the
-  animated prism backdrop costs GPU work every frame they are on screen.
-  -> [NEEDS CLARIFICATION] Recommended: same tokens, layout and avatars, translucent cards
-  without live blur, and a still image of the prism on the sign-in screen.
+- Q: How close to Bevy's glass look should iced be?
+  -> A (Alison, 2026-12-18): plain iced theme for now. Functional parity first; the Photon
+  look comes in a later pass (US7), where the blur and prism question is asked again.
 - Q: When does Alison's daily client switch from Bevy to iced?
   -> A (Alison, 2026-12-18): only at full parity. Dogfood parity (Stories 1 to 3) is a
   checkpoint, not the switch: `photon-dev-hot` keeps running Bevy until every parity matrix

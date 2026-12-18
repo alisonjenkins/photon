@@ -75,8 +75,8 @@ binaries call it; the Bevy-specific glue (turning a notification click into a Be
 stays in Bevy as a thin adapter. `photon-native` already names no GUI toolkit, and the
 boundary script keeps it that way.
 
-## R8. Design tokens (T027)
+## R8. Design tokens (later look pass, T090)
 
-Bevy's look lives in `ui/style.rs` (234 lines) plus constants in view files. T027 moves the
+Bevy's look lives in `ui/style.rs` (234 lines) plus constants in view files. T090 moves the
 values (not the Bevy types) into `photon-api::style` as plain data: colours as sRGB, sizes in
 logical pixels, durations in milliseconds. Each GUI converts them once into its own types.

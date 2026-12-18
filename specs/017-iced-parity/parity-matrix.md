@@ -29,7 +29,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 6 | Sync-lost banner with retry | `ui/sync_banner` | Port (`poll_sync_status`, `restart_sync`) + Helper (`sync_retry`) | – | T012, T036 |
 | 7 | Reconnect when the network changes | `network.rs` | Helper (`network`) + Platform | – | T020 |
 | 8 | Browser passphrase gate for the secret store | `ui/passphrase` | Helper (`passphrase`) | – | T013, T048 |
-| 9 | Signed-out backdrop and logo | `ui/backdrop`, `ui/logo` | Bevy (3D) | – | T060 (declined in 3D; 2D per decision) |
+| 9 | Signed-out backdrop and logo | `ui/backdrop`, `ui/logo` | Bevy (3D) | – | look pass T092 (not in parity) |
 
 ## Room list and navigation
 
@@ -61,7 +61,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 28 | Mark read while reading, focus aware | `client_bridge/receipts` | API | – | T034 |
 | 29 | Load older history, keep place | `ui/timeline/history` | API | – | T034 |
 | 30 | Who is typing | `ui/typing` | API | – | T034 |
-| 31 | Arrival rise and channel-switch fade | `ui/timeline/arrive` | Bevy | – | T062 |
+| 31 | Arrival rise and channel-switch fade | `ui/timeline/arrive` | Bevy | – | look pass T093 (not in parity) |
 | 32 | Mention highlight in messages | `ui/timeline` | API (`mentions_me`) | – | T034 |
 | 33 | Quoted reply line | `ui/reply` | API (`quote`) + Helper (`reply_label`) | – | T016, T035 |
 | 34 | Reaction chips, press to toggle | `ui/timeline` | API | – | T035 |
@@ -155,4 +155,5 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 93 rows. iced: 6 done (1, 2, 10, 22, 57, 59), 6 in part (3, 11, 43, 63, 86, 88), 1
 declined until research R1 (60), 80 not started. Contract: 45 rows are on the API already
 and can be drawn now; 48 need contract or wiring work first (Helper, Port, Bevy logic,
-Platform or Partial).
+Platform or Partial). Rows 9 and 31 belong to the later look pass (spec US7) and do not
+count towards full parity, so full parity is 91 rows.
