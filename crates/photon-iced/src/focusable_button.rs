@@ -49,11 +49,20 @@ impl<Message> FocusableButton<'_, Message> {
 
 impl<'a, Message: Clone + 'a> From<FocusableButton<'a, Message>> for Element<'a, Message> {
     fn from(value: FocusableButton<'a, Message>) -> Self {
-        Self::new(Ring {
-            content: value.button.into(),
-            message: value.message,
-        })
+        ring(value.button, value.message)
     }
+}
+
+/// Makes `content` a Tab stop that sends `message` on Enter or Space while it holds focus,
+/// ringed while it does. The focusable controls in [`crate::focusable_controls`] share it.
+pub(crate) fn ring<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    message: Message,
+) -> Element<'a, Message> {
+    Element::new(Ring {
+        content: content.into(),
+        message,
+    })
 }
 
 /// Whether the button holds keyboard focus.

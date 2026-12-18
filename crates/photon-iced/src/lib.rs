@@ -4,6 +4,7 @@
 
 pub mod call;
 pub mod focusable_button;
+pub mod focusable_controls;
 pub mod frontend;
 pub mod launch;
 pub mod room_list;
