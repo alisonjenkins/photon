@@ -25,9 +25,9 @@ use bevy::prelude::*;
 use bevy::text::EditableText;
 
 use crate::client_bridge::SessionControl;
-use crate::runtime::AsyncBridge;
+use crate::runtime::{AsyncBridge, Reply};
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
-use gate::{Gate, Mode, Stage, VaultPort};
+use gate::{Gate, Mode, Stage, VaultError, VaultPort};
 
 pub use gate::{PromptFields, PromptView, view_model};
 
@@ -47,6 +47,18 @@ pub struct VaultHandle(pub Arc<dyn VaultPort>);
 /// The prompt's state. Present exactly when [`VaultHandle`] was at start-up.
 #[derive(Resource, Debug, Default)]
 pub struct PassphraseGate(pub Gate);
+
+/// The store's answer still to come. The gate runs one request at a time, so there is at most
+/// one.
+#[derive(Resource, Debug, Default)]
+struct VaultAnswer(Option<Asked>);
+
+#[derive(Debug)]
+enum Asked {
+    Exists(Reply<Result<bool, VaultError>>),
+    Open(Reply<Result<(), VaultError>>),
+    Forget(Reply<Result<(), VaultError>>),
+}
 
 /// Ask for the form to be submitted: the button, or Enter in a field.
 #[derive(Message, Debug, Clone, Copy, Default)]
@@ -91,6 +103,10 @@ impl Plugin for PassphrasePlugin {
             .add_message::<RetryVault>()
             .add_systems(Startup, begin_gate)
             .add_systems(
+                First,
+                take_vault_answer.run_if(resource_exists::<PassphraseGate>),
+            )
+            .add_systems(
                 Update,
                 sync_gate_stops
                     .before(FocusSet)
@@ -114,13 +130,44 @@ impl Plugin for PassphrasePlugin {
 }
 
 /// Ask the store whether it exists; the answer moves the gate on.
-fn probe(vault: &VaultHandle, bridge: &AsyncBridge) {
-    bridge.spawn(vault.0.exists(), |answer, world: &mut World| {
-        if let Some(mut gate) = world.get_resource_mut::<PassphraseGate>() {
-            gate.0.probed(answer);
-            tracing::info!(stage = ?gate.0.stage(), "passphrase.probed");
-        }
-    });
+fn probe(vault: &VaultHandle, bridge: &AsyncBridge) -> VaultAnswer {
+    VaultAnswer(Some(Asked::Exists(bridge.request(vault.0.exists()))))
+}
+
+/// Hand the store's answer to the gate once it has come. Runs at the start of the frame, so
+/// the prompt shows the new stage in the frame the answer wakes.
+fn take_vault_answer(mut answer: ResMut<VaultAnswer>, mut gate: ResMut<PassphraseGate>) {
+    let Some(asked) = answer.0.as_mut() else {
+        return;
+    };
+    // A request dropped unanswered means the executor stopped, so the app is closing.
+    match asked {
+        Asked::Exists(reply) => match reply.try_take() {
+            Ok(None) => return,
+            Ok(Some(result)) => {
+                gate.0.probed(result);
+                tracing::info!(stage = ?gate.0.stage(), "passphrase.probed");
+            }
+            Err(_) => {}
+        },
+        Asked::Open(reply) => match reply.try_take() {
+            Ok(None) => return,
+            Ok(Some(result)) => {
+                gate.0.opened(result);
+                tracing::info!(stage = ?gate.0.stage(), "passphrase.opened");
+            }
+            Err(_) => {}
+        },
+        Asked::Forget(reply) => match reply.try_take() {
+            Ok(None) => return,
+            Ok(Some(result)) => {
+                gate.0.forgot(result);
+                tracing::info!(stage = ?gate.0.stage(), "passphrase.forgot");
+            }
+            Err(_) => {}
+        },
+    }
+    answer.0 = None;
 }
 
 // Bevy systems take their parameters by value.
@@ -134,7 +181,7 @@ fn begin_gate(
         return;
     };
     commands.insert_resource(PassphraseGate::default());
-    probe(&vault, &bridge);
+    commands.insert_resource(probe(&vault, &bridge));
 }
 
 // Bevy systems take their parameters by value.
@@ -194,6 +241,7 @@ fn submit_passphrase(
     mut submits: MessageReader<SubmitPassphrase>,
     mut fields: Query<(&PassphraseField, &mut EditableText)>,
     mut gate: ResMut<PassphraseGate>,
+    mut answer: ResMut<VaultAnswer>,
     vault: Res<VaultHandle>,
     bridge: Res<AsyncBridge>,
 ) {
@@ -216,12 +264,7 @@ fn submit_passphrase(
         input.clear();
     }
     let future = attempt.run(vault.0.as_ref());
-    bridge.spawn(future, |result, world: &mut World| {
-        if let Some(mut gate) = world.get_resource_mut::<PassphraseGate>() {
-            gate.0.opened(result);
-            tracing::info!(stage = ?gate.0.stage(), "passphrase.opened");
-        }
-    });
+    answer.0 = Some(Asked::Open(bridge.request(future)));
 }
 
 // Bevy systems take their parameters by value.
@@ -231,6 +274,7 @@ fn forget_saved_session(
     mut requests: MessageReader<ForgetSavedSession>,
     mut fields: Query<&mut EditableText, With<PassphraseField>>,
     mut gate: ResMut<PassphraseGate>,
+    mut answer: ResMut<VaultAnswer>,
     vault: Res<VaultHandle>,
     bridge: Res<AsyncBridge>,
 ) {
@@ -240,12 +284,7 @@ fn forget_saved_session(
     for mut input in &mut fields {
         input.clear();
     }
-    bridge.spawn(vault.0.forget(), |result, world: &mut World| {
-        if let Some(mut gate) = world.get_resource_mut::<PassphraseGate>() {
-            gate.0.forgot(result);
-            tracing::info!(stage = ?gate.0.stage(), "passphrase.forgot");
-        }
-    });
+    answer.0 = Some(Asked::Forget(bridge.request(vault.0.forget())));
 }
 
 // Bevy systems take their parameters by value.
@@ -253,11 +292,12 @@ fn forget_saved_session(
 fn retry_vault(
     mut requests: MessageReader<RetryVault>,
     mut gate: ResMut<PassphraseGate>,
+    mut answer: ResMut<VaultAnswer>,
     vault: Res<VaultHandle>,
     bridge: Res<AsyncBridge>,
 ) {
     if requests.read().count() > 0 && gate.0.retry() {
-        probe(&vault, &bridge);
+        *answer = probe(&vault, &bridge);
     }
 }
 
