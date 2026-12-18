@@ -7,7 +7,9 @@ use elementium_client::{
     NameChange, Reaction, ReplyQuote, RoomChange, SendState, Sender, TimelineItem,
 };
 use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus};
-use photon_core::present::{RowCache, format_day, format_time, rows, rows_for, rows_reusing};
+use photon_core::present::{
+    RowCache, format_day, format_time, preview, rows, rows_for, rows_reusing,
+};
 
 /// 2023-11-14T22:13:20Z, a Tuesday.
 const TIME: u64 = 1_700_000_000_000;
@@ -621,4 +623,19 @@ fn a_state_line_after_a_date_divider_keeps_a_later_call_apart() {
     ]);
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[2].kind, RowKind::Call);
+}
+
+#[test]
+fn a_preview_is_cut_only_when_it_is_longer_than_the_limit() {
+    assert_eq!(preview("abcde", 5), "abcde");
+    assert_eq!(preview("abcdef", 5), "abcde...");
+    assert_eq!(preview("first line\nsecond line", 80), "first line...");
+}
+
+#[test]
+fn a_cache_remembers_whether_others_messages_may_be_deleted() {
+    let mut cache = RowCache::default();
+    assert!(!cache.redact_others());
+    cache.set_redact_others(true);
+    assert!(cache.redact_others());
 }
