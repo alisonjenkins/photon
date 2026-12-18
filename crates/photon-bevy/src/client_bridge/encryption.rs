@@ -16,7 +16,7 @@ use photon_api::encryption::{EncryptionApi, EncryptionFailure, EncryptionVm, Ver
 use super::session::SessionDriver;
 use super::{BridgeSet, ClientHandle, SessionShown};
 use crate::client_port::VerificationCommand;
-use crate::runtime::{AsyncBridge, Reply, apply_completions};
+use crate::runtime::{AsyncBridge, Reply};
 
 pub use photon_api::encryption::{RecoveryBusy, VerificationSession};
 
@@ -110,8 +110,8 @@ impl Plugin for EncryptionBridgePlugin {
                     .chain()
                     .after(BridgeSet),
             )
-            // First, behind the completions: what a call finished is in the flows before any
-            // panel looks at them this frame, as when the completion wrote them itself.
+            // First, behind the session token's return: what a call finished is in the flows
+            // before any panel looks at them this frame.
             .add_systems(
                 First,
                 (
@@ -120,7 +120,7 @@ impl Plugin for EncryptionBridgePlugin {
                     mirror_encryption.in_set(EncryptionMirrorSet),
                 )
                     .chain()
-                    .after(apply_completions),
+                    .after(super::session::take_session_token),
             );
     }
 }
