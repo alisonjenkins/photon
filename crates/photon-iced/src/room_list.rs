@@ -25,6 +25,18 @@ impl RoomListView for RoomListArea {
 }
 
 impl RoomListArea {
+    /// The rows last shown, in list order.
+    #[must_use]
+    pub fn rows(&self) -> &[RoomRow] {
+        &self.rows
+    }
+
+    /// The rooms view-model last shown.
+    #[must_use]
+    pub const fn state(&self) -> &RoomsVm {
+        &self.state
+    }
+
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         let mut list = column![text("Rooms").size(18)].spacing(4).width(220);
