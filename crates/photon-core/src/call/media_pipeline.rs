@@ -1704,6 +1704,25 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_of_a_new_size_starts_an_encoder_at_that_size() {
+        let mut stage = VideoStage::new(CAMERA_VIDEO, fake());
+        let now = Instant::now();
+        assert!(
+            !stage
+                .push(picture(64, 48).into(), now, false, None)
+                .packets
+                .is_empty()
+        );
+        let out = stage.push(picture(96, 48).into(), now, false, None);
+        assert_eq!(out.failed, 0, "the encoder kept its old size");
+        assert!(
+            !out.packets.is_empty(),
+            "a picture of a new size was not sent"
+        );
+        assert_eq!(stage.size, (96, 48));
+    }
+
+    #[test]
     fn a_raw_picture_with_fewer_bytes_than_its_size_is_failed_and_not_encoded() {
         let mut stage = VideoStage::new(CAMERA_VIDEO, fake());
         let short = VideoFrame {
