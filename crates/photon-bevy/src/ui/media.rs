@@ -16,7 +16,6 @@ use photon_api::Observable;
 use photon_api::media::{MediaApi, MediaKey, Picture, PictureSize, PictureState};
 
 use crate::client_bridge::{BridgeSet, ClientHandle};
-use crate::client_port::ClientPortError;
 use crate::runtime::{AsyncBridge, Reply};
 use crate::ui::timeline::{Attachment, TimelineView};
 
@@ -66,9 +65,6 @@ pub use photon_core::picture::DecodeError;
 pub fn decode_within(bytes: &[u8], max_side: u32) -> Result<Image, DecodeError> {
     photon_core::picture::decode_within(bytes, max_side).map(into_texture)
 }
-
-/// The bytes of a file, on their way from the client.
-pub(crate) type Fetched = Reply<Result<Vec<u8>, ClientPortError>>;
 
 fn into_texture(picture: image::DynamicImage) -> Image {
     Image::from_dynamic(picture, true, RENDER_ONLY)
