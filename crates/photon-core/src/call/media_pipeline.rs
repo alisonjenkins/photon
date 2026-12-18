@@ -2247,4 +2247,19 @@ mod tests {
     fn a_wide_screen_keeps_its_aspect_ratio_when_capped() {
         announced_equals_encoded(TrackKind::Screen, (3440, 1440), (1920, 804));
     }
+
+    #[test]
+    fn a_repeating_track_looks_again_one_frame_interval_later_and_a_camera_waits() {
+        let looked = Instant::now();
+        assert_eq!(
+            CAMERA_VIDEO.next_look(looked),
+            None,
+            "a camera waits for its source"
+        );
+        assert_eq!(
+            SCREEN_VIDEO.next_look(looked),
+            Some(looked + SCREEN_VIDEO.frame_interval()),
+            "a screen looks again one frame interval later"
+        );
+    }
 }
