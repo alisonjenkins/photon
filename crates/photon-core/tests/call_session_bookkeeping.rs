@@ -165,11 +165,7 @@ impl MediaSession for SpySession {
     }
 
     fn set_participant_identities(&self, identities: Vec<(String, ParticipantId)>) {
-        self.log
-            .identities
-            .lock()
-            .unwrap()
-            .push(identities.clone());
+        self.log.identities.lock().unwrap().push(identities.clone());
         self.inner.set_participant_identities(identities);
     }
 }
@@ -274,7 +270,10 @@ async fn the_local_preview_of_a_kind_is_the_last_one_given_for_it() {
 #[tokio::test]
 async fn the_media_writer_comes_from_the_media_session_once_joined() {
     let (mut session, _handles) = rig(Vec::new());
-    assert!(session.media_writer().is_none(), "no writer before the join");
+    assert!(
+        session.media_writer().is_none(),
+        "no writer before the join"
+    );
 
     session.join(NOW).await.unwrap();
 
@@ -389,10 +388,7 @@ async fn forgetting_a_participant_reports_only_when_something_was_dropped() {
         session.forget(&alice()),
         "alice's track was held, so something was dropped"
     );
-    assert!(
-        !session.forget(&alice()),
-        "alice has nothing left to drop"
-    );
+    assert!(!session.forget(&alice()), "alice has nothing left to drop");
     assert_eq!(
         subscribed_users(&session),
         vec![BOB.to_owned()],
