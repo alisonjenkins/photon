@@ -5,6 +5,7 @@
 use iced::Element;
 use iced::widget::{column, row};
 use photon_api::Frontend;
+use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
     RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
@@ -163,5 +164,92 @@ impl Frontend for IcedFrontend {
 
     fn keymap(&mut self) -> &mut Self::Keymap {
         &mut self.keymap
+    }
+
+    // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
+    #[deny(clippy::wildcard_enum_match_arm)]
+    fn way_in(action: UserAction) -> WayIn {
+        let control = |name| WayIn::Control(ControlId::new(name));
+        match action {
+            UserAction::SignInPassword => control("sign_in.password"),
+            UserAction::SignInSso => control("sign_in.sso"),
+            UserAction::CancelSignIn => control("sign_in.cancel"),
+            UserAction::OpenRoom => control("room_list.row"),
+            UserAction::OpenSettings => control("settings.open"),
+            UserAction::EditSetting => control("settings.row"),
+            UserAction::SignOut
+            | UserAction::NextRoom
+            | UserAction::PreviousRoom
+            | UserAction::NextUnreadRoom
+            | UserAction::PreviousUnreadRoom
+            | UserAction::OpenSwitcher
+            | UserAction::ToggleRoomList
+            | UserAction::CreateRoom
+            | UserAction::StartDm
+            | UserAction::AcceptInvite
+            | UserAction::DeclineInvite
+            | UserAction::EditDraft
+            | UserAction::PickMention
+            | UserAction::Send
+            | UserAction::Reply
+            | UserAction::Edit
+            | UserAction::Delete
+            | UserAction::React
+            | UserAction::OpenThread
+            | UserAction::AttachFile
+            | UserAction::PastePicture
+            | UserAction::SaveFile
+            | UserAction::ViewPicture
+            | UserAction::CopyPermalink
+            | UserAction::OpenLink
+            | UserAction::LoadOlder
+            | UserAction::JoinOrLeaveCall
+            | UserAction::ToggleMicrophone
+            | UserAction::ToggleCamera
+            | UserAction::PickDevice
+            | UserAction::ToggleScreenShare
+            | UserAction::ToggleObsShare
+            | UserAction::NextShareAudio
+            | UserAction::FollowActiveTab
+            | UserAction::ToggleWatchChat
+            | UserAction::SetParticipantVolume
+            | UserAction::StartVerification
+            | UserAction::AnswerVerification
+            | UserAction::SetUpRecovery
+            | UserAction::RestoreRecovery
+            | UserAction::SaveDiagnostics
+            | UserAction::ShowShortcuts => WayIn::declined::<NotYetBuilt>(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use photon_api::frontend::Reason;
+
+    use super::*;
+
+    #[test]
+    fn iced_maps_what_it_draws_and_declines_the_rest_as_not_yet_built() {
+        let mapped: Vec<_> = UserAction::ALL
+            .iter()
+            .filter(|a| !matches!(IcedFrontend::way_in(**a), WayIn::Declined(_)))
+            .map(|a| a.name())
+            .collect();
+        assert_eq!(
+            mapped,
+            [
+                "SignInPassword",
+                "SignInSso",
+                "CancelSignIn",
+                "OpenRoom",
+                "OpenSettings",
+                "EditSetting"
+            ]
+        );
+        assert_eq!(
+            IcedFrontend::way_in(UserAction::Send),
+            WayIn::Declined(NotYetBuilt::WHY)
+        );
     }
 }

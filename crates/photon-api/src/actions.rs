@@ -1,0 +1,228 @@
+//! Everything a user can ask the core to do, and where each GUI lets them ask (spec 017).
+//!
+//! [`UserAction`] is exhaustive inside the workspace. [`Frontend::way_in`] must answer for
+//! every one with a [`WayIn`], so a new action fails to build in every GUI until each says
+//! how its user reaches it, or declines with a [`Reason`].
+//!
+//! [`Frontend::way_in`]: crate::Frontend::way_in
+
+use crate::frontend::Reason;
+use crate::keymap::Action as KeyAction;
+
+macro_rules! user_actions {
+    ($($(#[$doc:meta])* $name:ident),+ $(,)?) => {
+        /// Everything a user can ask the core to do.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum UserAction {
+            $($(#[$doc])* $name,)+
+        }
+
+        impl UserAction {
+            /// Every action, in the order they are declared.
+            pub const ALL: &'static [Self] = &[$(Self::$name,)+];
+
+            /// The variant's name, for logs and coverage reports.
+            #[must_use]
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Self::$name => stringify!($name),)+
+                }
+            }
+        }
+    };
+}
+
+user_actions! {
+    // Session.
+    /// Send the sign-in form with a password.
+    SignInPassword,
+    /// Sign in through the homeserver's single sign-on.
+    SignInSso,
+    /// Stop a single sign-on that waits on the browser.
+    CancelSignIn,
+    /// Sign out of the account.
+    SignOut,
+    // Rooms.
+    /// Pick a room in the list.
+    OpenRoom,
+    /// Step to the next room in the list.
+    NextRoom,
+    /// Step to the previous room in the list.
+    PreviousRoom,
+    /// Step to the next room with unread messages.
+    NextUnreadRoom,
+    /// Step to the previous room with unread messages.
+    PreviousUnreadRoom,
+    /// Open the quick room switcher.
+    OpenSwitcher,
+    /// Show or fold the room list.
+    ToggleRoomList,
+    /// Create a room.
+    CreateRoom,
+    /// Start a direct chat.
+    StartDm,
+    /// Accept an invitation.
+    AcceptInvite,
+    /// Decline an invitation.
+    DeclineInvite,
+    // Timeline and composer.
+    /// Type into the composer or edit its draft.
+    EditDraft,
+    /// Pick a person from the mention list.
+    PickMention,
+    /// Send the draft.
+    Send,
+    /// Reply to a message.
+    Reply,
+    /// Edit a sent message.
+    Edit,
+    /// Delete a message.
+    Delete,
+    /// React to a message.
+    React,
+    /// Open a message's thread.
+    OpenThread,
+    /// Attach a file to the draft.
+    AttachFile,
+    /// Paste a picture into the draft.
+    PastePicture,
+    /// Save a file or picture from the timeline.
+    SaveFile,
+    /// View a picture full size.
+    ViewPicture,
+    /// Copy a message's permalink.
+    CopyPermalink,
+    /// Open a link in a message.
+    OpenLink,
+    /// Load older history.
+    LoadOlder,
+    // Calls and sharing.
+    /// Join the open room's call, go back to it, or leave it.
+    JoinOrLeaveCall,
+    /// Mute or unmute the microphone.
+    ToggleMicrophone,
+    /// Turn the camera on or off.
+    ToggleCamera,
+    /// Open the device picker.
+    PickDevice,
+    /// Share a screen or window, or stop.
+    ToggleScreenShare,
+    /// Share what OBS streams, or stop.
+    ToggleObsShare,
+    /// Step to the next share audio source.
+    NextShareAudio,
+    /// Follow the active browser tab while sharing.
+    FollowActiveTab,
+    /// Show or fold the chat while a screen is watched.
+    ToggleWatchChat,
+    /// Set how loud one participant is, for the user only.
+    SetParticipantVolume,
+    // Encryption.
+    /// Start verifying this device or another user.
+    StartVerification,
+    /// Answer a verification step.
+    AnswerVerification,
+    /// Set up recovery.
+    SetUpRecovery,
+    /// Restore from a recovery key.
+    RestoreRecovery,
+    // App.
+    /// Open the settings.
+    OpenSettings,
+    /// Change one setting.
+    EditSetting,
+    /// Save the diagnostics file.
+    SaveDiagnostics,
+    /// Show the shortcuts card.
+    ShowShortcuts,
+}
+
+/// A button, field or menu entry a GUI's tests can find, named by the GUI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ControlId(&'static str);
+
+impl ControlId {
+    #[must_use]
+    pub const fn new(name: &'static str) -> Self {
+        Self(name)
+    }
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        self.0
+    }
+}
+
+/// Where a GUI lets the user ask for an action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WayIn {
+    /// A chord from the core's keymap.
+    Shortcut(KeyAction),
+    /// A button or field.
+    Control(ControlId),
+    /// A menu and its entry.
+    Menu(ControlId, ControlId),
+    /// The GUI does not offer this; the string is a [`Reason::WHY`].
+    Declined(&'static str),
+}
+
+impl WayIn {
+    /// A decline for the given reason.
+    #[must_use]
+    pub const fn declined<R: Reason>() -> Self {
+        Self::Declined(R::WHY)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+    use crate::frontend::NotYetBuilt;
+
+    #[test]
+    fn every_action_has_a_distinct_name_and_is_listed_once() {
+        let names: HashSet<_> = UserAction::ALL.iter().map(|a| a.name()).collect();
+        assert_eq!(names.len(), UserAction::ALL.len());
+        let unique: HashSet<_> = UserAction::ALL.iter().collect();
+        assert_eq!(unique.len(), UserAction::ALL.len());
+    }
+
+    #[test]
+    fn every_keymap_chord_has_an_action_of_the_same_name() {
+        let names: HashSet<_> = UserAction::ALL.iter().map(|a| a.name()).collect();
+        for chord in KeyAction::ALL {
+            let name = format!("{chord:?}");
+            // Keymap names that differ from the user-facing action are listed here.
+            let want = match name.as_str() {
+                "ShortcutsHelp" => "ShowShortcuts",
+                "StartChat" => "StartDm",
+                "Upload" => "AttachFile",
+                "JoinOrLeaveCall" => "JoinOrLeaveCall",
+                "DevicePicker" => "PickDevice",
+                "QuickSwitcher" => "OpenSwitcher",
+                "VerifyDevice" => "StartVerification",
+                "Recovery" => "SetUpRecovery",
+                "ToggleShareAudio" => "NextShareAudio",
+                other => other,
+            };
+            assert!(names.contains(want), "no UserAction for {name} ({want})");
+        }
+    }
+
+    #[test]
+    fn a_decline_carries_the_reason_text() {
+        assert_eq!(
+            WayIn::declined::<NotYetBuilt>(),
+            WayIn::Declined(NotYetBuilt::WHY)
+        );
+    }
+
+    #[test]
+    fn control_ids_compare_by_name() {
+        assert_eq!(ControlId::new("a"), ControlId::new("a"));
+        assert_ne!(ControlId::new("a"), ControlId::new("b"));
+        assert_eq!(ControlId::new("a").name(), "a");
+    }
+}

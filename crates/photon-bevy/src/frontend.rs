@@ -6,7 +6,9 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Local, Res, Resource};
 use photon_api::Frontend;
+use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::calls::CallVm;
+use photon_api::keymap::Action as Chord;
 use photon_api::rooms::{RoomRow, RoomsVm};
 use photon_api::settings::Page;
 
@@ -205,6 +207,100 @@ impl Frontend for BevyFrontend {
 
     fn keymap(&mut self) -> &mut Self::Keymap {
         &mut self.keymap
+    }
+
+    // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
+    #[deny(clippy::wildcard_enum_match_arm)]
+    fn way_in(action: UserAction) -> WayIn {
+        let control = |name| WayIn::Control(ControlId::new(name));
+        match action {
+            UserAction::SignInPassword => control("sign_in.password"),
+            UserAction::SignInSso => control("sign_in.sso"),
+            UserAction::CancelSignIn => control("sign_in.cancel"),
+            UserAction::SignOut => WayIn::Shortcut(Chord::SignOut),
+            UserAction::OpenRoom => control("room_list.row"),
+            UserAction::NextRoom => WayIn::Shortcut(Chord::NextRoom),
+            UserAction::PreviousRoom => WayIn::Shortcut(Chord::PreviousRoom),
+            UserAction::NextUnreadRoom => WayIn::Shortcut(Chord::NextUnreadRoom),
+            UserAction::PreviousUnreadRoom => WayIn::Shortcut(Chord::PreviousUnreadRoom),
+            UserAction::OpenSwitcher => WayIn::Shortcut(Chord::QuickSwitcher),
+            UserAction::ToggleRoomList => WayIn::Shortcut(Chord::ToggleRoomList),
+            UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
+            UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
+            UserAction::AcceptInvite => control("room_list.accept_invite"),
+            UserAction::DeclineInvite => control("room_list.decline_invite"),
+            UserAction::EditDraft => control("composer.field"),
+            UserAction::PickMention => control("composer.mention"),
+            UserAction::Send => control("composer.send"),
+            UserAction::Reply => control("timeline.reply"),
+            UserAction::Edit => control("timeline.edit"),
+            UserAction::Delete => control("timeline.delete"),
+            UserAction::React => control("timeline.react"),
+            UserAction::OpenThread => control("timeline.thread"),
+            UserAction::AttachFile => WayIn::Shortcut(Chord::Upload),
+            UserAction::PastePicture => control("composer.paste_picture"),
+            UserAction::SaveFile => control("timeline.save_file"),
+            UserAction::ViewPicture => control("timeline.picture"),
+            UserAction::CopyPermalink => control("timeline.copy_link"),
+            UserAction::OpenLink => control("timeline.link"),
+            UserAction::LoadOlder => control("timeline.load_older"),
+            UserAction::JoinOrLeaveCall => WayIn::Shortcut(Chord::JoinOrLeaveCall),
+            UserAction::ToggleMicrophone => WayIn::Shortcut(Chord::ToggleMicrophone),
+            UserAction::ToggleCamera => WayIn::Shortcut(Chord::ToggleCamera),
+            UserAction::PickDevice => WayIn::Shortcut(Chord::DevicePicker),
+            UserAction::ToggleScreenShare => WayIn::Shortcut(Chord::ToggleScreenShare),
+            UserAction::ToggleObsShare => WayIn::Shortcut(Chord::ToggleObsShare),
+            UserAction::NextShareAudio => WayIn::Shortcut(Chord::ToggleShareAudio),
+            UserAction::FollowActiveTab => WayIn::Shortcut(Chord::FollowActiveTab),
+            UserAction::ToggleWatchChat => WayIn::Shortcut(Chord::ToggleWatchChat),
+            UserAction::SetParticipantVolume => WayIn::Menu(
+                ControlId::new("call.tile_menu"),
+                ControlId::new("call.tile_menu.volume"),
+            ),
+            UserAction::StartVerification => WayIn::Shortcut(Chord::VerifyDevice),
+            UserAction::AnswerVerification => control("verification.answer"),
+            UserAction::SetUpRecovery => WayIn::Shortcut(Chord::Recovery),
+            UserAction::RestoreRecovery => control("recovery.restore"),
+            UserAction::OpenSettings => WayIn::Shortcut(Chord::OpenSettings),
+            UserAction::EditSetting => control("settings.row"),
+            UserAction::SaveDiagnostics => WayIn::Shortcut(Chord::SaveDiagnostics),
+            UserAction::ShowShortcuts => WayIn::Shortcut(Chord::ShortcutsHelp),
+        }
+    }
+}
+
+#[cfg(test)]
+mod way_in_tests {
+    use std::collections::HashSet;
+
+    use photon_api::keymap::Action as Chord;
+
+    use super::*;
+
+    #[test]
+    fn bevy_declines_no_action() {
+        for action in UserAction::ALL {
+            let way = BevyFrontend::way_in(*action);
+            assert!(
+                !matches!(way, WayIn::Declined(_)),
+                "{} is declined",
+                action.name()
+            );
+        }
+    }
+
+    #[test]
+    fn every_keymap_chord_is_the_way_in_to_some_action() {
+        let used: HashSet<_> = UserAction::ALL
+            .iter()
+            .filter_map(|a| match BevyFrontend::way_in(*a) {
+                WayIn::Shortcut(chord) => Some(chord),
+                WayIn::Control(_) | WayIn::Menu(..) | WayIn::Declined(_) => None,
+            })
+            .collect();
+        for chord in Chord::ALL {
+            assert!(used.contains(&chord), "{chord:?} reaches no action");
+        }
     }
 }
 
