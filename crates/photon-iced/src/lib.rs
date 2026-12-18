@@ -8,6 +8,8 @@ pub mod focusable_button;
 pub mod focusable_controls;
 pub mod frontend;
 pub mod launch;
+pub mod layout;
+pub mod rail;
 pub mod room_list;
 pub mod settings;
 pub mod shell;

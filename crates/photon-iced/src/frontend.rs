@@ -3,7 +3,6 @@
 //! Each spike task replaces one area's `Unsupported<NotYetBuilt>` here with the real view.
 
 use iced::Element;
-use iced::widget::{column, row};
 use photon_api::Frontend;
 use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
@@ -11,6 +10,8 @@ use photon_api::frontend::{
 };
 
 use crate::call::CallArea;
+use crate::layout::{self, Areas};
+use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
 use crate::shell::Message;
@@ -24,6 +25,7 @@ type Unbuilt = Unsupported<NotYetBuilt>;
 #[derive(Debug, Default)]
 pub struct IcedFrontend {
     sign_in: SignInArea,
+    rail: RailArea,
     room_list: RoomListArea,
     timeline: TimelineArea,
     composer: Unbuilt,
@@ -92,14 +94,14 @@ impl IcedFrontend {
     /// Every built area, from the latest view-models it was shown.
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
-        column![
-            self.sign_in.view(),
-            row![self.room_list.view(), self.timeline.view()].spacing(16),
-            self.call.view(),
-            self.settings.view(),
-        ]
-        .spacing(8)
-        .into()
+        layout::arrange(Areas {
+            sign_in: self.sign_in.view(),
+            rail: self.rail.view(),
+            rooms: self.room_list.view(),
+            timeline: self.timeline.view(),
+            stage: self.call.view(),
+            settings: self.settings.view(),
+        })
     }
 
     /// The settings screen, for its own messages.
