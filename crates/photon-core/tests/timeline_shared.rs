@@ -1,0 +1,135 @@
+//! The open timeline's shared state: sync, stale history pages, pending sends, the
+//! moderation flag, focus and typing, with no Bevy and no network.
+#![cfg(feature = "fake")]
+#![allow(clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use elementium_client::ListDiff;
+use elementium_client::fake::FakeClient;
+use photon_api::session::{Session, SignedIn};
+use photon_api::timeline::{OutgoingMessage, OutgoingStatus, TimelineApi};
+use photon_core::FakeCore;
+use photon_core::client_port::{RoomsPort, TimelineUpdate};
+use support::{
+    block_on, fake_client, fake_core, fresh_signed_in, message_from_other, room_summary,
+};
+
+const ROOM: &str = "!room:example.org";
+const OTHER: &str = "!other:example.org";
+
+fn open_room() -> (FakeCore, FakeClient, Session<SignedIn>) {
+    let client = fake_client();
+    let _ = client
+        .clone()
+        .with_room(room_summary(ROOM), vec![message_from_other("$m0", "hello")]);
+    let core = fake_core(&client);
+    let session = fresh_signed_in(&core);
+    block_on(core.port().open_room(ROOM.to_owned())).expect("the room opens");
+    core.show_room(Some(ROOM));
+    core.pump();
+    (core, client, session)
+}
+
+fn reset(room: &str) -> TimelineUpdate {
+    TimelineUpdate {
+        room_id: room.to_owned(),
+        diffs: vec![ListDiff::Reset { values: Vec::new() }],
+    }
+}
+
+fn outgoing(core: &FakeCore) -> OutgoingStatus {
+    core.timeline().snapshot().outgoing.clone()
+}
+
+#[test]
+fn a_reset_marks_the_timeline_synced() {
+    let core = fake_core(&fake_client());
+    core.show_room(Some(ROOM));
+    assert!(!core.timeline_service().synced(), "synced before any reset");
+
+    core.timeline_service().apply_batch(reset(ROOM));
+
+    assert!(core.timeline_service().synced());
+}
+
+#[test]
+fn an_older_page_asked_for_before_the_room_was_shown_again_is_dropped() {
+    let core = fake_core(&fake_client());
+    core.show_room(Some(ROOM));
+    core.timeline_service().apply_batch(reset(ROOM));
+    let first = core
+        .timeline_service()
+        .begin_older()
+        .expect("history can be asked for");
+
+    core.show_room(Some(ROOM));
+    core.timeline_service().apply_batch(reset(ROOM));
+    let _second = core
+        .timeline_service()
+        .begin_older()
+        .expect("history can be asked for again");
+
+    core.timeline_service()
+        .older_done(&first, Ok(true), core.port());
+
+    assert!(
+        !core.timeline().snapshot().at_start,
+        "a page from the old showing marked the start reached"
+    );
+}
+
+#[test]
+fn a_pending_send_is_still_counted_after_showing_another_room() {
+    let (core, _, session) = open_room();
+    let sending = core.send(&session, OutgoingMessage::text("hello"));
+    assert_eq!(outgoing(&core).pending, 1);
+
+    core.show_room(Some(OTHER));
+
+    assert_eq!(outgoing(&core).pending, 1);
+    drop(sending);
+}
+
+#[test]
+fn the_moderation_flag_is_exactly_what_was_set() {
+    let core = fake_core(&fake_client());
+    let service = core.timeline_service();
+    assert!(
+        !service.redact_others(),
+        "an ordinary room starts unmoderated"
+    );
+
+    service.set_redact_others(true);
+    assert!(service.redact_others());
+
+    service.set_redact_others(false);
+    assert!(!service.redact_others());
+}
+
+#[test]
+fn refocusing_an_app_that_has_focus_leaves_the_line_where_it_was() {
+    let (core, _, _) = open_room();
+    core.focus_changed(true);
+
+    core.port()
+        .deliver(ROOM, message_from_other("$late", "hello"));
+    core.pump();
+
+    let vm = core.timeline().snapshot();
+    assert_eq!(
+        vm.new_messages, 0,
+        "a message after refocusing counted as new"
+    );
+    assert!(vm.new_messages_line.is_none());
+}
+
+#[test]
+fn typing_from_the_port_room_is_not_shown_once_another_room_is_shown() {
+    let (core, client, _) = open_room();
+    core.show_room(Some(OTHER));
+    client.set_others_typing(ROOM, &["@bob:example.org"]);
+    core.pump();
+
+    assert!(core.timeline().snapshot().typing.is_empty());
+}
