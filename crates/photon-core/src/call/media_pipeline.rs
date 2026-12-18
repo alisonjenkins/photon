@@ -1441,6 +1441,17 @@ mod tests {
 
     use super::*;
 
+    /// Serialises every test that binds a writer. The transport-change log uses one
+    /// process-wide tracing callsite; a parallel test that first hits it while the
+    /// log test's subscriber is installed can leave the log muted.
+    static BIND_GATE: Mutex<()> = Mutex::new(());
+
+    fn bind_gate() -> std::sync::MutexGuard<'static, ()> {
+        BIND_GATE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn fake() -> Arc<dyn CallEncoders> {
         Arc::new(FakeCallEncoders::new())
     }
@@ -1653,6 +1664,146 @@ mod tests {
     }
 
     #[test]
+    fn audio_at_another_rate_is_resampled_to_opus_and_48_khz_is_taken_as_it_is() {
+        // 10 ms at 24 kHz is 20 ms at 48 kHz: one Opus frame once resampled.
+        let quiet_24k = AudioFrame {
+            sample_rate: 24_000,
+            channels: 1,
+            data: vec![0.1; 480],
+            timestamp_us: 0,
+        };
+        let mut stage = AudioStage::new(MICROPHONE_AUDIO, fake());
+        assert_eq!(
+            stage.push(&quiet_24k).packets.len(),
+            1,
+            "24 kHz audio is resampled, then encoded"
+        );
+    }
+
+    #[test]
+    fn a_video_stage_reports_its_encoder_and_holds_a_picture_only_while_it_has_one() {
+        let mut stage = VideoStage::new(CAMERA_VIDEO, fake());
+        assert_eq!(stage.encoder_kind(), None, "no encoder before a picture");
+        assert!(!stage.has_picture(), "no picture before one arrives");
+        stage.push(picture(64, 48).into(), Instant::now(), false, None);
+        assert_eq!(
+            stage.encoder_kind(),
+            Some(CodecImpl::Software {
+                codec: "fake".to_owned()
+            }),
+            "the encoder that made the picture is reported"
+        );
+        assert!(stage.has_picture(), "the picture is kept for a repeat");
+        stage.forget();
+        assert!(!stage.has_picture(), "a forgotten picture is gone");
+    }
+
+    #[test]
+    fn a_camera_jpeg_with_a_zero_side_is_failed_and_no_encoder_is_started() {
+        for (width, height) in [(0, 48), (64, 0)] {
+            let mut stage = VideoStage::new(CAMERA_VIDEO, fake());
+            let jpeg = VideoPicture::Mjpeg(FakeCallEncoders::jpeg(width, height));
+            let out = stage.push(jpeg, Instant::now(), false, None);
+            assert_eq!(out.failed, 1, "{width}x{height} is not a picture");
+            assert!(out.packets.is_empty(), "{width}x{height} was encoded");
+            assert_eq!(
+                stage.encoder_kind(),
+                None,
+                "{width}x{height}: an encoder was started for it"
+            );
+        }
+    }
+
+    #[test]
+    fn a_picture_of_a_new_size_starts_an_encoder_at_that_size() {
+        let mut stage = VideoStage::new(CAMERA_VIDEO, fake());
+        let now = Instant::now();
+        assert!(
+            !stage
+                .push(picture(64, 48).into(), now, false, None)
+                .packets
+                .is_empty()
+        );
+        let out = stage.push(picture(96, 48).into(), now, false, None);
+        assert_eq!(out.failed, 0, "the encoder kept its old size");
+        assert!(
+            !out.packets.is_empty(),
+            "a picture of a new size was not sent"
+        );
+        assert_eq!(stage.size, (96, 48));
+    }
+
+    #[test]
+    fn a_raw_picture_with_fewer_bytes_than_its_size_is_failed_and_not_encoded() {
+        let mut stage = VideoStage::new(CAMERA_VIDEO, fake());
+        let short = VideoFrame {
+            width: 64,
+            height: 48,
+            data: vec![0x80; 10],
+            timestamp_us: 0,
+        };
+        let out = stage.push(short.into(), Instant::now(), false, None);
+        assert_eq!(out.failed, 1, "a short picture is not counted as sent");
+        assert!(out.packets.is_empty(), "a short picture was encoded");
+    }
+
+    /// The fake encoders, with every scale refused: a picture sent at its own size must never
+    /// reach the scaler, so a scale attempt shows up as a failed frame.
+    struct NoScaling(FakeCallEncoders);
+
+    impl CallEncoders for NoScaling {
+        fn video_encoder(
+            &self,
+            config: CallVideoConfig,
+        ) -> Result<Box<dyn CallVideoEncoder>, elementium_platform::codec::EncoderError> {
+            self.0.video_encoder(config)
+        }
+
+        fn opus_encoder(
+            &self,
+            sample_rate: u32,
+            channels: u16,
+        ) -> Result<Box<dyn CallAudioEncoder>, elementium_platform::codec::EncoderError> {
+            self.0.opus_encoder(sample_rate, channels)
+        }
+
+        fn rgba_to_i420(&self, width: u32, height: u32, rgba: &[u8]) -> I420Frame {
+            self.0.rgba_to_i420(width, height, rgba)
+        }
+
+        fn scale_i420(&self, _frame: &I420Frame, _width: u32, _height: u32) -> Option<I420Frame> {
+            None
+        }
+
+        fn decode_mjpeg(&self, jpeg: &MjpegFrame) -> Option<I420Frame> {
+            self.0.decode_mjpeg(jpeg)
+        }
+
+        fn resample(
+            &self,
+            samples: &[f32],
+            channels: u16,
+            from_rate: u32,
+            to_rate: u32,
+        ) -> Vec<f32> {
+            self.0.resample(samples, channels, from_rate, to_rate)
+        }
+    }
+
+    #[test]
+    fn a_picture_already_at_the_track_size_is_encoded_without_a_scale() {
+        let mut stage = VideoStage::new(CAMERA_VIDEO, Arc::new(NoScaling(FakeCallEncoders::new())));
+        let out = stage.push(
+            VideoPicture::I420(planes(64, 48)),
+            Instant::now(),
+            false,
+            None,
+        );
+        assert_eq!(out.failed, 0, "a picture at the track's size was scaled");
+        assert_eq!(out.packets.len(), 1);
+    }
+
+    #[test]
     fn screen_audio_with_an_unknown_channel_order_is_sent_as_mono() {
         let mut screen = AudioStage::new(SCREEN_AUDIO, fake());
         assert_eq!(screen.push(&buffer(3)).packets.len(), 1);
@@ -1745,6 +1896,7 @@ mod tests {
     /// full RGBA frame per captured frame per local track.
     #[test]
     fn the_preview_gets_the_captured_buffer_itself_once_converted() {
+        let _gate = bind_gate();
         let preview = FrameSlot::default();
         let pipeline =
             MediaPipeline::start_with_previews(fake(), Some(preview.clone()), None).unwrap();
@@ -1786,6 +1938,7 @@ mod tests {
     /// its own size, and the self-view gets those decoded pixels, never compressed bytes.
     #[test]
     fn a_camera_jpeg_is_decoded_once_when_the_encoder_needs_pixels() {
+        let _gate = bind_gate();
         let encoders = FakeCallEncoders::new();
         let preview = FrameSlot::default();
         let pipeline = MediaPipeline::start_with_previews(
@@ -1820,6 +1973,7 @@ mod tests {
     /// receiver and the self-view both get 720p.
     #[test]
     fn a_big_camera_jpeg_is_sent_and_shown_at_the_track_size() {
+        let _gate = bind_gate();
         let preview = FrameSlot::default();
         let pipeline =
             MediaPipeline::start_with_previews(fake(), Some(preview.clone()), None).unwrap();
@@ -1856,6 +2010,7 @@ mod tests {
     /// A corrupt JPEG is a failed frame, not a crash, and the next good one is sent.
     #[test]
     fn a_corrupt_camera_jpeg_is_skipped() {
+        let _gate = bind_gate();
         let pipeline = MediaPipeline::start(fake()).unwrap();
         let recorder = Arc::new(Recorder::default());
         let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
@@ -1928,6 +2083,7 @@ mod tests {
     /// no RGBA anywhere, and the self-view gets the captured buffer itself.
     #[test]
     fn a_big_i420_screen_is_scaled_from_its_planes_and_previewed_without_a_copy() {
+        let _gate = bind_gate();
         let preview = FrameSlot::default();
         let pipeline =
             MediaPipeline::start_with_previews(fake(), None, Some(preview.clone())).unwrap();
@@ -1957,6 +2113,7 @@ mod tests {
     /// An I420 picture at the size the track sends is encoded as it is and shown.
     #[test]
     fn an_i420_camera_picture_is_encoded_and_shown() {
+        let _gate = bind_gate();
         let preview = FrameSlot::default();
         let pipeline =
             MediaPipeline::start_with_previews(fake(), Some(preview.clone()), None).unwrap();
@@ -1972,6 +2129,7 @@ mod tests {
     /// A track published as H.264 gets an H.264 encoder, never a VP8 one.
     #[test]
     fn a_track_published_as_h264_is_sent_as_h264() {
+        let _gate = bind_gate();
         let pipeline = MediaPipeline::start(fake()).unwrap();
         let recorder = Arc::new(Recorder::default());
         recorder.h264.store(true, Ordering::Relaxed);
@@ -2246,5 +2404,170 @@ mod tests {
     #[test]
     fn a_wide_screen_keeps_its_aspect_ratio_when_capped() {
         announced_equals_encoded(TrackKind::Screen, (3440, 1440), (1920, 804));
+    }
+
+    #[test]
+    fn a_repeating_track_looks_again_one_frame_interval_later_and_a_camera_waits() {
+        let looked = Instant::now();
+        assert_eq!(
+            CAMERA_VIDEO.next_look(looked),
+            None,
+            "a camera waits for its source"
+        );
+        assert_eq!(
+            SCREEN_VIDEO.next_look(looked),
+            Some(looked + SCREEN_VIDEO.frame_interval()),
+            "a screen looks again one frame interval later"
+        );
+    }
+
+    #[test]
+    fn a_drop_is_logged_on_the_first_and_then_every_hundredth_time() {
+        for (count, expected) in [
+            (1, true),
+            (2, false),
+            (99, false),
+            (100, true),
+            (101, false),
+            (200, true),
+        ] {
+            assert_eq!(logs(count), expected, "logs({count})");
+        }
+    }
+
+    #[test]
+    fn the_bitrate_is_zero_until_a_frame_is_sent_and_then_reads_what_was_sent() {
+        let counters = TrackCounters::default();
+        assert_eq!(counters.kbps(), 0, "nothing encoded yet");
+        counters.record_encoded(1_000_000, false);
+        // 8 Mbit sent over at most a few seconds is far above 1 kbit/s.
+        assert!(
+            counters.kbps() > 1,
+            "a megabyte sent reads {} kbit/s",
+            counters.kbps()
+        );
+    }
+
+    #[test]
+    fn a_microphone_frame_is_encoded_and_written_as_microphone_audio() {
+        let _gate = bind_gate();
+        let pipeline = MediaPipeline::start(fake()).unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+        pipeline.bind(Some(writer));
+        let sink = pipeline.audio_sink();
+        sink(buffer(1));
+        assert!(wait_for_packets(&recorder, 1), "no microphone packet");
+        let microphone = lock(&recorder.written)
+            .iter()
+            .any(|(track, _)| matches!(track, TrackKind::Microphone));
+        assert!(microphone, "the packet was not written as microphone audio");
+    }
+
+    #[test]
+    fn the_microphone_reports_no_stats_until_it_has_captured_a_frame() {
+        let pipeline = MediaPipeline::start(fake()).unwrap();
+        let mut before = TransportStats::default();
+        pipeline.add_stats(&mut before);
+        assert!(
+            before.outbound_audio.is_empty(),
+            "stats reported before any capture"
+        );
+        let sink = pipeline.audio_sink();
+        sink(buffer(1));
+        let mut after = TransportStats::default();
+        pipeline.add_stats(&mut after);
+        let captured = after
+            .outbound_audio
+            .iter()
+            .find(|line| matches!(line.source, AudioTrackSource::Microphone))
+            .map(|line| line.frames_captured);
+        assert_eq!(captured, Some(1), "the microphone line after one frame");
+    }
+
+    #[test]
+    fn dropping_the_pipeline_joins_its_workers_and_releases_the_writer() {
+        let _gate = bind_gate();
+        let pipeline = MediaPipeline::start(fake()).unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+        pipeline.bind(Some(writer));
+        assert_eq!(
+            Arc::strong_count(&recorder),
+            2,
+            "the bound pipeline holds the writer"
+        );
+        drop(pipeline);
+        assert_eq!(
+            Arc::strong_count(&recorder),
+            1,
+            "the workers still hold the writer after the pipeline is dropped"
+        );
+    }
+
+    /// Log text a test subscriber wrote, shared with the subscriber's writer.
+    #[derive(Clone, Default)]
+    struct Logged(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Logged {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            lock(&self.0).extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Logged {
+        type Writer = Self;
+
+        fn make_writer(&'a self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    impl Logged {
+        /// How many transport-change lines were logged.
+        fn transport_changes(&self) -> usize {
+            String::from_utf8_lossy(&lock(&self.0))
+                .matches("media pipeline transport changed")
+                .count()
+        }
+    }
+
+    #[test]
+    fn the_transport_change_is_logged_only_when_the_writer_really_changes() {
+        let _gate = bind_gate();
+        let logged = Logged::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(logged.clone())
+            .with_ansi(false)
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            // Callsite interest is cached process-wide; recompute it for this
+            // scoped subscriber so parallel tests cannot leave the log muted.
+            tracing::callsite::rebuild_interest_cache();
+            let pipeline = MediaPipeline::start(fake()).unwrap();
+            pipeline.bind(None);
+            assert_eq!(
+                logged.transport_changes(),
+                0,
+                "nothing was bound, so nothing changed"
+            );
+            let recorder = Arc::new(Recorder::default());
+            let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+            pipeline.bind(Some(Arc::clone(&writer)));
+            assert_eq!(logged.transport_changes(), 1, "a writer was bound");
+            pipeline.bind(Some(writer));
+            assert_eq!(
+                logged.transport_changes(),
+                1,
+                "the same writer again is not a change"
+            );
+            pipeline.bind(None);
+            assert_eq!(logged.transport_changes(), 2, "unbinding is a change");
+        });
     }
 }

@@ -44,3 +44,14 @@ as event id; GUI implementing `PhotonCore`; redact without `CanRedact`).
 `cargo run --release -p photon-iced`; sign in, open a room, view a call tile. Measure as
 in Story 1. Expected: figures recorded beside Bevy's; every unbuilt area is an
 `Unsupported<NotYetBuilt>` line.
+
+## Mutation testing: changed code only
+
+1. On a PR branch: `just mutants-diff`. With no `.cargo/mutants-clean` marker it mutates
+   what the branch changed since its merge base with `origin/main`: the changed lines, plus
+   whole source files whose tests changed. Pass a commit to use another base.
+2. Expected: no missed mutants in `mutants.out/changed-<pkg>` or
+   `mutants.out/tests-changed-<pkg>`. Each miss gets a test, or an entry in
+   `.cargo/mutants.toml` with a comment giving the reason.
+3. Do not run `just mutants` on a whole crate for a PR: it takes hours. It is only for a
+   crate that has never been mutation-tested.

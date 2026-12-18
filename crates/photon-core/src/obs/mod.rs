@@ -80,6 +80,17 @@ mod tests {
     use super::{ObsWhipConfig, ObsWhipShared, StreamKey};
 
     #[test]
+    fn a_stream_key_never_shows_its_value_in_debug_output() {
+        let key = StreamKey::from_secret("live_test_key_123".to_owned());
+        let shown = format!("{key:?}");
+        assert_eq!(shown, "StreamKey(<redacted>)");
+        assert!(
+            !shown.contains("live_test_key_123"),
+            "the key leaked into Debug output: {shown}"
+        );
+    }
+
+    #[test]
     fn on_by_default_on_the_default_port_with_no_key() {
         let config = ObsWhipConfig::default();
         assert!(config.enabled);

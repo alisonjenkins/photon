@@ -105,6 +105,19 @@ exclude_re = [
     "photon-core/src/runtime\\.rs:444:5: replace local_storage",
     "photon-core/src/runtime\\.rs:456:5: replace js_error",
 
+    # photon-core calls
+    # The Debug impl of CallShared prints the view model and whether the service is wired, and
+    # leaves out the call's detail, task and events. The mutant prints nothing: it hides more,
+    # not less, and no caller parses this text. Nothing a test could assert about it is a secret.
+    "photon-core/src/calls\\.rs:72:9: replace <impl std::fmt::Debug for CallShared>::fmt",
+    # The only constructors of I420Frame (`from_planes`, `from_padded`) check that the data
+    # holds at least the planes' extent, and the `y()`, `u()` and `v()` accessors return exactly
+    # that extent. Each plane's length therefore equals its expected length for every frame that
+    # exists, and a zero-sided frame is refused as empty before this check. The condition is
+    # false for every reachable frame whichever of `||` and `&&` joins the comparisons.
+    "photon-core/src/call/frames\\.rs:184:24: replace \\|\\| with &&",
+    "photon-core/src/call/frames\\.rs:184:45: replace \\|\\| with &&",
+
     # photon-core events.rs
     # The Debug impl of Events prints only whether a sink is attached (a bool). It holds no
     # secret and no user data, so no test is needed to pin its output. Anchored to the line so
@@ -179,6 +192,13 @@ exclude_re = [
     # Equivalent: `BackupCodecPolicy::PreferRegression` is the proto enum's 0, which is also
     # what `..Default::default()` fills in. The field is set to say the choice out loud.
     "elementium-web/src/call_media\\.rs:[0-9:]+: delete field backup_codec_policy from struct lk::AddTrackRequest expression in add_track_request",
+
+    # photon-core call session: deleting the MembershipRemoved arm of track_membership leaves the
+    # renewal clock set after a leave. The clock is read only while the call is Connected or
+    # Reconnecting, and both are reached only through a join whose membership step starts the
+    # clock again. MembershipRemoved is produced only by the leave action, which moves the call to
+    # Leaving first, so no live state ever reads the stale clock. Equivalent, not a test gap.
+    "crates/photon-core/src/call/session\\.rs:[0-9:]+: delete match arm CallEvent::MembershipRemoved in CallSession<M, G, S>::track_membership",
 ]
 
 # Files that are never mutated.
@@ -193,4 +213,9 @@ exclude_globs = [
     "crates/elementium-web/src/time.rs",
     "crates/elementium-web/src/tracing_layer.rs",
     "crates/elementium-web/src/call_media/browser.rs",
+    # photon-api's contract module is test code: the generic suites that photon-core's tests
+    # run against FakeCore, built only with the `contract-tests` feature. A mutant there
+    # weakens a check rather than the code under test, so it is caught only if some
+    # implementation already breaks that contract.
+    "crates/photon-api/src/contract/**",
 ]

@@ -304,3 +304,151 @@ impl<S: CallMemberSource> ParticipantsPort for SyncParticipants<S> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, clippy::indexing_slicing)]
+
+    use std::io;
+    use std::sync::{Arc, Mutex, PoisonError};
+
+    use elementium_platform::BoxFuture;
+    use serde_json::Value;
+    use tracing_subscriber::fmt::MakeWriter;
+
+    use super::*;
+
+    fn device(user: &str, device: &str) -> ParticipantId {
+        ParticipantId {
+            user_id: user.to_owned(),
+            device_id: device.to_owned(),
+        }
+    }
+
+    fn epoch(created_ts_ms: u64) -> JoinEpoch {
+        JoinEpoch {
+            created_ts_ms,
+            member_id: None,
+        }
+    }
+
+    #[test]
+    fn a_device_of_another_user_is_a_second_entry() {
+        let mut joined = Vec::new();
+        add_joined(
+            &mut joined,
+            &device("@alice:example.org", "DEVICE_A"),
+            epoch(1),
+            &["alice-sfu".to_owned()],
+        );
+        add_joined(
+            &mut joined,
+            &device("@bob:example.org", "DEVICE_A"),
+            epoch(2),
+            &["bob-sfu".to_owned()],
+        );
+        assert_eq!(joined.len(), 2);
+        let bob = joined
+            .iter()
+            .find(|j| j.participant.user_id == "@bob:example.org")
+            .expect("bob is listed");
+        assert_eq!(bob.identities, vec!["bob-sfu".to_owned()]);
+    }
+
+    #[test]
+    fn a_device_announced_twice_is_one_entry_with_the_later_join() {
+        let mut joined = Vec::new();
+        let alice = device("@alice:example.org", "DEVICE_A");
+        add_joined(&mut joined, &alice, epoch(5), &["one".to_owned()]);
+        add_joined(&mut joined, &alice, epoch(9), &["two".to_owned()]);
+        assert_eq!(joined.len(), 1);
+        assert_eq!(joined[0].epoch.created_ts_ms, 9);
+        assert_eq!(
+            joined[0].identities,
+            vec!["one".to_owned(), "two".to_owned()]
+        );
+    }
+
+    /// A source whose first reads fail, then succeed with nobody in the call.
+    struct FailingThenEmpty {
+        failures: Mutex<u32>,
+    }
+
+    impl CallMemberSource for FailingThenEmpty {
+        fn events(&self) -> BoxFuture<'_, Result<Vec<Value>, String>> {
+            let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
+            let failed = *failures > 0;
+            if failed {
+                *failures = failures.saturating_sub(1);
+            }
+            drop(failures);
+            let result = if failed {
+                Err("the homeserver is unreachable".to_owned())
+            } else {
+                Ok(Vec::new())
+            };
+            Box::pin(async move { result })
+        }
+
+        fn changed(&self) -> BoxFuture<'_, bool> {
+            Box::pin(async { true })
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct Sink(Arc<Mutex<Vec<u8>>>);
+
+    impl io::Write for Sink {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl MakeWriter<'_> for Sink {
+        type Writer = Self;
+
+        fn make_writer(&self) -> Self {
+            self.clone()
+        }
+    }
+
+    #[test]
+    fn a_run_of_failed_reads_is_warned_about_once() {
+        let sink = Sink::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(sink.clone())
+            .with_max_level(tracing::Level::WARN)
+            .with_ansi(false)
+            .finish();
+        let participants = SyncParticipants {
+            source: FailingThenEmpty {
+                failures: Mutex::new(3),
+            },
+            own: device("@alice:example.org", "DEVICE_A"),
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a runtime");
+        let answer = tracing::subscriber::with_default(subscriber, || {
+            runtime.block_on(participants.next_of(None, |in_call| in_call.others))
+        });
+        assert!(answer.is_empty());
+        let text = {
+            let bytes = sink.0.lock().unwrap_or_else(PoisonError::into_inner);
+            String::from_utf8_lossy(&bytes).into_owned()
+        };
+        assert_eq!(
+            text.matches("reading the call participants failed").count(),
+            1,
+            "{text}"
+        );
+    }
+}

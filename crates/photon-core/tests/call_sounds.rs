@@ -161,3 +161,19 @@ fn the_play_button_pushes_the_sample_sound_through_the_same_switches() {
 fn fake_core_at_one_instant() -> FakeCore {
     support::fake_core(&fake_client()).with_clock(Arc::new(StillClock))
 }
+
+#[test]
+fn the_play_button_only_answers_its_own_page_row_and_action() {
+    let (core, recorder) = core_with_recorder();
+    let _ = core.edit_setting("some-other-page", TEST_ROW, Edit::Action(TEST_ACTION));
+    assert!(
+        sounds(&recorder).is_empty(),
+        "another page's button plays nothing"
+    );
+
+    let _ = core.edit_setting(PAGE.id, "some-other-row", Edit::Action(TEST_ACTION));
+    assert!(
+        sounds(&recorder).is_empty(),
+        "another row's action plays nothing"
+    );
+}
