@@ -547,8 +547,12 @@ for days on a shared machine, and the owner asked for runs limited to changed co
 | Unviable | 387 |
 | Timeout | 21 |
 
-The misses it found stay valid. They are being killed or excluded in small PRs, one source
-file each (#612, #613, #615, #618, #619, #620 so far).
+The misses it found stay valid. Each one is now killed by a test, or excluded in
+`.cargo/mutants.toml` with the reason beside it. The work went into small PRs, about one source
+file each: #612, #613, #615, #618 to #622, #624, #625, #627 and #630 to #632.
+
+At the stop, 849 of the 1153 viable mutants tested were caught (73.6%), not counting the 21
+timeouts. With the misses killed or excluded, no known survivor is left in the tested part.
 
 **Deviation from the plan:** no more whole-crate runs for this spec. Every mutation run covers
 only changed code: `just mutants-diff`, which defaults to the branch's diff against its merge

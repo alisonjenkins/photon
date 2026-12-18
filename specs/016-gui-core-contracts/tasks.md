@@ -89,7 +89,8 @@ closes a PR; tasks between two PR markers land together.
 
 - [x] T029 [US2] Contract suite `session_contract` and tests: restore, password, SSO, failure hands the state back, sign-out; span test per method
 - [x] T030 [US2] Typestate `Session<S>` + `SessionSlot` in `photon-api`; `SessionApi` in `photon-core/src/session.rs`; `Password` stays single-owner and zeroised
-- [ ] T031 [US2] `SignInView` methods; `BevyFrontend::SignIn` implemented by the existing sign-in view over the core; delete `AuthState`, `SignInRequested`, `SsoSignInRequested`, `RestoreRequested` bridge code
+- [x] T031 [US2] `SignInView` methods; `BevyFrontend::SignIn` implemented by the existing sign-in view over the core; delete `AuthState`, `SignInRequested`, `SsoSignInRequested`, `RestoreRequested` bridge code
+  - Done: `BevyFrontend::SignIn` is `SignInPanel`, and none of the four bridge types is left in `crates/`.
 - [x] T032 [US2] Move the sign-in tests from `elementium-app/tests` to `photon-core/tests`
 - [x] T033 [US2] **PR** Land step 5; message the coordinator that new logic now goes into `photon-core`
 
@@ -104,7 +105,8 @@ closes a PR; tasks between two PR markers land together.
 - [x] T040 [US2] Step 13 share, OBS, sounds, keymap, strings (lane C, after T039 and T028): `ShareApi`, `SoundsApi`, `KeymapApi`, `Strings`; `ScreenShareView`, `SettingsView`, `KeymapView` **PR**
   - Split into slices, one PR each: 13a sounds, 13b keymap (`KeyChord` in the API, the Bevy key mapping stays in the app), 13c strings (only the areas moved), 13d share and OBS (after checking the share seam is in core).
 - [x] T040a [US2] After T040 (13d): the core pushes `Event`s (`SignInFailed`, `Notify`, `PlaySound`, `Toast`) to the frontend through an `EventSink`, as data-model.md describes; dropped when no GUI is attached. Notify moves from pulled to pushed in its own commit, and the call and mention sound triggers move from Bevy systems into the core. The UI reacts to events and never polls **PR**
-- [ ] T041 [US2] After each lane: incremental mutation testing on changed files (`just mutants-diff`, which defaults to the branch's diff against main); kill or justify survivors. No whole-crate runs (see measurements.md, "Mutation testing")
+- [x] T041 [US2] After each lane: incremental mutation testing on changed files (`just mutants-diff`, which defaults to the branch's diff against main); kill or justify survivors. No whole-crate runs (see measurements.md, "Mutation testing")
+  - Done by in-diff runs. The whole-crate `photon-core` run was stopped at about 57% (2026-12-18T10:40Z), and every miss it found is killed or excluded with a reason.
 - [x] T042 [US2] SC-003 check: count logic tests now in `photon-core/tests` vs the original 52 and compare suite run time
 
 ---
@@ -175,7 +177,8 @@ closes a PR; tasks between two PR markers land together.
 - [x] T062 [P] Update `docs/` architecture notes and the plan doc with the final crate map
   - Done: `docs/architecture/crates.md` holds the crate map (table, path-dependency graph, boundary rules) and is linked from the README; plan.md, research.md and quickstart.md now match it.
 - [x] T063 [P] Remove any remaining Bevy-side logic found by `rg 'Res<|ResMut<' crates/photon-bevy/src` that is not drawing
-- [ ] T064 Final incremental mutation run across `photon-api` and `photon-core`; record caught percentage
+- [x] T064 Final incremental mutation run across `photon-api` and `photon-core`; record caught percentage
+  - Done as in-diff runs, not one full run: 73.6% caught at the stop, and every miss since killed or excluded (measurements.md, "Mutation testing").
 
 ## Dependencies
 
