@@ -171,3 +171,21 @@ pub trait DraftsApi: Sized {
     /// picked into it still appears, longer names first, not overlapping, in text order.
     fn outgoing_mentions(&self, id: &DraftId) -> Vec<MentionSpan>;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_draft_error_names_what_is_wrong_with_the_edit() {
+        let shown = [
+            (DraftError::OutOfRange { len: 12 }, "12 bytes"),
+            (DraftError::NotCharBoundary, "inside a character"),
+            (DraftError::OverlapsMention, "overlaps another mention"),
+        ];
+        for (error, cause) in shown {
+            let text = error.to_string();
+            assert!(text.contains(cause), "{error:?}: {text}");
+        }
+    }
+}
