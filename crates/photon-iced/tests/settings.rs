@@ -175,6 +175,21 @@ fn a_typed_number_the_core_refuses_is_kept() {
 }
 
 #[test]
+fn closing_the_screen_clears_the_last_refusal() {
+    let mut area = open_area();
+    area.refused("port 9090 is taken".into());
+
+    let _ = area.update(SettingsMsg::Toggle);
+    let _ = area.update(SettingsMsg::Toggle);
+
+    let mut ui = iced_test::simulator(area.view());
+    assert!(
+        ui.find("port 9090 is taken").is_err(),
+        "a reopened screen still shows the old refusal"
+    );
+}
+
+#[test]
 fn a_typed_number_out_of_range_is_kept_and_explained() {
     let mut area = open_area();
     let _ = area.update(SettingsMsg::Draft {

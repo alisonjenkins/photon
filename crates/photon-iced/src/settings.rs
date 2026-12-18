@@ -72,6 +72,7 @@ impl SettingsArea {
         match message {
             SettingsMsg::Toggle => {
                 self.open = !self.open;
+                self.failure = None;
                 None
             }
             SettingsMsg::Page(page) => {
