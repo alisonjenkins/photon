@@ -219,3 +219,38 @@ fn a_line_one_byte_over_the_limit_without_a_newline_is_dropped() {
         reply.len()
     );
 }
+
+/// Set on the re-run that does the opening; see the test below.
+const OPEN_CHILD_ENV: &str = "PHOTON_RUNTIME_OPEN_CHILD";
+
+#[test]
+fn open_in_browser_reports_failure_when_no_opener_can_run() {
+    if std::env::var_os(OPEN_CHILD_ENV).is_some() {
+        let result = photon_core::runtime::open_in_browser("https://example.invalid/");
+        assert!(
+            result.is_err(),
+            "open_in_browser reported success with no opener on PATH: {result:?}"
+        );
+        return;
+    }
+    // The opener is found through PATH. This process cannot change its own PATH (set_var is
+    // unsafe, and unsafe code is denied), so the test re-runs itself with an empty PATH.
+    let empty_path = tempfile::tempdir().expect("a temp dir");
+    let output = std::process::Command::new(std::env::current_exe().expect("the test binary path"))
+        .args([
+            "--exact",
+            "open_in_browser_reports_failure_when_no_opener_can_run",
+            "--test-threads=1",
+        ])
+        .env(OPEN_CHILD_ENV, "1")
+        .env("PATH", empty_path.path())
+        .output()
+        .expect("the test binary re-runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "the re-run with an empty PATH failed ({}):\n{stdout}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
