@@ -30,8 +30,6 @@ mod calls;
 mod encryption;
 #[path = "web_client/messages.rs"]
 mod messages;
-#[path = "web_client/profiles.rs"]
-mod profiles;
 #[path = "web_client/receipts.rs"]
 mod receipts;
 #[path = "web_client/rooms.rs"]
