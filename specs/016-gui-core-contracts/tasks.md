@@ -89,7 +89,8 @@ closes a PR; tasks between two PR markers land together.
 
 - [x] T029 [US2] Contract suite `session_contract` and tests: restore, password, SSO, failure hands the state back, sign-out; span test per method
 - [x] T030 [US2] Typestate `Session<S>` + `SessionSlot` in `photon-api`; `SessionApi` in `photon-core/src/session.rs`; `Password` stays single-owner and zeroised
-- [ ] T031 [US2] `SignInView` methods; `BevyFrontend::SignIn` implemented by the existing sign-in view over the core; delete `AuthState`, `SignInRequested`, `SsoSignInRequested`, `RestoreRequested` bridge code
+- [x] T031 [US2] `SignInView` methods; `BevyFrontend::SignIn` implemented by the existing sign-in view over the core; delete `AuthState`, `SignInRequested`, `SsoSignInRequested`, `RestoreRequested` bridge code
+  - Done: `BevyFrontend::SignIn` is `SignInPanel`, and none of the four bridge types is left in `crates/`.
 - [x] T032 [US2] Move the sign-in tests from `elementium-app/tests` to `photon-core/tests`
 - [x] T033 [US2] **PR** Land step 5; message the coordinator that new logic now goes into `photon-core`
 
