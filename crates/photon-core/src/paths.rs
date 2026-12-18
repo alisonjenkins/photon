@@ -48,6 +48,22 @@ pub fn default_session_meta_path() -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    // expect: a host with no data dir fails here by design, and the test says so.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn the_native_defaults_sit_under_the_product_folder_of_the_host_data_dir() {
+        let store = default_store_location().expect("a data folder on this host");
+        assert!(
+            store.ends_with(Path::new(DATA_DIR_NAME).join("store")),
+            "the store is in the product folder: {store:?}"
+        );
+        let meta = default_session_meta_path().expect("a data folder on this host");
+        assert!(
+            meta.ends_with(Path::new(DATA_DIR_NAME).join("session.json")),
+            "the session file is in the product folder: {meta:?}"
+        );
+    }
+
     #[test]
     fn the_store_and_the_session_file_sit_in_the_product_folder() {
         let data = Path::new("/data");

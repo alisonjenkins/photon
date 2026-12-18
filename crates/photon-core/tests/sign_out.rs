@@ -166,3 +166,76 @@ fn only_recovery_with_a_backup_keeps_the_history() {
     ))));
     assert!(loses_history(None));
 }
+
+/// The timeout warning, read back from the thread that logged it.
+mod timeout_log {
+    use std::cell::RefCell;
+    use std::io;
+    use std::sync::Once;
+
+    thread_local! {
+        static LOGS: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Appends into the calling thread's buffer, so parallel tests never see each other's logs.
+    struct ThreadBuf;
+
+    impl io::Write for ThreadBuf {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            LOGS.with(|logs| logs.borrow_mut().extend_from_slice(buf));
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    pub fn capture_logs() {
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| {
+            let subscriber = tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::TRACE)
+                .with_ansi(false)
+                .with_writer(|| ThreadBuf)
+                .finish();
+            let _ = tracing::subscriber::set_global_default(subscriber);
+        });
+    }
+
+    pub fn take_logs() -> String {
+        LOGS.with(|logs| {
+            String::from_utf8_lossy(&std::mem::take(&mut *logs.borrow_mut())).into_owned()
+        })
+    }
+}
+
+#[test]
+fn only_a_call_that_is_still_up_at_the_timeout_is_reported_as_not_ended() {
+    timeout_log::capture_logs();
+    let (core, _port, _session) = signed_in_call_core();
+    in_a_call(&core);
+    let mut flow = SignOutFlow::default();
+    flow.confirm(START, &call(&core));
+    let (ended, _ended_port, _ended_session) = signed_in_call_core();
+
+    assert_eq!(
+        flow.poll(START + Duration::from_secs(1), &call(&ended)),
+        SignOutStep::SignOut
+    );
+    assert!(
+        !timeout_log::take_logs().contains("did not end in time"),
+        "a call that ended in time is not reported as one that did not"
+    );
+
+    let mut late = SignOutFlow::default();
+    late.confirm(START, &call(&core));
+    assert_eq!(
+        late.poll(START + LEAVE_CALL_TIMEOUT, &call(&core)),
+        SignOutStep::SignOut
+    );
+    assert!(
+        timeout_log::take_logs().contains("did not end in time"),
+        "a call still up at the timeout is reported"
+    );
+}

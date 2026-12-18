@@ -602,3 +602,20 @@ pub use client_port::{FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand, FakePo
 /// The real core over fakes. There is no second implementation of the contracts (FR-024).
 #[cfg(feature = "fake")]
 pub type FakeCore = Core<FakePort>;
+
+#[cfg(test)]
+mod tests {
+    use super::scope_kind;
+    use elementium_platform::AudioScope;
+
+    #[test]
+    fn the_log_names_each_audio_scope_kind_and_never_the_application() {
+        let app = AudioScope::Application {
+            name: "example-app".to_owned(),
+            stream: None,
+        };
+        assert_eq!(scope_kind(&app), "application");
+        assert_eq!(scope_kind(&AudioScope::SystemMix), "system_mix");
+        assert_eq!(scope_kind(&AudioScope::NoAudio), "none");
+    }
+}
