@@ -225,3 +225,56 @@ impl fmt::Display for SettingsEditError {
 }
 
 impl std::error::Error for SettingsEditError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toggles_choices_and_numbers_take_the_keyboard_and_text_does_not() {
+        let choice = Control::Choice {
+            options: vec!["a".to_owned()],
+            selected: 0,
+        };
+        let number = Control::Number {
+            value: 1,
+            min: 0,
+            max: 2,
+        };
+        assert!(Control::Toggle(false).is_interactive());
+        assert!(choice.is_interactive());
+        assert!(number.is_interactive());
+        assert!(!Control::None.is_interactive());
+        assert!(!Control::Value("x".to_owned()).is_interactive());
+    }
+
+    #[test]
+    fn a_settings_edit_error_names_the_page_row_and_reason() {
+        let shown = [
+            (
+                SettingsEditError::UnknownPage {
+                    page: "audio".to_owned(),
+                },
+                "`audio`",
+            ),
+            (
+                SettingsEditError::UnknownRow {
+                    page: "audio".to_owned(),
+                    row: "gain".to_owned(),
+                },
+                "`gain`",
+            ),
+            (
+                SettingsEditError::Save {
+                    page: "audio".to_owned(),
+                    reason: "disk full".to_owned(),
+                },
+                "disk full",
+            ),
+        ];
+        for (error, cause) in shown {
+            let text = error.to_string();
+            assert!(text.contains(cause), "{error:?}: {text}");
+        }
+    }
+}
