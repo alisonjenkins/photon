@@ -19,7 +19,9 @@ use photon_core::saved_file::{Finished, finish, saving_line};
 pub use photon_core::saved_file::{OpenFile, write_new};
 
 use crate::client_bridge::{BridgeSet, ClientHandle};
+use crate::client_port::ClientPortError;
 use crate::runtime::AsyncBridge;
+use crate::ui::media::Fetched;
 
 /// How long the composer shows a notice about a save, in seconds.
 const NOTICE_SECONDS: f64 = 8.0;
@@ -97,6 +99,18 @@ impl FileNotice {
 #[derive(Resource, Default)]
 struct Writing(Vec<Task<Finished>>);
 
+/// Saves whose bytes are still being fetched.
+#[derive(Resource, Default)]
+struct Fetching(Vec<Fetch>);
+
+struct Fetch {
+    dir: PathBuf,
+    requested: String,
+    open: bool,
+    opener: Arc<OpenFile>,
+    reply: Fetched,
+}
+
 /// Saving and opening files. No rendering.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct FilesPlugin;
@@ -108,9 +122,10 @@ impl Plugin for FilesPlugin {
             .init_resource::<FileOpener>()
             .init_resource::<FileNotice>()
             .init_resource::<Writing>()
+            .init_resource::<Fetching>()
             .add_systems(
                 Update,
-                (start_saves, finish_saves, expire_notice)
+                (start_saves, start_writes, finish_saves, expire_notice)
                     .chain()
                     .after(BridgeSet),
             );
@@ -124,7 +139,7 @@ fn say(notice: &mut FileNotice, time: &Time, text: String, failed: bool) {
 }
 
 // Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 #[tracing::instrument(name = "files.save", skip_all)]
 fn start_saves(
     mut requests: MessageReader<SaveFileRequested>,
@@ -134,6 +149,7 @@ fn start_saves(
     bridge: Res<AsyncBridge>,
     time: Res<Time>,
     mut notice: ResMut<FileNotice>,
+    mut fetching: ResMut<Fetching>,
 ) {
     for request in requests.read() {
         let name = safe_name(&request.name);
@@ -150,14 +166,44 @@ fn start_saves(
         let fetch = client
             .port()
             .fetch_media(request.media.clone(), MediaSize::Full);
-        let requested = request.name.clone();
-        let open = request.open;
-        let opener = Arc::clone(&opener.0);
-        bridge.spawn(fetch, move |result, world: &mut World| {
-            let task =
-                IoTaskPool::get().spawn(finish_off_thread(dir, requested, result, open, opener));
-            world.resource_mut::<Writing>().0.push(task);
+        fetching.0.push(Fetch {
+            dir,
+            requested: request.name.clone(),
+            open: request.open,
+            opener: Arc::clone(&opener.0),
+            reply: bridge.request(fetch),
         });
+    }
+}
+
+/// Hand each fetched file to a write task off the UI thread.
+fn start_writes(mut fetching: ResMut<Fetching>, mut writing: ResMut<Writing>) {
+    if fetching.0.is_empty() {
+        return;
+    }
+    for mut fetch in std::mem::take(&mut fetching.0) {
+        let fetched = match fetch.reply.try_take() {
+            Ok(None) => {
+                fetching.0.push(fetch);
+                continue;
+            }
+            Ok(Some(result)) => result,
+            // Dropped unfinished: the save fails rather than stay on "Saving…".
+            Err(canceled) => Err(ClientPortError::Failed {
+                operation: "Fetching the file",
+                source: Box::new(canceled),
+            }),
+        };
+        let Fetch {
+            dir,
+            requested,
+            open,
+            opener,
+            ..
+        } = fetch;
+        writing.0.push(
+            IoTaskPool::get().spawn(finish_off_thread(dir, requested, fetched, open, opener)),
+        );
     }
 }
 
