@@ -384,6 +384,7 @@ impl Plugin for ClientBridgePlugin {
             .init_resource::<ThreadState>()
             .init_resource::<OutgoingState>()
             .init_resource::<RoomsToOpen>()
+            .init_resource::<ThreadOpening>()
             .init_resource::<FileSending>()
             .add_systems(
                 Update,
@@ -401,7 +402,7 @@ impl Plugin for ClientBridgePlugin {
                     forward_focus,
                     poll_timeline,
                     handle_close_thread,
-                    handle_open_thread,
+                    (handle_open_thread, take_thread_opened).chain(),
                     poll_thread,
                     (
                         handle_send_message,
@@ -614,11 +615,16 @@ fn handle_close_thread(
     *thread = ThreadState::default();
 }
 
+/// The latest thread open still to answer, with the thread it was for.
+#[derive(Resource, Default)]
+struct ThreadOpening(Option<(ThreadRef, Reply<Result<(), ClientPortError>>)>);
+
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn handle_open_thread(
     mut requests: MessageReader<OpenThreadRequested>,
     mut thread: ResMut<ThreadState>,
+    mut opening: ResMut<ThreadOpening>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
@@ -634,26 +640,40 @@ fn handle_open_thread(
         open: Some(wanted.clone()),
         ..ThreadState::default()
     };
-    bridge.spawn(
+    let reply = bridge.request(
         client
             .0
             .open_thread(wanted.room_id.clone(), wanted.root.clone()),
-        move |result, world: &mut World| {
-            let mut thread = world.resource_mut::<ThreadState>();
-            // The user may have closed it, or opened another, while it ran.
-            if thread.open.as_ref() != Some(&wanted) {
-                return;
-            }
-            // The same thread asked for twice: the port keeps the later open.
-            if matches!(result, Err(ClientPortError::Superseded)) {
-                return;
-            }
-            if let Err(error) = result {
-                tracing::warn!(%error, room_id = %wanted.room_id, root = %wanted.root, "thread not opened");
-                thread.error = Some(error);
-            }
-        },
     );
+    // An earlier open still running is no longer wanted; dropping its reply ignores it.
+    opening.0 = Some((wanted, reply));
+}
+
+/// Show why the latest thread open failed, if it did.
+fn take_thread_opened(mut opening: ResMut<ThreadOpening>, mut thread: ResMut<ThreadState>) {
+    let Some((_, reply)) = opening.0.as_mut() else {
+        return;
+    };
+    let result = match reply.try_take() {
+        Ok(None) => return,
+        Ok(Some(result)) => result,
+        Err(_) => Err(ClientPortError::Superseded),
+    };
+    let Some((wanted, _)) = opening.0.take() else {
+        return;
+    };
+    // The user may have closed it, or opened another, while it ran.
+    if thread.open.as_ref() != Some(&wanted) {
+        return;
+    }
+    // The same thread asked for twice: the port keeps the later open.
+    if matches!(result, Err(ClientPortError::Superseded)) {
+        return;
+    }
+    if let Err(error) = result {
+        tracing::warn!(%error, room_id = %wanted.room_id, root = %wanted.root, "thread not opened");
+        thread.error = Some(error);
+    }
 }
 
 // Bevy systems take their parameters by value.
