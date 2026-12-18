@@ -131,6 +131,9 @@ if [[ ${#changed_pkgs[@]} -eq 0 && ${#whole_files[@]} -eq 0 ]]; then
     exit 0
 fi
 
+# cargo-mutants creates the -o directory but not its parent.
+mkdir -p mutants.out
+
 status=0
 for pkg in $(printf '%s\n' "${!changed_pkgs[@]}" | sort); do
     echo "== $pkg: lines changed since $base"
