@@ -13,7 +13,8 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use elementium_client::{Media, MediaSize};
 
 use crate::client_bridge::{BridgeSet, ClientHandle};
-use crate::runtime::AsyncBridge;
+use crate::client_port::ClientPortError;
+use crate::runtime::{AsyncBridge, Reply};
 use crate::ui::timeline::{Attachment, TimelineView};
 
 /// What to ask the server for: about twice the largest box a picture is drawn in.
@@ -40,6 +41,7 @@ pub enum MediaState {
 #[derive(Resource, Default)]
 pub struct MediaCache {
     entries: HashMap<String, MediaState>,
+    fetching: Vec<(String, Fetched)>,
     decoding: Vec<(String, Task<Result<Image, DecodeError>>)>,
 }
 
@@ -52,6 +54,9 @@ impl MediaCache {
 }
 
 pub use photon_core::picture::DecodeError;
+
+/// The bytes of a picture, on their way from the client.
+pub(crate) type Fetched = Reply<Result<Vec<u8>, ClientPortError>>;
 
 /// Decode `bytes` into a texture no wider or taller than [`MAX_SIDE`], keeping its shape.
 ///
@@ -100,6 +105,7 @@ impl Plugin for MediaPlugin {
             Update,
             (
                 request_shown,
+                take_fetched,
                 finish_decoding.run_if(resource_exists::<Assets<Image>>),
             )
                 .chain()
@@ -129,6 +135,9 @@ fn request_shown(
     let shown: HashSet<&str> = shown_images(&view).map(Media::key).collect();
     cache.entries.retain(|key, _| shown.contains(key.as_str()));
     cache
+        .fetching
+        .retain(|(key, _)| shown.contains(key.as_str()));
+    cache
         .decoding
         .retain(|(key, _)| shown.contains(key.as_str()));
     for media in shown_images(&view) {
@@ -138,22 +147,44 @@ fn request_shown(
         let key = media.key().to_owned();
         cache.entries.insert(key.clone(), MediaState::Loading);
         let fetch = client.port().fetch_media(media.clone(), THUMBNAIL);
-        bridge.spawn(fetch, move |result, world: &mut World| {
-            let mut cache = world.resource_mut::<MediaCache>();
-            if cache.entries.get(&key) != Some(&MediaState::Loading) {
-                return;
+        cache.fetching.push((key, bridge.request(fetch)));
+    }
+}
+
+/// Start decoding each fetched picture off the UI thread, or mark it failed.
+fn take_fetched(mut cache: ResMut<MediaCache>) {
+    if cache.fetching.is_empty() {
+        return;
+    }
+    let mut fetched = Vec::new();
+    cache
+        .bypass_change_detection()
+        .fetching
+        .retain_mut(|(key, reply)| match reply.try_take() {
+            Ok(None) => true,
+            Ok(Some(result)) => {
+                fetched.push((key.clone(), result));
+                false
             }
-            match result {
-                Ok(bytes) => {
-                    let task = AsyncComputeTaskPool::get().spawn(decode_off_thread(bytes));
-                    cache.decoding.push((key, task));
-                }
-                Err(error) => {
-                    tracing::warn!(%key, %error, cause = ?std::error::Error::source(&error), "picture not fetched");
-                    cache.entries.insert(key, MediaState::Failed);
-                }
+            Err(_) => {
+                tracing::warn!(%key, "picture fetch dropped before it finished");
+                false
             }
         });
+    for (key, result) in fetched {
+        if cache.entries.get(&key) != Some(&MediaState::Loading) {
+            continue;
+        }
+        match result {
+            Ok(bytes) => {
+                let task = AsyncComputeTaskPool::get().spawn(decode_off_thread(bytes));
+                cache.decoding.push((key, task));
+            }
+            Err(error) => {
+                tracing::warn!(%key, %error, cause = ?std::error::Error::source(&error), "picture not fetched");
+                cache.entries.insert(key, MediaState::Failed);
+            }
+        }
     }
 }
 
