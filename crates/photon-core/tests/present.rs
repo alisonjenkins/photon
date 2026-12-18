@@ -67,6 +67,16 @@ fn a_day_names_the_weekday_date_and_year_in_utc() {
 }
 
 #[test]
+fn a_day_is_right_across_month_and_century_boundaries() {
+    assert_eq!(format_day(1_678_838_400_000), "Wednesday 15 March 2023");
+    assert_eq!(format_day(951_868_800_000), "Wednesday 1 March 2000");
+    assert_eq!(format_day(946_598_400_000), "Friday 31 December 1999");
+    assert_eq!(format_day(1_703_980_800_000), "Sunday 31 December 2023");
+    assert_eq!(format_day(1_704_067_200_000), "Monday 1 January 2024");
+    assert_eq!(format_day(4_107_542_400_000), "Monday 1 March 2100");
+}
+
+#[test]
 fn a_message_row_has_the_formatted_time_and_the_sender_name() {
     let rows = rows(&[item("a", text("a", "alice", "hello"))]);
     assert_eq!(rows.len(), 1);
