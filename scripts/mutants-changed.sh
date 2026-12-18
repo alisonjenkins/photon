@@ -8,7 +8,7 @@
 #      mutant of unchanged code through.
 #
 # Usage: scripts/mutants-changed.sh [base] [-- extra cargo-mutants args]
-# base defaults to the commit recorded in .cargo/mutants-clean.
+# base defaults to the commit recorded in .cargo/mutants-clean, else the merge base with main.
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
@@ -25,7 +25,17 @@ if [[ -z "$base" ]]; then
     base="$(tr -d "[:space:]" 2>/dev/null < "$marker" || true)"
 fi
 if [[ -z "$base" ]]; then
-    echo "no base commit: $marker is missing or empty; pass one, e.g. main" >&2
+    # No clean marker: test what this branch changed against main, as a PR is reviewed.
+    for main in origin/main main; do
+        if base="$(git merge-base HEAD "$main" 2> /dev/null)"; then
+            echo "no $marker; mutating changes since the merge base with $main (${base:0:8})" >&2
+            break
+        fi
+        base=""
+    done
+fi
+if [[ -z "$base" ]]; then
+    echo "no base commit: $marker is missing and no main branch was found; pass one" >&2
     exit 2
 fi
 if ! git rev-parse --verify --quiet "$base^{commit}" > /dev/null; then
