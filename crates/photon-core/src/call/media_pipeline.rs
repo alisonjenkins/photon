@@ -2484,4 +2484,66 @@ mod tests {
             "the workers still hold the writer after the pipeline is dropped"
         );
     }
+
+    /// Log text a test subscriber wrote, shared with the subscriber's writer.
+    #[derive(Clone, Default)]
+    struct Logged(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Logged {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            lock(&self.0).extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Logged {
+        type Writer = Self;
+
+        fn make_writer(&'a self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    impl Logged {
+        /// How many transport-change lines were logged.
+        fn transport_changes(&self) -> usize {
+            String::from_utf8_lossy(&lock(&self.0))
+                .matches("media pipeline transport changed")
+                .count()
+        }
+    }
+
+    #[test]
+    fn the_transport_change_is_logged_only_when_the_writer_really_changes() {
+        let logged = Logged::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(logged.clone())
+            .with_ansi(false)
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            let pipeline = MediaPipeline::start(fake()).unwrap();
+            pipeline.bind(None);
+            assert_eq!(
+                logged.transport_changes(),
+                0,
+                "nothing was bound, so nothing changed"
+            );
+            let recorder = Arc::new(Recorder::default());
+            let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+            pipeline.bind(Some(Arc::clone(&writer)));
+            assert_eq!(logged.transport_changes(), 1, "a writer was bound");
+            pipeline.bind(Some(writer));
+            assert_eq!(
+                logged.transport_changes(),
+                1,
+                "the same writer again is not a change"
+            );
+            pipeline.bind(None);
+            assert_eq!(logged.transport_changes(), 2, "unbinding is a change");
+        });
+    }
 }
