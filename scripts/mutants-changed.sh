@@ -8,7 +8,7 @@
 #      mutant of unchanged code through.
 #
 # Usage: scripts/mutants-changed.sh [base] [-- extra cargo-mutants args]
-# base defaults to the commit recorded in .cargo/mutants-clean.
+# base defaults to the commit recorded in .cargo/mutants-clean, else the merge base with main.
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
@@ -25,7 +25,17 @@ if [[ -z "$base" ]]; then
     base="$(tr -d "[:space:]" 2>/dev/null < "$marker" || true)"
 fi
 if [[ -z "$base" ]]; then
-    echo "no base commit: $marker is missing or empty; pass one, e.g. main" >&2
+    # No clean marker: test what this branch changed against main, as a PR is reviewed.
+    for main in origin/main main; do
+        if base="$(git merge-base HEAD "$main" 2> /dev/null)"; then
+            echo "no $marker; mutating changes since the merge base with $main (${base:0:8})" >&2
+            break
+        fi
+        base=""
+    done
+fi
+if [[ -z "$base" ]]; then
+    echo "no base commit: $marker is missing and no main branch was found; pass one" >&2
     exit 2
 fi
 if ! git rev-parse --verify --quiet "$base^{commit}" > /dev/null; then
@@ -54,6 +64,9 @@ features_of() {
         photon-bevy) echo "--features fake,test-control" ;;
         # tests/fake.rs and tests/fake_verification.rs only build with the fake client.
         elementium-client) echo "--features fake" ;;
+        # Most photon-core integration tests drive the fake port; without it they do not build
+        # and every mutant they would catch is reported missed.
+        photon-core) echo "--features fake" ;;
         *) echo "" ;;
     esac
 }
@@ -127,6 +140,9 @@ if [[ ${#changed_pkgs[@]} -eq 0 && ${#whole_files[@]} -eq 0 ]]; then
     echo "no Rust source or test changed since $base"
     exit 0
 fi
+
+# cargo-mutants creates the -o directory but not its parent.
+mkdir -p mutants.out
 
 status=0
 for pkg in $(printf '%s\n' "${!changed_pkgs[@]}" | sort); do

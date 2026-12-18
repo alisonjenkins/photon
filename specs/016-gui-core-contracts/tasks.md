@@ -104,7 +104,7 @@ closes a PR; tasks between two PR markers land together.
 - [x] T040 [US2] Step 13 share, OBS, sounds, keymap, strings (lane C, after T039 and T028): `ShareApi`, `SoundsApi`, `KeymapApi`, `Strings`; `ScreenShareView`, `SettingsView`, `KeymapView` **PR**
   - Split into slices, one PR each: 13a sounds, 13b keymap (`KeyChord` in the API, the Bevy key mapping stays in the app), 13c strings (only the areas moved), 13d share and OBS (after checking the share seam is in core).
 - [x] T040a [US2] After T040 (13d): the core pushes `Event`s (`SignInFailed`, `Notify`, `PlaySound`, `Toast`) to the frontend through an `EventSink`, as data-model.md describes; dropped when no GUI is attached. Notify moves from pulled to pushed in its own commit, and the call and mention sound triggers move from Bevy systems into the core. The UI reacts to events and never polls **PR**
-- [ ] T041 [US2] After each lane: incremental mutation testing on changed files (`scripts/mutants-changed.sh`); kill or justify survivors
+- [ ] T041 [US2] After each lane: incremental mutation testing on changed files (`just mutants-diff`, which defaults to the branch's diff against main); kill or justify survivors. No whole-crate runs (see measurements.md, "Mutation testing")
 - [x] T042 [US2] SC-003 check: count logic tests now in `photon-core/tests` vs the original 52 and compare suite run time
 
 ---
