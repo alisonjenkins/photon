@@ -173,3 +173,14 @@ fn a_picture_that_leaves_the_list_is_dropped_and_its_late_answer_ignored() {
     assert!(!book.settle(face.key(), true), "a stale answer was taken");
     assert_eq!(book.state(face.key()), None);
 }
+
+#[test]
+fn a_new_book_is_empty_and_counts_the_pictures_it_holds() {
+    let mut book = AvatarBook::new();
+    assert!(book.is_empty());
+    assert_eq!(book.len(), 0);
+    let asked = book.sync(&[Media::plain("mxc://x/a"), Media::plain("mxc://x/b")]);
+    assert_eq!(asked.len(), 2);
+    assert!(!book.is_empty());
+    assert_eq!(book.len(), 2);
+}
