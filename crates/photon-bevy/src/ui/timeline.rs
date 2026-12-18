@@ -16,6 +16,7 @@ use std::hash::BuildHasher;
 
 use bevy::prelude::*;
 use elementium_client::{ItemBody, ItemContent, Media, TimelineItem};
+use photon_api::parts::{RowActions, RowParts};
 use photon_api::rooms::RoomRow;
 use photon_api::timeline as core;
 
@@ -259,15 +260,59 @@ pub fn rows_with(items: &[TimelineItem], redact_others: bool) -> Vec<TimelineRow
 /// row was made from.
 fn mirror_row(row: &core::TimelineRow, item: Option<&TimelineItem>) -> TimelineRow {
     let event = item.and_then(|item| match &item.body {
-        ItemBody::Event(event) => Some(event),
+        ItemBody::Event(event) => Some(&**event),
         _ => None,
     });
-    let attachment = row.attachment.as_ref().and_then(|attachment| {
-        let media = match &event?.content {
-            ItemContent::Image { media, .. } | ItemContent::File { media, .. } => media.clone(),
-            _ => return None,
+    let mut mirror = Mirror {
+        event,
+        row: TimelineRow {
+            avatar: event.and_then(|event| event.sender.avatar.clone()),
+            ..TimelineRow::default()
+        },
+    };
+    row.draw(&mut mirror);
+    mirror.row
+}
+
+/// Collects the pieces of a core row into the app's own row.
+struct Mirror<'a> {
+    /// The item the row was made from, which holds the media the core's rows name by key.
+    event: Option<&'a elementium_client::EventItem>,
+    row: TimelineRow,
+}
+
+impl RowParts for Mirror<'_> {
+    fn row(&mut self, id: &str, kind: RowKind) {
+        id.clone_into(&mut self.row.id);
+        self.row.kind = kind;
+    }
+
+    fn day(&mut self, day: &str) {
+        self.row.day = Some(day.to_owned());
+    }
+
+    fn header(&mut self, sender: &str, time: &str) {
+        sender.clone_into(&mut self.row.sender);
+        time.clone_into(&mut self.row.time);
+    }
+
+    fn quote(&mut self, quote: &str) {
+        self.row.quote = Some(quote.to_owned());
+    }
+
+    fn body(&mut self, body: &str, mentions_me: bool) {
+        body.clone_into(&mut self.row.body);
+        self.row.mentions_me = mentions_me;
+    }
+
+    fn attachment(&mut self, attachment: &core::Attachment) {
+        let media = match self.event.map(|event| &event.content) {
+            Some(ItemContent::Image { media, .. } | ItemContent::File { media, .. }) => {
+                media.clone()
+            }
+            _ => return,
         };
-        Some(match attachment {
+        self.row.attachment = Some(match attachment {
             core::Attachment::Image {
                 name,
                 width,
@@ -284,38 +329,39 @@ fn mirror_row(row: &core::TimelineRow, item: Option<&TimelineItem>) -> TimelineR
                 size: *size,
                 media,
             },
-        })
-    });
-    TimelineRow {
-        id: row.id.to_string(),
-        sender: row.sender.to_string(),
-        avatar: event.and_then(|event| event.sender.avatar.clone()),
-        time: row.time.to_string(),
-        body: row.body.to_string(),
-        status: row.status.map(core::SendStatus::label),
-        day: row.day.as_deref().map(str::to_owned),
-        thread: row.thread.as_ref().map(|thread| ThreadLink {
-            root: thread.root.to_string(),
-            label: thread.label.to_string(),
-        }),
-        event_id: row.event_id.as_ref().map(ToString::to_string),
-        quote: row.quote.as_deref().map(str::to_owned),
-        reactions: row
-            .reactions
+        });
+    }
+
+    fn reactions(&mut self, chips: &[core::ReactionChip]) {
+        self.row.reactions = chips
             .iter()
             .map(|chip| ReactionChip {
                 key: chip.key.to_string(),
                 label: chip.label.to_string(),
                 mine: chip.mine,
             })
-            .collect(),
-        edited: row.edited,
-        editable: row.editable,
-        deletable: row.redact.is_some(),
-        attachment,
-        kind: row.kind,
-        mentions_me: row.mentions_me,
-        first_unread: false,
+            .collect();
+    }
+
+    fn thread(&mut self, link: &core::ThreadLink) {
+        self.row.thread = Some(ThreadLink {
+            root: link.root.to_string(),
+            label: link.label.to_string(),
+        });
+    }
+
+    fn status(&mut self, status: core::SendStatus) {
+        self.row.status = Some(status.label());
+    }
+
+    fn edited(&mut self) {
+        self.row.edited = true;
+    }
+
+    fn actions(&mut self, actions: RowActions<'_>) {
+        self.row.event_id = actions.event_id.map(ToString::to_string);
+        self.row.editable = actions.editable;
+        self.row.deletable = actions.redact.is_some();
     }
 }
 
