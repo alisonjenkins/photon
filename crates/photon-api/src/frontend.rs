@@ -10,6 +10,7 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use crate::DraftId;
+use crate::actions::{UserAction, WayIn};
 use crate::calls::CallVm;
 use crate::drafts::DraftVm;
 use crate::encryption::EncryptionVm;
@@ -286,6 +287,11 @@ pub trait Frontend {
     fn settings(&mut self) -> &mut Self::Settings;
     fn notifications(&mut self) -> &mut Self::Notifications;
     fn keymap(&mut self) -> &mut Self::Keymap;
+
+    /// Where this GUI's user asks for `action`. The match must name every [`UserAction`]
+    /// (the GUI crates deny `clippy::wildcard_enum_match_arm`), so a new action fails to
+    /// build until each GUI maps or declines it.
+    fn way_in(action: UserAction) -> WayIn;
 }
 
 #[cfg(test)]
@@ -405,6 +411,10 @@ mod tests {
 
         fn call(&mut self) -> &mut RealCall {
             &mut self.call
+        }
+
+        fn way_in(_: UserAction) -> WayIn {
+            WayIn::declined::<NotYetBuilt>()
         }
     }
 

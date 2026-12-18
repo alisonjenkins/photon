@@ -5,6 +5,7 @@
 use iced::Element;
 use iced::widget::{column, row};
 use photon_api::Frontend;
+use photon_api::actions::{UserAction, WayIn};
 use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
     RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
@@ -163,5 +164,9 @@ impl Frontend for IcedFrontend {
 
     fn keymap(&mut self) -> &mut Self::Keymap {
         &mut self.keymap
+    }
+
+    fn way_in(_: UserAction) -> WayIn {
+        WayIn::declined::<NotYetBuilt>()
     }
 }
