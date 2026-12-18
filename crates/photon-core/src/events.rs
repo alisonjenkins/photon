@@ -152,3 +152,76 @@ const fn kind_of(event: &Event) -> &'static str {
         Event::Copy(_) => "copy",
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::*;
+    use elementium_observability_test::LogCapture;
+    use photon_api::RoomId;
+    use photon_api::settings::Edit;
+    use photon_api::timeline::{NotificationKind, NotificationVm};
+    use crate::settings::SettingsPage;
+
+    #[derive(Default)]
+    struct Recording(Mutex<Vec<Event>>);
+
+    impl EventSink for Recording {
+        fn push(&self, event: Event) {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(event);
+        }
+    }
+
+    impl Recording {
+        fn len(&self) -> usize {
+            self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
+        }
+    }
+
+    fn settings(desktop: bool) -> Arc<SettingsService> {
+        let settings = SettingsService::in_memory(request_ui_wake);
+        settings.register::<NotificationPrefs>();
+        if !desktop {
+            settings
+                .edit(NotificationPrefs::PAGE.id, "desktop", &Edit::Toggle(false))
+                .expect("the desktop row takes the edit");
+        }
+        Arc::new(settings)
+    }
+
+    fn notice() -> NotificationVm {
+        NotificationVm {
+            room: RoomId::new("!room:example.org"),
+            title: "room".to_owned(),
+            body: "hello".to_owned(),
+            kind: NotificationKind::Mention,
+        }
+    }
+
+    #[test]
+    fn a_new_settings_source_gates_the_notices_from_then_on() {
+        let events = Events::new(settings(false));
+        let sink = Arc::new(Recording::default());
+        events.attach(sink.clone());
+        events.notify(notice());
+        assert_eq!(sink.len(), 0);
+
+        events.use_settings(settings(true));
+        events.notify(notice());
+        assert_eq!(sink.len(), 1);
+    }
+
+    #[test]
+    fn a_dropped_event_is_logged_by_its_kind() {
+        let events = Events::default();
+        let capture = LogCapture::new();
+        capture.run(|| events.push(Event::SaveDiagnostics));
+        let logged = capture
+            .find_event("event dropped")
+            .expect("the drop is logged");
+        assert_eq!(logged.field("kind"), Some("save-diagnostics"));
+    }
+}
