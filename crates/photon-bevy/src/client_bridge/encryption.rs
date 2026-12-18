@@ -16,7 +16,7 @@ use photon_api::encryption::{EncryptionApi, EncryptionFailure, EncryptionVm, Ver
 use super::session::SessionDriver;
 use super::{BridgeSet, ClientHandle, SessionShown};
 use crate::client_port::VerificationCommand;
-use crate::runtime::{AsyncBridge, apply_completions};
+use crate::runtime::{AsyncBridge, Reply, apply_completions};
 
 pub use photon_api::encryption::{RecoveryBusy, VerificationSession};
 
@@ -95,6 +95,7 @@ impl Plugin for EncryptionBridgePlugin {
             .init_resource::<VerificationFlow>()
             .init_resource::<RecoveryFlow>()
             .init_resource::<MirroredVersion>()
+            .init_resource::<SetupReplies>()
             .add_systems(
                 Update,
                 (
@@ -115,6 +116,7 @@ impl Plugin for EncryptionBridgePlugin {
                 First,
                 (
                     poll_encryption,
+                    take_new_keys,
                     mirror_encryption.in_set(EncryptionMirrorSet),
                 )
                     .chain()
@@ -230,21 +232,34 @@ fn handle_setup(
     driver: Res<SessionDriver>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
+    mut setups: ResMut<SetupReplies>,
 ) {
     // Drained so each passphrase has one owner and is wiped when the future is done with it.
     for request in requests.drain() {
         let Some(token) = driver.signed_in() else {
             continue;
         };
-        bridge.spawn(
-            client.core().setup_recovery(token, request.passphrase),
-            |result, world: &mut World| {
-                if let Ok(key) = result {
-                    world.resource_mut::<RecoveryFlow>().new_key = Some(key);
-                }
-            },
-        );
+        setups
+            .0
+            .push(bridge.request(client.core().setup_recovery(token, request.passphrase)));
     }
+}
+
+/// Recovery setups still running. Each answers with the key it made, which only the app holds.
+#[derive(Resource, Default)]
+struct SetupReplies(Vec<Reply<Result<RecoveryKey, EncryptionFailure>>>);
+
+/// Show the key of each setup that answered. A failure needs nothing here: the core records it
+/// in the view-model the flows mirror.
+fn take_new_keys(mut setups: ResMut<SetupReplies>, mut recovery: ResMut<RecoveryFlow>) {
+    setups.0.retain_mut(|reply| match reply.try_take() {
+        Ok(None) => true,
+        Ok(Some(Ok(key))) => {
+            recovery.new_key = Some(key);
+            false
+        }
+        Ok(Some(Err(_))) | Err(_) => false,
+    });
 }
 
 // Bevy systems take their parameters by value.
