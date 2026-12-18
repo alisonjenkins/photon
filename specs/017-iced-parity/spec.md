@@ -54,8 +54,9 @@ Out of scope:
 
 ## User Scenarios & Testing *(mandatory)*
 
-Priorities: **P1** is what Alison needs before iced can be her daily client ("dogfood
-parity"); **P2** completes parity; **P3** retires the Bevy desktop build.
+Priorities: **P1** is "dogfood parity", the checkpoint where chat and calls work in iced;
+**P2** completes parity, which is when Alison's daily client switches (Clarifications);
+**P3** retires the Bevy desktop build.
 
 ### User Story 1 - Nothing Bevy draws is outside the contract (Priority: P1)
 
@@ -94,8 +95,8 @@ follow links, select and copy text, see who is typing and where new messages sta
 invites, create rooms and DMs, switch rooms with the keyboard and the spaces rail, and get
 desktop notifications and sounds.
 
-**Why this priority**: chat is most of the time spent in Photon; this is the switch-over
-milestone together with Story 3.
+**Why this priority**: chat is most of the time spent in Photon; with Story 3 it is the
+dogfood parity checkpoint.
 
 **Independent Test**: run the exploratory checklist's chat sections (bug audit 2026-12-03)
 against iced on ali-desktop with Alison's account.
@@ -202,8 +203,8 @@ and iced runs on a phone-sized window with touch.
 
 ### User Story 9 - Switch over and retire the Bevy desktop GUI (Priority: P3)
 
-Once Stories 1 to 3 pass, Alison's `photon-dev-hot` service runs iced. Once every row of the
-parity matrix is done, the Bevy GUI stops building its desktop-only views (they become
+Once every row of the parity matrix is done (Stories 1 to 8), Alison's `photon-dev-hot`
+service runs iced, and the Bevy GUI stops building its desktop-only views (they become
 `Unsupported<VrOnly>`), so Bevy is the VR GUI only, and its 2D-only code is deleted.
 
 **Why this priority**: it is the payoff, but only safe at the end.
@@ -314,8 +315,9 @@ parity matrix is done, the Bevy GUI stops building its desktop-only views (they 
   -> [NEEDS CLARIFICATION] Recommended: same tokens, layout and avatars, translucent cards
   without live blur, and a still image of the prism on the sign-in screen.
 - Q: When does Alison's daily client switch from Bevy to iced?
-  -> [NEEDS CLARIFICATION] Recommended: at dogfood parity (Stories 1 to 3), with Bevy kept
-  runnable until full parity.
+  -> A (Alison, 2026-12-18): only at full parity. Dogfood parity (Stories 1 to 3) is a
+  checkpoint, not the switch: `photon-dev-hot` keeps running Bevy until every parity matrix
+  row is done or declined with a real reason.
 
 ### Decided in this spec (reversible)
 

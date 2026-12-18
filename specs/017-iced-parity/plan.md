@@ -16,8 +16,9 @@ Bring `photon-iced` to parity with `photon-bevy` on flat screens in three moves:
    and an exhaustive `UserAction` list that every GUI must map to a way in.
 2. **Draw it in iced** (Phases 3 to 9), area by area, in parallel lanes, each lane starting
    once its contract task has merged.
-3. **Switch over** (Phase 10): Alison's daily client becomes iced at dogfood parity, and the
-   Bevy GUI drops its desktop-only views at full parity.
+3. **Switch over** (Phase 10): at full parity, Alison's daily client becomes iced and the
+   Bevy GUI drops its desktop-only views (Alison, 2026-12-18). Dogfood parity (chat and
+   calls) is a checkpoint on the way.
 
 Nothing here touches spec 016's branches. Phase 2 is useful even if iced stalled: it
 finishes spec 016's goal of a GUI with no logic in it.
@@ -199,7 +200,7 @@ T020 wiring ─► T029 real account            ├─► chat lane     T030–T
 T027 tokens ─► T028 shell ─────────────────►├─► calls lane    T050–T057
                                             ├─► crypto lane   T047–T048
                                             └─► look lane     T060–T062
-                          dogfood check T058 ─► (switch daily client, Alison's call)
+                          dogfood checkpoint T058 (no switch yet)
                                             ├─► watch party   T065–T067
                                             ├─► GPU import    T070–T071 (after R1)
                                             └─► web/phone     T075–T076

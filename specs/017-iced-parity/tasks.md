@@ -101,7 +101,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [ ] T055 [P] [US3] Tile menu: per-person volume, mute for me (row 66)
 - [ ] T056 [US3] Share prompt ("X is sharing, Watch"), start and stop a screen share, share audio and follow tab, what's-being-shared indicator (rows 67, 68, 69, 71)
 - [ ] T057 [P] [US3] Share from OBS (row 70)
-- [ ] T058 [US2] [US3] **Dogfood parity check**, not a PR: the exploratory checklist's chat and call sections on iced with Alison's account on ali-desktop, a call with Element Call and one with Bevy, and the SC-005 measurements; results posted for Alison's switch-over decision
+- [ ] T058 [US2] [US3] **Dogfood parity check**, not a PR: the exploratory checklist's chat and call sections on iced with Alison's account on ali-desktop, a call with Element Call and one with Bevy, and the SC-005 measurements; results posted; this is a checkpoint, not the switch (Alison, 2026-12-18: switch only at full parity)
 
 ## Phase 6: Look and layout (US7)
 
@@ -128,7 +128,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 
 ## Phase 10: Switch over (US9)
 
-- [ ] T080 [US9] `photon-dev-hot` runs iced (after Alison's go on T058's results)
+- [ ] T080 [US9] `photon-dev-hot` runs iced, once every parity matrix row is done or declined with a real reason (Alison, 2026-12-18: switch only at full parity)
 - [ ] T081 [US9] At full parity: Bevy's desktop-only views become `Unsupported<VrOnly>`; delete Bevy's 2D-only code; Bevy keeps XR
 - [ ] T082 [US9] Final measurements of iced and Bevy (XR) next to spec 016's, in `measurements.md`
 
@@ -143,7 +143,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
   T042, T043 on T018; T041 on T019; T044 on T014; T046 on T011 and T020; T047 on T013;
   T052 on T022; T053 on T003 and T024; T057 on T023; T065 on T025.
 - T028 before every iced drawing task; T027 before T028; T020 before T029 and T050.
-- T058 needs Phases 3 and 5. T080 needs T058 and Alison's go. T081 needs every matrix row
+- T058 needs Phases 3 and 5. T080 needs Phases 3 to 9 (full parity). T081 needs every matrix row
   done or declined with a real reason.
 - T071 needs T070's answer.
 
