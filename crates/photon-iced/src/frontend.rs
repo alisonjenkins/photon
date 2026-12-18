@@ -10,6 +10,7 @@ use photon_api::frontend::{
 };
 
 use crate::call::CallArea;
+use crate::cards;
 use crate::layout::{self, Areas};
 use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
@@ -94,14 +95,25 @@ impl IcedFrontend {
     /// Every built area, from the latest view-models it was shown.
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
-        layout::arrange(Areas {
+        let card = self.top_card();
+        let base = layout::arrange(Areas {
             sign_in: self.sign_in.view(),
             rail: self.rail.view(),
             rooms: self.room_list.view(),
             timeline: self.timeline.view(),
             stage: self.call.view(),
-            settings: self.settings.view(),
-        })
+            settings: if card.is_some() {
+                iced::widget::Space::new().into()
+            } else {
+                self.settings.view()
+            },
+        });
+        cards::layer(base, card)
+    }
+
+    /// The card in front, if one is open. A lane that adds a card adds its area here.
+    fn top_card(&self) -> Option<Element<'_, Message>> {
+        self.settings.is_open().then(|| self.settings.view())
     }
 
     /// The settings screen, for its own messages.
