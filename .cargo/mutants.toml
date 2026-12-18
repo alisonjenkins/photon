@@ -165,6 +165,13 @@ exclude_re = [
     # Equivalent: `BackupCodecPolicy::PreferRegression` is the proto enum's 0, which is also
     # what `..Default::default()` fills in. The field is set to say the choice out loud.
     "elementium-web/src/call_media\\.rs:[0-9:]+: delete field backup_codec_policy from struct lk::AddTrackRequest expression in add_track_request",
+
+    # photon-core call session: deleting the MembershipRemoved arm of track_membership leaves the
+    # renewal clock set after a leave. The clock is read only while the call is Connected or
+    # Reconnecting, and both are reached only through a join whose membership step starts the
+    # clock again. MembershipRemoved is produced only by the leave action, which moves the call to
+    # Leaving first, so no live state ever reads the stale clock. Equivalent, not a test gap.
+    "crates/photon-core/src/call/session\\.rs:[0-9:]+: delete match arm CallEvent::MembershipRemoved in CallSession<M, G, S>::track_membership",
 ]
 
 # Files that are never mutated.
