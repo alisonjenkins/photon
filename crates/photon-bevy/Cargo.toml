@@ -82,6 +82,8 @@ emojis = "0.9.1"
 # exist for wasm; the wasm build of spike_timeline must not pull them in.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tempfile = "3"
+# The action-coverage suite (tests/action_coverage.rs).
+photon-api = { workspace = true, features = ["contract-tests"] }
 log = "0.4"
 # In-memory span, log and metric exporters, to read what the OTLP layer would send (otlp/).
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "logs", "metrics", "testing"] }
@@ -328,3 +330,6 @@ required-features = ["fake"]
 name = "network_reconnect"
 required-features = ["fake"]
 
+[[test]]
+name = "action_coverage"
+required-features = ["fake"]
