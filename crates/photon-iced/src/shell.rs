@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use elementium_platform::ui_wake;
 use iced::widget::{column, text};
 use iced::{Element, Subscription, Task};
+use photon_api::events::{Event, EventSink};
 use photon_api::frontend::{
     NotYetBuilt, Reason, RoomListView, SettingsView, SignInView, TimelineView,
 };
@@ -17,6 +18,7 @@ use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOu
 use photon_api::{Frontend, PhotonCore, RoomId};
 
 use crate::IcedFrontend;
+use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::settings::SettingsMsg;
 use crate::sign_in::Field;
 
@@ -130,6 +132,10 @@ pub struct Shell<C> {
     /// The timeline view-model version the GUI last showed.
     shown_timeline: Option<u64>,
     shown_settings: Option<u64>,
+    /// Where the core pushes its one-shot events.
+    events: Arc<Inbox>,
+    /// A line telling the user why the last thing they asked for did nothing.
+    notice: Option<&'static str>,
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -157,6 +163,9 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     fn holding(core: Arc<C>, session: Held) -> Self {
+        let events = Arc::new(Inbox::default());
+        let sink: Arc<dyn EventSink> = Arc::<Inbox>::clone(&events);
+        core.attach_events(sink);
         let mut shell = Self {
             core,
             gui: IcedFrontend::new(),
@@ -166,6 +175,8 @@ impl<C: PhotonCore> Shell<C> {
             shown_rows: None,
             shown_timeline: None,
             shown_settings: None,
+            events,
+            notice: None,
         };
         shell.refresh();
         shell
@@ -185,7 +196,7 @@ impl<C: PhotonCore> Shell<C> {
                 ui_wake::frame_started();
                 self.drain();
                 self.refresh();
-                Task::none()
+                self.take_events()
             }
             Message::Quit => {
                 tracing::info!("closing the window");
@@ -244,8 +255,9 @@ impl<C: PhotonCore> Shell<C> {
             }
             Message::OpenRoom(room) => self.open_room(room),
             Message::Settings(message) => {
+                self.notice = None;
                 self.edit_setting(message);
-                Task::none()
+                self.take_events()
             }
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
@@ -261,7 +273,35 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    /// Hold `session` and open the room list.
+    /// Act on each event the core pushed since the last take.
+    fn take_events(&mut self) -> Task<Message> {
+        let mut tasks = Vec::new();
+        for event in self.events.take() {
+            match event {
+                Event::Copy(text) => {
+                    tracing::info!(bytes = text.expose().len(), "copying to the clipboard");
+                    tasks.push(iced::clipboard::write(text.expose().to_owned()));
+                }
+                Event::Open(surface) => {
+                    tracing::info!(?surface, "asked for a surface iced does not draw yet");
+                    self.notice = Some(not_built(surface));
+                }
+                Event::SaveDiagnostics => {
+                    tracing::info!("asked to save diagnostics, which iced cannot yet");
+                    self.notice = Some(SAVE_DIAGNOSTICS_NOT_BUILT);
+                }
+                Event::SignInFailed(_)
+                | Event::Notify(_)
+                | Event::PlaySound { .. }
+                | Event::Toast(_) => {
+                    // Notifications, sounds and toasts come with the rest of the platform wiring.
+                    tracing::trace!("core event iced does not act on yet");
+                }
+            }
+        }
+        Task::batch(tasks)
+    }
+
     /// Hand a settings-screen message to the screen, and any edit it makes to the core.
     fn edit_setting(&mut self, message: SettingsMsg) {
         let Some((page, row, edit)) = self.gui.settings_area().update(message) else {
@@ -273,6 +313,7 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// Hold `session` and open the room list.
     fn signed_in(&mut self, session: Session<SignedIn>) -> Task<Message> {
         let start = self.core.start_room_list(&session);
         self.session = Held::SignedIn(session);
@@ -321,9 +362,11 @@ impl<C: PhotonCore> Shell<C> {
 
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
-        let mut lines = column![text("Photon").size(24), self.gui.view()]
-            .spacing(8)
-            .padding(16);
+        let mut lines = column![text("Photon").size(24)].spacing(8).padding(16);
+        if let Some(notice) = self.notice {
+            lines = lines.push(text(notice));
+        }
+        lines = lines.push(self.gui.view());
         for area in self.gui.unbuilt() {
             lines = lines.push(text(format!("{area}: {}", NotYetBuilt::WHY)));
         }
