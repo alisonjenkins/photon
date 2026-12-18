@@ -234,10 +234,13 @@ fmt-check:
 # A missed mutant needs a better test, or an entry in .cargo/mutants.toml with a
 # comment giving the reason (constitution III). Run it before a change lands and at each
 # story checkpoint. It mutates lines changed since the last mutation-clean commit
-# (.cargo/mutants-clean), plus whole source files whose tests changed.
-# Mutation-test what changed since the last clean commit, or since a given base
+# (.cargo/mutants-clean), or else since the branch's merge base with main, plus whole
+# source files whose tests changed. The unmutated baseline run is skipped: the branch's
+# tests already pass in CI, and a mutant's tests take seconds, so a fixed 60 s timeout
+# only stops a mutant that hangs.
+# Mutation-test what this branch changed, or what changed since a given base
 mutants-diff base="":
-    scripts/mutants-changed.sh {{base}}
+    scripts/mutants-changed.sh {{base}} -- --baseline skip --timeout 60
 
 # Run after a mutants-diff run with no missed mutants, then commit .cargo/mutants-clean.
 # Record HEAD as the last mutation-clean commit
