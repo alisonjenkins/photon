@@ -9,8 +9,8 @@
     clippy::unwrap_used
 )]
 
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use elementium_matrixrtc::http::{HttpError, HttpPort, HttpRequest, HttpResponse, Method};
@@ -56,28 +56,36 @@ impl HttpPort for Port {
     }
 }
 
-fn respond(status: u16, body: &Value) -> Result<HttpResponse, HttpError> {
-    Ok(HttpResponse {
+fn respond(status: u16, body: &Value) -> HttpResponse {
+    HttpResponse {
         status,
         body: serde_json::to_vec(body).expect("a JSON body"),
-    })
+    }
 }
 
 /// A homeserver that takes everything. No membership is left over from an earlier run (the
 /// state read is a 404), the join is `$join`, and the join read back was made at 1000 ms.
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the port answers with a Result: a transport failure is an Err, and every test answer here is a response"
+)]
 fn healthy(request: &HttpRequest) -> Result<HttpResponse, HttpError> {
     match request.method {
         Method::Get if request.url.contains("/event/") => {
-            respond(200, &json!({ "origin_server_ts": 1000 }))
+            Ok(respond(200, &json!({ "origin_server_ts": 1000 })))
         }
-        Method::Get => respond(404, &json!({})),
-        Method::Put | Method::Post => respond(200, &json!({ "event_id": "$join" })),
+        Method::Get => Ok(respond(404, &json!({}))),
+        Method::Put | Method::Post => Ok(respond(200, &json!({ "event_id": "$join" }))),
     }
 }
 
 /// A homeserver that refuses everything with a server error.
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the port answers with a Result: a transport failure is an Err, and every test answer here is a response"
+)]
 fn refusing(_request: &HttpRequest) -> Result<HttpResponse, HttpError> {
-    respond(500, &json!({}))
+    Ok(respond(500, &json!({})))
 }
 
 fn membership(answer: Answer) -> HttpMembership<Port> {
@@ -101,7 +109,7 @@ async fn a_membership_lapses_after_its_expiry() {
 
     assert_eq!(
         membership.lifetime(),
-        Some(Duration::from_millis(600_000)),
+        Some(Duration::from_mins(10)),
         "the join stays live for the expiry it was sent with"
     );
 }
@@ -150,7 +158,10 @@ async fn a_renewal_resends_the_join_made_at_its_time_with_a_later_expiry() {
         "state read, join, read of the join's time, then the renewal: {sent:?}"
     );
     let renewal = &sent[3];
-    assert!(matches!(renewal.method, Method::Put), "the renewal is a state write");
+    assert!(
+        matches!(renewal.method, Method::Put),
+        "the renewal is a state write"
+    );
     let content = renewal.body.as_ref().expect("the renewal carries content");
     assert_eq!(
         content.get("created_ts").and_then(Value::as_u64),
@@ -208,7 +219,9 @@ impl MembershipPort for Lapsing {
         self.renewals.fetch_add(1, Ordering::SeqCst);
         let refuse = self
             .refusals
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1))
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            })
             .is_ok();
         if refuse {
             return Err(SendError::Status {
@@ -255,7 +268,7 @@ async fn a_membership_with_no_lifetime_is_never_renewed() {
     let mut session = session(Shared(Arc::clone(&membership)));
     session.join(NOW).await.unwrap();
 
-    session.renew_membership(Duration::from_secs(5 * 3600)).await;
+    session.renew_membership(Duration::from_hours(5)).await;
 
     assert_eq!(
         membership.renewals.load(Ordering::SeqCst),
@@ -288,7 +301,7 @@ impl<T: MembershipPort + Send + Sync> MembershipPort for Shared<T> {
 #[tokio::test]
 async fn a_live_membership_is_renewed_ten_minutes_before_it_lapses() {
     let membership = Arc::new(Lapsing {
-        lifetime: Duration::from_secs(3600),
+        lifetime: Duration::from_hours(1),
         refusals: AtomicUsize::new(0),
         renewals: AtomicUsize::new(0),
     });
@@ -298,14 +311,14 @@ async fn a_live_membership_is_renewed_ten_minutes_before_it_lapses() {
     session.renew_membership(Duration::from_secs(2999)).await;
     assert_eq!(membership.renewals.load(Ordering::SeqCst), 0, "not due yet");
 
-    session.renew_membership(Duration::from_secs(3000)).await;
+    session.renew_membership(Duration::from_mins(50)).await;
     assert_eq!(
         membership.renewals.load(Ordering::SeqCst),
         1,
         "due exactly ten minutes before the hour lapses"
     );
 
-    session.renew_membership(Duration::from_secs(3000)).await;
+    session.renew_membership(Duration::from_mins(50)).await;
     assert_eq!(
         membership.renewals.load(Ordering::SeqCst),
         1,
@@ -316,15 +329,19 @@ async fn a_live_membership_is_renewed_ten_minutes_before_it_lapses() {
 #[tokio::test]
 async fn a_refused_renewal_is_tried_again_thirty_seconds_later() {
     let membership = Arc::new(Lapsing {
-        lifetime: Duration::from_secs(3600),
+        lifetime: Duration::from_hours(1),
         refusals: AtomicUsize::new(1),
         renewals: AtomicUsize::new(0),
     });
     let mut session = session(Shared(Arc::clone(&membership)));
     session.join(NOW).await.unwrap();
 
-    session.renew_membership(Duration::from_secs(3000)).await;
-    assert_eq!(membership.renewals.load(Ordering::SeqCst), 1, "the first try is refused");
+    session.renew_membership(Duration::from_mins(50)).await;
+    assert_eq!(
+        membership.renewals.load(Ordering::SeqCst),
+        1,
+        "the first try is refused"
+    );
 
     session.renew_membership(Duration::from_secs(3001)).await;
     assert_eq!(
