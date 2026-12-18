@@ -1704,6 +1704,20 @@ mod tests {
     }
 
     #[test]
+    fn a_raw_picture_with_fewer_bytes_than_its_size_is_failed_and_not_encoded() {
+        let mut stage = VideoStage::new(CAMERA_VIDEO, fake());
+        let short = VideoFrame {
+            width: 64,
+            height: 48,
+            data: vec![0x80; 10],
+            timestamp_us: 0,
+        };
+        let out = stage.push(short.into(), Instant::now(), false, None);
+        assert_eq!(out.failed, 1, "a short picture is not counted as sent");
+        assert!(out.packets.is_empty(), "a short picture was encoded");
+    }
+
+    #[test]
     fn screen_audio_with_an_unknown_channel_order_is_sent_as_mono() {
         let mut screen = AudioStage::new(SCREEN_AUDIO, fake());
         assert_eq!(screen.push(&buffer(3)).packets.len(), 1);
