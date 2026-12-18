@@ -6,6 +6,7 @@
 mod support;
 
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll, Waker};
 
 use elementium_client::fake::{FakeClient, Operation};
 use elementium_client::{CallMember, Media, RoomPowers, UnreadCounts};
@@ -25,6 +26,7 @@ const PASSWORD: &str = "correct horse battery staple";
 const JOINED: &str = "!joined:example.org";
 const INVITE: &str = "!invite:example.org";
 const FRIEND: &str = "@friend:example.org";
+const SECOND: &str = "!second:example.org";
 
 fn summary(id: &str, name: &str, membership: PortMembership) -> RoomSummary {
     RoomSummary {
@@ -556,4 +558,76 @@ fn forgetting_an_invite_failure_clears_it() {
     core.forget_invite_failure();
 
     assert_eq!(core.rooms().snapshot().invite.failure, None);
+}
+
+fn poll_now<T>(future: &mut BoxFuture<T>) -> Option<T> {
+    let mut cx = Context::from_waker(Waker::noop());
+    match future.as_mut().poll(&mut cx) {
+        Poll::Ready(value) => Some(value),
+        Poll::Pending => None,
+    }
+}
+
+#[test]
+fn an_invite_still_listed_keeps_its_card_when_the_list_changes() {
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+    let invite = id(&core, INVITE);
+    block_on(core.open_room(&session, invite.clone())).expect("the invite card opens");
+
+    block_on(core.start_dm(&session, FRIEND.to_owned())).expect("the direct message opens");
+    core.poll_room_list(&session);
+
+    assert_eq!(
+        core.rooms().snapshot().open,
+        RoomOpenState::Invited { room: invite }
+    );
+}
+
+#[test]
+fn a_room_list_that_will_not_start_says_why() {
+    let client = seeded();
+    client.fail_next(Operation::RoomList, "secret-internal-detail");
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
+
+    let failure = block_on(core.start_room_list(&session)).expect_err("the list is refused");
+
+    assert!(!failure.to_string().contains("secret-internal-detail"));
+    assert_eq!(core.rooms().snapshot().list_failure, Some(failure));
+}
+
+#[test]
+fn an_open_begun_before_a_sign_out_cannot_answer_a_newer_open() {
+    let client = seeded().with_room(summary(SECOND, "Garden", PortMembership::Joined), vec![]);
+    let port = FakePort::new(client);
+    let gate = port.hold_opens();
+    let (core, entry) = Core::new(port);
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+    let mut stale = core.open_room(&session, id(&core, JOINED));
+    assert!(
+        poll_now(&mut stale).is_none(),
+        "the gate holds the first open"
+    );
+
+    let signed_out = block_on(core.sign_out(session));
+    let session = signed_in(&core, signed_out.session, USER, PASSWORD);
+    let mut fresh = core.open_room(&session, id(&core, SECOND));
+    assert!(
+        poll_now(&mut fresh).is_none(),
+        "the gate holds the second open"
+    );
+
+    assert!(gate.answer_oldest(Ok(())), "the first open is answered");
+    drop(block_on(stale));
+    assert_eq!(
+        core.rooms().snapshot().open,
+        RoomOpenState::Opening {
+            room: id(&core, SECOND)
+        }
+    );
+    assert!(gate.answer_oldest(Ok(())), "the second open is answered");
+    drop(block_on(fresh));
 }
