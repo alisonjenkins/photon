@@ -561,4 +561,14 @@ mod tests {
                 .contains(&(Action::QuickSwitcher, default_chord(Action::QuickSwitcher)))
         );
     }
+    #[test]
+    fn two_actions_on_one_chord_are_reported_as_a_conflict() {
+        let mut keymap = Keymap::with_style(ModifierStyle::Pc);
+        let chord = keymap.chord(Action::QuickSwitcher);
+        keymap.bindings.push((Action::NextRoom, chord));
+        assert_eq!(
+            keymap.conflicts(),
+            vec![(Action::QuickSwitcher, Action::NextRoom)]
+        );
+    }
 }
