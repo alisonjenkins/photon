@@ -225,6 +225,12 @@ fn session(publish: Vec<TrackKind>) -> Session {
     )
 }
 
+/// The tap as the controls take it; the test keeps its own handle to read the counters.
+fn as_tap(tap: &Arc<Tap>) -> Arc<dyn MediaTap> {
+    let shared: Arc<Tap> = Arc::clone(tap);
+    shared
+}
+
 fn controls() -> Controls {
     let audio_sink: AudioFrameSink = Arc::new(|_frame| {});
     let video_sink: VideoFrameSink = Arc::new(|_frame| {});
@@ -239,7 +245,7 @@ fn controls() -> Controls {
 #[tokio::test]
 async fn the_media_tap_is_bound_to_the_session_writer_when_the_call_syncs() {
     let tap = Arc::new(Tap::default());
-    let controls = controls().with_media_tap(Arc::clone(&tap) as Arc<dyn MediaTap>);
+    let controls = controls().with_media_tap(as_tap(&tap));
     let mut session = session(vec![TrackKind::Camera, TrackKind::Microphone]);
 
     controls.sync_media(&session);
@@ -261,7 +267,7 @@ async fn the_media_tap_is_bound_to_the_session_writer_when_the_call_syncs() {
 #[test]
 fn the_media_tap_adds_its_counters_to_the_stats_it_is_given() {
     let tap = Arc::new(Tap::default());
-    let controls = controls().with_media_tap(Arc::clone(&tap) as Arc<dyn MediaTap>);
+    let controls = controls().with_media_tap(as_tap(&tap));
     let mut stats = TransportStats::default();
 
     controls.add_media_stats(&mut stats);
@@ -291,7 +297,7 @@ async fn a_share_that_is_not_restored_reports_whether_anything_ended() {
         (ShareChange::Ended, true, 1),
     ] {
         let tap = Arc::new(Tap::default());
-        let mut controls = controls().with_media_tap(Arc::clone(&tap) as Arc<dyn MediaTap>);
+        let mut controls = controls().with_media_tap(as_tap(&tap));
         controls.share_mut().not_restored = change;
         let mut session = session(Vec::new());
 
@@ -314,7 +320,7 @@ async fn a_share_whose_source_is_gone_reports_whether_anything_ended() {
         (ShareChange::Ended, true, 1),
     ] {
         let tap = Arc::new(Tap::default());
-        let mut controls = controls().with_media_tap(Arc::clone(&tap) as Arc<dyn MediaTap>);
+        let mut controls = controls().with_media_tap(as_tap(&tap));
         controls.share_mut().gone = change;
         let mut session = session(Vec::new());
 
@@ -357,7 +363,7 @@ async fn the_follow_tab_poll_reports_whether_the_share_moved() {
 #[tokio::test]
 async fn stopping_the_screen_share_stops_the_share_and_tells_the_tap() {
     let tap = Arc::new(Tap::default());
-    let mut controls = controls().with_media_tap(Arc::clone(&tap) as Arc<dyn MediaTap>);
+    let mut controls = controls().with_media_tap(as_tap(&tap));
     let mut session = session(Vec::new());
 
     controls.stop_screen_share(&mut session).await;
