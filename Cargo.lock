@@ -9377,6 +9377,7 @@ version = "0.1.0"
 dependencies = [
  "elementium-client",
  "elementium-codec",
+ "elementium-keyring",
  "elementium-matrixrtc",
  "elementium-media",
  "elementium-platform",

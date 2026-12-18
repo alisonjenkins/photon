@@ -15,6 +15,8 @@ pub mod native_encoders;
 pub mod real;
 #[cfg(target_os = "linux")]
 pub mod screen;
+#[cfg(target_os = "linux")]
+pub mod secrets;
 pub mod share;
 pub mod stream_share;
 

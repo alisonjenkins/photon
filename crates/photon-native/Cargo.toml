@@ -28,6 +28,7 @@ tokio = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 elementium-client = { path = "../elementium-client" }
+elementium-keyring = { workspace = true }
 elementium-codec = { workspace = true }
 elementium-media = { workspace = true }
 elementium-screen = { workspace = true }
