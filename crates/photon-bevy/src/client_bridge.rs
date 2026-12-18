@@ -352,18 +352,6 @@ pub struct OutgoingState {
     pub error: Option<ClientPortError>,
 }
 
-/// Why the latest edit did not go through; cleared when the next one starts.
-#[derive(Resource, Debug, Default)]
-pub struct EditState {
-    pub error: Option<ClientPortError>,
-}
-
-/// Why the latest delete did not go through; cleared when the next one starts.
-#[derive(Resource, Debug, Default)]
-pub struct DeleteState {
-    pub error: Option<ClientPortError>,
-}
-
 /// The bridge's systems. Anything that reads the state they write runs after this set.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BridgeSet;
@@ -394,8 +382,6 @@ impl Plugin for ClientBridgePlugin {
             .init_resource::<TimelineState>()
             .init_resource::<ThreadState>()
             .init_resource::<OutgoingState>()
-            .init_resource::<EditState>()
-            .init_resource::<DeleteState>()
             .add_systems(
                 Update,
                 (
@@ -849,21 +835,19 @@ fn handle_toggle_reaction(
 #[tracing::instrument(name = "client_bridge.edit_message", skip_all)]
 fn handle_edit_message(
     mut requests: MessageReader<EditMessageRequested>,
-    mut edits: ResMut<EditState>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
     for request in requests.read() {
-        edits.error = None;
         let edit = client.0.edit_message(
             request.room_id.clone(),
             request.event_id.clone(),
             request.body.clone(),
         );
-        bridge.spawn(edit, |result, world: &mut World| {
-            if let Err(error) = result {
+        // The edited row arrives in the timeline; a failure is only logged.
+        bridge.spawner().spawn(async move {
+            if let Err(error) = edit.await {
                 tracing::warn!(%error, cause = ?std::error::Error::source(&error), "message not edited");
-                world.resource_mut::<EditState>().error = Some(error);
             }
         });
     }
@@ -874,19 +858,17 @@ fn handle_edit_message(
 #[tracing::instrument(name = "client_bridge.delete_message", skip_all)]
 fn handle_delete_message(
     mut requests: MessageReader<DeleteMessageRequested>,
-    mut deletes: ResMut<DeleteState>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
     for request in requests.read() {
-        deletes.error = None;
         let delete = client
             .0
             .delete_message(request.room_id.clone(), request.event_id.clone());
-        bridge.spawn(delete, |result, world: &mut World| {
-            if let Err(error) = result {
+        // The row leaves the timeline when the delete lands; a failure is only logged.
+        bridge.spawner().spawn(async move {
+            if let Err(error) = delete.await {
                 tracing::warn!(%error, cause = ?std::error::Error::source(&error), "message not deleted");
-                world.resource_mut::<DeleteState>().error = Some(error);
             }
         });
     }
