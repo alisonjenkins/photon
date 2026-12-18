@@ -487,3 +487,23 @@ fn a_picture_and_a_file_carry_their_attachment_and_text_does_not() {
     );
     assert_eq!(rows[2].attachment, None);
 }
+
+#[test]
+fn a_message_nobody_replied_to_has_no_thread_link() {
+    let rows = rows(&[item("a", text("a", "alice", "hi"))]);
+    assert!(rows[0].thread.is_none());
+}
+
+#[test]
+fn a_highlighted_message_from_someone_else_mentions_me_and_mine_does_not() {
+    let mut highlighted = text("h", "bob", "ping");
+    highlighted.highlighted = true;
+    let plain = text("p", "bob", "hello");
+    let mut echo = text("e", "alice", "sending");
+    echo.highlighted = true;
+    echo.send_state = Some(SendState::Sending);
+    let rows = rows(&[item("h", highlighted), item("p", plain), item("e", echo)]);
+    assert!(rows[0].mentions_me);
+    assert!(!rows[1].mentions_me);
+    assert!(!rows[2].mentions_me);
+}
