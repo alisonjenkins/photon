@@ -17,6 +17,7 @@ use photon_api::frontend::{
 };
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
+use photon_api::timeline::TimelineError;
 use photon_api::{Frontend, PhotonCore, RoomId};
 
 use crate::IcedFrontend;
@@ -26,6 +27,7 @@ use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::settings::SettingsMsg;
 use crate::sign_in::Field;
+use crate::timeline::TimelineMsg;
 
 /// What the shell reacts to.
 // Not `Eq`: the composer's editor actions carry pointer positions.
@@ -67,6 +69,10 @@ pub enum Message {
     Composer(ComposerMsg),
     /// A task ended with nothing to report.
     Done,
+    /// Something in the timeline.
+    Timeline(TimelineMsg),
+    /// A reaction asked for ended, done or not.
+    Reacted(Result<(), TimelineError>),
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -209,6 +215,10 @@ impl<C: PhotonCore> Shell<C> {
         &self.core
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one short arm per message, each handing off to the area or a method"
+    )]
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::CoreChanged => {
@@ -275,6 +285,14 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             Message::OpenRoom(room) => self.open_room(room),
+            Message::Timeline(message) => self.timeline_message(message),
+            Message::Reacted(result) => {
+                if let Err(error) = result {
+                    tracing::warn!(%error, "reaction not changed");
+                    self.notice = Some("Reacting to the message failed. The log has details.");
+                }
+                Task::none()
+            }
             Message::Settings(message) => {
                 self.notice = None;
                 self.edit_setting(message);
@@ -441,6 +459,20 @@ impl<C: PhotonCore> Shell<C> {
             Some(typing) => Task::future(self.core.set_typing(typing)).discard(),
             None => Task::none(),
         }
+    }
+
+    /// Hand a timeline message to the timeline, and a reaction it hands back to the core.
+    fn timeline_message(&mut self, message: TimelineMsg) -> Task<Message> {
+        let Some((event, key)) = self.gui.timeline_area().update(message) else {
+            return Task::none();
+        };
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("reaction ignored: nobody is signed in");
+            return Task::none();
+        };
+        self.notice = None;
+        tracing::info!(%event, "toggling a reaction");
+        Task::perform(self.core.react(session, &event, &key), Message::Reacted)
     }
 
     /// Hand a settings-screen message to the screen, and any edit it makes to the core.
