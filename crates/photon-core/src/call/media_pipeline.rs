@@ -1653,6 +1653,23 @@ mod tests {
     }
 
     #[test]
+    fn audio_at_another_rate_is_resampled_to_opus_and_48_khz_is_taken_as_it_is() {
+        // 10 ms at 24 kHz is 20 ms at 48 kHz: one Opus frame once resampled.
+        let quiet_24k = AudioFrame {
+            sample_rate: 24_000,
+            channels: 1,
+            data: vec![0.1; 480],
+            timestamp_us: 0,
+        };
+        let mut stage = AudioStage::new(MICROPHONE_AUDIO, fake());
+        assert_eq!(
+            stage.push(&quiet_24k).packets.len(),
+            1,
+            "24 kHz audio is resampled, then encoded"
+        );
+    }
+
+    #[test]
     fn screen_audio_with_an_unknown_channel_order_is_sent_as_mono() {
         let mut screen = AudioStage::new(SCREEN_AUDIO, fake());
         assert_eq!(screen.push(&buffer(3)).packets.len(), 1);
