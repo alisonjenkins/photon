@@ -279,3 +279,72 @@ fn only_a_request_someone_else_made_opens_the_panel() {
     }));
     assert!(!area.is_open(), "a later step of their request opened the panel");
 }
+
+#[test]
+fn set_up_sends_a_passphrase_only_when_one_was_typed() {
+    use photon_iced::encryption::EncryptionRequest;
+    let mut area = EncryptionArea::default();
+
+    let blank = area.update(EncryptionMsg::SetUp);
+    assert!(
+        matches!(blank, Some(EncryptionRequest::SetUp(None))),
+        "an empty field became a passphrase: {blank:?}"
+    );
+
+    let _ = area.update(EncryptionMsg::KeyTyped("hunter2 hunter2".to_owned()));
+    let typed = area.update(EncryptionMsg::SetUp);
+    let Some(EncryptionRequest::SetUp(Some(passphrase))) = typed else {
+        panic!("the typed passphrase was dropped: {typed:?}");
+    };
+    assert_eq!(passphrase.expose(), "hunter2 hunter2");
+}
+
+#[test]
+fn a_verified_session_is_named_as_this_one() {
+    let mut vm = incoming(VerificationState::Done);
+    if let Some(session) = vm.verification.session.as_mut() {
+        session.is_self = true;
+    }
+    let (lines, _) = photon_iced::encryption::verification_view(&vm);
+    assert_eq!(lines, ["This session is verified."]);
+}
+
+#[test]
+fn every_word_the_panel_uses_has_text() {
+    use photon_api::strings::MessageId as Id;
+    use photon_iced::encryption::say;
+    for id in [
+        Id::SetUpBackup,
+        Id::RestoreFromKey,
+        Id::KeyWrittenDown,
+        Id::Close,
+        Id::SaveNewKeyHeadline,
+        Id::SettingUpHeadline,
+        Id::RestoringHeadline,
+        Id::CheckingHeadline,
+        Id::RecoveryKeyHeadline,
+        Id::ProtectHistoryHeadline,
+        Id::UnlockHistoryHeadline,
+        Id::BackedUpHeadline,
+        Id::RecoveryChecking,
+        Id::RecoveryNotSetUp,
+        Id::RecoveryIncomplete,
+        Id::RecoveryEnabled,
+        Id::BackupOff,
+        Id::BackupOn,
+        Id::BackupDownloading,
+        Id::OlderChecking,
+        Id::OlderReadable,
+        Id::OlderNeedKey,
+        Id::OlderUnavailable,
+        Id::CheckingStatus,
+        Id::SettingUpBackup,
+        Id::RestoringKeys,
+        Id::KeysRestored,
+        Id::NewKeyBelow,
+        Id::KeyOrPassphrase,
+        Id::PassphraseOptional,
+    ] {
+        assert!(!say(id).is_empty(), "{id:?} has no text");
+    }
+}

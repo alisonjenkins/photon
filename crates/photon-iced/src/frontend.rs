@@ -208,6 +208,10 @@ impl Frontend for IcedFrontend {
             UserAction::OpenRoom => control("room_list.row"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
+            UserAction::StartVerification => control("encryption.start_verification"),
+            UserAction::AnswerVerification => control("encryption.verification_step"),
+            UserAction::SetUpRecovery => control("encryption.set_up"),
+            UserAction::RestoreRecovery => control("encryption.restore"),
             UserAction::SignOut
             | UserAction::NextRoom
             | UserAction::PreviousRoom
@@ -244,10 +248,6 @@ impl Frontend for IcedFrontend {
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
-            | UserAction::StartVerification
-            | UserAction::AnswerVerification
-            | UserAction::SetUpRecovery
-            | UserAction::RestoreRecovery
             | UserAction::SaveDiagnostics
             | UserAction::ShowShortcuts => WayIn::declined::<NotYetBuilt>(),
         }
@@ -274,6 +274,10 @@ mod tests {
                 "SignInSso",
                 "CancelSignIn",
                 "OpenRoom",
+                "StartVerification",
+                "AnswerVerification",
+                "SetUpRecovery",
+                "RestoreRecovery",
                 "OpenSettings",
                 "EditSetting"
             ]
