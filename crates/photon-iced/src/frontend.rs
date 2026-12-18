@@ -4,17 +4,18 @@
 
 use iced::Element;
 use iced::widget::column;
-use photon_api::Frontend;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView, ProfileView,
     RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
 use photon_api::strings::StringsApi;
+use photon_api::{Frontend, RoomId};
 
 use crate::alerts::NoticesArea;
 use crate::banner::BannerArea;
 use crate::call::CallArea;
+use crate::call_bar;
 use crate::cards;
 use crate::composer::ComposerArea;
 use crate::dialogs::DialogsArea;
@@ -47,6 +48,8 @@ pub struct IcedFrontend {
     settings: SettingsArea,
     dialogs: DialogsArea,
     notifications: NoticesArea,
+    /// The room on screen, whose call presence and Join button the call area shows.
+    open_room: Option<RoomId>,
     keymap: Unbuilt,
     profile: ProfileArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
@@ -73,6 +76,7 @@ impl IcedFrontend {
             keymap: Unbuilt::default(),
             profile: ProfileArea::default(),
             mentions: MentionPicker::default(),
+            open_room: None,
         }
     }
 
@@ -142,7 +146,12 @@ impl IcedFrontend {
                 .push(self.mentions.view().map(|list| list.map(Message::Mention)))
                 .into(),
             composer: self.composer_unless_invited(),
-            stage: self.call.view(),
+            stage: column![
+                self.call.view(),
+                call_bar::view(self.call.vm(), self.call_room()),
+            ]
+            .spacing(8)
+            .into(),
             settings: if card.is_some() {
                 iced::widget::Space::new().into()
             } else {
@@ -184,6 +193,17 @@ impl IcedFrontend {
     }
 
     /// The composer, except while the open room is an invitation, which has nothing to write.
+    /// The room the call bar is for: the open room, unless it is still an invite, whose call
+    /// cannot be joined before the room is.
+    fn call_room(&self) -> Option<&photon_api::rooms::RoomRow> {
+        if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
+            return None;
+        }
+        self.open_room
+            .as_ref()
+            .and_then(|room| self.room_list.row(room))
+    }
+
     fn composer_unless_invited(&self) -> Element<'_, Message> {
         if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
             return iced::widget::Space::new().into();
@@ -206,6 +226,17 @@ impl IcedFrontend {
     #[must_use]
     pub const fn room_list_area(&self) -> &RoomListArea {
         &self.room_list
+    }
+
+    /// Show the call presence of `room`, the room now on screen.
+    pub fn show_open_room(&mut self, room: RoomId) {
+        self.open_room = Some(room);
+    }
+
+    /// The room on screen, if one was opened.
+    #[must_use]
+    pub const fn open_room_id(&self) -> Option<&RoomId> {
+        self.open_room.as_ref()
     }
 
     /// The settings screen, for its own messages.

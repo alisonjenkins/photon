@@ -47,6 +47,12 @@ impl CallArea {
         self.stage.update(message)
     }
 
+    /// The call as the core last published it.
+    #[must_use]
+    pub const fn vm(&self) -> &CallVm {
+        &self.call
+    }
+
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         let mut area = column![text(status_line(&self.call.status))].spacing(4);
