@@ -384,6 +384,7 @@ impl Plugin for ClientBridgePlugin {
             .init_resource::<ThreadState>()
             .init_resource::<OutgoingState>()
             .init_resource::<RoomsToOpen>()
+            .init_resource::<FileSending>()
             .add_systems(
                 Update,
                 (
@@ -402,7 +403,13 @@ impl Plugin for ClientBridgePlugin {
                     handle_close_thread,
                     handle_open_thread,
                     poll_thread,
-                    (handle_send_message, handle_send_file, mirror_outgoing).chain(),
+                    (
+                        handle_send_message,
+                        handle_send_file,
+                        take_file_sent,
+                        mirror_outgoing,
+                    )
+                        .chain(),
                     handle_toggle_reaction,
                     (handle_edit_message, handle_delete_message),
                 )
@@ -790,12 +797,17 @@ fn mirror_outgoing(client: Res<ClientHandle>, mut outgoing: ResMut<OutgoingState
     outgoing.mirrored = status;
 }
 
+/// The file send under way, if any. `OutgoingState::in_flight` allows one at a time.
+#[derive(Resource, Default)]
+struct FileSending(Option<Reply<Result<(), ClientPortError>>>);
+
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 #[tracing::instrument(name = "client_bridge.send_file", skip_all)]
 fn handle_send_file(
     mut requests: MessageReader<SendFileRequested>,
     mut outgoing: ResMut<OutgoingState>,
+    mut sending: ResMut<FileSending>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
@@ -812,17 +824,28 @@ fn handle_send_file(
             request.filename.clone(),
             request.bytes.clone(),
         );
-        bridge.spawn(send, |result, world: &mut World| {
-            let mut outgoing = world.resource_mut::<OutgoingState>();
-            outgoing.in_flight = false;
-            match result {
-                Ok(()) => outgoing.files_sent = outgoing.files_sent.saturating_add(1),
-                Err(error) => {
-                    tracing::warn!(%error, cause = ?std::error::Error::source(&error), "file not sent");
-                    outgoing.error = Some(error);
-                }
-            }
-        });
+        sending.0 = Some(bridge.request(send));
+    }
+}
+
+/// Count the file once the client accepts it, or show why it did not.
+fn take_file_sent(mut sending: ResMut<FileSending>, mut outgoing: ResMut<OutgoingState>) {
+    let Some(reply) = sending.0.as_mut() else {
+        return;
+    };
+    let result = match reply.try_take() {
+        Ok(None) => return,
+        Ok(Some(result)) => result,
+        Err(_) => Err(send_failed()),
+    };
+    sending.0 = None;
+    outgoing.in_flight = false;
+    match result {
+        Ok(()) => outgoing.files_sent = outgoing.files_sent.saturating_add(1),
+        Err(error) => {
+            tracing::warn!(%error, cause = ?std::error::Error::source(&error), "file not sent");
+            outgoing.error = Some(error);
+        }
     }
 }
 
