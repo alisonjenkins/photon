@@ -68,7 +68,7 @@ fn follow_room(
     let bridge = bridge.as_deref();
     let run = |task: BoxFuture<'static, ()>| {
         if let Some(bridge) = bridge {
-            bridge.spawn(task, |(), _: &mut World| {});
+            bridge.run(task);
         }
     };
     let run: &dyn Fn(BoxFuture<'static, ()>) = &run;
