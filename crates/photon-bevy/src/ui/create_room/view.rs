@@ -292,24 +292,19 @@ fn show_privacy(
     }
 }
 
-/// The line under the buttons: the form's problem, then progress, then the server's refusal.
-fn status_line(form: &CreateRoomForm, flow: &RoomsVm) -> String {
-    match (form.error, &flow.create.failure) {
-        (Some(error), _) => error.to_string(),
+/// The line under the buttons: progress, then why the core refused.
+fn status_line(flow: &RoomsVm) -> String {
+    match &flow.create.failure {
         _ if flow.create.busy => "Creating the room...".to_owned(),
-        (None, Some(error)) => error.to_string(),
-        (None, None) => String::new(),
+        Some(error) => error.to_string(),
+        None => String::new(),
     }
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn show_status(
-    form: Res<CreateRoomForm>,
-    rooms: ShownRooms,
-    mut text: Single<&mut Text, With<StatusText>>,
-) {
-    let wanted = status_line(&form, rooms.state());
+fn show_status(rooms: ShownRooms, mut text: Single<&mut Text, With<StatusText>>) {
+    let wanted = status_line(rooms.state());
     if text.0 != wanted {
         text.0 = wanted;
     }
