@@ -1717,6 +1717,62 @@ mod tests {
         assert!(out.packets.is_empty(), "a short picture was encoded");
     }
 
+    /// The fake encoders, with every scale refused: a picture sent at its own size must never
+    /// reach the scaler, so a scale attempt shows up as a failed frame.
+    struct NoScaling(FakeCallEncoders);
+
+    impl CallEncoders for NoScaling {
+        fn video_encoder(
+            &self,
+            config: CallVideoConfig,
+        ) -> Result<Box<dyn CallVideoEncoder>, elementium_platform::codec::EncoderError> {
+            self.0.video_encoder(config)
+        }
+
+        fn opus_encoder(
+            &self,
+            sample_rate: u32,
+            channels: u16,
+        ) -> Result<Box<dyn CallAudioEncoder>, elementium_platform::codec::EncoderError> {
+            self.0.opus_encoder(sample_rate, channels)
+        }
+
+        fn rgba_to_i420(&self, width: u32, height: u32, rgba: &[u8]) -> I420Frame {
+            self.0.rgba_to_i420(width, height, rgba)
+        }
+
+        fn scale_i420(&self, _frame: &I420Frame, _width: u32, _height: u32) -> Option<I420Frame> {
+            None
+        }
+
+        fn decode_mjpeg(&self, jpeg: &MjpegFrame) -> Option<I420Frame> {
+            self.0.decode_mjpeg(jpeg)
+        }
+
+        fn resample(
+            &self,
+            samples: &[f32],
+            channels: u16,
+            from_rate: u32,
+            to_rate: u32,
+        ) -> Vec<f32> {
+            self.0.resample(samples, channels, from_rate, to_rate)
+        }
+    }
+
+    #[test]
+    fn a_picture_already_at_the_track_size_is_encoded_without_a_scale() {
+        let mut stage = VideoStage::new(CAMERA_VIDEO, Arc::new(NoScaling(FakeCallEncoders::new())));
+        let out = stage.push(
+            VideoPicture::I420(planes(64, 48)),
+            Instant::now(),
+            false,
+            None,
+        );
+        assert_eq!(out.failed, 0, "a picture at the track's size was scaled");
+        assert_eq!(out.packets.len(), 1);
+    }
+
     #[test]
     fn screen_audio_with_an_unknown_channel_order_is_sent_as_mono() {
         let mut screen = AudioStage::new(SCREEN_AUDIO, fake());
