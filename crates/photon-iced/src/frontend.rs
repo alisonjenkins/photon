@@ -166,6 +166,8 @@ impl Frontend for IcedFrontend {
         &mut self.keymap
     }
 
+    // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
+    #[deny(clippy::wildcard_enum_match_arm)]
     fn way_in(action: UserAction) -> WayIn {
         let control = |name| WayIn::Control(ControlId::new(name));
         match action {
