@@ -24,6 +24,7 @@ mod real;
 mod calls;
 mod encryption;
 mod messages;
+mod profiles;
 mod receipts;
 mod rooms;
 mod session;
@@ -33,6 +34,7 @@ mod typing;
 pub use calls::CallsPort;
 pub use encryption::EncryptionPort;
 pub use messages::MessagesPort;
+pub use profiles::ProfilesPort;
 pub use receipts::ReceiptsPort;
 pub use rooms::RoomsPort;
 pub use session::SessionPort;
@@ -215,6 +217,7 @@ pub trait ClientPort:
     + RoomsPort
     + MessagesPort
     + TypingPort
+    + ProfilesPort
     + ReceiptsPort
     + ThreadsPort
     + EncryptionPort
@@ -229,6 +232,7 @@ impl<T> ClientPort for T where
         + RoomsPort
         + MessagesPort
         + TypingPort
+        + ProfilesPort
         + ReceiptsPort
         + ThreadsPort
         + EncryptionPort

@@ -7,7 +7,7 @@ use photon_api::{Observable, PhotonCore};
 use photon_core::Core;
 use photon_core::client_port::{
     AccountInfo, CallsPort, ClientPortError, EncryptionPort, MessagesPort, OpenedRoom,
-    PasswordSignIn, ReceiptsPort, RoomsPort, SessionPort, SsoSignIn, TimelineUpdate, TypingPort,
+    PasswordSignIn, ReceiptsPort, RoomsPort, SessionPort, SsoSignIn, TimelineUpdate, TypingPort, ProfilesPort,
     VerificationCommand, VerificationUpdate,
 };
 use photon_core::timeline::TimelinePort;
@@ -100,6 +100,7 @@ impl MessagesPort for AnyPort {
 
 impl photon_core::client_port::ThreadsPort for AnyPort {}
 impl TypingPort for AnyPort {}
+impl ProfilesPort for AnyPort {}
 impl ReceiptsPort for AnyPort {}
 
 impl TimelinePort for AnyPort {

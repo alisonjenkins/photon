@@ -52,6 +52,8 @@ pub enum Operation {
     Verify,
     RestartSync,
     Members,
+    Profile,
+    MutualRooms,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -70,6 +72,8 @@ pub enum FakeError {
     NothingToRestore,
     #[error("there is no room {room_id}")]
     UnknownRoom { room_id: String },
+    #[error("there is no user {user_id}")]
+    UnknownUser { user_id: String },
     #[error("the recovery key or passphrase is not valid")]
     InvalidRecoveryKey,
     #[error("there is no verification to do that on")]
@@ -140,6 +144,8 @@ struct State {
     /// Who else is typing in each room, not yet read.
     others_typing: HashMap<String, Vec<String>>,
     members: HashMap<String, Vec<RoomMember>>,
+    /// Each user's profile fields, by user id.
+    profiles: HashMap<String, serde_json::Map<String, serde_json::Value>>,
 }
 
 /// What one [`FakeClient::paginate_back`] revealed.
@@ -204,6 +210,7 @@ impl FakeClient {
                 typing_sent: HashMap::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
+                profiles: HashMap::new(),
             })),
         }
     }
@@ -234,6 +241,17 @@ impl FakeClient {
     #[must_use]
     pub fn with_members(self, room_id: &str, members: Vec<RoomMember>) -> Self {
         self.state().members.insert(room_id.to_owned(), members);
+        self
+    }
+
+    /// Give `user_id` these profile fields.
+    #[must_use]
+    pub fn with_profile(
+        self,
+        user_id: &str,
+        fields: serde_json::Map<String, serde_json::Value>,
+    ) -> Self {
+        self.state().profiles.insert(user_id.to_owned(), fields);
         self
     }
 
@@ -433,6 +451,51 @@ impl FakeClient {
             });
         }
         Ok(state.members.get(room_id).cloned().unwrap_or_default())
+    }
+
+    /// Every field of `user_id`'s profile, as given with [`Self::with_profile`].
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownUser`] for a user with no profile, as a server answers 404;
+    /// [`FakeError::SignedOut`] when nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn profile(
+        &self,
+        user_id: &str,
+    ) -> Result<serde_json::Map<String, serde_json::Value>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Profile)?;
+        Self::signed_in(&state, Operation::Profile)?;
+        state
+            .profiles
+            .get(user_id)
+            .cloned()
+            .ok_or_else(|| FakeError::UnknownUser {
+                user_id: user_id.to_owned(),
+            })
+    }
+
+    /// The rooms, in the order they were added, whose members given with
+    /// [`Self::with_members`] include `user_id`.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn mutual_rooms(&self, user_id: &str) -> Result<Vec<String>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::MutualRooms)?;
+        Self::signed_in(&state, Operation::MutualRooms)?;
+        Ok(state
+            .rooms
+            .iter()
+            .filter(|room| {
+                state
+                    .members
+                    .get(&room.room_id)
+                    .is_some_and(|members| members.iter().any(|member| member.user_id == user_id))
+            })
+            .map(|room| room.room_id.clone())
+            .collect())
     }
 
     /// The items of `room_id`'s timeline, oldest first. Thread replies are left out, as the

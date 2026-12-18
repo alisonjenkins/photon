@@ -1,0 +1,39 @@
+//! People's profiles.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
+)]
+
+use serde_json::{Map, Value};
+
+use super::*;
+use crate::client_port::ProfilesPort;
+
+impl ProfilesPort for FakePort {
+    fn fetch_profile(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Map<String, Value>, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .profile(&user_id)
+                .await
+                .map_err(|error| map_error("Reading a profile", error))
+        })
+    }
+
+    fn mutual_rooms(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .mutual_rooms(&user_id)
+                .await
+                .map_err(|error| map_error("Finding rooms in common", error))
+        })
+    }
+}

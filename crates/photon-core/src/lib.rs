@@ -25,6 +25,8 @@ pub mod passphrase;
 pub mod picture;
 pub mod paths;
 pub mod present;
+pub mod profile;
+pub mod profile_book;
 pub mod rail;
 pub mod room_label;
 pub mod room_panel;
