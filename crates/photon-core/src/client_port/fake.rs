@@ -42,6 +42,8 @@ pub struct FakePort {
     sent: Arc<Mutex<Vec<OutgoingText>>>,
     calls: Arc<Mutex<calls::FakeCalls>>,
     open_gate: OpenGate,
+    /// The error the next recovery call returns instead of reaching the client.
+    recovery_failure: Arc<Mutex<Option<ClientPortError>>>,
 }
 
 /// The open room and the diffs not yet polled.
@@ -70,6 +72,7 @@ impl FakePort {
             sent: Arc::default(),
             calls: Arc::default(),
             open_gate: OpenGate::default(),
+            recovery_failure: Arc::default(),
         }
     }
 
