@@ -37,3 +37,7 @@ macro_rules! hidden {
         pub trait HiddenView {}
     };
 }
+
+pub trait ProvidedRowParts {
+    fn header(&mut self) {}
+}

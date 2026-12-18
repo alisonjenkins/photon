@@ -1,4 +1,4 @@
-//! Fails if a `*View` trait (or `FrameSink`) gives a method a default body (spec 016 R5, FR-009).
+//! Fails if a `*View` or `*Parts` trait (or `FrameSink`) gives a method a default body (spec 016 R5, FR-009).
 //!
 //! A default body would let a GUI skip a feature without saying so. The one allowed default is
 //! `const SUPPORTED`. This reads the source with `syn`, so it is exact where a regex is not.
@@ -37,7 +37,7 @@ impl fmt::Display for Violation {
 
 /// Which traits the rule covers.
 fn is_checked(name: &str) -> bool {
-    name.ends_with("View") || name == "FrameSink"
+    name.ends_with("View") || name.ends_with("Parts") || name == "FrameSink"
 }
 
 fn violations(source: &str) -> Result<Vec<Violation>, String> {
@@ -220,6 +220,7 @@ mod tests {
                     "(inside a macro)",
                     "a view trait defined by a macro cannot be checked; write it out"
                 ),
+                ("ProvidedRowParts", "method `header` has a default body"),
             ]
         );
     }
@@ -233,6 +234,12 @@ mod tests {
     #[test]
     fn a_clean_view_trait_passes() {
         let source = "pub trait CallView { const SUPPORTED: bool = true; fn show(&mut self); }";
+        assert_eq!(violations(source), Ok(vec![]));
+    }
+
+    #[test]
+    fn a_clean_parts_trait_passes() {
+        let source = "pub trait RowParts { fn header(&mut self); }";
         assert_eq!(violations(source), Ok(vec![]));
     }
 
