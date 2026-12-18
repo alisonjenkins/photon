@@ -5,10 +5,12 @@
 pub mod banner;
 pub mod call;
 pub mod cards;
+pub mod dialogs;
 pub mod events;
 pub mod focusable_button;
 pub mod focusable_controls;
 pub mod frontend;
+pub mod inert;
 pub mod invite;
 pub mod launch;
 pub mod layout;

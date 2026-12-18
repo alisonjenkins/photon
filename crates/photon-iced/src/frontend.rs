@@ -12,6 +12,7 @@ use photon_api::frontend::{
 use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::cards;
+use crate::dialogs::DialogsArea;
 use crate::layout::{self, Areas};
 use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
@@ -36,6 +37,7 @@ pub struct IcedFrontend {
     call: CallArea,
     screen_share: Unbuilt,
     settings: SettingsArea,
+    dialogs: DialogsArea,
     notifications: Unbuilt,
     keymap: Unbuilt,
 }
@@ -116,6 +118,9 @@ impl IcedFrontend {
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
     fn top_card(&self) -> Option<Element<'_, Message>> {
+        if self.dialogs.is_open() {
+            return self.dialogs.card(self.room_list.state());
+        }
         self.settings.is_open().then(|| self.settings.view())
     }
 
@@ -128,6 +133,17 @@ impl IcedFrontend {
     fn open_room(&self) -> Element<'_, Message> {
         crate::invite::card(self.room_list.rows(), self.room_list.state())
             .unwrap_or_else(|| self.timeline.view())
+    }
+
+    /// The create-room and start-chat dialogs.
+    #[must_use]
+    pub const fn dialogs(&self) -> &DialogsArea {
+        &self.dialogs
+    }
+
+    /// The dialogs, for their own messages.
+    pub const fn dialogs_area(&mut self) -> &mut DialogsArea {
+        &mut self.dialogs
     }
 
     /// The room list, for what the shell does with its rows.

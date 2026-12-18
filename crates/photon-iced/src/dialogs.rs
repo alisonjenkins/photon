@@ -1,0 +1,299 @@
+//! The create-room and start-chat dialogs (spec 017, T033, rows 18 and 19), drawn as cards.
+//!
+//! The area keeps only what is being typed and which dialog is open. The core owns the rest:
+//! it checks the text, runs one request of each kind at a time, and reports busy and refusals
+//! in `RoomsVm`, which the card shows under its buttons. A made room or chat closes the card
+//! and opens; a refused one leaves the card and its text as they were.
+
+use iced::Element;
+use iced::widget::{column, container, row, text, text_input};
+use photon_api::rooms::{Activity, NewRoom, RoomPrivacy, RoomsVm};
+
+use crate::focusable_button::focusable_button;
+use crate::focusable_controls::focusable_radio;
+use crate::shell::Message;
+
+/// The first field of each dialog, which takes focus when it opens.
+pub const NAME_FIELD: &str = "create-room-name";
+pub const USER_FIELD: &str = "start-dm-user";
+
+const PRIVATE: &str = "Private: invite only, end-to-end encrypted";
+const PUBLIC: &str = "Public: anyone can join; not encrypted";
+
+/// What the dialogs react to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DialogMsg {
+    /// Open the create-room dialog.
+    OpenCreateRoom,
+    /// Open the start-chat dialog.
+    OpenStartDm,
+    /// Text typed into the room name.
+    Name(String),
+    /// Text typed into the room topic.
+    Topic(String),
+    Privacy(RoomPrivacy),
+    /// Text typed into the other person's user id.
+    User(String),
+    /// Send the open dialog: its button, or Enter in a field.
+    Submit,
+    /// Close the open dialog without sending it.
+    Cancel,
+}
+
+/// The create-room form as typed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct RoomForm {
+    name: String,
+    topic: String,
+    privacy: RoomPrivacy,
+}
+
+/// The dialog that is open, with what was typed into it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Open {
+    CreateRoom(RoomForm),
+    StartDm(String),
+}
+
+/// What the shell sends to the core for the open dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    CreateRoom(NewRoom),
+    StartDm(String),
+}
+
+/// The two dialogs as the iced GUI draws them.
+#[derive(Debug, Default)]
+pub struct DialogsArea {
+    open: Option<Open>,
+}
+
+impl DialogsArea {
+    /// Whether a dialog is open, so the cards layer draws it.
+    #[must_use]
+    pub const fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// Take `message`. Returns the request to send when it asks to submit the open dialog.
+    pub fn update(&mut self, message: DialogMsg) -> Option<Request> {
+        match (message, &mut self.open) {
+            (DialogMsg::OpenCreateRoom, _) => {
+                self.open = Some(Open::CreateRoom(RoomForm::default()));
+            }
+            (DialogMsg::OpenStartDm, _) => self.open = Some(Open::StartDm(String::new())),
+            (DialogMsg::Cancel, _) => self.open = None,
+            (DialogMsg::Name(value), Some(Open::CreateRoom(form))) => form.name = value,
+            (DialogMsg::Topic(value), Some(Open::CreateRoom(form))) => form.topic = value,
+            (DialogMsg::Privacy(value), Some(Open::CreateRoom(form))) => form.privacy = value,
+            (DialogMsg::User(value), Some(Open::StartDm(user))) => *user = value,
+            (DialogMsg::Submit, Some(Open::CreateRoom(_))) => {
+                return self.create_request().map(Request::CreateRoom);
+            }
+            (DialogMsg::Submit, Some(Open::StartDm(user))) => {
+                return Some(Request::StartDm(user.clone()));
+            }
+            (
+                DialogMsg::Name(_)
+                | DialogMsg::Topic(_)
+                | DialogMsg::Privacy(_)
+                | DialogMsg::User(_)
+                | DialogMsg::Submit,
+                _,
+            ) => {}
+        }
+        None
+    }
+
+    /// Close whichever dialog is open.
+    pub fn close(&mut self) {
+        self.open = None;
+    }
+
+    /// The create-room dialog's form as a request, while that dialog is open. The core trims
+    /// the text and refuses a blank name.
+    #[must_use]
+    pub fn create_request(&self) -> Option<NewRoom> {
+        let Some(Open::CreateRoom(form)) = &self.open else {
+            return None;
+        };
+        Some(NewRoom {
+            name: form.name.clone(),
+            topic: form.topic.clone(),
+            privacy: form.privacy,
+            invite: Vec::new(),
+        })
+    }
+
+    /// The start-chat dialog's user id as typed, while that dialog is open.
+    #[must_use]
+    pub fn user_id(&self) -> Option<&str> {
+        match &self.open {
+            Some(Open::StartDm(user)) => Some(user),
+            _ => None,
+        }
+    }
+
+    /// The open dialog's card, with where its request stands in `rooms`.
+    #[must_use]
+    pub fn card<'a>(&'a self, rooms: &'a RoomsVm) -> Option<Element<'a, Message>> {
+        let card = match self.open.as_ref()? {
+            Open::CreateRoom(form) => create_card(form, &rooms.create),
+            Open::StartDm(user) => start_dm_card(user, &rooms.start_dm),
+        };
+        Some(
+            container(card)
+                .padding(16)
+                .max_width(420)
+                .style(container::bordered_box)
+                .into(),
+        )
+    }
+
+    /// The room list's buttons that open the dialogs.
+    #[must_use]
+    pub fn openers() -> Element<'static, Message> {
+        column![
+            focusable_button(text("New room"), dialog(DialogMsg::OpenCreateRoom)).width(iced::Fill),
+            focusable_button(text("Start chat"), dialog(DialogMsg::OpenStartDm)).width(iced::Fill),
+        ]
+        .spacing(4)
+        .into()
+    }
+}
+
+const fn dialog(message: DialogMsg) -> Message {
+    Message::Dialog(message)
+}
+
+fn create_card<'a>(form: &'a RoomForm, activity: &'a Activity) -> Element<'a, Message> {
+    let selected = Some(form.privacy);
+    let privacy = |label, value| {
+        focusable_radio(label, value, selected, |value| {
+            dialog(DialogMsg::Privacy(value))
+        })
+    };
+    column![
+        text("Create a room").size(20),
+        text("Name"),
+        text_input("Room name", &form.name)
+            .id(NAME_FIELD)
+            .on_input(|value| dialog(DialogMsg::Name(value)))
+            .on_submit(dialog(DialogMsg::Submit)),
+        text("Topic (optional)"),
+        text_input("What the room is about", &form.topic)
+            .on_input(|value| dialog(DialogMsg::Topic(value)))
+            .on_submit(dialog(DialogMsg::Submit)),
+        privacy(PRIVATE, RoomPrivacy::Private),
+        privacy(PUBLIC, RoomPrivacy::Public),
+        buttons("Create room"),
+        status(activity, "Creating the room..."),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn start_dm_card<'a>(user: &'a str, activity: &'a Activity) -> Element<'a, Message> {
+    column![
+        text("Start a chat").size(20),
+        text("Their user id"),
+        text_input("@name:example.org", user)
+            .id(USER_FIELD)
+            .on_input(|value| dialog(DialogMsg::User(value)))
+            .on_submit(dialog(DialogMsg::Submit)),
+        buttons("Start"),
+        status(activity, "Starting the chat..."),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn buttons(submit: &'static str) -> Element<'static, Message> {
+    row![
+        focusable_button(text(submit), dialog(DialogMsg::Submit)),
+        focusable_button(text("Cancel"), dialog(DialogMsg::Cancel)),
+    ]
+    .spacing(8)
+    .into()
+}
+
+/// The line under the buttons: progress, then why the core refused.
+fn status(activity: &Activity, busy: &'static str) -> Element<'static, Message> {
+    match &activity.failure {
+        _ if activity.busy => text(busy).into(),
+        Some(failure) => text(failure.to_string()).into(),
+        None => text("").into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use photon_api::rooms::{NewRoom, RoomPrivacy};
+
+    use super::{DialogMsg, DialogsArea, Request};
+
+    #[test]
+    fn submitting_the_create_dialog_sends_what_was_typed() {
+        let mut area = DialogsArea::default();
+        let _ = area.update(DialogMsg::OpenCreateRoom);
+        let _ = area.update(DialogMsg::Name("Plans".to_owned()));
+        let _ = area.update(DialogMsg::Topic("Next".to_owned()));
+        let _ = area.update(DialogMsg::Privacy(RoomPrivacy::Public));
+
+        assert_eq!(
+            area.update(DialogMsg::Submit),
+            Some(Request::CreateRoom(NewRoom {
+                name: "Plans".to_owned(),
+                topic: "Next".to_owned(),
+                privacy: RoomPrivacy::Public,
+                invite: Vec::new(),
+            }))
+        );
+        assert!(
+            area.is_open(),
+            "submitting closes the card before the core answers"
+        );
+    }
+
+    #[test]
+    fn submitting_the_chat_dialog_sends_the_user_id() {
+        let mut area = DialogsArea::default();
+        let _ = area.update(DialogMsg::OpenStartDm);
+        let _ = area.update(DialogMsg::User("@a:b".to_owned()));
+
+        assert_eq!(
+            area.update(DialogMsg::Submit),
+            Some(Request::StartDm("@a:b".to_owned()))
+        );
+    }
+
+    #[test]
+    fn text_for_the_other_dialog_is_ignored() {
+        let mut area = DialogsArea::default();
+        let _ = area.update(DialogMsg::OpenStartDm);
+        let _ = area.update(DialogMsg::Name("Plans".to_owned()));
+
+        assert_eq!(area.user_id(), Some(""));
+        assert_eq!(area.create_request(), None);
+    }
+
+    #[test]
+    fn nothing_is_sent_with_no_dialog_open() {
+        let mut area = DialogsArea::default();
+        assert_eq!(area.update(DialogMsg::Submit), None);
+        assert_eq!(area.update(DialogMsg::User("@a:b".to_owned())), None);
+        assert!(!area.is_open());
+    }
+
+    #[test]
+    fn opening_starts_empty_and_cancel_closes() {
+        let mut area = DialogsArea::default();
+        let _ = area.update(DialogMsg::OpenStartDm);
+        let _ = area.update(DialogMsg::User("@a:b".to_owned()));
+        let _ = area.update(DialogMsg::Cancel);
+        assert!(!area.is_open());
+
+        let _ = area.update(DialogMsg::OpenStartDm);
+        assert_eq!(area.user_id(), Some(""));
+    }
+}

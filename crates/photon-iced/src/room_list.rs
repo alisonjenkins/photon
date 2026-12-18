@@ -7,6 +7,7 @@ use iced::widget::{column, scrollable, text};
 use photon_api::frontend::RoomListView;
 use photon_api::rooms::{RoomRow, RoomsVm};
 
+use crate::dialogs::DialogsArea;
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
 
@@ -50,6 +51,9 @@ impl RoomListArea {
                 focusable_button(text(row.name.as_ref()), Message::OpenRoom(row.id.clone()))
                     .width(iced::Fill),
             );
+        }
+        if self.state.loaded {
+            list = list.push(DialogsArea::openers());
         }
         scrollable(list).into()
     }
