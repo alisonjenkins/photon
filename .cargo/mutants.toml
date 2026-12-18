@@ -105,6 +105,19 @@ exclude_re = [
     "photon-core/src/runtime\\.rs:444:5: replace local_storage",
     "photon-core/src/runtime\\.rs:456:5: replace js_error",
 
+    # photon-core calls
+    # The Debug impl of CallShared prints the view model and whether the service is wired, and
+    # leaves out the call's detail, task and events. The mutant prints nothing: it hides more,
+    # not less, and no caller parses this text. Nothing a test could assert about it is a secret.
+    "photon-core/src/calls\\.rs:72:9: replace <impl std::fmt::Debug for CallShared>::fmt",
+    # The only constructors of I420Frame (`from_planes`, `from_padded`) check that the data
+    # holds at least the planes' extent, and the `y()`, `u()` and `v()` accessors return exactly
+    # that extent. Each plane's length therefore equals its expected length for every frame that
+    # exists, and a zero-sided frame is refused as empty before this check. The condition is
+    # false for every reachable frame whichever of `||` and `&&` joins the comparisons.
+    "photon-core/src/call/frames\\.rs:184:24: replace \\|\\| with &&",
+    "photon-core/src/call/frames\\.rs:184:45: replace \\|\\| with &&",
+
     # elementium-media
     # device_names reads the cpal host. For VideoInput it returns an empty list without touching
     # the host, so this mutant (also an empty list) is equivalent there. For the audio kinds, an
