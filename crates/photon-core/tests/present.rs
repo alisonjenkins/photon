@@ -507,3 +507,46 @@ fn a_highlighted_message_from_someone_else_mentions_me_and_mine_does_not() {
     assert!(!rows[1].mentions_me);
     assert!(!rows[2].mentions_me);
 }
+
+#[test]
+fn call_membership_and_room_settings_nobody_reads_are_not_rows() {
+    let hidden = [
+        "org.matrix.msc3401.call.member",
+        "m.call.member",
+        "org.matrix.msc4143.rtc.member",
+        "m.rtc.member",
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(n, event_type)| {
+        let id = format!("h{n}");
+        item(
+            &id,
+            event(
+                &id,
+                "alice",
+                ItemContent::Unsupported {
+                    event_type: event_type.to_owned(),
+                },
+            ),
+        )
+    });
+    let settings = item(
+        "s",
+        event(
+            "s",
+            "alice",
+            ItemContent::Room {
+                change: RoomChange::Other {
+                    event_type: "org.example.settings".to_owned(),
+                },
+            },
+        ),
+    );
+    let mut items: Vec<TimelineItem> = hidden.collect();
+    items.push(settings);
+    items.push(item("t", text("t", "alice", "hello")));
+    let rows = rows(&items);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(&*rows[0].body, "hello");
+}
