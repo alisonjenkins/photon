@@ -531,3 +531,43 @@ machine load, which was not recorded this run.
 5. Bevy tests in `call_presence_feed` still use real sleeps: two fixed 50 ms waits, and
    polling loops that sleep 2 ms per step. They can go once the Bevy wiring checks drop
    their duplicate assertions.
+
+## Mutation testing
+
+### Whole-crate run stopped (2026-12-18)
+
+The full `photon-core` run (`cargo mutants -p photon-core --features fake`, one job, in place)
+was stopped at 2026-12-18T10:40Z, about 57% through: 1561 of 2742 mutants tested. It had run
+for days on a shared machine, and the owner asked for runs limited to changed code.
+
+| Outcome | Mutants |
+|---|---:|
+| Caught | 849 |
+| Missed | 304 |
+| Unviable | 387 |
+| Timeout | 21 |
+
+The misses it found stay valid. They are being killed or excluded in small PRs, one source
+file each (#612, #613, #615, #618, #619, #620 so far).
+
+**Deviation from the plan:** no more whole-crate runs for this spec. Every mutation run covers
+only changed code: `just mutants-diff`, which defaults to the branch's diff against its merge
+base with main. T041 and T064 are met by these runs, not by a full run.
+
+### A typical PR-diff run
+
+Sample: the `PresenceWatcher` commit (2c0cc89a), 93 new source lines and a new test file.
+`scripts/mutants-changed.sh 2c0cc89a^ -- --in-place --baseline skip --timeout 60` on
+ali-desktop, one build slot, 8 build jobs, with other builds running.
+
+| Pass | Mutants | Time |
+|---|---:|---:|
+| Changed lines | 7 | 3 min (2 min 28 s of it the first build) |
+| Whole file, because its test changed | 13 | 2 min |
+| Total | 20 | 5 min 25 s |
+
+Each mutant after the first costs about 7 s to build and 2 to 3 s to test. A PR touching a
+few hundred source lines should take 5 to 15 minutes, against days for the whole crate.
+
+The run found 2 misses in code already on main: `Drop for Active` (presence_feed.rs:113) and
+the `Debug` impl for `ClientPresence` (presence_feed.rs:35). They are queued with the others.
