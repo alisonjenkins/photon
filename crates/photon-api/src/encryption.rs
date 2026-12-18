@@ -298,3 +298,30 @@ pub trait EncryptionApi: Sized {
     /// Forget everything about the account, after signing out.
     fn forget_encryption(&self);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_of_a_recovery_key_names_the_type_and_hides_the_key() {
+        let key = RecoveryKey::new("EsTc invented key words".to_owned());
+        let shown = format!("{key:?}");
+        assert!(shown.contains("RecoveryKey"), "{shown}");
+        assert!(!shown.contains("invented"), "{shown}");
+        assert!(!shown.contains("EsTc"), "{shown}");
+    }
+
+    #[test]
+    fn only_done_and_cancelled_verifications_are_terminal() {
+        let cancelled = VerificationState::Cancelled {
+            reason: "timed out".to_owned(),
+            by_us: false,
+        };
+        assert!(VerificationState::Done.is_terminal());
+        assert!(cancelled.is_terminal());
+        assert!(!VerificationState::Waiting.is_terminal());
+        assert!(!VerificationState::QrScanned.is_terminal());
+        assert!(!VerificationState::Confirmed.is_terminal());
+    }
+}
