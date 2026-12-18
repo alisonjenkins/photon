@@ -17,6 +17,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 use bevy::prelude::*;
 use elementium_platform::MaybeSend;
+use futures_channel::oneshot::{self, Canceled};
 
 use photon_core::runtime::{Executor, LineHandler};
 
@@ -29,6 +30,22 @@ pub struct AsyncBridge {
     executor: Executor,
     sender: Sender<Completion>,
     receiver: Mutex<Receiver<Completion>>,
+}
+
+/// Where the result of [`AsyncBridge::request`] arrives. Dropping it cancels nothing on the
+/// executor; the result is discarded when it comes.
+#[derive(Debug)]
+pub struct Reply<T>(oneshot::Receiver<T>);
+
+impl<T> Reply<T> {
+    /// The result, once it has arrived. `Ok(None)` while the future is still running.
+    ///
+    /// # Errors
+    /// [`Canceled`] when the future will never answer: it was dropped, as when the executor
+    /// shuts down, or the result was already taken.
+    pub fn try_take(&mut self) -> Result<Option<T>, Canceled> {
+        self.0.try_recv()
+    }
 }
 
 /// The async executor could not be started.
@@ -69,6 +86,24 @@ impl AsyncBridge {
             }
         };
         self.executor.spawn(task);
+    }
+
+    /// Run `future` on the executor and hand back a [`Reply`] that its result arrives in. The
+    /// system that owns the state the result belongs to keeps the reply and takes the value
+    /// with [`Reply::try_take`]; the UI is woken when it arrives.
+    pub fn request<T, F>(&self, future: F) -> Reply<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = T> + MaybeSend + 'static,
+    {
+        let (sender, receiver) = oneshot::channel();
+        self.executor.spawn(async move {
+            // A dropped reply means nobody wants the result any more, so nothing changed.
+            if sender.send(future.await).is_ok() {
+                elementium_platform::ui_wake::request();
+            }
+        });
+        Reply(receiver)
     }
 
     /// Run `task` on the executor with no completion; its result is discarded.
@@ -155,5 +190,44 @@ mod tests {
         }
         assert!(ran.load(Ordering::SeqCst), "run never executed its future");
         assert!(bridge.drain().is_empty(), "run queued a World completion");
+    }
+
+    #[test]
+    fn a_reply_is_empty_until_the_future_finishes_then_holds_its_result() {
+        let bridge = AsyncBridge::new().unwrap();
+        let (go, wait) = futures_channel::oneshot::channel::<()>();
+        let mut reply = bridge.request(async move {
+            let _ = wait.await;
+            7_u32
+        });
+        assert_eq!(reply.try_take(), Ok(None));
+
+        go.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut taken = Ok(None);
+        while taken == Ok(None) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            taken = reply.try_take();
+        }
+        assert_eq!(taken, Ok(Some(7)));
+        assert!(
+            bridge.drain().is_empty(),
+            "request queued a World completion"
+        );
+    }
+
+    #[test]
+    fn a_reply_whose_future_is_dropped_is_canceled() {
+        let bridge = AsyncBridge::new().unwrap();
+        let mut reply = bridge.request(std::future::pending::<u32>());
+        drop(bridge);
+        // The executor shuts down in the background, so the future is dropped a little later.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut taken = reply.try_take();
+        while taken == Ok(None) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            taken = reply.try_take();
+        }
+        assert_eq!(taken, Err(futures_channel::oneshot::Canceled));
     }
 }
