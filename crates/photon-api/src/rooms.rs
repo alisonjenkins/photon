@@ -316,4 +316,36 @@ mod tests {
         assert_eq!(row.moderate, None);
         assert_eq!(row.edit_room, None);
     }
+
+    #[test]
+    fn a_rooms_failure_names_its_cause() {
+        let shown = [
+            (
+                RoomsFailure::InvalidUserId {
+                    user_id: "nobody".to_owned(),
+                },
+                "nobody is not a Matrix user id",
+            ),
+            (RoomsFailure::OwnUserId, "someone other than you"),
+            (
+                RoomsFailure::UnknownRoom {
+                    room_id: "!gone:example.org".to_owned(),
+                },
+                "!gone:example.org",
+            ),
+            (RoomsFailure::NotSignedIn, "Sign in first"),
+            (RoomsFailure::SessionEnded, "session has ended"),
+            (RoomsFailure::Superseded, "newer request"),
+            (RoomsFailure::Busy, "earlier request"),
+            (
+                RoomsFailure::Unsupported { operation: "Knock" },
+                "Knock is not available",
+            ),
+            (RoomsFailure::Failed { operation: "Join" }, "Join failed"),
+        ];
+        for (failure, cause) in shown {
+            let text = failure.to_string();
+            assert!(text.contains(cause), "{failure:?}: {text}");
+        }
+    }
 }
