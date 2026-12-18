@@ -282,3 +282,90 @@ fn stats_are_untouched_when_there_is_no_media_tap() {
 
     assert_eq!(stats, TransportStats::default());
 }
+
+#[tokio::test]
+async fn a_share_that_is_not_restored_reports_whether_anything_ended() {
+    for (change, reported, tap_calls) in [
+        (ShareChange::Unchanged, false, 0),
+        (ShareChange::AudioEnded, true, 0),
+        (ShareChange::Ended, true, 1),
+    ] {
+        let tap = Arc::new(Tap::default());
+        let mut controls = controls().with_media_tap(Arc::clone(&tap) as Arc<dyn MediaTap>);
+        controls.share_mut().not_restored = change;
+        let mut session = session(Vec::new());
+
+        let ended = controls.end_share_if_not_restored(&mut session).await;
+
+        assert_eq!(ended, reported, "{change:?}: what the caller is told");
+        assert_eq!(
+            tap.share_ended.load(Ordering::SeqCst),
+            tap_calls,
+            "{change:?}: the tap forgets the picture only when the whole share ended"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_share_whose_source_is_gone_reports_whether_anything_ended() {
+    for (change, reported, tap_calls) in [
+        (ShareChange::Unchanged, false, 0),
+        (ShareChange::AudioEnded, true, 0),
+        (ShareChange::Ended, true, 1),
+    ] {
+        let tap = Arc::new(Tap::default());
+        let mut controls = controls().with_media_tap(Arc::clone(&tap) as Arc<dyn MediaTap>);
+        controls.share_mut().gone = change;
+        let mut session = session(Vec::new());
+
+        let ended = controls.end_share_if_gone(&mut session).await;
+
+        assert_eq!(ended, reported, "{change:?}: what the caller is told");
+        assert_eq!(
+            tap.share_ended.load(Ordering::SeqCst),
+            tap_calls,
+            "{change:?}: the tap forgets the picture only when the whole share ended"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_stream_share_reports_whether_it_went_live_on_this_poll() {
+    for ready in [true, false] {
+        let mut controls = controls();
+        controls.share_mut().stream_ready = ready;
+        let mut session = session(Vec::new());
+
+        let changed = controls.start_stream_share_if_ready(&mut session).await;
+
+        assert_eq!(changed, ready);
+    }
+}
+
+#[tokio::test]
+async fn the_follow_tab_poll_reports_whether_the_share_moved() {
+    for moved in [true, false] {
+        let mut controls = controls();
+        controls.share_mut().follow = moved;
+
+        let changed = controls.follow_share_audio(NOW).await;
+
+        assert_eq!(changed, moved);
+    }
+}
+
+#[tokio::test]
+async fn stopping_the_screen_share_stops_the_share_and_tells_the_tap() {
+    let tap = Arc::new(Tap::default());
+    let mut controls = controls().with_media_tap(Arc::clone(&tap) as Arc<dyn MediaTap>);
+    let mut session = session(Vec::new());
+
+    controls.stop_screen_share(&mut session).await;
+
+    assert_eq!(controls.share().stops, 1, "the share is stopped");
+    assert_eq!(
+        tap.share_ended.load(Ordering::SeqCst),
+        1,
+        "the tap forgets the last picture"
+    );
+}
