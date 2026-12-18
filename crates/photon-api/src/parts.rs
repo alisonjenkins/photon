@@ -5,7 +5,7 @@
 //! a new field breaks `draw`, whose author adds a method here, which breaks every GUI.
 
 use crate::capabilities::CanRedact;
-use crate::ids::EventId;
+use crate::ids::{EventId, UserId};
 use crate::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow};
 
 /// What the user may do to a message.
@@ -25,7 +25,8 @@ pub trait RowParts {
     fn row(&mut self, id: &str, kind: RowKind);
     /// The day this row opens, when it follows a date divider.
     fn day(&mut self, day: &str);
-    fn header(&mut self, sender: &str, time: &str);
+    /// The sender's name, and who they are so their card can be opened from it.
+    fn header(&mut self, sender: &str, sender_id: &UserId, time: &str);
     fn quote(&mut self, quote: &str);
     fn body(&mut self, body: &str, mentions_me: bool);
     fn attachment(&mut self, attachment: &Attachment);
@@ -44,6 +45,7 @@ impl TimelineRow {
             id,
             event_id,
             sender,
+            sender_id,
             time,
             body,
             status,
@@ -62,7 +64,7 @@ impl TimelineRow {
         if let Some(day) = day {
             parts.day(day);
         }
-        parts.header(sender, time);
+        parts.header(sender, sender_id, time);
         if let Some(quote) = quote {
             parts.quote(quote);
         }
@@ -107,8 +109,8 @@ mod tests {
         fn day(&mut self, day: &str) {
             self.0.push(format!("day {day}"));
         }
-        fn header(&mut self, sender: &str, time: &str) {
-            self.0.push(format!("header {sender} {time}"));
+        fn header(&mut self, sender: &str, sender_id: &UserId, time: &str) {
+            self.0.push(format!("header {sender} {sender_id} {time}"));
         }
         fn quote(&mut self, quote: &str) {
             self.0.push(format!("quote {quote}"));
@@ -149,6 +151,7 @@ mod tests {
             id: Arc::from("a"),
             event_id: None,
             sender: Arc::from("Alice"),
+            sender_id: UserId::new("@alice:example.org"),
             time: Arc::from("09:30"),
             body: Arc::from("hello"),
             status: None,
@@ -177,7 +180,7 @@ mod tests {
             calls(&plain()),
             [
                 "row a Message",
-                "header Alice 09:30",
+                "header Alice @alice:example.org 09:30",
                 "body hello false",
                 "actions event=false editable=false redact=false",
             ]
@@ -216,7 +219,7 @@ mod tests {
             [
                 "row a Message",
                 "day Tuesday",
-                "header Alice 09:30",
+                "header Alice @alice:example.org 09:30",
                 "quote Bob: lunch?",
                 "body hello true",
                 "attachment a.txt",

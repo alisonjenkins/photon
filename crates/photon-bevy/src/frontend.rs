@@ -6,6 +6,8 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Local, Res, Resource};
 use photon_api::Frontend;
+use photon_api::frontend::NotYetBuilt;
+use photon_api::Unsupported;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::calls::CallVm;
 use photon_api::keymap::Action as Chord;
@@ -36,6 +38,8 @@ pub struct BevyFrontend {
     settings: SettingsPanel,
     notifications: NotificationsPanel,
     keymap: KeymapPanel,
+    /// The profile card is drawn in a later step of spec 018.
+    profile: Unsupported<NotYetBuilt>,
 }
 
 impl BevyFrontend {
@@ -52,6 +56,7 @@ impl BevyFrontend {
             settings: SettingsPanel::new(),
             notifications: NotificationsPanel,
             keymap: KeymapPanel::new(),
+            profile: Unsupported::new(),
         }
     }
 
@@ -168,6 +173,7 @@ impl Frontend for BevyFrontend {
     type Settings = SettingsPanel;
     type Notifications = NotificationsPanel;
     type Keymap = KeymapPanel;
+    type Profile = Unsupported<NotYetBuilt>;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -207,6 +213,10 @@ impl Frontend for BevyFrontend {
 
     fn keymap(&mut self) -> &mut Self::Keymap {
         &mut self.keymap
+    }
+
+    fn profile(&mut self) -> &mut Self::Profile {
+        &mut self.profile
     }
 
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
@@ -257,6 +267,7 @@ impl Frontend for BevyFrontend {
                 ControlId::new("call.tile_menu"),
                 ControlId::new("call.tile_menu.volume"),
             ),
+            UserAction::OpenProfile => WayIn::declined::<NotYetBuilt>(),
             UserAction::StartVerification => WayIn::Shortcut(Chord::VerifyDevice),
             UserAction::AnswerVerification => control("verification.answer"),
             UserAction::SetUpRecovery => WayIn::Shortcut(Chord::Recovery),

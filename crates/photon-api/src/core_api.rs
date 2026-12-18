@@ -10,6 +10,7 @@ use crate::drafts::DraftsApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::keymap::KeymapApi;
+use crate::profiles::ProfilesApi;
 use crate::rooms::RoomsApi;
 use crate::session::SessionApi;
 use crate::settings::SettingsApi;
@@ -42,6 +43,7 @@ pub trait PhotonCore:
     + SoundsApi
     + KeymapApi
     + EventsApi
+    + ProfilesApi
 {
 }
 
@@ -58,6 +60,7 @@ impl<T> PhotonCore for T where
         + SoundsApi
         + KeymapApi
         + EventsApi
+        + ProfilesApi
 {
 }
 
@@ -338,6 +341,20 @@ mod tests {
         }
     }
     impl SoundsApi for Fake {}
+    impl ProfilesApi for Fake {
+        fn profile_card(&self) -> &crate::Observable<Option<crate::profiles::ProfileCardVm>> {
+            unimplemented!()
+        }
+        fn open_profile(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::UserId,
+            _: Option<RoomId>,
+        ) -> Option<BoxFuture<()>> {
+            None
+        }
+        fn close_profile(&self) {}
+    }
     impl KeymapApi for Fake {}
     impl EventsApi for Fake {
         fn attach_events(&self, _: std::sync::Arc<dyn crate::events::EventSink>) {}

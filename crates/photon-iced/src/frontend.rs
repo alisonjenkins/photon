@@ -8,7 +8,7 @@ use photon_api::Frontend;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
-    RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
+    ProfileView, RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
 
 use crate::call::CallArea;
@@ -34,6 +34,7 @@ pub struct IcedFrontend {
     settings: SettingsArea,
     notifications: Unbuilt,
     keymap: Unbuilt,
+    profile: Unbuilt,
 }
 
 impl IcedFrontend {
@@ -83,6 +84,10 @@ impl IcedFrontend {
                 "Keymap",
                 <<Self as Frontend>::Keymap as KeymapView>::SUPPORTED,
             ),
+            (
+                "Profile",
+                <<Self as Frontend>::Profile as ProfileView>::SUPPORTED,
+            ),
         ]
         .into_iter()
         .filter(|(_, built)| !built)
@@ -125,6 +130,7 @@ impl Frontend for IcedFrontend {
     type Settings = SettingsArea;
     type Notifications = Unbuilt;
     type Keymap = Unbuilt;
+    type Profile = Unbuilt;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -164,6 +170,10 @@ impl Frontend for IcedFrontend {
 
     fn keymap(&mut self) -> &mut Self::Keymap {
         &mut self.keymap
+    }
+
+    fn profile(&mut self) -> &mut Self::Profile {
+        &mut self.profile
     }
 
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
@@ -213,6 +223,7 @@ impl Frontend for IcedFrontend {
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
+            | UserAction::OpenProfile
             | UserAction::StartVerification
             | UserAction::AnswerVerification
             | UserAction::SetUpRecovery
