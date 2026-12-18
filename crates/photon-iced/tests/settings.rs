@@ -1,0 +1,224 @@
+//! The settings screen: the core's pages drawn with controls Tab reaches, and the edits they
+//! send (spec 016, T069).
+#![allow(clippy::expect_used)]
+
+mod support;
+
+use std::sync::Arc;
+
+use photon_api::frontend::SettingsView;
+use photon_api::settings::{Control, Edit, Page, PageInfo, Row, SettingsApi, SettingsVm};
+use photon_iced::settings::{SettingsArea, SettingsMsg};
+use photon_iced::shell::Message;
+use support::keyboard::{Key, Keyboard};
+
+const GENERAL: PageInfo = PageInfo {
+    id: "general",
+    title: "General",
+    order: 0,
+};
+const NETWORK: PageInfo = PageInfo {
+    id: "network",
+    title: "Network",
+    order: 1,
+};
+
+/// Two pages; the first has one row of each kind.
+fn pages() -> SettingsVm {
+    SettingsVm {
+        pages: Arc::from([
+            Page {
+                info: GENERAL,
+                rows: vec![
+                    Row::toggle("sounds", "Sounds", true),
+                    Row::choice("size", "Text size", ["Small", "Medium", "Large"], 1),
+                    Row::number("port", "Port", 8080, 1024..=65535),
+                    Row::value("server", "Server", "example.org"),
+                    Row::note("about", "Read only").action("reset", "Reset"),
+                ],
+            },
+            Page {
+                info: NETWORK,
+                rows: vec![Row::toggle("proxy", "Use a proxy", false)],
+            },
+        ]),
+    }
+}
+
+fn area() -> SettingsArea {
+    let mut area = SettingsArea::default();
+    area.show_settings(&pages());
+    area
+}
+
+fn open_area() -> SettingsArea {
+    let mut area = area();
+    let _ = area.update(SettingsMsg::Toggle);
+    area
+}
+
+const fn edit(page: &'static str, row: &'static str, edit: Edit) -> Message {
+    Message::Settings(SettingsMsg::Edit { page, row, edit })
+}
+
+/// Presses Tab `count` times, then `key`, and returns what that last key sent.
+fn after_tabs(area: &SettingsArea, count: usize, key: Key) -> Vec<Message> {
+    let mut keys = Keyboard::new();
+    for _ in 0..count {
+        let _ = keys.press(area.view(), Key::Tab);
+    }
+    keys.press(area.view(), key)
+}
+
+#[test]
+fn a_closed_screen_is_one_settings_button_tab_reaches() {
+    assert_eq!(
+        after_tabs(&area(), 1, Key::Enter),
+        vec![Message::Settings(SettingsMsg::Toggle)]
+    );
+}
+
+#[test]
+fn the_close_button_comes_first_then_one_tab_stop_per_page() {
+    let area = open_area();
+
+    assert_eq!(
+        after_tabs(&area, 1, Key::Space),
+        vec![Message::Settings(SettingsMsg::Toggle)]
+    );
+    assert_eq!(
+        after_tabs(&area, 3, Key::Enter),
+        vec![Message::Settings(SettingsMsg::Page("network"))],
+        "the third Tab stop is not the second page"
+    );
+}
+
+#[test]
+fn enter_on_a_focused_toggle_sends_the_flipped_state() {
+    assert_eq!(
+        after_tabs(&open_area(), 4, Key::Enter),
+        vec![edit("general", "sounds", Edit::Toggle(false))]
+    );
+}
+
+#[test]
+fn each_option_of_a_choice_is_a_tab_stop_that_space_picks() {
+    assert_eq!(
+        after_tabs(&open_area(), 5, Key::Space),
+        vec![edit("general", "size", Edit::Choose(0))]
+    );
+    assert_eq!(
+        after_tabs(&open_area(), 7, Key::Space),
+        vec![edit("general", "size", Edit::Choose(2))]
+    );
+}
+
+#[test]
+fn a_row_button_after_the_number_field_sends_its_action() {
+    assert_eq!(
+        after_tabs(&open_area(), 9, Key::Enter),
+        vec![edit("general", "about", Edit::Action("reset"))],
+        "the Tab after the number field is not the row's button"
+    );
+}
+
+#[test]
+fn picking_another_page_shows_its_rows() {
+    let mut area = open_area();
+    let _ = area.update(SettingsMsg::Page("network"));
+
+    assert_eq!(
+        after_tabs(&area, 4, Key::Enter),
+        vec![edit("network", "proxy", Edit::Toggle(true))]
+    );
+}
+
+#[test]
+fn a_typed_number_in_range_is_sent_on_submit() {
+    let mut area = open_area();
+    let _ = area.update(SettingsMsg::Draft {
+        page: "general",
+        row: "port",
+        text: "9090".into(),
+    });
+
+    let sent = area.update(SettingsMsg::Submit {
+        page: "general",
+        row: "port",
+    });
+
+    assert_eq!(sent, Some(("general", "port", Edit::Number(9090))));
+}
+
+#[test]
+fn a_typed_number_out_of_range_is_kept_and_explained() {
+    let mut area = open_area();
+    let _ = area.update(SettingsMsg::Draft {
+        page: "general",
+        row: "port",
+        text: "80".into(),
+    });
+
+    let sent = area.update(SettingsMsg::Submit {
+        page: "general",
+        row: "port",
+    });
+
+    assert_eq!(sent, None);
+    let mut ui = iced_test::simulator(area.view());
+    assert!(ui.find("80").is_ok(), "the typed text was thrown away");
+    assert!(
+        ui.find("Port: enter a whole number from 1024 to 65535")
+            .is_ok(),
+        "the screen does not say why"
+    );
+}
+
+#[test]
+fn the_shell_applies_an_edit_through_the_core() {
+    let mut shell = support::shell(support::client());
+    let desktop = |shell: &photon_iced::shell::Shell<photon_core::FakeCore>| {
+        shell
+            .core()
+            .settings()
+            .snapshot()
+            .pages
+            .iter()
+            .find(|page| page.info.id == "notifications")
+            .and_then(|page| page.rows.iter().find(|row| row.id == "desktop"))
+            .map(|row| row.control.clone())
+            .expect("the notifications page has a desktop row")
+    };
+    let shown = desktop(&shell);
+    assert!(
+        matches!(shown, Control::Toggle(_)),
+        "the desktop row is not a toggle: {shown:?}"
+    );
+    let before = shown == Control::Toggle(true);
+
+    support::send(
+        &mut shell,
+        edit("notifications", "desktop", Edit::Toggle(!before)),
+    );
+
+    assert_eq!(desktop(&shell), Control::Toggle(!before));
+}
+
+#[test]
+fn the_shell_shows_an_edit_the_core_refused() {
+    let mut shell = support::shell(support::client());
+    support::send(&mut shell, Message::Settings(SettingsMsg::Toggle));
+
+    support::send(
+        &mut shell,
+        edit("notifications", "nope", Edit::Toggle(true)),
+    );
+
+    assert!(
+        support::shows(
+            &shell,
+            "settings page `notifications` has no row `nope` for this edit"
+        ),
+        "the refusal is not on screen"
+    );
+}

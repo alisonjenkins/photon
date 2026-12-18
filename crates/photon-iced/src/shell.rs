@@ -9,12 +9,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use elementium_platform::ui_wake;
 use iced::widget::{column, text};
 use iced::{Element, Subscription, Task};
-use photon_api::frontend::{NotYetBuilt, Reason, RoomListView, SignInView, TimelineView};
+use photon_api::frontend::{
+    NotYetBuilt, Reason, RoomListView, SettingsView, SignInView, TimelineView,
+};
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
 use photon_api::{Frontend, PhotonCore, RoomId};
 
 use crate::IcedFrontend;
+use crate::settings::SettingsMsg;
 use crate::sign_in::Field;
 
 /// What the shell reacts to.
@@ -46,6 +49,8 @@ pub enum Message {
     FocusNext,
     /// Shift+Tab: move keyboard focus to the previous text field.
     FocusPrevious,
+    /// Something on the settings screen.
+    Settings(SettingsMsg),
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -124,6 +129,7 @@ pub struct Shell<C> {
     shown_rows: Option<usize>,
     /// The timeline view-model version the GUI last showed.
     shown_timeline: Option<u64>,
+    shown_settings: Option<u64>,
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -159,6 +165,7 @@ impl<C: PhotonCore> Shell<C> {
             shown_rooms: None,
             shown_rows: None,
             shown_timeline: None,
+            shown_settings: None,
         };
         shell.refresh();
         shell
@@ -236,6 +243,10 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             Message::OpenRoom(room) => self.open_room(room),
+            Message::Settings(message) => {
+                self.edit_setting(message);
+                Task::none()
+            }
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::RoomOpened(result) => {
@@ -251,6 +262,17 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// Hold `session` and open the room list.
+    /// Hand a settings-screen message to the screen, and any edit it makes to the core.
+    fn edit_setting(&mut self, message: SettingsMsg) {
+        let Some((page, row, edit)) = self.gui.settings_area().update(message) else {
+            return;
+        };
+        if let Err(error) = self.core.edit_setting(page, row, edit) {
+            tracing::warn!(page, row, %error, "settings edit refused");
+            self.gui.settings_area().refused(error.to_string());
+        }
+    }
+
     fn signed_in(&mut self, session: Session<SignedIn>) -> Task<Message> {
         let start = self.core.start_room_list(&session);
         self.session = Held::SignedIn(session);
@@ -356,6 +378,13 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.timeline().show_timeline(&timeline.snapshot());
             self.shown_timeline = Some(version);
             tracing::debug!(version, "showed timeline");
+        }
+        let settings = self.core.settings();
+        let version = settings.version();
+        if self.shown_settings != Some(version) {
+            self.gui.settings().show_settings(&settings.snapshot());
+            self.shown_settings = Some(version);
+            tracing::debug!(version, "showed settings");
         }
     }
 }
