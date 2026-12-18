@@ -1,0 +1,82 @@
+# Research: iced Parity With Bevy (spec 017)
+
+Each item says what is known, what is not, and the task that settles it. Items marked
+**open** are spikes in tasks.md, each time-boxed to one PR.
+
+## R1. DMA-BUF import in iced (open, T070)
+
+**Known**: `photon-iced` is on iced 0.14, which renders through wgpu 27. Spec 016 T061
+found wgpu 27's Vulkan back-end cannot import a DMA-BUF with a DRM format modifier, so
+`show_gpu_frame` refuses with `NotOnThisPlatform` and the core falls back to lent pictures.
+Bevy is on wgpu 30 and imports (`photon-bevy/src/call/gpu_import.rs`).
+
+**Unknown**: whether iced's development branch or next release moves to a wgpu that can, and
+when.
+
+**Options, in order of preference**:
+
+1. Move to the iced release that brings a new enough wgpu, when it ships.
+2. Depend on iced's git development branch, pinned to a commit, if it already has one and
+   the API churn is small.
+3. Patch `iced_wgpu` in `vendor/` to expose the raw wgpu device for a `shader` widget, as
+   `vendor/str0m` and `vendor/bevy_winit` are patched today. Only if 1 and 2 are months away.
+
+**Settled when**: T070 records which wgpu iced's development branch uses and whether its
+`shader` widget can reach the `wgpu::Device` that a `hal` import needs. Until then iced keeps
+the picture path, which already works.
+
+## R2. Selectable message text (open, T037)
+
+Bevy has its own selection over texture-backed text (`ui/text_select.rs`). iced 0.14's
+`text` and `rich_text` widgets draw but do not select; `text_editor` selects (double-click
+word selection is new in 0.14) but is an editing widget.
+
+**Options**: a read-only `text_editor` per visible message (simple, but one editor per row
+costs memory on long timelines); or a custom selection widget over the timeline's
+paragraphs using iced's `advanced` text API (one widget, selection across messages, as
+Bevy has). T037 measures the first on a 500-message timeline and falls back to the second
+if it costs more than a few MB.
+
+## R3. Composer text input (open, T038)
+
+iced 0.14 adds input method support (IME preedit) to `text_input` and `text_editor`. The
+composer needs: multiline with Shift+Enter, IME, selection, clipboard, a caret position the
+core can read for the mention picker (`mention_caret`), and paste of pictures (handled
+outside the widget by the clipboard service). T038 checks each with a test and the hand
+check spec 009 used for Bevy's composer (Alison: IME, selection, cut and paste).
+
+## R4. Colour emoji (T041)
+
+Bevy loads a colour emoji font itself (`emoji_font.rs`). iced draws text through
+cosmic-text, which supports colour glyphs; iced can load extra fonts at start. T041 loads
+the same font file Bevy uses and checks a reaction chip and the picker with a snapshot test.
+
+## R5. Several windows (T067)
+
+Popping a screen out needs a second OS window. iced supports several windows through its
+`daemon` entry point, with one `view` per window id. The shell moves from
+`iced::application` to `iced::daemon` in T067; nothing before that needs it.
+
+## R6. Accessibility beyond the keyboard (open, tracked, not blocking)
+
+Every control is reachable by keyboard (spec 016 R19, `FocusableButton`). Screen reader
+support depends on iced exposing an accessibility tree (AccessKit); 0.14's release notes do
+not list it. Bevy has no screen reader support either, so this is not a parity gap; it is
+tracked for spec 015's accessibility story.
+
+## R7. Platform services both binaries share (T020)
+
+Bevy's `platform.rs` (962 lines) and `main.rs` wire: the keyring, store paths, the sound
+output, desktop notifications (with click to open the room), the network watch, the file
+chooser portal (`ashpd`), the clipboard, the OBS WHIP endpoint, OTLP telemetry, the log
+file and diagnostics export. None of that needs Bevy. T020 moves it into `photon-native`
+behind one `wire()` that returns the core, its call builder and the services, and both
+binaries call it; the Bevy-specific glue (turning a notification click into a Bevy message)
+stays in Bevy as a thin adapter. `photon-native` already names no GUI toolkit, and the
+boundary script keeps it that way.
+
+## R8. Design tokens (later look pass, T090)
+
+Bevy's look lives in `ui/style.rs` (234 lines) plus constants in view files. T090 moves the
+values (not the Bevy types) into `photon-api::style` as plain data: colours as sRGB, sizes in
+logical pixels, durations in milliseconds. Each GUI converts them once into its own types.
