@@ -17,4 +17,13 @@ impl ProfilesPort for WebClientPort {
     ) -> BoxFuture<'static, Result<Map<String, Value>, ClientPortError>> {
         self.forward("Reading a profile", move |port| port.fetch_profile(user_id))
     }
+
+    fn mutual_rooms(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.forward("Finding rooms in common", move |port| {
+            port.mutual_rooms(user_id)
+        })
+    }
 }
