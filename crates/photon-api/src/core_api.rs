@@ -10,6 +10,7 @@ use crate::drafts::DraftsApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::keymap::KeymapApi;
+use crate::media::MediaApi;
 use crate::rooms::RoomsApi;
 use crate::session::SessionApi;
 use crate::settings::SettingsApi;
@@ -43,6 +44,7 @@ pub trait PhotonCore:
     + SoundsApi
     + StringsApi
     + KeymapApi
+    + MediaApi
     + EventsApi
 {
 }
@@ -60,6 +62,7 @@ impl<T> PhotonCore for T where
         + SoundsApi
         + StringsApi
         + KeymapApi
+        + MediaApi
         + EventsApi
 {
 }
@@ -347,6 +350,31 @@ mod tests {
         }
     }
     impl KeymapApi for Fake {}
+    impl MediaApi for Fake {
+        fn picture(
+            &self,
+            _: &crate::media::MediaKey,
+            _: crate::media::PictureSize,
+        ) -> crate::media::PictureRequest {
+            unimplemented!()
+        }
+        fn saving_line(&self, _: &str) -> String {
+            unimplemented!()
+        }
+        fn save_file(
+            &self,
+            _: &crate::media::MediaKey,
+            _: &str,
+        ) -> Result<
+            BoxFuture<Result<crate::media::SavedFile, crate::media::MediaFailed>>,
+            crate::media::MediaFailed,
+        > {
+            unimplemented!()
+        }
+        fn open_saved(&self, _: &crate::media::SavedFile) -> Result<(), crate::media::MediaFailed> {
+            unimplemented!()
+        }
+    }
     impl EventsApi for Fake {
         fn attach_events(&self, _: std::sync::Arc<dyn crate::events::EventSink>) {}
         fn detach_events(&self) {}

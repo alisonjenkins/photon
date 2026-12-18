@@ -1,0 +1,294 @@
+//! Pictures, avatars and saved files, served through [`photon_api::media::MediaApi`].
+//!
+//! A picture is fetched through the client port, decoded off the calling thread within the
+//! limits below, and published as shared RGBA pixels. The core keeps each picture's state
+//! only while a GUI holds it.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+use elementium_client::{Media, MediaSize};
+use photon_api::Observable;
+use photon_api::media::{
+    MediaApi, MediaFailed, MediaKey, Picture, PictureRequest, PictureSize, PictureState, SavedFile,
+};
+use photon_api::session::BoxFuture;
+use tracing::Instrument as _;
+
+use crate::client_port::MessagesPort;
+use crate::download_name::{may_open, safe_name};
+use crate::picture::decode_bounded;
+use crate::saved_file::{OpenFile, saving_line, write_new};
+use crate::{Core, request_ui_wake};
+
+/// The side of the square kept for an avatar: twice the largest circle one is drawn in.
+pub const AVATAR_SIDE: u32 = 96;
+
+/// What to ask the server for a picture in a message: about twice the largest box one is
+/// drawn in.
+const THUMBNAIL: MediaSize = MediaSize::Thumbnail {
+    width: 960,
+    height: 720,
+};
+
+/// The longest side a message picture keeps. Encrypted pictures without a thumbnail come
+/// whole, and a phone photo is 4000 px or more.
+pub const THUMBNAIL_SIDE: u32 = 1024;
+
+/// The longest side the full-size picture keeps.
+pub const FULL_SIDE: u32 = 4096;
+
+/// The most memory decoding the full-size picture may take. Remote pictures are untrusted:
+/// a small file can claim a huge size.
+pub const FULL_DECODE_BYTES: u64 = 256 * 1024 * 1024;
+
+type Held = HashMap<(MediaKey, PictureSize), Weak<Observable<PictureState>>>;
+
+struct Files {
+    dir: Option<PathBuf>,
+    opener: Arc<OpenFile>,
+}
+
+/// What the media area keeps: the pictures a GUI holds and where files are saved.
+pub struct MediaShared {
+    held: Mutex<Held>,
+    files: Mutex<Files>,
+}
+
+impl std::fmt::Debug for MediaShared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MediaShared").finish_non_exhaustive()
+    }
+}
+
+impl Default for MediaShared {
+    fn default() -> Self {
+        Self {
+            held: Mutex::default(),
+            files: Mutex::new(Files {
+                dir: None,
+                opener: Arc::new(|_| {
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::Unsupported,
+                        "no way to open files here",
+                    ))
+                }),
+            }),
+        }
+    }
+}
+
+/// How one picture size is fetched and decoded.
+struct Limits {
+    fetch: MediaSize,
+    max_side: u32,
+    max_bytes: u64,
+}
+
+const fn limits(size: PictureSize) -> Limits {
+    match size {
+        PictureSize::Avatar => Limits {
+            fetch: MediaSize::Square { side: AVATAR_SIDE },
+            max_side: AVATAR_SIDE,
+            max_bytes: crate::picture::MAX_DECODE_BYTES,
+        },
+        PictureSize::Thumbnail => Limits {
+            fetch: THUMBNAIL,
+            max_side: THUMBNAIL_SIDE,
+            max_bytes: crate::picture::MAX_DECODE_BYTES,
+        },
+        PictureSize::Full => Limits {
+            fetch: MediaSize::Full,
+            max_side: FULL_SIDE,
+            max_bytes: FULL_DECODE_BYTES,
+        },
+    }
+}
+
+/// Run `work` off the calling thread, and wake the UI once it is done. `None` when it
+/// panicked.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::unused_async,
+        reason = "the page has no threads to move work to"
+    )
+)]
+async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if tokio::runtime::Handle::try_current().is_ok() {
+            return tokio::task::spawn_blocking(work).await.ok();
+        }
+    }
+    Some(work())
+}
+
+fn decode(bytes: &[u8], limits: &Limits) -> Result<Picture, MediaFailed> {
+    let decoded = decode_bounded(bytes, limits.max_side, limits.max_bytes).map_err(|error| {
+        MediaFailed::Decode {
+            cause: error.to_string().into(),
+        }
+    })?;
+    let rgba = decoded.into_rgba8();
+    let (width, height) = rgba.dimensions();
+    Ok(Picture {
+        width,
+        height,
+        rgba: rgba.into_raw().into(),
+    })
+}
+
+impl<P> Core<P> {
+    /// Where saved files go, and what opens them. `None` for a platform with no folder.
+    /// The frontend calls this when it knows its platform's folder.
+    pub fn use_downloads(&self, dir: Option<PathBuf>, opener: Arc<OpenFile>) {
+        *self
+            .media
+            .files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Files { dir, opener };
+    }
+
+    /// The media behind `key`: the open room's own, with its thumbnail and decryption, or
+    /// else plain media, which is what avatars are.
+    fn media_of(&self, key: &MediaKey) -> Media {
+        self.timeline
+            .media_for(key.as_str())
+            .unwrap_or_else(|| Media::plain(key.as_str()))
+    }
+}
+
+impl<P: MessagesPort> MediaApi for Core<P> {
+    fn picture(&self, key: &MediaKey, size: PictureSize) -> PictureRequest {
+        let mut held = self
+            .media
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        held.retain(|_, state| state.strong_count() > 0);
+        let id = (key.clone(), size);
+        if let Some(state) = held.get(&id).and_then(Weak::upgrade) {
+            return PictureRequest { state, load: None };
+        }
+        let state = Arc::new(Observable::new(PictureState::Loading, request_ui_wake));
+        held.insert(id, Arc::downgrade(&state));
+        drop(held);
+
+        let limits = limits(size);
+        let fetch = self.port.fetch_media(self.media_of(key), limits.fetch);
+        let weak = Arc::downgrade(&state);
+        let key = key.clone();
+        let load = async move {
+            let fetched = fetch.await;
+            // Nobody holds the picture any more: skip the decode.
+            if weak.strong_count() == 0 {
+                return;
+            }
+            let outcome = match fetched {
+                Ok(bytes) => off_thread(move || decode(&bytes, &limits))
+                    .await
+                    .unwrap_or(Err(MediaFailed::DecodeStopped)),
+                Err(error) => Err(MediaFailed::Fetch {
+                    key: key.as_str().into(),
+                    cause: error.to_string().into(),
+                }),
+            };
+            let next = match outcome {
+                Ok(picture) => PictureState::Ready(picture),
+                Err(failed) => {
+                    tracing::warn!(%key, error = %failed, "picture not loaded");
+                    PictureState::Failed(failed)
+                }
+            };
+            if let Some(state) = weak.upgrade() {
+                state.publish(next);
+            }
+        }
+        .instrument(tracing::info_span!("media.picture", ?size));
+        PictureRequest {
+            state,
+            load: Some(Box::pin(load)),
+        }
+    }
+
+    fn saving_line(&self, requested: &str) -> String {
+        saving_line(&safe_name(requested))
+    }
+
+    fn save_file(
+        &self,
+        key: &MediaKey,
+        name: &str,
+    ) -> Result<BoxFuture<Result<SavedFile, MediaFailed>>, MediaFailed> {
+        let dir = self
+            .media
+            .files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .dir
+            .clone()
+            .ok_or(MediaFailed::NoDownloads)?;
+        let name: Arc<str> = safe_name(name).into();
+        let fetch = self.port.fetch_media(self.media_of(key), MediaSize::Full);
+        let work = async move {
+            let bytes = fetch.await.map_err(|error| {
+                tracing::warn!(%error, "file not fetched");
+                request_ui_wake();
+                MediaFailed::Download {
+                    name: Arc::clone(&name),
+                    cause: error.to_string().into(),
+                }
+            })?;
+            let asked = name.to_string();
+            let written = off_thread(move || write_new(&dir, &asked, &bytes)).await;
+            request_ui_wake();
+            match written {
+                Some(Ok(path)) => {
+                    let saved = path
+                        .file_name()
+                        .map_or_else(|| Arc::clone(&name), |saved| saved.to_string_lossy().into());
+                    Ok(SavedFile::new(saved, path))
+                }
+                Some(Err(error)) => {
+                    tracing::warn!(%error, "file not saved");
+                    Err(MediaFailed::Write {
+                        name,
+                        cause: error.to_string().into(),
+                    })
+                }
+                None => Err(MediaFailed::Write {
+                    name,
+                    cause: "the writer stopped early".into(),
+                }),
+            }
+        }
+        .instrument(tracing::info_span!("media.save_file"));
+        Ok(Box::pin(work))
+    }
+
+    #[tracing::instrument(name = "media.open_saved", skip_all)]
+    fn open_saved(&self, file: &SavedFile) -> Result<(), MediaFailed> {
+        if !may_open(file.name()) {
+            return Err(MediaFailed::WontOpen {
+                saved: file.name().into(),
+            });
+        }
+        let opener = Arc::clone(
+            &self
+                .media
+                .files
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .opener,
+        );
+        opener(file.path()).map_err(|error| {
+            tracing::warn!(%error, "saved file not opened");
+            MediaFailed::NotOpened {
+                saved: file.name().into(),
+                cause: error.to_string().into(),
+            }
+        })
+    }
+}
