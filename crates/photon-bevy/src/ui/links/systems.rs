@@ -12,8 +12,9 @@ use crate::client_bridge::{
     ClientHandle, CloseThreadRequested, HistoryState, LoadOlderRequested, OpenRoomRequested,
     RoomOpenState, ThreadState, TimelineState,
 };
+use crate::client_port::ClientPortError;
 use crate::frontend::ShownRooms;
-use crate::runtime::AsyncBridge;
+use crate::runtime::{AsyncBridge, Reply};
 use crate::ui::files::FileNotice;
 
 /// The room `room` names, when this account is in it.
@@ -100,6 +101,7 @@ pub(super) fn copy_links(
     open: Res<RoomOpenState>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
+    mut links: ResMut<LinksToCopy>,
 ) {
     for request in requests.read() {
         let RoomOpenState::Open(room) = &*open else {
@@ -108,28 +110,57 @@ pub(super) fn copy_links(
         let link = client
             .port()
             .event_permalink(room.room_id.clone(), request.event_id.clone());
-        bridge.spawn(link, |result, world: &mut World| {
-            let now = world.resource::<Time>().elapsed_secs_f64();
-            let said = match result {
-                Ok(link) => {
-                    let clipboard = world.resource::<LinkClipboard>().clone();
-                    match (clipboard.0)(world, &link) {
-                        Ok(()) => ("Link to the message copied.".to_owned(), false),
-                        Err(error) => {
-                            tracing::warn!(%error, "link not copied");
-                            ("Couldn't copy the link.".to_owned(), true)
-                        }
-                    }
-                }
+        links.0.push(bridge.request(link));
+    }
+}
+
+/// Permalinks asked for and not made yet, oldest first.
+#[derive(Resource, Default)]
+pub(super) struct LinksToCopy(Vec<Reply<Result<String, ClientPortError>>>);
+
+/// Puts each permalink made on the clipboard and says how the copy went.
+// Bevy systems take their parameters by value.
+#[allow(clippy::needless_pass_by_value)]
+pub(super) fn copy_answered_links(
+    mut links: ResMut<LinksToCopy>,
+    clipboard: Res<LinkClipboard>,
+    mut system_clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
+    mut notice: Option<ResMut<FileNotice>>,
+    time: Res<Time>,
+) {
+    if links.0.is_empty() {
+        return;
+    }
+    let mut answered = Vec::new();
+    links.0.retain_mut(|reply| match reply.try_take() {
+        Ok(None) => true,
+        Ok(Some(result)) => {
+            answered.push(result);
+            false
+        }
+        Err(_) => {
+            tracing::warn!("permalink request dropped before it finished");
+            false
+        }
+    });
+    let now = time.elapsed_secs_f64();
+    for result in answered {
+        let said = match result {
+            Ok(link) => match (clipboard.0)(system_clipboard.as_deref_mut(), &link) {
+                Ok(()) => ("Link to the message copied.".to_owned(), false),
                 Err(error) => {
-                    tracing::warn!(%error, "permalink not made");
-                    (format!("Couldn't copy the link: {error}"), true)
+                    tracing::warn!(%error, "link not copied");
+                    ("Couldn't copy the link.".to_owned(), true)
                 }
-            };
-            if let Some(mut notice) = world.get_resource_mut::<FileNotice>() {
-                notice.show(said.0, said.1, now);
+            },
+            Err(error) => {
+                tracing::warn!(%error, "permalink not made");
+                (format!("Couldn't copy the link: {error}"), true)
             }
-        });
+        };
+        if let Some(notice) = notice.as_deref_mut() {
+            notice.show(said.0, said.1, now);
+        }
     }
 }
 

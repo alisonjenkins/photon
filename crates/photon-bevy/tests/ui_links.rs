@@ -14,6 +14,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
+use elementium_client::fake::FakeClient;
+use elementium_client::{
+    Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomSummary, SendState,
+    Sender, TimelineItem, UnreadCounts,
+};
 use photon_bevy::client_bridge::{
     ClientHandle, HistoryState, OpenRoomRequested, RoomOpenState, SessionControl, TimelineState,
 };
@@ -24,11 +29,6 @@ use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::files::FileNotice;
 use photon_bevy::ui::links::{
     CopyLinkRequested, JumpTarget, LinkClipboard, LinkOpener, OpenLinkRequested,
-};
-use elementium_client::fake::FakeClient;
-use elementium_client::{
-    Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomSummary, SendState,
-    Sender, TimelineItem, UnreadCounts,
 };
 
 const USER: &str = "@tester1:example.org";
@@ -124,7 +124,7 @@ fn app_with(client: &FakeClient, extra: impl FnOnce(&mut App)) -> (App, Recorded
         Ok(())
     })));
     let copied = Arc::clone(&recorded.copied);
-    app.insert_resource(LinkClipboard(Arc::new(move |_: &mut World, text: &str| {
+    app.insert_resource(LinkClipboard(Arc::new(move |_, text: &str| {
         copied.lock().unwrap().push(text.to_owned());
         Ok(())
     })));

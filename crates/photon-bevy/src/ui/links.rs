@@ -277,8 +277,10 @@ fn open_external(href: &str) -> std::io::Result<()> {
         .map_err(|_| std::io::Error::other("the browser refused to open the link"))
 }
 
-/// Writes text to the clipboard. Tests swap in one that only records.
-pub type WriteClipboard = dyn Fn(&mut World, &str) -> Result<(), String> + Send + Sync;
+/// Writes text to the clipboard, given the app's clipboard when it has one. Tests swap in
+/// one that only records.
+pub type WriteClipboard =
+    dyn Fn(Option<&mut bevy::clipboard::Clipboard>, &str) -> Result<(), String> + Send + Sync;
 
 /// Puts a copied link on the clipboard: the system's on the desktop, the page's in a browser.
 #[derive(Resource, Clone)]
@@ -286,14 +288,16 @@ pub struct LinkClipboard(pub Arc<WriteClipboard>);
 
 impl Default for LinkClipboard {
     fn default() -> Self {
-        Self(Arc::new(|world: &mut World, text: &str| {
-            let Some(mut clipboard) = world.get_resource_mut::<bevy::clipboard::Clipboard>() else {
-                return Err("no clipboard".to_owned());
-            };
-            clipboard
-                .set_text(text)
-                .map_err(|error| format!("{error:?}"))
-        }))
+        Self(Arc::new(
+            |clipboard: Option<&mut bevy::clipboard::Clipboard>, text: &str| {
+                let Some(clipboard) = clipboard else {
+                    return Err("no clipboard".to_owned());
+                };
+                clipboard
+                    .set_text(text)
+                    .map_err(|error| format!("{error:?}"))
+            },
+        ))
     }
 }
 
@@ -322,9 +326,10 @@ impl Plugin for LinksPlugin {
             .init_resource::<LinkOpener>()
             .init_resource::<LinkClipboard>()
             .init_resource::<JumpTarget>()
+            .init_resource::<systems::LinksToCopy>()
             .add_systems(
                 Update,
-                (open_links, copy_links, seek_jump)
+                (open_links, copy_links, copy_answered_links, seek_jump)
                     .chain()
                     .after(crate::client_bridge::BridgeSet),
             );
@@ -332,7 +337,7 @@ impl Plugin for LinksPlugin {
 }
 
 mod systems;
-use systems::{copy_links, open_links, seek_jump};
+use systems::{copy_answered_links, copy_links, open_links, seek_jump};
 
 #[cfg(test)]
 mod tests;
