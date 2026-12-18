@@ -331,7 +331,7 @@ pub(crate) mod tests {
                 },
                 DmaBufLayout {
                     fourcc: 0x3231_564e,
-                    modifier: 0,
+                    modifier: 0x0100_0000_0000_0001,
                     width: 64,
                     height: 64,
                 },
@@ -391,7 +391,7 @@ pub(crate) mod tests {
             refusing.show_gpu_frame(&target(), lease(&returns, 2)),
             GpuImport::Refused(GpuRefusal::UnsupportedModifier)
         );
-        assert_eq!(refusing.gpu, [(0x3231_564e, 0)]);
+        assert_eq!(refusing.gpu, [(0x3231_564e, 0x0100_0000_0000_0001)]);
     }
 
     #[cfg(unix)]
