@@ -2465,4 +2465,23 @@ mod tests {
             .map(|line| line.frames_captured);
         assert_eq!(captured, Some(1), "the microphone line after one frame");
     }
+
+    #[test]
+    fn dropping_the_pipeline_joins_its_workers_and_releases_the_writer() {
+        let pipeline = MediaPipeline::start(fake()).unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+        pipeline.bind(Some(writer));
+        assert_eq!(
+            Arc::strong_count(&recorder),
+            2,
+            "the bound pipeline holds the writer"
+        );
+        drop(pipeline);
+        assert_eq!(
+            Arc::strong_count(&recorder),
+            1,
+            "the workers still hold the writer after the pipeline is dropped"
+        );
+    }
 }
