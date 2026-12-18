@@ -9,6 +9,7 @@ use photon_api::frontend::{
     RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
 
+use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::cards;
 use crate::layout::{self, Areas};
@@ -25,6 +26,7 @@ type Unbuilt = Unsupported<NotYetBuilt>;
 /// The iced GUI: the latest view-model of every area it draws, for `view()` to render.
 #[derive(Debug, Default)]
 pub struct IcedFrontend {
+    banner: BannerArea,
     sign_in: SignInArea,
     rail: RailArea,
     room_list: RoomListArea,
@@ -97,6 +99,7 @@ impl IcedFrontend {
     pub fn view(&self) -> Element<'_, Message> {
         let card = self.top_card();
         let base = layout::arrange(Areas {
+            banner: self.banner.view(),
             sign_in: self.sign_in.view(),
             rail: self.rail.view(),
             rooms: self.room_list.view(),
@@ -114,6 +117,11 @@ impl IcedFrontend {
     /// The card in front, if one is open. A lane that adds a card adds its area here.
     fn top_card(&self) -> Option<Element<'_, Message>> {
         self.settings.is_open().then(|| self.settings.view())
+    }
+
+    /// The sync-lost banner, for the shell to feed.
+    pub const fn banner_area(&mut self) -> &mut BannerArea {
+        &mut self.banner
     }
 
     /// The settings screen, for its own messages.

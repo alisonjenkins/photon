@@ -11,6 +11,7 @@ use crate::shell::Message;
 
 /// The drawn views of every area, ready to place.
 pub struct Areas<'a> {
+    pub banner: Element<'a, Message>,
     pub sign_in: Element<'a, Message>,
     pub rail: Element<'a, Message>,
     pub rooms: Element<'a, Message>,
@@ -24,6 +25,7 @@ pub struct Areas<'a> {
 pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     let chat = column![areas.timeline, areas.stage].spacing(8).width(Fill);
     column![
+        areas.banner,
         areas.sign_in,
         row![areas.rail, areas.rooms, chat].spacing(16).height(Fill),
         areas.settings,

@@ -2,6 +2,7 @@
 //! with the Bevy one by numbers. It implements `photon_api::Frontend`; every area it has not
 //! built yet is `Unsupported<NotYetBuilt>`.
 
+pub mod banner;
 pub mod call;
 pub mod cards;
 pub mod events;
