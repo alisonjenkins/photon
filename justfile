@@ -108,7 +108,8 @@ check-no-platform-cfg:
     ./scripts/check-no-platform-cfg.sh
 
 # Fail if bevy leaks out of photon-bevy, photon-bevy depends on matrix-sdk, or the
-# photon-api/photon-core split (spec 016) is crossed (constitution VI)
+# photon-api/photon-core split (spec 016) is crossed, or a GUI file names the core or client port
+# outside its wiring files and scripts/core-imports.allow (spec 017) (constitution VI)
 check-crate-boundaries:
     ./scripts/check-crate-boundaries.sh
     ./scripts/tests/check-crate-boundaries-test.sh
