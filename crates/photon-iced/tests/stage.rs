@@ -1,0 +1,116 @@
+//! The call stage drawn without a window: the grid, the focused view and the volume menu.
+
+#![allow(clippy::expect_used)]
+
+use std::sync::Arc;
+
+use iced_test::simulator;
+use photon_api::Volume;
+use photon_api::calls::{CallStatus, CallVm, ParticipantRow};
+use photon_api::frontend::CallView;
+use photon_api::ids::UserId;
+use photon_iced::call::CallArea;
+use photon_iced::shell::Message;
+use photon_iced::stage::{Slot, StageMsg, VolumeChange};
+
+fn area(names: &[&str]) -> CallArea {
+    let mut area = CallArea::default();
+    area.show_call(&CallVm {
+        status: CallStatus::Connected,
+        participants: names
+            .iter()
+            .map(|name| ParticipantRow {
+                user: UserId::new(format!("@{name}:example.org")),
+                speaking: false,
+                microphone_muted: false,
+            })
+            .collect::<Arc<[_]>>(),
+        ..CallVm::default()
+    });
+    area
+}
+
+fn click(area: &CallArea, label: &str) -> Vec<Message> {
+    let messages: Vec<Message> = {
+        let mut ui = simulator(area.view());
+        assert!(
+            ui.click(label).is_ok(),
+            "nothing to click labelled {label:?}"
+        );
+        ui.into_messages().collect()
+    };
+    messages
+}
+
+fn shows(area: &CallArea, text: &str) -> bool {
+    simulator(area.view()).find(text).is_ok()
+}
+
+fn alice() -> UserId {
+    UserId::new("@alice:example.org")
+}
+
+#[test]
+fn each_person_without_video_gets_a_cell_with_a_volume_button() {
+    let area = area(&["alice", "bob"]);
+    let mut ui = simulator(area.view());
+    assert!(ui.find("@bob:example.org: no video").is_ok());
+    assert!(ui.find("Volume").is_ok());
+}
+
+#[test]
+fn clicking_a_cell_asks_the_stage_to_focus_it() {
+    let area = area(&["alice"]);
+    let messages = click(&area, "@alice:example.org: no video");
+    assert_eq!(
+        messages,
+        [Message::Stage(StageMsg::Focus(Slot::Person(alice())))]
+    );
+}
+
+#[test]
+fn the_volume_menu_opens_and_offers_mute_for_me() {
+    let mut area = area(&["alice"]);
+    assert!(!shows(&area, "Mute for me"));
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    assert!(shows(&area, "Mute for me"));
+    assert!(shows(&area, "100%"));
+}
+
+#[test]
+fn mute_for_me_sets_the_volume_to_nothing_and_offers_unmute() {
+    let mut area = area(&["alice"]);
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    let messages = click(&area, "Mute for me");
+    assert_eq!(messages, [Message::Stage(StageMsg::ToggleMute(alice()))]);
+
+    let change = area.stage_update(StageMsg::ToggleMute(alice()));
+    assert_eq!(
+        change,
+        Some(VolumeChange {
+            user: alice(),
+            volume: Volume::new(0)
+        })
+    );
+    assert!(shows(&area, "Unmute for me"));
+}
+
+#[test]
+fn a_call_that_ends_forgets_the_volumes() {
+    let mut area = area(&["alice"]);
+    area.stage_update(StageMsg::SetVolume(alice(), 20));
+    area.show_call(&CallVm::default());
+    let change = area.stage_update(StageMsg::ToggleMute(alice()));
+    assert_eq!(change.map(|c| c.volume), Some(Volume::new(0)));
+    let back = area.stage_update(StageMsg::ToggleMute(alice()));
+    assert_eq!(back.map(|c| c.volume), Some(Volume::new(100)));
+}
+
+#[test]
+fn focusing_a_cell_moves_it_to_the_front_of_a_focused_view() {
+    let mut area = area(&["alice", "bob"]);
+    area.stage_update(StageMsg::Focus(Slot::Person(alice())));
+    // Both cells are still drawn: one large, one in the strip.
+    assert!(shows(&area, "@alice:example.org: no video"));
+    assert!(shows(&area, "@bob:example.org: no video"));
+}

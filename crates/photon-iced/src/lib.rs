@@ -24,6 +24,7 @@ pub mod room_list;
 pub mod settings;
 pub mod shell;
 pub mod sign_in;
+pub mod stage;
 #[cfg(feature = "test-account")]
 pub mod test_account;
 pub mod tile;

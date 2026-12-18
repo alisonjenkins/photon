@@ -233,6 +233,11 @@ impl IcedFrontend {
         &mut self.timeline
     }
 
+    /// The call area, for the stage's own messages.
+    pub const fn call_area(&mut self) -> &mut CallArea {
+        &mut self.call
+    }
+
     /// The sign-in area, for the form's own messages.
     pub const fn sign_in_area(&mut self) -> &mut SignInArea {
         &mut self.sign_in

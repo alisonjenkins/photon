@@ -10,6 +10,7 @@ use std::time::Instant;
 use elementium_platform::ui_wake;
 use iced::widget::{column, text};
 use iced::{Element, Subscription, Task};
+use photon_api::calls::{Call, Joined};
 use photon_api::encryption::direct_person;
 use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
@@ -32,6 +33,7 @@ use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::mentions::MentionMsg;
 use crate::settings::SettingsMsg;
 use crate::sign_in::Field;
+use crate::stage::{StageMsg, VolumeChange};
 use crate::timeline::{TimelineMsg, TimelineRequest};
 use crate::vault_gate::{GateArea, GateMsg};
 
@@ -101,6 +103,8 @@ pub enum Message {
     CloseProfile,
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
+    /// Something on the call stage: a tile or a person's volume menu.
+    Stage(StageMsg),
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -197,6 +201,8 @@ pub struct Shell<C> {
     alerts: Alerts,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
+    /// The call this shell is in; the join and leave messages own it.
+    joined: Option<Call<Joined>>,
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -314,6 +320,7 @@ impl<C: PhotonCore> Shell<C> {
             events,
             alerts: Alerts::default(),
             notice: None,
+            joined: None,
         };
         shell.refresh();
         shell
@@ -429,6 +436,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenProfile(user) => self.open_profile(user),
             Message::ProfileFetched => self.profile_changed(false),
             Message::CloseProfile => self.profile_changed(true),
+            Message::Stage(message) => self.stage(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::RoomOpened(result) => {
@@ -658,6 +666,24 @@ impl<C: PhotonCore> Shell<C> {
                 result,
             }
         })
+    }
+
+    /// Hand a stage message to the call area, and play any volume it chose.
+    fn stage(&mut self, message: StageMsg) -> Task<Message> {
+        if let Some(change) = self.gui.call_area().stage_update(message) {
+            self.apply_volume(&change);
+        }
+        Task::none()
+    }
+
+    /// Play a person at the volume the stage chose, if this shell is in a call.
+    fn apply_volume(&self, change: &VolumeChange) {
+        let Some(call) = &self.joined else {
+            tracing::debug!(user = %change.user, "volume ignored: not in a call");
+            return;
+        };
+        self.core
+            .set_participant_volume(call, &change.user, change.volume);
     }
 
     /// Hand a settings-screen message to the screen, and any edit it makes to the core.
