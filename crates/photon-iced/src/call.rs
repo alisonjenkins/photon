@@ -7,6 +7,8 @@ use iced::widget::{column, row, shader, text};
 use photon_api::calls::{CallStatus, CallVm, ParticipantRow};
 use photon_api::frames::FrameSink;
 use photon_api::frontend::CallView;
+use photon_api::ids::UserId;
+use photon_api::parts::{TileKind, TileParts, TileVm};
 
 use crate::shell::Message;
 use crate::tile::VideoTile;
@@ -71,12 +73,40 @@ pub fn status_line(status: &CallStatus) -> String {
 }
 
 fn participant_line(person: &ParticipantRow) -> String {
-    let mut line = person.user.as_str().to_owned();
-    if person.speaking {
-        line.push_str(" (speaking)");
+    let mut line = TileLine::default();
+    TileVm {
+        user: person.user.clone(),
+        name: Arc::from(person.user.as_str()),
+        kind: TileKind::Camera,
+        speaking: person.speaking,
+        microphone_muted: person.microphone_muted,
+        unsupported: None,
     }
-    if person.microphone_muted {
-        line.push_str(" (muted)");
+    .draw(&mut line);
+    line.0
+}
+
+/// One tile's pieces as a line of text.
+#[derive(Default)]
+struct TileLine(String);
+
+impl TileParts for TileLine {
+    fn tile(&mut self, _user: &UserId, _kind: TileKind) {}
+
+    fn name(&mut self, name: &str) {
+        name.clone_into(&mut self.0);
     }
-    line
+
+    fn mute_badge(&mut self) {
+        self.0.push_str(" (muted)");
+    }
+
+    fn speaking(&mut self) {
+        self.0.push_str(" (speaking)");
+    }
+
+    // The tiles here are lines of text; cards and notices come with the tile chrome task.
+    fn avatar_card(&mut self) {}
+
+    fn unsupported(&mut self, _notice: &str) {}
 }
