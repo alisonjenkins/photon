@@ -31,6 +31,9 @@ notify-rust = "4.19"
 [target.'cfg(target_os = "linux")'.dependencies]
 elementium-client = { path = "../elementium-client" }
 elementium-keyring = { workspace = true }
+# The desktop portal's file chooser for attaching a file (files.rs). async-io, not tokio: xcap
+# turns async-io on for the same ashpd, and ashpd refuses both at once.
+ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser"] }
 elementium-codec = { workspace = true }
 elementium-media = { workspace = true }
 elementium-screen = { workspace = true }

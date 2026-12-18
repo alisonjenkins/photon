@@ -9249,7 +9249,6 @@ name = "photon-bevy"
 version = "0.1.0"
 dependencies = [
  "arboard",
- "ashpd",
  "bevy",
  "bevy_mod_openxr",
  "bevy_mod_xr",
@@ -9293,7 +9292,6 @@ dependencies = [
  "tracing-log",
  "tracing-opentelemetry",
  "tracing-subscriber",
- "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -9374,6 +9372,7 @@ dependencies = [
 name = "photon-native"
 version = "0.1.0"
 dependencies = [
+ "ashpd",
  "elementium-client",
  "elementium-codec",
  "elementium-keyring",
