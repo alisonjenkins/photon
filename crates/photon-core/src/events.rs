@@ -157,11 +157,11 @@ const fn kind_of(event: &Event) -> &'static str {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+    use crate::settings::SettingsPage;
     use elementium_observability_test::LogCapture;
     use photon_api::RoomId;
     use photon_api::settings::Edit;
     use photon_api::timeline::{NotificationKind, NotificationVm};
-    use crate::settings::SettingsPage;
 
     #[derive(Default)]
     struct Recording(Mutex<Vec<Event>>);
