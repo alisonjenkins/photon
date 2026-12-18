@@ -30,6 +30,16 @@ impl Media {
         Self::new(MediaSource::Plain(OwnedMxcUri::from(mxc)), None)
     }
 
+    /// Unencrypted media at `mxc` with the sender's own thumbnail at `thumbnail`, as tests
+    /// make it.
+    #[must_use]
+    pub fn plain_with_thumbnail(mxc: &str, thumbnail: &str) -> Self {
+        Self::new(
+            MediaSource::Plain(OwnedMxcUri::from(mxc)),
+            Some(MediaSource::Plain(OwnedMxcUri::from(thumbnail))),
+        )
+    }
+
     /// The uploaded file's `mxc://` URI. Identifies the media; it is not fetchable directly.
     #[must_use]
     pub fn key(&self) -> &str {
