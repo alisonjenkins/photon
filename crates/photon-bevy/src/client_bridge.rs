@@ -386,6 +386,7 @@ impl Plugin for ClientBridgePlugin {
             .init_resource::<RoomsToOpen>()
             .init_resource::<ThreadOpening>()
             .init_resource::<FileSending>()
+            .add_systems(First, session::take_session_token)
             .add_systems(
                 Update,
                 (
