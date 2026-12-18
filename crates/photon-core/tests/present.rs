@@ -3,10 +3,10 @@
 #![allow(clippy::expect_used, clippy::indexing_slicing)]
 
 use elementium_client::{
-    CallIntent, Decryption, EventItem, EventRef, ItemBody, ItemContent, MemberChange, NameChange,
-    Reaction, ReplyQuote, RoomChange, SendState, Sender, TimelineItem,
+    CallIntent, Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, MemberChange,
+    NameChange, Reaction, ReplyQuote, RoomChange, SendState, Sender, TimelineItem,
 };
-use photon_api::timeline::{ReactionChip, RowKind, SendStatus};
+use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus};
 use photon_core::present::{RowCache, format_day, format_time, rows, rows_for, rows_reusing};
 
 /// 2023-11-14T22:13:20Z, a Tuesday.
@@ -440,4 +440,50 @@ fn a_profile_change_says_what_it_changed_and_is_left_out_when_nothing_did() {
             "@bob:example.org set their name to bob",
         ]
     );
+}
+
+#[test]
+fn a_picture_and_a_file_carry_their_attachment_and_text_does_not() {
+    let picture = event(
+        "p",
+        "alice",
+        ItemContent::Image {
+            body: "sunset.jpg".to_owned(),
+            media: Media::plain("mxc://example.org/sunset"),
+            width: Some(640),
+            height: Some(480),
+        },
+    );
+    let file = event(
+        "f",
+        "alice",
+        ItemContent::File {
+            name: "notes.pdf".to_owned(),
+            size: Some(2048),
+            media: Media::plain("mxc://example.org/notes"),
+        },
+    );
+    let rows = rows(&[
+        item("p", picture),
+        item("f", file),
+        item("t", text("t", "alice", "hi")),
+    ]);
+    assert_eq!(
+        rows[0].attachment,
+        Some(Attachment::Image {
+            name: "sunset.jpg".into(),
+            key: "mxc://example.org/sunset".into(),
+            width: Some(640),
+            height: Some(480),
+        })
+    );
+    assert_eq!(
+        rows[1].attachment,
+        Some(Attachment::File {
+            name: "notes.pdf".into(),
+            size: Some(2048),
+            key: "mxc://example.org/notes".into(),
+        })
+    );
+    assert_eq!(rows[2].attachment, None);
 }
