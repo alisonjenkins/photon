@@ -200,6 +200,13 @@ impl TimelineApi for Gui {
     fn load_older(&self) -> Option<BoxFuture<()>> {
         None
     }
+    fn send_file(
+        &self,
+        _: &Session<SignedIn>,
+        _: photon_api::timeline::FileToSend,
+    ) -> BoxFuture<Result<(), photon_api::timeline::SendFileFailed>> {
+        unimplemented!()
+    }
     fn react(
         &self,
         _: &Session<SignedIn>,

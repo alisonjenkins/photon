@@ -194,6 +194,13 @@ mod tests {
         fn load_older(&self) -> Option<BoxFuture<()>> {
             None
         }
+        fn send_file(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::timeline::FileToSend,
+        ) -> BoxFuture<Result<(), crate::timeline::SendFileFailed>> {
+            unimplemented!()
+        }
         fn redact(
             &self,
             _: &Session<SignedIn>,
