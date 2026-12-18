@@ -1688,6 +1688,22 @@ mod tests {
     }
 
     #[test]
+    fn a_camera_jpeg_with_a_zero_side_is_failed_and_no_encoder_is_started() {
+        for (width, height) in [(0, 48), (64, 0)] {
+            let mut stage = VideoStage::new(CAMERA_VIDEO, fake());
+            let jpeg = VideoPicture::Mjpeg(FakeCallEncoders::jpeg(width, height));
+            let out = stage.push(jpeg, Instant::now(), false, None);
+            assert_eq!(out.failed, 1, "{width}x{height} is not a picture");
+            assert!(out.packets.is_empty(), "{width}x{height} was encoded");
+            assert_eq!(
+                stage.encoder_kind(),
+                None,
+                "{width}x{height}: an encoder was started for it"
+            );
+        }
+    }
+
+    #[test]
     fn screen_audio_with_an_unknown_channel_order_is_sent_as_mono() {
         let mut screen = AudioStage::new(SCREEN_AUDIO, fake());
         assert_eq!(screen.push(&buffer(3)).packets.len(), 1);
