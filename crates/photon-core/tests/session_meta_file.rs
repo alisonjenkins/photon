@@ -71,3 +71,44 @@ fn a_stored_blank_homeserver_reads_as_no_homeserver() {
         "an empty stored homeserver read as a server"
     );
 }
+
+#[test]
+fn clearing_removes_the_saved_session_file() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let file = SessionMetaFile::new(dir.path().join("session.json"));
+    std::fs::write(file.path(), b"{}").expect("the session file is written");
+    assert!(file.path().exists(), "the session file was not written");
+    file.clear().expect("the session file is cleared");
+    assert!(
+        !file.path().exists(),
+        "clear left the saved session file on disk"
+    );
+    assert!(
+        file.load()
+            .expect("a cleared file is not an error")
+            .is_none(),
+        "a cleared session still loads"
+    );
+}
+
+#[test]
+fn clearing_with_nothing_saved_succeeds() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let file = SessionMetaFile::new(dir.path().join("session.json"));
+    file.clear().expect("clearing nothing is not an error");
+}
+
+#[test]
+fn clearing_keeps_the_remembered_homeserver() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let file = SessionMetaFile::new(dir.path().join("session.json"));
+    file.remember_homeserver(HOMESERVER)
+        .expect("the homeserver is remembered");
+    std::fs::write(file.path(), b"{}").expect("the session file is written");
+    file.clear().expect("the session file is cleared");
+    assert_eq!(
+        file.last_homeserver().as_deref(),
+        Some(HOMESERVER),
+        "clear forgot the remembered homeserver"
+    );
+}
