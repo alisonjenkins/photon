@@ -362,6 +362,43 @@ mod tests {
         assert_eq!(rejection(&VideoPicture::Rgba(tall)), Rejected::TooLarge);
     }
 
+    #[test]
+    fn a_picture_exactly_a_texture_wide_is_lent() {
+        let wide = VideoFrame {
+            width: MAX_TEXTURE_SIDE,
+            height: 1,
+            data: vec![0; 4 * usize::try_from(MAX_TEXTURE_SIDE).unwrap()],
+            timestamp_us: 0,
+        };
+        let mut sink = Recorder::default();
+        show(&mut sink, &target(), &VideoPicture::Rgba(wide)).unwrap();
+        assert_eq!(sink.shown.len(), 1);
+        let tall = VideoFrame {
+            width: 1,
+            height: MAX_TEXTURE_SIDE,
+            data: vec![0; 4 * usize::try_from(MAX_TEXTURE_SIDE).unwrap()],
+            timestamp_us: 0,
+        };
+        show(&mut sink, &target(), &VideoPicture::Rgba(tall)).unwrap();
+        assert_eq!(sink.shown.len(), 2);
+    }
+
+    #[test]
+    fn an_i420_luma_stride_exactly_a_texture_wide_is_lent() {
+        let frame = i420_frame(2, 2, usize::try_from(MAX_TEXTURE_SIDE).unwrap(), 1);
+        let mut sink = Recorder::default();
+        show(&mut sink, &target(), &VideoPicture::I420(frame)).unwrap();
+        assert_eq!(sink.shown.len(), 1);
+    }
+
+    #[test]
+    fn an_i420_chroma_stride_equal_to_the_luma_stride_is_lent() {
+        let frame = i420_frame(4, 4, 4, 4);
+        let mut sink = Recorder::default();
+        show(&mut sink, &target(), &VideoPicture::I420(frame)).unwrap();
+        assert_eq!(sink.shown.len(), 1);
+    }
+
     /// Compressed bytes are never lent as though they were pixels.
     #[test]
     fn a_compressed_picture_is_refused() {
