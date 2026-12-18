@@ -14,8 +14,9 @@ use bevy::prelude::*;
 use elementium_client::{TimelineItem, apply_diffs};
 
 use crate::client_port::{ClientPort, ClientPortError, OpenedRoom};
-use crate::runtime::AsyncBridge;
+use crate::runtime::{AsyncBridge, Reply};
 use photon_api::drafts::MentionSpan;
+use photon_api::ids::RoomId;
 use photon_api::rooms::{RoomsApi, RoomsFailure};
 use photon_api::session::{
     Session, SessionFailure, SessionState, SessionVm, SignedOut, UserSummary,
@@ -382,6 +383,7 @@ impl Plugin for ClientBridgePlugin {
             .init_resource::<TimelineState>()
             .init_resource::<ThreadState>()
             .init_resource::<OutgoingState>()
+            .init_resource::<RoomsToOpen>()
             .add_systems(
                 Update,
                 (
@@ -392,6 +394,7 @@ impl Plugin for ClientBridgePlugin {
                     rooms::load_room_list,
                     rooms::poll_room_list,
                     rooms::mirror_rooms,
+                    open_answered_rooms,
                     handle_open_room,
                     mirror_room_open,
                     forward_focus,
@@ -437,6 +440,38 @@ fn forget_signed_in_state(world: &mut World) {
     world.resource::<ClientHandle>().core().show_room(None);
     world.insert_resource(ThreadState::default());
     world.insert_resource(OutgoingState::default());
+}
+
+/// Requests that make or find a room, such as creating one or starting a direct message,
+/// whose answer is still to come. Each room is opened when its answer arrives.
+#[derive(Resource, Default)]
+pub(crate) struct RoomsToOpen(Vec<Reply<Result<RoomId, RoomsFailure>>>);
+
+impl RoomsToOpen {
+    pub(crate) fn push(&mut self, reply: Reply<Result<RoomId, RoomsFailure>>) {
+        self.0.push(reply);
+    }
+}
+
+/// Open each room whose request has answered. A failure needs nothing here: the core records
+/// it and the dialog that asked shows it.
+fn open_answered_rooms(
+    mut waiting: ResMut<RoomsToOpen>,
+    mut opens: MessageWriter<OpenRoomRequested>,
+) {
+    if waiting.0.is_empty() {
+        return;
+    }
+    waiting.0.retain_mut(|reply| match reply.try_take() {
+        Ok(None) => true,
+        Ok(Some(Ok(room))) => {
+            opens.write(OpenRoomRequested {
+                room_id: room.to_string(),
+            });
+            false
+        }
+        Ok(Some(Err(_))) | Err(_) => false,
+    });
 }
 
 // Bevy systems take their parameters by value.
