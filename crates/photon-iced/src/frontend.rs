@@ -3,6 +3,7 @@
 //! Each spike task replaces one area's `Unsupported<NotYetBuilt>` here with the real view.
 
 use iced::Element;
+use iced::widget::column;
 use photon_api::Frontend;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
@@ -15,6 +16,7 @@ use crate::call::CallArea;
 use crate::cards;
 use crate::layout::{self, Areas};
 use crate::rail::RailArea;
+use crate::mentions::MentionPicker;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
 use crate::shell::Message;
@@ -39,6 +41,8 @@ pub struct IcedFrontend {
     settings: SettingsArea,
     notifications: Unbuilt,
     keymap: Unbuilt,
+    /// The composer's @mention list; part of the composer, so no area of its own.
+    mentions: MentionPicker,
 }
 
 impl IcedFrontend {
@@ -104,7 +108,9 @@ impl IcedFrontend {
             sign_in: self.sign_in.view(),
             rail: self.rail.view(),
             rooms: self.room_list.view(),
-            timeline: self.timeline.view(),
+            timeline: column![self.timeline.view()]
+                .push(self.mentions.view().map(|list| list.map(Message::Mention)))
+                .into(),
             stage: self.call.view(),
             settings: if card.is_some() {
                 iced::widget::Space::new().into()
@@ -128,6 +134,11 @@ impl IcedFrontend {
     /// The settings screen, for its own messages.
     pub const fn settings_area(&mut self) -> &mut SettingsArea {
         &mut self.settings
+    }
+
+    /// The @mention picker, for its own messages and the composer's hook.
+    pub const fn mentions_area(&mut self) -> &mut MentionPicker {
+        &mut self.mentions
     }
 
     /// The sign-in area, for the form's own messages.

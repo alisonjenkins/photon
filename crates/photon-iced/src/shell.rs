@@ -15,11 +15,12 @@ use photon_api::frontend::{
 };
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
-use photon_api::{Frontend, PhotonCore, RoomId};
+use photon_api::{DraftId, Frontend, PhotonCore, RoomId};
 
 use crate::IcedFrontend;
 use crate::cards::{self, CardsMsg};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
+use crate::mentions::MentionMsg;
 use crate::settings::SettingsMsg;
 use crate::sign_in::Field;
 
@@ -56,6 +57,8 @@ pub enum Message {
     Settings(SettingsMsg),
     /// Something on the cards layer.
     Cards(CardsMsg),
+    /// Something on the @mention picker.
+    Mention(MentionMsg),
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -135,6 +138,8 @@ pub struct Shell<C> {
     /// The timeline view-model version the GUI last showed.
     shown_timeline: Option<u64>,
     shown_settings: Option<u64>,
+    /// The mention list version the picker last showed.
+    shown_mentions: Option<u64>,
     /// Where the core pushes its one-shot events.
     events: Arc<Inbox>,
     /// A line telling the user why the last thing they asked for did nothing.
@@ -178,6 +183,7 @@ impl<C: PhotonCore> Shell<C> {
             shown_rows: None,
             shown_timeline: None,
             shown_settings: None,
+            shown_mentions: None,
             events,
             notice: None,
         };
@@ -266,6 +272,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.dismiss_card();
                 Task::none()
             }
+            Message::Mention(message) => {
+                self.pick_mention(message);
+                Task::none()
+            }
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::RoomOpened(result) => {
@@ -325,6 +335,36 @@ impl<C: PhotonCore> Shell<C> {
             tracing::warn!(page, row, %error, "settings edit refused");
             self.gui.settings_area().refused(error.to_string());
         }
+    }
+
+    /// The composer's caret is at byte `caret` of draft `id`, whose text the core already
+    /// holds. The picker follows that draft; the core works out the `@` being typed and, when a
+    /// list opens, reads the room's members in the task returned.
+    pub fn mention_caret(&mut self, id: DraftId, caret: usize) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        let read = self.core.mention_caret(session, &id, caret);
+        self.gui.mentions_area().bind(Some(id));
+        self.shown_mentions = None;
+        self.refresh();
+        read.map_or_else(Task::none, |read| {
+            Task::perform(read, |()| Message::CoreChanged)
+        })
+    }
+
+    /// Hand a picker message to the picker, and any pick it makes to the core.
+    fn pick_mention(&mut self, message: MentionMsg) {
+        let Some((draft, user)) = self.gui.mentions_area().update(message) else {
+            return;
+        };
+        if let Some(pick) = self.core.pick_mention(&draft, &user) {
+            tracing::info!("mention picked");
+            self.gui.mentions_area().picked(pick);
+        } else {
+            tracing::warn!("mention pick refused: the list changed under it");
+        }
+        self.refresh();
     }
 
     /// Hold `session` and open the room list.
@@ -443,6 +483,13 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.settings().show_settings(&settings.snapshot());
             self.shown_settings = Some(version);
             tracing::debug!(version, "showed settings");
+        }
+        let mentions = self.core.mentions();
+        let version = mentions.version();
+        if self.shown_mentions != Some(version) {
+            self.gui.mentions_area().show(&mentions.snapshot());
+            self.shown_mentions = Some(version);
+            tracing::debug!(version, "showed mention list");
         }
     }
 }
