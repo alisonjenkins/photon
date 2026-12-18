@@ -12,8 +12,8 @@ use elementium_client::{CallMember, Media, RoomPowers, UnreadCounts};
 use elementium_client::{Membership as PortMembership, RoomKind as PortKind, RoomSummary};
 use photon_api::contract::rooms::{RoomsSubject, rooms_contract};
 use photon_api::rooms::{
-    CallPerson, Membership, NewRoom, RoomKind, RoomRow, RoomsApi, RoomsFailure, RoomsVm,
-    UnreadBadge,
+    CallPerson, Membership, NewRoom, RoomKind, RoomOpenState, RoomRow, RoomsApi, RoomsFailure,
+    RoomsVm, UnreadBadge,
 };
 use photon_api::session::{BoxFuture, Session, SessionApi, SignedIn, SignedOut};
 use photon_api::{ListDiff, Observable, ObservableList, RoomId, UserId};
@@ -490,4 +490,70 @@ fn only_a_room_the_user_may_edit_has_the_edit_token() {
     assert!(rows[0].edit_room.is_some());
     assert!(rows[0].moderate.is_none());
     assert!(rows[1].edit_room.is_none());
+}
+
+#[test]
+fn a_second_answer_while_one_runs_is_ignored() {
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+
+    let first = core.answer_invite(&session, id(&core, INVITE), true);
+    let second = block_on(core.answer_invite(&session, id(&core, INVITE), false));
+
+    assert_eq!(second, Err(RoomsFailure::Busy));
+    assert!(core.rooms().snapshot().invite.busy);
+    block_on(first).expect("the first answer finishes");
+    assert!(!core.rooms().snapshot().invite.busy);
+}
+
+#[test]
+fn accepting_an_invite_keeps_its_card_open() {
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+    let invite = id(&core, INVITE);
+    block_on(core.open_room(&session, invite.clone())).expect("the invite card opens");
+
+    block_on(core.answer_invite(&session, invite.clone(), true)).expect("the invite is accepted");
+
+    assert_eq!(
+        core.rooms().snapshot().open,
+        RoomOpenState::Invited { room: invite }
+    );
+}
+
+#[test]
+fn a_refused_decline_keeps_the_invite_card_open() {
+    let client = seeded();
+    client.fail_next(Operation::DeclineInvite, "secret-internal-detail");
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+    let invite = id(&core, INVITE);
+    block_on(core.open_room(&session, invite.clone())).expect("the invite card opens");
+
+    let failure = block_on(core.answer_invite(&session, invite.clone(), false))
+        .expect_err("the decline is refused");
+
+    assert_eq!(
+        core.rooms().snapshot().open,
+        RoomOpenState::Invited { room: invite }
+    );
+    assert_eq!(core.rooms().snapshot().invite.failure, Some(failure));
+}
+
+#[test]
+fn forgetting_an_invite_failure_clears_it() {
+    let client = seeded();
+    client.fail_next(Operation::AcceptInvite, "secret-internal-detail");
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+    block_on(core.answer_invite(&session, id(&core, INVITE), true)).expect_err("refused");
+    assert!(core.rooms().snapshot().invite.failure.is_some());
+
+    core.forget_invite_failure();
+
+    assert_eq!(core.rooms().snapshot().invite.failure, None);
 }
