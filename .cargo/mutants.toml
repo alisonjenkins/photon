@@ -111,6 +111,14 @@ exclude_re = [
     # the other events.rs mutants stay live.
     "photon-core/src/events\\.rs:40:9: replace <impl fmt::Debug for Events>::fmt -> fmt::Result with Ok\\(Default::default\\(\\)\\)",
 
+    # photon-core picture.rs
+    # The size guard in decode_bounded. With `>=`, an image exactly at the limit goes through
+    # `thumbnail` at its own size. That is a 1:1 sample, so the pixels are unchanged, and the
+    # exact-limit test in tests/picture_limits.rs stays green under the mutant. Anchored to the
+    # columns so the `>` to `==` mutant on the same line stays live.
+    "photon-core/src/picture\\.rs:48:28: replace > with >= in decode_bounded",
+    "photon-core/src/picture\\.rs:48:59: replace > with >= in decode_bounded",
+
     # elementium-media
     # device_names reads the cpal host. For VideoInput it returns an empty list without touching
     # the host, so this mutant (also an empty list) is equivalent there. For the audio kinds, an
