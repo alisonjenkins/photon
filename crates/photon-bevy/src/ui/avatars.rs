@@ -18,7 +18,7 @@ use photon_core::avatars::AvatarBook;
 use crate::client_bridge::{BridgeSet, ClientHandle};
 use crate::frontend::ShownRooms;
 use crate::runtime::AsyncBridge;
-use crate::ui::media::{DecodeError, MediaState, decode_within};
+use crate::ui::media::{DecodeError, Fetched, MediaState, decode_within};
 use crate::ui::mentions::MentionPicker;
 use crate::ui::timeline::TimelineView;
 
@@ -30,6 +30,7 @@ pub const AVATAR_SIDE: u32 = 96;
 pub struct AvatarCache {
     book: AvatarBook,
     entries: HashMap<String, MediaState>,
+    fetching: Vec<(String, Fetched)>,
     decoding: Vec<(String, Task<Result<Image, DecodeError>>)>,
 }
 
@@ -106,6 +107,7 @@ impl Plugin for AvatarsPlugin {
             Update,
             (
                 request_listed,
+                take_fetched,
                 finish_decoding.run_if(resource_exists::<Assets<Image>>),
                 show_ready,
             )
@@ -155,6 +157,9 @@ fn request_listed(
     if cache.entries.keys().any(|key| !keys.contains(key.as_str())) {
         cache.entries.retain(|key, _| keys.contains(key.as_str()));
         cache
+            .fetching
+            .retain(|(key, _)| keys.contains(key.as_str()));
+        cache
             .decoding
             .retain(|(key, _)| keys.contains(key.as_str()));
     }
@@ -164,28 +169,50 @@ fn request_listed(
         let fetch = client
             .port()
             .fetch_media(media.clone(), MediaSize::Square { side: AVATAR_SIDE });
-        bridge.spawn(fetch, move |result, world: &mut World| {
-            let mut cache = world.resource_mut::<AvatarCache>();
-            if cache.entries.get(&key) != Some(&MediaState::Loading) {
-                return;
+        cache.fetching.push((key, bridge.request(fetch)));
+    }
+}
+
+/// Start decoding each fetched picture off the UI thread, or mark it failed.
+fn take_fetched(mut cache: ResMut<AvatarCache>) {
+    if cache.fetching.is_empty() {
+        return;
+    }
+    let mut fetched = Vec::new();
+    cache
+        .bypass_change_detection()
+        .fetching
+        .retain_mut(|(key, reply)| match reply.try_take() {
+            Ok(None) => true,
+            Ok(Some(result)) => {
+                fetched.push((key.clone(), result));
+                false
             }
-            match result {
-                Ok(bytes) => {
-                    let task = AsyncComputeTaskPool::get().spawn(async move {
-                        let decoded = decode_within(&bytes, AVATAR_SIDE);
-                        // The UI may be idle; draw a frame so the picture shows now.
-                        elementium_platform::ui_wake::request();
-                        decoded
-                    });
-                    cache.decoding.push((key, task));
-                }
-                Err(error) => {
-                    tracing::warn!(%key, %error, "avatar not fetched");
-                    cache.book.settle(&key, false);
-                    cache.entries.insert(key, MediaState::Failed);
-                }
+            Err(_) => {
+                tracing::warn!(%key, "avatar fetch dropped before it finished");
+                false
             }
         });
+    for (key, result) in fetched {
+        if cache.entries.get(&key) != Some(&MediaState::Loading) {
+            continue;
+        }
+        match result {
+            Ok(bytes) => {
+                let task = AsyncComputeTaskPool::get().spawn(async move {
+                    let decoded = decode_within(&bytes, AVATAR_SIDE);
+                    // The UI may be idle; draw a frame so the picture shows now.
+                    elementium_platform::ui_wake::request();
+                    decoded
+                });
+                cache.decoding.push((key, task));
+            }
+            Err(error) => {
+                tracing::warn!(%key, %error, "avatar not fetched");
+                cache.book.settle(&key, false);
+                cache.entries.insert(key, MediaState::Failed);
+            }
+        }
     }
 }
 
