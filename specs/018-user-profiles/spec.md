@@ -40,11 +40,11 @@ So the gap is almost the whole feature, not polish.
 | Username | the user id `@name:server` | stable | show it, copy it |
 | Local time | `m.tz` profile field (MSC4175, spec v1.16) | stable | read/write |
 | Custom profile fields | extended profiles, `m.profile_fields` capability (MSC4133, spec v1.16) | stable; server must allow | capability check |
-| Pronouns | MSC4247 pronouns field | proposal: unstable key exactly as the MSC names it | R1 |
+| Pronouns | MSC4592 "Extensible User Pronouns" (supersedes MSC4247, closed December 2026) | proposal: unstable key exactly as the MSC names it | R1 |
 | Custom status (emoji + text) | MSC4426 `org.matrix.msc4426.status` | proposal; matrix-sdk 0.20 `Account::set_status` behind `unstable-msc4426` | enable feature |
 | "In a call" badge | MSC4426 `org.matrix.msc4426.call` | proposal, same SDK feature | set on join/leave |
 | Online / idle / offline | `m.presence` online / unavailable / offline | stable; on for Alison's server, some servers turn it off | hide dots when absent |
-| Do not disturb | none standard (MSC3026 `org.matrix.msc3026.busy`) | proposal | P2 |
+| Do not disturb | MSC3026 `org.matrix.msc3026.busy` presence | proposal; needs `msc3026_enabled` in Synapse (home-cluster PR 1947) | US4 |
 | About me (bio), banner | no MSC that clients agree on | our namespace `com.alisonjenkins.photon.*` unless R1 finds a shared key | R1 |
 | Roles | room power levels (Admin 100, Moderator 50, custom) | stable | label from power level |
 | Mutual servers | rooms and spaces both accounts are in | computed locally from joined rooms; MSC2666 server endpoint is unstable | local first |
@@ -58,6 +58,13 @@ Constitution VII applies: unstable prefixes exactly as each proposal names them,
 `com.alisonjenkins.photon.` namespace for anything with no proposal, and every extra field
 degrades to nothing when another client or server lacks it. Profile fields are public to
 anyone who can look the user up, so the editor says so beside each field.
+
+## Decisions
+
+- **2026-12-18, Alison (card)**: carry all the Discord-style fields (name, picture, pronouns,
+  custom status, local time, about me, banner, presence) **plus Do Not Disturb**. DND uses
+  MSC3026 busy presence, enabled on her homeserver by home-cluster PR 1947, and falls back
+  to online with the custom status on servers without it.
 
 ## User stories
 
@@ -95,7 +102,8 @@ reason, never silently dropped. My own card (click my avatar) has Edit profile.
 
 ### US4 - Presence and status (P2)
 
-Online, idle (after N minutes without input, and when the window is hidden), invisible
+Online, idle (after N minutes without input, and when the window is hidden), Do Not
+Disturb (MSC3026 busy; also silences Photon's notification sounds and pop-ups), invisible
 (sends offline), shown as a dot on avatars in the member list, DMs and cards. Custom status
 shows under names in the member list. In a call, MSC4426 `call` is set so others see it.
 Nothing polls: presence comes from sync (FR-037 of spec 015).
@@ -164,7 +172,7 @@ devices. Profile accent colour. Decorations and effects stay out of scope.
 
 ## Research to do
 
-- **R1**: exact unstable keys other clients use for pronouns (MSC4247), about me and banner
+- **R1**: exact unstable keys for pronouns (MSC4592, which superseded MSC4247), about me and banner
   (Commet, Sable, Cinny forks), so Photon interoperates where a shared key exists.
 - **R2** (done 2026-12-18): Alison's homeserver runs Synapse 1.163.0 (matrix-stack 26.10.2,
   MAS). Extended profile fields work on the stable `/profile/{user}/{key}` path
