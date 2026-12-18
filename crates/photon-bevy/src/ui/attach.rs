@@ -7,9 +7,11 @@
 
 use bevy::prelude::*;
 
-use crate::client_bridge::{OutgoingState, RoomOpenState, SendFileRequested, ThreadState};
+use crate::client_bridge::{
+    BridgeSet, OutgoingState, RoomOpenState, SendFileRequested, ThreadState,
+};
 use crate::client_port::ClientPortError;
-use crate::runtime::AsyncBridge;
+use crate::runtime::{AsyncBridge, Reply};
 use crate::ui::keymap::{Keymap, Shortcut};
 #[cfg(target_os = "linux")]
 use photon_core::file_uri::path_from_uri;
@@ -28,6 +30,17 @@ pub struct AttachState {
     pub choosing: bool,
 }
 
+/// The chooser's answer still to come, with where the file goes.
+#[derive(Resource, Debug, Default)]
+struct Choosing(Option<Chooser>);
+
+#[derive(Debug)]
+struct Chooser {
+    room_id: String,
+    thread_root: Option<String>,
+    reply: Reply<Result<Option<ChosenFile>, ClientPortError>>,
+}
+
 /// A chosen file, read into memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChosenFile {
@@ -43,8 +56,11 @@ impl Plugin for AttachPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<OpenAttachRequested>()
             .init_resource::<AttachState>()
+            .init_resource::<Choosing>()
             .init_resource::<Keymap>()
-            .add_systems(Update, (shortcut, open_chooser).chain());
+            .add_systems(Update, (shortcut, open_chooser).chain())
+            // The bridge reads `SendFileRequested` in `BridgeSet`, in the same frame.
+            .add_systems(Update, take_chosen_file.before(BridgeSet));
     }
 }
 
@@ -72,6 +88,7 @@ fn open_chooser(
     thread: Res<ThreadState>,
     mut state: ResMut<AttachState>,
     mut outgoing: ResMut<OutgoingState>,
+    mut choosing: ResMut<Choosing>,
     bridge: Res<AsyncBridge>,
 ) {
     if requests.read().count() == 0 || state.choosing || outgoing.in_flight {
@@ -85,24 +102,53 @@ fn open_chooser(
     let thread_root = thread.root_in(&room_id);
     state.choosing = true;
     outgoing.error = None;
-    bridge.spawn(choose_file(), move |result, world: &mut World| {
-        world.resource_mut::<AttachState>().choosing = false;
-        match result {
-            Ok(Some(file)) => {
-                world.write_message(SendFileRequested {
-                    room_id,
-                    thread_root,
-                    filename: file.filename,
-                    bytes: file.bytes,
-                });
-            }
-            Ok(None) => tracing::debug!("file chooser closed without a file"),
-            Err(error) => {
-                tracing::warn!(%error, cause = ?std::error::Error::source(&error), "no file attached");
-                world.resource_mut::<OutgoingState>().error = Some(error);
-            }
-        }
+    choosing.0 = Some(Chooser {
+        room_id,
+        thread_root,
+        reply: bridge.request(choose_file()),
     });
+}
+
+/// Hand the chosen file to the bridge once the chooser answers.
+fn take_chosen_file(
+    mut choosing: ResMut<Choosing>,
+    mut state: ResMut<AttachState>,
+    mut outgoing: ResMut<OutgoingState>,
+    mut sends: MessageWriter<SendFileRequested>,
+) {
+    let Some(chooser) = choosing.0.as_mut() else {
+        return;
+    };
+    let result = match chooser.reply.try_take() {
+        Ok(None) => return,
+        Ok(Some(result)) => Some(result),
+        Err(_) => None,
+    };
+    let Some(Chooser {
+        room_id,
+        thread_root,
+        ..
+    }) = choosing.0.take()
+    else {
+        return;
+    };
+    state.choosing = false;
+    match result {
+        Some(Ok(Some(file))) => {
+            sends.write(SendFileRequested {
+                room_id,
+                thread_root,
+                filename: file.filename,
+                bytes: file.bytes,
+            });
+        }
+        Some(Ok(None)) => tracing::debug!("file chooser closed without a file"),
+        Some(Err(error)) => {
+            tracing::warn!(%error, cause = ?std::error::Error::source(&error), "no file attached");
+            outgoing.error = Some(error);
+        }
+        None => tracing::warn!("file chooser dropped before it answered"),
+    }
 }
 
 #[cfg(target_os = "linux")]
