@@ -369,3 +369,24 @@ async fn stopping_the_screen_share_stops_the_share_and_tells_the_tap() {
         "the tap forgets the last picture"
     );
 }
+
+#[tokio::test]
+async fn begin_captures_only_the_tracks_the_session_publishes() {
+    let mut controls = controls();
+    let mut session = session(vec![TrackKind::Camera]);
+    session.join(NOW).await.unwrap();
+
+    controls.begin(&mut session).await.unwrap();
+
+    let published: Vec<TrackKind> = session.published().iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(
+        published,
+        [TrackKind::Camera],
+        "no microphone was published"
+    );
+    assert!(controls.status().camera_live);
+    assert!(
+        !controls.status().microphone_live,
+        "a microphone the session never published is not captured"
+    );
+}
