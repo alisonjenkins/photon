@@ -550,3 +550,75 @@ fn call_membership_and_room_settings_nobody_reads_are_not_rows() {
     assert_eq!(rows.len(), 1);
     assert_eq!(&*rows[0].body, "hello");
 }
+
+const TWO_MINUTES_MS: u64 = 120_000;
+
+fn call(id: &str, from: &str, at_ms: u64) -> TimelineItem {
+    let mut notice = event(
+        id,
+        from,
+        ItemContent::CallNotice {
+            intent: CallIntent::Video,
+        },
+    );
+    notice.timestamp_ms = at_ms;
+    item(id, notice)
+}
+
+#[test]
+fn calls_from_one_sender_merge_up_to_two_minutes_apart() {
+    let at = |ms: u64| {
+        rows(&[
+            call("a", "alice", TIME),
+            call("b", "alice", TIME.saturating_add(ms)),
+        ])
+    };
+    assert_eq!(at(90_000).len(), 1);
+    assert_eq!(at(TWO_MINUTES_MS).len(), 1);
+    assert_eq!(at(TWO_MINUTES_MS.saturating_add(1)).len(), 2);
+}
+
+#[test]
+fn a_call_from_someone_else_is_a_row_of_its_own() {
+    let rows = rows(&[call("a", "alice", TIME), call("b", "bob", TIME)]);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(&*rows[1].sender, "bob");
+}
+
+#[test]
+fn a_message_between_two_calls_from_one_sender_keeps_them_apart() {
+    let rows = rows(&[
+        call("a", "alice", TIME),
+        item("m", text("m", "bob", "hi")),
+        call("c", "alice", TIME),
+    ]);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[2].kind, RowKind::Call);
+}
+
+#[test]
+fn a_state_line_after_a_date_divider_keeps_a_later_call_apart() {
+    let join = item(
+        "j",
+        event(
+            "j",
+            "bob",
+            ItemContent::Member {
+                user_id: "@bob:example.org".to_owned(),
+                name: Some("bob".to_owned()),
+                change: MemberChange::Joined,
+            },
+        ),
+    );
+    let rows = rows(&[
+        call("a", "alice", TIME),
+        TimelineItem {
+            id: "d".to_owned(),
+            body: ItemBody::DateDivider { timestamp_ms: TIME },
+        },
+        join,
+        call("c", "alice", TIME),
+    ]);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[2].kind, RowKind::Call);
+}
