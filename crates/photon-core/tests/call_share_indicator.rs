@@ -22,7 +22,10 @@ fn window() -> ShareSource {
 #[test]
 fn a_monitor_share_with_the_system_mix_says_so() {
     let line = ShareIndicator::for_share(monitor(), AudioScope::SystemMix).text();
-    assert_eq!(line, "Sharing monitor \"Screen 1\", audio: all system sound");
+    assert_eq!(
+        line,
+        "Sharing monitor \"Screen 1\", audio: all system sound"
+    );
 }
 
 #[test]

@@ -115,10 +115,16 @@ fn a_service_is_wired_only_once_it_is_given_what_runs_a_call() {
 fn a_join_may_start_only_while_no_call_task_runs() {
     let harness = FakeCallHarness::with_default_peer();
     let call = Call::connected(&harness);
-    assert!(!call.shared.can_start(), "a connected call is still running");
+    assert!(
+        !call.shared.can_start(),
+        "a connected call is still running"
+    );
     call.send(CallControlRequest::Leave);
     assert!(call.run_until(|d| d.call.state == CallState::Idle));
-    assert!(call.shared.can_start(), "no task runs once the call has left");
+    assert!(
+        call.shared.can_start(),
+        "no task runs once the call has left"
+    );
 }
 
 #[test]
@@ -136,7 +142,11 @@ fn a_call_task_that_ends_while_connected_returns_the_service_to_idle() {
     let ended = settle_until(&runtime, || {
         shared.detail().1.call.state == CallState::Idle && shared.can_start()
     });
-    assert!(ended, "a task that ended left the call {:?}", shared.detail().1.call);
+    assert!(
+        ended,
+        "a task that ended left the call {:?}",
+        shared.detail().1.call
+    );
 }
 
 #[test]

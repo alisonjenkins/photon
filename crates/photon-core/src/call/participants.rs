@@ -361,7 +361,10 @@ mod tests {
         add_joined(&mut joined, &alice, epoch(9), &["two".to_owned()]);
         assert_eq!(joined.len(), 1);
         assert_eq!(joined[0].epoch.created_ts_ms, 9);
-        assert_eq!(joined[0].identities, vec!["one".to_owned(), "two".to_owned()]);
+        assert_eq!(
+            joined[0].identities,
+            vec!["one".to_owned(), "two".to_owned()]
+        );
     }
 
     /// A source whose first reads fail, then succeed with nobody in the call.

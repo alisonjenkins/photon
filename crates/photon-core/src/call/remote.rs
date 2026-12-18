@@ -295,10 +295,16 @@ mod tests {
     #[test]
     fn a_playback_reads_back_the_share_volume_set_for_each_user() {
         let mut playback = RemotePlayback::default();
-        assert_eq!(playback.share_volume("@alice:example.org"), FULL_VOLUME_PERCENT);
+        assert_eq!(
+            playback.share_volume("@alice:example.org"),
+            FULL_VOLUME_PERCENT
+        );
         playback.set_share_volume("@alice:example.org", 40);
         assert_eq!(playback.share_volume("@alice:example.org"), 40);
-        assert_eq!(playback.share_volume("@bob:example.org"), FULL_VOLUME_PERCENT);
+        assert_eq!(
+            playback.share_volume("@bob:example.org"),
+            FULL_VOLUME_PERCENT
+        );
     }
 
     #[test]

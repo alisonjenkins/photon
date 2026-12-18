@@ -22,7 +22,8 @@ fn a_quiet_connected_call_does_not_republish() {
     run_for(Duration::from_secs(60));
     let (later, _) = call.shared.detail();
     assert_eq!(
-        later, revision,
+        later,
+        revision,
         "nothing changed, yet the call published {} times",
         later.wrapping_sub(revision)
     );

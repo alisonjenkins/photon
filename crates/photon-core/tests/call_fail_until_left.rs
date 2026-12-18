@@ -51,7 +51,8 @@ fn a_failed_call_stays_failed_until_the_user_leaves_then_goes_idle() {
         Arc::clone(&shared),
     ));
 
-    let failed = |state: &CallState| matches!(state, CallState::Failed(CallError::SfuUnreachable { .. }));
+    let failed =
+        |state: &CallState| matches!(state, CallState::Failed(CallError::SfuUnreachable { .. }));
     assert!(
         settle_until(&runtime, || failed(&shared.detail().1.call.state)),
         "the failure was not reported: {:?}",
