@@ -8,6 +8,7 @@ pub mod focusable_controls;
 pub mod frontend;
 pub mod launch;
 pub mod room_list;
+pub mod settings;
 pub mod shell;
 pub mod sign_in;
 #[cfg(feature = "test-account")]

@@ -12,6 +12,7 @@ use photon_api::frontend::{
 
 use crate::call::CallArea;
 use crate::room_list::RoomListArea;
+use crate::settings::SettingsArea;
 use crate::shell::Message;
 use crate::sign_in::SignInArea;
 use crate::timeline::TimelineArea;
@@ -29,7 +30,7 @@ pub struct IcedFrontend {
     encryption: Unbuilt,
     call: CallArea,
     screen_share: Unbuilt,
-    settings: Unbuilt,
+    settings: SettingsArea,
     notifications: Unbuilt,
     keymap: Unbuilt,
 }
@@ -95,9 +96,15 @@ impl IcedFrontend {
             self.sign_in.view(),
             row![self.room_list.view(), self.timeline.view()].spacing(16),
             self.call.view(),
+            self.settings.view(),
         ]
         .spacing(8)
         .into()
+    }
+
+    /// The settings screen, for its own messages.
+    pub const fn settings_area(&mut self) -> &mut SettingsArea {
+        &mut self.settings
     }
 
     /// The sign-in area, for the form's own messages.
@@ -114,7 +121,7 @@ impl Frontend for IcedFrontend {
     type Encryption = Unbuilt;
     type Call = CallArea;
     type ScreenShare = Unbuilt;
-    type Settings = Unbuilt;
+    type Settings = SettingsArea;
     type Notifications = Unbuilt;
     type Keymap = Unbuilt;
 
