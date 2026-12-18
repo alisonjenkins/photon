@@ -5,6 +5,7 @@
 pub mod banner;
 pub mod call;
 pub mod cards;
+pub mod composer;
 pub mod encryption;
 pub mod events;
 pub mod focusable_button;

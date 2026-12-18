@@ -4,19 +4,20 @@
 
 use iced::Element;
 use photon_api::Frontend;
-use photon_api::strings::StringsApi;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
     RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
+use photon_api::strings::StringsApi;
 
 use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::cards;
+use crate::composer::ComposerArea;
+use crate::encryption::EncryptionArea;
 use crate::layout::{self, Areas};
 use crate::rail::RailArea;
-use crate::encryption::EncryptionArea;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
 use crate::shell::Message;
@@ -34,7 +35,7 @@ pub struct IcedFrontend {
     rail: RailArea,
     room_list: RoomListArea,
     timeline: TimelineArea,
-    composer: Unbuilt,
+    composer: ComposerArea,
     encryption: EncryptionArea,
     call: CallArea,
     screen_share: Unbuilt,
@@ -53,7 +54,7 @@ impl IcedFrontend {
             rail: RailArea,
             room_list: RoomListArea::default(),
             timeline: TimelineArea::default(),
-            composer: Unbuilt::default(),
+            composer: ComposerArea::default(),
             encryption: EncryptionArea::new(S::text),
             call: CallArea::default(),
             screen_share: Unbuilt::default(),
@@ -121,6 +122,7 @@ impl IcedFrontend {
             rail: self.rail.view(),
             rooms: self.room_list.view(),
             timeline: self.timeline.view(),
+            composer: self.composer.view(),
             stage: self.call.view(),
             settings: if card.is_some() {
                 iced::widget::Space::new().into()
@@ -154,6 +156,11 @@ impl IcedFrontend {
         &mut self.encryption
     }
 
+    /// The composer, for its own messages.
+    pub const fn composer_area(&mut self) -> &mut ComposerArea {
+        &mut self.composer
+    }
+
     /// The sign-in area, for the form's own messages.
     pub const fn sign_in_area(&mut self) -> &mut SignInArea {
         &mut self.sign_in
@@ -164,7 +171,7 @@ impl Frontend for IcedFrontend {
     type SignIn = SignInArea;
     type RoomList = RoomListArea;
     type Timeline = TimelineArea;
-    type Composer = Unbuilt;
+    type Composer = ComposerArea;
     type Encryption = EncryptionArea;
     type Call = CallArea;
     type ScreenShare = Unbuilt;
@@ -221,6 +228,8 @@ impl Frontend for IcedFrontend {
             UserAction::SignInSso => control("sign_in.sso"),
             UserAction::CancelSignIn => control("sign_in.cancel"),
             UserAction::OpenRoom => control("room_list.row"),
+            // Typing and Enter, both in the composer's field.
+            UserAction::EditDraft | UserAction::Send => control("composer.field"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
             UserAction::StartVerification => control("encryption.start_verification"),
@@ -238,9 +247,7 @@ impl Frontend for IcedFrontend {
             | UserAction::StartDm
             | UserAction::AcceptInvite
             | UserAction::DeclineInvite
-            | UserAction::EditDraft
             | UserAction::PickMention
-            | UserAction::Send
             | UserAction::Reply
             | UserAction::Edit
             | UserAction::Delete
@@ -289,6 +296,8 @@ mod tests {
                 "SignInSso",
                 "CancelSignIn",
                 "OpenRoom",
+                "EditDraft",
+                "Send",
                 "StartVerification",
                 "AnswerVerification",
                 "SetUpRecovery",
@@ -298,7 +307,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            IcedFrontend::way_in(UserAction::Send),
+            IcedFrontend::way_in(UserAction::Reply),
             WayIn::Declined(NotYetBuilt::WHY)
         );
     }

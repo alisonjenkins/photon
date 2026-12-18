@@ -5,13 +5,15 @@
 //! view-model that moved into the [`IcedFrontend`], and `view()` draws what the frontend holds.
 
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use elementium_platform::ui_wake;
 use iced::widget::{column, text};
 use iced::{Element, Subscription, Task};
 use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
-    EncryptionView, NotYetBuilt, Reason, RoomListView, SettingsView, SignInView, TimelineView,
+    ComposerView, EncryptionView, NotYetBuilt, Reason, RoomListView, SettingsView, SignInView,
+    TimelineView,
 };
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
@@ -19,13 +21,15 @@ use photon_api::{Frontend, PhotonCore, RoomId};
 
 use crate::IcedFrontend;
 use crate::cards::{self, CardsMsg};
+use crate::composer::{self, ComposerMsg};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::settings::SettingsMsg;
 use crate::sign_in::Field;
 
 /// What the shell reacts to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+// Not `Eq`: the composer's editor actions carry pointer positions.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Message {
     /// The core published something new.
     CoreChanged,
@@ -59,6 +63,10 @@ pub enum Message {
     Cards(CardsMsg),
     /// Something on the encryption panel, or a core call it made that ended.
     Encryption(EncryptionMsg),
+    /// Something in the composer.
+    Composer(ComposerMsg),
+    /// A task ended with nothing to report.
+    Done,
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -190,6 +198,11 @@ impl<C: PhotonCore> Shell<C> {
         shell
     }
 
+    /// The GUI, as the shell last filled it.
+    pub const fn gui(&mut self) -> &mut IcedFrontend {
+        &mut self.gui
+    }
+
     /// The core this shell shows.
     #[must_use]
     pub const fn core(&self) -> &Arc<C> {
@@ -283,6 +296,8 @@ impl<C: PhotonCore> Shell<C> {
                 }
                 self.encryption_call(request)
             }
+            Message::Composer(message) => self.compose(message),
+            Message::Done => Task::none(),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::RoomOpened(result) => {
@@ -340,6 +355,94 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// Hand a composer message to the composer, and what it changes to the core.
+    fn compose(&mut self, message: ComposerMsg) -> Task<Message> {
+        match message {
+            ComposerMsg::Edit(action) => self.edit_composer(action),
+            ComposerMsg::Send => self.send_composer(),
+            ComposerMsg::Sent {
+                draft,
+                text,
+                result,
+            } => {
+                match result {
+                    Ok(()) => {
+                        tracing::info!("message sent");
+                        // Cleared only when nothing was written since it went.
+                        if *self.core.draft(&draft).text == *text {
+                            self.core.clear_draft(&draft);
+                        }
+                    }
+                    Err(error) => tracing::warn!(%error, "message not sent"),
+                }
+                let composer = self.gui.composer_area();
+                composer.sent(result);
+                composer.show_draft(&draft, &self.core.draft(&draft));
+                self.typing()
+            }
+        }
+    }
+
+    /// Apply an editor action, pass the change to the core's draft, and tell the core where
+    /// the caret is, for the mention list.
+    fn edit_composer(&mut self, action: iced::widget::text_editor::Action) -> Task<Message> {
+        let composer = self.gui.composer_area();
+        let Some(draft) = composer.draft().cloned() else {
+            return Task::none();
+        };
+        for edit in composer.perform(action) {
+            if let Err(error) = self.core.edit_draft(&draft, edit) {
+                // The editor and the draft disagree: the draft wins.
+                tracing::warn!(%error, "composer edit refused; showing the draft again");
+                composer.show_draft(&draft, &self.core.draft(&draft));
+                break;
+            }
+        }
+        let caret = composer.caret();
+        let mut tasks = vec![self.typing()];
+        if let Held::SignedIn(session) = &self.session
+            && let Some(read) = self.core.mention_caret(session, &draft, caret)
+        {
+            tasks.push(Task::future(read).discard());
+        }
+        Task::batch(tasks)
+    }
+
+    /// Send the open draft, if it holds anything and someone is signed in.
+    fn send_composer(&mut self) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        let Some(draft) = self.gui.composer_area().draft().cloned() else {
+            return Task::none();
+        };
+        let text = self.core.draft(&draft).text;
+        let Some(message) = composer::outgoing(&text, self.core.outgoing_mentions(&draft)) else {
+            return Task::none();
+        };
+        tracing::info!(mentions = message.mentions.len(), "sending a message");
+        self.gui.composer_area().sending();
+        let send = self.core.send(session, message);
+        Task::perform(send, move |result| {
+            Message::Composer(ComposerMsg::Sent {
+                draft: draft.clone(),
+                text: Arc::clone(&text),
+                result,
+            })
+        })
+    }
+
+    /// Tell the open room whether this account is typing, when that is due.
+    fn typing(&mut self) -> Task<Message> {
+        if !matches!(self.session, Held::SignedIn(_)) {
+            return Task::none();
+        }
+        match self.gui.composer_area().typing_due(Instant::now()) {
+            Some(typing) => Task::future(self.core.set_typing(typing)).discard(),
+            None => Task::none(),
+        }
+    }
+
     /// Hand a settings-screen message to the screen, and any edit it makes to the core.
     fn edit_setting(&mut self, message: SettingsMsg) {
         let Some((page, row, edit)) = self.gui.settings_area().update(message) else {
@@ -374,9 +477,7 @@ impl<C: PhotonCore> Shell<C> {
         let finished = |()| Message::Encryption(EncryptionMsg::Finished);
         let core = &self.core;
         match request {
-            EncryptionRequest::Refresh => {
-                Task::perform(core.refresh_encryption(session), finished)
-            }
+            EncryptionRequest::Refresh => Task::perform(core.refresh_encryption(session), finished),
             EncryptionRequest::SetUp(passphrase) => {
                 Task::perform(core.setup_recovery(session, passphrase), |result| {
                     let key = result
@@ -501,7 +602,9 @@ impl<C: PhotonCore> Shell<C> {
         let timeline = self.core.timeline();
         let version = timeline.version();
         if self.shown_timeline != Some(version) {
-            self.gui.timeline().show_timeline(&timeline.snapshot());
+            let shown = timeline.snapshot();
+            self.point_composer(shown.room.as_ref());
+            self.gui.timeline().show_timeline(&shown);
             self.shown_timeline = Some(version);
             tracing::debug!(version, "showed timeline");
         }
@@ -515,9 +618,26 @@ impl<C: PhotonCore> Shell<C> {
         let encryption = self.core.encryption();
         let version = encryption.version();
         if self.shown_encryption != Some(version) {
-            self.gui.encryption().show_encryption(&encryption.snapshot());
+            self.gui
+                .encryption()
+                .show_encryption(&encryption.snapshot());
             self.shown_encryption = Some(version);
             tracing::debug!(version, "showed encryption");
+        }
+    }
+}
+
+impl<C: PhotonCore> Shell<C> {
+    /// Point the composer at the draft of `room`, the open room.
+    fn point_composer(&mut self, room: Option<&RoomId>) {
+        let Some(room) = room else {
+            return;
+        };
+        let id = self.core.composer_draft_id(room.as_str(), None);
+        let composer = self.gui.composer_area();
+        if composer.draft() != Some(&id) {
+            composer.typing_restart();
+            composer.point_at(&id, &self.core.draft(&id));
         }
     }
 }
