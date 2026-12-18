@@ -106,8 +106,6 @@ dirs = "7.0.0"
 # Reads a pasted picture off the clipboard (ui/paste.rs). Pure Rust: the Wayland
 # data-control protocol or X11. The same arboard Bevy's clipboard already builds.
 arboard = { version = "3.7", default-features = false, features = ["image-data", "wayland-data-control"] }
-# Desktop notifications for new messages (notifications/desktop.rs).
-notify-rust = "4.19"
 # Opens saved files with the desktop's default app (ui/files.rs).
 open = "5.4"
 # Opt-in OTLP export (otlp.rs, R13). One matching 0.33 set: tracing-opentelemetry 0.34 pins

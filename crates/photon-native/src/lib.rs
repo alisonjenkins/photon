@@ -17,6 +17,8 @@ pub mod real;
 pub mod screen;
 #[cfg(target_os = "linux")]
 pub mod secrets;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod notify;
 pub mod share;
 pub mod sounds;
 pub mod stream_share;

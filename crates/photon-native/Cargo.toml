@@ -25,6 +25,8 @@ futures-lite = "2"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Asks a capture backend about the shared window off the async threads (share/control.rs).
 tokio = { workspace = true }
+# Desktop notifications for new messages (notify.rs).
+notify-rust = "4.19"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 elementium-client = { path = "../elementium-client" }
