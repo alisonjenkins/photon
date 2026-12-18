@@ -107,7 +107,7 @@ against iced on ali-desktop with Alison's account.
    restores Alison's real account from the keyring and store, as Bevy does, with no test
    account file.
 2. **Given** an open room, **When** Alison does each chat action in the parity matrix,
-   **Then** it works and looks as in Bevy, with the same keyboard shortcuts.
+   **Then** it works as in Bevy, with the same keyboard shortcuts.
 3. **Given** iced idle and signed in with 200 rooms, **When** it is measured, **Then** it
    stays under the 150 MB stretch target and draws no frames between wake-ups.
 

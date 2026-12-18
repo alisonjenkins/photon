@@ -197,7 +197,7 @@ Event driven as now: the core's `ui_wake` becomes `Message::CoreChanged`; animat
 Phase 1 (ratchet, parts, actions)  ──►  Phase 2 contract tasks (parallel, per area)
                                             │
 T020 wiring ─► T029 real account            ├─► chat lane     T030–T046
-T028 shell ─────────────────────────────────►├─► calls lane    T050–T057
+T028 shell ────────────────────────────────►├─► calls lane    T050–T057
                                             ├─► crypto lane   T047–T048
                                             └─► layout        T061
                           dogfood checkpoint T058 (no switch yet)
