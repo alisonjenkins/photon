@@ -20,10 +20,11 @@ use elementium_client::{Media, MediaSize};
 
 use crate::call::zoom::ZOOM_STEP;
 use crate::client_bridge::{BridgeSet, ClientHandle, RoomOpenState, SessionShown};
+use crate::client_port::ClientPortError;
 use crate::runtime::AsyncBridge;
 use crate::ui::files::SaveFileRequested;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
-use crate::ui::media::{DecodeError, MediaState, decode_bounded};
+use crate::ui::media::{DecodeError, Fetched, MediaState, decode_bounded};
 use crate::ui::timeline::{Attachment, TimelineView};
 
 pub use view::ImageViewerViewPlugin;
@@ -148,6 +149,8 @@ pub struct ImageViewer {
     viewed: Option<Viewed>,
     /// Bumped for each picture asked for, so a late fetch for an earlier one is dropped.
     generation: u64,
+    /// The shown picture's uploaded file, on its way. Asking for another drops it.
+    fetching: Option<Fetched>,
     decoding: Option<(u64, Task<Result<Image, DecodeError>>)>,
 }
 
@@ -175,6 +178,7 @@ impl ImageViewer {
 
     fn close(&mut self) {
         self.viewed = None;
+        self.fetching = None;
         self.decoding = None;
         self.generation = self.generation.wrapping_add(1);
     }
@@ -202,7 +206,11 @@ impl Plugin for ImageViewerPlugin {
                     (viewer_keys, step_viewer, save_viewed)
                         .chain()
                         .after(FocusSet),
-                    finish_decoding.run_if(resource_exists::<Assets<Image>>),
+                    (
+                        take_full,
+                        finish_decoding.run_if(resource_exists::<Assets<Image>>),
+                    )
+                        .chain(),
                 ),
             );
     }
@@ -278,34 +286,46 @@ fn load(viewer: &mut ImageViewer, client: &ClientHandle, bridge: &AsyncBridge) {
     viewer.generation = viewer.generation.wrapping_add(1);
     viewer.decoding = None;
     shown.full = MediaState::Loading;
-    let generation = viewer.generation;
-    let key = shown.picture.media.key().to_owned();
     let fetch = client
         .port()
         .fetch_media(shown.picture.media.clone(), MediaSize::Full);
-    bridge.spawn(fetch, move |result, world: &mut World| {
-        let mut viewer = world.resource_mut::<ImageViewer>();
-        if viewer.generation != generation || viewer.viewed.is_none() {
-            return;
+    viewer.fetching = Some(bridge.request(fetch));
+}
+
+/// Decode the fetched file off the UI thread, or show that it failed.
+fn take_full(mut viewer: ResMut<ImageViewer>) {
+    let Some(reply) = viewer.bypass_change_detection().fetching.as_mut() else {
+        return;
+    };
+    let result = match reply.try_take() {
+        Ok(None) => return,
+        Ok(Some(result)) => result,
+        Err(canceled) => Err(ClientPortError::Failed {
+            operation: "Fetching the picture",
+            source: Box::new(canceled),
+        }),
+    };
+    let viewer = &mut *viewer;
+    viewer.fetching = None;
+    let Some(shown) = viewer.viewed.as_mut() else {
+        return;
+    };
+    match result {
+        Ok(bytes) => {
+            let task = AsyncComputeTaskPool::get().spawn(async move {
+                let decoded = decode_bounded(&bytes, VIEWER_MAX_SIDE, VIEWER_MAX_DECODE_BYTES);
+                // The pool is off the UI thread; wake it to show the result.
+                elementium_platform::ui_wake::request();
+                decoded
+            });
+            viewer.decoding = Some((viewer.generation, task));
         }
-        match result {
-            Ok(bytes) => {
-                let task = AsyncComputeTaskPool::get().spawn(async move {
-                    let decoded = decode_bounded(&bytes, VIEWER_MAX_SIDE, VIEWER_MAX_DECODE_BYTES);
-                    // The pool is off the UI thread; wake it to show the result.
-                    elementium_platform::ui_wake::request();
-                    decoded
-                });
-                viewer.decoding = Some((generation, task));
-            }
-            Err(error) => {
-                tracing::warn!(%key, %error, cause = ?std::error::Error::source(&error), "full-size picture not fetched");
-                if let Some(shown) = viewer.viewed.as_mut() {
-                    shown.full = MediaState::Failed;
-                }
-            }
+        Err(error) => {
+            let key = shown.picture.media.key();
+            tracing::warn!(%key, %error, cause = ?std::error::Error::source(&error), "full-size picture not fetched");
+            shown.full = MediaState::Failed;
         }
-    });
+    }
 }
 
 // Bevy systems take their parameters by value.
