@@ -2276,4 +2276,17 @@ mod tests {
             assert_eq!(logs(count), expected, "logs({count})");
         }
     }
+
+    #[test]
+    fn the_bitrate_is_zero_until_a_frame_is_sent_and_then_reads_what_was_sent() {
+        let counters = TrackCounters::default();
+        assert_eq!(counters.kbps(), 0, "nothing encoded yet");
+        counters.record_encoded(1_000_000, false);
+        // 8 Mbit sent over at most a few seconds is far above 1 kbit/s.
+        assert!(
+            counters.kbps() > 1,
+            "a megabyte sent reads {} kbit/s",
+            counters.kbps()
+        );
+    }
 }
