@@ -19,11 +19,11 @@ use elementium_matrixrtc::sfu_grant::{
     GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError, SfuGrantProvider,
 };
 use elementium_platform::BoxFuture;
-use elementium_platform::codec::VideoCodec;
 use elementium_platform::call_media::{
     CallMediaBackend, CallMediaCaps, ConnectError, FrameKey, FrameSlot, MediaSession, MediaWriter,
     ParticipantId, PublishSpec, SessionError, SfuGrant, TrackId, TrackKind, TransportStats,
 };
+use elementium_platform::codec::VideoCodec;
 use elementium_platform::fake::FakeCallMedia;
 use photon_core::call::session::{CallSession, CallSessionConfig, MembershipPort};
 use photon_core::call::state::ReconnectPolicy;
@@ -158,11 +158,7 @@ impl MediaSession for SpySession {
     }
 
     fn set_participant_identities(&self, identities: Vec<(String, ParticipantId)>) {
-        self.log
-            .identities
-            .lock()
-            .unwrap()
-            .push(identities.clone());
+        self.log.identities.lock().unwrap().push(identities.clone());
         self.inner.set_participant_identities(identities);
     }
 }
@@ -280,7 +276,10 @@ async fn a_track_waiting_for_a_reconnect_is_listed_once() {
     let first = session.publish(TrackKind::Camera).await.unwrap();
     let second = session.publish(TrackKind::Camera).await.unwrap();
     assert_eq!(first, TrackId("pending-Camera".to_owned()));
-    assert_eq!(second, first, "a second publish while reconnecting waits too");
+    assert_eq!(
+        second, first,
+        "a second publish while reconnecting waits too"
+    );
     handles.fake.allow_codecs(vec![VideoCodec::H264]);
     handles.refuse.store(false, Ordering::SeqCst);
 
@@ -361,7 +360,9 @@ async fn unpublishing_a_kind_while_reconnecting_keeps_the_other_kind_waiting() {
 #[tokio::test]
 async fn unpublishing_a_kind_drops_only_its_own_dictated_spec() {
     let (mut session, handles) = rig(Vec::new());
-    handles.fake.allow_codecs(vec![VideoCodec::Vp8, VideoCodec::H264]);
+    handles
+        .fake
+        .allow_codecs(vec![VideoCodec::Vp8, VideoCodec::H264]);
     session.join(NOW).await.unwrap();
     session
         .publish_with(
@@ -401,7 +402,10 @@ async fn every_remote_track_is_resubscribed_after_a_reconnect() {
     let (mut session, _handles) = rig(Vec::new());
     session.join(NOW).await.unwrap();
     session.subscribe(alice(), TrackKind::Camera).await.unwrap();
-    session.subscribe(alice(), TrackKind::Microphone).await.unwrap();
+    session
+        .subscribe(alice(), TrackKind::Microphone)
+        .await
+        .unwrap();
     session.subscribe(bob(), TrackKind::Camera).await.unwrap();
 
     session.signalling_lost(NOW).await.unwrap();
