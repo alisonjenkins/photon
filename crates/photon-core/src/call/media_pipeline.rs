@@ -1441,6 +1441,17 @@ mod tests {
 
     use super::*;
 
+    /// Serialises every test that binds a writer. The transport-change log uses one
+    /// process-wide tracing callsite; a parallel test that first hits it while the
+    /// log test's subscriber is installed can leave the log muted.
+    static BIND_GATE: Mutex<()> = Mutex::new(());
+
+    fn bind_gate() -> std::sync::MutexGuard<'static, ()> {
+        BIND_GATE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn fake() -> Arc<dyn CallEncoders> {
         Arc::new(FakeCallEncoders::new())
     }
@@ -1885,6 +1896,7 @@ mod tests {
     /// full RGBA frame per captured frame per local track.
     #[test]
     fn the_preview_gets_the_captured_buffer_itself_once_converted() {
+        let _gate = bind_gate();
         let preview = FrameSlot::default();
         let pipeline =
             MediaPipeline::start_with_previews(fake(), Some(preview.clone()), None).unwrap();
@@ -1926,6 +1938,7 @@ mod tests {
     /// its own size, and the self-view gets those decoded pixels, never compressed bytes.
     #[test]
     fn a_camera_jpeg_is_decoded_once_when_the_encoder_needs_pixels() {
+        let _gate = bind_gate();
         let encoders = FakeCallEncoders::new();
         let preview = FrameSlot::default();
         let pipeline = MediaPipeline::start_with_previews(
@@ -1960,6 +1973,7 @@ mod tests {
     /// receiver and the self-view both get 720p.
     #[test]
     fn a_big_camera_jpeg_is_sent_and_shown_at_the_track_size() {
+        let _gate = bind_gate();
         let preview = FrameSlot::default();
         let pipeline =
             MediaPipeline::start_with_previews(fake(), Some(preview.clone()), None).unwrap();
@@ -1996,6 +2010,7 @@ mod tests {
     /// A corrupt JPEG is a failed frame, not a crash, and the next good one is sent.
     #[test]
     fn a_corrupt_camera_jpeg_is_skipped() {
+        let _gate = bind_gate();
         let pipeline = MediaPipeline::start(fake()).unwrap();
         let recorder = Arc::new(Recorder::default());
         let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
@@ -2068,6 +2083,7 @@ mod tests {
     /// no RGBA anywhere, and the self-view gets the captured buffer itself.
     #[test]
     fn a_big_i420_screen_is_scaled_from_its_planes_and_previewed_without_a_copy() {
+        let _gate = bind_gate();
         let preview = FrameSlot::default();
         let pipeline =
             MediaPipeline::start_with_previews(fake(), None, Some(preview.clone())).unwrap();
@@ -2097,6 +2113,7 @@ mod tests {
     /// An I420 picture at the size the track sends is encoded as it is and shown.
     #[test]
     fn an_i420_camera_picture_is_encoded_and_shown() {
+        let _gate = bind_gate();
         let preview = FrameSlot::default();
         let pipeline =
             MediaPipeline::start_with_previews(fake(), Some(preview.clone()), None).unwrap();
@@ -2112,6 +2129,7 @@ mod tests {
     /// A track published as H.264 gets an H.264 encoder, never a VP8 one.
     #[test]
     fn a_track_published_as_h264_is_sent_as_h264() {
+        let _gate = bind_gate();
         let pipeline = MediaPipeline::start(fake()).unwrap();
         let recorder = Arc::new(Recorder::default());
         recorder.h264.store(true, Ordering::Relaxed);
@@ -2432,6 +2450,7 @@ mod tests {
 
     #[test]
     fn a_microphone_frame_is_encoded_and_written_as_microphone_audio() {
+        let _gate = bind_gate();
         let pipeline = MediaPipeline::start(fake()).unwrap();
         let recorder = Arc::new(Recorder::default());
         let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
@@ -2468,6 +2487,7 @@ mod tests {
 
     #[test]
     fn dropping_the_pipeline_joins_its_workers_and_releases_the_writer() {
+        let _gate = bind_gate();
         let pipeline = MediaPipeline::start(fake()).unwrap();
         let recorder = Arc::new(Recorder::default());
         let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
@@ -2519,12 +2539,16 @@ mod tests {
 
     #[test]
     fn the_transport_change_is_logged_only_when_the_writer_really_changes() {
+        let _gate = bind_gate();
         let logged = Logged::default();
         let subscriber = tracing_subscriber::fmt()
             .with_writer(logged.clone())
             .with_ansi(false)
             .finish();
         tracing::subscriber::with_default(subscriber, || {
+            // Callsite interest is cached process-wide; recompute it for this
+            // scoped subscriber so parallel tests cannot leave the log muted.
+            tracing::callsite::rebuild_interest_cache();
             let pipeline = MediaPipeline::start(fake()).unwrap();
             pipeline.bind(None);
             assert_eq!(
