@@ -221,6 +221,13 @@ mod tests {
         let bridge = AsyncBridge::new().unwrap();
         let mut reply = bridge.request(std::future::pending::<u32>());
         drop(bridge);
-        assert_eq!(reply.try_take(), Err(futures_channel::oneshot::Canceled));
+        // The executor shuts down in the background, so the future is dropped a little later.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut taken = reply.try_take();
+        while taken == Ok(None) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            taken = reply.try_take();
+        }
+        assert_eq!(taken, Err(futures_channel::oneshot::Canceled));
     }
 }
