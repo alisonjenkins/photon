@@ -2429,4 +2429,40 @@ mod tests {
             counters.kbps()
         );
     }
+
+    #[test]
+    fn a_microphone_frame_is_encoded_and_written_as_microphone_audio() {
+        let pipeline = MediaPipeline::start(fake()).unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+        pipeline.bind(Some(writer));
+        let sink = pipeline.audio_sink();
+        sink(buffer(1));
+        assert!(wait_for_packets(&recorder, 1), "no microphone packet");
+        let microphone = lock(&recorder.written)
+            .iter()
+            .any(|(track, _)| matches!(track, TrackKind::Microphone));
+        assert!(microphone, "the packet was not written as microphone audio");
+    }
+
+    #[test]
+    fn the_microphone_reports_no_stats_until_it_has_captured_a_frame() {
+        let pipeline = MediaPipeline::start(fake()).unwrap();
+        let mut before = TransportStats::default();
+        pipeline.add_stats(&mut before);
+        assert!(
+            before.outbound_audio.is_empty(),
+            "stats reported before any capture"
+        );
+        let sink = pipeline.audio_sink();
+        sink(buffer(1));
+        let mut after = TransportStats::default();
+        pipeline.add_stats(&mut after);
+        let captured = after
+            .outbound_audio
+            .iter()
+            .find(|line| matches!(line.source, AudioTrackSource::Microphone))
+            .map(|line| line.frames_captured);
+        assert_eq!(captured, Some(1), "the microphone line after one frame");
+    }
 }
