@@ -11,6 +11,7 @@
 use bevy::ecs::system::SystemParamValidationError;
 use bevy::ecs::system::{SystemParam, SystemState};
 use bevy::prelude::*;
+use futures_channel::oneshot::Canceled;
 use photon_api::session::{
     Session, SessionApi, SessionFailure, SessionPoll, SessionSlot, SessionState, SignInFailed,
     SignedIn, SignedOut, SignedOutAgain, SsoSignIn,
@@ -21,13 +22,15 @@ use super::{
     forget_signed_in_state, sso_press,
 };
 use crate::client_port::PasswordSignIn;
-use crate::runtime::AsyncBridge;
+use crate::runtime::{AsyncBridge, Reply};
 
 /// The session token the app holds, and what it needs to mirror the core's view-model.
 #[derive(Resource, Default)]
 pub struct SessionDriver {
     /// `None` while a call to the core holds the token.
     slot: Option<SessionSlot>,
+    /// The call that holds the token, and the reply that brings it back.
+    returning: Option<Returning>,
     started: bool,
     /// The view-model version [`SessionShown`] last copied.
     mirrored: u64,
@@ -56,6 +59,56 @@ impl Request {
             Self::Sso(_) => "single sign-on",
             Self::Restore { .. } => "restore",
         }
+    }
+}
+
+/// A call to the core that holds the session token until it answers.
+enum Returning {
+    SignIn(Reply<Result<Session<SignedIn>, SignInFailed>>),
+    Sso(Reply<Result<Session<SignedIn>, SignInFailed>>),
+    Restore {
+        asked: bool,
+        reply: Reply<SessionSlot>,
+    },
+    SignOut(Reply<SignedOutAgain>),
+    Ended(Reply<Session<SignedOut>>),
+}
+
+/// What a [`Returning`] call answered.
+enum Returned {
+    SignIn(Result<Session<SignedIn>, SignInFailed>),
+    Sso(Result<Session<SignedIn>, SignInFailed>),
+    Restore { asked: bool, slot: SessionSlot },
+    SignedOut(Session<SignedOut>),
+}
+
+impl Returning {
+    const fn kind(&self) -> &'static str {
+        match self {
+            Self::SignIn(_) => "password sign-in",
+            Self::Sso(_) => "single sign-on",
+            Self::Restore { .. } => "restore",
+            Self::SignOut(_) => "sign-out",
+            Self::Ended(_) => "session-end cleanup",
+        }
+    }
+
+    /// The call's answer once it has one. `Err` when the call was dropped and never will.
+    fn try_take(&mut self) -> Result<Option<Returned>, Canceled> {
+        Ok(match self {
+            Self::SignIn(reply) => reply.try_take()?.map(Returned::SignIn),
+            Self::Sso(reply) => reply.try_take()?.map(Returned::Sso),
+            Self::Restore { asked, reply } => {
+                let asked = *asked;
+                reply
+                    .try_take()?
+                    .map(|slot| Returned::Restore { asked, slot })
+            }
+            Self::SignOut(reply) => reply
+                .try_take()?
+                .map(|done| Returned::SignedOut(done.session)),
+            Self::Ended(reply) => reply.try_take()?.map(Returned::SignedOut),
+        })
     }
 }
 
@@ -109,48 +162,64 @@ pub fn start_session(client: Res<ClientHandle>, mut driver: ResMut<SessionDriver
 
 /// Put the token a call handed back where the next request finds it, then run the request
 /// that arrived while it was out.
-fn put_back(world: &mut World, slot: SessionSlot) {
-    let pending = {
-        let mut driver = world.resource_mut::<SessionDriver>();
-        driver.slot = Some(slot);
-        driver.pending.take()
-    };
-    let Some(request) = pending else {
+// Bevy systems take their parameters by value.
+#[allow(clippy::needless_pass_by_value)]
+pub fn take_session_token(mut control: SessionControl, mut error: ResMut<SignInError>) {
+    let Some(returning) = control.driver.returning.as_mut() else {
         return;
     };
-    if let Err(error) = SessionControl::apply(world, |control| control.dispatch(request)) {
-        tracing::error!(%error, "a held session request could not run");
-    }
-}
-
-fn finish_sign_in(result: Result<Session<SignedIn>, SignInFailed>, world: &mut World) {
-    put_back(
-        world,
-        match result {
+    let returned = match returning.try_take() {
+        Ok(None) => return,
+        Ok(Some(returned)) => returned,
+        Err(Canceled) => {
+            // Only a runtime shutting down drops the call; the token went with it.
+            tracing::error!(
+                kind = returning.kind(),
+                "a session call was dropped with the token"
+            );
+            control.driver.returning = None;
+            control.driver.sso_running = false;
+            return;
+        }
+    };
+    let driver = &mut *control.driver;
+    driver.returning = None;
+    let slot = match returned {
+        Returned::SignIn(result) => match result {
             Ok(session) => SessionSlot::SignedIn(session),
             Err(failed) => SessionSlot::SignedOut(failed.session),
         },
-    );
-}
-
-fn finish_sso(result: Result<Session<SignedIn>, SignInFailed>, world: &mut World) {
-    let slot = {
-        let mut driver = world.resource_mut::<SessionDriver>();
-        driver.sso_running = false;
-        match result {
-            Ok(session) => {
-                driver.replace_with = None;
-                SessionSlot::SignedIn(session)
-            }
-            Err(failed) => {
-                if let Some(request) = driver.replace_with.take() {
-                    driver.pending = Some(Request::Sso(request));
+        Returned::Sso(result) => {
+            driver.sso_running = false;
+            match result {
+                Ok(session) => {
+                    driver.replace_with = None;
+                    SessionSlot::SignedIn(session)
                 }
-                SessionSlot::SignedOut(failed.session)
+                Err(failed) => {
+                    if let Some(request) = driver.replace_with.take() {
+                        driver.pending = Some(Request::Sso(request));
+                    }
+                    SessionSlot::SignedOut(failed.session)
+                }
             }
         }
+        Returned::Restore { asked, slot } => {
+            // Finding nothing saved is the normal first launch; only a restore the user asked
+            // for says so.
+            let nothing_saved = matches!(slot, SessionSlot::SignedOut(_))
+                && control.client.1.session().snapshot().state == SessionState::SignedOut;
+            if asked && nothing_saved {
+                error.0 = Some(SessionFailure::NoSavedSession);
+            }
+            slot
+        }
+        Returned::SignedOut(session) => SessionSlot::SignedOut(session),
     };
-    put_back(world, slot);
+    control.driver.slot = Some(slot);
+    if let Some(request) = control.driver.pending.take() {
+        control.dispatch(request);
+    }
 }
 
 /// Asks the core to sign in, by direct call: what a panel, the start-up or a test control takes
@@ -240,37 +309,24 @@ impl SessionControl<'_> {
             self.hold(request);
             return;
         };
-        match request {
-            Request::Password(request) => self.bridge.spawn(
-                self.client.1.sign_in_password(session, request),
-                finish_sign_in,
+        let returning = match request {
+            Request::Password(request) => Returning::SignIn(
+                self.bridge
+                    .request(self.client.1.sign_in_password(session, request)),
             ),
             Request::Sso(request) => {
                 self.driver.sso_running = true;
-                self.bridge
-                    .spawn(self.client.1.sign_in_sso(session, request), finish_sso);
+                Returning::Sso(
+                    self.bridge
+                        .request(self.client.1.sign_in_sso(session, request)),
+                )
             }
-            Request::Restore { asked } => self.bridge.spawn(
-                self.client.1.restore(session),
-                move |slot, world: &mut World| {
-                    // Finding nothing saved is the normal first launch; only a restore the
-                    // user asked for says so.
-                    let nothing_saved = matches!(slot, SessionSlot::SignedOut(_))
-                        && world
-                            .resource::<ClientHandle>()
-                            .1
-                            .session()
-                            .snapshot()
-                            .state
-                            == SessionState::SignedOut;
-                    if asked && nothing_saved {
-                        world.resource_mut::<SignInError>().0 =
-                            Some(SessionFailure::NoSavedSession);
-                    }
-                    put_back(world, slot);
-                },
-            ),
-        }
+            Request::Restore { asked } => Returning::Restore {
+                asked,
+                reply: self.bridge.request(self.client.1.restore(session)),
+            },
+        };
+        self.driver.returning = Some(returning);
     }
 
     /// Keep `request` for when the token returns, in place of any older one, which drops (a
@@ -305,12 +361,9 @@ pub fn handle_sign_out(
     let Some(session) = driver.take_signed_in() else {
         return;
     };
-    bridge.spawn(
-        client.1.sign_out(session),
-        |done: SignedOutAgain, world: &mut World| {
-            put_back(world, SessionSlot::SignedOut(done.session));
-        },
-    );
+    driver.returning = Some(Returning::SignOut(
+        bridge.request(client.1.sign_out(session)),
+    ));
 }
 
 /// The homeserver ended the session: show the sign-in panel with the reason instead of
@@ -332,9 +385,7 @@ pub fn poll_session_ended(
     match client.1.poll_session_ended(session) {
         SessionPoll::Active(session) => driver.slot = Some(SessionSlot::SignedIn(session)),
         SessionPoll::Ended(cleanup) => {
-            bridge.spawn(cleanup, |session, world: &mut World| {
-                put_back(world, SessionSlot::SignedOut(session));
-            });
+            driver.returning = Some(Returning::Ended(bridge.request(cleanup)));
         }
     }
 }
