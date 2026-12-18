@@ -9336,10 +9336,8 @@ name = "photon-headless"
 version = "0.1.0"
 dependencies = [
  "elementium-client",
- "elementium-keyring",
  "elementium-network",
  "elementium-platform",
- "elementium-types",
  "photon-api",
  "photon-core",
  "photon-native",
