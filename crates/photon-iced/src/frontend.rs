@@ -15,6 +15,7 @@ use crate::call::CallArea;
 use crate::cards;
 use crate::layout::{self, Areas};
 use crate::rail::RailArea;
+use crate::encryption::EncryptionArea;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
 use crate::shell::Message;
@@ -33,7 +34,7 @@ pub struct IcedFrontend {
     room_list: RoomListArea,
     timeline: TimelineArea,
     composer: Unbuilt,
-    encryption: Unbuilt,
+    encryption: EncryptionArea,
     call: CallArea,
     screen_share: Unbuilt,
     settings: SettingsArea,
@@ -117,6 +118,9 @@ impl IcedFrontend {
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
     fn top_card(&self) -> Option<Element<'_, Message>> {
+        if self.encryption.is_open() {
+            return Some(self.encryption.view());
+        }
         self.settings.is_open().then(|| self.settings.view())
     }
 
@@ -130,6 +134,11 @@ impl IcedFrontend {
         &mut self.settings
     }
 
+    /// The encryption panel, for its own messages.
+    pub const fn encryption_area(&mut self) -> &mut EncryptionArea {
+        &mut self.encryption
+    }
+
     /// The sign-in area, for the form's own messages.
     pub const fn sign_in_area(&mut self) -> &mut SignInArea {
         &mut self.sign_in
@@ -141,7 +150,7 @@ impl Frontend for IcedFrontend {
     type RoomList = RoomListArea;
     type Timeline = TimelineArea;
     type Composer = Unbuilt;
-    type Encryption = Unbuilt;
+    type Encryption = EncryptionArea;
     type Call = CallArea;
     type ScreenShare = Unbuilt;
     type Settings = SettingsArea;
