@@ -19,7 +19,7 @@ fn a_quiet_connected_call_does_not_republish() {
     assert!(call.run_until(|d| d.call.participants == 1));
     run_for(Duration::from_secs(30));
     let (revision, _) = call.shared.detail();
-    run_for(Duration::from_secs(60));
+    run_for(Duration::from_mins(1));
     let (later, _) = call.shared.detail();
     assert_eq!(
         later,
@@ -35,8 +35,9 @@ fn a_peer_who_rejoins_is_subscribed_again() {
     let harness = FakeCallHarness::with_default_peer();
     let call = Call::connected(&harness);
     assert!(call.run_until(|d| d.call.participants == 1));
-    let before = harness.subscribed().len();
-    let peer = harness.subscribed()[0].0.clone();
+    let subscribed = harness.subscribed();
+    let before = subscribed.len();
+    let (peer, _) = subscribed.first().cloned().expect("a peer is subscribed");
     harness.rejoin(&peer);
     assert!(
         call.run_until(|_| harness.subscribed().len() > before),

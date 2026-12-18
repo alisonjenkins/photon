@@ -307,6 +307,8 @@ impl<S: CallMemberSource> ParticipantsPort for SyncParticipants<S> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used, clippy::indexing_slicing)]
+
     use std::io;
     use std::sync::{Arc, Mutex, PoisonError};
 
@@ -375,8 +377,12 @@ mod tests {
     impl CallMemberSource for FailingThenEmpty {
         fn events(&self) -> BoxFuture<'_, Result<Vec<Value>, String>> {
             let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-            let result = if *failures > 0 {
-                *failures -= 1;
+            let failed = *failures > 0;
+            if failed {
+                *failures = failures.saturating_sub(1);
+            }
+            drop(failures);
+            let result = if failed {
                 Err("the homeserver is unreachable".to_owned())
             } else {
                 Ok(Vec::new())
