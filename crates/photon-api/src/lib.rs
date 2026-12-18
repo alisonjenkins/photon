@@ -3,6 +3,7 @@
 //! This crate depends on `elementium-types` only: no async runtime, no GUI toolkit, no
 //! Matrix SDK. GUIs depend on it and never on `photon-core`.
 
+pub mod actions;
 pub mod calls;
 pub mod capabilities;
 #[cfg(any(test, feature = "contract-tests"))]
