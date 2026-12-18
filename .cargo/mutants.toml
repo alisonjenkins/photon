@@ -130,6 +130,16 @@ exclude_re = [
     "src/ui/logo\\.rs:[0-9:]+: replace > with >= in channel_alpha",
     "src/ui/logo\\.rs:[0-9:]+: replace < with <= in channel_alpha",
 
+    # photon-api
+    # Clone for Unsupported<R>: the type is a PhantomData marker with no state, and its Default
+    # is new(), which is what clone() returns. `Default::default()` is the same value, so the
+    # mutant cannot be told apart.
+    "src/frontend\\.rs:[0-9:]+: replace <impl Clone for Unsupported<R>>::clone -> .* with Default::default\\(\\)",
+    # Debug for MarkRead prints the variant name and never the future inside Send. It holds no
+    # secret and no message text (it is a log aid only), so it is not a redaction guarantee and
+    # no caller reads its output.
+    "src/timeline\\.rs:[0-9:]+: replace <impl (fmt::)?Debug for MarkRead>::fmt",
+
     # elementium-web
     # Browser glue compiled only for wasm32 (research R14): cargo-mutants mutates it but the host
     # build never contains it, so every mutant "survives" untested. It is thin by rule and is
