@@ -33,6 +33,7 @@ use crate::store_lock::StoreLockError;
 mod calls;
 mod encryption;
 mod messages;
+mod profiles;
 mod receipts;
 mod rooms;
 mod session;
