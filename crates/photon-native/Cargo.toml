@@ -31,6 +31,7 @@ notify-rust = "4.19"
 [target.'cfg(target_os = "linux")'.dependencies]
 elementium-client = { path = "../elementium-client" }
 elementium-keyring = { workspace = true }
+elementium-network = { workspace = true }
 # The desktop portal's file chooser for attaching a file (files.rs). async-io, not tokio: xcap
 # turns async-io on for the same ashpd, and ashpd refuses both at once.
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser"] }
@@ -43,6 +44,7 @@ futures-channel = "0.3"
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Builds the JPEG the encoder test feeds in.
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
+tempfile = "3"
 
 [lints]
 workspace = true
