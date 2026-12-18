@@ -1,4 +1,4 @@
-//! The `SessionMetaFile` remembered-homeserver file and its clear path (session_meta.rs).
+//! The `SessionMetaFile` remembered-homeserver file and its clear path (`session_meta.rs`).
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::expect_used)]
 
