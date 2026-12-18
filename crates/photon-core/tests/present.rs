@@ -3,11 +3,13 @@
 #![allow(clippy::expect_used, clippy::indexing_slicing)]
 
 use elementium_client::{
-    CallIntent, Decryption, EventItem, EventRef, ItemBody, ItemContent, MemberChange, Reaction,
-    ReplyQuote, SendState, Sender, TimelineItem,
+    CallIntent, Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, MemberChange,
+    NameChange, Reaction, ReplyQuote, RoomChange, SendState, Sender, TimelineItem,
 };
-use photon_api::timeline::{ReactionChip, RowKind, SendStatus};
-use photon_core::present::{RowCache, format_day, format_time, rows, rows_for, rows_reusing};
+use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus};
+use photon_core::present::{
+    RowCache, format_day, format_time, preview, rows, rows_for, rows_reusing,
+};
 
 /// 2023-11-14T22:13:20Z, a Tuesday.
 const TIME: u64 = 1_700_000_000_000;
@@ -64,6 +66,16 @@ fn a_day_names_the_weekday_date_and_year_in_utc() {
     assert_eq!(format_day(TIME), "Tuesday 14 November 2023");
     assert_eq!(format_day(0), "Thursday 1 January 1970");
     assert_eq!(format_day(951_782_400_000), "Tuesday 29 February 2000");
+}
+
+#[test]
+fn a_day_is_right_across_month_and_century_boundaries() {
+    assert_eq!(format_day(1_678_838_400_000), "Wednesday 15 March 2023");
+    assert_eq!(format_day(951_868_800_000), "Wednesday 1 March 2000");
+    assert_eq!(format_day(946_598_400_000), "Friday 31 December 1999");
+    assert_eq!(format_day(1_703_980_800_000), "Sunday 31 December 2023");
+    assert_eq!(format_day(1_704_067_200_000), "Monday 1 January 2024");
+    assert_eq!(format_day(4_107_542_400_000), "Monday 1 March 2100");
 }
 
 #[test]
@@ -304,4 +316,326 @@ fn a_change_of_power_does_not_serve_the_row_built_before_it() {
 
     cache.set_redact_others(false);
     assert!(rows_reusing(&items, &mut cache)[0].redact.is_none());
+}
+
+#[test]
+fn a_deleted_message_says_so_and_is_a_message_row() {
+    let gone = event(
+        "g",
+        "bob",
+        ItemContent::Unsupported {
+            event_type: "redacted".to_owned(),
+        },
+    );
+    let rows = rows(&[item("g", gone)]);
+    assert_eq!(&*rows[0].body, "Message deleted.");
+    assert_eq!(rows[0].kind, RowKind::Message);
+}
+
+#[test]
+fn an_event_this_client_cannot_show_is_a_quiet_state_line() {
+    let cases = [
+        ("m.sticker", "alice sent a sticker"),
+        ("m.poll.start", "alice started a poll"),
+        ("m.beacon_info", "alice shared their live location"),
+        ("m.call.invite", "alice called"),
+        (
+            "org.example.custom",
+            "alice sent something Photon can't show yet",
+        ),
+    ];
+    for (event_type, said) in cases {
+        let other = event(
+            "u",
+            "alice",
+            ItemContent::Unsupported {
+                event_type: event_type.to_owned(),
+            },
+        );
+        let rows = rows(&[item("u", other)]);
+        assert_eq!(rows.len(), 1, "{event_type} is a row");
+        assert_eq!(&*rows[0].body, said, "{event_type}");
+        assert_eq!(rows[0].kind, RowKind::State, "{event_type}");
+    }
+}
+
+#[test]
+fn a_room_change_is_a_sentence_said_of_whoever_made_it() {
+    let room =
+        |id: &str, change: RoomChange| item(id, event(id, "alice", ItemContent::Room { change }));
+    let rows = rows(&[
+        room("a", RoomChange::Name(Some("Garden".to_owned()))),
+        room("b", RoomChange::Name(None)),
+        room("c", RoomChange::Topic(Some("Weekend plans".to_owned()))),
+        room("d", RoomChange::Topic(None)),
+        room("e", RoomChange::Avatar { set: true }),
+        room("f", RoomChange::Avatar { set: false }),
+    ]);
+    let bodies: Vec<&str> = rows.iter().map(|row| &*row.body).collect();
+    assert_eq!(
+        bodies,
+        [
+            "alice changed the room name to Garden",
+            "alice removed the room name",
+            "alice changed the topic to \"Weekend plans\"",
+            "alice removed the topic",
+            "alice changed the room picture",
+            "alice removed the room picture",
+        ]
+    );
+    assert!(rows.iter().all(|row| row.kind.is_state()));
+}
+
+#[test]
+fn creating_a_room_is_its_own_row_kind() {
+    let created = event(
+        "c",
+        "alice",
+        ItemContent::Room {
+            change: RoomChange::Created,
+        },
+    );
+    let rows = rows(&[item("c", created)]);
+    assert_eq!(&*rows[0].body, "alice created the room");
+    assert_eq!(rows[0].kind, RowKind::Created);
+}
+
+fn profile(id: &str, name: Option<NameChange>, avatar: bool) -> TimelineItem {
+    item(
+        id,
+        event(
+            id,
+            "alice",
+            ItemContent::Member {
+                user_id: "@bob:example.org".to_owned(),
+                name: Some("bob".to_owned()),
+                change: MemberChange::Profile { name, avatar },
+            },
+        ),
+    )
+}
+
+#[test]
+fn a_profile_change_says_what_it_changed_and_is_left_out_when_nothing_did() {
+    let name = |old: Option<&str>, new: Option<&str>| {
+        Some(NameChange {
+            old: old.map(str::to_owned),
+            new: new.map(str::to_owned),
+        })
+    };
+    let rows = rows(&[
+        profile("a", name(Some("bobby"), Some("bob")), false),
+        profile("b", name(None, Some("bob")), true),
+        profile("c", name(Some("bobby"), None), false),
+        profile("d", None, true),
+        profile("e", None, false),
+        profile("f", name(Some(""), Some("bob")), false),
+    ]);
+    let bodies: Vec<&str> = rows.iter().map(|row| &*row.body).collect();
+    assert_eq!(
+        bodies,
+        [
+            "bobby changed their name to bob",
+            "@bob:example.org set their name to bob and their picture",
+            "bobby removed their name",
+            "bob changed their picture",
+            "@bob:example.org set their name to bob",
+        ]
+    );
+}
+
+#[test]
+fn a_picture_and_a_file_carry_their_attachment_and_text_does_not() {
+    let picture = event(
+        "p",
+        "alice",
+        ItemContent::Image {
+            body: "sunset.jpg".to_owned(),
+            media: Media::plain("mxc://example.org/sunset"),
+            width: Some(640),
+            height: Some(480),
+        },
+    );
+    let file = event(
+        "f",
+        "alice",
+        ItemContent::File {
+            name: "notes.pdf".to_owned(),
+            size: Some(2048),
+            media: Media::plain("mxc://example.org/notes"),
+        },
+    );
+    let rows = rows(&[
+        item("p", picture),
+        item("f", file),
+        item("t", text("t", "alice", "hi")),
+    ]);
+    assert_eq!(
+        rows[0].attachment,
+        Some(Attachment::Image {
+            name: "sunset.jpg".into(),
+            key: "mxc://example.org/sunset".into(),
+            width: Some(640),
+            height: Some(480),
+        })
+    );
+    assert_eq!(
+        rows[1].attachment,
+        Some(Attachment::File {
+            name: "notes.pdf".into(),
+            size: Some(2048),
+            key: "mxc://example.org/notes".into(),
+        })
+    );
+    assert_eq!(rows[2].attachment, None);
+}
+
+#[test]
+fn a_message_nobody_replied_to_has_no_thread_link() {
+    let rows = rows(&[item("a", text("a", "alice", "hi"))]);
+    assert!(rows[0].thread.is_none());
+}
+
+#[test]
+fn a_highlighted_message_from_someone_else_mentions_me_and_mine_does_not() {
+    let mut highlighted = text("h", "bob", "ping");
+    highlighted.highlighted = true;
+    let plain = text("p", "bob", "hello");
+    let mut echo = text("e", "alice", "sending");
+    echo.highlighted = true;
+    echo.send_state = Some(SendState::Sending);
+    let rows = rows(&[item("h", highlighted), item("p", plain), item("e", echo)]);
+    assert!(rows[0].mentions_me);
+    assert!(!rows[1].mentions_me);
+    assert!(!rows[2].mentions_me);
+}
+
+#[test]
+fn call_membership_and_room_settings_nobody_reads_are_not_rows() {
+    let hidden = [
+        "org.matrix.msc3401.call.member",
+        "m.call.member",
+        "org.matrix.msc4143.rtc.member",
+        "m.rtc.member",
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(n, event_type)| {
+        let id = format!("h{n}");
+        item(
+            &id,
+            event(
+                &id,
+                "alice",
+                ItemContent::Unsupported {
+                    event_type: event_type.to_owned(),
+                },
+            ),
+        )
+    });
+    let settings = item(
+        "s",
+        event(
+            "s",
+            "alice",
+            ItemContent::Room {
+                change: RoomChange::Other {
+                    event_type: "org.example.settings".to_owned(),
+                },
+            },
+        ),
+    );
+    let mut items: Vec<TimelineItem> = hidden.collect();
+    items.push(settings);
+    items.push(item("t", text("t", "alice", "hello")));
+    let rows = rows(&items);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(&*rows[0].body, "hello");
+}
+
+const TWO_MINUTES_MS: u64 = 120_000;
+
+fn call(id: &str, from: &str, at_ms: u64) -> TimelineItem {
+    let mut notice = event(
+        id,
+        from,
+        ItemContent::CallNotice {
+            intent: CallIntent::Video,
+        },
+    );
+    notice.timestamp_ms = at_ms;
+    item(id, notice)
+}
+
+#[test]
+fn calls_from_one_sender_merge_up_to_two_minutes_apart() {
+    let at = |ms: u64| {
+        rows(&[
+            call("a", "alice", TIME),
+            call("b", "alice", TIME.saturating_add(ms)),
+        ])
+    };
+    assert_eq!(at(90_000).len(), 1);
+    assert_eq!(at(TWO_MINUTES_MS).len(), 1);
+    assert_eq!(at(TWO_MINUTES_MS.saturating_add(1)).len(), 2);
+}
+
+#[test]
+fn a_call_from_someone_else_is_a_row_of_its_own() {
+    let rows = rows(&[call("a", "alice", TIME), call("b", "bob", TIME)]);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(&*rows[1].sender, "bob");
+}
+
+#[test]
+fn a_message_between_two_calls_from_one_sender_keeps_them_apart() {
+    let rows = rows(&[
+        call("a", "alice", TIME),
+        item("m", text("m", "bob", "hi")),
+        call("c", "alice", TIME),
+    ]);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[2].kind, RowKind::Call);
+}
+
+#[test]
+fn a_state_line_after_a_date_divider_keeps_a_later_call_apart() {
+    let join = item(
+        "j",
+        event(
+            "j",
+            "bob",
+            ItemContent::Member {
+                user_id: "@bob:example.org".to_owned(),
+                name: Some("bob".to_owned()),
+                change: MemberChange::Joined,
+            },
+        ),
+    );
+    let rows = rows(&[
+        call("a", "alice", TIME),
+        TimelineItem {
+            id: "d".to_owned(),
+            body: ItemBody::DateDivider { timestamp_ms: TIME },
+        },
+        join,
+        call("c", "alice", TIME),
+    ]);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[2].kind, RowKind::Call);
+}
+
+#[test]
+fn a_preview_is_cut_only_when_it_is_longer_than_the_limit() {
+    assert_eq!(preview("abcde", 5), "abcde");
+    assert_eq!(preview("abcdef", 5), "abcde...");
+    assert_eq!(preview("first line\nsecond line", 80), "first line...");
+}
+
+#[test]
+fn a_cache_remembers_whether_others_messages_may_be_deleted() {
+    let mut cache = RowCache::default();
+    assert!(!cache.redact_others());
+    cache.set_redact_others(true);
+    assert!(cache.redact_others());
 }
