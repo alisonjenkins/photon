@@ -105,6 +105,12 @@ exclude_re = [
     "photon-core/src/runtime\\.rs:444:5: replace local_storage",
     "photon-core/src/runtime\\.rs:456:5: replace js_error",
 
+    # photon-core events.rs
+    # The Debug impl of Events prints only whether a sink is attached (a bool). It holds no
+    # secret and no user data, so no test is needed to pin its output. Anchored to the line so
+    # the other events.rs mutants stay live.
+    "photon-core/src/events\\.rs:40:9: replace <impl fmt::Debug for Events>::fmt -> fmt::Result with Ok\\(Default::default\\(\\)\\)",
+
     # elementium-media
     # device_names reads the cpal host. For VideoInput it returns an empty list without touching
     # the host, so this mutant (also an empty list) is equivalent there. For the audio kinds, an
