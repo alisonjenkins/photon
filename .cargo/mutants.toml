@@ -93,6 +93,18 @@ exclude_re = [
     # live. Decided overnight, review.
     "video\\.rs:399:9: replace <impl VideoEncoder for NegotiatedEncoder>::encode_mjpeg -> Option<Result<Vec<EncodedFrame>, CodecError>> with None",
 
+    # photon-core runtime.rs
+    # These are the wasm32 bodies of the browser serve_lines, the browser clock, whole_ms,
+    # local_storage and js_error. They are compiled out on Linux, so no host test can run them
+    # and none can fail on them. Anchored to the lines so the native bodies of the same names
+    # stay live.
+    "photon-core/src/runtime\\.rs:219:9: replace Executor::serve_lines",
+    "photon-core/src/runtime\\.rs:353:9: replace <impl KeyClock for BrowserClock>::now_ms",
+    "photon-core/src/runtime\\.rs:357:9: replace <impl KeyClock for BrowserClock>::sleep",
+    "photon-core/src/runtime\\.rs:370:5: replace whole_ms",
+    "photon-core/src/runtime\\.rs:444:5: replace local_storage",
+    "photon-core/src/runtime\\.rs:456:5: replace js_error",
+
     # elementium-media
     # device_names reads the cpal host. For VideoInput it returns an empty list without touching
     # the host, so this mutant (also an empty list) is equivalent there. For the audio kinds, an
