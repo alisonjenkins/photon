@@ -2262,4 +2262,18 @@ mod tests {
             "a screen looks again one frame interval later"
         );
     }
+
+    #[test]
+    fn a_drop_is_logged_on_the_first_and_then_every_hundredth_time() {
+        for (count, expected) in [
+            (1, true),
+            (2, false),
+            (99, false),
+            (100, true),
+            (101, false),
+            (200, true),
+        ] {
+            assert_eq!(logs(count), expected, "logs({count})");
+        }
+    }
 }
