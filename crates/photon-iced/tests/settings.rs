@@ -151,6 +151,45 @@ fn a_typed_number_in_range_is_sent_on_submit() {
 }
 
 #[test]
+fn a_typed_number_the_core_refuses_is_kept() {
+    let mut area = open_area();
+    let _ = area.update(SettingsMsg::Draft {
+        page: "general",
+        row: "port",
+        text: "9090".into(),
+    });
+    let sent = area.update(SettingsMsg::Submit {
+        page: "general",
+        row: "port",
+    });
+    assert_eq!(sent, Some(("general", "port", Edit::Number(9090))));
+
+    area.refused("port 9090 is taken".into());
+
+    let mut ui = iced_test::simulator(area.view());
+    assert!(ui.find("9090").is_ok(), "the refused text was thrown away");
+    assert!(
+        ui.find("port 9090 is taken").is_ok(),
+        "the screen does not say why"
+    );
+}
+
+#[test]
+fn closing_the_screen_clears_the_last_refusal() {
+    let mut area = open_area();
+    area.refused("port 9090 is taken".into());
+
+    let _ = area.update(SettingsMsg::Toggle);
+    let _ = area.update(SettingsMsg::Toggle);
+
+    let mut ui = iced_test::simulator(area.view());
+    assert!(
+        ui.find("port 9090 is taken").is_err(),
+        "a reopened screen still shows the old refusal"
+    );
+}
+
+#[test]
 fn a_typed_number_out_of_range_is_kept_and_explained() {
     let mut area = open_area();
     let _ = area.update(SettingsMsg::Draft {

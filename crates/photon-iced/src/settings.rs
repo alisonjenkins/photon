@@ -55,6 +55,8 @@ pub struct SettingsArea {
     drafts: HashMap<(&'static str, &'static str), String>,
     /// Why the last edit was not applied.
     failure: Option<String>,
+    /// The number text last sent to the core, by page and row id, put back if the core refuses it.
+    sent: Option<((&'static str, &'static str), String)>,
 }
 
 impl SettingsView for SettingsArea {
@@ -66,9 +68,11 @@ impl SettingsView for SettingsArea {
 impl SettingsArea {
     /// Applies a screen message, and returns the edit it asks the core for, if any.
     pub fn update(&mut self, message: SettingsMsg) -> Option<SettingEdit> {
+        self.sent = None;
         match message {
             SettingsMsg::Toggle => {
                 self.open = !self.open;
+                self.failure = None;
                 None
             }
             SettingsMsg::Page(page) => {
@@ -91,6 +95,9 @@ impl SettingsArea {
     /// Shows why the core did not apply the last edit.
     pub fn refused(&mut self, reason: String) {
         self.failure = Some(reason);
+        if let Some((key, text)) = self.sent.take() {
+            self.drafts.insert(key, text);
+        }
     }
 
     fn submit(&mut self, page: &'static str, row: &'static str) -> Option<SettingEdit> {
@@ -105,7 +112,10 @@ impl SettingsArea {
         };
         match typed.trim().parse::<i64>() {
             Ok(value) if (min..=max).contains(&value) => {
-                self.drafts.remove(&(page, row));
+                self.sent = self
+                    .drafts
+                    .remove(&(page, row))
+                    .map(|text| ((page, row), text));
                 self.failure = None;
                 Some((page, row, Edit::Number(value)))
             }
