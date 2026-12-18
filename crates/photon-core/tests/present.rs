@@ -3,8 +3,8 @@
 #![allow(clippy::expect_used, clippy::indexing_slicing)]
 
 use elementium_client::{
-    CallIntent, Decryption, EventItem, EventRef, ItemBody, ItemContent, MemberChange, Reaction,
-    ReplyQuote, SendState, Sender, TimelineItem,
+    CallIntent, Decryption, EventItem, EventRef, ItemBody, ItemContent, MemberChange, NameChange,
+    Reaction, ReplyQuote, RoomChange, SendState, Sender, TimelineItem,
 };
 use photon_api::timeline::{ReactionChip, RowKind, SendStatus};
 use photon_core::present::{RowCache, format_day, format_time, rows, rows_for, rows_reusing};
@@ -355,4 +355,89 @@ fn an_event_this_client_cannot_show_is_a_quiet_state_line() {
         assert_eq!(&*rows[0].body, said, "{event_type}");
         assert_eq!(rows[0].kind, RowKind::State, "{event_type}");
     }
+}
+
+#[test]
+fn a_room_change_is_a_sentence_said_of_whoever_made_it() {
+    let room =
+        |id: &str, change: RoomChange| item(id, event(id, "alice", ItemContent::Room { change }));
+    let rows = rows(&[
+        room("a", RoomChange::Name(Some("Garden".to_owned()))),
+        room("b", RoomChange::Name(None)),
+        room("c", RoomChange::Topic(Some("Weekend plans".to_owned()))),
+        room("d", RoomChange::Topic(None)),
+        room("e", RoomChange::Avatar { set: true }),
+        room("f", RoomChange::Avatar { set: false }),
+    ]);
+    let bodies: Vec<&str> = rows.iter().map(|row| &*row.body).collect();
+    assert_eq!(
+        bodies,
+        [
+            "alice changed the room name to Garden",
+            "alice removed the room name",
+            "alice changed the topic to \"Weekend plans\"",
+            "alice removed the topic",
+            "alice changed the room picture",
+            "alice removed the room picture",
+        ]
+    );
+    assert!(rows.iter().all(|row| row.kind.is_state()));
+}
+
+#[test]
+fn creating_a_room_is_its_own_row_kind() {
+    let created = event(
+        "c",
+        "alice",
+        ItemContent::Room {
+            change: RoomChange::Created,
+        },
+    );
+    let rows = rows(&[item("c", created)]);
+    assert_eq!(&*rows[0].body, "alice created the room");
+    assert_eq!(rows[0].kind, RowKind::Created);
+}
+
+fn profile(id: &str, name: Option<NameChange>, avatar: bool) -> TimelineItem {
+    item(
+        id,
+        event(
+            id,
+            "alice",
+            ItemContent::Member {
+                user_id: "@bob:example.org".to_owned(),
+                name: Some("bob".to_owned()),
+                change: MemberChange::Profile { name, avatar },
+            },
+        ),
+    )
+}
+
+#[test]
+fn a_profile_change_says_what_it_changed_and_is_left_out_when_nothing_did() {
+    let name = |old: Option<&str>, new: Option<&str>| {
+        Some(NameChange {
+            old: old.map(str::to_owned),
+            new: new.map(str::to_owned),
+        })
+    };
+    let rows = rows(&[
+        profile("a", name(Some("bobby"), Some("bob")), false),
+        profile("b", name(None, Some("bob")), true),
+        profile("c", name(Some("bobby"), None), false),
+        profile("d", None, true),
+        profile("e", None, false),
+        profile("f", name(Some(""), Some("bob")), false),
+    ]);
+    let bodies: Vec<&str> = rows.iter().map(|row| &*row.body).collect();
+    assert_eq!(
+        bodies,
+        [
+            "bobby changed their name to bob",
+            "@bob:example.org set their name to bob and their picture",
+            "bobby removed their name",
+            "bob changed their picture",
+            "@bob:example.org set their name to bob",
+        ]
+    );
 }
