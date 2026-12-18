@@ -351,6 +351,10 @@ impl Frontend for IcedFrontend {
             UserAction::Delete => control("timeline.delete"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
+            UserAction::JoinOrLeaveCall => control("call_bar.join_leave"),
+            UserAction::ToggleMicrophone => control("call_bar.microphone"),
+            UserAction::ToggleCamera => control("call_bar.camera"),
+            UserAction::ToggleScreenShare => control("call_bar.screen_share"),
             UserAction::StartVerification => control("encryption.start_verification"),
             UserAction::AnswerVerification => control("encryption.verification_step"),
             UserAction::SetUpRecovery => control("encryption.set_up"),
@@ -377,11 +381,7 @@ impl Frontend for IcedFrontend {
             | UserAction::CopyPermalink
             | UserAction::OpenLink
             | UserAction::LoadOlder
-            | UserAction::JoinOrLeaveCall
-            | UserAction::ToggleMicrophone
-            | UserAction::ToggleCamera
             | UserAction::PickDevice
-            | UserAction::ToggleScreenShare
             | UserAction::ToggleObsShare
             | UserAction::NextShareAudio
             | UserAction::FollowActiveTab
@@ -418,6 +418,10 @@ mod tests {
                 "Reply",
                 "Delete",
                 "React",
+                "JoinOrLeaveCall",
+                "ToggleMicrophone",
+                "ToggleCamera",
+                "ToggleScreenShare",
                 "OpenProfile",
                 "StartVerification",
                 "AnswerVerification",
