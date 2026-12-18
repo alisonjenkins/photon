@@ -531,9 +531,9 @@ fn status_lines(status: &EncryptionStatus) -> Vec<String> {
 
 /// The English text for `id`.
 ///
-/// A temporary copy of the core's table for the words this panel shows: iced may not name
-/// `photon_core`, and photon-api cannot turn a `MessageId` into text yet. When it can, this
-/// becomes that one call.
+/// A temporary copy of the core's table for the words this panel shows: iced reaches the
+/// core only through photon-api, which cannot turn a `MessageId` into text yet. When it can,
+/// this becomes that one call.
 #[must_use]
 pub const fn say(id: MessageId) -> &'static str {
     match id {

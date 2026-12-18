@@ -261,3 +261,21 @@ fn the_missing_keys_prompt_opens_the_panel_once_per_sign_in() {
     area.show_encryption(&missing);
     assert!(area.is_open(), "a new sign-in missing keys was not prompted");
 }
+
+#[test]
+fn only_a_request_someone_else_made_opens_the_panel() {
+    let mut ours = incoming(VerificationState::Requested);
+    if let Some(session) = ours.verification.session.as_mut() {
+        session.we_started = true;
+    }
+    let mut area = EncryptionArea::default();
+    area.show_encryption(&ours);
+    assert!(!area.is_open(), "our own request opened a closed panel");
+
+    area.show_encryption(&incoming(VerificationState::Ready {
+        sas: true,
+        qr_show: false,
+        qr_scan: false,
+    }));
+    assert!(!area.is_open(), "a later step of their request opened the panel");
+}
