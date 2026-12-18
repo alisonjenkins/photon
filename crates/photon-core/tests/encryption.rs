@@ -12,11 +12,13 @@ use photon_api::encryption::{
     EncryptionApi, EncryptionFailure, EncryptionVm, RecoveryKey, VerificationCommand, VerifyWith,
 };
 use photon_api::session::{BoxFuture, Session, SignedIn};
-use photon_core::FakeCore;
 use photon_core::client_port::ClientPortError;
+use photon_core::{Core, FakeCore, FakePort};
 use support::{block_on, signed_in_core};
 
 const KEY: &str = "EsTj 1111 2222 3333 4444 5555 6666 7777 8888";
+const ROOM: &str = "!dm:example.org";
+const PORT_OPERATION: &str = "Checking the key backup on the server";
 
 fn fake_client() -> FakeClient {
     FakeClient::new()
@@ -206,4 +208,122 @@ fn a_running_flow_is_not_replaced_by_a_new_request() {
             .start_verification(&fake.token, VerifyWith::OwnSessions),
     );
     assert_eq!(fake.core.encryption().snapshot(), before);
+}
+
+/// A core over `client` that the test keeps the port of, signed in, with its session token.
+fn signed_in_with_port(client: &FakeClient) -> (FakeCore, FakePort, Session<SignedIn>) {
+    let port = FakePort::new(client.clone());
+    let (core, entry) = Core::new(port.clone());
+    let token = support::signed_in(&core, entry, support::USER, support::SECRET);
+    (core, port, token)
+}
+
+/// Each port error, the name the GUI must get for it, and the port's own operation names.
+fn port_errors() -> Vec<(&'static str, ClientPortError, EncryptionFailure)> {
+    vec![
+        (
+            "invalid key",
+            ClientPortError::InvalidRecoveryKey,
+            EncryptionFailure::InvalidRecoveryKey,
+        ),
+        (
+            "empty key",
+            ClientPortError::EmptyRecoveryKey,
+            EncryptionFailure::EmptyRecoveryKey,
+        ),
+        (
+            "no recovery",
+            ClientPortError::NoRecovery,
+            EncryptionFailure::NoRecovery,
+        ),
+        (
+            "backup exists",
+            ClientPortError::BackupExists,
+            EncryptionFailure::BackupExists,
+        ),
+        (
+            "no verification",
+            ClientPortError::NoVerification,
+            EncryptionFailure::NoVerification,
+        ),
+        (
+            "not a direct message",
+            ClientPortError::NotDirect {
+                room_id: ROOM.to_owned(),
+            },
+            EncryptionFailure::NotDirect {
+                room_id: ROOM.to_owned(),
+            },
+        ),
+        (
+            "invalid user id",
+            ClientPortError::InvalidUserId {
+                user_id: "not-a-user".to_owned(),
+            },
+            EncryptionFailure::InvalidUserId {
+                user_id: "not-a-user".to_owned(),
+            },
+        ),
+        (
+            "own user id",
+            ClientPortError::OwnUserId,
+            EncryptionFailure::OwnUserId,
+        ),
+        (
+            "unknown room",
+            ClientPortError::UnknownRoom {
+                room_id: ROOM.to_owned(),
+            },
+            EncryptionFailure::UnknownRoom {
+                room_id: ROOM.to_owned(),
+            },
+        ),
+        (
+            "not signed in",
+            ClientPortError::NotSignedIn,
+            EncryptionFailure::NotSignedIn,
+        ),
+        (
+            "session ended",
+            ClientPortError::SessionEnded,
+            EncryptionFailure::SessionEnded,
+        ),
+        (
+            "failed keeps the port's operation",
+            ClientPortError::Failed {
+                operation: PORT_OPERATION,
+                source: Box::new(std::io::Error::other("server said no")),
+            },
+            EncryptionFailure::Failed {
+                operation: PORT_OPERATION,
+            },
+        ),
+        (
+            "unsupported keeps the port's operation",
+            ClientPortError::Unsupported {
+                operation: PORT_OPERATION,
+            },
+            EncryptionFailure::Failed {
+                operation: PORT_OPERATION,
+            },
+        ),
+    ]
+}
+
+#[test]
+fn every_port_error_reaches_the_gui_under_its_own_name() {
+    for (name, error, expected) in port_errors() {
+        let client = fake_client();
+        let (core, port, token) = signed_in_with_port(&client);
+        port.fail_next_recovery(error);
+        let Err(failure) = block_on(core.setup_recovery(&token, None)) else {
+            panic!("{name}: the scripted failure was not returned");
+        };
+        assert_eq!(failure, expected, "{name}: the failure the caller gets");
+        assert_eq!(
+            core.encryption().snapshot().recovery.error,
+            Some(expected),
+            "{name}: the failure the view model shows"
+        );
+    }
 }

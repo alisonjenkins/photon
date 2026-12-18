@@ -381,6 +381,84 @@ fn an_unreachable_store_offers_a_retry() {
 }
 
 #[test]
+fn every_stage_shows_its_own_title_body_and_submit_label() {
+    let mut opened = asking(Mode::Create);
+    let _ = opened.submit(PASSPHRASE.into(), PASSPHRASE.into());
+    opened.opened(Ok(()));
+    let mut opening_create = asking(Mode::Create);
+    let _ = opening_create.submit(PASSPHRASE.into(), PASSPHRASE.into());
+    let mut opening_unlock = asking(Mode::Unlock);
+    let _ = opening_unlock.submit("x".into(), String::new());
+    let mut forgetting = asking(Mode::Unlock);
+    assert!(forgetting.forget());
+    let mut unavailable = Gate::new();
+    unavailable.probed(Err(VaultError::Storage));
+    let cases = [
+        (
+            Gate::new(),
+            Stage::Checking,
+            "Looking for your saved sign-in",
+            "",
+            None,
+        ),
+        (
+            unavailable,
+            Stage::Unavailable,
+            "Photon cannot reach this browser's storage",
+            "Allow this site to store data, then try again.",
+            None,
+        ),
+        (
+            asking(Mode::Create),
+            Stage::Ask(Mode::Create),
+            "Choose a passphrase",
+            "It protects your sign-in on this browser. Photon cannot recover it.",
+            Some("Save passphrase"),
+        ),
+        (
+            asking(Mode::Unlock),
+            Stage::Ask(Mode::Unlock),
+            "Enter your passphrase",
+            "It opens the sign-in saved in this browser.",
+            Some("Unlock"),
+        ),
+        (
+            opening_create,
+            Stage::Working(Work::Opening(Mode::Create)),
+            "Saving your passphrase",
+            "This takes a moment.",
+            None,
+        ),
+        (
+            opening_unlock,
+            Stage::Working(Work::Opening(Mode::Unlock)),
+            "Unlocking",
+            "This takes a moment.",
+            None,
+        ),
+        (
+            forgetting,
+            Stage::Working(Work::Forgetting),
+            "Forgetting the saved sign-in",
+            "",
+            None,
+        ),
+        (opened, Stage::Open, "", "", None),
+    ];
+    for (gate, stage, title, body, submit) in cases {
+        assert_eq!(
+            gate.stage(),
+            stage,
+            "the gate is not in the stage under test"
+        );
+        let shown = view_model(&gate);
+        assert_eq!(shown.title, title, "{stage:?}: title");
+        assert_eq!(shown.body, body, "{stage:?}: body");
+        assert_eq!(shown.submit, submit, "{stage:?}: submit label");
+    }
+}
+
+#[test]
 fn the_saved_session_is_restored_once_and_only_after_the_store_opens() {
     let vault = FakeVault::with_saved(PASSPHRASE);
     let mut gate = probed_against(&vault);

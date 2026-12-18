@@ -102,7 +102,11 @@ impl EncryptionPort for FakePort {
         passphrase: Option<RecoveryKey>,
     ) -> BoxFuture<'static, Result<RecoveryKey, ClientPortError>> {
         let client = self.client.clone();
+        let injected = self.take_recovery_failure();
         Box::pin(async move {
+            if let Some(error) = injected {
+                return Err(error);
+            }
             client
                 .setup_recovery(passphrase.as_ref().map(RecoveryKey::expose))
                 .await
@@ -116,11 +120,33 @@ impl EncryptionPort for FakePort {
         key: RecoveryKey,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let client = self.client.clone();
+        let injected = self.take_recovery_failure();
         Box::pin(async move {
+            if let Some(error) = injected {
+                return Err(error);
+            }
             client
                 .recover(key.expose())
                 .await
                 .map_err(|error| map_error("Restoring from the recovery key", error))
         })
+    }
+}
+
+impl FakePort {
+    /// Make the next setup or restore of the recovery key return `error`, without reaching the
+    /// client, so a test can drive any port error through the core.
+    pub fn fail_next_recovery(&self, error: ClientPortError) {
+        *self
+            .recovery_failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(error);
+    }
+
+    fn take_recovery_failure(&self) -> Option<ClientPortError> {
+        self.recovery_failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 }
