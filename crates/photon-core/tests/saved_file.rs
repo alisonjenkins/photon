@@ -191,3 +191,15 @@ fn a_folder_that_cannot_be_written_says_so_without_the_contents() {
     assert!(!done.text.contains("secret"));
     assert!(done.failed);
 }
+
+#[test]
+fn a_name_the_system_refuses_is_an_error_and_is_not_tried_under_other_names() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let error = write_new(dir.path(), "bad\0name.txt", b"x").expect_err("a NUL byte is refused");
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    assert_eq!(
+        std::fs::read_dir(dir.path()).expect("read").count(),
+        0,
+        "nothing is written"
+    );
+}
