@@ -19,7 +19,7 @@ use elementium_platform::BoxFuture;
 
 use crate::client_bridge::{BridgeSet, OutgoingState, RoomOpenState};
 use crate::client_port::ClientPortError;
-use crate::runtime::AsyncBridge;
+use crate::runtime::{AsyncBridge, Reply};
 use crate::ui::attach::MAX_ATTACH_BYTES;
 use crate::ui::composer::{ComposerInput, SubmitComposer, compose};
 use crate::ui::edit::EditDraft;
@@ -107,9 +107,9 @@ impl Default for ClipboardImages {
     }
 }
 
-/// Whether a clipboard read is under way; a second Ctrl+V meanwhile is ignored.
+/// The clipboard read under way, if any; a second Ctrl+V meanwhile is ignored.
 #[derive(Resource, Debug, Default)]
-struct Reading(bool);
+struct Reading(Option<Reply<Result<Option<PastedImage>, ClientPortError>>>);
 
 fn failed(error: impl std::error::Error + Send + Sync + 'static) -> ClientPortError {
     ClientPortError::Failed {
@@ -295,6 +295,7 @@ impl Plugin for PastePlugin {
                 Update,
                 (
                     paste_keys.run_if(resource_exists::<ButtonInput<KeyCode>>),
+                    take_clipboard,
                     take_pasted,
                     escape_removes.run_if(resource_exists::<ButtonInput<KeyCode>>),
                     remove_requested,
@@ -332,31 +333,46 @@ fn paste_keys(
     bridge: Res<AsyncBridge>,
 ) {
     if focus.stop != FocusStop::Composer
-        || reading.0
+        || reading.0.is_some()
         || !matches!(*room, RoomOpenState::Open(_))
         || !paste_chord(&keys)
     {
         return;
     }
-    reading.0 = true;
-    bridge.spawn(source.read(), |result, world: &mut World| {
-        world.resource_mut::<Reading>().0 = false;
-        match result {
-            Ok(Some(image)) => {
-                world.write_message(ImagePasted(Ok(image)));
-            }
-            Ok(None) => tracing::debug!("no picture on the clipboard"),
-            // Said under the field: the user pasted a picture and it will not go.
-            Err(error @ ClientPortError::FileTooLarge { .. }) => {
-                world.write_message(ImagePasted(Err(error)));
-            }
-            // Every text paste reads the clipboard too, so a clipboard that cannot be read
-            // is logged, not shown.
-            Err(error) => {
-                tracing::warn!(%error, cause = ?std::error::Error::source(&error), "clipboard not read");
-            }
+    reading.0 = Some(bridge.request(source.read()));
+}
+
+/// Hand a finished clipboard read on as an [`ImagePasted`]. Runs before [`take_pasted`], which
+/// reads it in the same frame.
+fn take_clipboard(mut reading: ResMut<Reading>, mut pasted: MessageWriter<ImagePasted>) {
+    let Some(reply) = reading.0.as_mut() else {
+        return;
+    };
+    let result = match reply.try_take() {
+        Ok(None) => return,
+        Ok(Some(result)) => result,
+        Err(_) => {
+            tracing::warn!("clipboard read dropped before it finished");
+            reading.0 = None;
+            return;
         }
-    });
+    };
+    reading.0 = None;
+    match result {
+        Ok(Some(image)) => {
+            pasted.write(ImagePasted(Ok(image)));
+        }
+        Ok(None) => tracing::debug!("no picture on the clipboard"),
+        // Said under the field: the user pasted a picture and it will not go.
+        Err(error @ ClientPortError::FileTooLarge { .. }) => {
+            pasted.write(ImagePasted(Err(error)));
+        }
+        // Every text paste reads the clipboard too, so a clipboard that cannot be read
+        // is logged, not shown.
+        Err(error) => {
+            tracing::warn!(%error, cause = ?std::error::Error::source(&error), "clipboard not read");
+        }
+    }
 }
 
 // Bevy systems take their parameters by value.
