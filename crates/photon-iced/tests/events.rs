@@ -1,0 +1,102 @@
+//! The core's one-shot events in the iced GUI: a copy reaches the clipboard, and an event
+//! iced cannot serve yet says so on screen instead of vanishing.
+#![allow(clippy::expect_used)]
+
+mod support;
+
+use iced::futures::StreamExt;
+use iced_test::runtime::{Action, Task, clipboard, task};
+use photon_api::settings::Edit;
+use photon_iced::settings::SettingsMsg;
+use photon_iced::shell::Message;
+
+const fn edit(page: &'static str, row: &'static str, edit: Edit) -> Message {
+    Message::Settings(SettingsMsg::Edit { page, row, edit })
+}
+
+/// What `task` would write to the clipboard, run as the iced runtime would.
+fn clipboard_writes(task: Task<Message>) -> Vec<String> {
+    let Some(stream) = task::into_stream(task) else {
+        return Vec::new();
+    };
+    let runtime = tokio::runtime::Runtime::new().expect("a tokio runtime");
+    let actions: Vec<_> = runtime.block_on(stream.collect());
+    actions
+        .into_iter()
+        .filter_map(|action| match action {
+            Action::Clipboard(clipboard::Action::Write { contents, .. }) => Some(contents),
+            _ => None,
+        })
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_copy_the_core_asks_for_reaches_the_clipboard() {
+    let mut shell = support::shell(support::client());
+
+    let task = shell.update(edit("obs", "server", Edit::Action("copy_server")));
+
+    let writes = clipboard_writes(task);
+    assert!(
+        matches!(
+            writes.as_slice(),
+            [address] if address.starts_with("http://127.0.0.1:") && address.ends_with("/whip")
+        ),
+        "expected the OBS server address written once, got {writes:?}"
+    );
+}
+
+#[test]
+fn opening_a_surface_iced_lacks_says_so() {
+    let mut shell = support::shell(support::client());
+
+    support::send(
+        &mut shell,
+        edit("account", "recovery", Edit::Action("open-recovery")),
+    );
+
+    assert!(
+        support::shows(
+            &shell,
+            "The recovery key screen is not available in iced yet"
+        ),
+        "the open request vanished without a word"
+    );
+}
+
+#[test]
+fn saving_diagnostics_says_it_is_not_available_yet() {
+    let mut shell = support::shell(support::client());
+
+    support::send(
+        &mut shell,
+        edit("telemetry", "diagnostics", Edit::Action("save")),
+    );
+
+    assert!(
+        support::shows(&shell, "Saving diagnostics is not available in iced yet"),
+        "the save request vanished without a word"
+    );
+}
+
+#[test]
+fn the_next_settings_message_clears_the_notice() {
+    let mut shell = support::shell(support::client());
+    support::send(
+        &mut shell,
+        edit("telemetry", "diagnostics", Edit::Action("save")),
+    );
+
+    assert!(support::shows(
+        &shell,
+        "Saving diagnostics is not available in iced yet"
+    ));
+
+    support::send(&mut shell, Message::Settings(SettingsMsg::Toggle));
+
+    assert!(
+        !support::shows(&shell, "Saving diagnostics is not available in iced yet"),
+        "the notice outlived the next thing the user did"
+    );
+}
