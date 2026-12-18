@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use photon_api::rooms::RoomsApi;
 
 use super::session::SessionDriver;
-use super::{BridgeSet, ClientHandle, OpenRoomRequested};
+use super::{BridgeSet, ClientHandle, RoomsToOpen};
 use crate::runtime::AsyncBridge;
 
 /// Ask to open a direct message with the Matrix user `user_id`.
@@ -34,6 +34,7 @@ fn handle_start_dm(
     client: Res<ClientHandle>,
     driver: Res<SessionDriver>,
     bridge: Res<AsyncBridge>,
+    mut waiting: ResMut<RoomsToOpen>,
 ) {
     let Some(StartDmRequested { user_id }) = requests.read().last().cloned() else {
         return;
@@ -41,15 +42,5 @@ fn handle_start_dm(
     let Some(session) = driver.signed_in() else {
         return;
     };
-    bridge.spawn(
-        client.core().start_dm(session, user_id),
-        |result, world: &mut World| {
-            // A refusal is recorded by the core; the dialog shows it.
-            if let Ok(room_id) = result {
-                world.write_message(OpenRoomRequested {
-                    room_id: room_id.to_string(),
-                });
-            }
-        },
-    );
+    waiting.push(bridge.request(client.core().start_dm(session, user_id)));
 }

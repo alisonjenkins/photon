@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use photon_api::rooms::{NewRoom, RoomsApi};
 
 use super::session::SessionDriver;
-use super::{BridgeSet, ClientHandle, OpenRoomRequested};
+use super::{BridgeSet, ClientHandle, RoomsToOpen};
 use crate::runtime::AsyncBridge;
 
 /// Ask to create a room.
@@ -32,6 +32,7 @@ fn handle_create_room(
     client: Res<ClientHandle>,
     driver: Res<SessionDriver>,
     bridge: Res<AsyncBridge>,
+    mut waiting: ResMut<RoomsToOpen>,
 ) {
     let Some(CreateRoomRequested(room)) = requests.read().last().cloned() else {
         return;
@@ -39,15 +40,5 @@ fn handle_create_room(
     let Some(session) = driver.signed_in() else {
         return;
     };
-    bridge.spawn(
-        client.core().create_room(session, room),
-        |result, world: &mut World| {
-            // The core ignores a request while one runs and records every other failure.
-            if let Ok(room_id) = result {
-                world.write_message(OpenRoomRequested {
-                    room_id: room_id.to_string(),
-                });
-            }
-        },
-    );
+    waiting.push(bridge.request(client.core().create_room(session, room)));
 }

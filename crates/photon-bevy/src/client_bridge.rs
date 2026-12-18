@@ -14,8 +14,9 @@ use bevy::prelude::*;
 use elementium_client::{TimelineItem, apply_diffs};
 
 use crate::client_port::{ClientPort, ClientPortError, OpenedRoom};
-use crate::runtime::AsyncBridge;
+use crate::runtime::{AsyncBridge, Reply};
 use photon_api::drafts::MentionSpan;
+use photon_api::ids::RoomId;
 use photon_api::rooms::{RoomsApi, RoomsFailure};
 use photon_api::session::{
     Session, SessionFailure, SessionState, SessionVm, SignedOut, UserSummary,
@@ -382,6 +383,9 @@ impl Plugin for ClientBridgePlugin {
             .init_resource::<TimelineState>()
             .init_resource::<ThreadState>()
             .init_resource::<OutgoingState>()
+            .init_resource::<RoomsToOpen>()
+            .init_resource::<ThreadOpening>()
+            .init_resource::<FileSending>()
             .add_systems(
                 Update,
                 (
@@ -392,14 +396,21 @@ impl Plugin for ClientBridgePlugin {
                     rooms::load_room_list,
                     rooms::poll_room_list,
                     rooms::mirror_rooms,
+                    open_answered_rooms,
                     handle_open_room,
                     mirror_room_open,
                     forward_focus,
                     poll_timeline,
                     handle_close_thread,
-                    handle_open_thread,
+                    (handle_open_thread, take_thread_opened).chain(),
                     poll_thread,
-                    (handle_send_message, handle_send_file, mirror_outgoing).chain(),
+                    (
+                        handle_send_message,
+                        handle_send_file,
+                        take_file_sent,
+                        mirror_outgoing,
+                    )
+                        .chain(),
                     handle_toggle_reaction,
                     (handle_edit_message, handle_delete_message),
                 )
@@ -437,6 +448,38 @@ fn forget_signed_in_state(world: &mut World) {
     world.resource::<ClientHandle>().core().show_room(None);
     world.insert_resource(ThreadState::default());
     world.insert_resource(OutgoingState::default());
+}
+
+/// Requests that make or find a room, such as creating one or starting a direct message,
+/// whose answer is still to come. Each room is opened when its answer arrives.
+#[derive(Resource, Default)]
+pub(crate) struct RoomsToOpen(Vec<Reply<Result<RoomId, RoomsFailure>>>);
+
+impl RoomsToOpen {
+    pub(crate) fn push(&mut self, reply: Reply<Result<RoomId, RoomsFailure>>) {
+        self.0.push(reply);
+    }
+}
+
+/// Open each room whose request has answered. A failure needs nothing here: the core records
+/// it and the dialog that asked shows it.
+fn open_answered_rooms(
+    mut waiting: ResMut<RoomsToOpen>,
+    mut opens: MessageWriter<OpenRoomRequested>,
+) {
+    if waiting.0.is_empty() {
+        return;
+    }
+    waiting.0.retain_mut(|reply| match reply.try_take() {
+        Ok(None) => true,
+        Ok(Some(Ok(room))) => {
+            opens.write(OpenRoomRequested {
+                room_id: room.to_string(),
+            });
+            false
+        }
+        Ok(Some(Err(_))) | Err(_) => false,
+    });
 }
 
 // Bevy systems take their parameters by value.
@@ -572,11 +615,16 @@ fn handle_close_thread(
     *thread = ThreadState::default();
 }
 
+/// The latest thread open still to answer, with the thread it was for.
+#[derive(Resource, Default)]
+struct ThreadOpening(Option<(ThreadRef, Reply<Result<(), ClientPortError>>)>);
+
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn handle_open_thread(
     mut requests: MessageReader<OpenThreadRequested>,
     mut thread: ResMut<ThreadState>,
+    mut opening: ResMut<ThreadOpening>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
@@ -592,26 +640,40 @@ fn handle_open_thread(
         open: Some(wanted.clone()),
         ..ThreadState::default()
     };
-    bridge.spawn(
+    let reply = bridge.request(
         client
             .0
             .open_thread(wanted.room_id.clone(), wanted.root.clone()),
-        move |result, world: &mut World| {
-            let mut thread = world.resource_mut::<ThreadState>();
-            // The user may have closed it, or opened another, while it ran.
-            if thread.open.as_ref() != Some(&wanted) {
-                return;
-            }
-            // The same thread asked for twice: the port keeps the later open.
-            if matches!(result, Err(ClientPortError::Superseded)) {
-                return;
-            }
-            if let Err(error) = result {
-                tracing::warn!(%error, room_id = %wanted.room_id, root = %wanted.root, "thread not opened");
-                thread.error = Some(error);
-            }
-        },
     );
+    // An earlier open still running is no longer wanted; dropping its reply ignores it.
+    opening.0 = Some((wanted, reply));
+}
+
+/// Show why the latest thread open failed, if it did.
+fn take_thread_opened(mut opening: ResMut<ThreadOpening>, mut thread: ResMut<ThreadState>) {
+    let Some((_, reply)) = opening.0.as_mut() else {
+        return;
+    };
+    let result = match reply.try_take() {
+        Ok(None) => return,
+        Ok(Some(result)) => result,
+        Err(_) => Err(ClientPortError::Superseded),
+    };
+    let Some((wanted, _)) = opening.0.take() else {
+        return;
+    };
+    // The user may have closed it, or opened another, while it ran.
+    if thread.open.as_ref() != Some(&wanted) {
+        return;
+    }
+    // The same thread asked for twice: the port keeps the later open.
+    if matches!(result, Err(ClientPortError::Superseded)) {
+        return;
+    }
+    if let Err(error) = result {
+        tracing::warn!(%error, room_id = %wanted.room_id, root = %wanted.root, "thread not opened");
+        thread.error = Some(error);
+    }
 }
 
 // Bevy systems take their parameters by value.
@@ -755,12 +817,17 @@ fn mirror_outgoing(client: Res<ClientHandle>, mut outgoing: ResMut<OutgoingState
     outgoing.mirrored = status;
 }
 
+/// The file send under way, if any. `OutgoingState::in_flight` allows one at a time.
+#[derive(Resource, Default)]
+struct FileSending(Option<Reply<Result<(), ClientPortError>>>);
+
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 #[tracing::instrument(name = "client_bridge.send_file", skip_all)]
 fn handle_send_file(
     mut requests: MessageReader<SendFileRequested>,
     mut outgoing: ResMut<OutgoingState>,
+    mut sending: ResMut<FileSending>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
@@ -777,17 +844,28 @@ fn handle_send_file(
             request.filename.clone(),
             request.bytes.clone(),
         );
-        bridge.spawn(send, |result, world: &mut World| {
-            let mut outgoing = world.resource_mut::<OutgoingState>();
-            outgoing.in_flight = false;
-            match result {
-                Ok(()) => outgoing.files_sent = outgoing.files_sent.saturating_add(1),
-                Err(error) => {
-                    tracing::warn!(%error, cause = ?std::error::Error::source(&error), "file not sent");
-                    outgoing.error = Some(error);
-                }
-            }
-        });
+        sending.0 = Some(bridge.request(send));
+    }
+}
+
+/// Count the file once the client accepts it, or show why it did not.
+fn take_file_sent(mut sending: ResMut<FileSending>, mut outgoing: ResMut<OutgoingState>) {
+    let Some(reply) = sending.0.as_mut() else {
+        return;
+    };
+    let result = match reply.try_take() {
+        Ok(None) => return,
+        Ok(Some(result)) => result,
+        Err(_) => Err(send_failed()),
+    };
+    sending.0 = None;
+    outgoing.in_flight = false;
+    match result {
+        Ok(()) => outgoing.files_sent = outgoing.files_sent.saturating_add(1),
+        Err(error) => {
+            tracing::warn!(%error, cause = ?std::error::Error::source(&error), "file not sent");
+            outgoing.error = Some(error);
+        }
     }
 }
 
