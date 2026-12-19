@@ -25,6 +25,10 @@ tracing-subscriber = { workspace = true, optional = true }
 elementium-keyring = { workspace = true, optional = true }
 elementium-types = { workspace = true, optional = true }
 
+# DMA-BUF import into iced's wgpu device for the call's video (T071). Empty off Linux.
+[target.'cfg(target_os = "linux")'.dependencies]
+photon-gpu-import = { workspace = true }
+
 [features]
 # The bin with neither back-end; each feature below adds one.
 bin = ["dep:photon-core", "dep:tracing-subscriber"]

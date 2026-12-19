@@ -9268,6 +9268,7 @@ dependencies = [
  "iced_test",
  "photon-api",
  "photon-core",
+ "photon-gpu-import",
  "photon-native",
  "serde_json",
  "thiserror 2.0.21",
