@@ -21,7 +21,7 @@ use photon_bevy::client_port::{
 };
 use photon_bevy::client_port::{
     CallsPort, EncryptionPort, MessagesPort, ReceiptsPort, RoomsPort, SessionPort, ThreadsPort,
-    TypingPort,
+    TypingPort, ProfilesPort,
 };
 use photon_bevy::runtime::RuntimePlugin;
 use tokio::sync::oneshot;
@@ -149,6 +149,7 @@ impl EncryptionPort for HeldOpens {
 }
 
 impl TypingPort for HeldOpens {}
+impl ProfilesPort for HeldOpens {}
 impl ReceiptsPort for HeldOpens {}
 impl ThreadsPort for HeldOpens {}
 impl CallsPort for HeldOpens {}
