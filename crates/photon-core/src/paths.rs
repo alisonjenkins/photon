@@ -68,6 +68,11 @@ mod tests {
             meta.ends_with(Path::new(DATA_DIR_NAME).join("session.json")),
             "the session file is in the product folder: {meta:?}"
         );
+        let recent = default_recent_emoji_path().expect("a data folder on this host");
+        assert!(
+            recent.ends_with(Path::new(DATA_DIR_NAME).join("recent_emoji.json")),
+            "the recent emoji file is in the product folder: {recent:?}"
+        );
     }
 
     #[test]

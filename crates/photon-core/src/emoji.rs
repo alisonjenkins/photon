@@ -194,6 +194,15 @@ mod tests {
     }
 
     #[test]
+    fn a_word_of_the_name_starting_with_the_query_ranks_first_even_without_a_shortcode() {
+        // "ear of corn" (shortcode "corn") starts a word with "ear"; "bear" only holds it.
+        let found = glyphs("ear");
+        let corn = found.iter().position(|g| *g == "🌽").expect("corn found");
+        let bear = found.iter().position(|g| *g == "🐻").expect("bear found");
+        assert!(corn < bear, "corn {corn} should come before bear {bear}");
+    }
+
+    #[test]
     fn an_empty_search_is_every_emoji_without_skin_tones() {
         let all = search("  ");
         assert_eq!(all.len(), emojis::iter().count());
