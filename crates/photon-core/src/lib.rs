@@ -148,6 +148,12 @@ impl<P> Core<P> {
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         #[cfg(target_os = "linux")]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
+        let calls = Arc::new(CallShared::with_events(
+            Arc::clone(&events),
+            Some(Arc::clone(&calls_page)),
+        ));
+        #[cfg(target_os = "linux")]
+        obs_page.use_calls(Arc::clone(&calls));
         let core = Self {
             port,
             settings,
@@ -155,10 +161,7 @@ impl<P> Core<P> {
                 Arc::clone(&events),
                 Arc::clone(&account),
             )),
-            calls: Arc::new(CallShared::with_events(
-                Arc::clone(&events),
-                Some(Arc::clone(&calls_page)),
-            )),
+            calls,
             encryption: Arc::new(EncryptionShared::new(Arc::clone(&account))),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
