@@ -7,11 +7,12 @@ use std::sync::Arc;
 
 use elementium_client::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
-    JoinRule, MemberChange, NameChange, Reaction, ReplyQuote, RoomChange, SendState, Sender,
-    TimelineItem,
+    JoinRule, MemberChange, Mention, MentionTarget, NameChange, Reaction, ReplyQuote, RoomChange,
+    SendState, Sender, TimelineItem,
 };
 use photon_api::{EventId, UserId};
 use photon_api::capabilities::CanRedact;
+use photon_api::drafts::{self, MentionSpan};
 use photon_api::timeline::{
     Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow,
 };
@@ -549,10 +550,40 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool) -> TimelineRow {
         redact: (is_deletable(event, redact_others) && kind == RowKind::Message)
             .then(CanRedact::granted),
         attachment: attachment(event),
-        sender: sender.into(),
         sender_id: UserId::new(event.sender.user_id.as_str()),
         day: None,
         kind,
         mentions_me: event.highlighted && event.send_state.is_none(),
+        mentions: row_mentions(event, &sender),
+        sender: sender.into(),
     }
+}
+
+/// The mentions of `event` as spans of its row's body: an emote's body starts with its sender.
+fn row_mentions(event: &EventItem, sender: &str) -> Arc<[MentionSpan]> {
+    if matches!(event.decryption, Decryption::UnableToDecrypt { .. }) {
+        return Arc::from([]);
+    }
+    let shift = match event.content {
+        ItemContent::Text { .. } | ItemContent::Notice { .. } => 0,
+        ItemContent::Emote { .. } => format!("* {sender} ").len(),
+        _ => return Arc::from([]),
+    };
+    event
+        .mentions
+        .iter()
+        .filter_map(|mention| span(mention, shift))
+        .collect()
+}
+
+fn span(mention: &Mention, shift: usize) -> Option<MentionSpan> {
+    let target = match &mention.target {
+        MentionTarget::User(user_id) => drafts::MentionTarget::User(UserId::new(user_id.as_str())),
+        MentionTarget::Room => drafts::MentionTarget::Room,
+    };
+    Some(MentionSpan {
+        start: mention.start.checked_add(shift)?,
+        end: mention.end.checked_add(shift)?,
+        target,
+    })
 }

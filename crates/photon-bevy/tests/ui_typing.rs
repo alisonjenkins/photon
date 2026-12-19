@@ -80,6 +80,7 @@ fn client() -> FakeClient {
             reactions: Vec::new(),
             edited: false,
             highlighted: false,
+            mentions: Vec::new(),
         })),
     };
     FakeClient::new()
