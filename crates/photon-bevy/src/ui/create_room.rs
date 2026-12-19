@@ -39,40 +39,11 @@ pub struct SubmitCreateRoom;
 #[derive(Message, Debug, Clone, Copy, Default)]
 pub struct CancelCreateRoom;
 
-/// What is wrong with the form. Shown under it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum CreateRoomFormError {
-    #[error("Give the room a name.")]
-    MissingName,
-}
-
-/// The dialog's own state: the privacy switch and the form's problem, if any. Server
-/// failures are in the core's `RoomsVm`.
+/// The dialog's own state: the privacy switch. Refusals, a blank name included, are in the
+/// core's `RoomsVm`.
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
 pub struct CreateRoomForm {
     pub privacy: RoomPrivacy,
-    pub error: Option<CreateRoomFormError>,
-}
-
-/// Check the form and build the request.
-///
-/// # Errors
-/// [`CreateRoomFormError::MissingName`] when the name is blank.
-pub fn validate(
-    name: &str,
-    topic: &str,
-    privacy: RoomPrivacy,
-) -> Result<NewRoom, CreateRoomFormError> {
-    let name = name.trim();
-    if name.is_empty() {
-        return Err(CreateRoomFormError::MissingName);
-    }
-    Ok(NewRoom {
-        name: name.to_owned(),
-        topic: topic.trim().to_owned(),
-        privacy,
-        invite: Vec::new(),
-    })
 }
 
 /// The privacy switch's other setting.
@@ -234,7 +205,7 @@ fn submit(
     mut submits: MessageReader<SubmitCreateRoom>,
     panels: Res<OpenPanels>,
     rooms: ShownRooms,
-    mut form: ResMut<CreateRoomForm>,
+    form: Res<CreateRoomForm>,
     fields: Query<(Entity, &CreateRoomField, &mut EditableText)>,
     mut requests: MessageWriter<CreateRoomRequested>,
 ) {
@@ -249,13 +220,13 @@ fn submit(
             CreateRoomField::Topic => topic = input.value().to_string(),
         }
     }
-    match validate(&name, &topic, form.privacy) {
-        Ok(room) => {
-            form.error = None;
-            requests.write(CreateRoomRequested(room));
-        }
-        Err(error) => form.error = Some(error),
-    }
+    // The core trims the text and refuses a blank name.
+    requests.write(CreateRoomRequested(NewRoom {
+        name,
+        topic,
+        privacy: form.privacy,
+        invite: Vec::new(),
+    }));
 }
 
 // Bevy systems take their parameters by value.
@@ -296,23 +267,6 @@ fn close_when_created(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn validate_trims_and_needs_a_name() {
-        assert_eq!(
-            validate("  ", "topic", RoomPrivacy::Private),
-            Err(CreateRoomFormError::MissingName)
-        );
-        assert_eq!(
-            validate(" Plans ", " Next ", RoomPrivacy::Public),
-            Ok(NewRoom {
-                name: "Plans".into(),
-                topic: "Next".into(),
-                privacy: RoomPrivacy::Public,
-                invite: Vec::new(),
-            })
-        );
-    }
 
     #[test]
     fn flipping_twice_is_where_it_started() {

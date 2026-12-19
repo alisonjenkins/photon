@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+#[cfg(feature = "fake")]
 use elementium_platform::NetworkWatch;
 use photon_core::CallSpawn;
 use photon_core::runtime::{Executor, Spawner};
@@ -26,14 +27,8 @@ pub enum LaunchError {
     #[error("photon-headless runs the real client on Linux only; use --fake")]
     NotLinux,
     #[cfg(target_os = "linux")]
-    #[error("the secret store did not open")]
-    Secrets(#[source] elementium_keyring::error::SecretStoreError),
-    #[cfg(target_os = "linux")]
-    #[error("this platform gives no data directory for the client's store")]
-    NoDataDir,
-    #[cfg(target_os = "linux")]
-    #[error("the client's store is not available")]
-    Store(#[from] photon_core::store_lock::StoreLockError),
+    #[error("the native back-end did not start")]
+    Wire(#[from] photon_native::wire::WireError),
 }
 
 /// Run the client as `options` say, until its time is up.
@@ -67,7 +62,9 @@ pub fn block_on<T: Send + 'static>(
     result.recv().map_err(|_| LaunchError::TaskLost)
 }
 
-/// The host's network watch, so sync and calls reconnect as soon as the network changes.
+/// The host's network watch, so sync and calls reconnect as soon as the network changes. The
+/// real back-end gets its own from `photon_native::wire`.
+#[cfg(feature = "fake")]
 #[must_use]
 pub fn network_watch() -> Box<dyn NetworkWatch> {
     Box::new(elementium_network::OsNetworkWatch)

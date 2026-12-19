@@ -20,9 +20,9 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle, TextEdit};
 use bevy::ui_widgets::TextInput;
-use elementium_client::Mention;
+use elementium_client::{Mention, MentionTarget as ClientMentionTarget};
 use photon_api::DraftId;
-use photon_api::drafts::{DraftVm, DraftsApi};
+use photon_api::drafts::{DraftVm, DraftsApi, MentionTarget};
 use photon_api::frontend::ComposerView;
 
 use crate::client_bridge::{
@@ -140,7 +140,10 @@ fn sent_mentions(client: &ClientHandle, draft: &DraftId, text: &str, body: &str)
         .into_iter()
         .filter(|span| span.start >= offset && span.end <= body_end)
         .map(|span| Mention {
-            user_id: span.user.as_str().to_owned(),
+            target: match span.target {
+                MentionTarget::User(user) => ClientMentionTarget::User(user.as_str().to_owned()),
+                MentionTarget::Room => ClientMentionTarget::Room,
+            },
             start: span.start.saturating_sub(offset),
             end: span.end.saturating_sub(offset),
         })

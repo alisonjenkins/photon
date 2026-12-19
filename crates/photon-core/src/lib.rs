@@ -27,6 +27,8 @@ pub mod picture;
 pub mod paths;
 pub mod present;
 pub mod profile;
+pub mod profile_book;
+mod profiles;
 pub mod rail;
 pub mod room_label;
 pub mod room_panel;
@@ -48,6 +50,7 @@ pub mod strings;
 pub mod timeline;
 pub mod verify_user;
 mod unread;
+mod vault;
 pub mod watch_calm;
 
 use std::sync::Arc;
@@ -56,15 +59,17 @@ use crate::call::controls::CallControlRequest;
 pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
+use vault::VaultShared;
 use events::Events;
 use futures_util::future::{AbortHandle, Abortable};
 use mentions::{Caret, MentionsShared};
 use photon_api::calls::{Call, CallApi, CallFailure, CallPrefs, CallVm, Idle, JoinFailed, Joined};
 use photon_api::drafts::{
-    DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionsVm,
+    DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionTarget, MentionsVm,
 };
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
+use photon_api::profiles::{ProfileCardVm, ProfilesApi};
 use photon_api::sealed::Sealed;
 use photon_api::session::{
     BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionState,
@@ -88,7 +93,7 @@ use settings::sections::sounds as sounds_page;
 use settings::sections::telemetry as telemetry_page;
 use tracing::Instrument;
 
-use crate::client_port::{CallsPort, RoomsPort, SessionPort};
+use crate::client_port::{CallsPort, ProfilesPort, RoomsPort, SessionPort};
 
 /// The pages whose values the core itself reads: whether notices and sounds go out.
 fn register_core_pages(settings: &SettingsService) {
@@ -111,11 +116,13 @@ pub struct Core<P> {
     session: Arc<SessionShared>,
     calls: Arc<CallShared>,
     encryption: Arc<EncryptionShared>,
+    vault: Arc<VaultShared>,
     timeline: Arc<timeline::TimelineShared>,
     media: media::MediaShared,
     rooms: Arc<RoomsShared>,
     drafts: DraftStore,
     mentions: Arc<MentionsShared>,
+    profiles: Arc<profiles::ProfilesShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
     calls_page: Arc<CallsPage>,
@@ -146,11 +153,13 @@ impl<P> Core<P> {
                 Some(Arc::clone(&calls_page)),
             )),
             encryption: Arc::new(EncryptionShared::new(Arc::clone(&account))),
+            vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             media: media::MediaShared::default(),
             rooms: Arc::new(RoomsShared::new()),
             drafts: DraftStore::default(),
             mentions: Arc::new(MentionsShared::new()),
+            profiles: Arc::new(profiles::ProfilesShared::new()),
             events,
             account,
             calls_page,
@@ -172,6 +181,14 @@ impl<P> Core<P> {
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
         Self { settings, ..self }
+    }
+
+    /// The core with the passphrase gate of the browser's secret store in front of session
+    /// restore. Without it [`photon_api::vault::VaultApi::probe`] answers open at once.
+    #[must_use]
+    pub fn with_vault(self, port: Arc<dyn passphrase::VaultPort>) -> Self {
+        self.vault.use_port(port);
+        self
     }
 
     /// Shows on the telemetry page that this run sends telemetry to `endpoint`, or, for
@@ -364,7 +381,9 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
         caret: usize,
     ) -> Option<photon_api::session::BoxFuture<()>> {
         let text = self.drafts.get(id).text;
-        let Caret::ReadMembers(room) = self.mentions.caret(id, text, caret) else {
+        let notify_room =
+            mentions::room_of(id).is_some_and(|room| self.rooms.notify_room_in(room.as_str()));
+        let Caret::ReadMembers(room) = self.mentions.caret(id, text, caret, notify_room) else {
             return None;
         };
         let read = self.port.room_members(room.as_str().to_owned());
@@ -380,8 +399,8 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
     }
 
     #[tracing::instrument(name = "mentions.pick", skip_all)]
-    fn pick_mention(&self, id: &DraftId, user: &UserId) -> Option<MentionPick> {
-        let (query, candidate) = self.mentions.offered(id, user)?;
+    fn pick_mention(&self, id: &DraftId, target: &MentionTarget) -> Option<MentionPick> {
+        let (query, candidate) = self.mentions.offered(id, target)?;
         let typed = format!("@{}", query.text);
         if self.drafts.get(id).text.get(query.start..query.end) != Some(typed.as_str()) {
             tracing::warn!("the draft changed under the mention list; pick dropped");
@@ -587,6 +606,46 @@ impl<P> SettingsApi for Core<P> {
     }
 }
 impl<P> SoundsApi for Core<P> {}
+impl<P: ProfilesPort> ProfilesApi for Core<P> {
+    fn profile_card(&self) -> &Observable<Option<ProfileCardVm>> {
+        self.profiles.vm()
+    }
+
+    #[tracing::instrument(name = "profile.open", skip_all)]
+    fn open_profile(
+        &self,
+        session: &Session<SignedIn>,
+        user: UserId,
+        room: Option<RoomId>,
+    ) -> Option<BoxFuture<()>> {
+        let now = web_time::Instant::now();
+        let fetch = self
+            .profiles
+            .open(user.clone(), room, &session.user().user_id, now);
+        let profile = fetch
+            .profile
+            .then(|| self.port.fetch_profile(user.as_str().to_owned()));
+        let mutual = self.port.mutual_rooms(user.as_str().to_owned());
+        let shared = Arc::clone(&self.profiles);
+        let rooms = Arc::clone(&self.rooms);
+        Some(Box::pin(
+            async move {
+                if let Some(profile) = profile {
+                    let answer = profile.await;
+                    shared.profile_arrived(fetch.generation, &user, answer, web_time::Instant::now());
+                }
+                let answer = mutual.await;
+                shared.mutual_arrived(fetch.generation, answer, &rooms.list().snapshot());
+            }
+            .instrument(tracing::info_span!("profile.fetch")),
+        ))
+    }
+
+    #[tracing::instrument(name = "profile.close", skip_all)]
+    fn close_profile(&self) {
+        self.profiles.close();
+    }
+}
 impl<P> StringsApi for Core<P> {
     fn text(id: MessageId) -> &'static str {
         strings::text(id)

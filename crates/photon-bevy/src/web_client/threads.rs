@@ -6,7 +6,7 @@
 )]
 
 use super::*;
-use crate::client_port::ThreadsPort;
+use crate::client_port::{OutgoingText, ThreadsPort};
 
 impl ThreadsPort for WebClientPort {
     fn open_thread(
@@ -36,6 +36,15 @@ impl ThreadsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Replying in the thread", move |port| {
             port.send_thread_text(room_id, root, body)
+        })
+    }
+
+    fn send_message(
+        &self,
+        message: OutgoingText,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Sending the message", move |port| {
+            port.send_message(message)
         })
     }
 }
