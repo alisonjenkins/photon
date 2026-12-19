@@ -14,7 +14,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::keyboard::{Key, key::Named};
 use iced::widget::text_editor::{self, Action, Binding, Content, Edit, KeyPress};
 use iced::widget::{column, text};
 use iced::{Element, Length};
@@ -124,11 +124,8 @@ impl ComposerArea {
     /// with the caret after it.
     pub fn apply_pick(&mut self, pick: &MentionPick) {
         let mut text = self.editor.text();
-        if pick.start > pick.end
-            || pick.end > text.len()
-            || !text.is_char_boundary(pick.start)
-            || !text.is_char_boundary(pick.end)
-        {
+        // `get` refuses a range that runs backwards, passes the end or splits a character.
+        if text.get(pick.start..pick.end).is_none() {
             tracing::warn!("a mention pick does not fit the composer's text; not shown");
             return;
         }
@@ -199,11 +196,11 @@ pub fn composer_keys(press: KeyPress) -> Option<Binding<Message>> {
         return None;
     }
     match press.key.as_ref() {
-        Key::Named(Named::Enter) if press.modifiers == Modifiers::SHIFT => Some(Binding::Enter),
+        // Shift+Enter, like any other Enter, breaks the line in the editor's own binding.
         Key::Named(Named::Enter) if press.modifiers.is_empty() => {
             Some(Binding::Custom(Message::Composer(ComposerMsg::Send)))
         }
-        Key::Named(Named::Tab) => None,
+        // Tab inserts nothing there, so it reaches the shell, which moves the focus.
         _ => Binding::from_key_press(press),
     }
 }
@@ -341,6 +338,7 @@ impl TypingNotice {
 
 #[cfg(test)]
 mod tests {
+    use iced::keyboard::Modifiers;
     use iced::keyboard::key::Physical;
     use photon_api::UserId;
 
@@ -475,6 +473,11 @@ mod tests {
             None,
             "Tab is left for the focus to move"
         );
+        assert_eq!(
+            composer_keys(press(Key::Named(Named::Enter), Modifiers::CTRL)),
+            Some(Binding::Enter),
+            "only a bare Enter sends"
+        );
     }
 
     #[test]
@@ -514,12 +517,83 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let _ = area.insert_at_caret("hé");
+        for (start, end) in [(2, 3), (1, 0), (0, 9)] {
+            area.apply_pick(&MentionPick {
+                start,
+                end,
+                text: "x".to_owned(),
+            });
+            assert_eq!(area.text(), "hé", "{start}..{end} was applied");
+        }
+    }
+
+    #[test]
+    fn a_pick_inside_the_text_or_at_one_point_is_applied() {
+        let mut area = ComposerArea::default();
+        area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
+        let _ = area.insert_at_caret("a @b c");
         area.apply_pick(&MentionPick {
             start: 2,
-            end: 3,
-            text: "x".to_owned(),
+            end: 4,
+            text: "Bob".to_owned(),
         });
-        assert_eq!(area.text(), "hé");
+        assert_eq!(area.text(), "a Bob c");
+        assert_eq!(area.caret(), 5);
+        area.apply_pick(&MentionPick {
+            start: 0,
+            end: 0,
+            text: "> ".to_owned(),
+        });
+        assert_eq!(area.text(), "> a Bob c");
+    }
+
+    #[test]
+    fn the_line_under_the_field_says_a_send_is_on_its_way_then_why_it_failed() {
+        let mut area = ComposerArea::default();
+        area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
+        let shows =
+            |area: &ComposerArea, text: &str| iced_test::simulator(area.view()).find(text).is_ok();
+        assert!(!shows(&area, "Sending…"));
+        area.sending();
+        assert!(shows(&area, "Sending…"), "a send in flight is not shown");
+        area.sent(Err(TimelineError::NoRoomOpen));
+        assert!(!shows(&area, "Sending…"));
+        assert!(
+            shows(&area, "Open a room first."),
+            "the failure is not shown"
+        );
+        area.sent(Ok(()));
+        assert!(
+            !shows(&area, "Open a room first."),
+            "a success keeps the old failure"
+        );
+    }
+
+    #[test]
+    fn a_new_room_starts_its_typing_notice_afresh() {
+        let now = Instant::now();
+        let mut area = ComposerArea::default();
+        area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
+        let _ = area.insert_at_caret("hi");
+        assert_eq!(area.typing_due(now), Some(true));
+        assert_eq!(area.typing_due(now), None);
+        area.typing_restart();
+        assert_eq!(
+            area.typing_due(now),
+            Some(true),
+            "the new room was never told"
+        );
+    }
+
+    #[test]
+    fn the_debug_form_leaves_out_what_is_written() {
+        let mut area = ComposerArea::default();
+        area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
+        let _ = area.insert_at_caret("the secret plan");
+        let shown = format!("{area:?}");
+        assert!(shown.starts_with("ComposerArea"), "{shown}");
+        assert!(shown.contains("SignInHomeserver"), "{shown}");
+        assert!(!shown.contains("secret"), "{shown}");
     }
 
     #[test]
