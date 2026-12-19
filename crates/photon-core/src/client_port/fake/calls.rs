@@ -10,6 +10,7 @@
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use elementium_platform::{AudioScope, BoxFuture, ShareSource};
+use elementium_types::{MediaDevice, MediaDeviceKind};
 use futures_channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures_util::StreamExt as _;
 use futures_util::stream;
@@ -26,17 +27,35 @@ use crate::client_port::CallsPort;
 /// What the core asked of the fake call, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FakeCallCommand {
-    Join { room_id: String },
+    Join {
+        room_id: String,
+    },
     Leave,
-    Microphone { muted: bool },
-    Camera { on: bool },
-    Volume { user_id: String, percent: u16 },
+    Microphone {
+        muted: bool,
+    },
+    Camera {
+        on: bool,
+    },
+    Volume {
+        user_id: String,
+        percent: u16,
+    },
     ShareScreen,
     ShareStream,
     StopShare,
     ShareAudio(AudioScope),
-    FollowActiveTab { on: bool },
-    WatchShare { user_id: String, watched: bool },
+    FollowActiveTab {
+        on: bool,
+    },
+    WatchShare {
+        user_id: String,
+        watched: bool,
+    },
+    ListDevices,
+    /// `None` is the system default.
+    ChooseMicrophone(Option<String>),
+    ChooseCamera(Option<String>),
 }
 
 /// The audio a fake screen share may carry, in the order the core steps through them; the
@@ -50,6 +69,39 @@ pub static FAKE_SHARE_AUDIO: LazyLock<[AudioScope; 3]> = LazyLock::new(|| {
         },
         AudioScope::SystemMix,
     ]
+});
+
+fn fake_devices<const N: usize>(
+    kind: MediaDeviceKind,
+    named: [(&str, &str); N],
+) -> [MediaDevice; N] {
+    named.map(|(id, label)| MediaDevice {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        kind,
+    })
+}
+
+/// The microphones a fake call lists.
+pub static FAKE_MICROPHONES: LazyLock<[MediaDevice; 2]> = LazyLock::new(|| {
+    fake_devices(
+        MediaDeviceKind::AudioInput,
+        [
+            ("fake-mic-1", "Fake headset"),
+            ("fake-mic-2", "Fake desk mic"),
+        ],
+    )
+});
+
+/// The cameras a fake call lists.
+pub static FAKE_CAMERAS: LazyLock<[MediaDevice; 2]> = LazyLock::new(|| {
+    fake_devices(
+        MediaDeviceKind::VideoInput,
+        [
+            ("fake-cam-1", "Fake webcam"),
+            ("fake-cam-2", "Fake capture card"),
+        ],
+    )
 });
 
 /// A change in the connection a test scripts while the fake call runs.
@@ -203,6 +255,10 @@ fn end_share(detail: &mut CallDetail) {
     detail.controls.stream_waiting = false;
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm per control the fake call answers"
+)]
 async fn run_fake_call(
     calls: Arc<Mutex<FakeCalls>>,
     room_id: String,
@@ -285,6 +341,22 @@ async fn run_fake_call(
             }
             Input::Request(CallControlRequest::WatchShare { user_id, watched }) => {
                 watch_share(&calls, &mut detail, user_id, watched);
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::ListDevices) => {
+                record(FakeCallCommand::ListDevices);
+                detail.controls.microphones = FAKE_MICROPHONES.to_vec();
+                detail.controls.cameras = FAKE_CAMERAS.to_vec();
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::ChangeMicrophone(device)) => {
+                record(FakeCallCommand::ChooseMicrophone(device.clone()));
+                detail.controls.microphone_device = device;
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::ChangeCamera(device)) => {
+                record(FakeCallCommand::ChooseCamera(device.clone()));
+                detail.controls.camera_device = device;
                 status.publish_detail(detail.clone());
             }
             Input::Request(other) => {

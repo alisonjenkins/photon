@@ -5,6 +5,7 @@ use iced::widget::{column, row, text};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::rooms::RoomRow;
 
+use crate::device_picker::DevicePickerMsg;
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
 
@@ -75,6 +76,10 @@ pub fn view<'a>(call: &CallVm, open: Option<&RoomRow>) -> Element<'a, Message> {
                     "Camera on"
                 },
                 CallBarMsg::ToggleCamera
+            ),
+            focusable_button(
+                text("Devices"),
+                Message::DevicePicker(DevicePickerMsg::Open)
             ),
             button(
                 if call.local_share.is_some() {

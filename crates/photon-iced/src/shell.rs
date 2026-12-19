@@ -29,6 +29,7 @@ use crate::alerts::Alerts;
 use crate::call_bar::CallBarMsg;
 use crate::cards::{self, CardsMsg};
 use crate::composer::{self, ComposerMsg, Editing, Reply};
+use crate::device_picker::DevicePickerMsg;
 use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
@@ -112,6 +113,8 @@ pub enum Message {
     CallBar(CallBarMsg),
     /// Something on a share prompt.
     Share(ShareMsg),
+    /// Something on the device picker.
+    DevicePicker(DevicePickerMsg),
     /// A join ended: the joined call, or the idle one back with the cause.
     CallJoined(Handoff<Result<Call<Joined>, JoinFailed>>),
     /// A leave ended, and the idle call is back.
@@ -192,6 +195,8 @@ pub struct Shell<C> {
     joined: Option<Call<Joined>>,
     /// The call view-model version the GUI last showed.
     shown_call: Option<u64>,
+    /// The call settings version the GUI last showed.
+    shown_prefs: Option<u64>,
     /// The session view-model version the GUI last showed; `None` before the first copy.
     shown_session: Option<u64>,
     /// The room list and rooms view-model versions the GUI last showed.
@@ -324,6 +329,7 @@ impl<C: PhotonCore> Shell<C> {
             gui: IcedFrontend::new::<C>(),
             session,
             shown_call: None,
+            shown_prefs: None,
             shown_session: None,
             shown_rooms: None,
             shown_rows: None,
@@ -438,6 +444,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::CallBar(message) => self.call_bar(message),
             Message::Share(message) => self.share(message),
+            Message::DevicePicker(message) => self.device_picker(message),
             Message::CallJoined(result) => self.call_joined(&result),
             Message::CallLeft(result) => self.call_left(&result),
             Message::Settings(message) => {
@@ -511,6 +518,7 @@ impl<C: PhotonCore> Shell<C> {
     fn call_left(&mut self, result: &Handoff<Call<Idle>>) -> Task<Message> {
         if let Some(call) = result.take() {
             tracing::info!("left the call");
+            self.gui.device_picker_area().set_open(false);
             self.idle = Some(call);
         } else {
             tracing::warn!("a leave result was delivered twice");
@@ -590,6 +598,33 @@ impl<C: PhotonCore> Shell<C> {
         Task::none()
     }
 
+    /// Do what a press on the device picker asks.
+    fn device_picker(&mut self, message: DevicePickerMsg) -> Task<Message> {
+        match message {
+            DevicePickerMsg::Open => self.open_device_picker(),
+            DevicePickerMsg::Close => self.gui.device_picker_area().set_open(false),
+            DevicePickerMsg::Choose(kind, device) => {
+                if let Some(call) = &self.joined {
+                    self.core.choose_device(call, kind, device);
+                } else {
+                    tracing::debug!("device choice ignored: no call is up");
+                }
+            }
+        }
+        Task::none()
+    }
+
+    /// Show the picker and have the core list the devices; with no call up there is nothing
+    /// to pick for.
+    fn open_device_picker(&mut self) {
+        let Some(call) = &self.joined else {
+            tracing::debug!("device picker ignored: no call is up");
+            return;
+        };
+        self.core.list_devices(call);
+        self.gui.device_picker_area().set_open(true);
+    }
+
     /// Join the call of the room on screen, if nobody is signed out and no call is held.
     fn join_call(&mut self) -> Task<Message> {
         let (Held::SignedIn(session), Some(room)) = (&self.session, self.gui.open_room_id()) else {
@@ -632,6 +667,10 @@ impl<C: PhotonCore> Shell<C> {
                     let request = self.gui.encryption_area().open();
                     tasks.push(self.encryption_call(request));
                 }
+                Event::Open(Surface::DevicePicker) => {
+                    tracing::info!("opening the device picker");
+                    self.open_device_picker();
+                }
                 Event::Open(surface) => {
                     tracing::info!(?surface, "asked for a surface iced does not draw yet");
                     self.notice = Some(not_built(surface));
@@ -652,7 +691,9 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Close the top card, if one is open.
     fn dismiss_card(&mut self) -> Task<Message> {
-        if self.gui.dialogs().is_open() {
+        if self.gui.device_picker_area().is_open() {
+            self.gui.device_picker_area().set_open(false);
+        } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
         } else if self.gui.encryption_area().is_open() {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
@@ -1214,6 +1255,16 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// Copy the call settings into the call area when they changed.
+    fn show_call_prefs(&mut self) {
+        let prefs = self.core.call_prefs();
+        let version = prefs.version();
+        if self.shown_prefs != Some(version) {
+            self.gui.call().show_prefs(&prefs.snapshot());
+            self.shown_prefs = Some(version);
+        }
+    }
+
     /// Copy each view-model the core changed into the GUI.
     #[tracing::instrument(name = "iced.refresh", skip_all)]
     fn refresh(&mut self) {
@@ -1260,6 +1311,7 @@ impl<C: PhotonCore> Shell<C> {
             self.shown_call = Some(version);
             tracing::debug!(version, "showed call");
         }
+        self.show_call_prefs();
         let settings = self.core.settings();
         let version = settings.version();
         if self.shown_settings != Some(version) {

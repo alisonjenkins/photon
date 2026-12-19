@@ -18,6 +18,7 @@ use crate::call::CallArea;
 use crate::call_bar;
 use crate::cards;
 use crate::composer::ComposerArea;
+use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
 use crate::encryption::EncryptionArea;
 use crate::layout::{self, Areas};
@@ -48,6 +49,7 @@ pub struct IcedFrontend {
     screen_share: Unbuilt,
     settings: SettingsArea,
     dialogs: DialogsArea,
+    devices: DevicePickerArea,
     notifications: NoticesArea,
     /// The room on screen, whose call presence and Join button the call area shows.
     open_room: Option<RoomId>,
@@ -73,6 +75,7 @@ impl IcedFrontend {
             screen_share: Unbuilt::default(),
             settings: SettingsArea::default(),
             dialogs: DialogsArea::default(),
+            devices: DevicePickerArea::default(),
             notifications: NoticesArea,
             keymap: Unbuilt::default(),
             profile: ProfileArea::default(),
@@ -165,6 +168,9 @@ impl IcedFrontend {
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
     fn top_card(&self) -> Option<Element<'_, Message>> {
+        if let Some(picker) = self.devices.view(self.call.vm()) {
+            return Some(picker);
+        }
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state());
         }
@@ -211,6 +217,11 @@ impl IcedFrontend {
             return iced::widget::Space::new().into();
         }
         self.composer.view()
+    }
+
+    /// The device picker, for its own messages.
+    pub const fn device_picker_area(&mut self) -> &mut DevicePickerArea {
+        &mut self.devices
     }
 
     /// The create-room and start-chat dialogs.
@@ -360,6 +371,7 @@ impl Frontend for IcedFrontend {
             UserAction::JoinOrLeaveCall => control("call_bar.join_leave"),
             UserAction::ToggleMicrophone => control("call_bar.microphone"),
             UserAction::ToggleCamera => control("call_bar.camera"),
+            UserAction::PickDevice => control("call_bar.devices"),
             UserAction::ToggleScreenShare => control("call_bar.screen_share"),
             UserAction::NextShareAudio => control("call_bar.share_audio"),
             UserAction::FollowActiveTab => control("call_bar.follow_tab"),
@@ -387,7 +399,6 @@ impl Frontend for IcedFrontend {
             | UserAction::CopyPermalink
             | UserAction::OpenLink
             | UserAction::LoadOlder
-            | UserAction::PickDevice
             | UserAction::ToggleObsShare
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
@@ -427,6 +438,7 @@ mod tests {
                 "JoinOrLeaveCall",
                 "ToggleMicrophone",
                 "ToggleCamera",
+                "PickDevice",
                 "ToggleScreenShare",
                 "NextShareAudio",
                 "FollowActiveTab",
