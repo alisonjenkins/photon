@@ -28,6 +28,7 @@ pub mod paths;
 pub mod present;
 pub mod profile;
 pub mod profile_book;
+mod profiles;
 pub mod rail;
 pub mod room_label;
 pub mod room_panel;
@@ -69,6 +70,7 @@ use photon_api::drafts::{
 };
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
+use photon_api::profiles::{ProfileCardVm, ProfilesApi};
 use photon_api::sealed::Sealed;
 use photon_api::session::{
     BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionState,
@@ -92,7 +94,7 @@ use settings::sections::sounds as sounds_page;
 use settings::sections::telemetry as telemetry_page;
 use tracing::Instrument;
 
-use crate::client_port::{CallsPort, RoomsPort, SessionPort};
+use crate::client_port::{CallsPort, ProfilesPort, RoomsPort, SessionPort};
 
 /// The pages whose values the core itself reads: whether notices and sounds go out.
 fn register_core_pages(settings: &SettingsService) {
@@ -122,6 +124,7 @@ pub struct Core<P> {
     rooms: Arc<RoomsShared>,
     drafts: DraftStore,
     mentions: Arc<MentionsShared>,
+    profiles: Arc<profiles::ProfilesShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
     calls_page: Arc<CallsPage>,
@@ -159,6 +162,7 @@ impl<P> Core<P> {
             rooms: Arc::new(RoomsShared::new()),
             drafts: DraftStore::default(),
             mentions: Arc::new(MentionsShared::new()),
+            profiles: Arc::new(profiles::ProfilesShared::new()),
             events,
             account,
             calls_page,
@@ -611,6 +615,46 @@ impl<P> SettingsApi for Core<P> {
     }
 }
 impl<P> SoundsApi for Core<P> {}
+impl<P: ProfilesPort> ProfilesApi for Core<P> {
+    fn profile_card(&self) -> &Observable<Option<ProfileCardVm>> {
+        self.profiles.vm()
+    }
+
+    #[tracing::instrument(name = "profile.open", skip_all)]
+    fn open_profile(
+        &self,
+        session: &Session<SignedIn>,
+        user: UserId,
+        room: Option<RoomId>,
+    ) -> Option<BoxFuture<()>> {
+        let now = web_time::Instant::now();
+        let fetch = self
+            .profiles
+            .open(user.clone(), room, &session.user().user_id, now);
+        let profile = fetch
+            .profile
+            .then(|| self.port.fetch_profile(user.as_str().to_owned()));
+        let mutual = self.port.mutual_rooms(user.as_str().to_owned());
+        let shared = Arc::clone(&self.profiles);
+        let rooms = Arc::clone(&self.rooms);
+        Some(Box::pin(
+            async move {
+                if let Some(profile) = profile {
+                    let answer = profile.await;
+                    shared.profile_arrived(fetch.generation, &user, answer, web_time::Instant::now());
+                }
+                let answer = mutual.await;
+                shared.mutual_arrived(fetch.generation, answer, &rooms.list().snapshot());
+            }
+            .instrument(tracing::info_span!("profile.fetch")),
+        ))
+    }
+
+    #[tracing::instrument(name = "profile.close", skip_all)]
+    fn close_profile(&self) {
+        self.profiles.close();
+    }
+}
 impl<P> StringsApi for Core<P> {
     fn text(id: MessageId) -> &'static str {
         strings::text(id)

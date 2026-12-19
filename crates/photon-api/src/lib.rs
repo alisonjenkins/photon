@@ -19,6 +19,7 @@ pub mod keymap;
 pub mod media;
 pub mod observable;
 pub mod parts;
+pub mod profiles;
 pub mod rooms;
 pub mod session;
 pub mod settings;
