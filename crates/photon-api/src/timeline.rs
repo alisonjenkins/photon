@@ -651,7 +651,9 @@ mod tests {
 
     #[test]
     fn a_fold_keeps_its_summary_out_of_logs() {
-        assert!(!format!("{:?}", fold("s0", 3)).contains("Lace"));
+        let logged = format!("{:?}", fold("s0", 3));
+        assert!(!logged.contains("Lace"), "{logged}");
+        assert!(logged.contains("s0") && logged.contains("len: 3"), "{logged}");
     }
 
     fn row(body: &str) -> TimelineRow {
