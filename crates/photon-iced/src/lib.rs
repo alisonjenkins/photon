@@ -19,6 +19,7 @@ pub mod inert;
 pub mod invite;
 pub mod launch;
 pub mod layout;
+pub mod members;
 pub mod mentions;
 pub mod profile;
 pub mod rail;

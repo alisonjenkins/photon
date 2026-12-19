@@ -15,8 +15,8 @@ use photon_api::capabilities::CanEdit;
 use photon_api::encryption::direct_person;
 use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
-    CallView, ComposerView, EncryptionView, NotYetBuilt, ProfileView, Reason, RoomListView,
-    SettingsView, SignInView, TimelineView,
+    CallView, ComposerView, EncryptionView, MembersView, NotYetBuilt, ProfileView, Reason,
+    RoomListView, SettingsView, SignInView, TimelineView,
 };
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
@@ -104,6 +104,12 @@ pub enum Message {
     ProfileFetched,
     /// Close the profile card.
     CloseProfile,
+    /// Open the open room's member list.
+    OpenMembers,
+    /// The member list's read ended; the core has published what it found.
+    MembersRead,
+    /// Close the member list.
+    CloseMembers,
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
     /// Something on the call stage: a tile or a person's volume menu.
@@ -205,6 +211,7 @@ pub struct Shell<C> {
     shown_thread: Option<u64>,
     shown_settings: Option<u64>,
     shown_profile: Option<u64>,
+    shown_members: Option<u64>,
     /// The mention list version the picker last showed.
     shown_mentions: Option<u64>,
     shown_encryption: Option<u64>,
@@ -334,6 +341,7 @@ impl<C: PhotonCore> Shell<C> {
             shown_thread: None,
             shown_settings: None,
             shown_profile: None,
+            shown_members: None,
             shown_mentions: None,
             shown_encryption: None,
             gate: GateArea::default(),
@@ -462,6 +470,9 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenProfile(user) => self.open_profile(user),
             Message::ProfileFetched => self.profile_changed(false),
             Message::CloseProfile => self.profile_changed(true),
+            Message::OpenMembers => self.open_members(),
+            Message::MembersRead => self.members_changed(false),
+            Message::CloseMembers => self.members_changed(true),
             Message::Stage(message) => self.stage(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
@@ -676,6 +687,8 @@ impl<C: PhotonCore> Shell<C> {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
         } else if self.gui.profile_area().is_open() {
             return self.profile_changed(true);
+        } else if self.gui.members_area().is_open() {
+            return self.members_changed(true);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
         } else {
@@ -1053,6 +1066,33 @@ impl<C: PhotonCore> Shell<C> {
         Task::perform(self.core.open_room(session, room), Message::RoomOpened)
     }
 
+    /// Show the member list as the core now has it, closing it first when `close` is set.
+    fn members_changed(&mut self, close: bool) -> Task<Message> {
+        if close {
+            self.core.close_members();
+        }
+        self.refresh();
+        Task::none()
+    }
+
+    /// Open the open room's member list and run the read that fills it.
+    fn open_members(&mut self) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("member list ignored: nobody is signed in");
+            return Task::none();
+        };
+        let Some(room) = self.core.timeline().snapshot().room.clone() else {
+            tracing::debug!("member list ignored: no room is open");
+            return Task::none();
+        };
+        tracing::info!(%room, "opening member list");
+        let read = self.core.open_members(session, room);
+        self.refresh();
+        read.map_or_else(Task::none, |read| {
+            Task::perform(read, |()| Message::MembersRead)
+        })
+    }
+
     /// Show the profile card as the core now has it, closing it first when `close` is set.
     fn profile_changed(&mut self, close: bool) -> Task<Message> {
         if close {
@@ -1327,6 +1367,15 @@ impl<C: PhotonCore> Shell<C> {
                 .show_profile(card.snapshot().as_ref().as_ref());
             self.shown_profile = Some(version);
             tracing::debug!(version, "showed profile card");
+        }
+        let members = self.core.members();
+        let version = members.version();
+        if self.shown_members != Some(version) {
+            self.gui
+                .members()
+                .show_members(members.snapshot().as_ref().as_ref());
+            self.shown_members = Some(version);
+            tracing::debug!(version, "showed member list");
         }
     }
 }
