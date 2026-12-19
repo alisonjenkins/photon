@@ -9,14 +9,24 @@ fn parse(args: &[&str]) -> Result<Launch, LaunchError> {
 }
 
 #[test]
-fn the_spike_refuses_to_start_without_the_in_memory_back_end() {
-    let result = parse(&[]);
+fn a_bare_launch_opens_the_real_account() {
+    assert_eq!(
+        parse(&[]),
+        Ok(Launch {
+            backend: Backend::Real,
+            exit_after: None
+        })
+    );
+}
 
-    assert!(
-        result
-            .as_ref()
-            .is_err_and(|e| e.to_string().contains("--fake")),
-        "the spike must not reach a real account, and must name the flag to pass: {result:?}"
+#[test]
+fn exit_after_alone_keeps_the_real_account() {
+    assert_eq!(
+        parse(&["--exit-after", "2"]),
+        Ok(Launch {
+            backend: Backend::Real,
+            exit_after: Some(Duration::from_secs(2))
+        })
     );
 }
 
@@ -80,12 +90,12 @@ fn a_bad_exit_after_names_the_value() {
 
 #[test]
 fn an_unknown_argument_is_named() {
-    let result = parse(&["--fake", "--real"]);
+    let result = parse(&["--fake", "--bogus"]);
 
     assert!(
         result
             .as_ref()
-            .is_err_and(|e| e.to_string().contains("--real")),
+            .is_err_and(|e| e.to_string().contains("--bogus")),
         "{result:?}"
     );
 }
