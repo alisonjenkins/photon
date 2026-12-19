@@ -9,6 +9,7 @@
 use std::sync::Arc;
 
 use crate::capabilities::{CanEditRoom, CanModerate, CanRedact};
+use crate::drafts::MentionSpan;
 use crate::ids::{EventId, RoomId, UserId};
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
 use crate::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow};
@@ -33,7 +34,8 @@ pub trait RowParts {
     /// The sender's name, and who they are so their card can be opened from it.
     fn header(&mut self, sender: &str, sender_id: &UserId, time: &str);
     fn quote(&mut self, quote: &str);
-    fn body(&mut self, body: &str, mentions_me: bool);
+    /// The text, with the byte ranges of it that `mentions` people or `@room`, to draw as pills.
+    fn body(&mut self, body: &str, mentions: &[MentionSpan], mentions_me: bool);
     fn attachment(&mut self, attachment: &Attachment);
     fn reactions(&mut self, chips: &[ReactionChip]);
     fn thread(&mut self, link: &ThreadLink);
@@ -64,6 +66,7 @@ impl TimelineRow {
             attachment,
             kind,
             mentions_me,
+            mentions,
         } = self;
         parts.row(id, *kind);
         if let Some(day) = day {
@@ -73,7 +76,7 @@ impl TimelineRow {
         if let Some(quote) = quote {
             parts.quote(quote);
         }
-        parts.body(body, *mentions_me);
+        parts.body(body, mentions, *mentions_me);
         if let Some(attachment) = attachment {
             parts.attachment(attachment);
         }
@@ -219,6 +222,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::drafts::MentionTarget;
 
     /// Records each call by name.
     #[derive(Default)]
@@ -237,8 +241,13 @@ mod tests {
         fn quote(&mut self, quote: &str) {
             self.0.push(format!("quote {quote}"));
         }
-        fn body(&mut self, body: &str, mentions_me: bool) {
-            self.0.push(format!("body {body} {mentions_me}"));
+        fn body(&mut self, body: &str, mentions: &[MentionSpan], mentions_me: bool) {
+            let pills: Vec<_> = mentions
+                .iter()
+                .map(|m| format!("{}..{}", m.start, m.end))
+                .collect();
+            self.0
+                .push(format!("body {body} [{}] {mentions_me}", pills.join(" ")));
         }
         fn attachment(&mut self, attachment: &Attachment) {
             let name = match attachment {
@@ -287,6 +296,7 @@ mod tests {
             attachment: None,
             kind: RowKind::Message,
             mentions_me: false,
+            mentions: Arc::from([]),
         }
     }
 
@@ -303,7 +313,7 @@ mod tests {
             [
                 "row a Message",
                 "header Alice @alice:example.org 09:30",
-                "body hello false",
+                "body hello [] false",
                 "actions event=false editable=false redact=false",
             ]
         );
@@ -334,6 +344,11 @@ mod tests {
                 key: Arc::from("k"),
             }),
             mentions_me: true,
+            mentions: Arc::from([MentionSpan {
+                start: 0,
+                end: 5,
+                target: MentionTarget::Room,
+            }]),
             ..plain()
         };
         assert_eq!(
@@ -343,7 +358,7 @@ mod tests {
                 "day Tuesday",
                 "header Alice @alice:example.org 09:30",
                 "quote Bob: lunch?",
-                "body hello true",
+                "body hello [0..5] true",
                 "attachment a.txt",
                 "reactions 1",
                 "thread 2 replies",
