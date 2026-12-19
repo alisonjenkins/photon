@@ -2,9 +2,9 @@
 
 use iced::Element;
 use iced::widget::{column, row, scrollable, text};
-use photon_api::frontend::TimelineView;
 use photon_api::UserId;
 use photon_api::drafts::MentionSpan;
+use photon_api::frontend::TimelineView;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineVm};
 
