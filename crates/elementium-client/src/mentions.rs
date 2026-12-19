@@ -199,16 +199,37 @@ pub fn kept_mentions(
     mentioned: &[OwnedUserId],
     room: bool,
 ) -> Vec<Mention> {
-    let mut kept: Vec<Mention> = Vec::new();
     let links = formatted.map(user_links).unwrap_or_default();
+    let mentioned_links = links
+        .into_iter()
+        .filter(|(user_id, _)| mentioned.contains(user_id));
+    place_mentions(new_body, mentioned_links, room)
+}
+
+/// The mentions to draw in a received message's `body`: each person its `formatted` body
+/// links, at the first free place the link's text stands as a whole word, and the first free
+/// `@room` when the message notifies the `room`. Sorted by place.
+#[must_use]
+pub fn incoming_mentions(body: &str, formatted: Option<&str>, room: bool) -> Vec<Mention> {
+    let links = formatted.map(user_links).unwrap_or_default();
+    place_mentions(body, links, room)
+}
+
+/// Each linked person at the first free place its link text stands as a whole word in `body`,
+/// and the first free `@room` when `room`. Sorted by place.
+fn place_mentions(
+    body: &str,
+    links: impl IntoIterator<Item = (OwnedUserId, String)>,
+    room: bool,
+) -> Vec<Mention> {
+    let mut placed: Vec<Mention> = Vec::new();
+    let free = |placed: &[Mention], (start, end): (usize, usize)| {
+        placed.iter().all(|p| end <= p.start || start >= p.end)
+    };
     for (user_id, text) in links {
-        if !mentioned.contains(&user_id) {
-            continue;
-        }
-        let place = whole_word_places(new_body, &text)
-            .find(|&(start, end)| kept.iter().all(|k| end <= k.start || start >= k.end));
+        let place = whole_word_places(body, &text).find(|&range| free(&placed, range));
         if let Some((start, end)) = place {
-            kept.push(Mention {
+            placed.push(Mention {
                 target: MentionTarget::User(user_id.to_string()),
                 start,
                 end,
@@ -216,18 +237,17 @@ pub fn kept_mentions(
         }
     }
     if room {
-        let place = whole_word_places(new_body, ROOM_TEXT)
-            .find(|&(start, end)| kept.iter().all(|k| end <= k.start || start >= k.end));
+        let place = whole_word_places(body, ROOM_TEXT).find(|&range| free(&placed, range));
         if let Some((start, end)) = place {
-            kept.push(Mention {
+            placed.push(Mention {
                 target: MentionTarget::Room,
                 start,
                 end,
             });
         }
     }
-    kept.sort_by_key(|mention| mention.start);
-    kept
+    placed.sort_by_key(|mention| mention.start);
+    placed
 }
 
 /// The links to users in an HTML body, in document order: whom each names and its text.
@@ -306,7 +326,7 @@ fn whole_word_places<'a>(
 mod tests {
     use matrix_sdk::ruma::{OwnedUserId, owned_user_id};
 
-    use super::{Mention, MentionTarget, kept_mentions};
+    use super::{Mention, MentionTarget, incoming_mentions, kept_mentions};
 
     const ALICE_LINK: &str = "<a href=\"https://matrix.to/#/@alice:example.org\">Alice</a>";
     const BOB_LINK: &str = "<a href=\"https://matrix.to/#/@bob:example.org\">Bob</a>";
@@ -437,6 +457,52 @@ mod tests {
                 start: 0,
                 end: 5,
             }]
+        );
+    }
+
+    #[test]
+    fn a_received_message_draws_each_person_it_links() {
+        let body = "hi Alice and Bob";
+        let html = format!("hi {ALICE_LINK} and {BOB_LINK}");
+        assert_eq!(
+            incoming_mentions(body, Some(&html), false),
+            vec![
+                at("@alice:example.org", body, 0, "Alice"),
+                at("@bob:example.org", body, 0, "Bob"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_received_link_whose_text_is_not_in_the_body_draws_nothing() {
+        let html = format!("hi {ALICE_LINK}");
+        assert!(incoming_mentions("hi there", Some(&html), false).is_empty());
+        assert!(incoming_mentions("hi Alicea", Some(&html), false).is_empty());
+    }
+
+    #[test]
+    fn a_received_room_mention_is_drawn_only_when_the_room_is_notified() {
+        assert!(incoming_mentions("ping @room", None, false).is_empty());
+        assert_eq!(
+            incoming_mentions("ping @room", None, true),
+            vec![Mention {
+                target: MentionTarget::Room,
+                start: 5,
+                end: 10,
+            }]
+        );
+    }
+
+    #[test]
+    fn the_same_name_linked_twice_draws_two_pills() {
+        let body = "Alice, Alice!";
+        let html = format!("{ALICE_LINK}, {ALICE_LINK}!");
+        assert_eq!(
+            incoming_mentions(body, Some(&html), false),
+            vec![
+                at("@alice:example.org", body, 0, "Alice"),
+                at("@alice:example.org", body, 5, "Alice"),
+            ]
         );
     }
 }

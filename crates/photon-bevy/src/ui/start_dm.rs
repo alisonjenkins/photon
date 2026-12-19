@@ -121,6 +121,7 @@ fn open_dialog(
         || panels.sign_out
         || panels.delete_confirm
         || panels.image_viewer
+        || panels.profile
         || panels.emoji_picker
     {
         return;

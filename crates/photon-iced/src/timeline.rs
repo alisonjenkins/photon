@@ -2,8 +2,9 @@
 
 use iced::Element;
 use iced::widget::{column, row, scrollable, text};
-use photon_api::frontend::TimelineView;
 use photon_api::UserId;
+use photon_api::drafts::MentionSpan;
+use photon_api::frontend::TimelineView;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineVm};
 
@@ -76,7 +77,7 @@ impl RowParts for RowLines<'_> {
         self.push(text(quote.to_owned()).size(12));
     }
 
-    fn body(&mut self, body: &str, _mentions_me: bool) {
+    fn body(&mut self, body: &str, _mentions: &[MentionSpan], _mentions_me: bool) {
         self.push(text(body.to_owned()));
     }
 
@@ -141,6 +142,7 @@ mod tests {
             attachment: None,
             kind: RowKind::Message,
             mentions_me: false,
+            mentions: Arc::from([]),
         }
     }
 

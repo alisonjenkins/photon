@@ -360,6 +360,7 @@ fn open_picker(
         || panels.sign_out
         || panels.delete_confirm
         || panels.image_viewer
+        || panels.profile
     {
         return;
     }

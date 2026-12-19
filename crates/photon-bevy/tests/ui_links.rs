@@ -72,6 +72,7 @@ fn message(id: &str, body: &str) -> TimelineItem {
             reactions: Vec::new(),
             edited: false,
             highlighted: false,
+            mentions: Vec::new(),
         })),
     }
 }

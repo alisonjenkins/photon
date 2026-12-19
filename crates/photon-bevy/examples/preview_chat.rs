@@ -10,6 +10,7 @@
 //! to one message, so the composer shows its "Replying to" pill. With `PREVIEW_EDIT=1` it starts
 //! editing one message, so the composer holds its text under an "Editing" pill. With
 //! `PREVIEW_DELETE=1` it asks to delete one message, so the delete card shows. With
+//! `PREVIEW_PROFILE=1` it opens Ada's profile card, as a click on her name would. With
 //! `PREVIEW_EMOJI=1` it opens the emoji picker on one message. With `PREVIEW_SETTINGS=calls` it
 //! opens the settings screen on that page. With
 //! `PREVIEW_MEDIA=1` the room ends with a picture and a file; adding `PREVIEW_SAVE=1` saves the
@@ -58,6 +59,7 @@ use photon_bevy::ui::delete::DeleteRequested;
 use photon_bevy::ui::edit::EditRequested;
 use photon_bevy::ui::emoji_picker::OpenEmojiPickerRequested;
 use photon_bevy::ui::files::SaveFileRequested;
+use photon_bevy::ui::profile::ProfileClicked;
 use photon_bevy::ui::focus::OpenPanels;
 use photon_bevy::ui::image_viewer::OpenImageRequested;
 use photon_bevy::ui::reply::ReplyRequested;
@@ -162,6 +164,7 @@ fn message(index: u64, from: &str, body: &str) -> TimelineItem {
             reactions: Vec::new(),
             edited: false,
             highlighted: false,
+            mentions: Vec::new(),
         })),
     }
 }
@@ -443,6 +446,7 @@ fn client() -> FakeClient {
         .with_account(USER, PASSWORD)
         .with_room(room("!general:example.org", "General", 0), conversation())
         .with_members("!general:example.org", general_members())
+        .with_profile("@ada:example.org", ada_profile())
         .with_room(
             with_avatar(room("!design:example.org", "Design", 4), AVATARS[1].0),
             vec![],
@@ -488,6 +492,25 @@ fn client() -> FakeClient {
             ),
             vec![],
         )
+}
+
+/// What Ada's profile holds, so `PREVIEW_PROFILE` shows every field the card draws.
+fn ada_profile() -> serde_json::Map<String, serde_json::Value> {
+    [
+        ("displayname", serde_json::json!("Ada")),
+        (
+            "org.matrix.msc4426.status",
+            serde_json::json!({ "emoji": "🎧", "text": "listening" }),
+        ),
+        (
+            "com.alisonjenkins.photon.about",
+            serde_json::json!("Writes the release notes. Ask me about the build."),
+        ),
+        ("m.tz", serde_json::json!("Europe/London")),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_owned(), value))
+    .collect()
 }
 
 /// Who is in General, for the `@` mention list.
@@ -692,6 +715,31 @@ fn ask_to_delete(
         return;
     }
     requests.write(DeleteRequested { event_id });
+    *asked = true;
+}
+
+/// Opens Ada's profile card once one of her messages is on screen, as a click on her name would.
+// Bevy systems take their parameters by value.
+#[allow(clippy::needless_pass_by_value)]
+fn open_a_profile(
+    view: Res<TimelineView>,
+    mut asked: Local<bool>,
+    mut clicks: MessageWriter<ProfileClicked>,
+) {
+    if *asked {
+        return;
+    }
+    let Some(user_id) = view
+        .rows
+        .iter()
+        .filter_map(|row| row.sender_id.as_ref())
+        .find(|id| id.as_str() == "@ada:example.org")
+    else {
+        return;
+    };
+    clicks.write(ProfileClicked {
+        user_id: user_id.clone(),
+    });
     *asked = true;
 }
 
@@ -1200,6 +1248,9 @@ fn main() -> AppExit {
     }
     if std::env::var_os("PREVIEW_DELETE").is_some() {
         app.add_systems(Update, ask_to_delete.after(open_first_room));
+    }
+    if std::env::var_os("PREVIEW_PROFILE").is_some() {
+        app.add_systems(Update, open_a_profile.after(open_first_room));
     }
     if std::env::var_os("PREVIEW_EMOJI").is_some() {
         app.add_systems(Update, open_the_picker.after(open_first_room));
