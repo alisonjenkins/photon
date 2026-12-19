@@ -12,21 +12,8 @@ use elementium_platform::BoxFuture;
 
 use crate::client_port::Password;
 
-/// Why the vault did not do what was asked. The messages are what the user reads, so they
-/// say what to do; the cause behind a [`VaultError::Storage`] is logged by the port.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum VaultError {
-    #[error("That passphrase does not open the saved sign-in. Try again.")]
-    WrongPassphrase,
-    #[error("A saved sign-in already exists. Enter its passphrase.")]
-    AlreadyExists,
-    #[error("There is no saved sign-in. Choose a passphrase to create one.")]
-    Missing,
-    #[error("The saved sign-in is damaged. Forget it to start again.")]
-    Damaged,
-    #[error("The browser would not let Photon reach its storage.")]
-    Storage,
-}
+// The prompt's plain data lives in `photon-api`, where a GUI can name it.
+pub use photon_api::vault::{GateError, Mode, PromptFields, PromptView, Stage, VaultError, Work};
 
 /// The store behind the prompt. Each call takes the passphrase by value and drops it when the
 /// call is done.
@@ -42,48 +29,6 @@ pub trait VaultPort: Send + Sync {
 
     /// Delete the store and everything in it.
     fn forget(&self) -> BoxFuture<'static, Result<(), VaultError>>;
-}
-
-/// Which question the prompt asks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
-    /// First run: choose a passphrase and repeat it.
-    Create,
-    /// A later run: enter the passphrase chosen before.
-    Unlock,
-}
-
-/// What the user is waiting for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Work {
-    Opening(Mode),
-    Forgetting,
-}
-
-/// Where the prompt stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stage {
-    /// Asking the store whether one exists.
-    Checking,
-    /// The store could not be asked; [`Gate::retry`] asks again.
-    Unavailable,
-    /// Waiting for the user's passphrase.
-    Ask(Mode),
-    /// A store call is running.
-    Working(Work),
-    /// The store is open; the app goes on to sign in.
-    Open,
-}
-
-/// What is wrong with the latest attempt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum GateError {
-    #[error("Enter a passphrase.")]
-    Empty,
-    #[error("The two passphrases are not the same.")]
-    Mismatch,
-    #[error(transparent)]
-    Vault(#[from] VaultError),
 }
 
 /// A passphrase to hand to the store.
@@ -122,6 +67,16 @@ impl Gate {
     pub const fn new() -> Self {
         Self {
             stage: Stage::Checking,
+            error: None,
+            restore_taken: false,
+        }
+    }
+
+    /// A gate with nothing to ask: the store is open already, as where there is no gate.
+    #[must_use]
+    pub const fn passed() -> Self {
+        Self {
+            stage: Stage::Open,
             error: None,
             restore_taken: false,
         }
@@ -190,8 +145,11 @@ impl Gate {
     ///
     /// Both texts go into [`Password`]s first, so every early return wipes them.
     pub fn submit(&mut self, passphrase: String, confirm: String) -> Option<Attempt> {
-        let passphrase = Password::new(passphrase);
-        let confirm = Password::new(confirm);
+        self.submit_secret(Password::new(passphrase), &Password::new(confirm))
+    }
+
+    /// [`Gate::submit`] for texts that already are [`Password`]s, so no plain copy is made.
+    pub fn submit_secret(&mut self, passphrase: Password, confirm: &Password) -> Option<Attempt> {
         let Stage::Ask(mode) = self.stage else {
             return None;
         };
@@ -261,30 +219,6 @@ impl Gate {
             }
         }
     }
-}
-
-/// Which text fields the prompt shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PromptFields {
-    None,
-    /// The passphrase alone.
-    Passphrase,
-    /// The passphrase and its repeat.
-    PassphraseAndConfirm,
-}
-
-/// What the prompt shows for a stage, as plain data.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PromptView {
-    pub title: &'static str,
-    pub body: &'static str,
-    /// The latest problem, or empty.
-    pub error: String,
-    pub fields: PromptFields,
-    /// The label of the main button, when there is one.
-    pub submit: Option<&'static str>,
-    pub offers_forget: bool,
-    pub offers_retry: bool,
 }
 
 /// What to show for `gate`.

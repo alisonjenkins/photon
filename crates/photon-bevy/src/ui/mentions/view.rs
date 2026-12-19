@@ -5,7 +5,10 @@
 use bevy::picking::events::{PointerClick, PointerEnter};
 use bevy::prelude::*;
 
-use photon_api::drafts::MentionCandidate;
+use photon_api::drafts::{MentionCandidate, MentionTarget, ROOM_MENTION};
+
+/// The line under `@room` in the list, in place of a user id.
+const ROOM_MENTION_HINT: &str = "Notify everyone in this room";
 
 use super::{MAX_ROWS, MentionPicker, MentionsSet, PickMention};
 use crate::ui::avatars::{AvatarImage, AvatarSystems, picture_layer};
@@ -237,11 +240,12 @@ fn show_list(
         let Some(candidate) = shown else {
             continue;
         };
-        let user_id = candidate.user.as_str();
-        let id_line = if &*candidate.name == user_id {
-            String::new()
-        } else {
-            user_id.to_owned()
+        let (user_id, id_line) = match &candidate.target {
+            MentionTarget::Room => (ROOM_MENTION, ROOM_MENTION_HINT.to_owned()),
+            MentionTarget::User(user) if *candidate.name == *user.as_str() => {
+                (user.as_str(), String::new())
+            }
+            MentionTarget::User(user) => (user.as_str(), user.as_str().to_owned()),
         };
         for child in children.iter() {
             if let Ok((disc_children, mut disc)) = discs.get_mut(child) {

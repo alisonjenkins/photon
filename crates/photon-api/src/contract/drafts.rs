@@ -2,7 +2,7 @@
 //! field.
 
 use super::{Contract, Failures, expect_eq};
-use crate::drafts::{DraftEdit, DraftError, DraftsApi, MentionSpan};
+use crate::drafts::{DraftEdit, DraftError, DraftsApi, MentionSpan, MentionTarget};
 use crate::{DraftId, UserId};
 
 /// A core to test, plus the user ids only the core can build.
@@ -61,7 +61,7 @@ fn mention<C: DraftsSubject>(subject: &C, start: usize, end: usize) -> MentionSp
     MentionSpan {
         start,
         end,
-        user: subject.user("bob"),
+        target: MentionTarget::User(subject.user("bob")),
     }
 }
 

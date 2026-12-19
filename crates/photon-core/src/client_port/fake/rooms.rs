@@ -49,6 +49,7 @@ impl RoomsPort for FakePort {
         &self,
         room_id: String,
     ) -> BoxFuture<'static, Result<OpenedRoom, ClientPortError>> {
+        self.log_request("open_room");
         let client = self.client.clone();
         let timeline = Arc::clone(&self.timeline);
         let held = self.open_gate.enter();

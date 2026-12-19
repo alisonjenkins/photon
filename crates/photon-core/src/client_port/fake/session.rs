@@ -13,6 +13,7 @@ impl SessionPort for FakePort {
         &self,
         request: PasswordSignIn,
     ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        self.log_request("sign_in_password");
         let client = self.client.clone();
         Box::pin(async move {
             client
@@ -27,6 +28,7 @@ impl SessionPort for FakePort {
         &self,
         _request: SsoSignIn,
     ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        self.log_request("sign_in_sso");
         let client = self.client.clone();
         Box::pin(async move {
             client
@@ -62,6 +64,7 @@ impl SessionPort for FakePort {
     }
 
     fn sign_out(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("sign_out");
         let client = self.client.clone();
         Box::pin(async move {
             client
