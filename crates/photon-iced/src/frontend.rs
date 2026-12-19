@@ -3,7 +3,6 @@
 //! Each spike task replaces one area's `Unsupported<NotYetBuilt>` here with the real view.
 
 use iced::Element;
-use iced::widget::{column, row};
 use photon_api::Frontend;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
@@ -11,7 +10,11 @@ use photon_api::frontend::{
     RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
 
+use crate::banner::BannerArea;
 use crate::call::CallArea;
+use crate::cards;
+use crate::layout::{self, Areas};
+use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
 use crate::shell::Message;
@@ -24,7 +27,9 @@ type Unbuilt = Unsupported<NotYetBuilt>;
 /// The iced GUI: the latest view-model of every area it draws, for `view()` to render.
 #[derive(Debug, Default)]
 pub struct IcedFrontend {
+    banner: BannerArea,
     sign_in: SignInArea,
+    rail: RailArea,
     room_list: RoomListArea,
     timeline: TimelineArea,
     composer: Unbuilt,
@@ -93,14 +98,31 @@ impl IcedFrontend {
     /// Every built area, from the latest view-models it was shown.
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
-        column![
-            self.sign_in.view(),
-            row![self.room_list.view(), self.timeline.view()].spacing(16),
-            self.call.view(),
-            self.settings.view(),
-        ]
-        .spacing(8)
-        .into()
+        let card = self.top_card();
+        let base = layout::arrange(Areas {
+            banner: self.banner.view(),
+            sign_in: self.sign_in.view(),
+            rail: self.rail.view(),
+            rooms: self.room_list.view(),
+            timeline: self.timeline.view(),
+            stage: self.call.view(),
+            settings: if card.is_some() {
+                iced::widget::Space::new().into()
+            } else {
+                self.settings.view()
+            },
+        });
+        cards::layer(base, card)
+    }
+
+    /// The card in front, if one is open. A lane that adds a card adds its area here.
+    fn top_card(&self) -> Option<Element<'_, Message>> {
+        self.settings.is_open().then(|| self.settings.view())
+    }
+
+    /// The sync-lost banner, for the shell to feed.
+    pub const fn banner_area(&mut self) -> &mut BannerArea {
+        &mut self.banner
     }
 
     /// The settings screen, for its own messages.

@@ -15,6 +15,7 @@ use crate::session::SessionApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
+use crate::strings::StringsApi;
 use crate::timeline::TimelineApi;
 use crate::vault::VaultApi;
 
@@ -41,6 +42,7 @@ pub trait PhotonCore:
     + ShareApi
     + SettingsApi
     + SoundsApi
+    + StringsApi
     + KeymapApi
     + EventsApi
 {
@@ -57,6 +59,7 @@ impl<T> PhotonCore for T where
         + ShareApi
         + SettingsApi
         + SoundsApi
+        + StringsApi
         + KeymapApi
         + EventsApi
         + VaultApi
@@ -340,6 +343,11 @@ mod tests {
         }
     }
     impl SoundsApi for Fake {}
+    impl StringsApi for Fake {
+        fn text(_: crate::strings::MessageId) -> &'static str {
+            ""
+        }
+    }
     impl KeymapApi for Fake {}
     impl crate::vault::VaultApi for Fake {
         fn vault(&self) -> &crate::Observable<crate::vault::VaultVm> {

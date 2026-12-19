@@ -18,6 +18,7 @@ use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOu
 use photon_api::{Frontend, PhotonCore, RoomId};
 
 use crate::IcedFrontend;
+use crate::cards::{self, CardsMsg};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::settings::SettingsMsg;
 use crate::sign_in::Field;
@@ -53,6 +54,8 @@ pub enum Message {
     FocusPrevious,
     /// Something on the settings screen.
     Settings(SettingsMsg),
+    /// Something on the cards layer.
+    Cards(CardsMsg),
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -259,6 +262,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.edit_setting(message);
                 self.take_events()
             }
+            Message::Cards(CardsMsg::Dismiss) => {
+                self.dismiss_card();
+                Task::none()
+            }
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::RoomOpened(result) => {
@@ -300,6 +307,13 @@ impl<C: PhotonCore> Shell<C> {
             }
         }
         Task::batch(tasks)
+    }
+
+    /// Close the top card, if one is open.
+    fn dismiss_card(&mut self) {
+        if self.gui.settings_area().is_open() {
+            self.edit_setting(SettingsMsg::Toggle);
+        }
     }
 
     /// Hand a settings-screen message to the screen, and any edit it makes to the core.
@@ -381,6 +395,7 @@ impl<C: PhotonCore> Shell<C> {
         Subscription::batch([
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
+            iced::keyboard::listen().filter_map(cards::escape_key),
         ])
     }
 

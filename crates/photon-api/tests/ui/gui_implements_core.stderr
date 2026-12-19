@@ -25,9 +25,9 @@ error[E0046]: not all trait items implemented, missing: `start_screen_share`, `s
    = help: implement the missing item: `fn set_follow_active_tab(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>, _: bool) { todo!() }`
 
 error[E0277]: the trait bound `Gui: photon_api::core_api::private::Sealed` is not satisfied
-  --> tests/ui/gui_implements_core.rs:61:21
+  --> tests/ui/gui_implements_core.rs:62:21
    |
-61 | impl PhotonCore for Gui {}
+62 | impl PhotonCore for Gui {}
    |                     ^^^ unsatisfied trait bound
    |
 help: the trait `photon_api::core_api::private::Sealed` is not implemented for `Gui`
