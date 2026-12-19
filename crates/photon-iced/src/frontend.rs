@@ -16,6 +16,7 @@ use crate::alerts::NoticesArea;
 use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::cards;
+use crate::dialogs::DialogsArea;
 use crate::encryption::EncryptionArea;
 use crate::layout::{self, Areas};
 use crate::mentions::MentionPicker;
@@ -43,6 +44,7 @@ pub struct IcedFrontend {
     call: CallArea,
     screen_share: Unbuilt,
     settings: SettingsArea,
+    dialogs: DialogsArea,
     notifications: NoticesArea,
     keymap: Unbuilt,
     profile: ProfileArea,
@@ -65,6 +67,7 @@ impl IcedFrontend {
             call: CallArea::default(),
             screen_share: Unbuilt::default(),
             settings: SettingsArea::default(),
+            dialogs: DialogsArea::default(),
             notifications: NoticesArea,
             keymap: Unbuilt::default(),
             profile: ProfileArea::default(),
@@ -148,6 +151,9 @@ impl IcedFrontend {
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
     fn top_card(&self) -> Option<Element<'_, Message>> {
+        if self.dialogs.is_open() {
+            return self.dialogs.card(self.room_list.state());
+        }
         if self.encryption.is_open() {
             return Some(self.encryption.view());
         }
@@ -171,6 +177,17 @@ impl IcedFrontend {
     fn open_room(&self) -> Element<'_, Message> {
         crate::invite::card(self.room_list.rows(), self.room_list.state())
             .unwrap_or_else(|| self.timeline.view())
+    }
+
+    /// The create-room and start-chat dialogs.
+    #[must_use]
+    pub const fn dialogs(&self) -> &DialogsArea {
+        &self.dialogs
+    }
+
+    /// The dialogs, for their own messages.
+    pub const fn dialogs_area(&mut self) -> &mut DialogsArea {
+        &mut self.dialogs
     }
 
     /// The room list, for what the shell does with its rows.

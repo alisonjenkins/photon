@@ -13,8 +13,9 @@
 use iced::Element;
 use iced::widget::{Column, Row, column, text, text_input};
 use photon_api::encryption::{
-    DirectPerson,     BackupStatus, EncryptionStatus, EncryptionVm, OlderHistory, RecoveryBusy, RecoveryKey,
-    RecoveryStatus, VerificationCommand, VerificationSession, VerificationState, VerifyWith,
+    BackupStatus, DirectPerson, EncryptionStatus, EncryptionVm, OlderHistory, RecoveryBusy,
+    RecoveryKey, RecoveryStatus, VerificationCommand, VerificationSession, VerificationState,
+    VerifyWith,
 };
 use photon_api::frontend::EncryptionView;
 use photon_api::strings::MessageId;
