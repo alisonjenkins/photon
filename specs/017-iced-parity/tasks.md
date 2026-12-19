@@ -104,7 +104,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 
 ## Phase 6: Layout (part of parity)
 
-- [ ] T061 [P] [US2] Resizable panels, hide the room list, narrow and portrait layouts with the rooms drawer (rows 20, 21)
+- [x] T061 [P] [US2] Resizable panels, hide the room list, narrow and portrait layouts with the rooms drawer (rows 20, 21)
 
 ## Phase 7: Watch party (US5)
 

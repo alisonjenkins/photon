@@ -14,6 +14,9 @@ elementium-platform = { workspace = true }
 # the two never meet (spec 016, research R14).
 iced = { version = "0.14", features = ["tokio", "advanced"] }
 thiserror = { workspace = true }
+# The saved panel sizes (src/panels.rs).
+serde = { workspace = true }
+serde_json = { workspace = true }
 tracing = { workspace = true }
 # For the spike bin only: the real core over one of the back-ends below.
 photon-core = { workspace = true, optional = true }
@@ -46,8 +49,6 @@ photon-core = { workspace = true, features = ["fake"] }
 elementium-client = { path = "../elementium-client", features = ["fake"] }
 # Builds pictures and GPU leases for the call area's frame sink.
 elementium-types = { workspace = true }
-# Profile fields for the fake client, as a server returns them.
-serde_json = { workspace = true }
 
 [[test]]
 name = "action_coverage"

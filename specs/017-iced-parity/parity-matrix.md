@@ -45,8 +45,8 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 17 | Accept or decline an invite | `ui/invite` | API | – | T033 |
 | 18 | Create a room dialog | `ui/create_room` | API | – | T033 |
 | 19 | Start a DM dialog | `ui/start_dm` | API | – | T033 |
-| 20 | Resize panels, hide the room list | `ui/panel_sizes` | Bevy | – | T061 |
-| 21 | Narrow and portrait layouts, rooms drawer | `ui/layout`, `ui/fit` | Bevy | – | T061 |
+| 20 | Resize panels, hide the room list | `ui/panel_sizes` | Bevy | done | T061 |
+| 21 | Narrow and portrait layouts, rooms drawer | `ui/layout`, `ui/fit` | Bevy | done | T061 |
 
 ## Timeline
 
