@@ -5,6 +5,7 @@ use std::sync::Arc;
 use iced::Element;
 use iced::widget::{button, column, mouse_area, row, scrollable, text};
 use photon_api::capabilities::{CanEdit, CanRedact};
+use photon_api::drafts::MentionSpan;
 use photon_api::{EventId, UserId};
 use photon_api::frontend::TimelineView;
 use photon_api::parts::{RowActions, RowParts};
@@ -276,7 +277,7 @@ impl RowParts for RowLines<'_> {
         self.push(text(quote.to_owned()).size(12));
     }
 
-    fn body(&mut self, body: &str, _mentions_me: bool) {
+    fn body(&mut self, body: &str, _mentions: &[MentionSpan], _mentions_me: bool) {
         if self.bar_open {
             self.body = Some(Arc::from(body));
         }
@@ -402,6 +403,7 @@ mod tests {
             attachment: None,
             kind: RowKind::Message,
             mentions_me: false,
+            mentions: Arc::from([]),
         }
     }
 

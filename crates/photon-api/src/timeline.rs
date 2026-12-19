@@ -421,6 +421,9 @@ pub struct TimelineRow {
     pub kind: RowKind,
     /// Someone else's message that mentions the user.
     pub mentions_me: bool,
+    /// The people and `@room` the body mentions, to draw as pills: byte ranges of `body`,
+    /// sorted and apart.
+    pub mentions: Arc<[MentionSpan]>,
 }
 
 // Message text stays out of logs: a derived `Debug` would print `body` and `quote`.
@@ -555,6 +558,7 @@ mod tests {
             attachment: None,
             kind: RowKind::Message,
             mentions_me: false,
+            mentions: Arc::from([]),
         }
     }
 
