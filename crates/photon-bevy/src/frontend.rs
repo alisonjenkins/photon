@@ -267,6 +267,7 @@ impl Frontend for BevyFrontend {
                 ControlId::new("call.tile_menu"),
                 ControlId::new("call.tile_menu.volume"),
             ),
+            UserAction::OpenProfile => control("timeline.sender"),
             UserAction::StartVerification => WayIn::Shortcut(Chord::VerifyDevice),
             UserAction::AnswerVerification => control("verification.answer"),
             UserAction::SetUpRecovery => WayIn::Shortcut(Chord::Recovery),
