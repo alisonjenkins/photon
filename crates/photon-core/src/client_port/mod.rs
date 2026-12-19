@@ -123,6 +123,9 @@ pub enum ClientPortError {
     BrowserNotOpened,
     #[error("The sign-in in your browser did not finish in time. Try again.")]
     SsoTimedOut,
+    /// The user closed the sign-in window (the browser build's pop-up) before it finished.
+    #[error("The sign-in was cancelled.")]
+    SsoCancelled,
     #[error("There is no saved session. Sign in with your password.")]
     NoSavedSession,
     #[error(
