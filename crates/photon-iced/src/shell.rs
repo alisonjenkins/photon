@@ -10,13 +10,13 @@ use std::time::Instant;
 use elementium_platform::ui_wake;
 use iced::widget::{column, text};
 use iced::{Element, Subscription, Task};
-use photon_api::calls::{Call, Joined};
+use photon_api::calls::{Call, Idle, JoinFailed, Joined};
 use photon_api::capabilities::CanEdit;
 use photon_api::encryption::direct_person;
 use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
-    ComposerView, EncryptionView, NotYetBuilt, ProfileView, Reason, RoomListView, SettingsView,
-    SignInView, TimelineView,
+    CallView, ComposerView, EncryptionView, NotYetBuilt, ProfileView, Reason, RoomListView,
+    SettingsView, SignInView, TimelineView,
 };
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
@@ -26,8 +26,10 @@ use photon_api::{DraftId, EventId, Frontend, Millis, PhotonCore, RoomId, UserId}
 
 use crate::IcedFrontend;
 use crate::alerts::Alerts;
+use crate::call_bar::CallBarMsg;
 use crate::cards::{self, CardsMsg};
 use crate::composer::{self, ComposerMsg, Editing, Reply};
+use crate::device_picker::DevicePickerMsg;
 use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
@@ -35,6 +37,7 @@ use crate::image_viewer::{ViewerMsg, ViewerRequest, viewer_key};
 use crate::media::FilesMsg;
 use crate::mentions::MentionMsg;
 use crate::settings::SettingsMsg;
+use crate::share::ShareMsg;
 use crate::sign_in::Field;
 use crate::stage::{StageMsg, VolumeChange};
 use crate::timeline::{TimelineMsg, TimelineRequest};
@@ -112,6 +115,16 @@ pub enum Message {
     Viewer(ViewerMsg),
     /// Saving a message's file, or a save that ended.
     Files(FilesMsg),
+    /// Something in the call bar.
+    CallBar(CallBarMsg),
+    /// Something on a share prompt.
+    Share(ShareMsg),
+    /// Something on the device picker.
+    DevicePicker(DevicePickerMsg),
+    /// A join ended: the joined call, or the idle one back with the cause.
+    CallJoined(Handoff<Result<Call<Joined>, JoinFailed>>),
+    /// A leave ended, and the idle call is back.
+    CallLeft(Handoff<Call<Idle>>),
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -182,6 +195,14 @@ pub struct Shell<C> {
     core: Arc<C>,
     gui: IcedFrontend,
     session: Held,
+    /// The idle call a join starts from; `None` while a call is joined or a join or leave runs.
+    idle: Option<Call<Idle>>,
+    /// The call this window is in; `None` while not in one.
+    joined: Option<Call<Joined>>,
+    /// The call view-model version the GUI last showed.
+    shown_call: Option<u64>,
+    /// The call settings version the GUI last showed.
+    shown_prefs: Option<u64>,
     /// The session view-model version the GUI last showed; `None` before the first copy.
     shown_session: Option<u64>,
     /// The room list and rooms view-model versions the GUI last showed.
@@ -211,8 +232,6 @@ pub struct Shell<C> {
     notice: Option<&'static str>,
     /// What the latest save of a file came to, such as "Saved notes.pdf to Downloads."
     file_notice: Option<String>,
-    /// The call this shell is in; the join and leave messages own it.
-    joined: Option<Call<Joined>>,
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -312,9 +331,13 @@ impl<C: PhotonCore> Shell<C> {
         let sink: Arc<dyn EventSink> = Arc::<Inbox>::clone(&events);
         core.attach_events(sink);
         let mut shell = Self {
+            idle: Some(core.idle_call()),
+            joined: None,
             core,
             gui: IcedFrontend::new::<C>(),
             session,
+            shown_call: None,
+            shown_prefs: None,
             shown_session: None,
             shown_rooms: None,
             shown_rows: None,
@@ -332,7 +355,6 @@ impl<C: PhotonCore> Shell<C> {
             alerts: Alerts::default(),
             notice: None,
             file_notice: None,
-            joined: None,
         };
         shell.refresh();
         shell
@@ -429,6 +451,11 @@ impl<C: PhotonCore> Shell<C> {
             }
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::InviteAnswered(result) => self.invite_answered(&result),
+            Message::CallBar(message) => self.call_bar(message),
+            Message::Share(message) => self.share(message),
+            Message::DevicePicker(message) => self.device_picker(message),
+            Message::CallJoined(result) => self.call_joined(&result),
+            Message::CallLeft(result) => self.call_left(&result),
             Message::Settings(message) => {
                 self.notice = None;
                 self.edit_setting(message);
@@ -554,6 +581,145 @@ impl<C: PhotonCore> Shell<C> {
         Task::batch(tasks)
     }
 
+    /// Take back the idle call a leave ended with.
+    fn call_left(&mut self, result: &Handoff<Call<Idle>>) -> Task<Message> {
+        if let Some(call) = result.take() {
+            tracing::info!("left the call");
+            self.gui.device_picker_area().set_open(false);
+            self.idle = Some(call);
+        } else {
+            tracing::warn!("a leave result was delivered twice");
+        }
+        self.refresh();
+        Task::none()
+    }
+
+    /// Hold the call a join ended with, joined or handed back idle, and redraw.
+    fn call_joined(&mut self, result: &Handoff<Result<Call<Joined>, JoinFailed>>) -> Task<Message> {
+        match result.take() {
+            Some(Ok(call)) => {
+                tracing::info!(room = %call.room(), "joined the call");
+                self.joined = Some(call);
+            }
+            Some(Err(JoinFailed { call, failure })) => {
+                tracing::warn!(%failure, "call not joined");
+                self.idle = Some(call);
+            }
+            None => tracing::warn!("a join result was delivered twice"),
+        }
+        self.drain();
+        self.refresh();
+        Task::none()
+    }
+
+    /// Do what a press in the call bar asks of the core.
+    fn call_bar(&mut self, message: CallBarMsg) -> Task<Message> {
+        match message {
+            CallBarMsg::Join => return self.join_call(),
+            CallBarMsg::Leave => return self.leave_call(),
+            CallBarMsg::ToggleMicrophone
+            | CallBarMsg::ToggleCamera
+            | CallBarMsg::ToggleShare
+            | CallBarMsg::NextShareAudio
+            | CallBarMsg::ToggleFollowTab => {}
+        }
+        let Some(call) = &self.joined else {
+            tracing::debug!(?message, "call control ignored: no call is up");
+            return Task::none();
+        };
+        let vm = self.core.call().snapshot();
+        match message {
+            CallBarMsg::ToggleMicrophone => {
+                self.core
+                    .set_microphone_muted(call, !vm.mute.microphone_muted);
+            }
+            CallBarMsg::ToggleCamera => self.core.set_camera_on(call, !vm.mute.camera_on),
+            CallBarMsg::ToggleShare => {
+                if vm.local_share.is_some() {
+                    self.core.stop_share(call);
+                } else {
+                    self.core.start_screen_share(call);
+                }
+            }
+            CallBarMsg::NextShareAudio => self.core.next_share_audio(call),
+            CallBarMsg::ToggleFollowTab => {
+                let on = vm
+                    .local_share
+                    .as_ref()
+                    .is_some_and(|share| share.follow_active_tab);
+                self.core.set_follow_active_tab(call, !on);
+            }
+            CallBarMsg::Join | CallBarMsg::Leave => {}
+        }
+        Task::none()
+    }
+
+    /// Watch or stop watching a person's share, if this shell is in a call.
+    fn share(&self, message: ShareMsg) -> Task<Message> {
+        let ShareMsg::Watch(user, watched) = message;
+        if let Some(call) = &self.joined {
+            self.core.watch_share(call, &user, watched);
+        } else {
+            tracing::debug!(%user, "watch ignored: not in a call");
+        }
+        Task::none()
+    }
+
+    /// Do what a press on the device picker asks.
+    fn device_picker(&mut self, message: DevicePickerMsg) -> Task<Message> {
+        match message {
+            DevicePickerMsg::Open => self.open_device_picker(),
+            DevicePickerMsg::Close => self.gui.device_picker_area().set_open(false),
+            DevicePickerMsg::Choose(kind, device) => {
+                if let Some(call) = &self.joined {
+                    self.core.choose_device(call, kind, device);
+                } else {
+                    tracing::debug!("device choice ignored: no call is up");
+                }
+            }
+        }
+        Task::none()
+    }
+
+    /// Show the picker and have the core list the devices; with no call up there is nothing
+    /// to pick for.
+    fn open_device_picker(&mut self) {
+        let Some(call) = &self.joined else {
+            tracing::debug!("device picker ignored: no call is up");
+            return;
+        };
+        self.core.list_devices(call);
+        self.gui.device_picker_area().set_open(true);
+    }
+
+    /// Join the call of the room on screen, if nobody is signed out and no call is held.
+    fn join_call(&mut self) -> Task<Message> {
+        let (Held::SignedIn(session), Some(room)) = (&self.session, self.gui.open_room_id()) else {
+            tracing::debug!("join ignored: nobody is signed in or no room is open");
+            return Task::none();
+        };
+        let room = room.clone();
+        let Some(call) = self.idle.take() else {
+            tracing::debug!(%room, "join ignored: a call is held or busy");
+            return Task::none();
+        };
+        tracing::info!(%room, "joining the call");
+        Task::perform(self.core.join(session, call, room), |result| {
+            Message::CallJoined(Handoff::new(result))
+        })
+    }
+
+    fn leave_call(&mut self) -> Task<Message> {
+        let Some(call) = self.joined.take() else {
+            tracing::debug!("leave ignored: no call is up");
+            return Task::none();
+        };
+        tracing::info!("leaving the call");
+        Task::perform(self.core.leave(call), |idle| {
+            Message::CallLeft(Handoff::new(idle))
+        })
+    }
+
     /// Act on each event the core pushed since the last take.
     fn take_events(&mut self) -> Task<Message> {
         let mut tasks = Vec::new();
@@ -567,6 +733,10 @@ impl<C: PhotonCore> Shell<C> {
                     tracing::info!("opening the encryption panel for the recovery key");
                     let request = self.gui.encryption_area().open();
                     tasks.push(self.encryption_call(request));
+                }
+                Event::Open(Surface::DevicePicker) => {
+                    tracing::info!("opening the device picker");
+                    self.open_device_picker();
                 }
                 Event::Open(surface) => {
                     tracing::info!(?surface, "asked for a surface iced does not draw yet");
@@ -588,7 +758,9 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Close the top card, if one is open.
     fn dismiss_card(&mut self) -> Task<Message> {
-        if self.gui.dialogs().is_open() {
+        if self.gui.device_picker_area().is_open() {
+            self.gui.device_picker_area().set_open(false);
+        } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
         } else if self.gui.viewer_open() {
             return self.viewer(ViewerMsg::Close);
@@ -960,7 +1132,7 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// Show `room`'s timeline now and ask the core to open it, which fills the timeline.
-    fn open_room(&self, room: RoomId) -> Task<Message> {
+    fn open_room(&mut self, room: RoomId) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {
             tracing::debug!(%room, "room ignored: nobody is signed in");
             return Task::none();
@@ -968,6 +1140,7 @@ impl<C: PhotonCore> Shell<C> {
         // An invite answer's failure belongs to the invite it was about.
         self.core.forget_invite_failure();
         self.core.show_room(Some(room.as_str()));
+        self.gui.show_open_room(room.clone());
         tracing::info!(%room, "opening room");
         Task::perform(self.core.open_room(session, room), Message::RoomOpened)
     }
@@ -1077,10 +1250,10 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Open the invited room in the card's place once the list shows it joined, whether the
     /// answer came from here or from another device.
-    fn follow_invite(&self) -> Task<Message> {
+    fn follow_invite(&mut self) -> Task<Message> {
         let area = self.gui.room_list_area();
-        crate::invite::joined(area.rows(), area.state())
-            .map_or_else(Task::none, |room| self.open_room(room))
+        let joined = crate::invite::joined(area.rows(), area.state());
+        joined.map_or_else(Task::none, |room| self.open_room(room))
     }
 
     /// Hand the form to the core, if nobody is signed in and no sign-in is running.
@@ -1158,6 +1331,16 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// Copy the call settings into the call area when they changed.
+    fn show_call_prefs(&mut self) {
+        let prefs = self.core.call_prefs();
+        let version = prefs.version();
+        if self.shown_prefs != Some(version) {
+            self.gui.call().show_prefs(&prefs.snapshot());
+            self.shown_prefs = Some(version);
+        }
+    }
+
     /// Copy each view-model the core changed into the GUI.
     #[tracing::instrument(name = "iced.refresh", skip_all)]
     fn refresh(&mut self) {
@@ -1198,6 +1381,14 @@ impl<C: PhotonCore> Shell<C> {
             (self.shown_timeline, self.shown_thread) = (Some(versions.0), Some(versions.1));
             tracing::debug!(?versions, "showed timeline");
         }
+        let call = self.core.call();
+        let version = call.version();
+        if self.shown_call != Some(version) {
+            self.gui.call().show_call(&call.snapshot());
+            self.shown_call = Some(version);
+            tracing::debug!(version, "showed call");
+        }
+        self.show_call_prefs();
         let settings = self.core.settings();
         let version = settings.version();
         if self.shown_settings != Some(version) {
