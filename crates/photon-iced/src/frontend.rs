@@ -27,6 +27,7 @@ use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
+use crate::share;
 use crate::shell::Message;
 use crate::sign_in::SignInArea;
 use crate::timeline::TimelineArea;
@@ -150,6 +151,7 @@ impl IcedFrontend {
                 .into(),
             composer: self.composer_unless_invited(),
             stage: column![
+                share::view(self.call.vm()),
                 self.call.view(),
                 call_bar::view(self.call.vm(), self.call_room()),
             ]
@@ -185,6 +187,11 @@ impl IcedFrontend {
     #[must_use]
     pub const fn profile_area(&self) -> &ProfileArea {
         &self.profile
+    }
+
+    /// The profile card, for the editor's own messages.
+    pub const fn profile_area_mut(&mut self) -> &mut ProfileArea {
+        &mut self.profile
     }
 
     /// The sync-lost banner, for the shell to feed.
@@ -371,6 +378,8 @@ impl Frontend for IcedFrontend {
             UserAction::ToggleCamera => control("call_bar.camera"),
             UserAction::PickDevice => control("call_bar.devices"),
             UserAction::ToggleScreenShare => control("call_bar.screen_share"),
+            UserAction::NextShareAudio => control("call_bar.share_audio"),
+            UserAction::FollowActiveTab => control("call_bar.follow_tab"),
             UserAction::StartVerification => control("encryption.start_verification"),
             UserAction::AnswerVerification => control("encryption.verification_step"),
             UserAction::SetUpRecovery => control("encryption.set_up"),
@@ -396,8 +405,6 @@ impl Frontend for IcedFrontend {
             | UserAction::OpenLink
             | UserAction::LoadOlder
             | UserAction::ToggleObsShare
-            | UserAction::NextShareAudio
-            | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
             | UserAction::SaveDiagnostics
@@ -438,6 +445,8 @@ mod tests {
                 "ToggleCamera",
                 "PickDevice",
                 "ToggleScreenShare",
+                "NextShareAudio",
+                "FollowActiveTab",
                 "OpenProfile",
                 "StartVerification",
                 "AnswerVerification",

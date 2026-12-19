@@ -13,7 +13,7 @@ use photon_api::calls::{
 use photon_api::contract::calls::{CallSubject, calls_contract};
 use photon_api::contract::share::{ShareSubject, share_contract};
 use photon_api::session::{BoxFuture, Session, SignedIn};
-use photon_api::share::ShareApi;
+use photon_api::share::{RemoteShareVm, ShareApi};
 use photon_api::{Observable, RoomId, UserId, Volume};
 use photon_core::call::state::CallError;
 use photon_core::{
@@ -91,6 +91,10 @@ impl ShareApi for Fake {
 
     fn next_share_audio(&self, call: &Call<Joined>) {
         self.core.next_share_audio(call);
+    }
+
+    fn watch_share(&self, call: &Call<Joined>, user: &UserId, watched: bool) {
+        self.core.watch_share(call, user, watched);
     }
 
     fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool) {
@@ -251,6 +255,46 @@ fn a_core_with_no_call_task_wired_refuses_to_join() {
         .expect_err("nothing can run the call");
     assert_eq!(failed.failure, CallFailure::Unavailable);
     assert_eq!(core.call().snapshot().status, CallStatus::Idle);
+}
+
+#[test]
+fn another_persons_share_is_offered_and_watched_only_when_chosen() {
+    let (core, port, session) = signed_in_call_core();
+    let joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!r:example.org")))
+        .expect("the fake call joins");
+    assert!(core.call().snapshot().remote_shares.is_empty());
+
+    port.set_call_sharers(&["@bob:example.org"]);
+    settle();
+    let bob = UserId::new("@bob:example.org");
+    assert_eq!(
+        *core.call().snapshot().remote_shares,
+        [RemoteShareVm {
+            user: bob.clone(),
+            watching: false
+        }]
+    );
+
+    core.watch_share(&joined, &bob, true);
+    settle();
+    assert_eq!(
+        *core.call().snapshot().remote_shares,
+        [RemoteShareVm {
+            user: bob,
+            watching: true
+        }]
+    );
+
+    port.set_call_sharers(&[]);
+    settle();
+    assert!(core.call().snapshot().remote_shares.is_empty());
+    assert_eq!(
+        port.call_commands().last(),
+        Some(&FakeCallCommand::WatchShare {
+            user_id: "@bob:example.org".to_owned(),
+            watched: true
+        })
+    );
 }
 
 #[test]
