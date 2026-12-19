@@ -19,6 +19,9 @@ use photon_api::encryption::{
 use photon_api::frontend::EncryptionView;
 use photon_api::strings::MessageId;
 
+/// The core's table of on-screen text: `C::text` of `photon_api::strings::StringsApi`.
+pub type Words = fn(MessageId) -> &'static str;
+
 use crate::focusable_button::focusable_button;
 use crate::shell::{Handoff, Message};
 
@@ -59,6 +62,8 @@ pub enum EncryptionRequest {
 /// The encryption panel as the iced GUI draws it.
 #[derive(Debug)]
 pub struct EncryptionArea {
+    /// The core's text for each word the panel shows.
+    say: Words,
     vm: EncryptionVm,
     open: bool,
     /// The key or passphrase being typed.
@@ -69,9 +74,12 @@ pub struct EncryptionArea {
     prompted: bool,
 }
 
-impl Default for EncryptionArea {
-    fn default() -> Self {
+impl EncryptionArea {
+    /// A closed panel that shows the core's text from `say`.
+    #[must_use]
+    pub fn new(say: Words) -> Self {
         Self {
+            say,
             vm: EncryptionVm::default(),
             open: false,
             typed: empty_key(),
@@ -188,7 +196,10 @@ impl EncryptionArea {
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         column![
-            focusable_button(text(say(MessageId::Close)), encryption(EncryptionMsg::Toggle)),
+            focusable_button(
+                text((self.say)(MessageId::Close)),
+                encryption(EncryptionMsg::Toggle)
+            ),
             self.verification(),
             self.recovery(),
         ]
@@ -218,7 +229,8 @@ impl EncryptionArea {
     }
 
     fn recovery(&self) -> Element<'_, Message> {
-        let view = recovery_view(&self.vm, self.new_key.is_some());
+        let say = self.say;
+        let view = recovery_view(say, &self.vm, self.new_key.is_some());
         let mut panel = Column::new().spacing(6).push(text(view.headline).size(18));
         for line in view.lines {
             panel = panel.push(text(line));
@@ -248,7 +260,7 @@ impl EncryptionArea {
             .into_iter()
             .fold(Row::new().spacing(8), |buttons, action| {
                 buttons.push(focusable_button(
-                    text(action.label()),
+                    text(action.label(say)),
                     encryption(action.message()),
                 ))
             });
@@ -413,7 +425,7 @@ pub enum RecoveryAction {
 
 impl RecoveryAction {
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self, say: Words) -> &'static str {
         match self {
             Self::SetUp => say(MessageId::SetUpBackup),
             Self::Restore => say(MessageId::RestoreFromKey),
@@ -440,12 +452,12 @@ pub struct RecoveryView {
     pub actions: Vec<RecoveryAction>,
 }
 
-/// The recovery part, with `showing_key` when a new key is on screen.
+/// The recovery part in `say`'s words, with `showing_key` when a new key is on screen.
 #[must_use]
-pub fn recovery_view(vm: &EncryptionVm, showing_key: bool) -> RecoveryView {
+pub fn recovery_view(say: Words, vm: &EncryptionVm, showing_key: bool) -> RecoveryView {
     let mut lines = vm.status.as_ref().map_or_else(
         || vec![say(MessageId::CheckingStatus).to_owned()],
-        status_lines,
+        |status| status_lines(say, status),
     );
     match vm.recovery.busy {
         Some(RecoveryBusy::SettingUp) => lines.push(say(MessageId::SettingUpBackup).to_owned()),
@@ -455,7 +467,7 @@ pub fn recovery_view(vm: &EncryptionVm, showing_key: bool) -> RecoveryView {
     if vm.recovery.restored > 0 {
         lines.push(say(MessageId::KeysRestored).to_owned());
     }
-    let headline = headline(vm, showing_key);
+    let headline = headline(say, vm, showing_key);
     if showing_key {
         lines.push(say(MessageId::NewKeyBelow).to_owned());
         return RecoveryView {
@@ -483,7 +495,7 @@ pub fn recovery_view(vm: &EncryptionVm, showing_key: bool) -> RecoveryView {
     }
 }
 
-const fn headline(vm: &EncryptionVm, showing_key: bool) -> &'static str {
+fn headline(say: Words, vm: &EncryptionVm, showing_key: bool) -> &'static str {
     if showing_key {
         return say(MessageId::SaveNewKeyHeadline);
     }
@@ -503,7 +515,7 @@ const fn headline(vm: &EncryptionVm, showing_key: bool) -> &'static str {
     }
 }
 
-fn status_lines(status: &EncryptionStatus) -> Vec<String> {
+fn status_lines(say: Words, status: &EncryptionStatus) -> Vec<String> {
     let recovery = match status.recovery {
         RecoveryStatus::Unknown => say(MessageId::RecoveryChecking),
         RecoveryStatus::Disabled => say(MessageId::RecoveryNotSetUp),
@@ -527,54 +539,4 @@ fn status_lines(status: &EncryptionStatus) -> Vec<String> {
     }
     .to_owned();
     vec![recovery, backup, history]
-}
-
-/// The English text for `id`.
-///
-/// A temporary copy of the core's table for the words this panel shows: iced reaches the
-/// core only through photon-api, which cannot turn a `MessageId` into text yet. When it can,
-/// this becomes that one call.
-#[must_use]
-pub const fn say(id: MessageId) -> &'static str {
-    match id {
-        MessageId::SetUpBackup => "Set up key backup",
-        MessageId::RestoreFromKey => "Restore from recovery key",
-        MessageId::KeyWrittenDown => "I have written the key down",
-        MessageId::Close => "Close",
-        MessageId::SaveNewKeyHeadline => "Save your new recovery key",
-        MessageId::SettingUpHeadline => "Setting up key backup",
-        MessageId::RestoringHeadline => "Restoring your keys",
-        MessageId::CheckingHeadline => "Checking your encryption",
-        MessageId::RecoveryKeyHeadline => "Recovery key",
-        MessageId::ProtectHistoryHeadline => "Protect your message history",
-        MessageId::UnlockHistoryHeadline => "Unlock your message history",
-        MessageId::BackedUpHeadline => "Your keys are backed up",
-        MessageId::RecoveryChecking => "Recovery key: checking.",
-        MessageId::RecoveryNotSetUp => "Recovery key: not set up.",
-        MessageId::RecoveryIncomplete => {
-            "Recovery key: set up, but this device lacks the keys. Type your recovery key or \
-             passphrase to restore them."
-        }
-        MessageId::RecoveryEnabled => "Recovery key: set up, and this device has the keys.",
-        MessageId::BackupOff => "Key backup: off.",
-        MessageId::BackupOn => "Key backup: on.",
-        MessageId::BackupDownloading => "Key backup: downloading keys...",
-        MessageId::OlderChecking => "Older messages: checking.",
-        MessageId::OlderReadable => "Older messages can be read.",
-        MessageId::OlderNeedKey => "Older messages need your recovery key.",
-        MessageId::OlderUnavailable => {
-            "Older messages are unavailable: there is no recovery key or backup for them. New \
-             messages are not affected."
-        }
-        MessageId::CheckingStatus => "Checking your encryption status...",
-        MessageId::SettingUpBackup => "Setting up the key backup...",
-        MessageId::RestoringKeys => "Restoring keys...",
-        MessageId::KeysRestored => "Keys restored.",
-        MessageId::NewKeyBelow => {
-            "Your new recovery key is below. Write it down now: it is shown only once."
-        }
-        MessageId::KeyOrPassphrase => "Recovery key or passphrase",
-        MessageId::PassphraseOptional => "Passphrase (optional)",
-        _ => "",
-    }
 }

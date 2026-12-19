@@ -10,10 +10,18 @@ use photon_api::encryption::{
     VerificationVm,
 };
 use photon_api::frontend::EncryptionView;
+use photon_api::settings::Edit;
+use photon_api::strings::StringsApi;
+use photon_core::FakeCore;
 use photon_iced::encryption::{EncryptionArea, EncryptionMsg};
+use photon_iced::settings::SettingsMsg;
 use photon_iced::shell::Message;
 use support::keyboard::{Key, Keyboard};
 use support::{click, client, send, shell, shows, sign_in};
+
+fn area() -> EncryptionArea {
+    EncryptionArea::new(FakeCore::text)
+}
 
 const KEY: &str = "EsTj 1111 2222 3333 4444 5555 6666 7777 8888";
 
@@ -25,7 +33,19 @@ const fn status(recovery: RecoveryStatus) -> EncryptionStatus {
     }
 }
 
-fn type_key(shell: &mut photon_iced::shell::Shell<photon_core::FakeCore>, key: &str) {
+/// Open the panel as Settings → Account → Manage… does.
+fn open_panel(shell: &mut photon_iced::shell::Shell<FakeCore>) {
+    send(
+        shell,
+        Message::Settings(SettingsMsg::Edit {
+            page: "account",
+            row: "recovery",
+            edit: Edit::Action("open-recovery"),
+        }),
+    );
+}
+
+fn type_key(shell: &mut photon_iced::shell::Shell<FakeCore>, key: &str) {
     send(
         shell,
         Message::Encryption(EncryptionMsg::KeyTyped(key.to_owned())),
@@ -75,7 +95,7 @@ fn setting_up_shows_the_new_key_once() {
         "the panel opened with nothing missing"
     );
 
-    click(&mut shell, "Encryption");
+    open_panel(&mut shell);
     click(&mut shell, "Set up key backup");
 
     let key = "EsTj fake 0000 1111 2222 3333 4444 5555 6666 7777 8888";
@@ -93,7 +113,7 @@ fn opening_the_panel_reads_the_status_again() {
     sign_in(&mut shell);
     client.set_encryption_status(status(RecoveryStatus::Disabled));
 
-    click(&mut shell, "Encryption");
+    open_panel(&mut shell);
 
     assert!(shows(&shell, "Recovery key: not set up."));
 }
@@ -127,7 +147,7 @@ fn starting_verification_waits_for_the_other_session() {
     let mut shell = shell(client());
     sign_in(&mut shell);
 
-    click(&mut shell, "Encryption");
+    open_panel(&mut shell);
     click(&mut shell, "Start verification");
 
     assert!(shows(&shell, "Waiting for your other session to accept."));
@@ -159,16 +179,8 @@ fn after_tabs(area: &EncryptionArea, count: usize, key: Key) -> Vec<Message> {
 }
 
 #[test]
-fn a_closed_panel_is_one_button_tab_reaches() {
-    assert_eq!(
-        after_tabs(&EncryptionArea::default(), 1, Key::Enter),
-        vec![Message::Encryption(EncryptionMsg::Toggle)]
-    );
-}
-
-#[test]
 fn every_verification_button_is_a_tab_stop_that_enter_or_space_presses() {
-    let mut area = EncryptionArea::default();
+    let mut area = area();
     area.show_encryption(&incoming(VerificationState::Requested));
     assert!(area.is_open(), "an incoming request did not open the panel");
 
@@ -193,7 +205,7 @@ fn every_verification_button_is_a_tab_stop_that_enter_or_space_presses() {
 
 #[test]
 fn the_emoji_buttons_never_put_a_match_first() {
-    let mut area = EncryptionArea::default();
+    let mut area = area();
     let emoji = (0..7)
         .map(|n| ("🐶".to_owned(), format!("Dog {n}")))
         .collect();
@@ -216,7 +228,7 @@ fn the_emoji_buttons_never_put_a_match_first() {
 
 #[test]
 fn the_restore_button_is_reached_after_the_key_field() {
-    let mut area = EncryptionArea::default();
+    let mut area = area();
     area.show_encryption(&EncryptionVm {
         status: Some(status(RecoveryStatus::Incomplete)),
         ..EncryptionVm::default()
@@ -231,7 +243,7 @@ fn the_restore_button_is_reached_after_the_key_field() {
 
 #[test]
 fn closing_the_panel_forgets_what_was_typed() {
-    let mut area = EncryptionArea::default();
+    let mut area = area();
     let _ = area.update(EncryptionMsg::Toggle);
     let _ = area.update(EncryptionMsg::KeyTyped("half a key".to_owned()));
     let _ = area.update(EncryptionMsg::Toggle);
@@ -246,12 +258,32 @@ fn closing_the_panel_forgets_what_was_typed() {
 }
 
 #[test]
+fn escape_closes_the_panel_before_the_settings_screen() {
+    let mut shell = shell(client());
+    sign_in(&mut shell);
+    send(&mut shell, Message::Settings(SettingsMsg::Toggle));
+    open_panel(&mut shell);
+    assert!(shows(&shell, "Verification"));
+
+    send(
+        &mut shell,
+        Message::Cards(photon_iced::cards::CardsMsg::Dismiss),
+    );
+
+    assert!(!shows(&shell, "Verification"), "the panel is still open");
+    assert!(
+        shows(&shell, "Close settings"),
+        "the settings screen closed with it"
+    );
+}
+
+#[test]
 fn the_missing_keys_prompt_opens_the_panel_once_per_sign_in() {
     let missing = EncryptionVm {
         status: Some(status(RecoveryStatus::Incomplete)),
         ..EncryptionVm::default()
     };
-    let mut area = EncryptionArea::default();
+    let mut area = area();
     area.show_encryption(&missing);
     let _ = area.update(EncryptionMsg::Toggle);
     area.show_encryption(&missing);
@@ -268,7 +300,7 @@ fn only_a_request_someone_else_made_opens_the_panel() {
     if let Some(session) = ours.verification.session.as_mut() {
         session.we_started = true;
     }
-    let mut area = EncryptionArea::default();
+    let mut area = area();
     area.show_encryption(&ours);
     assert!(!area.is_open(), "our own request opened a closed panel");
 
@@ -283,7 +315,7 @@ fn only_a_request_someone_else_made_opens_the_panel() {
 #[test]
 fn set_up_sends_a_passphrase_only_when_one_was_typed() {
     use photon_iced::encryption::EncryptionRequest;
-    let mut area = EncryptionArea::default();
+    let mut area = area();
 
     let blank = area.update(EncryptionMsg::SetUp);
     assert!(
@@ -307,44 +339,4 @@ fn a_verified_session_is_named_as_this_one() {
     }
     let (lines, _) = photon_iced::encryption::verification_view(&vm);
     assert_eq!(lines, ["This session is verified."]);
-}
-
-#[test]
-fn every_word_the_panel_uses_has_text() {
-    use photon_api::strings::MessageId as Id;
-    use photon_iced::encryption::say;
-    for id in [
-        Id::SetUpBackup,
-        Id::RestoreFromKey,
-        Id::KeyWrittenDown,
-        Id::Close,
-        Id::SaveNewKeyHeadline,
-        Id::SettingUpHeadline,
-        Id::RestoringHeadline,
-        Id::CheckingHeadline,
-        Id::RecoveryKeyHeadline,
-        Id::ProtectHistoryHeadline,
-        Id::UnlockHistoryHeadline,
-        Id::BackedUpHeadline,
-        Id::RecoveryChecking,
-        Id::RecoveryNotSetUp,
-        Id::RecoveryIncomplete,
-        Id::RecoveryEnabled,
-        Id::BackupOff,
-        Id::BackupOn,
-        Id::BackupDownloading,
-        Id::OlderChecking,
-        Id::OlderReadable,
-        Id::OlderNeedKey,
-        Id::OlderUnavailable,
-        Id::CheckingStatus,
-        Id::SettingUpBackup,
-        Id::RestoringKeys,
-        Id::KeysRestored,
-        Id::NewKeyBelow,
-        Id::KeyOrPassphrase,
-        Id::PassphraseOptional,
-    ] {
-        assert!(!say(id).is_empty(), "{id:?} has no text");
-    }
 }

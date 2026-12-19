@@ -4,6 +4,7 @@
 
 use iced::Element;
 use photon_api::Frontend;
+use photon_api::strings::StringsApi;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
@@ -26,7 +27,7 @@ use crate::timeline::TimelineArea;
 type Unbuilt = Unsupported<NotYetBuilt>;
 
 /// The iced GUI: the latest view-model of every area it draws, for `view()` to render.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct IcedFrontend {
     banner: BannerArea,
     sign_in: SignInArea,
@@ -43,9 +44,23 @@ pub struct IcedFrontend {
 }
 
 impl IcedFrontend {
+    /// A GUI that shows the on-screen text of the core `S`.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new<S: StringsApi>() -> Self {
+        Self {
+            banner: BannerArea::default(),
+            sign_in: SignInArea::default(),
+            rail: RailArea,
+            room_list: RoomListArea::default(),
+            timeline: TimelineArea::default(),
+            composer: Unbuilt::default(),
+            encryption: EncryptionArea::new(S::text),
+            call: CallArea::default(),
+            screen_share: Unbuilt::default(),
+            settings: SettingsArea::default(),
+            notifications: Unbuilt::default(),
+            keymap: Unbuilt::default(),
+        }
     }
 
     /// The names of the areas this GUI does not draw yet, in window order.

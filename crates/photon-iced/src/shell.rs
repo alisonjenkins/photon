@@ -175,7 +175,7 @@ impl<C: PhotonCore> Shell<C> {
         core.attach_events(sink);
         let mut shell = Self {
             core,
-            gui: IcedFrontend::new(),
+            gui: IcedFrontend::new::<C>(),
             session,
             shown_session: None,
             shown_rooms: None,

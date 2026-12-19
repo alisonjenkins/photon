@@ -65,6 +65,6 @@ fn only_the_built_areas_say_so() {
 
 #[test]
 fn every_unbuilt_area_says_why() {
-    let mut gui = IcedFrontend::new();
+    let mut gui = IcedFrontend::new::<photon_core::FakeCore>();
     assert_eq!(gui.composer().why(), "this GUI has not built this area yet");
 }
