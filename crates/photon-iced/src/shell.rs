@@ -10,6 +10,7 @@ use std::time::Instant;
 use elementium_platform::ui_wake;
 use iced::widget::{column, text};
 use iced::{Element, Subscription, Task};
+use photon_api::capabilities::CanEdit;
 use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
     ComposerView, EncryptionView, NotYetBuilt, Reason, RoomListView, SettingsView, SignInView,
@@ -17,7 +18,6 @@ use photon_api::frontend::{
 };
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
-use photon_api::capabilities::CanEdit;
 use photon_api::timeline::TimelineError;
 use photon_api::{EventId, Frontend, PhotonCore, RoomId};
 
