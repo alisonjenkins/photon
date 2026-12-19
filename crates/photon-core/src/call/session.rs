@@ -444,7 +444,7 @@ where
     pub fn take_unsupported_media(&self) -> Vec<elementium_platform::call_media::UnsupportedMedia> {
         self.media
             .as_ref()
-            .map(|media| media.take_unsupported_media())
+            .map(elementium_platform::call_media::MediaSession::take_unsupported_media)
             .unwrap_or_default()
     }
 

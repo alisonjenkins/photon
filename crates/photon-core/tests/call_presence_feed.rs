@@ -295,11 +295,11 @@ mod through_the_call_service {
         shared.vm().snapshot().presence.clone()
     }
 
-    fn counted(room: &str, people: usize) -> Option<CallPresenceVm> {
-        Some(CallPresenceVm {
+    fn counted(room: &str, people: usize) -> CallPresenceVm {
+        CallPresenceVm {
             room: RoomId::new(room),
             people,
-        })
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -313,12 +313,12 @@ mod through_the_call_service {
 
         shared.follow_room(Some(&RoomId::new(ROOM)));
         settle().await;
-        assert_eq!(presence(&shared), counted(ROOM, 2));
+        assert_eq!(presence(&shared), Some(counted(ROOM, 2)));
         assert_eq!(shared.vm().snapshot().people_in(ROOM), 2);
 
         feed.set(ROOM, vec![member("@amy:example.test", "A1")]);
         settle().await;
-        assert_eq!(presence(&shared), counted(ROOM, 1), "a leave shows once synced");
+        assert_eq!(presence(&shared), Some(counted(ROOM, 1)), "a leave shows once synced");
     }
 
     #[tokio::test(start_paused = true)]
@@ -332,7 +332,7 @@ mod through_the_call_service {
         shared.follow_room(Some(&RoomId::new(OTHER)));
         assert_eq!(presence(&shared), None, "dropped at once, before the new read");
         settle().await;
-        assert_eq!(presence(&shared), counted(OTHER, 0));
+        assert_eq!(presence(&shared), Some(counted(OTHER, 0)));
 
         shared.follow_room(None);
         settle().await;
@@ -349,7 +349,7 @@ mod through_the_call_service {
         shared.follow_room(Some(&RoomId::new(OTHER)));
         settle().await;
         shared.forget_room(&RoomId::new(ROOM));
-        assert_eq!(presence(&shared), counted(OTHER, 1), "another room is open");
+        assert_eq!(presence(&shared), Some(counted(OTHER, 1)), "another room is open");
 
         shared.forget_room(&RoomId::new(OTHER));
         settle().await;
@@ -373,6 +373,6 @@ mod through_the_call_service {
             }),
         );
         settle().await;
-        assert_eq!(presence(&shared), counted(ROOM, 1));
+        assert_eq!(presence(&shared), Some(counted(ROOM, 1)));
     }
 }
