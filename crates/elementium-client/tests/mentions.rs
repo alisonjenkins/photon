@@ -8,7 +8,7 @@
     clippy::unwrap_used
 )]
 
-use elementium_client::{Mention, mention_content};
+use elementium_client::{Mention, MentionTarget, mention_content};
 use serde_json::{Value, json};
 
 fn content(body: &str, mentions: &[Mention]) -> Value {
@@ -18,7 +18,7 @@ fn content(body: &str, mentions: &[Mention]) -> Value {
 fn mention(user_id: &str, body: &str, name: &str) -> Mention {
     let start = body.find(name).unwrap();
     Mention {
-        user_id: user_id.to_owned(),
+        target: MentionTarget::User(user_id.to_owned()),
         start,
         end: start + name.len(),
     }
@@ -68,7 +68,7 @@ fn several_mentions_keep_body_order_and_each_user_once() {
     let alice = mention("@alice:example.org", body, "Alice");
     let first_bob = mention("@bob:example.org", body, "Bob");
     let last_bob = Mention {
-        user_id: "@bob:example.org".to_owned(),
+        target: MentionTarget::User("@bob:example.org".to_owned()),
         start: body.rfind("Bob").unwrap(),
         end: body.len(),
     };
@@ -90,17 +90,17 @@ fn several_mentions_keep_body_order_and_each_user_once() {
 fn bad_mentions_stay_plain_text() {
     let body = "hi Alice";
     let not_a_user = Mention {
-        user_id: "alice".to_owned(),
+        target: MentionTarget::User("alice".to_owned()),
         start: 3,
         end: 8,
     };
     let past_the_end = Mention {
-        user_id: "@alice:example.org".to_owned(),
+        target: MentionTarget::User("@alice:example.org".to_owned()),
         start: 3,
         end: 99,
     };
     let empty = Mention {
-        user_id: "@alice:example.org".to_owned(),
+        target: MentionTarget::User("@alice:example.org".to_owned()),
         start: 3,
         end: 3,
     };
@@ -125,10 +125,43 @@ fn overlapping_mentions_keep_the_first() {
 fn a_range_inside_a_character_stays_plain_text() {
     let body = "hé";
     let split = Mention {
-        user_id: "@e:example.org".to_owned(),
+        target: MentionTarget::User("@e:example.org".to_owned()),
         start: 1,
         end: 2,
     };
     let sent = content(body, &[split]);
     assert!(sent.get("formatted_body").is_none(), "{sent}");
+}
+
+fn room_at(body: &str) -> Mention {
+    let start = body.find("@room").unwrap();
+    Mention {
+        target: MentionTarget::Room,
+        start,
+        end: start + "@room".len(),
+    }
+}
+
+#[test]
+fn a_room_mention_notifies_the_room_and_links_nothing() {
+    let body = "hey @room, lunch";
+    let sent = content(body, &[room_at(body)]);
+    assert_eq!(sent["body"], body);
+    assert!(sent.get("formatted_body").is_none(), "{sent}");
+    assert_eq!(sent["m.mentions"], json!({ "room": true }));
+}
+
+#[test]
+fn a_room_mention_beside_a_person_keeps_its_text_unlinked() {
+    let body = "@room and Bob";
+    let sent = content(
+        body,
+        &[room_at(body), mention("@bob:example.org", body, "Bob")],
+    );
+    let html = sent["formatted_body"].as_str().unwrap();
+    assert!(html.starts_with("@room and <a href="), "{html}");
+    assert_eq!(
+        sent["m.mentions"],
+        json!({ "user_ids": ["@bob:example.org"], "room": true })
+    );
 }

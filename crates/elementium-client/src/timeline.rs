@@ -1191,11 +1191,12 @@ impl TimelineSender {
             .mentions()
             .map(|mentions| mentions.user_ids.iter().cloned().collect())
             .unwrap_or_default();
+        let room = message.mentions().is_some_and(|mentions| mentions.room);
         let formatted = text
             .formatted
             .as_ref()
             .map(|formatted| formatted.body.as_str());
-        crate::mentions::kept_mentions(body, formatted, &mentioned)
+        crate::mentions::kept_mentions(body, formatted, &mentioned, room)
     }
 
     /// Deletes (redacts) a message. The timeline shows it as deleted once the server has it.

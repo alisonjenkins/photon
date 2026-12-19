@@ -11,6 +11,7 @@ use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::keymap::KeymapApi;
 use crate::media::MediaApi;
+use crate::profiles::ProfilesApi;
 use crate::rooms::RoomsApi;
 use crate::session::SessionApi;
 use crate::settings::SettingsApi;
@@ -18,6 +19,7 @@ use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
 use crate::strings::StringsApi;
 use crate::timeline::TimelineApi;
+use crate::vault::VaultApi;
 
 mod private {
     /// Implemented by the core type, and only nameable with feature `implementor`.
@@ -46,6 +48,8 @@ pub trait PhotonCore:
     + KeymapApi
     + MediaApi
     + EventsApi
+    + ProfilesApi
+    + VaultApi
 {
 }
 
@@ -64,6 +68,8 @@ impl<T> PhotonCore for T where
         + KeymapApi
         + MediaApi
         + EventsApi
+        + ProfilesApi
+        + VaultApi
 {
 }
 
@@ -266,7 +272,7 @@ mod tests {
         fn pick_mention(
             &self,
             _: &crate::DraftId,
-            _: &crate::UserId,
+            _: &crate::drafts::MentionTarget,
         ) -> Option<crate::drafts::MentionPick> {
             unimplemented!()
         }
@@ -371,6 +377,20 @@ mod tests {
         }
     }
     impl SoundsApi for Fake {}
+    impl ProfilesApi for Fake {
+        fn profile_card(&self) -> &crate::Observable<Option<crate::profiles::ProfileCardVm>> {
+            unimplemented!()
+        }
+        fn open_profile(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::UserId,
+            _: Option<RoomId>,
+        ) -> Option<BoxFuture<()>> {
+            None
+        }
+        fn close_profile(&self) {}
+    }
     impl StringsApi for Fake {
         fn text(_: crate::strings::MessageId) -> &'static str {
             ""
@@ -399,6 +419,40 @@ mod tests {
             unimplemented!()
         }
         fn open_saved(&self, _: &crate::media::SavedFile) -> Result<(), crate::media::MediaFailed> {
+            unimplemented!()
+        }
+    }
+    impl crate::vault::VaultApi for Fake {
+        fn vault(&self) -> &crate::Observable<crate::vault::VaultVm> {
+            unimplemented!()
+        }
+        fn gate(&self) -> crate::vault::Vault<crate::vault::Checking> {
+            unimplemented!()
+        }
+        fn probe(
+            &self,
+            _: crate::vault::Vault<crate::vault::Checking>,
+        ) -> BoxFuture<crate::vault::VaultSlot> {
+            unimplemented!()
+        }
+        fn retry(
+            &self,
+            _: crate::vault::Vault<crate::vault::Unavailable>,
+        ) -> crate::vault::Vault<crate::vault::Checking> {
+            unimplemented!()
+        }
+        fn submit(
+            &self,
+            _: crate::vault::Vault<crate::vault::Asking>,
+            _: crate::session::Password,
+            _: crate::session::Password,
+        ) -> BoxFuture<crate::vault::VaultSlot> {
+            unimplemented!()
+        }
+        fn forget_saved(
+            &self,
+            _: crate::vault::Vault<crate::vault::Asking>,
+        ) -> BoxFuture<crate::vault::VaultSlot> {
             unimplemented!()
         }
     }

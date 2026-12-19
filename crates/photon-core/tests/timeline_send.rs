@@ -6,7 +6,7 @@
 mod support;
 
 use elementium_client::fake::Operation;
-use photon_api::drafts::MentionSpan;
+use photon_api::drafts::{MentionSpan, MentionTarget};
 use photon_api::session::{Session, SignedIn};
 use photon_api::timeline::{OutgoingMessage, OutgoingStatus, TimelineApi, TimelineError};
 use photon_api::{EventId, UserId};
@@ -45,7 +45,7 @@ fn a_thread_root_a_reply_and_mentions_reach_the_port() {
         mentions: vec![MentionSpan {
             start: 3,
             end: 7,
-            user: UserId::new("@bob:example.org"),
+            target: MentionTarget::User(UserId::new("@bob:example.org")),
         }],
     };
 
@@ -61,9 +61,13 @@ fn a_thread_root_a_reply_and_mentions_reach_the_port() {
     assert_eq!(
         sent.mentions
             .iter()
-            .map(|m| (m.user_id.as_str(), m.start, m.end))
+            .map(|m| (m.target.clone(), m.start, m.end))
             .collect::<Vec<_>>(),
-        [("@bob:example.org", 3, 7)]
+        [(
+            elementium_client::MentionTarget::User("@bob:example.org".to_owned()),
+            3,
+            7
+        )]
     );
 }
 

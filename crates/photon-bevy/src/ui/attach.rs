@@ -13,12 +13,8 @@ use crate::client_bridge::{
 use crate::client_port::ClientPortError;
 use crate::runtime::{AsyncBridge, Reply};
 use crate::ui::keymap::{Keymap, Shortcut};
-#[cfg(target_os = "linux")]
-use photon_core::file_uri::path_from_uri;
-
-/// The largest file the chooser will attach. Matrix servers commonly refuse uploads past
-/// 50 to 100 MiB, and the whole file is held in memory while it is sent.
-pub const MAX_ATTACH_BYTES: u64 = 100 * 1024 * 1024;
+pub use photon_native::files::{ChosenFile, MAX_ATTACH_BYTES};
+use photon_native::files::choose_file;
 
 /// Ask for the file chooser to open for the room that is open now.
 #[derive(Message, Debug, Clone, Copy, Default)]
@@ -39,13 +35,6 @@ struct Chooser {
     room_id: String,
     thread_root: Option<String>,
     reply: Reply<Result<Option<ChosenFile>, ClientPortError>>,
-}
-
-/// A chosen file, read into memory.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChosenFile {
-    pub filename: String,
-    pub bytes: Vec<u8>,
 }
 
 /// The attach shortcut and the file chooser. No rendering.
@@ -149,64 +138,4 @@ fn take_chosen_file(
         }
         None => tracing::warn!("file chooser dropped before it answered"),
     }
-}
-
-#[cfg(target_os = "linux")]
-fn failed(error: impl std::error::Error + Send + Sync + 'static) -> ClientPortError {
-    ClientPortError::Failed {
-        operation: "Attaching a file",
-        source: Box::new(error),
-    }
-}
-
-/// Ask the desktop portal for one file and read it. `Ok(None)` when the chooser is closed
-/// without a file.
-#[cfg(target_os = "linux")]
-async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
-    use ashpd::desktop::ResponseError;
-    use ashpd::desktop::file_chooser::SelectedFiles;
-
-    let request = SelectedFiles::open_file()
-        .title("Attach a file")
-        .accept_label("Attach")
-        .modal(true)
-        .multiple(false)
-        .send()
-        .await
-        .map_err(failed)?;
-    let files = match request.response() {
-        Ok(files) => files,
-        Err(ashpd::Error::Response(ResponseError::Cancelled)) => return Ok(None),
-        Err(error) => return Err(failed(error)),
-    };
-    let Some(uri) = files.uris().first() else {
-        return Ok(None);
-    };
-    let path = path_from_uri(uri.as_str()).ok_or_else(|| {
-        failed(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!("the chooser returned {uri}, which is not a local file"),
-        ))
-    })?;
-    let filename = path.file_name().map_or_else(
-        || "file".to_owned(),
-        |name| name.to_string_lossy().into_owned(),
-    );
-    let size = tokio::fs::metadata(&path).await.map_err(failed)?.len();
-    if size > MAX_ATTACH_BYTES {
-        return Err(ClientPortError::FileTooLarge {
-            filename,
-            limit_mib: MAX_ATTACH_BYTES / (1024 * 1024),
-        });
-    }
-    let bytes = tokio::fs::read(&path).await.map_err(failed)?;
-    Ok(Some(ChosenFile { filename, bytes }))
-}
-
-#[cfg(not(target_os = "linux"))]
-#[allow(clippy::unused_async, reason = "same shape as the portal chooser")]
-async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
-    Err(ClientPortError::Unsupported {
-        operation: "Attaching a file",
-    })
 }
