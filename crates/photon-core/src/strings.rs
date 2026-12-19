@@ -262,6 +262,18 @@ mod tests {
     }
 
     #[test]
+    fn the_api_reads_the_same_table() {
+        use photon_api::strings::StringsApi;
+        for id in MessageId::ALL {
+            assert_eq!(
+                <crate::Core<()> as StringsApi>::text(id),
+                text(id),
+                "{id:?}"
+            );
+        }
+    }
+
+    #[test]
     fn no_id_is_blank() {
         for id in MessageId::ALL {
             assert!(!text(id).trim().is_empty(), "{id:?} has no text");

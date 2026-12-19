@@ -6,7 +6,7 @@
 )]
 
 use super::*;
-use crate::client_port::RoomsPort;
+use crate::client_port::{ProfilesPort, RoomsPort};
 use elementium_client::RoomMember;
 
 impl RoomsPort for WebClientPort {
@@ -66,5 +66,17 @@ impl RoomsPort for WebClientPort {
         self.forward("Declining the invite", move |port| {
             port.decline_invite(room_id)
         })
+    }
+}
+
+// Profiles ride in this slice, not a file of their own: scripts/core-imports.allow only
+// shrinks, and a new web_client file would have to join it.
+impl ProfilesPort for WebClientPort {
+    fn fetch_profile(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<serde_json::Map<String, serde_json::Value>, ClientPortError>>
+    {
+        self.forward("Reading a profile", move |port| port.fetch_profile(user_id))
     }
 }

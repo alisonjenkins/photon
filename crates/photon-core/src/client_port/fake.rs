@@ -17,6 +17,7 @@ use super::{
 mod calls;
 pub use calls::{FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand};
 mod open_gate;
+mod profiles;
 pub use open_gate::OpenGate;
 mod encryption;
 mod messages;
@@ -169,7 +170,8 @@ fn map_error(operation: &'static str, error: FakeError) -> ClientPortError {
         | FakeError::UnknownEvent { .. }
         | FakeError::NotEditable { .. }
         | FakeError::NotDeletable { .. }
-        | FakeError::UnknownMedia { .. }) => ClientPortError::Failed {
+        | FakeError::UnknownMedia { .. }
+        | FakeError::UnknownUser { .. }) => ClientPortError::Failed {
             operation,
             source: Box::new(other),
         },
