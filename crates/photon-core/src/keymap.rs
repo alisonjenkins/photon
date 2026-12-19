@@ -18,7 +18,28 @@
 //! Keys that only mean something in one place (Enter sends, Escape closes a card, the arrows
 //! in a list) stay with their panel; [`CONTEXT_KEYS`] lists them for the help card.
 
-pub use photon_api::keymap::{Action, ActionGroup, Key, KeyChord, KeymapVm, ModifierStyle};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use photon_api::Observable;
+pub use photon_api::keymap::{
+    Action, ActionGroup, Binding, Conflict, HelpRow, HelpSection, Key, KeyChord, KeymapVm,
+    ModifierStyle,
+};
+
+use crate::settings::SettingsService;
+
+/// Which key is "Ctrl" on this build's platform: Command on Apple systems, Control elsewhere.
+///
+/// The browser build reads Control even on a Mac for now; telling a Mac browser apart needs
+/// the page's user agent ([`crate::Core::with_modifier_style`] can set it).
+#[must_use]
+pub const fn platform_style() -> ModifierStyle {
+    if cfg!(any(target_os = "macos", target_os = "ios")) {
+        ModifierStyle::Mac
+    } else {
+        ModifierStyle::Pc
+    }
+}
 
 /// How a key is written on the keycap.
 #[must_use]
@@ -262,17 +283,10 @@ pub const CONTEXT_KEYS: [(ActionGroup, &str, &str); 11] = [
     (ActionGroup::Window, "Ctrl+C", "Copy the selected text"),
 ];
 
-/// One line of the shortcuts list: the keys, and what they do.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HelpRow {
-    pub keys: String,
-    pub description: &'static str,
-}
-
 /// The shortcuts list's sections in order, each with its lines: the bound chords first, then
 /// the keys that only act in one place. Unbound shortcuts are left out.
 #[must_use]
-pub fn sections(keymap: &Keymap) -> Vec<(ActionGroup, Vec<HelpRow>)> {
+pub fn sections(keymap: &Keymap) -> Vec<HelpSection> {
     ActionGroup::ALL
         .iter()
         .map(|&in_group| {
@@ -292,18 +306,14 @@ pub fn sections(keymap: &Keymap) -> Vec<(ActionGroup, Vec<HelpRow>)> {
                     keys: keys.to_owned(),
                     description,
                 });
-            (in_group, chords.chain(context).collect())
+            HelpSection {
+                group: in_group,
+                title: group_title(in_group),
+                rows: chords.chain(context).collect(),
+            }
         })
-        .filter(|(_, rows): &(ActionGroup, Vec<HelpRow>)| !rows.is_empty())
+        .filter(|section| !section.rows.is_empty())
         .collect()
-}
-
-/// Two actions given the same chord.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("{chord:?} is already bound to {taken_by:?}")]
-pub struct Conflict {
-    pub chord: KeyChord,
-    pub taken_by: Action,
 }
 
 /// The chords in force.
@@ -384,7 +394,7 @@ impl Keymap {
         found
     }
 
-    /// The bound chords, for a frontend to match presses against.
+    /// The bound chords, for a frontend to match presses against, and the shortcuts card.
     #[must_use]
     pub fn vm(&self) -> KeymapVm {
         KeymapVm {
@@ -392,8 +402,77 @@ impl Keymap {
             bindings: self
                 .bindings
                 .iter()
-                .filter_map(|&(action, chord)| chord.map(|chord| (action, chord)))
+                .filter_map(|&(action, chord)| {
+                    chord.map(|chord| Binding {
+                        action,
+                        chord,
+                        keys: label(chord, self.style),
+                    })
+                })
                 .collect(),
+            help: sections(self).into(),
+        }
+    }
+}
+
+/// The core's one keymap: what every frontend matches key presses with, published on each
+/// change, with the shortcuts settings page kept in step.
+#[derive(Debug)]
+pub struct KeymapShared {
+    keymap: Mutex<Keymap>,
+    vm: Observable<KeymapVm>,
+    settings: Mutex<Arc<SettingsService>>,
+}
+
+impl KeymapShared {
+    /// The default chords for `style`, shown on `settings`' shortcuts page.
+    #[must_use]
+    pub fn new(style: ModifierStyle, settings: Arc<SettingsService>) -> Self {
+        let keymap = Keymap::with_style(style);
+        settings.show(crate::settings::sections::shortcuts::page(&keymap));
+        Self {
+            vm: Observable::new(keymap.vm(), crate::request_ui_wake),
+            keymap: Mutex::new(keymap),
+            settings: Mutex::new(settings),
+        }
+    }
+
+    /// The published keymap.
+    #[must_use]
+    pub const fn vm(&self) -> &Observable<KeymapVm> {
+        &self.vm
+    }
+
+    /// Writes the chords for `style`, keeping what they are bound to.
+    pub fn use_style(&self, style: ModifierStyle) {
+        self.change(|keymap| keymap.style = style);
+    }
+
+    /// Shows the shortcuts page on `settings` from now on.
+    pub fn use_settings(&self, settings: Arc<SettingsService>) {
+        *self.settings.lock().unwrap_or_else(PoisonError::into_inner) = settings;
+        self.change(|_| {});
+    }
+
+    /// See [`photon_api::keymap::KeymapApi::rebind`].
+    ///
+    /// # Errors
+    ///
+    /// [`Conflict`] names the action holding the chord.
+    pub fn rebind(&self, action: Action, chord: Option<KeyChord>) -> Result<(), Conflict> {
+        let mut refused = Ok(());
+        self.change(|keymap| refused = keymap.rebind(action, chord));
+        refused
+    }
+
+    fn change(&self, edit: impl FnOnce(&mut Keymap)) {
+        let mut keymap = self.keymap.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = keymap.clone();
+        edit(&mut keymap);
+        let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
+        settings.show(crate::settings::sections::shortcuts::page(&keymap));
+        if *keymap != before {
+            self.vm.publish(keymap.vm());
         }
     }
 }
@@ -522,15 +601,6 @@ mod tests {
     }
 
     #[test]
-    fn a_conflict_names_the_action_holding_the_chord() {
-        let conflict = Conflict {
-            chord: KeyChord::ctrl(Key::K),
-            taken_by: Action::QuickSwitcher,
-        };
-        assert!(conflict.to_string().contains("QuickSwitcher"));
-    }
-
-    #[test]
     fn every_action_is_listed_once_and_grouped() {
         let seen: std::collections::HashSet<Action> = Action::ALL.into_iter().collect();
         assert_eq!(seen.len(), Action::ALL.len());
@@ -554,12 +624,13 @@ mod tests {
         assert!(
             vm.bindings
                 .iter()
-                .all(|&(action, _)| action != Action::SignOut)
+                .all(|binding| binding.action != Action::SignOut)
         );
-        assert!(
-            vm.bindings
-                .contains(&(Action::QuickSwitcher, default_chord(Action::QuickSwitcher)))
-        );
+        assert!(vm.bindings.contains(&Binding {
+            action: Action::QuickSwitcher,
+            chord: default_chord(Action::QuickSwitcher),
+            keys: "\u{2318}K".to_owned(),
+        }));
     }
     #[test]
     fn two_actions_on_one_chord_are_reported_as_a_conflict() {

@@ -1,6 +1,6 @@
 //! The spaces rail and the People list, headless, against the client fake: the keyboard walks
-//! the rail and the filtered list. Which rooms an entry shows, its badge and heading are tested
-//! in `photon-core`'s `rail`.
+//! the rail and the filtered list. Which rooms an entry shows, its badge and heading, and
+//! the fall back to Home when a space leaves, are tested in `photon-core`.
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(
     clippy::arithmetic_side_effects,
@@ -16,12 +16,12 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use elementium_client::fake::FakeClient;
 use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_api::navigation::{NavigationApi, RailEntry};
 use photon_bevy::client_bridge::{ClientHandle, SessionControl};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
-use photon_bevy::ui::room_list::rail::{RailEntry, RailSelection};
 use photon_bevy::ui::room_list::{RoomNav, RoomSelection};
 
 const USER: &str = "@tester1:example.org";
@@ -103,6 +103,23 @@ fn signed_in_app() -> App {
     app
 }
 
+/// The rail entry the core shows.
+fn shown(app: &App) -> RailEntry {
+    let client = app.world().resource::<ClientHandle>();
+    client.core().navigation().snapshot().shown.clone()
+}
+
+/// The rail entry of the space `id`, as the core lists it.
+fn space_entry(app: &App, id: &str) -> RailEntry {
+    let client = app.world().resource::<ClientHandle>();
+    let nav = client.core().navigation().snapshot();
+    nav.rail
+        .iter()
+        .map(|item| item.entry.clone())
+        .find(|entry| matches!(entry, RailEntry::Space(space) if space.as_str() == id))
+        .expect("the space is on the rail")
+}
+
 fn send(app: &mut App, nav: RoomNav) -> Option<String> {
     app.world_mut().write_message(nav);
     app.update();
@@ -112,10 +129,7 @@ fn send(app: &mut App, nav: RoomNav) -> Option<String> {
 #[test]
 fn the_list_starts_on_home_and_walks_only_its_rooms() {
     let mut app = signed_in_app();
-    assert_eq!(
-        app.world().resource::<RailSelection>().entry,
-        RailEntry::Home
-    );
+    assert_eq!(shown(&app), RailEntry::Home);
     assert_eq!(send(&mut app, RoomNav::Down).as_deref(), Some("!lone"));
     assert_eq!(send(&mut app, RoomNav::Down).as_deref(), Some("!lone"));
 }
@@ -127,32 +141,15 @@ fn switching_the_rail_walks_the_new_entry_and_drops_a_selection_outside_it() {
 
     // Home -> People: "!lone" is not a DM, so the selection goes.
     assert_eq!(send(&mut app, RoomNav::RailUp), None);
-    assert_eq!(
-        app.world().resource::<RailSelection>().entry,
-        RailEntry::People
-    );
+    assert_eq!(shown(&app), RailEntry::People);
     assert_eq!(send(&mut app, RoomNav::Last).as_deref(), Some("!bo"));
 
     // People -> Home -> Work.
     send(&mut app, RoomNav::RailDown);
     send(&mut app, RoomNav::RailDown);
-    assert_eq!(
-        app.world().resource::<RailSelection>().entry,
-        RailEntry::Space("!work".to_owned())
-    );
+    assert_eq!(shown(&app), space_entry(&app, "!work"));
     assert_eq!(send(&mut app, RoomNav::Down).as_deref(), Some("!team"));
     assert_eq!(send(&mut app, RoomNav::Down).as_deref(), Some("!design"));
-}
-
-#[test]
-fn a_space_that_left_the_rail_falls_back_to_home() {
-    let mut app = signed_in_app();
-    app.world_mut().resource_mut::<RailSelection>().entry = RailEntry::Space("!gone".to_owned());
-    app.update();
-    assert_eq!(
-        app.world().resource::<RailSelection>().entry,
-        RailEntry::Home
-    );
 }
 
 #[test]
@@ -171,17 +168,11 @@ fn ctrl_arrows_move_the_rail_and_plain_arrows_move_the_list() {
     };
 
     press(&mut app, &[KeyCode::ControlLeft, KeyCode::ArrowUp]);
-    assert_eq!(
-        app.world().resource::<RailSelection>().entry,
-        RailEntry::People
-    );
+    assert_eq!(shown(&app), RailEntry::People);
     assert_eq!(app.world().resource::<RoomSelection>().room_id, None);
 
     press(&mut app, &[KeyCode::ArrowDown]);
-    assert_eq!(
-        app.world().resource::<RailSelection>().entry,
-        RailEntry::People
-    );
+    assert_eq!(shown(&app), RailEntry::People);
     assert_eq!(
         app.world().resource::<RoomSelection>().room_id.as_deref(),
         Some("!ana")

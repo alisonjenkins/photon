@@ -196,6 +196,7 @@ fn failure_of(error: &ClientPortError, operation: &'static str) -> SessionFailur
         ClientPortError::SsoUnavailable => SessionFailure::SsoUnavailable,
         ClientPortError::BrowserNotOpened => SessionFailure::BrowserNotOpened,
         ClientPortError::SsoTimedOut => SessionFailure::SsoTimedOut,
+        ClientPortError::SsoCancelled => SessionFailure::Cancelled,
         ClientPortError::NoSavedSession => SessionFailure::NoSavedSession,
         ClientPortError::SecretStore { .. } => SessionFailure::SecretStore,
         ClientPortError::SessionEnded => SessionFailure::SessionEnded,
