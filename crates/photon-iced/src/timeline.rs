@@ -1,4 +1,7 @@
 //! The open room's timeline: each message's sender, time and text, oldest first.
+//!
+//! A message with replies links to its thread. While a thread of the open room is open, the
+//! area shows it instead: its root, then its replies, with a way back to the room.
 
 use std::sync::Arc;
 
@@ -9,7 +12,9 @@ use photon_api::drafts::MentionSpan;
 use photon_api::{EventId, UserId};
 use photon_api::frontend::TimelineView;
 use photon_api::parts::{RowActions, RowParts};
-use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineVm};
+use photon_api::timeline::{
+    Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm, TimelineRow, TimelineVm,
+};
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -49,6 +54,10 @@ pub enum TimelineMsg {
     ConfirmDelete,
     /// The delete card's Cancel, Escape, or a click outside it.
     CancelDelete,
+    /// Open the thread that starts at this message.
+    OpenThread(EventId),
+    /// Go back from the open thread to the room.
+    CloseThread,
 }
 
 /// The message the delete card asks about.
@@ -79,7 +88,16 @@ pub enum TimelineRequest {
     },
     /// Delete `event`, which the user may delete and said yes to.
     Delete { event: EventId, cap: CanRedact },
+    /// Open the thread that starts at `root`, in the core.
+    OpenThread { root: EventId },
+    /// Close the open thread, in the core.
+    CloseThread,
 }
+
+/// The label of the button that leaves a thread.
+pub const CLOSE_THREAD: &str = "Back to the room";
+/// What a thread says while its messages are on their way.
+pub const LOADING_THREAD: &str = "Loading the thread…";
 
 /// The timeline as the iced GUI draws it.
 #[derive(Debug, Default)]
@@ -91,6 +109,8 @@ pub struct TimelineArea {
     pinned: Option<Arc<str>>,
     /// The message the delete card asks about, while it is open.
     deleting: Option<PendingDelete>,
+    /// The open thread, of whichever room it is in.
+    thread: ThreadVm,
 }
 
 impl TimelineView for TimelineArea {
@@ -100,6 +120,18 @@ impl TimelineView for TimelineArea {
 }
 
 impl TimelineArea {
+    /// Show `thread`, the core's open thread.
+    pub fn show_thread(&mut self, thread: &ThreadVm) {
+        self.thread.clone_from(thread);
+    }
+
+    /// The root of the thread open in the shown room, which is where the composer sends.
+    #[must_use]
+    pub fn thread_root(&self) -> Option<&EventId> {
+        let open = self.thread.room.is_some() && self.thread.room == self.timeline.room;
+        self.thread.root.as_ref().filter(|_| open)
+    }
+
     /// Act on a timeline message that changes only what is drawn. One for another area or the
     /// core is handed back.
     pub fn update(&mut self, message: TimelineMsg) -> Option<TimelineRequest> {
@@ -145,6 +177,11 @@ impl TimelineArea {
                 return Some(TimelineRequest::Delete { event, cap });
             }
             TimelineMsg::CancelDelete => self.deleting = None,
+            TimelineMsg::OpenThread(root) => {
+                self.pinned = None;
+                return Some(TimelineRequest::OpenThread { root });
+            }
+            TimelineMsg::CloseThread => return Some(TimelineRequest::CloseThread),
         }
         None
     }
@@ -203,18 +240,59 @@ impl TimelineArea {
         if vm.room.is_none() {
             return text("Pick a room.").into();
         }
+        if self.thread_root().is_some() {
+            return self.thread_view();
+        }
         let mut lines = column![].spacing(6);
         if vm.loading_older {
             lines = lines.push(text("Loading older messages…"));
         } else if vm.older_failed {
             lines = lines.push(text("Older messages could not be loaded."));
         }
-        for message in vm.rows.iter() {
+        lines = self.push_rows(lines, &vm.rows, true);
+        if !vm.typing.is_empty() {
+            lines = lines.push(text(format!("{} typing…", vm.typing.join(", "))).size(12));
+        }
+        if let Some(failure) = vm.failure {
+            lines = lines.push(text(failure.to_string()));
+        }
+        scrollable(lines).into()
+    }
+
+    /// The open thread: a way back, then its root and replies.
+    fn thread_view(&self) -> Element<'_, Message> {
+        let back = Message::Timeline(TimelineMsg::CloseThread);
+        let mut lines = column![
+            row![
+                text("Thread").size(16),
+                focusable_button(text(CLOSE_THREAD).size(12), back).style(button::text)
+            ]
+            .spacing(8)
+        ]
+        .spacing(6);
+        if let Some(failure) = self.thread.failure {
+            lines = lines.push(text(failure.to_string()));
+        } else if self.thread.loading {
+            lines = lines.push(text(LOADING_THREAD));
+        }
+        // A thread's messages are read and answered; acting on them is the room's (as in Bevy).
+        lines = self.push_rows(lines, &self.thread.rows, false);
+        scrollable(lines).into()
+    }
+
+    /// Add a line for each of `rows`, with action bars when `acts`.
+    fn push_rows<'a>(
+        &'a self,
+        mut lines: iced::widget::Column<'a, Message>,
+        rows: &'a [TimelineRow],
+        acts: bool,
+    ) -> iced::widget::Column<'a, Message> {
+        for message in rows {
             let mut parts = RowLines {
                 lines: Vec::new(),
                 id: &message.id,
-                event: message.event_id.as_ref(),
-                bar_open: self.bar_open(&message.id),
+                event: message.event_id.as_ref().filter(|_| acts),
+                bar_open: acts && self.bar_open(&message.id),
                 sender: None,
                 body: None,
             };
@@ -226,13 +304,7 @@ impl TimelineArea {
                     .on_exit(Message::Timeline(TimelineMsg::Unhover(Arc::clone(id)))),
             );
         }
-        if !vm.typing.is_empty() {
-            lines = lines.push(text(format!("{} typing…", vm.typing.join(", "))).size(12));
-        }
-        if let Some(failure) = vm.failure {
-            lines = lines.push(text(failure.to_string()));
-        }
-        scrollable(lines).into()
+        lines
     }
 }
 
@@ -241,7 +313,8 @@ struct RowLines<'a> {
     lines: Vec<Element<'a, Message>>,
     /// The row's id, which its action bar button names.
     id: &'a Arc<str>,
-    /// The row's event, which its reaction chips act on; `None` for a local echo.
+    /// The row's event, which its reaction chips and action bar act on; `None` for a local
+    /// echo, and in a thread, where nothing acts on a message.
     event: Option<&'a EventId>,
     /// The row's action bar shows.
     bar_open: bool,
@@ -318,7 +391,10 @@ impl RowParts for RowLines<'_> {
     }
 
     fn thread(&mut self, link: &ThreadLink) {
-        self.push(text(link.label.to_string()).size(12));
+        let open = Message::Timeline(TimelineMsg::OpenThread(link.root.clone()));
+        self.push(
+            focusable_button(text(link.label.to_string()).size(12), open).style(button::text),
+        );
     }
 
     fn status(&mut self, status: SendStatus) {
@@ -330,7 +406,8 @@ impl RowParts for RowLines<'_> {
     }
 
     fn actions(&mut self, actions: RowActions<'_>) {
-        let Some(event) = actions.event_id else {
+        // No bar on a local echo, nor in a thread, where `event` is left out.
+        let Some(event) = actions.event_id.filter(|_| self.event.is_some()) else {
             return;
         };
         let toggle = Message::Timeline(TimelineMsg::ToggleActions(Arc::clone(self.id)));
@@ -695,5 +772,110 @@ mod tests {
             area.last_editable(),
             Some((EventId::new("$e2"), Arc::from("second"), CanEdit::granted()))
         );
+    }
+
+    fn threaded(event: &str) -> TimelineRow {
+        TimelineRow {
+            thread: Some(ThreadLink {
+                root: EventId::new(format!("${event}")),
+                label: Arc::from("2 replies"),
+            }),
+            ..reacted(event, &[])
+        }
+    }
+
+    fn thread_of(room: &str, rows: Vec<TimelineRow>) -> ThreadVm {
+        ThreadVm {
+            room: Some(RoomId::new(room)),
+            root: Some(EventId::new("$e1")),
+            rows: rows.into(),
+            ..ThreadVm::default()
+        }
+    }
+
+    #[test]
+    fn a_messages_replies_open_its_thread() {
+        let mut area = area_with(vec![threaded("e1")]);
+        let open = TimelineMsg::OpenThread(EventId::new("$e1"));
+        assert_eq!(
+            click(&area, "2 replies"),
+            vec![Message::Timeline(open.clone())]
+        );
+        let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
+        assert_eq!(
+            area.update(open),
+            Some(TimelineRequest::OpenThread {
+                root: EventId::new("$e1")
+            })
+        );
+        assert!(
+            !area.bar_open("item-e1"),
+            "the bar stays open after opening the thread"
+        );
+    }
+
+    #[test]
+    fn an_open_thread_takes_the_rooms_place_with_a_way_back() {
+        let mut area = area_with(vec![TimelineRow {
+            body: Arc::from("in the room"),
+            ..reacted("e0", &[])
+        }]);
+        area.show_thread(&thread_of(
+            "!room:example.org",
+            vec![TimelineRow {
+                body: Arc::from("in the thread"),
+                ..editable("e1", "in the thread")
+            }],
+        ));
+        assert_eq!(area.thread_root(), Some(&EventId::new("$e1")));
+        assert!(shows(&area, "in the thread"));
+        assert!(
+            !shows(&area, "in the room"),
+            "the room shows under the thread"
+        );
+        assert!(
+            click(&area, ACTIONS_LABEL).is_empty(),
+            "a thread's message offers actions"
+        );
+        assert_eq!(
+            click(&area, CLOSE_THREAD),
+            vec![Message::Timeline(TimelineMsg::CloseThread)]
+        );
+        assert_eq!(
+            area.update(TimelineMsg::CloseThread),
+            Some(TimelineRequest::CloseThread)
+        );
+    }
+
+    #[test]
+    fn a_thread_of_another_room_is_not_shown() {
+        let mut area = area_with(vec![TimelineRow {
+            body: Arc::from("in the room"),
+            ..reacted("e0", &[])
+        }]);
+        area.show_thread(&thread_of("!other:example.org", Vec::new()));
+        assert_eq!(area.thread_root(), None);
+        assert!(shows(&area, "in the room"));
+        assert_eq!(TimelineArea::default().thread_root(), None);
+    }
+
+    #[test]
+    fn a_thread_says_while_it_loads_and_when_it_failed() {
+        let mut area = area_with(Vec::new());
+        area.show_thread(&ThreadVm {
+            loading: true,
+            ..thread_of("!room:example.org", Vec::new())
+        });
+        assert!(shows(&area, LOADING_THREAD));
+        area.show_thread(&ThreadVm {
+            loading: false,
+            failure: Some(photon_api::timeline::ThreadFailed::Failed),
+            ..thread_of("!room:example.org", Vec::new())
+        });
+        assert!(shows(
+            &area,
+            "Opening the thread failed. The log has details."
+        ));
+        assert!(!shows(&area, LOADING_THREAD));
     }
 }
