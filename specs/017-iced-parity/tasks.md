@@ -45,7 +45,7 @@ Each task: contract methods and view-model fields in `photon-api` with contract-
 cases, the implementation in `photon-core`, and Bevy switches.
 
 - [ ] T011 [P] [US1] Sign-out flow: `SignOutVm` with the only-keys warning (row 4)
-- [ ] T012 [P] [US1] Sync status: `SyncVm` and `restart_sync`, replacing Bevy's direct `poll_sync_status` / `restart_sync` and the `sync_retry` helper (row 6)
+- [x] T012 [P] [US1] Sync status: `SyncVm` and `restart_sync`, replacing Bevy's direct `poll_sync_status` / `restart_sync` and the `sync_retry` helper (row 6)
 - [ ] T013 [P] [US1] Encryption leftovers: `verify_user`, and the browser passphrase gate as a restore typestate (rows 8, 81)
 - [ ] T014 [P] [US1] `MediaApi`: pictures and avatars fetched and decoded in the core, shared as `Arc<[u8]>`; save and open files; replaces Bevy's `fetch_media` and the `picture`, `avatars`, `saved_file`, `download_name` helpers (rows 12, 36, 54, 56, 64)
 - [ ] T015 [P] [US1] Navigation: rail, switcher and room-step observables and actions (rows 14, 15, 16)
@@ -54,7 +54,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [x] T018 [US1] Timeline actions still on the port: `edit` with a `CanEdit` capability, `open_thread` / `close_thread` with `ThreadVm`, `send_file` with moved `Bytes`, each with its own error enum (rows 47, 51, 52, 53)
 - [ ] T019 [P] [US1] `EmojiVm`: sections, search and recent emoji as shared data; picker grid layout stays per GUI (row 49)
 - [ ] T020 [US1] Shared native wiring `photon_native::wire` (plan §5, R7): keyring, store, sound output, notifications, network watch, file chooser, clipboard, OBS endpoint, telemetry, log file, diagnostics export; Bevy and `photon-headless` call it (rows 3, 7, 89 to 92)
-- [ ] T021 [P] [US1] Startup error strings into the core's strings; the GPU probe stays per GUI (row 5)
+- [x] T021 [P] [US1] Startup error strings into the core's strings; the GPU probe stays per GUI (row 5)
 - [ ] T022 [P] [US1] Audit and finish the device picker's contract: device lists and choice in `CallVm` (row 62)
 - [X] T023 [P] [US1] OBS endpoint state on `CallVm::obs_endpoint` (it holds outside a share, so not on `ShareVm`); OBS wiring moved to `photon_native::obs`, so Bevy drops the `obs` helper import (row 70)
 - [ ] T024 [P] [US1] Call presence for the open room and unsupported-media notices per tile in `CallVm` (rows 72, 73)

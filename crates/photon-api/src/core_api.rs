@@ -19,6 +19,7 @@ use crate::settings::SettingsApi;
 use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
 use crate::strings::StringsApi;
+use crate::sync::SyncApi;
 use crate::timeline::TimelineApi;
 use crate::vault::VaultApi;
 
@@ -52,6 +53,7 @@ pub trait PhotonCore:
     + EventsApi
     + ProfilesApi
     + VaultApi
+    + SyncApi
 {
 }
 
@@ -73,6 +75,7 @@ impl<T> PhotonCore for T where
         + EventsApi
         + ProfilesApi
         + VaultApi
+        + SyncApi
 {
 }
 
@@ -471,6 +474,17 @@ mod tests {
             unimplemented!()
         }
         fn open_saved(&self, _: &crate::media::SavedFile) -> Result<(), crate::media::MediaFailed> {
+            unimplemented!()
+        }
+    }
+    impl crate::sync::SyncApi for Fake {
+        fn sync(&self) -> &crate::Observable<crate::sync::SyncVm> {
+            unimplemented!()
+        }
+        fn poll_sync(&self, _: &Session<SignedIn>) -> Option<BoxFuture<()>> {
+            unimplemented!()
+        }
+        fn restart_sync(&self, _: &Session<SignedIn>) -> BoxFuture<()> {
             unimplemented!()
         }
     }
