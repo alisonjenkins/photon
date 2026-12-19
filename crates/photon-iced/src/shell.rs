@@ -11,12 +11,12 @@ use elementium_platform::ui_wake;
 use iced::widget::{column, text};
 use iced::{Element, Subscription, Task};
 use photon_api::capabilities::CanEdit;
+use photon_api::encryption::direct_person;
 use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
     ComposerView, EncryptionView, NotYetBuilt, Reason, RoomListView, SettingsView, SignInView,
     TimelineView,
 };
-use photon_api::encryption::direct_person;
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
 use photon_api::timeline::TimelineError;
@@ -27,6 +27,7 @@ use crate::IcedFrontend;
 use crate::alerts::Alerts;
 use crate::cards::{self, CardsMsg};
 use crate::composer::{self, ComposerMsg, Editing, Reply};
+use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::mentions::MentionMsg;
@@ -73,6 +74,10 @@ pub enum Message {
     Settings(SettingsMsg),
     /// Something on the cards layer.
     Cards(CardsMsg),
+    /// Something in the create-room or start-chat dialog.
+    Dialog(DialogMsg),
+    /// The dialog's room or chat was made, or could not be.
+    DialogDone(Result<RoomId, RoomsFailure>),
     /// Something on the @mention picker.
     Mention(MentionMsg),
     /// Something on the encryption panel, or a core call it made that ended.
@@ -405,6 +410,8 @@ impl<C: PhotonCore> Shell<C> {
                 self.edit_setting(message);
                 self.take_events()
             }
+            Message::Dialog(message) => self.dialog(message),
+            Message::DialogDone(result) => self.dialog_done(result),
             Message::Cards(CardsMsg::Dismiss) => {
                 self.dismiss_card();
                 Task::none()
@@ -414,18 +421,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.pick_mention(message);
                 Task::none()
             }
-            Message::Encryption(message) => {
-                let ended = matches!(
-                    message,
-                    EncryptionMsg::Finished | EncryptionMsg::SetUpFinished(_)
-                );
-                let request = self.gui.encryption_area().update(message);
-                if ended {
-                    self.drain();
-                    self.refresh();
-                }
-                self.encryption_call(request)
-            }
+            Message::Encryption(message) => self.encryption(message),
             Message::Composer(message) => self.compose(message),
             Message::Done => Task::none(),
             Message::FocusNext => iced::widget::operation::focus_next(),
@@ -440,6 +436,20 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
         }
+    }
+
+    /// Something on the encryption panel: pass it on, and copy the core in once a call ends.
+    fn encryption(&mut self, message: EncryptionMsg) -> Task<Message> {
+        let ended = matches!(
+            message,
+            EncryptionMsg::Finished | EncryptionMsg::SetUpFinished(_)
+        );
+        let request = self.gui.encryption_area().update(message);
+        if ended {
+            self.drain();
+            self.refresh();
+        }
+        self.encryption_call(request)
     }
 
     /// The core published something: copy it in, open the rooms of clicked notices, and act
@@ -495,7 +505,9 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Close the top card, if one is open.
     fn dismiss_card(&mut self) {
-        if self.gui.encryption_area().is_open() {
+        if self.gui.dialogs().is_open() {
+            self.gui.dialogs_area().close();
+        } else if self.gui.encryption_area().is_open() {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
@@ -851,6 +863,62 @@ impl<C: PhotonCore> Shell<C> {
         self.core.show_room(Some(room.as_str()));
         tracing::info!(%room, "opening room");
         Task::perform(self.core.open_room(session, room), Message::RoomOpened)
+    }
+
+    /// Hand `message` to the dialogs, open the one it asks for with its first field focused,
+    /// and send the request it submits.
+    fn dialog(&mut self, message: DialogMsg) -> Task<Message> {
+        if !matches!(self.session, Held::SignedIn(_)) {
+            tracing::debug!("dialog ignored: nobody is signed in");
+            return Task::none();
+        }
+        let first_field = match message {
+            DialogMsg::OpenCreateRoom => {
+                Some((NAME_FIELD, self.core.rooms().snapshot().create.busy))
+            }
+            DialogMsg::OpenStartDm => {
+                Some((USER_FIELD, self.core.rooms().snapshot().start_dm.busy))
+            }
+            _ => None,
+        };
+        let request = self.gui.dialogs_area().update(message);
+        if let Some((field, busy)) = first_field {
+            // A request still running keeps its result, so the card shows how it ends.
+            if !busy {
+                self.core.forget_dialog_results();
+            }
+            return iced::widget::operation::focus(field);
+        }
+        let (Some(request), Held::SignedIn(session)) = (request, &self.session) else {
+            return Task::none();
+        };
+        match request {
+            Request::CreateRoom(room) => {
+                tracing::info!("creating a room");
+                Task::perform(self.core.create_room(session, room), Message::DialogDone)
+            }
+            Request::StartDm(user_id) => {
+                tracing::info!("starting a direct message");
+                Task::perform(self.core.start_dm(session, user_id), Message::DialogDone)
+            }
+        }
+    }
+
+    /// Show how the dialog's request ended; a made room or chat closes the card and opens.
+    fn dialog_done(&mut self, result: Result<RoomId, RoomsFailure>) -> Task<Message> {
+        self.drain();
+        self.refresh();
+        match result {
+            Ok(room) => {
+                tracing::info!(%room, "dialog done; opening its room");
+                self.gui.dialogs_area().close();
+                self.open_room(room)
+            }
+            Err(failure) => {
+                tracing::info!(%failure, "dialog request refused");
+                Task::none()
+            }
+        }
     }
 
     /// Join or turn down the invite to `room`. The core ignores a second answer while one runs.

@@ -7,8 +7,8 @@ use iced::widget::column;
 use photon_api::Frontend;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
-    CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
-    ProfileView, RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
+    CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView, ProfileView,
+    RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
 use photon_api::strings::StringsApi;
 
@@ -17,6 +17,7 @@ use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::cards;
 use crate::composer::ComposerArea;
+use crate::dialogs::DialogsArea;
 use crate::encryption::EncryptionArea;
 use crate::layout::{self, Areas};
 use crate::mentions::MentionPicker;
@@ -43,6 +44,7 @@ pub struct IcedFrontend {
     call: CallArea,
     screen_share: Unbuilt,
     settings: SettingsArea,
+    dialogs: DialogsArea,
     notifications: NoticesArea,
     keymap: Unbuilt,
     profile: Unbuilt,
@@ -65,6 +67,7 @@ impl IcedFrontend {
             call: CallArea::default(),
             screen_share: Unbuilt::default(),
             settings: SettingsArea::default(),
+            dialogs: DialogsArea::default(),
             notifications: NoticesArea,
             keymap: Unbuilt::default(),
             profile: Unbuilt::default(),
@@ -150,6 +153,9 @@ impl IcedFrontend {
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
     fn top_card(&self) -> Option<Element<'_, Message>> {
+        if self.dialogs.is_open() {
+            return self.dialogs.card(self.room_list.state());
+        }
         if self.encryption.is_open() {
             return Some(self.encryption.view());
         }
@@ -176,6 +182,17 @@ impl IcedFrontend {
             return iced::widget::Space::new().into();
         }
         self.composer.view()
+    }
+
+    /// The create-room and start-chat dialogs.
+    #[must_use]
+    pub const fn dialogs(&self) -> &DialogsArea {
+        &self.dialogs
+    }
+
+    /// The dialogs, for their own messages.
+    pub const fn dialogs_area(&mut self) -> &mut DialogsArea {
+        &mut self.dialogs
     }
 
     /// The room list, for what the shell does with its rows.
@@ -328,6 +345,7 @@ impl Frontend for IcedFrontend {
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
+            | UserAction::OpenProfile
             | UserAction::SaveDiagnostics
             | UserAction::ShowShortcuts => WayIn::declined::<NotYetBuilt>(),
         }
