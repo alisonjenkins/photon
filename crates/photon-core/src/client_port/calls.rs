@@ -22,3 +22,9 @@ pub trait CallsPort {
         })
     }
 }
+
+impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
+    fn call_account(&self) -> Result<CallAccount, ClientPortError> {
+        (**self).call_account()
+    }
+}
