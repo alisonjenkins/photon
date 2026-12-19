@@ -9,11 +9,11 @@ pub mod avatars;
 pub mod call;
 mod calls;
 pub mod client_port;
-mod drafts;
 pub mod download_name;
-pub mod file_uri;
+mod drafts;
 mod encryption;
 mod events;
+pub mod file_uri;
 pub mod keymap;
 pub mod links;
 pub mod media;
@@ -23,36 +23,36 @@ pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
 pub mod passphrase;
-pub mod picture;
 pub mod paths;
+pub mod picture;
 pub mod present;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
 pub mod rail;
+pub mod recent_emoji;
+pub mod reply_label;
 pub mod room_label;
 pub mod room_panel;
 pub mod room_step;
 pub mod room_switcher;
 mod rooms;
-pub mod recent_emoji;
-pub mod reply_label;
 pub mod runtime;
 pub mod saved_file;
 mod session;
-pub mod sign_out;
 pub mod session_meta;
 pub mod settings;
+pub mod sign_out;
 pub mod sounds;
 pub mod store_lock;
-pub mod sync_retry;
 pub mod strings;
+pub mod sync_retry;
 pub mod thread;
 pub mod timeline;
 mod typing;
-pub mod verify_user;
 mod unread;
 mod vault;
+pub mod verify_user;
 pub mod watch_calm;
 
 use std::sync::Arc;
@@ -61,7 +61,6 @@ use crate::call::controls::CallControlRequest;
 pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
-use vault::VaultShared;
 use events::Events;
 use futures_util::future::{AbortHandle, Abortable};
 use mentions::{Caret, MentionsShared};
@@ -80,8 +79,8 @@ use photon_api::session::{
 use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
-use photon_api::timeline::OutgoingMessage;
 use photon_api::strings::{MessageId, StringsApi};
+use photon_api::timeline::OutgoingMessage;
 use photon_api::{DraftId, EventId, Observable, RoomId, UserId, Volume};
 use rooms::RoomsShared;
 #[cfg(feature = "fake")]
@@ -95,6 +94,7 @@ use settings::sections::calls::CallsPage;
 use settings::sections::sounds as sounds_page;
 use settings::sections::telemetry as telemetry_page;
 use tracing::Instrument;
+use vault::VaultShared;
 
 use crate::client_port::{CallsPort, ProfilesPort, RoomsPort, SessionPort};
 
@@ -146,6 +146,12 @@ impl<P> Core<P> {
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         #[cfg(target_os = "linux")]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
+        let calls = Arc::new(CallShared::with_events(
+            Arc::clone(&events),
+            Some(Arc::clone(&calls_page)),
+        ));
+        #[cfg(target_os = "linux")]
+        obs_page.use_calls(Arc::clone(&calls));
         let core = Self {
             port,
             settings,
@@ -153,10 +159,7 @@ impl<P> Core<P> {
                 Arc::clone(&events),
                 Arc::clone(&account),
             )),
-            calls: Arc::new(CallShared::with_events(
-                Arc::clone(&events),
-                Some(Arc::clone(&calls_page)),
-            )),
+            calls,
             encryption: Arc::new(EncryptionShared::new(Arc::clone(&account))),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
@@ -650,7 +653,12 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
             async move {
                 if let Some(profile) = profile {
                     let answer = profile.await;
-                    shared.profile_arrived(fetch.generation, &user, answer, web_time::Instant::now());
+                    shared.profile_arrived(
+                        fetch.generation,
+                        &user,
+                        answer,
+                        web_time::Instant::now(),
+                    );
                 }
                 let answer = mutual.await;
                 shared.mutual_arrived(fetch.generation, answer, &rooms.list().snapshot());
