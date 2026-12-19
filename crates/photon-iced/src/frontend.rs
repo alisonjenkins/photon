@@ -11,6 +11,7 @@ use photon_api::frontend::{
     RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
 
+use crate::alerts::NoticesArea;
 use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::cards;
@@ -39,7 +40,7 @@ pub struct IcedFrontend {
     call: CallArea,
     screen_share: Unbuilt,
     settings: SettingsArea,
-    notifications: Unbuilt,
+    notifications: NoticesArea,
     keymap: Unbuilt,
     /// The composer's @mention list; part of the composer, so no area of its own.
     mentions: MentionPicker,
@@ -156,7 +157,7 @@ impl Frontend for IcedFrontend {
     type Call = CallArea;
     type ScreenShare = Unbuilt;
     type Settings = SettingsArea;
-    type Notifications = Unbuilt;
+    type Notifications = NoticesArea;
     type Keymap = Unbuilt;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {

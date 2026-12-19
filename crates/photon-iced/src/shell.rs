@@ -18,6 +18,7 @@ use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOu
 use photon_api::{DraftId, Frontend, PhotonCore, RoomId};
 
 use crate::IcedFrontend;
+use crate::alerts::Alerts;
 use crate::cards::{self, CardsMsg};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::mentions::MentionMsg;
@@ -142,6 +143,8 @@ pub struct Shell<C> {
     shown_mentions: Option<u64>,
     /// Where the core pushes its one-shot events.
     events: Arc<Inbox>,
+    /// The platform's notifier and sound player.
+    alerts: Alerts,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
 }
@@ -185,10 +188,18 @@ impl<C: PhotonCore> Shell<C> {
             shown_settings: None,
             shown_mentions: None,
             events,
+            alerts: Alerts::default(),
             notice: None,
         };
         shell.refresh();
         shell
+    }
+
+    /// Show notices and play sounds through the platform's `alerts`.
+    #[must_use]
+    pub fn with_alerts(mut self, alerts: Alerts) -> Self {
+        self.alerts = alerts;
+        self
     }
 
     /// The core this shell shows.
@@ -205,7 +216,14 @@ impl<C: PhotonCore> Shell<C> {
                 ui_wake::frame_started();
                 self.drain();
                 self.refresh();
-                self.take_events()
+                let mut tasks: Vec<_> = self
+                    .alerts
+                    .take_clicked()
+                    .into_iter()
+                    .map(|room| self.open_room(room))
+                    .collect();
+                tasks.push(self.take_events());
+                Task::batch(tasks)
             }
             Message::Quit => {
                 tracing::info!("closing the window");
@@ -307,11 +325,9 @@ impl<C: PhotonCore> Shell<C> {
                     tracing::info!("asked to save diagnostics, which iced cannot yet");
                     self.notice = Some(SAVE_DIAGNOSTICS_NOT_BUILT);
                 }
-                Event::SignInFailed(_)
-                | Event::Notify(_)
-                | Event::PlaySound { .. }
-                | Event::Toast(_) => {
-                    // Notifications, sounds and toasts come with the rest of the platform wiring.
+                Event::Notify(notice) => self.alerts.notify(&notice),
+                Event::PlaySound { sound, volume } => self.alerts.play(sound, volume),
+                Event::SignInFailed(_) | Event::Toast(_) => {
                     tracing::trace!("core event iced does not act on yet");
                 }
             }
