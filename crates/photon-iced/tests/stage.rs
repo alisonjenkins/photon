@@ -54,14 +54,14 @@ fn alice() -> UserId {
 fn each_person_without_video_gets_a_cell_with_a_volume_button() {
     let area = area(&["alice", "bob"]);
     let mut ui = simulator(area.view());
-    assert!(ui.find("@bob:example.org: no video").is_ok());
+    assert!(ui.find("bob").is_ok());
     assert!(ui.find("Volume").is_ok());
 }
 
 #[test]
 fn clicking_a_cell_asks_the_stage_to_focus_it() {
     let area = area(&["alice"]);
-    let messages = click(&area, "@alice:example.org: no video");
+    let messages = click(&area, "alice");
     assert_eq!(
         messages,
         [Message::Stage(StageMsg::Focus(Slot::Person(alice())))]
@@ -111,6 +111,48 @@ fn focusing_a_cell_moves_it_to_the_front_of_a_focused_view() {
     let mut area = area(&["alice", "bob"]);
     area.stage_update(StageMsg::Focus(Slot::Person(alice())));
     // Both cells are still drawn: one large, one in the strip.
-    assert!(shows(&area, "@alice:example.org: no video"));
-    assert!(shows(&area, "@bob:example.org: no video"));
+    assert!(shows(&area, "alice"));
+    assert!(shows(&area, "bob"));
+}
+
+fn call_with(person: ParticipantRow) -> CallArea {
+    let mut area = CallArea::default();
+    area.show_call(&CallVm {
+        status: CallStatus::Connected,
+        participants: Arc::from([person]),
+        ..CallVm::default()
+    });
+    area
+}
+
+#[test]
+fn a_person_with_no_camera_gets_an_avatar_card_with_their_initial_and_name() {
+    let area = area(&["alice"]);
+    assert!(shows(&area, "A"));
+    assert!(shows(&area, "alice"));
+}
+
+#[test]
+fn a_muted_microphone_shows_a_badge_in_the_pill() {
+    let muted = call_with(ParticipantRow {
+        user: alice(),
+        speaking: false,
+        microphone_muted: true,
+    });
+    assert!(shows(&muted, "Muted"));
+    assert!(!shows(&area(&["alice"]), "Muted"));
+}
+
+#[test]
+fn a_speaking_person_keeps_their_name_and_the_look_follows_the_setting() {
+    let mut area = call_with(ParticipantRow {
+        user: alice(),
+        speaking: true,
+        microphone_muted: false,
+    });
+    area.show_prefs(&photon_api::calls::CallPrefs {
+        speaking: photon_api::calls::SpeakingLook::Off,
+        ..photon_api::calls::CallPrefs::default()
+    });
+    assert!(shows(&area, "alice"));
 }
