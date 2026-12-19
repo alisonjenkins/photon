@@ -69,6 +69,7 @@ fn only_the_built_areas_say_so() {
             "encryption",
             "call",
             "settings",
+            "notifications",
             "profile"
         ],
         "the built areas changed"
