@@ -42,6 +42,8 @@ use elementium_platform::AudioScope;
 use elementium_platform::call_media::{FrameSlot, ParticipantId, TrackId, TrackKind};
 use elementium_types::VideoFrame;
 use photon_api::frames::VideoTrack;
+use photon_api::navigation::{NavigationApi, RailEntry};
+use photon_api::rooms::RoomsApi;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use photon_bevy::call::members::{CallMembers, Speaking};
 use photon_bevy::call::mic_muted::MicMuted;
@@ -64,7 +66,6 @@ use photon_bevy::ui::focus::OpenPanels;
 use photon_bevy::ui::image_viewer::OpenImageRequested;
 use photon_bevy::ui::reply::ReplyRequested;
 use photon_bevy::ui::room_list::RoomSelection;
-use photon_bevy::ui::room_list::rail::{RailEntry, RailSelection};
 use photon_bevy::ui::timeline::{Attachment, TimelineView};
 use photon_bevy::{assembly, platform};
 use photon_core::call::frames::target;
@@ -616,7 +617,7 @@ fn open_first_room(
     gui: Res<BevyFrontend>,
     mut opened: Local<bool>,
     mut selection: ResMut<RoomSelection>,
-    mut rail: ResMut<RailSelection>,
+    client: Res<ClientHandle>,
     mut requests: MessageWriter<OpenRoomRequested>,
 ) {
     if *opened || !shown.is_signed_in() {
@@ -625,7 +626,9 @@ fn open_first_room(
     let Some(first) = gui.shown_rooms().rows().first() else {
         return;
     };
-    rail.entry = RailEntry::Space(SPACE.to_owned());
+    if let Ok(space) = client.core().parse_room_id(SPACE) {
+        client.core().show_rail_entry(RailEntry::Space(space));
+    }
     selection.room_id = Some(first.id.as_str().to_owned());
     requests.write(OpenRoomRequested {
         room_id: first.id.as_str().to_owned(),

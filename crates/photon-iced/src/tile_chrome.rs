@@ -1,0 +1,291 @@
+//! What a call tile wears (spec 017, rows 63, 64 and 72).
+//!
+//! The name pill sits bottom left with its
+//! mute badge and speaking dot, the edge and glow while the person speaks, the card for a person
+//! with no camera, and the notice for media that cannot be shown.
+//!
+//! [`TileChrome`] implements [`TileParts`]: [`TileVm::draw`] fills it, and [`TileChrome::view`]
+//! lays the pieces over the tile's picture.
+
+use iced::widget::{Space, column, container, row, stack, text};
+use iced::{Background, Border, Color, Element, Length, Shadow, Vector};
+use photon_api::calls::SpeakingLook;
+use photon_api::ids::UserId;
+use photon_api::parts::{TileKind, TileParts, TileVm};
+
+use crate::mentions::{disc_style, initial};
+
+/// The tile's height; the picture, the card and the chrome share it.
+pub const TILE_HEIGHT: f32 = 180.0;
+const ACCENT: Color = Color::from_rgb(0.35, 0.55, 0.95);
+const LIVE: Color = Color::from_rgb(0.30, 0.78, 0.45);
+const PILL_BACKDROP: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.6);
+const CARD_BACKDROP: Color = Color::from_rgb(0.13, 0.14, 0.17);
+const EDGE: f32 = 3.0;
+const GLOW_RADIUS: f32 = 12.0;
+const AVATAR_DISC: f32 = 72.0;
+
+/// The words on a mute badge.
+pub const MUTED_LABEL: &str = "Muted";
+
+/// One tile's pieces, as [`TileVm::draw`] hands them over.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is an independent part of one tile's look"
+)]
+pub struct TileChrome {
+    pub user: String,
+    pub screen: bool,
+    pub name: String,
+    pub muted: bool,
+    pub speaking: bool,
+    pub avatar: bool,
+    pub notice: Option<String>,
+}
+
+impl TileChrome {
+    /// The pieces of `tile`.
+    #[must_use]
+    pub fn of(tile: &TileVm) -> Self {
+        let mut chrome = Self::default();
+        tile.draw(&mut chrome);
+        chrome
+    }
+
+    /// The words in the name pill: a shared screen says so.
+    #[must_use]
+    pub fn label(&self) -> String {
+        if self.screen {
+            format!("{} \u{b7} screen", self.name)
+        } else {
+            self.name.clone()
+        }
+    }
+
+    /// The tile: `face` (the picture) or a plain backdrop, the avatar card when this is one,
+    /// and the pill and notice over it, inside the speaking edge.
+    #[must_use]
+    pub fn into_view<'a, M: 'a>(
+        self,
+        look: SpeakingLook,
+        face: Option<Element<'a, M>>,
+    ) -> Element<'a, M> {
+        let base: Element<'a, M> = if self.avatar {
+            self.card()
+        } else {
+            face.unwrap_or_else(|| backdrop().into())
+        };
+        let mut layers = stack![base].width(Length::Fill).height(TILE_HEIGHT);
+        if let Some(notice) = self.notice.clone() {
+            layers = layers.push(container(notice_view(notice)).center(Length::Fill));
+        }
+        layers = layers.push(container(self.pill()).align_bottom(Length::Fill).padding(8));
+        let lit = self.speaking && look.lights_edge();
+        let glow = self.speaking && look.glows();
+        container(layers)
+            .width(Length::Fill)
+            .style(move |_| edge_style(lit, glow))
+            .into()
+    }
+
+    fn pill<'a, M: 'a>(&self) -> Element<'a, M> {
+        let mut pill = row![dot(self.speaking), text(self.label()).size(13)]
+            .spacing(6)
+            .align_y(iced::Alignment::Center);
+        if self.muted {
+            pill = pill.push(
+                text(MUTED_LABEL)
+                    .size(11)
+                    .color(Color::from_rgb(0.95, 0.5, 0.5)),
+            );
+        }
+        container(pill)
+            .padding([4, 10])
+            .style(|_| container::Style {
+                background: Some(Background::Color(PILL_BACKDROP)),
+                text_color: Some(Color::WHITE),
+                border: Border::default().rounded(14),
+                ..container::Style::default()
+            })
+            .into()
+    }
+
+    /// The card of a person with no camera: their initial on their colour.
+    fn card<'a, M: 'a>(&self) -> Element<'a, M> {
+        let style = disc_style(&self.user);
+        let letter = container(
+            text(initial(&self.name))
+                .size(AVATAR_DISC / 2.0)
+                .color(Color::WHITE),
+        )
+        .center(AVATAR_DISC)
+        .style(move |_| container::Style {
+            border: style.border.rounded(AVATAR_DISC / 2.0),
+            ..style
+        });
+        container(column![letter].align_x(iced::Alignment::Center))
+            .center(Length::Fill)
+            .style(card_style)
+            .into()
+    }
+}
+
+impl TileParts for TileChrome {
+    fn tile(&mut self, user: &UserId, kind: TileKind) {
+        user.as_str().clone_into(&mut self.user);
+        self.screen = kind == TileKind::Screen;
+    }
+
+    fn name(&mut self, name: &str) {
+        name.clone_into(&mut self.name);
+    }
+
+    fn mute_badge(&mut self) {
+        self.muted = true;
+    }
+
+    fn speaking(&mut self) {
+        self.speaking = true;
+    }
+
+    fn avatar_card(&mut self) {
+        self.avatar = true;
+    }
+
+    fn unsupported(&mut self, notice: &str) {
+        self.notice = Some(notice.to_owned());
+    }
+}
+
+/// The name a pill shows for `user` when the call gives none: the id's local part.
+#[must_use]
+pub fn fallback_name(user: &UserId) -> String {
+    let id = user.as_str().trim_start_matches('@');
+    id.split_once(':').map_or(id, |(local, _)| local).to_owned()
+}
+
+fn backdrop<'a, M: 'a>() -> container::Container<'a, M> {
+    container(Space::new())
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(card_style)
+}
+
+fn card_style(_: &iced::Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(CARD_BACKDROP)),
+        ..container::Style::default()
+    }
+}
+
+fn dot<'a, M: 'a>(speaking: bool) -> Element<'a, M> {
+    let color = if speaking {
+        LIVE
+    } else {
+        Color::from_rgb(0.5, 0.5, 0.5)
+    };
+    container(Space::new())
+        .width(7)
+        .height(7)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(color)),
+            border: Border::default().rounded(4),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+fn notice_view<'a, M: 'a>(notice: String) -> Element<'a, M> {
+    container(text(notice).size(13))
+        .padding(10)
+        .max_width(320)
+        .style(|_| container::Style {
+            background: Some(Background::Color(PILL_BACKDROP)),
+            text_color: Some(Color::WHITE),
+            border: Border::default().rounded(8),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+fn edge_style(lit: bool, glow: bool) -> container::Style {
+    let mut style = container::Style::default();
+    if lit {
+        style.border = Border {
+            color: ACCENT,
+            width: EDGE,
+            radius: 4.0.into(),
+        };
+    }
+    if glow {
+        style.shadow = Shadow {
+            color: Color { a: 0.5, ..ACCENT },
+            offset: Vector::ZERO,
+            blur_radius: GLOW_RADIUS,
+        };
+    }
+    style
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    fn vm(kind: TileKind) -> TileVm {
+        TileVm {
+            user: UserId::new("@alice:example.org"),
+            name: Arc::from("alice"),
+            kind,
+            speaking: false,
+            microphone_muted: false,
+            unsupported: None,
+        }
+    }
+
+    #[test]
+    fn a_quiet_camera_tile_has_a_name_and_nothing_else() {
+        let chrome = TileChrome::of(&vm(TileKind::Camera));
+        assert_eq!(chrome.label(), "alice");
+        assert!(!chrome.muted && !chrome.speaking && !chrome.avatar);
+        assert_eq!(chrome.notice, None);
+    }
+
+    #[test]
+    fn each_piece_appears_for_its_flag() {
+        let chrome = TileChrome::of(&TileVm {
+            speaking: true,
+            microphone_muted: true,
+            unsupported: Some(Arc::from("no codec")),
+            ..vm(TileKind::Avatar)
+        });
+        assert!(chrome.muted && chrome.speaking && chrome.avatar);
+        assert_eq!(chrome.notice.as_deref(), Some("no codec"));
+        assert_eq!(chrome.user, "@alice:example.org");
+    }
+
+    #[test]
+    fn a_shared_screen_says_so_in_its_pill() {
+        let chrome = TileChrome::of(&vm(TileKind::Screen));
+        assert_eq!(chrome.label(), "alice \u{b7} screen");
+        assert!(!chrome.avatar);
+    }
+
+    #[test]
+    fn the_name_falls_back_to_the_local_part_of_the_id() {
+        assert_eq!(fallback_name(&UserId::new("@alice:example.org")), "alice");
+        assert_eq!(fallback_name(&UserId::new("alice")), "alice");
+    }
+
+    #[test]
+    fn the_edge_lights_by_look_and_the_glow_only_for_glow() {
+        let style = |look: SpeakingLook| edge_style(look.lights_edge(), look.glows());
+        assert!(style(SpeakingLook::Glow).shadow.blur_radius > 0.0);
+        assert!(style(SpeakingLook::Glow).border.width > 0.0);
+        assert!(style(SpeakingLook::Edge).border.width > 0.0);
+        assert_eq!(style(SpeakingLook::Edge).shadow, Shadow::default());
+        assert_eq!(style(SpeakingLook::Off).border, Border::default());
+    }
+}

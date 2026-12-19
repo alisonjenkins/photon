@@ -6,7 +6,7 @@
 )]
 
 use super::*;
-use crate::client_port::{OutgoingText, ThreadsPort};
+use photon_core::client_port::{OutgoingText, ThreadsPort};
 
 impl ThreadsPort for WebClientPort {
     fn open_thread(

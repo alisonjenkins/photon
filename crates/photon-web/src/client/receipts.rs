@@ -6,7 +6,7 @@
 )]
 
 use super::*;
-use crate::client_port::ReceiptsPort;
+use photon_core::client_port::ReceiptsPort;
 
 impl ReceiptsPort for WebClientPort {
     fn mark_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

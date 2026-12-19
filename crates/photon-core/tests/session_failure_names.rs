@@ -135,3 +135,11 @@ fn an_unsupported_step_keeps_the_operation_the_port_named() {
         }
     );
 }
+
+#[test]
+fn a_closed_sign_in_window_reads_as_cancelled() {
+    assert_eq!(
+        refused_as(|| ClientPortError::SsoCancelled),
+        SessionFailure::Cancelled
+    );
+}
