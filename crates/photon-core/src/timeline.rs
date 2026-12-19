@@ -21,7 +21,7 @@ use photon_api::timeline::{
     EditFailed, FileToSend, MarkRead, OutgoingMessage, OutgoingStatus, SendFileFailed,
     ThreadFailed, ThreadVm, TimelineApi, TimelineError, TimelineFailure, TimelineVm,
 };
-use photon_api::{EventId, Millis, Observable, RoomId, UserId};
+use photon_api::{DraftId, EventId, Millis, Observable, RoomId, UserId};
 use tracing::Instrument;
 
 use crate::client_port::{
@@ -796,19 +796,21 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         }
     }
 
-    fn set_typing(&self, typing: bool) -> BoxFuture<()> {
-        let Some(showing) = self.timeline.open() else {
-            return Box::pin(std::future::ready(()));
-        };
+    fn notice_typing(&self, id: &DraftId, now: Millis) -> Option<BoxFuture<()>> {
+        let showing = self.timeline.open()?;
+        if crate::mentions::room_of(id).map(RoomId::as_str) != Some(showing.room.as_str()) {
+            return None;
+        }
+        let typing = self.typing.due(id, &self.drafts.get(id).text, now)?;
         let sent = self.port.set_typing(showing.room.clone(), typing);
-        Box::pin(
+        Some(Box::pin(
             async move {
                 if let Err(error) = sent.await {
                     tracing::debug!(room_id = %showing.room, typing, %error, "typing notice not sent");
                 }
             }
-            .instrument(tracing::info_span!("timeline.set_typing")),
-        )
+            .instrument(tracing::info_span!("timeline.notice_typing")),
+        ))
     }
 
     #[tracing::instrument(name = "timeline.focus_changed", skip(self))]

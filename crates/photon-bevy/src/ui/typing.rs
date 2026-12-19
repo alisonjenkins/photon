@@ -1,17 +1,19 @@
-//! Typing notices: the composer tells the open room when this account starts and stops
-//! typing, and [`typing_line`] words who else is typing for the line above the composer.
+//! Typing notices, both ways.
+//!
+//! The composer hands its draft to the core, which tells the open room when this account
+//! starts and stops typing; [`typing_line`] words who else is typing for the line above the
+//! composer.
 
 use std::time::Duration;
 
 use bevy::prelude::*;
-use bevy::text::EditableText;
+use photon_api::Millis;
+use photon_api::timeline::TimelineApi;
 
-use crate::client_bridge::{RoomOpenState, SetTypingRequested};
+use crate::client_bridge::ClientHandle;
+use crate::runtime::AsyncBridge;
 use crate::ui::composer::ComposerInput;
-
-/// How often a "still typing" notice goes out while typing goes on. The SDK resends no sooner
-/// than this, and the server ends a notice 4 s after the last one.
-const RESEND: Duration = Duration::from_secs(3);
+use crate::ui::draft_sync::{DraftField, DraftSyncSet};
 
 /// The composer's typing notices. No rendering.
 #[derive(Debug, Default, Clone, Copy)]
@@ -19,61 +21,32 @@ pub struct TypingPlugin;
 
 impl Plugin for TypingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, notice_typing);
+        app.add_systems(Update, notice_typing.after(DraftSyncSet));
     }
 }
 
-/// What the composer last told the room.
-#[derive(Debug, Default)]
-struct Sent {
-    room_id: Option<String>,
-    text: Option<String>,
-    typing: bool,
-    at: Duration,
+fn millis(elapsed: Duration) -> Millis {
+    Millis(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
 }
 
+/// Hand the core the composer's draft as it is this frame; the core sends a notice when one
+/// is due. Unchanged text says nothing, so asking every frame costs nothing.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn notice_typing(
-    open: Res<RoomOpenState>,
+    client: Option<Res<ClientHandle>>,
+    bridge: Option<Res<AsyncBridge>>,
     time: Res<Time>,
-    inputs: Query<&EditableText, With<ComposerInput>>,
-    mut sent: Local<Sent>,
-    mut requests: MessageWriter<SetTypingRequested>,
+    fields: Query<&DraftField, With<ComposerInput>>,
 ) {
-    let room_id = match &*open {
-        RoomOpenState::Open(room) => Some(&room.room_id),
-        _ => None,
-    };
-    if sent.room_id.as_ref() != room_id {
-        // The old room's notice runs out on its own; the new room starts with nothing sent.
-        *sent = Sent {
-            room_id: room_id.cloned(),
-            ..Sent::default()
-        };
-    }
-    let (Some(room_id), Some(input)) = (room_id, inputs.iter().next()) else {
+    let (Some(client), Some(bridge)) = (client, bridge) else {
         return;
     };
-    let text = input.value().to_string();
-    if sent.text.as_ref() == Some(&text) {
+    let Some(draft) = fields.iter().find_map(DraftField::bound) else {
         return;
-    }
-    let typing = !text.trim().is_empty();
-    let now = time.elapsed();
-    let due = typing && (!sent.typing || now.saturating_sub(sent.at) >= RESEND);
-    // The first look at a room only records what is there: an empty composer says nothing.
-    let stopped = !typing && sent.typing;
-    sent.text = Some(text);
-    if due || stopped {
-        if typing {
-            sent.at = now;
-        }
-        sent.typing = typing;
-        requests.write(SetTypingRequested {
-            room_id: room_id.clone(),
-            typing,
-        });
+    };
+    if let Some(notice) = client.core().notice_typing(draft, millis(time.elapsed())) {
+        bridge.run(notice);
     }
 }
 

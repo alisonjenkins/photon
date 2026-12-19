@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
+use crate::timeline::OutgoingMessage;
 use crate::{DraftId, UserId};
 
 /// Whom a mention means: one person, or everyone in the room (`@room`).
@@ -184,6 +185,12 @@ pub trait DraftsApi: Sized {
     /// The mentions to send with draft `id` as its text is now: every whole-word place a name
     /// picked into it still appears, longer names first, not overlapping, in text order.
     fn outgoing_mentions(&self, id: &DraftId) -> Vec<MentionSpan>;
+
+    /// The message to send from draft `id`: its text with the blank space round it removed,
+    /// [`Self::outgoing_mentions`] moved to match (those in the blank space dropped), and the
+    /// thread root of a thread's draft. What it answers is left for the caller to set. `None`
+    /// when nothing is left to send.
+    fn outgoing(&self, id: &DraftId) -> Option<OutgoingMessage>;
 }
 
 #[cfg(test)]

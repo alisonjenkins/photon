@@ -4,7 +4,7 @@
 //! when one changes. The shell turns that hook into a [`Message::CoreChanged`], copies every
 //! view-model that moved into the [`IcedFrontend`], and `view()` draws what the frontend holds.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use elementium_platform::ui_wake;
@@ -21,7 +21,7 @@ use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
 use photon_api::timeline::TimelineError;
 use photon_api::vault::VaultSlot;
-use photon_api::{DraftId, EventId, Frontend, PhotonCore, RoomId, UserId};
+use photon_api::{DraftId, EventId, Frontend, Millis, PhotonCore, RoomId, UserId};
 
 use crate::IcedFrontend;
 use crate::alerts::Alerts;
@@ -673,8 +673,7 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         let text = self.core.draft(&draft).text;
-        let Some(mut message) = composer::outgoing(&text, self.core.outgoing_mentions(&draft))
-        else {
+        let Some(mut message) = self.core.outgoing(&draft) else {
             return Task::none();
         };
         let reply = self
@@ -696,15 +695,17 @@ impl<C: PhotonCore> Shell<C> {
         })
     }
 
-    /// Tell the open room whether this account is typing, when that is due.
+    /// Tell the open room whether this account is typing, when the core says that is due.
     fn typing(&mut self) -> Task<Message> {
         if !matches!(self.session, Held::SignedIn(_)) {
             return Task::none();
         }
-        match self.gui.composer_area().typing_due(Instant::now()) {
-            Some(typing) => Task::future(self.core.set_typing(typing)).discard(),
-            None => Task::none(),
-        }
+        let Some(draft) = self.gui.composer_area().draft().cloned() else {
+            return Task::none();
+        };
+        self.core
+            .notice_typing(&draft, now())
+            .map_or_else(Task::none, |notice| Task::future(notice).discard())
     }
 
     /// Hand a timeline message to the timeline, and a reaction it hands back to the core.
@@ -1131,10 +1132,16 @@ impl<C: PhotonCore> Shell<C> {
         let id = self.core.composer_draft_id(room.as_str(), None);
         let composer = self.gui.composer_area();
         if composer.draft() != Some(&id) {
-            composer.typing_restart();
             composer.point_at(&id, &self.core.draft(&id));
         }
     }
+}
+
+/// A monotonic clock for the core, in milliseconds since the first look.
+fn now() -> Millis {
+    static START: OnceLock<Instant> = OnceLock::new();
+    let elapsed = START.get_or_init(Instant::now).elapsed();
+    Millis(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
 }
 
 /// The core's wake requests as messages. The hook is global, so one shell owns it at a time.

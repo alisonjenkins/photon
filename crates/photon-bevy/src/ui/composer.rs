@@ -126,26 +126,25 @@ pub fn compose(text: &str) -> Option<String> {
 }
 
 /// The people picked from the mention list whose names are still in the message, placed in
-/// `body`: the core's draft holds `text`, and `body` is `text` with its surrounding blank space
-/// removed. None when the draft does not hold `text`, as its spans would not line up.
-fn sent_mentions(client: &ClientHandle, draft: &DraftId, text: &str, body: &str) -> Vec<Mention> {
+/// the trimmed body as the core's [`DraftsApi::outgoing`] places them. None when the draft does
+/// not hold `text`, the field's text, as its spans would not line up.
+fn sent_mentions(client: &ClientHandle, draft: &DraftId, text: &str) -> Vec<Mention> {
     let core = client.core();
     if *core.draft(draft).text != *text {
         tracing::warn!("composer draft out of step at send; message sent without mentions");
         return Vec::new();
     }
-    let offset = text.len().saturating_sub(text.trim_start().len());
-    let body_end = offset.saturating_add(body.len());
-    core.outgoing_mentions(draft)
+    core.outgoing(draft)
+        .map(|message| message.mentions)
+        .unwrap_or_default()
         .into_iter()
-        .filter(|span| span.start >= offset && span.end <= body_end)
         .map(|span| Mention {
             target: match span.target {
                 MentionTarget::User(user) => ClientMentionTarget::User(user.as_str().to_owned()),
                 MentionTarget::Room => ClientMentionTarget::Room,
             },
-            start: span.start.saturating_sub(offset),
-            end: span.end.saturating_sub(offset),
+            start: span.start,
+            end: span.end,
         })
         .collect()
 }
@@ -395,7 +394,7 @@ fn submit_composer(
             .composer_draft_id(&room.room_id, thread_root.as_deref())
     });
     let mentions = match (&client, &to) {
-        (Some(client), Some(to)) => sent_mentions(client, to, &text, &body),
+        (Some(client), Some(to)) => sent_mentions(client, to, &text),
         _ => Vec::new(),
     };
     *sent = SentText {
