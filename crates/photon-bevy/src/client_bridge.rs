@@ -36,6 +36,7 @@ mod receipts;
 mod rooms;
 mod session;
 mod start_dm;
+mod sync;
 mod typing;
 
 pub use create_room::{CreateRoomBridgePlugin, CreateRoomRequested};
@@ -53,6 +54,8 @@ pub use receipts::{ReadReceiptBridgePlugin, ReadReceiptState};
 pub use rooms::RoomsMirrored;
 pub use session::SessionControl;
 pub use start_dm::{StartDmBridgePlugin, StartDmRequested};
+pub use sync::SyncState;
+pub(crate) use sync::poll_sync;
 pub use typing::{TypingBridgePlugin, TypingState};
 
 /// The port the app talks to. `Send + Sync` because Bevy stores resources across threads.

@@ -5,8 +5,10 @@
 pub mod alerts;
 pub mod banner;
 pub mod call;
+pub mod call_bar;
 pub mod cards;
 pub mod composer;
+pub mod device_picker;
 pub mod dialogs;
 pub mod encryption;
 pub mod events;
@@ -22,12 +24,14 @@ pub mod profile;
 pub mod rail;
 pub mod room_list;
 pub mod settings;
+pub mod share;
 pub mod shell;
 pub mod sign_in;
 pub mod stage;
 #[cfg(feature = "test-account")]
 pub mod test_account;
 pub mod tile;
+pub mod tile_chrome;
 pub mod timeline;
 pub mod vault_gate;
 pub mod video;

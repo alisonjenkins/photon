@@ -4,6 +4,7 @@
 #![allow(clippy::indexing_slicing)]
 
 use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_api::RoomId;
 use photon_api::rooms::RoomRow;
 use photon_core::rail::{
     RailEntry, rail_entries, rail_moved, rail_title, rail_unread, visible_rooms,
@@ -69,7 +70,7 @@ fn the_rail_lists_people_home_then_top_level_spaces() {
         [
             RailEntry::People,
             RailEntry::Home,
-            RailEntry::Space("!work".to_owned())
+            RailEntry::Space(RoomId::new("!work"))
         ]
     );
 }
@@ -92,21 +93,21 @@ fn home_shows_rooms_in_no_space_and_no_direct_messages() {
 #[test]
 fn a_space_shows_its_rooms_and_its_subspaces_rooms_but_no_spaces() {
     let rooms = rows();
-    let work = RailEntry::Space("!work".to_owned());
+    let work = RailEntry::Space(RoomId::new("!work"));
     assert_eq!(ids(visible_rooms(&rooms, &work)), ["!team", "!design"]);
 }
 
 #[test]
 fn a_space_with_a_child_not_joined_shows_only_what_is_joined() {
     let rooms = vec![row(&space("!s", "S", &["!unknown"]))];
-    let entry = RailEntry::Space("!s".to_owned());
+    let entry = RailEntry::Space(RoomId::new("!s"));
     assert!(visible_rooms(&rooms, &entry).is_empty());
 }
 
 #[test]
 fn the_badge_sums_the_unread_rooms_of_an_entry() {
     let rooms = rows();
-    let work = rail_unread(&rooms, &RailEntry::Space("!work".to_owned()));
+    let work = rail_unread(&rooms, &RailEntry::Space(RoomId::new("!work")));
     assert_eq!((work.count, work.mentioned, work.unread), (6, true, true));
     let people = rail_unread(&rooms, &RailEntry::People);
     assert_eq!((people.count, people.mentioned), (3, true));
@@ -120,7 +121,7 @@ fn the_heading_names_the_entry() {
     assert_eq!(rail_title(&rooms, &RailEntry::People), "People");
     assert_eq!(rail_title(&rooms, &RailEntry::Home), "Home");
     assert_eq!(
-        rail_title(&rooms, &RailEntry::Space("!work".to_owned())),
+        rail_title(&rooms, &RailEntry::Space(RoomId::new("!work"))),
         "Work"
     );
 }
@@ -128,7 +129,7 @@ fn the_heading_names_the_entry() {
 #[test]
 fn the_rail_moves_one_step_and_stops_at_the_ends() {
     let entries = rail_entries(&rows());
-    let work = RailEntry::Space("!work".to_owned());
+    let work = RailEntry::Space(RoomId::new("!work"));
     assert_eq!(rail_moved(&entries, &RailEntry::Home, true), work);
     assert_eq!(rail_moved(&entries, &work, true), work);
     assert_eq!(
@@ -139,6 +140,6 @@ fn the_rail_moves_one_step_and_stops_at_the_ends() {
         rail_moved(&entries, &RailEntry::People, false),
         RailEntry::People
     );
-    let gone = RailEntry::Space("!gone".to_owned());
+    let gone = RailEntry::Space(RoomId::new("!gone"));
     assert_eq!(rail_moved(&entries, &gone, true), RailEntry::Home);
 }

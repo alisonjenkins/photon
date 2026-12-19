@@ -7,6 +7,6 @@
 )]
 
 use super::*;
-use crate::client_port::CallsPort;
+use photon_core::client_port::CallsPort;
 
 impl CallsPort for WebClientPort {}
