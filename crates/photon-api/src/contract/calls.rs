@@ -50,17 +50,25 @@ fn suite<C: CallSubject>() -> Contract<C> {
         .check("out_of_a_watch_party_nothing_calms", watch_off_never_calm)
 }
 
+/// When the watch party in these checks starts.
+const START: Millis = Millis(1_000);
+
+/// `ms` after [`START`].
+const fn after(ms: u64) -> Millis {
+    Millis(START.0.saturating_add(ms))
+}
+
 /// The rest a watch party waits for, as the core answers when it starts.
 fn calm_after<C: CallSubject>(subject: &C) -> Result<Millis, String> {
     subject
-        .watch_activity(true, false, Millis(1_000))
+        .watch_activity(true, false, START)
         .ok_or_else(|| "a watch party that just started gave no time to hide".to_owned())
 }
 
 fn watch_calms_after_rest<C: CallSubject>(subject: &C) -> Result<(), String> {
     let wait = calm_after(subject)?;
     expect_eq("calm at the start", &subject.watch().snapshot().calm, &false)?;
-    let almost = Millis(1_000 + wait.0 - 1);
+    let almost = after(wait.0.saturating_sub(1));
     expect_eq(
         "time left just before",
         &subject.watch_activity(true, false, almost),
@@ -69,7 +77,7 @@ fn watch_calms_after_rest<C: CallSubject>(subject: &C) -> Result<(), String> {
     expect_eq("calm just before", &subject.watch().snapshot().calm, &false)?;
     expect_eq(
         "time left once due",
-        &subject.watch_activity(true, false, Millis(1_000 + wait.0)),
+        &subject.watch_activity(true, false, after(wait.0)),
         &None,
     )?;
     expect_eq("calm once due", &subject.watch().snapshot().calm, &true)
@@ -77,7 +85,7 @@ fn watch_calms_after_rest<C: CallSubject>(subject: &C) -> Result<(), String> {
 
 fn watch_input_wakes<C: CallSubject>(subject: &C) -> Result<(), String> {
     let wait = calm_after(subject)?;
-    let due = Millis(1_000 + wait.0);
+    let due = after(wait.0);
     subject.watch_activity(true, false, due);
     expect_eq("calm", &subject.watch().snapshot().calm, &true)?;
     expect_eq(
@@ -96,8 +104,8 @@ fn watch_off_never_calm<C: CallSubject>(subject: &C) -> Result<(), String> {
     )?;
     expect_eq("calm", &subject.watch().snapshot().calm, &false)?;
     let wait = calm_after(subject)?;
-    subject.watch_activity(true, false, Millis(1_000 + wait.0));
-    subject.watch_activity(false, false, Millis(1_000 + wait.0 + 1));
+    subject.watch_activity(true, false, after(wait.0));
+    subject.watch_activity(false, false, after(wait.0.saturating_add(1)));
     expect_eq(
         "calm after the party ended",
         &subject.watch().snapshot().calm,
