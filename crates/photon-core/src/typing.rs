@@ -149,6 +149,8 @@ mod tests {
     fn the_debug_form_leaves_out_what_is_written() {
         let notice = TypingNotice::default();
         let _ = notice.due(&general(), &Arc::from("secret plans"), Millis(0));
-        assert!(!format!("{notice:?}").contains("secret"));
+        let shown = format!("{notice:?}");
+        assert!(!shown.contains("secret"), "{shown}");
+        assert!(shown.contains("typing: true"), "{shown}");
     }
 }
