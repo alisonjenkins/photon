@@ -360,7 +360,10 @@ fn saved_meta(file: Option<&SessionMetaFile>) -> Result<SessionMeta, ClientPortE
 fn map_sso(error: &OAuthSignInError) -> ClientPortError {
     match error {
         OAuthSignInError::Unsupported => ClientPortError::SsoUnavailable,
-        OAuthSignInError::OpenBrowser { .. } => ClientPortError::BrowserNotOpened,
+        OAuthSignInError::OpenBrowser { .. } | OAuthSignInError::PopupBlocked => {
+            ClientPortError::BrowserNotOpened
+        }
+        OAuthSignInError::WindowClosed => ClientPortError::SsoCancelled,
         OAuthSignInError::Timeout { .. } => ClientPortError::SsoTimedOut,
         OAuthSignInError::Client { homeserver, .. }
         | OAuthSignInError::Authorize { homeserver, .. }
@@ -567,7 +570,23 @@ mod tests {
     }
 
     #[test]
-    fn single_sign_on_in_the_browser_build_is_a_typed_not_available() {
+    fn a_blocked_sign_in_pop_up_says_the_browser_did_not_open_it() {
+        assert!(matches!(
+            map_sso(&OAuthSignInError::PopupBlocked),
+            ClientPortError::BrowserNotOpened
+        ));
+    }
+
+    #[test]
+    fn closing_the_sign_in_pop_up_cancels_the_sign_in() {
+        assert!(matches!(
+            map_sso(&OAuthSignInError::WindowClosed),
+            ClientPortError::SsoCancelled
+        ));
+    }
+
+    #[test]
+    fn single_sign_on_with_no_page_window_is_a_typed_not_available() {
         assert!(matches!(
             map_sso(&OAuthSignInError::Unsupported),
             ClientPortError::SsoUnavailable

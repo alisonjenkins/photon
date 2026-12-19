@@ -34,7 +34,9 @@ use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::mentions::MentionMsg;
+use crate::profile::ProfileMsg;
 use crate::settings::SettingsMsg;
+use crate::share::ShareMsg;
 use crate::sign_in::Field;
 use crate::stage::{StageMsg, VolumeChange};
 use crate::timeline::{TimelineMsg, TimelineRequest};
@@ -110,12 +112,16 @@ pub enum Message {
     MembersRead,
     /// Close the member list.
     CloseMembers,
+    /// Something on the profile editor, or a save it started that ended.
+    Profile(ProfileMsg),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
     /// Something in the call bar.
     CallBar(CallBarMsg),
+    /// Something on a share prompt.
+    Share(ShareMsg),
     /// Something on the device picker.
     DevicePicker(DevicePickerMsg),
     /// A join ended: the joined call, or the idle one back with the cause.
@@ -448,6 +454,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::CallBar(message) => self.call_bar(message),
+            Message::Share(message) => self.share(message),
             Message::DevicePicker(message) => self.device_picker(message),
             Message::CallJoined(result) => self.call_joined(&result),
             Message::CallLeft(result) => self.call_left(&result),
@@ -473,6 +480,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenMembers => self.open_members(),
             Message::MembersRead => self.members_changed(false),
             Message::CloseMembers => self.members_changed(true),
+            Message::Profile(message) => self.edit_profile(message),
             Message::Stage(message) => self.stage(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
@@ -560,7 +568,8 @@ impl<C: PhotonCore> Shell<C> {
             CallBarMsg::ToggleMicrophone
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
-            | CallBarMsg::NextShareAudio => {}
+            | CallBarMsg::NextShareAudio
+            | CallBarMsg::ToggleFollowTab => {}
         }
         let Some(call) = &self.joined else {
             tracing::debug!(?message, "call control ignored: no call is up");
@@ -581,7 +590,25 @@ impl<C: PhotonCore> Shell<C> {
                 }
             }
             CallBarMsg::NextShareAudio => self.core.next_share_audio(call),
+            CallBarMsg::ToggleFollowTab => {
+                let on = vm
+                    .local_share
+                    .as_ref()
+                    .is_some_and(|share| share.follow_active_tab);
+                self.core.set_follow_active_tab(call, !on);
+            }
             CallBarMsg::Join | CallBarMsg::Leave => {}
+        }
+        Task::none()
+    }
+
+    /// Watch or stop watching a person's share, if this shell is in a call.
+    fn share(&self, message: ShareMsg) -> Task<Message> {
+        let ShareMsg::Watch(user, watched) = message;
+        if let Some(call) = &self.joined {
+            self.core.watch_share(call, &user, watched);
+        } else {
+            tracing::debug!(%user, "watch ignored: not in a call");
         }
         Task::none()
     }
@@ -685,6 +712,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.dialogs_area().close();
         } else if self.gui.encryption_area().is_open() {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
+        } else if self.gui.profile_area().is_editing() {
+            let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
         } else if self.gui.profile_area().is_open() {
             return self.profile_changed(true);
         } else if self.gui.members_area().is_open() {
@@ -1100,6 +1129,33 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.refresh();
         Task::none()
+    }
+
+    /// Hand `message` to the profile editor, and save the edits a Save asks for, one after
+    /// another, stopping at the first the core refuses.
+    fn edit_profile(&mut self, message: ProfileMsg) -> Task<Message> {
+        let edits = self.gui.profile_area_mut().update(message);
+        if edits.is_empty() {
+            return Task::none();
+        }
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("profile edit ignored: nobody is signed in");
+            return Task::none();
+        };
+        tracing::info!(fields = edits.len(), "saving profile");
+        let saves: Vec<_> = edits
+            .into_iter()
+            .map(|edit| self.core.save_profile(session, edit))
+            .collect();
+        Task::perform(
+            async move {
+                for save in saves {
+                    save.await?;
+                }
+                Ok(())
+            },
+            |result| Message::Profile(ProfileMsg::Saved(result)),
+        )
     }
 
     /// Open `user`'s card, from the open room if there is one, and run the fetch that fills it.

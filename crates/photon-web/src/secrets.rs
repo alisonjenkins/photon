@@ -1,7 +1,7 @@
 //! The browser's secret store, opened on first use.
 //!
 //! [`WebSecretStore`] needs a passphrase and its open is async, so it cannot be built while
-//! [`PlatformBackends`](crate::platform::PlatformBackends) is. This wrapper holds the
+//! the client's wiring is. This wrapper holds the
 //! passphrase and opens the store the first time the client asks for a secret, creating it
 //! when the database holds none yet. Without a passphrase it answers `Locked`.
 //!
@@ -27,8 +27,8 @@ use elementium_web::wrap::KdfParams;
 use futures_util::lock::Mutex;
 use zeroize::Zeroizing;
 
-use crate::client_port::Password;
-use crate::ui::passphrase::gate::{VaultError, VaultPort};
+use photon_core::client_port::Password;
+use photon_core::passphrase::{VaultError, VaultPort};
 
 /// Why the store could not be opened.
 #[derive(Debug, thiserror::Error)]
