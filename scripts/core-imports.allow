@@ -13,7 +13,6 @@ crates/photon-bevy/src/call/remote.rs
 crates/photon-bevy/src/call/stage.rs
 crates/photon-bevy/src/call/tile_frames.rs
 crates/photon-bevy/src/call/tiles.rs
-crates/photon-bevy/src/call/web.rs
 crates/photon-bevy/src/client_bridge.rs
 crates/photon-bevy/src/client_bridge/encryption.rs
 crates/photon-bevy/src/client_bridge/history.rs
@@ -66,13 +65,3 @@ crates/photon-bevy/src/ui/timeline/view.rs
 crates/photon-bevy/src/ui/timeline/view/unread.rs
 crates/photon-bevy/src/ui/verification.rs
 crates/photon-bevy/src/ui/watch_idle.rs
-crates/photon-bevy/src/web_client.rs
-crates/photon-bevy/src/web_client/calls.rs
-crates/photon-bevy/src/web_client/encryption.rs
-crates/photon-bevy/src/web_client/messages.rs
-crates/photon-bevy/src/web_client/receipts.rs
-crates/photon-bevy/src/web_client/rooms.rs
-crates/photon-bevy/src/web_client/session.rs
-crates/photon-bevy/src/web_client/threads.rs
-crates/photon-bevy/src/web_client/typing.rs
-crates/photon-bevy/src/web_secrets.rs
