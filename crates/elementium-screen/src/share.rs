@@ -997,8 +997,8 @@ fn pump_share_audio(
                     lost_since = None;
                     continue;
                 }
-                next_look = Instant::now() + wait;
-                wait = (wait * 2).min(FOLLOW_MAX_WAIT);
+                next_look = Instant::now().checked_add(wait).unwrap_or_else(Instant::now);
+                wait = wait.saturating_mul(2).min(FOLLOW_MAX_WAIT);
             }
             std::thread::sleep(PUMP_IDLE);
             continue;
