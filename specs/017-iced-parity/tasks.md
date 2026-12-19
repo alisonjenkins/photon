@@ -56,7 +56,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [ ] T020 [US1] Shared native wiring `photon_native::wire` (plan §5, R7): keyring, store, sound output, notifications, network watch, file chooser, clipboard, OBS endpoint, telemetry, log file, diagnostics export; Bevy and `photon-headless` call it (rows 3, 7, 89 to 92)
 - [ ] T021 [P] [US1] Startup error strings into the core's strings; the GPU probe stays per GUI (row 5)
 - [ ] T022 [P] [US1] Audit and finish the device picker's contract: device lists and choice in `CallVm` (row 62)
-- [ ] T023 [P] [US1] OBS endpoint state on `ShareVm`; drop the `obs` helper import (row 70)
+- [X] T023 [P] [US1] OBS endpoint state on `CallVm::obs_endpoint` (it holds outside a share, so not on `ShareVm`); OBS wiring moved to `photon_native::obs`, so Bevy drops the `obs` helper import (row 70)
 - [ ] T024 [P] [US1] Call presence for the open room and unsupported-media notices per tile in `CallVm` (rows 72, 73)
 - [ ] T025 [P] [US1] `WatchVm` (controls calm while the mouse rests), from the `watch_calm` helper (row 76)
 - [ ] T026 [P] [US1] Settings page buttons as core settings actions (row 85)

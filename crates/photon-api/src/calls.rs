@@ -10,7 +10,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::session::{BoxFuture, Session, SignedIn};
-use crate::share::{SharePromptVm, ShareVm};
+use crate::share::{ObsEndpointVm, SharePromptVm, ShareVm};
 use crate::{Observable, RoomId, UserId, Volume};
 
 /// How a call tile shows that its person is speaking. Chosen on the calls settings page.
@@ -152,6 +152,9 @@ pub struct CallVm {
     pub local_share: Option<ShareVm>,
     /// What the user is shown about a share that is not live.
     pub share_prompt: Option<SharePromptVm>,
+    /// Where OBS streams to, while sharing from OBS is turned on; `None` when it is off or
+    /// this platform cannot listen for it. Set apart from the call: it holds outside one.
+    pub obs_endpoint: Option<ObsEndpointVm>,
 }
 
 /// Typestate: no call is running.
