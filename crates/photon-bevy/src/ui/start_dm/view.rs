@@ -7,7 +7,7 @@ use bevy::text::{EditableText, TextCursorStyle};
 use bevy::ui::UiTargetCamera;
 use bevy::ui_widgets::{Activate, Button, TextInput};
 
-use super::{CancelStartDm, StartDmField, StartDmForm, SubmitStartDm};
+use super::{CancelStartDm, StartDmField, SubmitStartDm};
 use photon_api::rooms::RoomsVm;
 
 use crate::client_bridge::SessionShown;
@@ -203,24 +203,19 @@ fn spawn_buttons(root: &mut ChildSpawnerCommands) {
     });
 }
 
-/// The line under the buttons: the form's problem, then progress, then the server's refusal.
-fn status_line(form: &StartDmForm, flow: &RoomsVm) -> String {
-    match (form.error, &flow.start_dm.failure) {
-        (Some(error), _) => error.to_string(),
+/// The line under the buttons: progress, then why the core refused.
+fn status_line(flow: &RoomsVm) -> String {
+    match &flow.start_dm.failure {
         _ if flow.start_dm.busy => "Starting the chat...".to_owned(),
-        (None, Some(error)) => error.to_string(),
-        (None, None) => String::new(),
+        Some(error) => error.to_string(),
+        None => String::new(),
     }
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn show_status(
-    form: Res<StartDmForm>,
-    rooms: ShownRooms,
-    mut text: Single<&mut Text, With<StatusText>>,
-) {
-    let wanted = status_line(&form, rooms.state());
+fn show_status(rooms: ShownRooms, mut text: Single<&mut Text, With<StatusText>>) {
+    let wanted = status_line(rooms.state());
     if text.0 != wanted {
         text.0 = wanted;
     }
@@ -243,5 +238,34 @@ fn show_when_open(
         if *visibility != wanted {
             *visibility = wanted;
         }
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use photon_api::rooms::{Activity, RoomsFailure, RoomsVm};
+
+    use super::status_line;
+
+    fn with(activity: Activity) -> RoomsVm {
+        RoomsVm {
+            start_dm: activity,
+            ..RoomsVm::default()
+        }
+    }
+
+    #[test]
+    fn the_status_line_shows_progress_then_the_refusal() {
+        assert_eq!(status_line(&with(Activity::default())), "");
+        let refused = Activity {
+            failure: Some(RoomsFailure::NotSignedIn),
+            ..Activity::default()
+        };
+        assert_eq!(status_line(&with(refused.clone())), "Sign in first.");
+        let busy = Activity {
+            busy: true,
+            ..refused
+        };
+        assert_eq!(status_line(&with(busy)), "Starting the chat...");
     }
 }

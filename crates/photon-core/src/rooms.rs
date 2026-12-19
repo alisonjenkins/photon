@@ -404,6 +404,40 @@ pub fn port_room(room: NewRoom) -> elementium_client::NewRoom {
     }
 }
 
+/// The dialog's room with its text trimmed, or why it cannot be asked for: a blank name.
+fn checked_room(room: NewRoom) -> Result<NewRoom, RoomsFailure> {
+    let name = room.name.trim();
+    if name.is_empty() {
+        return Err(RoomsFailure::MissingName);
+    }
+    Ok(NewRoom {
+        name: name.to_owned(),
+        topic: room.topic.trim().to_owned(),
+        ..room
+    })
+}
+
+/// The dialog's user id trimmed, or why it cannot be asked for: it is blank. The port checks
+/// the id's shape.
+fn checked_user(user_id: &str) -> Result<String, RoomsFailure> {
+    let user_id = user_id.trim();
+    if user_id.is_empty() {
+        return Err(RoomsFailure::MissingUserId);
+    }
+    Ok(user_id.to_owned())
+}
+
+/// End the activity `pick` chooses, begun a moment ago, with `failure`, never asking the port.
+fn refused(
+    shared: &RoomsShared,
+    pick: fn(&mut RoomsVm) -> &mut Activity,
+    failure: RoomsFailure,
+) -> BoxFuture<Result<RoomId, RoomsFailure>> {
+    let result = Err(failure);
+    shared.end(pick, &result);
+    Box::pin(std::future::ready(result))
+}
+
 /// Text that names a room: `!local:server`.
 pub fn parse_room_id(text: &str) -> Result<RoomId, RoomsFailure> {
     let named = text
@@ -519,6 +553,13 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         if !shared.begin(|vm| &mut vm.create) {
             return Box::pin(std::future::ready(Err(RoomsFailure::Busy)));
         }
+        let room = match checked_room(room) {
+            Ok(room) => room,
+            Err(failure) => {
+                tracing::info!(%failure, "room not created");
+                return refused(&shared, |vm| &mut vm.create, failure);
+            }
+        };
         let attempt = self.port.create_room(port_room(room));
         Box::pin(
             async move {
@@ -545,6 +586,13 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         if !shared.begin(|vm| &mut vm.start_dm) {
             return Box::pin(std::future::ready(Err(RoomsFailure::Busy)));
         }
+        let user_id = match checked_user(&user_id) {
+            Ok(user_id) => user_id,
+            Err(failure) => {
+                tracing::info!(%failure, "direct message not started");
+                return refused(&shared, |vm| &mut vm.start_dm, failure);
+            }
+        };
         let attempt = self.port.start_dm(user_id);
         Box::pin(
             async move {
@@ -595,5 +643,43 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
             }
             .instrument(span),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use photon_api::rooms::{NewRoom, RoomPrivacy, RoomsFailure};
+
+    use super::{checked_room, checked_user};
+
+    #[test]
+    fn a_checked_room_is_trimmed_and_keeps_the_rest() {
+        let room = NewRoom {
+            name: "  Plans \t".to_owned(),
+            topic: "\n Next steps ".to_owned(),
+            privacy: RoomPrivacy::Public,
+            invite: vec!["@a:example.org".to_owned()],
+        };
+
+        assert_eq!(
+            checked_room(room),
+            Ok(NewRoom {
+                name: "Plans".to_owned(),
+                topic: "Next steps".to_owned(),
+                privacy: RoomPrivacy::Public,
+                invite: vec!["@a:example.org".to_owned()],
+            })
+        );
+    }
+
+    #[test]
+    fn a_blank_name_or_user_is_refused() {
+        let blank = NewRoom {
+            name: " \t".to_owned(),
+            ..NewRoom::default()
+        };
+        assert_eq!(checked_room(blank), Err(RoomsFailure::MissingName));
+        assert_eq!(checked_user(" "), Err(RoomsFailure::MissingUserId));
+        assert_eq!(checked_user(" @a:b "), Ok("@a:b".to_owned()));
     }
 }
