@@ -107,7 +107,7 @@ impl Plugin for ImageViewerViewPlugin {
                 (show_when_open, show_picture, show_labels, show_arrows)
                     // Same frame as the change, so reactive mode draws it at once.
                     .after(super::step_viewer)
-                    .after(super::finish_decoding)
+                    .after(super::finish_full)
                     .after(super::close_viewer),
             )
             .add_systems(

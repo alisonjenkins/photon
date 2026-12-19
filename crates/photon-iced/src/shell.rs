@@ -10,25 +10,30 @@ use std::time::Instant;
 use elementium_platform::ui_wake;
 use iced::widget::{column, text};
 use iced::{Element, Subscription, Task};
+use photon_api::encryption::direct_person;
 use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
     ComposerView, EncryptionView, NotYetBuilt, Reason, RoomListView, SettingsView, SignInView,
     TimelineView,
 };
-use photon_api::rooms::RoomsFailure;
+use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
 use photon_api::timeline::TimelineError;
+use photon_api::vault::VaultSlot;
 use photon_api::{DraftId, Frontend, PhotonCore, RoomId};
 
 use crate::IcedFrontend;
+use crate::alerts::Alerts;
 use crate::cards::{self, CardsMsg};
 use crate::composer::{self, ComposerMsg, Reply};
+use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::mentions::MentionMsg;
 use crate::settings::SettingsMsg;
 use crate::sign_in::Field;
 use crate::timeline::{TimelineMsg, TimelineRequest};
+use crate::vault_gate::{GateArea, GateMsg};
 
 /// What the shell reacts to.
 // Not `Eq`: the composer's editor actions carry pointer positions.
@@ -68,6 +73,10 @@ pub enum Message {
     Settings(SettingsMsg),
     /// Something on the cards layer.
     Cards(CardsMsg),
+    /// Something in the create-room or start-chat dialog.
+    Dialog(DialogMsg),
+    /// The dialog's room or chat was made, or could not be.
+    DialogDone(Result<RoomId, RoomsFailure>),
     /// Something on the @mention picker.
     Mention(MentionMsg),
     /// Something on the encryption panel, or a core call it made that ended.
@@ -84,6 +93,8 @@ pub enum Message {
         failed: &'static str,
         result: Result<(), TimelineError>,
     },
+    /// Something on the passphrase prompt, or a gate step that ended.
+    Gate(GateMsg),
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -166,8 +177,17 @@ pub struct Shell<C> {
     /// The mention list version the picker last showed.
     shown_mentions: Option<u64>,
     shown_encryption: Option<u64>,
+    /// The passphrase prompt in front of the restore.
+    gate: GateArea,
+    shown_vault: Option<u64>,
+    /// The gate's token between steps.
+    vault: Option<VaultSlot>,
+    /// The signed-out session the gate guards until it opens.
+    guarded: Option<Session<SignedOut>>,
     /// Where the core pushes its one-shot events.
     events: Arc<Inbox>,
+    /// The platform's notifier and sound player.
+    alerts: Alerts,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
 }
@@ -180,13 +200,81 @@ impl<C: PhotonCore> Shell<C> {
 
     /// A shell that starts by restoring the saved session, and the task that does it. The
     /// shell holds no session until the restore ends, so a sign-in meanwhile is ignored.
+    ///
+    /// The restore waits behind the passphrase gate: where the build has one (the browser),
+    /// the shell asks for the passphrase first; elsewhere the first check opens it at once.
     pub fn restoring(core: Arc<C>, session: Session<SignedOut>) -> (Self, Task<Message>) {
-        let shell = Self::holding(core, Held::Lent);
-        tracing::info!("restoring the saved session");
-        let task = Task::perform(shell.core.restore(session), |slot| {
-            Message::Restored(Handoff::new(slot))
-        });
+        let mut shell = Self::holding(core, Held::Lent);
+        shell.guarded = Some(session);
+        tracing::info!("checking the passphrase gate before restoring the saved session");
+        let task = Task::perform(shell.core.probe(shell.core.gate()), stepped);
         (shell, task)
+    }
+
+    /// Take a passphrase-prompt message, and the gate step it starts.
+    fn gate_message(&mut self, message: GateMsg) -> Task<Message> {
+        match message {
+            GateMsg::Typed(field, value) => {
+                self.gate.edit(field, value);
+                Task::none()
+            }
+            GateMsg::Submit => match self.vault.take() {
+                Some(VaultSlot::Asking(asking)) => {
+                    let (passphrase, confirm) = self.gate.take();
+                    tracing::info!("passphrase.submit");
+                    Task::perform(self.core.submit(asking, passphrase, confirm), stepped)
+                }
+                other => self.keep_gate(other, "submit"),
+            },
+            GateMsg::Forget => match self.vault.take() {
+                Some(VaultSlot::Asking(asking)) => {
+                    tracing::info!("passphrase.forget");
+                    Task::perform(self.core.forget_saved(asking), stepped)
+                }
+                other => self.keep_gate(other, "forget"),
+            },
+            GateMsg::Retry => match self.vault.take() {
+                Some(VaultSlot::Unavailable(unavailable)) => {
+                    tracing::info!("passphrase.retry");
+                    let checking = self.core.retry(unavailable);
+                    Task::perform(self.core.probe(checking), stepped)
+                }
+                other => self.keep_gate(other, "retry"),
+            },
+            GateMsg::Stepped(slot) => {
+                let task = match slot.take() {
+                    Some(VaultSlot::Open(open)) => {
+                        if let Some(session) = self.guarded.take() {
+                            tracing::info!("passphrase gate open; restoring the saved session");
+                            Task::perform(self.core.opened(open, session), |slot| {
+                                Message::Restored(Handoff::new(slot))
+                            })
+                        } else {
+                            tracing::warn!("the gate opened with no session to restore");
+                            Task::none()
+                        }
+                    }
+                    Some(waiting) => {
+                        self.vault = Some(waiting);
+                        Task::none()
+                    }
+                    None => {
+                        tracing::warn!("a gate step was delivered twice");
+                        Task::none()
+                    }
+                };
+                self.refresh();
+                task
+            }
+        }
+    }
+
+    /// Put back a token that cannot take `step` now: a step is already running, or the
+    /// gate is in another state.
+    fn keep_gate(&mut self, slot: Option<VaultSlot>, step: &str) -> Task<Message> {
+        tracing::debug!(step, "gate step ignored in this state");
+        self.vault = slot;
+        Task::none()
     }
 
     /// A shell over a core whose session another owner holds: it shows the core but cannot
@@ -211,7 +299,12 @@ impl<C: PhotonCore> Shell<C> {
             shown_settings: None,
             shown_mentions: None,
             shown_encryption: None,
+            gate: GateArea::default(),
+            shown_vault: None,
+            vault: None,
+            guarded: None,
             events,
+            alerts: Alerts::default(),
             notice: None,
         };
         shell.refresh();
@@ -221,6 +314,13 @@ impl<C: PhotonCore> Shell<C> {
     /// The GUI, as the shell last filled it.
     pub const fn gui(&mut self) -> &mut IcedFrontend {
         &mut self.gui
+    }
+
+    /// Show notices and play sounds through the platform's `alerts`.
+    #[must_use]
+    pub fn with_alerts(mut self, alerts: Alerts) -> Self {
+        self.alerts = alerts;
+        self
     }
 
     /// The core this shell shows.
@@ -307,26 +407,18 @@ impl<C: PhotonCore> Shell<C> {
                 self.edit_setting(message);
                 self.take_events()
             }
+            Message::Dialog(message) => self.dialog(message),
+            Message::DialogDone(result) => self.dialog_done(result),
             Message::Cards(CardsMsg::Dismiss) => {
                 self.dismiss_card();
                 Task::none()
             }
+            Message::Gate(message) => self.gate_message(message),
             Message::Mention(message) => {
                 self.pick_mention(message);
                 Task::none()
             }
-            Message::Encryption(message) => {
-                let ended = matches!(
-                    message,
-                    EncryptionMsg::Finished | EncryptionMsg::SetUpFinished(_)
-                );
-                let request = self.gui.encryption_area().update(message);
-                if ended {
-                    self.drain();
-                    self.refresh();
-                }
-                self.encryption_call(request)
-            }
+            Message::Encryption(message) => self.encryption(message),
             Message::Composer(message) => self.compose(message),
             Message::Done => Task::none(),
             Message::FocusNext => iced::widget::operation::focus_next(),
@@ -343,14 +435,37 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    /// The core published something: copy it in and act on what it asks for.
+    /// Something on the encryption panel: pass it on, and copy the core in once a call ends.
+    fn encryption(&mut self, message: EncryptionMsg) -> Task<Message> {
+        let ended = matches!(
+            message,
+            EncryptionMsg::Finished | EncryptionMsg::SetUpFinished(_)
+        );
+        let request = self.gui.encryption_area().update(message);
+        if ended {
+            self.drain();
+            self.refresh();
+        }
+        self.encryption_call(request)
+    }
+
+    /// The core published something: copy it in, open the rooms of clicked notices, and act
+    /// on the core's events.
     fn core_changed(&mut self) -> Task<Message> {
         // Everything published before this point is copied below; a later change must wake
         // the shell again.
         ui_wake::frame_started();
         self.drain();
         self.refresh();
-        Task::batch([self.take_events(), self.follow_invite()])
+        let mut tasks: Vec<_> = self
+            .alerts
+            .take_clicked()
+            .into_iter()
+            .map(|room| self.open_room(room))
+            .collect();
+        tasks.push(self.take_events());
+        tasks.push(self.follow_invite());
+        Task::batch(tasks)
     }
 
     /// Act on each event the core pushed since the last take.
@@ -375,11 +490,9 @@ impl<C: PhotonCore> Shell<C> {
                     tracing::info!("asked to save diagnostics, which iced cannot yet");
                     self.notice = Some(SAVE_DIAGNOSTICS_NOT_BUILT);
                 }
-                Event::SignInFailed(_)
-                | Event::Notify(_)
-                | Event::PlaySound { .. }
-                | Event::Toast(_) => {
-                    // Notifications, sounds and toasts come with the rest of the platform wiring.
+                Event::Notify(notice) => self.alerts.notify(&notice),
+                Event::PlaySound { sound, volume } => self.alerts.play(sound, volume),
+                Event::SignInFailed(_) | Event::Toast(_) => {
                     tracing::trace!("core event iced does not act on yet");
                 }
             }
@@ -389,7 +502,9 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Close the top card, if one is open.
     fn dismiss_card(&mut self) {
-        if self.gui.encryption_area().is_open() {
+        if self.gui.dialogs().is_open() {
+            self.gui.dialogs_area().close();
+        } else if self.gui.encryption_area().is_open() {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
@@ -617,6 +732,9 @@ impl<C: PhotonCore> Shell<C> {
                     Message::Encryption(EncryptionMsg::Finished)
                 })
             }
+            EncryptionRequest::VerifyUser(person) => {
+                Task::perform(core.verify_user(session, &person), finished)
+            }
             EncryptionRequest::Verify(with) => {
                 Task::perform(core.start_verification(session, with), finished)
             }
@@ -637,6 +755,62 @@ impl<C: PhotonCore> Shell<C> {
         self.core.show_room(Some(room.as_str()));
         tracing::info!(%room, "opening room");
         Task::perform(self.core.open_room(session, room), Message::RoomOpened)
+    }
+
+    /// Hand `message` to the dialogs, open the one it asks for with its first field focused,
+    /// and send the request it submits.
+    fn dialog(&mut self, message: DialogMsg) -> Task<Message> {
+        if !matches!(self.session, Held::SignedIn(_)) {
+            tracing::debug!("dialog ignored: nobody is signed in");
+            return Task::none();
+        }
+        let first_field = match message {
+            DialogMsg::OpenCreateRoom => {
+                Some((NAME_FIELD, self.core.rooms().snapshot().create.busy))
+            }
+            DialogMsg::OpenStartDm => {
+                Some((USER_FIELD, self.core.rooms().snapshot().start_dm.busy))
+            }
+            _ => None,
+        };
+        let request = self.gui.dialogs_area().update(message);
+        if let Some((field, busy)) = first_field {
+            // A request still running keeps its result, so the card shows how it ends.
+            if !busy {
+                self.core.forget_dialog_results();
+            }
+            return iced::widget::operation::focus(field);
+        }
+        let (Some(request), Held::SignedIn(session)) = (request, &self.session) else {
+            return Task::none();
+        };
+        match request {
+            Request::CreateRoom(room) => {
+                tracing::info!("creating a room");
+                Task::perform(self.core.create_room(session, room), Message::DialogDone)
+            }
+            Request::StartDm(user_id) => {
+                tracing::info!("starting a direct message");
+                Task::perform(self.core.start_dm(session, user_id), Message::DialogDone)
+            }
+        }
+    }
+
+    /// Show how the dialog's request ended; a made room or chat closes the card and opens.
+    fn dialog_done(&mut self, result: Result<RoomId, RoomsFailure>) -> Task<Message> {
+        self.drain();
+        self.refresh();
+        match result {
+            Ok(room) => {
+                tracing::info!(%room, "dialog done; opening its room");
+                self.gui.dialogs_area().close();
+                self.open_room(room)
+            }
+            Err(failure) => {
+                tracing::info!(%failure, "dialog request refused");
+                Task::none()
+            }
+        }
     }
 
     /// Join or turn down the invite to `room`. The core ignores a second answer while one runs.
@@ -704,6 +878,10 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(notice) = self.notice {
             lines = lines.push(text(notice));
         }
+        // Until the gate opens, the prompt is the whole window.
+        if self.guarded.is_some() {
+            return lines.push(self.gate.view()).into();
+        }
         lines = lines.push(self.gui.view());
         for area in self.gui.unbuilt() {
             lines = lines.push(text(format!("{area}: {}", NotYetBuilt::WHY)));
@@ -748,7 +926,15 @@ impl<C: PhotonCore> Shell<C> {
         let versions = (list.version(), rooms.version());
         if self.shown_rooms != Some(versions) {
             let rows = list.snapshot();
-            self.gui.room_list().show_rooms(&rows, &rooms.snapshot());
+            let shown = rooms.snapshot();
+            self.gui.room_list().show_rooms(&rows, &shown);
+            let open = match &shown.open {
+                RoomOpenState::Open { room } => Some(room.as_str()),
+                _ => None,
+            };
+            self.gui
+                .encryption_area()
+                .show_person(direct_person(open, &rows));
             self.shown_rooms = Some(versions);
             if self.shown_rows != Some(rows.len()) {
                 self.shown_rows = Some(rows.len());
@@ -770,6 +956,13 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.settings().show_settings(&settings.snapshot());
             self.shown_settings = Some(version);
             tracing::debug!(version, "showed settings");
+        }
+        let vault = self.core.vault();
+        let version = vault.version();
+        if self.shown_vault != Some(version) {
+            self.gate.show_vault(&vault.snapshot());
+            self.shown_vault = Some(version);
+            tracing::debug!(version, "showed the passphrase gate");
         }
         let mentions = self.core.mentions();
         let version = mentions.version();
@@ -803,6 +996,11 @@ impl<C: PhotonCore> Shell<C> {
             composer.point_at(&id, &self.core.draft(&id));
         }
     }
+}
+
+/// A gate step's result as a message.
+fn stepped(slot: VaultSlot) -> Message {
+    Message::Gate(GateMsg::Stepped(Handoff::new(slot)))
 }
 
 /// The core's wake requests as messages. The hook is global, so one shell owns it at a time.

@@ -108,6 +108,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::FollowActiveTab
         | UserAction::ToggleWatchChat
         | UserAction::SetParticipantVolume
+        | UserAction::OpenProfile
         | UserAction::StartVerification
         | UserAction::AnswerVerification
         | UserAction::SetUpRecovery
