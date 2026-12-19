@@ -253,12 +253,6 @@ impl IcedFrontend {
         &self.panels
     }
 
-    /// Whether a call is held, so the panels make room for its stage.
-    #[must_use]
-    pub fn call_held(&self) -> bool {
-        self.call.held()
-    }
-
     /// Apply a panels message, with the call as it stands.
     pub fn panels_update(&mut self, message: crate::panels::PanelMsg) {
         let held = self.call.held();

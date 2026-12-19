@@ -118,3 +118,25 @@ fn a_wide_call_keeps_the_list_and_drags_the_chat() {
         Some(1920.0 - 16.0 - 5.0 - 1300.0)
     );
 }
+
+#[test]
+fn a_call_draws_its_stage_beside_the_chat_and_beside_the_drawer() {
+    let mut shell = signed_in_with_room();
+    resize(&mut shell, 1920.0, 1080.0);
+    open_general(&mut shell);
+    in_a_call(&mut shell);
+    assert!(shows(&shell, "In the call."), "the stage is not drawn");
+    // Too narrow for the list's column beside the stage: the drawer covers the chat only.
+    resize(&mut shell, 1100.0, 800.0);
+    click(&mut shell, "Open rooms");
+    assert!(shows(&shell, LIST) && shows(&shell, "In the call."));
+}
+
+#[test]
+fn a_narrow_call_draws_its_stage_above_the_chat() {
+    let mut shell = signed_in_with_room();
+    resize(&mut shell, 600.0, 900.0);
+    open_general(&mut shell);
+    in_a_call(&mut shell);
+    assert!(shows(&shell, "In the call.") && shows(&shell, "hello"));
+}
