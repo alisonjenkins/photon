@@ -63,8 +63,7 @@ fn reason_of(type_name: &str) -> String {
     type_name
         .split_once('<')
         .and_then(|(_, inner)| inner.strip_suffix('>'))
-        .map(|inner| inner.rsplit("::").next().unwrap_or(inner))
-        .unwrap_or(type_name)
+        .map_or(type_name, |inner| inner.rsplit("::").next().unwrap_or(inner))
         .to_owned()
 }
 
