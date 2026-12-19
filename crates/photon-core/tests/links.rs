@@ -1,0 +1,87 @@
+//! Where `LinksApi::classify_link` sends a link, by what the room list says about the room it
+//! names: into Photon for a joined room, out to the browser for anything else.
+#![cfg(feature = "fake")]
+#![allow(clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use elementium_client::fake::FakeClient;
+use elementium_client::{
+    Membership as PortMembership, RoomKind as PortKind, RoomPowers, RoomSummary, UnreadCounts,
+};
+use photon_api::links::{LinkGo, LinksApi};
+use photon_api::rooms::RoomsApi;
+use photon_api::session::{Session, SignedIn};
+use photon_core::FakeCore;
+use support::{block_on, fake_client, signed_in_core};
+
+const JOINED: &str = "!joined:example.org";
+const INVITE: &str = "!invite:example.org";
+
+fn summary(id: &str, membership: PortMembership) -> RoomSummary {
+    RoomSummary {
+        call: Vec::new(),
+        avatar: None,
+        room_id: id.to_owned(),
+        display_name: id.to_owned(),
+        encrypted: true,
+        unread: UnreadCounts::default(),
+        membership,
+        kind: PortKind::Room,
+        powers: RoomPowers::default(),
+    }
+}
+
+fn seeded() -> FakeClient {
+    fake_client()
+        .with_room(summary(JOINED, PortMembership::Joined), vec![])
+        .with_room(summary(INVITE, PortMembership::Invited), vec![])
+}
+
+fn listed() -> (FakeCore, Session<SignedIn>) {
+    let (core, session) = signed_in_core(&seeded());
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    for _ in 0..1000 {
+        core.poll_room_list(&session);
+        if core.rooms().snapshot().loaded {
+            return (core, session);
+        }
+        std::thread::yield_now();
+    }
+    panic!("the list never loaded");
+}
+
+#[test]
+fn a_link_to_a_joined_room_opens_it_in_photon() {
+    let (core, _session) = listed();
+
+    let go = core.classify_link("https://matrix.to/#/!joined:example.org/$ev1");
+
+    let Some(LinkGo::Room { room, event }) = go else {
+        panic!("a joined room's link stays in Photon");
+    };
+    assert_eq!(room.as_str(), JOINED);
+    assert_eq!(event.as_ref().map(photon_api::EventId::as_str), Some("$ev1"));
+}
+
+#[test]
+fn a_link_to_a_room_not_joined_goes_to_the_browser() {
+    let (core, _session) = listed();
+
+    for href in [
+        "https://matrix.to/#/!invite:example.org",
+        "https://matrix.to/#/!unknown:example.org",
+    ] {
+        let Some(LinkGo::Outside(out)) = core.classify_link(href) else {
+            panic!("{href} should go outside");
+        };
+        assert_eq!(&*out, href);
+    }
+}
+
+#[test]
+fn an_unsafe_link_is_not_opened() {
+    let (core, _session) = listed();
+
+    assert!(core.classify_link("javascript:alert(1)").is_none());
+}

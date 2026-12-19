@@ -287,6 +287,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_link_with_a_control_character_or_a_space_is_not_safe() {
+        assert!(!is_safe("https://a.org/\u{7}"));
+        assert!(!is_safe("https://a .org"));
+        assert!(is_safe("https://a.org/"));
+    }
+
+    #[test]
+    fn a_matrix_to_link_naming_something_other_than_an_event_goes_to_the_browser() {
+        let href = "https://matrix.to/#/!abc:b.org/notanevent";
+        assert_eq!(classify(href), Some(LinkTarget::Web(href.to_owned())));
+    }
+
+    #[test]
+    fn a_matrix_uri_with_an_empty_room_or_event_goes_to_the_browser() {
+        for href in ["matrix:roomid/", "matrix:r/", "matrix:roomid/abc:b.org/e/"] {
+            assert_eq!(classify(href), Some(LinkTarget::Web(href.to_owned())), "{href}");
+        }
+    }
+
+    #[test]
     fn a_permalink_escapes_the_event_id_and_lists_the_servers() {
         let link = permalink(
             "!abc:b.org",
