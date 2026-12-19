@@ -8,7 +8,7 @@ use photon_api::Frontend;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
-    RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
+    ProfileView, RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
 use photon_api::strings::StringsApi;
 
@@ -43,6 +43,7 @@ pub struct IcedFrontend {
     settings: SettingsArea,
     notifications: Unbuilt,
     keymap: Unbuilt,
+    profile: Unbuilt,
     /// The composer's @mention list; part of the composer, so no area of its own.
     mentions: MentionPicker,
 }
@@ -64,6 +65,7 @@ impl IcedFrontend {
             settings: SettingsArea::default(),
             notifications: Unbuilt::default(),
             keymap: Unbuilt::default(),
+            profile: Unbuilt::default(),
             mentions: MentionPicker::default(),
         }
     }
@@ -108,6 +110,10 @@ impl IcedFrontend {
             (
                 "Keymap",
                 <<Self as Frontend>::Keymap as KeymapView>::SUPPORTED,
+            ),
+            (
+                "Profile",
+                <<Self as Frontend>::Profile as ProfileView>::SUPPORTED,
             ),
         ]
         .into_iter()
@@ -195,6 +201,7 @@ impl Frontend for IcedFrontend {
     type Settings = SettingsArea;
     type Notifications = Unbuilt;
     type Keymap = Unbuilt;
+    type Profile = Unbuilt;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -234,6 +241,10 @@ impl Frontend for IcedFrontend {
 
     fn keymap(&mut self) -> &mut Self::Keymap {
         &mut self.keymap
+    }
+
+    fn profile(&mut self) -> &mut Self::Profile {
+        &mut self.profile
     }
 
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.

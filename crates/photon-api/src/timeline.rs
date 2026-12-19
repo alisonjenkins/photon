@@ -247,6 +247,8 @@ pub struct TimelineRow {
     pub event_id: Option<EventId>,
     /// The sender's display name, or their user id when they have none.
     pub sender: Arc<str>,
+    /// Who sent it, so clicking the name or picture can open their card (spec 018).
+    pub sender_id: UserId,
     /// `HH:MM`, UTC.
     pub time: Arc<str>,
     pub body: Arc<str>,
@@ -390,6 +392,7 @@ mod tests {
             id: "item-1".into(),
             event_id: Some(EventId::new("$a:example.org")),
             sender: "Alice".into(),
+            sender_id: UserId::new("@alice:example.org"),
             time: "09:05".into(),
             body: body.into(),
             status: None,
