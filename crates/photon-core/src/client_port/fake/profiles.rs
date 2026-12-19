@@ -5,6 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use elementium_client::OwnPresence;
 use serde_json::{Map, Value};
 
 use super::*;
@@ -34,6 +35,33 @@ impl ProfilesPort for FakePort {
                 .mutual_rooms(&user_id)
                 .await
                 .map_err(|error| map_error("Finding rooms in common", error))
+        })
+    }
+
+    fn save_profile_field(
+        &self,
+        key: &'static str,
+        value: Option<Value>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .save_own_profile_field(key, value)
+                .await
+                .map_err(|error| map_error("Saving your profile", error))
+        })
+    }
+
+    fn set_presence(
+        &self,
+        presence: OwnPresence,
+    ) -> BoxFuture<'static, Result<OwnPresence, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .set_own_presence(presence)
+                .await
+                .map_err(|error| map_error("Setting your presence", error))
         })
     }
 }

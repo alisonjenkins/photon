@@ -6,6 +6,7 @@
 
 use bevy::prelude::*;
 use photon_api::frontend::{Frontend, RoomListView};
+use photon_api::navigation::NavigationApi;
 use photon_api::rooms::RoomsApi;
 
 use super::session::SessionDriver;
@@ -18,6 +19,7 @@ use crate::runtime::AsyncBridge;
 pub struct RoomsMirrored {
     list: u64,
     vm: u64,
+    nav: u64,
     /// The room list is to be opened as soon as the driver holds the session.
     load_pending: bool,
 }
@@ -71,5 +73,10 @@ pub fn mirror_rooms(
         seen.list = list.version();
         seen.vm = vm.version();
         gui.room_list().show_rooms(&list.snapshot(), &vm.snapshot());
+    }
+    let nav = core.navigation();
+    if seen.nav != nav.version() {
+        seen.nav = nav.version();
+        gui.room_list().show_nav(nav.snapshot());
     }
 }

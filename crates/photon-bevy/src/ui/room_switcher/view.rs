@@ -4,11 +4,8 @@
 use bevy::prelude::*;
 use bevy::ui::UiTargetCamera;
 
-use super::{RoomSwitcher, switcher_label};
+use super::RoomSwitcher;
 use crate::client_bridge::SessionShown;
-use crate::frontend::ShownCall;
-use crate::frontend::ShownRooms;
-use crate::ui::call_bar::held_call_room;
 use crate::ui::fit::FitToView;
 use crate::ui::focus::OpenPanels;
 use crate::ui::layout::OVERLAY_Z;
@@ -133,25 +130,20 @@ fn spawn_view(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_rows(
-    mut rooms: ShownRooms,
     switcher: Res<RoomSwitcher>,
-    mut call: ShownCall,
     mut rows: Query<(&Row, &Children, &mut BackgroundColor, &mut BorderColor)>,
     mut texts: Query<&mut Text>,
 ) {
-    if !(rooms.changed() || switcher.is_changed() || call.changed()) {
+    if !switcher.is_changed() {
         return;
     }
-    let selected = switcher
-        .selected
-        .as_deref()
-        .and_then(|id| rooms.rows().iter().position(|room| room.id.as_str() == id));
-    let start = window_start(rooms.rows().len(), selected, ROWS);
-    let call_room = held_call_room(call.vm());
+    let listed = &switcher.listed.rows;
+    let selected = switcher.selected_index();
+    let start = window_start(listed.len(), selected, ROWS);
     for (Row(slot), children, mut fill, mut border) in &mut rows {
         let index = start.saturating_add(*slot);
-        let room = rooms.rows().get(index);
-        let label = room.map_or_else(String::new, |room| switcher_label(room, call_room));
+        let room = listed.get(index);
+        let label = room.map_or_else(String::new, |room| room.label.to_string());
         let highlighted = room.is_some() && selected == Some(index);
         fill.0 = if highlighted {
             SELECTED_ROW
