@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use bevy::ui::UiTargetCamera;
 
-use super::{SyncState, banner_text};
+use crate::client_bridge::SyncState;
 use crate::ui::fit::FitToView;
 use crate::ui::layout::OVERLAY_Z;
 use crate::ui::panel::{Panel, PanelLook, PanelQuad, PanelSpec, PanelSurface, spawn_panel_with};
@@ -101,7 +101,7 @@ fn show_connection(
     if !state.is_changed() {
         return;
     }
-    let line = banner_text(state.connection());
+    let line = state.banner();
     if let Some(line) = &line {
         for mut text in &mut texts {
             if text.0 != *line {
