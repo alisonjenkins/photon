@@ -41,6 +41,12 @@ impl RoomListArea {
         &self.state
     }
 
+    /// The row of `room`, if the list has it.
+    #[must_use]
+    pub fn row(&self, room: &RoomId) -> Option<&RoomRow> {
+        self.rows.iter().find(|row| row.id == *room)
+    }
+
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         let mut list = column![text("Rooms").size(18)].spacing(4).width(iced::Fill);

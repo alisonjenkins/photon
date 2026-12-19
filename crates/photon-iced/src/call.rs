@@ -1,14 +1,10 @@
 //! The call area: where the call stands, who is in it, and each video track's newest picture.
 
-use std::sync::Arc;
-
 use iced::Element;
 use iced::widget::{column, text};
-use photon_api::calls::{CallStatus, CallVm, ParticipantRow};
+use photon_api::calls::{CallPrefs, CallStatus, CallVm};
 use photon_api::frames::FrameSink;
 use photon_api::frontend::CallView;
-use photon_api::ids::UserId;
-use photon_api::parts::{TileKind, TileParts, TileVm};
 
 use crate::shell::Message;
 use crate::stage::{Stage, StageMsg, VolumeChange};
@@ -54,12 +50,20 @@ impl CallArea {
         self.call.status != CallStatus::Idle
     }
 
+    /// Take the user's call settings: how a speaking person's tile shows it.
+    pub const fn show_prefs(&mut self, prefs: &CallPrefs) {
+        self.stage.set_look(prefs.speaking);
+    }
+
+    /// The call as the core last published it.
+    #[must_use]
+    pub const fn vm(&self) -> &CallVm {
+        &self.call
+    }
+
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
-        let mut area = column![text(status_line(&self.call.status))].spacing(4);
-        for person in self.call.participants.iter() {
-            area = area.push(text(participant_line(person)));
-        }
+        let area = column![text(status_line(&self.call.status))].spacing(4);
         let stage = self
             .stage
             .view(&self.call.participants, &self.frames)
@@ -80,43 +84,4 @@ pub fn status_line(status: &CallStatus) -> String {
         CallStatus::Failed(failure) => failure.to_string(),
         CallStatus::Leaving => "Leaving the call…".to_owned(),
     }
-}
-
-fn participant_line(person: &ParticipantRow) -> String {
-    let mut line = TileLine::default();
-    TileVm {
-        user: person.user.clone(),
-        name: Arc::from(person.user.as_str()),
-        kind: TileKind::Camera,
-        speaking: person.speaking,
-        microphone_muted: person.microphone_muted,
-        unsupported: None,
-    }
-    .draw(&mut line);
-    line.0
-}
-
-/// One tile's pieces as a line of text.
-#[derive(Default)]
-struct TileLine(String);
-
-impl TileParts for TileLine {
-    fn tile(&mut self, _user: &UserId, _kind: TileKind) {}
-
-    fn name(&mut self, name: &str) {
-        name.clone_into(&mut self.0);
-    }
-
-    fn mute_badge(&mut self) {
-        self.0.push_str(" (muted)");
-    }
-
-    fn speaking(&mut self) {
-        self.0.push_str(" (speaking)");
-    }
-
-    // The tiles here are lines of text; cards and notices come with the tile chrome task.
-    fn avatar_card(&mut self) {}
-
-    fn unsupported(&mut self, _notice: &str) {}
 }

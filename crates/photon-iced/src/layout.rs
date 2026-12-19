@@ -42,20 +42,32 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     // The spaces rail goes with the room list, as in Bevy: hidden, above or in the drawer
     // together.
     let rooms: Element<'_, Message> = row![areas.rail, areas.rooms].spacing(8).width(Fill).into();
+    // Out of a call the call area (its status line and the join button) sits under the
+    // composer; while one is held it is the stage, placed beside or above the chat.
+    let (stage, foot) = if placed.stage.is_some() {
+        (Some(areas.stage), None)
+    } else {
+        (None, Some(areas.stage))
+    };
+    let stage = || or_space(stage);
     // The button heads the chat, as Bevy's header button does; while the drawer covers the
     // chat it heads the drawer instead, so it is never under it.
     let (chat, rooms): (Element<'_, Message>, Option<Element<'_, Message>>) = match placed.rooms {
         Rooms::Drawer => {
             let chat = column![areas.timeline, areas.composer]
+                .push(foot)
                 .spacing(8)
                 .width(Fill)
                 .height(Fill);
             let over = column![toggle, rooms].spacing(8);
             (stack![chat, drawer(over.into())].into(), None)
         }
-        Rooms::Hidden | Rooms::Away => (chat_column(toggle, areas.timeline, areas.composer), None),
+        Rooms::Hidden | Rooms::Away => (
+            chat_column([toggle, areas.timeline, areas.composer], foot),
+            None,
+        ),
         Rooms::Column(_) | Rooms::Above => (
-            chat_column(toggle, areas.timeline, areas.composer),
+            chat_column([toggle, areas.timeline, areas.composer], foot),
             Some(rooms),
         ),
     };
@@ -68,26 +80,26 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         .height(Fill)
         .into(),
         (Some(Stage::Above), _, _) => column![
-            container(areas.stage).height(FillPortion(STAGE_ABOVE_SHARE)),
+            container(stage()).height(FillPortion(STAGE_ABOVE_SHARE)),
             container(chat).height(FillPortion(100 - STAGE_ABOVE_SHARE)),
         ]
         .spacing(GAP)
         .height(Fill)
         .into(),
-        (stage, _, rooms) => {
+        (place, _, rooms) => {
             let mut line = row![].height(Fill);
             if let (Some(rooms), Rooms::Column(width)) = (rooms, placed.rooms) {
                 line = line
                     .push(container(rooms).width(width).height(Fill))
                     .push(handle(Divider::Rooms));
             }
-            match (stage, placed.chat_handle()) {
+            match (place, placed.chat_handle()) {
                 (Some(Stage::Beside { .. }), Some(chat_width)) => line
-                    .push(container(areas.stage).width(Fill).height(Fill))
+                    .push(container(stage()).width(Fill).height(Fill))
                     .push(handle(Divider::Chat))
                     .push(container(chat).width(chat_width).height(Fill)),
                 (Some(Stage::Beside { chat_width }), None) => line
-                    .push(container(areas.stage).width(Fill).height(Fill))
+                    .push(container(stage()).width(Fill).height(Fill))
                     .push(Space::new().width(GAP))
                     .push(container(chat).width(chat_width).height(Fill)),
                 _ => line.push(chat),
@@ -100,13 +112,19 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         .into()
 }
 
-/// The chat: the room list's button over the timeline and the composer.
+/// `element`, or nothing where there is none.
+fn or_space(element: Option<Element<'_, Message>>) -> Element<'_, Message> {
+    element.unwrap_or_else(|| Space::new().into())
+}
+
+/// The chat: the room list's button over the timeline and the composer, and under them the
+/// call area out of a call.
 fn chat_column<'a>(
-    toggle: Element<'a, Message>,
-    timeline: Element<'a, Message>,
-    composer: Element<'a, Message>,
+    parts: [Element<'a, Message>; 3],
+    foot: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    column![toggle, timeline, composer]
+    iced::widget::Column::with_children(parts)
+        .push(foot)
         .spacing(8)
         .width(Fill)
         .height(Fill)
