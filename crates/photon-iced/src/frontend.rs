@@ -3,15 +3,20 @@
 //! Each spike task replaces one area's `Unsupported<NotYetBuilt>` here with the real view.
 
 use iced::Element;
-use iced::widget::{column, row};
 use photon_api::Frontend;
+use photon_api::strings::StringsApi;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
     RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
 
+use crate::banner::BannerArea;
 use crate::call::CallArea;
+use crate::cards;
+use crate::layout::{self, Areas};
+use crate::rail::RailArea;
+use crate::encryption::EncryptionArea;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
 use crate::shell::Message;
@@ -22,13 +27,15 @@ use crate::timeline::TimelineArea;
 type Unbuilt = Unsupported<NotYetBuilt>;
 
 /// The iced GUI: the latest view-model of every area it draws, for `view()` to render.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct IcedFrontend {
+    banner: BannerArea,
     sign_in: SignInArea,
+    rail: RailArea,
     room_list: RoomListArea,
     timeline: TimelineArea,
     composer: Unbuilt,
-    encryption: Unbuilt,
+    encryption: EncryptionArea,
     call: CallArea,
     screen_share: Unbuilt,
     settings: SettingsArea,
@@ -37,9 +44,23 @@ pub struct IcedFrontend {
 }
 
 impl IcedFrontend {
+    /// A GUI that shows the on-screen text of the core `S`.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new<S: StringsApi>() -> Self {
+        Self {
+            banner: BannerArea::default(),
+            sign_in: SignInArea::default(),
+            rail: RailArea,
+            room_list: RoomListArea::default(),
+            timeline: TimelineArea::default(),
+            composer: Unbuilt::default(),
+            encryption: EncryptionArea::new(S::text),
+            call: CallArea::default(),
+            screen_share: Unbuilt::default(),
+            settings: SettingsArea::default(),
+            notifications: Unbuilt::default(),
+            keymap: Unbuilt::default(),
+        }
     }
 
     /// The names of the areas this GUI does not draw yet, in window order.
@@ -93,19 +114,56 @@ impl IcedFrontend {
     /// Every built area, from the latest view-models it was shown.
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
-        column![
-            self.sign_in.view(),
-            row![self.room_list.view(), self.timeline.view()].spacing(16),
-            self.call.view(),
-            self.settings.view(),
-        ]
-        .spacing(8)
-        .into()
+        let card = self.top_card();
+        let base = layout::arrange(Areas {
+            banner: self.banner.view(),
+            sign_in: self.sign_in.view(),
+            rail: self.rail.view(),
+            rooms: self.room_list.view(),
+            timeline: self.open_room(),
+            stage: self.call.view(),
+            settings: if card.is_some() {
+                iced::widget::Space::new().into()
+            } else {
+                self.settings.view()
+            },
+        });
+        cards::layer(base, card)
+    }
+
+    /// The card in front, if one is open. A lane that adds a card adds its area here.
+    fn top_card(&self) -> Option<Element<'_, Message>> {
+        if self.encryption.is_open() {
+            return Some(self.encryption.view());
+        }
+        self.settings.is_open().then(|| self.settings.view())
+    }
+
+    /// The sync-lost banner, for the shell to feed.
+    pub const fn banner_area(&mut self) -> &mut BannerArea {
+        &mut self.banner
+    }
+
+    /// The open room: its invite card while it is an unanswered invite, else its timeline.
+    fn open_room(&self) -> Element<'_, Message> {
+        crate::invite::card(self.room_list.rows(), self.room_list.state())
+            .unwrap_or_else(|| self.timeline.view())
+    }
+
+    /// The room list, for what the shell does with its rows.
+    #[must_use]
+    pub const fn room_list_area(&self) -> &RoomListArea {
+        &self.room_list
     }
 
     /// The settings screen, for its own messages.
     pub const fn settings_area(&mut self) -> &mut SettingsArea {
         &mut self.settings
+    }
+
+    /// The encryption panel, for its own messages.
+    pub const fn encryption_area(&mut self) -> &mut EncryptionArea {
+        &mut self.encryption
     }
 
     /// The sign-in area, for the form's own messages.
@@ -119,7 +177,7 @@ impl Frontend for IcedFrontend {
     type RoomList = RoomListArea;
     type Timeline = TimelineArea;
     type Composer = Unbuilt;
-    type Encryption = Unbuilt;
+    type Encryption = EncryptionArea;
     type Call = CallArea;
     type ScreenShare = Unbuilt;
     type Settings = SettingsArea;
@@ -177,6 +235,10 @@ impl Frontend for IcedFrontend {
             UserAction::OpenRoom => control("room_list.row"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
+            UserAction::StartVerification => control("encryption.start_verification"),
+            UserAction::AnswerVerification => control("encryption.verification_step"),
+            UserAction::SetUpRecovery => control("encryption.set_up"),
+            UserAction::RestoreRecovery => control("encryption.restore"),
             UserAction::SignOut
             | UserAction::NextRoom
             | UserAction::PreviousRoom
@@ -213,10 +275,6 @@ impl Frontend for IcedFrontend {
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
-            | UserAction::StartVerification
-            | UserAction::AnswerVerification
-            | UserAction::SetUpRecovery
-            | UserAction::RestoreRecovery
             | UserAction::SaveDiagnostics
             | UserAction::ShowShortcuts => WayIn::declined::<NotYetBuilt>(),
         }
@@ -243,6 +301,10 @@ mod tests {
                 "SignInSso",
                 "CancelSignIn",
                 "OpenRoom",
+                "StartVerification",
+                "AnswerVerification",
+                "SetUpRecovery",
+                "RestoreRecovery",
                 "OpenSettings",
                 "EditSetting"
             ]

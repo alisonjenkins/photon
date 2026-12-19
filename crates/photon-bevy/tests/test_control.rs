@@ -32,7 +32,7 @@ use photon_bevy::client_port::{
 };
 use photon_bevy::client_port::{
     CallsPort, EncryptionPort, MessagesPort, ReceiptsPort, RoomsPort, SessionPort, ThreadsPort,
-    TypingPort,
+    TypingPort, ProfilesPort,
 };
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::runtime::RuntimePlugin;
@@ -876,6 +876,7 @@ impl EncryptionPort for SilentSignIn {
 }
 
 impl TypingPort for SilentSignIn {}
+impl ProfilesPort for SilentSignIn {}
 impl ReceiptsPort for SilentSignIn {}
 impl ThreadsPort for SilentSignIn {}
 impl CallsPort for SilentSignIn {}

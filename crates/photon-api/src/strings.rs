@@ -297,6 +297,15 @@ impl MessageId {
     ];
 }
 
+/// Text for a [`MessageId`], from the core's one table.
+///
+/// A GUI is generic over the core, so it reads text as `C::text(id)` and never names the
+/// crate that owns the table.
+pub trait StringsApi: Sized {
+    /// The text for `id`.
+    fn text(id: MessageId) -> &'static str;
+}
+
 #[cfg(test)]
 mod tests {
     use super::MessageId;

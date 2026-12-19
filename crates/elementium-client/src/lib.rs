@@ -29,6 +29,7 @@ mod key_backfill;
 mod media;
 mod mentions;
 mod permalink;
+mod profile;
 pub mod recovery;
 mod rooms;
 mod send_queue;
@@ -61,6 +62,7 @@ pub use mentions::{
     MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,
 };
 pub use permalink::{PermalinkError, event_permalink};
+pub use profile::{ProfileError, fetch_profile};
 pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
 };

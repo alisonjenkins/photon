@@ -8,6 +8,7 @@
 
 #[cfg(target_os = "linux")]
 pub mod devices;
+pub mod files;
 
 #[cfg(target_os = "linux")]
 pub mod native_encoders;
@@ -15,8 +16,15 @@ pub mod native_encoders;
 pub mod real;
 #[cfg(target_os = "linux")]
 pub mod screen;
+#[cfg(target_os = "linux")]
+pub mod secrets;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod notify;
 pub mod share;
+pub mod sounds;
 pub mod stream_share;
+#[cfg(target_os = "linux")]
+pub mod wire;
 
 /// Whether the desktop session is Wayland, from the two variables session managers set.
 #[cfg(target_os = "linux")]

@@ -25,6 +25,8 @@ pub mod passphrase;
 pub mod picture;
 pub mod paths;
 pub mod present;
+pub mod profile;
+pub mod profile_book;
 pub mod rail;
 pub mod room_label;
 pub mod room_panel;
@@ -46,6 +48,7 @@ pub mod strings;
 pub mod timeline;
 pub mod verify_user;
 mod unread;
+mod vault;
 pub mod watch_calm;
 
 use std::sync::Arc;
@@ -54,6 +57,7 @@ use crate::call::controls::CallControlRequest;
 pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
+use vault::VaultShared;
 use events::Events;
 use futures_util::future::{AbortHandle, Abortable};
 use mentions::{Caret, MentionsShared};
@@ -71,6 +75,7 @@ use photon_api::session::{
 use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
+use photon_api::strings::{MessageId, StringsApi};
 use photon_api::{DraftId, EventId, Observable, RoomId, UserId, Volume};
 use rooms::RoomsShared;
 #[cfg(feature = "fake")]
@@ -108,6 +113,7 @@ pub struct Core<P> {
     session: Arc<SessionShared>,
     calls: Arc<CallShared>,
     encryption: Arc<EncryptionShared>,
+    vault: Arc<VaultShared>,
     timeline: Arc<timeline::TimelineShared>,
     rooms: Arc<RoomsShared>,
     drafts: DraftStore,
@@ -142,6 +148,7 @@ impl<P> Core<P> {
                 Some(Arc::clone(&calls_page)),
             )),
             encryption: Arc::new(EncryptionShared::new(Arc::clone(&account))),
+            vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             rooms: Arc::new(RoomsShared::new()),
             drafts: DraftStore::default(),
@@ -167,6 +174,14 @@ impl<P> Core<P> {
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
         Self { settings, ..self }
+    }
+
+    /// The core with the passphrase gate of the browser's secret store in front of session
+    /// restore. Without it [`photon_api::vault::VaultApi::probe`] answers open at once.
+    #[must_use]
+    pub fn with_vault(self, port: Arc<dyn passphrase::VaultPort>) -> Self {
+        self.vault.use_port(port);
+        self
     }
 
     /// Shows on the telemetry page that this run sends telemetry to `endpoint`, or, for
@@ -584,6 +599,11 @@ impl<P> SettingsApi for Core<P> {
     }
 }
 impl<P> SoundsApi for Core<P> {}
+impl<P> StringsApi for Core<P> {
+    fn text(id: MessageId) -> &'static str {
+        strings::text(id)
+    }
+}
 impl<P> KeymapApi for Core<P> {}
 impl<P> EventsApi for Core<P> {
     #[tracing::instrument(name = "events.attach", skip_all)]

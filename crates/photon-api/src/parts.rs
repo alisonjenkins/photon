@@ -3,10 +3,15 @@
 //! A view that gets a whole [`TimelineRow`] can ignore a field and still compile. A GUI that
 //! implements [`RowParts`] cannot: [`TimelineRow::draw`] destructures the row without `..`, so
 //! a new field breaks `draw`, whose author adds a method here, which breaks every GUI.
+//!
+//! [`RoomRowParts`] and [`TileParts`] do the same for a room list row and a call tile.
 
-use crate::capabilities::CanRedact;
+use std::sync::Arc;
+
+use crate::capabilities::{CanEditRoom, CanModerate, CanRedact};
 use crate::drafts::MentionSpan;
-use crate::ids::EventId;
+use crate::ids::{EventId, RoomId, UserId};
+use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
 use crate::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow};
 
 /// What the user may do to a message.
@@ -90,6 +95,123 @@ impl TimelineRow {
             editable: *editable,
             redact: redact.as_ref(),
         });
+    }
+}
+
+/// Every piece of a [`RoomRow`]. No method has a default: a GUI draws each or says why not.
+pub trait RoomRowParts {
+    /// First call: which room this is.
+    fn room(&mut self, id: &RoomId, kind: &RoomKind, membership: Membership);
+    fn name(&mut self, name: &str);
+    /// The room's picture, by `mxc://` URI. Not called when the room has none.
+    fn avatar(&mut self, uri: &str);
+    /// Something is new in the room. Not called when nothing is; `mentions` counts the
+    /// messages that mention this user.
+    fn unread(&mut self, badge: UnreadBadge, mentions: u32);
+    /// The people in the room's call. Not called when no call is going.
+    fn call(&mut self, people: &[CallPerson]);
+    /// What the user may do to the room.
+    fn capabilities(&mut self, moderate: Option<&CanModerate>, edit_room: Option<&CanEditRoom>);
+}
+
+impl RoomRow {
+    /// Hand each piece of this row that is present to `parts`. The list is already in order,
+    /// so `order_key` is not handed over.
+    pub fn draw(&self, parts: &mut impl RoomRowParts) {
+        let Self {
+            id,
+            name,
+            membership,
+            kind,
+            unread,
+            mentions,
+            avatar,
+            call,
+            order_key: _,
+            moderate,
+            edit_room,
+        } = self;
+        parts.room(id, kind, *membership);
+        parts.name(name);
+        if let Some(avatar) = avatar {
+            parts.avatar(avatar);
+        }
+        if *unread != UnreadBadge::None || *mentions > 0 {
+            parts.unread(*unread, *mentions);
+        }
+        if !call.is_empty() {
+            parts.call(call);
+        }
+        parts.capabilities(moderate.as_ref(), edit_room.as_ref());
+    }
+}
+
+/// What a call tile shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TileKind {
+    /// A person's camera, or the picture a tile with no camera still has.
+    Camera,
+    /// A shared screen.
+    Screen,
+    /// A person with no camera on: a card with their picture and name.
+    Avatar,
+}
+
+/// One call tile, ready to draw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TileVm {
+    pub user: UserId,
+    /// What the name pill says; the caller has already chosen the person's name.
+    pub name: Arc<str>,
+    pub kind: TileKind,
+    /// The person is speaking now.
+    pub speaking: bool,
+    pub microphone_muted: bool,
+    /// Why the tile cannot show its media, when it cannot.
+    pub unsupported: Option<Arc<str>>,
+}
+
+/// Every piece of a [`TileVm`]. No method has a default: a GUI draws each or says why not.
+pub trait TileParts {
+    /// First call: whose tile this is and what it shows.
+    fn tile(&mut self, user: &UserId, kind: TileKind);
+    /// The name pill.
+    fn name(&mut self, name: &str);
+    /// Not called unless the microphone is muted.
+    fn mute_badge(&mut self);
+    /// Not called unless the person is speaking; the look of it is a setting.
+    fn speaking(&mut self);
+    /// Not called unless the tile is an avatar card.
+    fn avatar_card(&mut self);
+    /// The words that say why the media cannot be shown.
+    fn unsupported(&mut self, notice: &str);
+}
+
+impl TileVm {
+    /// Hand each piece of this tile that is present to `parts`.
+    pub fn draw(&self, parts: &mut impl TileParts) {
+        let Self {
+            user,
+            name,
+            kind,
+            speaking,
+            microphone_muted,
+            unsupported,
+        } = self;
+        parts.tile(user, *kind);
+        parts.name(name);
+        if *microphone_muted {
+            parts.mute_badge();
+        }
+        if *speaking {
+            parts.speaking();
+        }
+        if *kind == TileKind::Avatar {
+            parts.avatar_card();
+        }
+        if let Some(notice) = unsupported {
+            parts.unsupported(notice);
+        }
     }
 }
 
@@ -240,6 +362,166 @@ mod tests {
                 "status sending",
                 "edited",
                 "actions event=true editable=true redact=true",
+            ]
+        );
+    }
+
+    /// Records each call by name.
+    #[derive(Default)]
+    struct RoomCalls(Vec<String>);
+
+    impl RoomRowParts for RoomCalls {
+        fn room(&mut self, id: &RoomId, kind: &RoomKind, membership: Membership) {
+            self.0
+                .push(format!("room {} {kind:?} {membership:?}", id.as_str()));
+        }
+        fn name(&mut self, name: &str) {
+            self.0.push(format!("name {name}"));
+        }
+        fn avatar(&mut self, uri: &str) {
+            self.0.push(format!("avatar {uri}"));
+        }
+        fn unread(&mut self, badge: UnreadBadge, mentions: u32) {
+            self.0.push(format!("unread {badge:?} {mentions}"));
+        }
+        fn call(&mut self, people: &[CallPerson]) {
+            self.0.push(format!("call {}", people.len()));
+        }
+        fn capabilities(
+            &mut self,
+            moderate: Option<&CanModerate>,
+            edit_room: Option<&CanEditRoom>,
+        ) {
+            self.0.push(format!(
+                "capabilities moderate={} edit_room={}",
+                moderate.is_some(),
+                edit_room.is_some()
+            ));
+        }
+    }
+
+    fn room_calls(row: &RoomRow) -> Vec<String> {
+        let mut calls = RoomCalls::default();
+        row.draw(&mut calls);
+        calls.0
+    }
+
+    #[test]
+    fn a_plain_room_draws_only_what_it_has() {
+        let row = RoomRow::new(RoomId::new("!a:example.org"), "General");
+        assert_eq!(
+            room_calls(&row),
+            [
+                "room !a:example.org Room Joined",
+                "name General",
+                "capabilities moderate=false edit_room=false",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_busy_room_draws_every_part() {
+        let row = RoomRow {
+            unread: UnreadBadge::Count(3),
+            mentions: 1,
+            avatar: Some(Arc::from("mxc://example.org/a")),
+            call: Arc::from([CallPerson {
+                user: UserId::new("@alice:example.org"),
+                name: Arc::from("Alice"),
+                avatar: None,
+            }]),
+            moderate: Some(CanModerate::granted()),
+            edit_room: Some(CanEditRoom::granted()),
+            ..RoomRow::new(RoomId::new("!a:example.org"), "General")
+        };
+        assert_eq!(
+            room_calls(&row),
+            [
+                "room !a:example.org Room Joined",
+                "name General",
+                "avatar mxc://example.org/a",
+                "unread Count(3) 1",
+                "call 1",
+                "capabilities moderate=true edit_room=true",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mention_alone_draws_the_unread_part() {
+        let row = RoomRow {
+            mentions: 2,
+            ..RoomRow::new(RoomId::new("!a:example.org"), "General")
+        };
+        assert!(room_calls(&row).contains(&"unread None 2".to_owned()));
+    }
+
+    #[derive(Default)]
+    struct TileCalls(Vec<String>);
+
+    impl TileParts for TileCalls {
+        fn tile(&mut self, user: &UserId, kind: TileKind) {
+            self.0.push(format!("tile {} {kind:?}", user.as_str()));
+        }
+        fn name(&mut self, name: &str) {
+            self.0.push(format!("name {name}"));
+        }
+        fn mute_badge(&mut self) {
+            self.0.push("mute_badge".to_owned());
+        }
+        fn speaking(&mut self) {
+            self.0.push("speaking".to_owned());
+        }
+        fn avatar_card(&mut self) {
+            self.0.push("avatar_card".to_owned());
+        }
+        fn unsupported(&mut self, notice: &str) {
+            self.0.push(format!("unsupported {notice}"));
+        }
+    }
+
+    fn tile(kind: TileKind) -> TileVm {
+        TileVm {
+            user: UserId::new("@alice:example.org"),
+            name: Arc::from("Alice"),
+            kind,
+            speaking: false,
+            microphone_muted: false,
+            unsupported: None,
+        }
+    }
+
+    fn tile_calls(tile: &TileVm) -> Vec<String> {
+        let mut calls = TileCalls::default();
+        tile.draw(&mut calls);
+        calls.0
+    }
+
+    #[test]
+    fn a_quiet_camera_tile_draws_its_name_only() {
+        assert_eq!(
+            tile_calls(&tile(TileKind::Camera)),
+            ["tile @alice:example.org Camera", "name Alice"]
+        );
+    }
+
+    #[test]
+    fn a_full_avatar_tile_draws_every_part() {
+        let full = TileVm {
+            speaking: true,
+            microphone_muted: true,
+            unsupported: Some(Arc::from("This video cannot be shown")),
+            ..tile(TileKind::Avatar)
+        };
+        assert_eq!(
+            tile_calls(&full),
+            [
+                "tile @alice:example.org Avatar",
+                "name Alice",
+                "mute_badge",
+                "speaking",
+                "avatar_card",
+                "unsupported This video cannot be shown",
             ]
         );
     }

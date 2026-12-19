@@ -8,10 +8,13 @@ use bevy::ui::UiTargetCamera;
 use photon_api::strings::MessageId;
 use photon_core::strings;
 
-use photon_api::rooms::RoomRow;
+use photon_api::capabilities::{CanEditRoom, CanModerate};
+use photon_api::ids::RoomId;
+use photon_api::parts::RoomRowParts;
+use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
 
 use super::rail::{RailEntry, RailSelection, rail_entries, rail_title, rail_unread, visible_rooms};
-use super::{RoomSelection, badge_count, is_unread, room_list_shown};
+use super::{RoomSelection, badge_count, room_list_shown};
 use crate::call::controls::ControlsStatus;
 use crate::client_bridge::{OpenRoomRequested, SessionShown};
 use crate::frontend::ShownCall;
@@ -199,8 +202,54 @@ fn font(px: f32) -> TextFont {
     text_font(px, FontWeight::NORMAL)
 }
 
+/// A room row's pieces, as the core's [`RoomRow::draw`] hands them over.
+#[derive(Default)]
+struct RowPieces {
+    id: String,
+    name: String,
+    avatar: Option<String>,
+    /// Present when something is new: the badge and the mentions.
+    unread: Option<(UnreadBadge, u32)>,
+    call: Vec<CallPerson>,
+}
+
+impl RoomRowParts for RowPieces {
+    fn room(&mut self, id: &RoomId, _kind: &RoomKind, _membership: Membership) {
+        id.as_str().clone_into(&mut self.id);
+    }
+
+    fn name(&mut self, name: &str) {
+        name.clone_into(&mut self.name);
+    }
+
+    fn avatar(&mut self, uri: &str) {
+        self.avatar = Some(uri.to_owned());
+    }
+
+    fn unread(&mut self, badge: UnreadBadge, mentions: u32) {
+        self.unread = Some((badge, mentions));
+    }
+
+    fn call(&mut self, people: &[CallPerson]) {
+        people.clone_into(&mut self.call);
+    }
+
+    // Bevy opens the room panel from the row's own room, not from what the row says the user
+    // may do, so there is nothing to draw.
+    fn capabilities(&mut self, _moderate: Option<&CanModerate>, _edit_room: Option<&CanEditRoom>) {}
+}
+
+impl RowPieces {
+    const fn mentions(&self) -> u32 {
+        match self.unread {
+            Some((_, mentions)) => mentions,
+            None => 0,
+        }
+    }
+}
+
 /// A circle with the room's initial, in the room's colour.
-fn avatar(room: &RoomRow) -> impl Bundle {
+fn avatar(room: &RowPieces) -> impl Bundle {
     (
         Node {
             width: px(AVATAR_SIZE),
@@ -211,7 +260,7 @@ fn avatar(room: &RoomRow) -> impl Bundle {
             border_radius: BorderRadius::all(percent(50)),
             ..default()
         },
-        BackgroundColor(avatar_color(room.id.as_str())),
+        BackgroundColor(avatar_color(&room.id)),
         children![
             (
                 Text::new(initial(&room.name)),
@@ -246,9 +295,12 @@ fn badge(count: String, mentioned: bool) -> impl Bundle {
 }
 
 fn spawn_room_row(rows: &mut ChildSpawnerCommands, room: &RoomRow, selected: bool) {
+    let mut room_pieces = RowPieces::default();
+    room.draw(&mut room_pieces);
+    let room = &room_pieces;
     // Bold for anything unread, Slack style, even in a room that only notifies on mentions;
     // the badge counts only what notifies.
-    let unread = is_unread(room);
+    let unread = room.unread.is_some();
     let mut row = rows.spawn((
         Node {
             height: px(ROW_HEIGHT),
@@ -266,7 +318,7 @@ fn spawn_room_row(rows: &mut ChildSpawnerCommands, room: &RoomRow, selected: boo
     row.with_children(|row| {
         row.spawn(avatar(room));
         row.spawn((
-            Text::new(room.name.to_string()),
+            Text::new(room.name.clone()),
             text_font(
                 size::BODY,
                 if unread || selected {
@@ -298,11 +350,13 @@ fn spawn_room_row(rows: &mut ChildSpawnerCommands, room: &RoomRow, selected: boo
                 BoxShadow::new(LIVE.with_alpha(0.25), px(0), px(0), px(3), px(0)),
             ));
         }
-        if let Some(count) = badge_text(u64::from(badge_count(room.unread).max(room.mentions))) {
-            row.spawn(badge(count, room.mentions > 0));
+        if let Some((badge_kind, _)) = room.unread
+            && let Some(count) = badge_text(u64::from(badge_count(badge_kind).max(room.mentions())))
+        {
+            row.spawn(badge(count, room.mentions() > 0));
         }
     });
-    row.observe(open_clicked_room(room.id.to_string()));
+    row.observe(open_clicked_room(room.id.clone()));
     if !room.call.is_empty() {
         spawn_call_members(rows, room);
     }
@@ -310,7 +364,7 @@ fn spawn_room_row(rows: &mut ChildSpawnerCommands, room: &RoomRow, selected: boo
 
 /// Who is in a room's call, one short line each under the room's row, so the user sees who
 /// they would join before joining.
-fn spawn_call_members(rows: &mut ChildSpawnerCommands, room: &RoomRow) {
+fn spawn_call_members(rows: &mut ChildSpawnerCommands, room: &RowPieces) {
     rows.spawn(Node {
         flex_direction: FlexDirection::Column,
         flex_shrink: 0.0,
@@ -323,7 +377,7 @@ fn spawn_call_members(rows: &mut ChildSpawnerCommands, room: &RoomRow) {
         ..default()
     })
     .with_children(|list| {
-        for member in room.call.iter() {
+        for member in &room.call {
             let name = member.name.to_string();
             list.spawn(Node {
                 height: px(CALL_MEMBER_HEIGHT),
