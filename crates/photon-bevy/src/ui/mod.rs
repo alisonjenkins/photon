@@ -36,6 +36,7 @@ pub mod panel_sizes;
 pub mod participants;
 pub mod passphrase;
 pub mod paste;
+pub mod profile;
 pub mod recovery;
 pub mod reply;
 pub mod room_list;
@@ -62,7 +63,8 @@ pub mod wheel_scroll;
 
 use crate::client_bridge::{
     ClientBridgePlugin, CreateRoomBridgePlugin, EncryptionBridgePlugin, HistoryBridgePlugin,
-    InviteBridgePlugin, ReadReceiptBridgePlugin, StartDmBridgePlugin, TypingBridgePlugin,
+    InviteBridgePlugin, ProfileBridgePlugin, ReadReceiptBridgePlugin, StartDmBridgePlugin,
+    TypingBridgePlugin,
 };
 use attach::AttachPlugin;
 use avatars::AvatarsPlugin;
@@ -86,6 +88,7 @@ use media::MediaPlugin;
 use mentions::{MentionsPlugin, MentionsViewPlugin};
 use panel_pointer::PanelPointerPlugin;
 use passphrase::{PassphrasePlugin, PassphraseViewPlugin};
+use profile::{ProfilePlugin, ProfileViewPlugin};
 use recovery::{RecoveryPlugin, RecoveryViewPlugin};
 use reply::ReplyPlugin;
 use room_list::{RoomListPlugin, RoomListViewPlugin};
@@ -152,6 +155,8 @@ impl PluginGroup for ChatLogicFeatures {
             .add(MentionsPlugin)
             .add(PassphrasePlugin)
             .add(paste::PastePlugin)
+            .add(ProfileBridgePlugin)
+            .add(ProfilePlugin)
             .add(ReadReceiptBridgePlugin)
             .add(RecoveryPlugin)
             .add(ReplyPlugin)
@@ -208,6 +213,7 @@ impl PluginGroup for ChatViewFeatures {
             .add(panel_sizes::PanelSizesPlugin)
             .add(PassphraseViewPlugin)
             .add(paste::PasteViewPlugin)
+            .add(ProfileViewPlugin)
             .add(RecoveryViewPlugin)
             .add(RoomListViewPlugin)
             .add(RoomSwitcherViewPlugin)
