@@ -10,8 +10,9 @@ use elementium_client::RoomMember;
 use elementium_client::fake::FakeClient;
 use photon_api::contract::mentions::{MentionsSubject, mentions_contract};
 use photon_api::drafts::{
-    DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionsVm,
+    DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionTarget, MentionsVm,
 };
+use photon_api::rooms::RoomsApi;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::{DraftId, Observable, UserId};
 use photon_core::FakeCore;
@@ -64,8 +65,8 @@ impl DraftsApi for Fake {
         self.core.mention_caret(s, id, caret)
     }
 
-    fn pick_mention(&self, id: &DraftId, user: &UserId) -> Option<MentionPick> {
-        self.core.pick_mention(id, user)
+    fn pick_mention(&self, id: &DraftId, target: &MentionTarget) -> Option<MentionPick> {
+        self.core.pick_mention(id, target)
     }
 
     fn outgoing_mentions(&self, id: &DraftId) -> Vec<MentionSpan> {
@@ -87,6 +88,24 @@ impl MentionsSubject for Fake {
     }
 
     fn room_with(&self, members: &[(&str, Option<&str>)]) -> String {
+        self.room(members, false)
+    }
+
+    fn room_notifiable_with(&self, members: &[(&str, Option<&str>)]) -> String {
+        let id = self.room(members, true);
+        let session = fresh_signed_in(&self.core);
+        block_on(self.core.start_room_list(&session)).expect("the room list opens");
+        self.core.poll_room_list(&session);
+        id
+    }
+
+    fn user(&self, id: &str) -> UserId {
+        UserId::new(id)
+    }
+}
+
+impl Fake {
+    fn room(&self, members: &[(&str, Option<&str>)], notify_room: bool) -> String {
         let n = self.rooms.get().saturating_add(1);
         self.rooms.set(n);
         let id = format!("!room{n}:example.org");
@@ -103,16 +122,14 @@ impl MentionsSubject for Fake {
             display_name: Some("Me".to_owned()),
             avatar: None,
         });
+        let mut summary = room_summary(&id);
+        summary.powers.notify_room = notify_room;
         let _ = self
             .client
             .clone()
-            .with_room(room_summary(&id), Vec::new())
+            .with_room(summary, Vec::new())
             .with_members(&id, list);
         id
-    }
-
-    fn user(&self, id: &str) -> UserId {
-        UserId::new(id)
     }
 }
 

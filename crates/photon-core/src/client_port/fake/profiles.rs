@@ -23,4 +23,17 @@ impl ProfilesPort for FakePort {
                 .map_err(|error| map_error("Reading a profile", error))
         })
     }
+
+    fn mutual_rooms(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .mutual_rooms(&user_id)
+                .await
+                .map_err(|error| map_error("Finding rooms in common", error))
+        })
+    }
 }

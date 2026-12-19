@@ -25,6 +25,7 @@ pub mod share;
 pub mod sounds;
 pub mod strings;
 pub mod timeline;
+pub mod vault;
 
 pub use core_api::PhotonCore;
 pub use frontend::{Frontend, Reason, Unsupported};

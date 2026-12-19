@@ -15,6 +15,7 @@ pub mod inert;
 pub mod invite;
 pub mod launch;
 pub mod layout;
+pub mod mentions;
 pub mod rail;
 pub mod room_list;
 pub mod settings;

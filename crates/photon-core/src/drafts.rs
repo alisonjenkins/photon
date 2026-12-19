@@ -88,7 +88,7 @@ fn moved(span: &MentionSpan, by: usize, forward: bool) -> MentionSpan {
     MentionSpan {
         start: shift(span.start),
         end: shift(span.end),
-        user: span.user.clone(),
+        target: span.target.clone(),
     }
 }
 
@@ -178,7 +178,7 @@ mod tests {
         DraftEdit::Mention(MentionSpan {
             start,
             end,
-            user: UserId::new(user),
+            target: photon_api::drafts::MentionTarget::User(UserId::new(user)),
         })
     }
 

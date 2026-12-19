@@ -39,10 +39,17 @@ pub struct FocusableButton<'a, Message> {
     message: Message,
 }
 
-impl<Message> FocusableButton<'_, Message> {
+impl<'a, Message> FocusableButton<'a, Message> {
     #[must_use]
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.button = self.button.width(width);
+        self
+    }
+
+    /// Draw the button with `style`, one of iced's button styles such as `button::primary`.
+    #[must_use]
+    pub fn style(mut self, style: impl Fn(&Theme, button::Status) -> button::Style + 'a) -> Self {
+        self.button = self.button.style(style);
         self
     }
 }

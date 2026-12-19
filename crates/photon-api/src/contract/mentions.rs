@@ -2,7 +2,10 @@
 //! what order, what a pick does to the draft, and which mentions go out with it.
 
 use super::{Contract, Failures, expect_eq};
-use crate::drafts::{DraftEdit, DraftsApi, MENTION_ROWS, MentionPick, MentionSpan, MentionsVm};
+use crate::drafts::{
+    DraftEdit, DraftsApi, MENTION_ROWS, MentionPick, MentionSpan, MentionTarget, MentionsVm,
+    ROOM_MENTION,
+};
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{DraftId, UserId};
 
@@ -19,6 +22,8 @@ pub trait MentionsSubject: DraftsApi {
     fn room_with(&self, members: &[(&str, Option<&str>)]) -> String;
     /// A user id the core accepts.
     fn user(&self, id: &str) -> UserId;
+    /// Like [`Self::room_with`], in a room where the signed-in user may notify everyone.
+    fn room_notifiable_with(&self, members: &[(&str, Option<&str>)]) -> String;
 }
 
 /// Run the checks every mention list must pass, each on its own `make()`.
@@ -52,6 +57,12 @@ fn suite<C: MentionsSubject>() -> Contract<C> {
         )
         .check("picks_belong_to_their_draft", picks_per_draft)
         .check("an_emptied_draft_forgets_its_picks", emptied_forgets)
+        .check("the_room_is_offered_where_it_may_be_notified", room_offered)
+        .check(
+            "the_room_is_not_offered_without_the_power",
+            room_not_offered,
+        )
+        .check("a_room_pick_goes_out_as_a_room_mention", room_picked)
 }
 
 /// Put `text` in draft `id` with the caret at its end, run any members read, and return the list.
@@ -116,6 +127,10 @@ fn list_names_draft<C: MentionsSubject>(subject: &C) -> Result<(), String> {
     expect_eq("results", &names_of(&list.results), &vec!["Alice Smith"])
 }
 
+fn user<C: MentionsSubject>(subject: &C, id: &str) -> MentionTarget {
+    MentionTarget::User(subject.user(id))
+}
+
 fn names_of(results: &[crate::drafts::MentionCandidate]) -> Vec<&str> {
     results.iter().map(|candidate| &*candidate.name).collect()
 }
@@ -145,7 +160,11 @@ fn ranking<C: MentionsSubject>(subject: &C) -> Result<(), String> {
         ],
     )?;
     let first = list.results.first().ok_or("no results")?;
-    expect_eq("first user", &first.user, &subject.user("@zed:example.org"))
+    expect_eq(
+        "first user",
+        &first.target,
+        &MentionTarget::User(subject.user("@zed:example.org")),
+    )
 }
 
 fn own_left_out<C: MentionsSubject>(subject: &C) -> Result<(), String> {
@@ -155,7 +174,10 @@ fn own_left_out<C: MentionsSubject>(subject: &C) -> Result<(), String> {
     let own = subject.user(&subject.own_user_id());
     expect_eq(
         "own account offered",
-        &list.results.iter().any(|candidate| candidate.user == own),
+        &list
+            .results
+            .iter()
+            .any(|candidate| candidate.target == MentionTarget::User(own.clone())),
         &false,
     )
 }
@@ -199,7 +221,7 @@ fn no_room<C: MentionsSubject>(subject: &C) -> Result<(), String> {
 fn pick<C: MentionsSubject>(subject: &C) -> Result<(), String> {
     let id = composer(subject, &[ALICE]);
     type_in(subject, &id, "hi @al")?;
-    let picked = subject.pick_mention(&id, &subject.user("@zed:example.org"));
+    let picked = subject.pick_mention(&id, &user(subject, "@zed:example.org"));
     expect_eq(
         "pick",
         &picked,
@@ -216,7 +238,7 @@ fn pick<C: MentionsSubject>(subject: &C) -> Result<(), String> {
 fn pick_not_offered<C: MentionsSubject>(subject: &C) -> Result<(), String> {
     let id = composer(subject, &[ALICE, ("@bob:example.org", Some("Bob"))]);
     type_in(subject, &id, "@al")?;
-    let picked = subject.pick_mention(&id, &subject.user("@bob:example.org"));
+    let picked = subject.pick_mention(&id, &user(subject, "@bob:example.org"));
     expect_eq("pick", &picked, &None)?;
     expect_eq("draft", &&*subject.draft(&id).text, &"@al")
 }
@@ -229,7 +251,7 @@ fn pick_named<C: MentionsSubject>(
 ) -> Result<(), String> {
     type_in(subject, id, query)?;
     subject
-        .pick_mention(id, &subject.user(user))
+        .pick_mention(id, &self::user(subject, user))
         .map(drop)
         .ok_or_else(|| format!("{user} not offered for {query}"))
 }
@@ -249,12 +271,12 @@ fn outgoing_whole_words<C: MentionsSubject>(subject: &C) -> Result<(), String> {
             MentionSpan {
                 start: 0,
                 end: 11,
-                user: subject.user("@zed:example.org"),
+                target: user(subject, "@zed:example.org"),
             },
             MentionSpan {
                 start: 16,
                 end: 21,
-                user: subject.user("@al:example.org"),
+                target: user(subject, "@al:example.org"),
             },
         ],
     )
@@ -290,4 +312,55 @@ fn emptied_forgets<C: MentionsSubject>(subject: &C) -> Result<(), String> {
             .map_err(|error| error.to_string())?;
     }
     expect_eq("after emptying", &subject.outgoing_mentions(&id).len(), &0)
+}
+
+fn room_offered<C: MentionsSubject>(subject: &C) -> Result<(), String> {
+    let room = subject.room_notifiable_with(&[("@rob:example.org", Some("Robin"))]);
+    let id = subject.composer_draft_id(&room, None);
+    let list = type_in(subject, &id, "@ro")?;
+    expect_eq(
+        "names",
+        &names(&list),
+        &vec![ROOM_MENTION.to_owned(), "Robin".to_owned()],
+    )?;
+    let first = list.results.first().ok_or("no results")?;
+    expect_eq("first", &first.target, &MentionTarget::Room)?;
+    let other = type_in(subject, &id, "@rob")?;
+    expect_eq("past \"room\"", &names(&other), &vec!["Robin".to_owned()])
+}
+
+fn room_not_offered<C: MentionsSubject>(subject: &C) -> Result<(), String> {
+    let id = composer(subject, &[("@rob:example.org", Some("Robin"))]);
+    let list = type_in(subject, &id, "@ro")?;
+    expect_eq("names", &names(&list), &vec!["Robin".to_owned()])?;
+    expect_eq(
+        "pick",
+        &subject.pick_mention(&id, &MentionTarget::Room),
+        &None,
+    )
+}
+
+fn room_picked<C: MentionsSubject>(subject: &C) -> Result<(), String> {
+    let room = subject.room_notifiable_with(&[ALICE]);
+    let id = subject.composer_draft_id(&room, None);
+    type_in(subject, &id, "hi @r")?;
+    let picked = subject.pick_mention(&id, &MentionTarget::Room);
+    expect_eq(
+        "pick",
+        &picked,
+        &Some(MentionPick {
+            start: 3,
+            end: 5,
+            text: "@room ".to_owned(),
+        }),
+    )?;
+    expect_eq(
+        "mentions",
+        &subject.outgoing_mentions(&id),
+        &vec![MentionSpan {
+            start: 3,
+            end: 8,
+            target: MentionTarget::Room,
+        }],
+    )
 }
