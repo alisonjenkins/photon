@@ -45,6 +45,7 @@ pub trait PhotonCore:
     + StringsApi
     + KeymapApi
     + EventsApi
+    + VaultApi
 {
 }
 
