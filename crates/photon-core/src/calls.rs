@@ -135,7 +135,7 @@ impl CallShared {
             feed,
             Arc::new(move |reading| {
                 if let Some(shared) = shared.upgrade() {
-                    shared.heard_presence(reading);
+                    shared.heard_presence(&reading);
                 }
             }),
         ));
@@ -155,18 +155,15 @@ impl CallShared {
         let spawn = self.wiring.get().map(|wiring| Arc::clone(&wiring.spawn));
         let mut presence = lock(&self.presence);
         presence.room = room.cloned();
-        let moved = match presence.watcher.as_mut() {
-            Some(watcher) => {
-                let run = |task: BoxFuture<'static, ()>| {
-                    if let Some(spawn) = &spawn {
-                        spawn(task);
-                    }
-                };
-                let run: &dyn Fn(BoxFuture<'static, ()>) = &run;
-                watcher.follow(room.map(RoomId::as_str), spawn.as_ref().map(|_| run))
+        let run = |task: BoxFuture<'static, ()>| {
+            if let Some(spawn) = &spawn {
+                spawn(task);
             }
-            None => true,
         };
+        let run: &dyn Fn(BoxFuture<'static, ()>) = &run;
+        let moved = presence.watcher.as_mut().is_none_or(|watcher| {
+            watcher.follow(room.map(RoomId::as_str), spawn.as_ref().map(|_| run))
+        });
         let cleared = moved && presence.shown.take().is_some();
         drop(presence);
         if cleared {
@@ -183,7 +180,7 @@ impl CallShared {
     }
 
     /// A reading from the watch task: shown if it is still for the open room.
-    fn heard_presence(&self, reading: PresenceReading) {
+    fn heard_presence(&self, reading: &PresenceReading) {
         let mut presence = lock(&self.presence);
         let room = match &presence.room {
             Some(room) if room.as_str() == reading.room_id => room.clone(),

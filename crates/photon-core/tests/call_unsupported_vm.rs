@@ -1,7 +1,7 @@
 //! Media the call cannot show is named on the call's view model, once each, and goes when its
 //! sender leaves (spec 017, T024).
 #![cfg(feature = "fake")]
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![allow(clippy::expect_used, clippy::indexing_slicing, clippy::unwrap_used)]
 
 #[path = "support/call_harness.rs"]
 mod call_harness;

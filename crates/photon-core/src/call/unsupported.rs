@@ -99,7 +99,7 @@ impl UnsupportedNotices {
     }
 
     /// Record each of `reports`, named by user id; returns whether any was new.
-    pub fn record_all(&mut self, reports: Vec<UnsupportedMedia>) -> bool {
+    pub fn record_all(&mut self, reports: &[UnsupportedMedia]) -> bool {
         reports
             .iter()
             .fold(false, |new, media| self.record(notice_for(media, None)) | new)
