@@ -165,6 +165,21 @@ impl ProfilesShared {
         self.vm.publish(card);
     }
 
+    /// The signed-in user `own` changed their profile: what is held for them is stale. When
+    /// their own card is open it waits for the new profile, and the generation to fetch it
+    /// for is returned.
+    pub fn own_changed(&self, own: &UserId) -> Option<u64> {
+        let mut state = self.state();
+        state.book.stale(own.as_str());
+        let open = state.open.as_mut().filter(|open| &open.user == own)?;
+        open.waiting_profile = true;
+        let generation = open.generation;
+        let card = card_of(&state);
+        drop(state);
+        self.vm.publish(card);
+        Some(generation)
+    }
+
     /// Close the open card; answers still on their way for it are dropped.
     pub fn close(&self) {
         let mut state = self.state();
@@ -375,5 +390,31 @@ mod tests {
         let shared = ProfilesShared::new();
         shared.open(me(), None, &me(), Instant::now());
         assert!(card(&shared).is_me);
+    }
+
+    #[test]
+    fn changing_my_profile_reloads_my_open_card_and_no_one_elses() {
+        let shared = ProfilesShared::new();
+        let now = Instant::now();
+        let mine = shared.open(me(), None, &me(), now);
+        shared.profile_arrived(
+            mine.generation,
+            &me(),
+            Ok(fields(json!({ "displayname": "Old" }))),
+            now,
+        );
+        shared.mutual_arrived(mine.generation, Ok(Vec::new()), &[]);
+        assert!(!card(&shared).loading);
+
+        assert_eq!(shared.own_changed(&me()), Some(mine.generation));
+        assert!(card(&shared).loading, "my card waits for the saved profile");
+
+        let theirs = shared.open(bob(), None, &me(), now);
+        assert_eq!(
+            shared.own_changed(&me()),
+            None,
+            "Bob's card is not reloaded"
+        );
+        assert_ne!(theirs.generation, mine.generation);
     }
 }

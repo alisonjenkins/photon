@@ -380,6 +380,13 @@ mod tests {
         fn stop_share(&self, _: &crate::calls::Call<crate::calls::Joined>) {}
         fn next_share_audio(&self, _: &crate::calls::Call<crate::calls::Joined>) {}
         fn set_follow_active_tab(&self, _: &crate::calls::Call<crate::calls::Joined>, _: bool) {}
+        fn watch_share(
+            &self,
+            _: &crate::calls::Call<crate::calls::Joined>,
+            _: &crate::UserId,
+            _: bool,
+        ) {
+        }
     }
     impl SettingsApi for Fake {
         fn settings(&self) -> &crate::Observable<crate::settings::SettingsVm> {
@@ -413,6 +420,13 @@ mod tests {
             None
         }
         fn close_profile(&self) {}
+        fn save_profile(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::profiles::ProfileEdit,
+        ) -> BoxFuture<Result<(), crate::profiles::ProfileSaveFailure>> {
+            Box::pin(async { Ok(()) })
+        }
     }
     impl StringsApi for Fake {
         fn text(_: crate::strings::MessageId) -> &'static str {
