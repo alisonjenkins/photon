@@ -2,7 +2,7 @@
 //!
 //! An offline sync retries by itself, so a GUI only reports it. A sync that stopped with an
 //! error is started again by the core, waiting longer after each failure so a homeserver that
-//! keeps refusing is not hammered. The GUI runs the future [`SyncApi::poll_sync`] hands back
+//! keeps refusing is not hammered. The GUI runs each future [`SyncApi::poll_sync`] hands back
 //! and shows [`SyncVm::banner`]; it keeps no timer of its own.
 
 use crate::Observable;
@@ -46,10 +46,11 @@ impl SyncVm {
 pub trait SyncApi: Sized {
     fn sync(&self) -> &Observable<SyncVm>;
 
-    /// Take in what sync reported since the last call and publish it. A sync that failed gives
-    /// back the future that restarts it, waiting between tries; the GUI runs it and it ends by
-    /// itself once sync works again. Leaves a waker, so the UI wakes when sync reports next:
-    /// call it on each wake. Never blocks.
+    /// Take in what sync reported since the last call and publish it. While sync is failed,
+    /// gives back the future that waits and then restarts it, one at a time; the GUI runs it.
+    /// The UI wakes when sync reports and when that future ends, and the next call hands out
+    /// the next restart, a longer wait away, if sync is still failed: call it on each wake.
+    /// Never blocks.
     fn poll_sync(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>>;
 
     /// Start sync again from scratch now, as when the user asks. A GUI never needs this for a
@@ -58,6 +59,7 @@ pub trait SyncApi: Sized {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)]
 mod tests {
     use super::*;
 

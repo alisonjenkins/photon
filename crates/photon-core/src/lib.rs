@@ -45,7 +45,7 @@ pub mod session_meta;
 pub mod settings;
 pub mod sounds;
 pub mod store_lock;
-pub mod sync_retry;
+pub mod sync;
 pub mod strings;
 pub mod thread;
 pub mod timeline;
@@ -124,6 +124,7 @@ pub struct Core<P> {
     thread: Arc<thread::ThreadShared>,
     media: media::MediaShared,
     rooms: Arc<RoomsShared>,
+    sync: Arc<sync::SyncShared>,
     drafts: DraftStore,
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
@@ -163,6 +164,7 @@ impl<P> Core<P> {
             thread: Arc::new(thread::ThreadShared::new()),
             media: media::MediaShared::default(),
             rooms: Arc::new(RoomsShared::new()),
+            sync: Arc::new(sync::SyncShared::new()),
             drafts: DraftStore::default(),
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
@@ -211,9 +213,11 @@ impl<P> Core<P> {
             .show(settings::sections::shortcuts::page(keymap));
     }
 
-    /// The core timing the sounds' repeat gap by `clock`, in place of the platform's.
+    /// The core timing the sounds' repeat gap and the waits between restarts of a failed sync
+    /// by `clock`, in place of the platform's.
     #[must_use]
     pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {
+        self.sync.use_clock(Arc::clone(&clock));
         self.events.use_clock(clock);
         self
     }
@@ -321,6 +325,8 @@ impl<P: SessionPort> SessionApi for Core<P> {
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
         let shared = Arc::clone(&self.session);
         let rooms = Arc::clone(&self.rooms);
+        // Signing out ends sync: the banner goes now, and a planned restart does nothing.
+        self.sync.reset();
         shared.show(SessionState::SigningOut, None);
         let attempt = self.port.sign_out();
         Box::pin(
@@ -340,6 +346,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 tracing::warn!("session ended by the homeserver; signed out");
                 self.session.ended();
                 self.rooms.clear();
+                self.sync.reset();
                 SessionPoll::Ended(Box::pin(
                     async move {
                         cleanup.await;
