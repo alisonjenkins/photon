@@ -42,7 +42,10 @@ pub use threads::ThreadsPort;
 pub use typing::TypingPort;
 
 #[cfg(feature = "fake")]
-pub use fake::{FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand, FakePort, OpenGate};
+pub use fake::{
+    FAKE_CAMERAS, FAKE_MICROPHONES, FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand, FakePort,
+    OpenGate,
+};
 pub use real::{RealPort, RealPortConfig};
 
 pub use photon_api::encryption::VerificationCommand;
@@ -120,6 +123,9 @@ pub enum ClientPortError {
     BrowserNotOpened,
     #[error("The sign-in in your browser did not finish in time. Try again.")]
     SsoTimedOut,
+    /// The user closed the sign-in window (the browser build's pop-up) before it finished.
+    #[error("The sign-in was cancelled.")]
+    SsoCancelled,
     #[error("There is no saved session. Sign in with your password.")]
     NoSavedSession,
     #[error(
@@ -209,7 +215,7 @@ pub struct OutgoingText {
 ///
 /// Add a method to the trait of the feature it belongs to, and keep the types plain. For a new
 /// feature, add a trait in its own file here, one `impl` of it in each of `fake/`, `real/` and
-/// `web_client/`, and name it in the list below; the features do not edit one another's files.
+/// `photon-web`'s `client/`, and name it in the list below; the features do not edit one another's files.
 pub trait ClientPort:
     MaybeSend
     + MaybeSync

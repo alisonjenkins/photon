@@ -26,8 +26,6 @@ pub mod tile_frames;
 pub mod tile_gpu;
 pub mod tiles;
 pub mod unsupported;
-#[cfg(target_arch = "wasm32")]
-pub mod web;
 pub mod zoom;
 
 use bevy::prelude::*;

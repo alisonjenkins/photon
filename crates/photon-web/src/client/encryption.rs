@@ -6,7 +6,7 @@
 )]
 
 use super::*;
-use crate::client_port::EncryptionPort;
+use photon_core::client_port::EncryptionPort;
 
 impl EncryptionPort for WebClientPort {
     fn encryption_status(&self) -> BoxFuture<'static, Result<EncryptionStatus, ClientPortError>> {

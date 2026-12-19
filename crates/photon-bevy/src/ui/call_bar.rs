@@ -370,7 +370,7 @@ pub fn join_hint(
     keymap: &Keymap,
 ) -> Option<String> {
     let keys = keymap.label(Shortcut::JoinOrLeaveCall);
-    joinable_room(call, room).map(|room_id| hint_text(presence.people_in(room_id), keys.as_deref()))
+    joinable_room(call, room).map(|room_id| hint_text(presence.people_in(room_id), keys))
 }
 
 /// The label of the room header's call button, or `None` when it is hidden.
