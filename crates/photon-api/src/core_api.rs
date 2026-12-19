@@ -127,6 +127,17 @@ mod tests {
         fn poll_session_ended(&self, _: Session<SignedIn>) -> SessionPoll {
             unimplemented!()
         }
+        fn sign_out_card(&self) -> &crate::Observable<Option<crate::session::SignOutVm>> {
+            unimplemented!()
+        }
+        fn ask_sign_out(&self) {}
+        fn keep_session(&self) {}
+        fn confirm_sign_out(&self, _: std::time::Duration) -> crate::session::SignOutStep {
+            crate::session::SignOutStep::Idle
+        }
+        fn poll_sign_out(&self, _: std::time::Duration) -> crate::session::SignOutStep {
+            crate::session::SignOutStep::Idle
+        }
     }
     impl RoomsApi for Fake {
         fn room_list(&self) -> &crate::ObservableList<RoomRow> {
