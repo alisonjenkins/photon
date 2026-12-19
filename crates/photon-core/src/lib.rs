@@ -581,6 +581,14 @@ impl<P> ShareApi for Core<P> {
     fn set_follow_active_tab(&self, _call: &Call<Joined>, on: bool) {
         self.calls.send(CallControlRequest::SetFollowActiveTab(on));
     }
+
+    #[tracing::instrument(name = "share.watch", skip_all, fields(%user, watched = watched))]
+    fn watch_share(&self, _call: &Call<Joined>, user: &UserId, watched: bool) {
+        self.calls.send(CallControlRequest::WatchShare {
+            user_id: user.as_str().to_owned(),
+            watched,
+        });
+    }
 }
 
 /// The kind of audio scope, for the log: an application's name stays out of it.

@@ -368,6 +368,13 @@ mod tests {
         fn stop_share(&self, _: &crate::calls::Call<crate::calls::Joined>) {}
         fn next_share_audio(&self, _: &crate::calls::Call<crate::calls::Joined>) {}
         fn set_follow_active_tab(&self, _: &crate::calls::Call<crate::calls::Joined>, _: bool) {}
+        fn watch_share(
+            &self,
+            _: &crate::calls::Call<crate::calls::Joined>,
+            _: &crate::UserId,
+            _: bool,
+        ) {
+        }
     }
     impl SettingsApi for Fake {
         fn settings(&self) -> &crate::Observable<crate::settings::SettingsVm> {
