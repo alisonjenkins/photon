@@ -114,3 +114,28 @@ fn a_failed_send_keeps_the_text_and_says_why() {
 fn shell_composer_text(shell: &mut photon_iced::shell::Shell<photon_core::FakeCore>) -> String {
     shell.gui().composer_area().text()
 }
+
+#[test]
+fn reply_sends_an_answer_that_quotes_the_message() {
+    use photon_iced::timeline::ACTIONS_LABEL;
+
+    let client = client().with_room(
+        room(GENERAL, "General"),
+        vec![support::message_from_bob("m1", "hello there")],
+    );
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    open(&mut shell, "General");
+
+    click(&mut shell, ACTIONS_LABEL);
+    click(&mut shell, "Reply");
+    assert!(shows(&shell, "Replying to Bob"), "the reply is not named");
+    type_text(&mut shell, "yes please");
+    send(&mut shell, Message::Composer(ComposerMsg::Send));
+    send(&mut shell, Message::CoreChanged);
+
+    assert!(shows(&shell, "yes please"), "the answer is not shown");
+    assert!(shows(&shell, "Bob: hello there"), "the answer does not quote Bob");
+    assert!(!shows(&shell, "Replying to Bob"), "the reply outlived its send");
+}
