@@ -15,16 +15,15 @@ pub mod zoom;
 
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
-use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
-use elementium_client::{Media, MediaSize};
+use elementium_client::Media;
+use photon_api::media::PictureSize;
 
 use crate::call::zoom::ZOOM_STEP;
 use crate::client_bridge::{BridgeSet, ClientHandle, RoomOpenState, SessionShown};
-use crate::client_port::ClientPortError;
 use crate::runtime::AsyncBridge;
 use crate::ui::files::SaveFileRequested;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
-use crate::ui::media::{DecodeError, Fetched, MediaState, decode_bounded};
+use crate::ui::media::{MediaState, Requested, request, settled};
 use crate::ui::timeline::{Attachment, TimelineView};
 
 pub use view::ImageViewerViewPlugin;
@@ -32,10 +31,10 @@ pub use zoom::ViewerZoom;
 
 /// The longest side a picture in the viewer keeps: enough to zoom into a phone photo, and
 /// inside every GPU's texture limit.
-pub const VIEWER_MAX_SIDE: u32 = 4096;
+pub const VIEWER_MAX_SIDE: u32 = photon_core::media::FULL_SIDE;
 
 /// The most memory decoding one picture for the viewer may take. A 48-megapixel photo fits.
-pub const VIEWER_MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
+pub const VIEWER_MAX_DECODE_BYTES: u64 = photon_core::media::FULL_DECODE_BYTES;
 
 /// Ask to look at the picture `key` (its `mxc://` URI) of the timeline shown.
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
@@ -147,11 +146,8 @@ pub struct Viewed {
 #[derive(Resource, Default)]
 pub struct ImageViewer {
     viewed: Option<Viewed>,
-    /// Bumped for each picture asked for, so a late fetch for an earlier one is dropped.
-    generation: u64,
     /// The shown picture's uploaded file, on its way. Asking for another drops it.
-    fetching: Option<Fetched>,
-    decoding: Option<(u64, Task<Result<Image, DecodeError>>)>,
+    requested: Option<Requested>,
 }
 
 impl ImageViewer {
@@ -178,9 +174,7 @@ impl ImageViewer {
 
     fn close(&mut self) {
         self.viewed = None;
-        self.fetching = None;
-        self.decoding = None;
-        self.generation = self.generation.wrapping_add(1);
+        self.requested = None;
     }
 }
 
@@ -206,11 +200,7 @@ impl Plugin for ImageViewerPlugin {
                     (viewer_keys, step_viewer, save_viewed)
                         .chain()
                         .after(FocusSet),
-                    (
-                        take_full,
-                        finish_decoding.run_if(resource_exists::<Assets<Image>>),
-                    )
-                        .chain(),
+                    finish_full.run_if(resource_exists::<Assets<Image>>),
                 ),
             );
     }
@@ -278,54 +268,14 @@ fn close_viewer(
     }
 }
 
-/// Fetch and decode the uploaded file behind the picture shown, dropping any earlier one.
+/// Ask the core for the uploaded file behind the picture shown, dropping any earlier one.
 fn load(viewer: &mut ImageViewer, client: &ClientHandle, bridge: &AsyncBridge) {
     let Some(shown) = viewer.viewed.as_mut() else {
         return;
     };
-    viewer.generation = viewer.generation.wrapping_add(1);
-    viewer.decoding = None;
     shown.full = MediaState::Loading;
-    let fetch = client
-        .port()
-        .fetch_media(shown.picture.media.clone(), MediaSize::Full);
-    viewer.fetching = Some(bridge.request(fetch));
-}
-
-/// Decode the fetched file off the UI thread, or show that it failed.
-fn take_full(mut viewer: ResMut<ImageViewer>) {
-    let Some(reply) = viewer.bypass_change_detection().fetching.as_mut() else {
-        return;
-    };
-    let result = match reply.try_take() {
-        Ok(None) => return,
-        Ok(Some(result)) => result,
-        Err(canceled) => Err(ClientPortError::Failed {
-            operation: "Fetching the picture",
-            source: Box::new(canceled),
-        }),
-    };
-    let viewer = &mut *viewer;
-    viewer.fetching = None;
-    let Some(shown) = viewer.viewed.as_mut() else {
-        return;
-    };
-    match result {
-        Ok(bytes) => {
-            let task = AsyncComputeTaskPool::get().spawn(async move {
-                let decoded = decode_bounded(&bytes, VIEWER_MAX_SIDE, VIEWER_MAX_DECODE_BYTES);
-                // The pool is off the UI thread; wake it to show the result.
-                elementium_platform::ui_wake::request();
-                decoded
-            });
-            viewer.decoding = Some((viewer.generation, task));
-        }
-        Err(error) => {
-            let key = shown.picture.media.key();
-            tracing::warn!(%key, %error, cause = ?std::error::Error::source(&error), "full-size picture not fetched");
-            shown.full = MediaState::Failed;
-        }
-    }
+    let key = shown.picture.media.key();
+    viewer.requested = Some(request(client, bridge, key, PictureSize::Full));
 }
 
 // Bevy systems take their parameters by value.
@@ -462,24 +412,19 @@ fn save_viewed(
     }
 }
 
-fn finish_decoding(mut viewer: ResMut<ImageViewer>, mut images: ResMut<Assets<Image>>) {
-    let Some((generation, task)) = viewer.bypass_change_detection().decoding.as_mut() else {
+/// Turn the full-size picture into a texture once the core has it, or show that it failed.
+fn finish_full(mut viewer: ResMut<ImageViewer>, mut images: ResMut<Assets<Image>>) {
+    let Some(requested) = viewer.requested.as_ref() else {
         return;
     };
-    let generation = *generation;
-    let Some(result) = check_ready(task) else {
-        return;
-    };
-    viewer.decoding = None;
-    if viewer.generation != generation {
+    if viewer
+        .viewed()
+        .is_none_or(|shown| shown.full != MediaState::Loading)
+    {
         return;
     }
-    let state = match result {
-        Ok(image) => MediaState::Ready(images.add(image)),
-        Err(error) => {
-            tracing::warn!(%error, "full-size picture not decoded");
-            MediaState::Failed
-        }
+    let Some(state) = settled(requested, &mut images) else {
+        return;
     };
     if let Some(shown) = viewer.viewed.as_mut() {
         shown.full = state;

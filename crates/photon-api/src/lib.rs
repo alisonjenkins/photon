@@ -16,6 +16,7 @@ pub mod frames;
 pub mod frontend;
 pub mod ids;
 pub mod keymap;
+pub mod media;
 pub mod observable;
 pub mod parts;
 pub mod rooms;

@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::capabilities::CanRedact;
+use crate::capabilities::{CanEdit, CanRedact};
 use crate::drafts::MentionSpan;
 use crate::ids::{EventId, Millis, RoomId, UserId};
 use crate::observable::Observable;
@@ -28,6 +28,120 @@ impl fmt::Display for TimelineError {
 }
 
 impl std::error::Error for TimelineError {}
+
+/// Why [`TimelineApi::send_file`] did not send, in a form a GUI can match on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendFileFailed {
+    /// No room is open, so there is nowhere to send the file.
+    NoRoomOpen,
+    /// The homeserver or client refused; the cause is in the core's log.
+    Failed,
+}
+
+impl fmt::Display for SendFileFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoRoomOpen => f.write_str("Open a room first."),
+            Self::Failed => f.write_str("Sending a file failed. The log has details."),
+        }
+    }
+}
+
+impl std::error::Error for SendFileFailed {}
+
+/// Why [`TimelineApi::edit`] did not change the message, in a form a GUI can match on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditFailed {
+    /// No room is open, so there is no message to change.
+    NoRoomOpen,
+    /// The homeserver or client refused; the cause is in the core's log.
+    Failed,
+}
+
+impl fmt::Display for EditFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoRoomOpen => f.write_str("Open a room first."),
+            Self::Failed => f.write_str("Editing the message failed. The log has details."),
+        }
+    }
+}
+
+impl std::error::Error for EditFailed {}
+
+/// Why the open thread cannot be shown, in a form a GUI can match on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThreadFailed {
+    /// No room is open, so there is no thread to open.
+    NoRoomOpen,
+    /// The homeserver or client refused to open it; the cause is in the core's log.
+    Failed,
+    /// An update did not fit the rows, so they may be stale until the thread is opened again.
+    OutOfSync,
+}
+
+impl fmt::Display for ThreadFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoRoomOpen => f.write_str("Open a room first."),
+            Self::Failed => f.write_str("Opening the thread failed. The log has details."),
+            Self::OutOfSync => f.write_str("Updating the thread failed. The log has details."),
+        }
+    }
+}
+
+impl std::error::Error for ThreadFailed {}
+
+/// What the core publishes about the open thread: its root, then its replies.
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct ThreadVm {
+    /// The room the thread is in; `None` while no thread is open.
+    pub room: Option<RoomId>,
+    /// The thread's first message; `None` while no thread is open.
+    pub root: Option<EventId>,
+    /// The root, then the replies, oldest first. No row carries a [`ThreadLink`]: they are in
+    /// the thread already.
+    pub rows: Arc<[TimelineRow]>,
+    /// The thread is open and its messages have not arrived yet.
+    pub loading: bool,
+    pub failure: Option<ThreadFailed>,
+}
+
+// Message text stays out of logs.
+impl fmt::Debug for ThreadVm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ThreadVm")
+            .field("room", &self.room)
+            .field("root", &self.root)
+            .field("rows", &self.rows.len())
+            .field("loading", &self.loading)
+            .field("failure", &self.failure)
+            .finish()
+    }
+}
+
+/// A file to send: its name, its bytes, and where it goes in the open room.
+#[derive(Clone, PartialEq, Eq)]
+pub struct FileToSend {
+    /// The name the receiver sees. A picture when the name says it is one, a file card
+    /// otherwise.
+    pub filename: String,
+    /// The file's content, moved into the send and not copied.
+    pub bytes: Vec<u8>,
+    /// The root of the open thread to send it in, or `None` for the room itself.
+    pub thread_root: Option<EventId>,
+}
+
+// The file's content stays out of logs.
+impl fmt::Debug for FileToSend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FileToSend")
+            .field("filename", &self.filename)
+            .field("bytes", &self.bytes.len())
+            .field("thread_root", &self.thread_root)
+            .finish()
+    }
+}
 
 /// What [`TimelineApi::mark_read`] decided.
 #[must_use = "a `Send` carries the future that sends the receipt"]
@@ -88,6 +202,14 @@ pub trait TimelineApi: Sized {
     /// [`Self::timeline`].
     fn load_older(&self) -> Option<BoxFuture<()>>;
 
+    /// Send `file` to the open room, or to the open thread named by its `thread_root`. It shows
+    /// up as a local echo, and the future resolves once the file is sent.
+    fn send_file(
+        &self,
+        s: &Session<SignedIn>,
+        file: FileToSend,
+    ) -> BoxFuture<Result<(), SendFileFailed>>;
+
     /// Delete a message the user may delete.
     fn redact(
         &self,
@@ -95,6 +217,32 @@ pub trait TimelineApi: Sized {
         event: &EventId,
         cap: &CanRedact,
     ) -> BoxFuture<Result<(), TimelineError>>;
+
+    /// Replace the text of a message the user may edit with `body`. The new text arrives in
+    /// [`Self::timeline`], and the row is marked edited.
+    fn edit(
+        &self,
+        s: &Session<SignedIn>,
+        event: &EventId,
+        body: String,
+        cap: &CanEdit,
+    ) -> BoxFuture<Result<(), EditFailed>>;
+
+    /// The open thread's rows, or an empty one while no thread is open.
+    fn thread(&self) -> &Observable<ThreadVm>;
+
+    /// Open the thread that starts at `root` in the open room, in place of any open thread.
+    /// The future resolves once the client has it open; its rows arrive in [`Self::thread`]
+    /// on a later [`Self::pump`]. A failure also shows in [`ThreadVm::failure`]. Showing
+    /// another room closes the thread.
+    fn open_thread(
+        &self,
+        s: &Session<SignedIn>,
+        root: &EventId,
+    ) -> BoxFuture<Result<(), ThreadFailed>>;
+
+    /// Close the open thread, if any. An open still running is then ignored.
+    fn close_thread(&self);
 
     /// Add this account's `key` reaction (an emoji) to `event` in the open room, or take it
     /// back when it is already there. The change arrives in [`Self::timeline`] as the row's
@@ -262,8 +410,9 @@ pub struct TimelineRow {
     /// In the order each was first used.
     pub reactions: Arc<[ReactionChip]>,
     pub edited: bool,
-    /// This account sent it as text and the server has it, so its text can be changed.
-    pub editable: bool,
+    /// Present when this account sent it as text and the server has it, so its text can be
+    /// changed.
+    pub edit: Option<CanEdit>,
     /// Present when the user may delete the message.
     pub redact: Option<CanRedact>,
     pub attachment: Option<Attachment>,
@@ -398,7 +547,7 @@ mod tests {
             quote: Some(format!("Bob: {body}").into()),
             reactions: Arc::from([]),
             edited: false,
-            editable: false,
+            edit: None,
             redact: None,
             attachment: None,
             kind: RowKind::Message,
@@ -449,5 +598,42 @@ mod tests {
     fn a_send_status_says_what_it_is() {
         assert_eq!(SendStatus::Sending.label(), "sending");
         assert_eq!(SendStatus::NotSent.label(), "not sent");
+    }
+
+    #[test]
+    fn edit_and_thread_failures_say_what_failed() {
+        let texts: Vec<String> = [
+            EditFailed::NoRoomOpen.to_string(),
+            EditFailed::Failed.to_string(),
+            ThreadFailed::NoRoomOpen.to_string(),
+            ThreadFailed::Failed.to_string(),
+            ThreadFailed::OutOfSync.to_string(),
+        ]
+        .into();
+        assert_eq!(
+            texts,
+            [
+                "Open a room first.",
+                "Editing the message failed. The log has details.",
+                "Open a room first.",
+                "Opening the thread failed. The log has details.",
+                "Updating the thread failed. The log has details.",
+            ]
+        );
+    }
+
+    #[test]
+    fn debug_of_a_thread_hides_message_text() {
+        let vm = ThreadVm {
+            root: Some(EventId::new("$a:example.org")),
+            rows: Arc::from([row("the secret plan")]),
+            loading: true,
+            ..ThreadVm::default()
+        };
+        let shown = format!("{vm:?}");
+        assert!(!shown.contains("secret plan"), "{shown}");
+        assert!(shown.contains("rows: 1"), "{shown}");
+        assert!(shown.contains("loading: true"), "{shown}");
+        assert!(shown.contains("$a:example.org"), "{shown}");
     }
 }

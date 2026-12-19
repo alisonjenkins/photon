@@ -10,6 +10,7 @@ use crate::drafts::DraftsApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::keymap::KeymapApi;
+use crate::media::MediaApi;
 use crate::rooms::RoomsApi;
 use crate::session::SessionApi;
 use crate::settings::SettingsApi;
@@ -43,6 +44,7 @@ pub trait PhotonCore:
     + SoundsApi
     + StringsApi
     + KeymapApi
+    + MediaApi
     + EventsApi
 {
 }
@@ -60,6 +62,7 @@ impl<T> PhotonCore for T where
         + SoundsApi
         + StringsApi
         + KeymapApi
+        + MediaApi
         + EventsApi
 {
 }
@@ -191,6 +194,13 @@ mod tests {
         fn load_older(&self) -> Option<BoxFuture<()>> {
             None
         }
+        fn send_file(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::timeline::FileToSend,
+        ) -> BoxFuture<Result<(), crate::timeline::SendFileFailed>> {
+            unimplemented!()
+        }
         fn redact(
             &self,
             _: &Session<SignedIn>,
@@ -199,6 +209,26 @@ mod tests {
         ) -> BoxFuture<Result<(), TimelineError>> {
             unimplemented!()
         }
+        fn edit(
+            &self,
+            _: &Session<SignedIn>,
+            _: &crate::EventId,
+            _: String,
+            _: &crate::capabilities::CanEdit,
+        ) -> BoxFuture<Result<(), crate::timeline::EditFailed>> {
+            unimplemented!()
+        }
+        fn thread(&self) -> &crate::Observable<crate::timeline::ThreadVm> {
+            unimplemented!()
+        }
+        fn open_thread(
+            &self,
+            _: &Session<SignedIn>,
+            _: &crate::EventId,
+        ) -> BoxFuture<Result<(), crate::timeline::ThreadFailed>> {
+            unimplemented!()
+        }
+        fn close_thread(&self) {}
         fn mark_read(&self, _: crate::Millis) -> MarkRead {
             MarkRead::Nothing
         }
@@ -347,6 +377,31 @@ mod tests {
         }
     }
     impl KeymapApi for Fake {}
+    impl MediaApi for Fake {
+        fn picture(
+            &self,
+            _: &crate::media::MediaKey,
+            _: crate::media::PictureSize,
+        ) -> crate::media::PictureRequest {
+            unimplemented!()
+        }
+        fn saving_line(&self, _: &str) -> String {
+            unimplemented!()
+        }
+        fn save_file(
+            &self,
+            _: &crate::media::MediaKey,
+            _: &str,
+        ) -> Result<
+            BoxFuture<Result<crate::media::SavedFile, crate::media::MediaFailed>>,
+            crate::media::MediaFailed,
+        > {
+            unimplemented!()
+        }
+        fn open_saved(&self, _: &crate::media::SavedFile) -> Result<(), crate::media::MediaFailed> {
+            unimplemented!()
+        }
+    }
     impl EventsApi for Fake {
         fn attach_events(&self, _: std::sync::Arc<dyn crate::events::EventSink>) {}
         fn detach_events(&self) {}

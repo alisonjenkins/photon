@@ -11,17 +11,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures::check_ready};
-use elementium_client::{Media, MediaSize};
+use elementium_client::Media;
+use photon_api::media::{MediaApi, MediaFailed, MediaKey, SavedFile};
 use photon_core::download_name::safe_name;
-use photon_core::saved_file::{Finished, finish, saving_line};
 
 pub use photon_core::saved_file::{OpenFile, write_new};
 
 use crate::client_bridge::{BridgeSet, ClientHandle};
 use crate::client_port::ClientPortError;
-use crate::runtime::AsyncBridge;
-use crate::ui::media::Fetched;
+use crate::runtime::{AsyncBridge, Reply};
 
 /// How long the composer shows a notice about a save, in seconds.
 const NOTICE_SECONDS: f64 = 8.0;
@@ -95,20 +93,15 @@ impl FileNotice {
     }
 }
 
-/// Saves being written to disk.
+/// Saves under way: each one's reply from the core, which fetches and writes the file.
 #[derive(Resource, Default)]
-struct Writing(Vec<Task<Finished>>);
+struct Saving(Vec<Save>);
 
-/// Saves whose bytes are still being fetched.
-#[derive(Resource, Default)]
-struct Fetching(Vec<Fetch>);
-
-struct Fetch {
-    dir: PathBuf,
+struct Save {
+    /// The name the sender gave, for the line if the reply never comes.
     requested: String,
     open: bool,
-    opener: Arc<OpenFile>,
-    reply: Fetched,
+    reply: Reply<Result<SavedFile, MediaFailed>>,
 }
 
 /// Saving and opening files. No rendering.
@@ -121,11 +114,10 @@ impl Plugin for FilesPlugin {
             .init_resource::<Downloads>()
             .init_resource::<FileOpener>()
             .init_resource::<FileNotice>()
-            .init_resource::<Writing>()
-            .init_resource::<Fetching>()
+            .init_resource::<Saving>()
             .add_systems(
                 Update,
-                (start_saves, start_writes, finish_saves, expire_notice)
+                (start_saves, finish_saves, expire_notice)
                     .chain()
                     .after(BridgeSet),
             );
@@ -149,94 +141,82 @@ fn start_saves(
     bridge: Res<AsyncBridge>,
     time: Res<Time>,
     mut notice: ResMut<FileNotice>,
-    mut fetching: ResMut<Fetching>,
+    mut saving: ResMut<Saving>,
 ) {
     for request in requests.read() {
-        let name = safe_name(&request.name);
-        let Some(dir) = downloads.dir.clone() else {
-            say(
-                &mut notice,
-                &time,
-                "Saving files isn't available here yet.".to_owned(),
-                true,
-            );
-            continue;
-        };
-        say(&mut notice, &time, saving_line(&name), false);
-        let fetch = client
-            .port()
-            .fetch_media(request.media.clone(), MediaSize::Full);
-        fetching.0.push(Fetch {
-            dir,
-            requested: request.name.clone(),
-            open: request.open,
-            opener: Arc::clone(&opener.0),
-            reply: bridge.request(fetch),
-        });
-    }
-}
-
-/// Hand each fetched file to a write task off the UI thread.
-fn start_writes(mut fetching: ResMut<Fetching>, mut writing: ResMut<Writing>) {
-    if fetching.0.is_empty() {
-        return;
-    }
-    for mut fetch in std::mem::take(&mut fetching.0) {
-        let fetched = match fetch.reply.try_take() {
-            Ok(None) => {
-                fetching.0.push(fetch);
-                continue;
+        // The core saves where the platform says; the resources are the platform's say.
+        client
+            .core()
+            .use_downloads(downloads.dir.clone(), Arc::clone(&opener.0));
+        let key = MediaKey::new(request.media.key());
+        match client.core().save_file(&key, &request.name) {
+            Err(failed) => say(&mut notice, &time, failed.to_string(), true),
+            Ok(work) => {
+                say(
+                    &mut notice,
+                    &time,
+                    client.core().saving_line(&request.name),
+                    false,
+                );
+                saving.0.push(Save {
+                    requested: request.name.clone(),
+                    open: request.open,
+                    reply: bridge.request(work),
+                });
             }
-            Ok(Some(result)) => result,
-            // Dropped unfinished: the save fails rather than stay on "Saving…".
-            Err(canceled) => Err(ClientPortError::Failed {
-                operation: "Fetching the file",
-                source: Box::new(canceled),
-            }),
-        };
-        let Fetch {
-            dir,
-            requested,
-            open,
-            opener,
-            ..
-        } = fetch;
-        writing.0.push(
-            IoTaskPool::get().spawn(finish_off_thread(dir, requested, fetched, open, opener)),
-        );
+        }
     }
 }
 
-/// What the write task runs: the core finishes the save, then the UI is woken, which may be
-/// idle, so that "Saving…" gives way to the outcome now and not with the next unrelated frame.
-// Async so that the task pool can run it as is.
-#[allow(clippy::unused_async)]
-async fn finish_off_thread<E: std::fmt::Display>(
-    dir: PathBuf,
-    requested: String,
-    fetched: Result<Vec<u8>, E>,
+/// What to say once the core has saved a file, and whether it reads as a problem.
+fn outcome(
+    core: &crate::client_bridge::AppCore,
+    saved: Result<SavedFile, MediaFailed>,
     open: bool,
-    opener: Arc<OpenFile>,
-) -> Finished {
-    let finished = finish(&dir, &requested, fetched, open, opener.as_ref());
-    elementium_platform::ui_wake::request();
-    finished
+) -> (String, bool) {
+    match saved {
+        Err(failed) => (failed.to_string(), failed.is_save_failure()),
+        Ok(file) if !open => (file.saved_line(), false),
+        Ok(file) => match core.open_saved(&file) {
+            Ok(()) => (file.opened_line(), false),
+            Err(failed) => (failed.to_string(), failed.is_save_failure()),
+        },
+    }
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn finish_saves(mut writing: ResMut<Writing>, time: Res<Time>, mut notice: ResMut<FileNotice>) {
-    if writing.0.is_empty() {
+fn finish_saves(
+    mut saving: ResMut<Saving>,
+    client: Res<ClientHandle>,
+    time: Res<Time>,
+    mut notice: ResMut<FileNotice>,
+) {
+    if saving.0.is_empty() {
         return;
     }
     let mut finished = Vec::new();
-    writing.0.retain_mut(|task| {
-        check_ready(task).is_none_or(|result| {
-            finished.push(result);
-            false
-        })
-    });
-    for Finished { text, failed } in finished {
+    for mut save in std::mem::take(&mut saving.0) {
+        let saved = match save.reply.try_take() {
+            Ok(None) => {
+                saving.0.push(save);
+                continue;
+            }
+            Ok(Some(result)) => result,
+            // Dropped unfinished: the save fails rather than stay on "Saving…".
+            Err(canceled) => Err(MediaFailed::Download {
+                name: safe_name(&save.requested).into(),
+                cause: ClientPortError::Failed {
+                    operation: "Fetching the file",
+                    source: Box::new(canceled),
+                }
+                .to_string()
+                .into(),
+            }),
+        };
+        finished.push(outcome(client.core(), saved, save.open));
+    }
+    for (text, failed) in finished {
         say(&mut notice, &time, text, failed);
     }
 }
@@ -257,39 +237,5 @@ fn expire_notice(
     } else if let Some(mut next) = next {
         // Wake to take the notice down even if nothing else happens.
         next.within(Duration::from_secs_f64(NOTICE_SECONDS - shown_for));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::expect_used)]
-
-    use super::*;
-    use crate::client_port::ClientPortError;
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn a_finished_write_wakes_the_idle_ui() {
-        use elementium_platform::ui_wake;
-        let dir = tempfile::tempdir().expect("temp dir");
-        // The hook is process-wide; a no-op one makes `wakes` count the requests that reach it.
-        ui_wake::install(|| {});
-        let before = ui_wake::wakes();
-        ui_wake::frame_started();
-
-        let finished = bevy::tasks::block_on(finish_off_thread(
-            dir.path().to_owned(),
-            "a.txt".to_owned(),
-            Ok::<_, ClientPortError>(b"one".to_vec()),
-            false,
-            Arc::new(|_: &Path| Ok(())),
-        ));
-
-        assert_eq!(finished.text, "Saved a.txt to Downloads.");
-        assert!(dir.path().join("a.txt").is_file());
-        assert!(
-            ui_wake::wakes() > before,
-            "\"Saving…\" stays until a frame is drawn"
-        );
     }
 }

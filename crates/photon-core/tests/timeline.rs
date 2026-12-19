@@ -65,6 +65,13 @@ impl TimelineApi for Fake {
     fn load_older(&self) -> Option<BoxFuture<()>> {
         self.core.load_older()
     }
+    fn send_file(
+        &self,
+        session: &Session<SignedIn>,
+        file: photon_api::timeline::FileToSend,
+    ) -> BoxFuture<Result<(), photon_api::timeline::SendFileFailed>> {
+        self.core.send_file(session, file)
+    }
     fn redact(
         &self,
         session: &Session<SignedIn>,
@@ -80,6 +87,28 @@ impl TimelineApi for Fake {
         key: &str,
     ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
         self.core.react(session, event, key)
+    }
+    fn edit(
+        &self,
+        session: &Session<SignedIn>,
+        event: &photon_api::EventId,
+        body: String,
+        cap: &photon_api::capabilities::CanEdit,
+    ) -> BoxFuture<Result<(), photon_api::timeline::EditFailed>> {
+        self.core.edit(session, event, body, cap)
+    }
+    fn thread(&self) -> &photon_api::Observable<photon_api::timeline::ThreadVm> {
+        self.core.thread()
+    }
+    fn open_thread(
+        &self,
+        session: &Session<SignedIn>,
+        root: &photon_api::EventId,
+    ) -> BoxFuture<Result<(), photon_api::timeline::ThreadFailed>> {
+        self.core.open_thread(session, root)
+    }
+    fn close_thread(&self) {
+        self.core.close_thread();
     }
     fn mark_read(&self, now: Millis) -> MarkRead {
         self.core.mark_read(now)
@@ -170,6 +199,34 @@ impl TimelineSubject for Fake {
 
     fn receipts_sent(&self, room: &str) -> u32 {
         self.client.receipts_sent(room)
+    }
+
+    fn open_room_with_thread(&self, root: &str, replies: &[&str]) -> String {
+        let _ = fresh_signed_in(&self.core);
+        let n = self.rooms.get().saturating_add(1);
+        self.rooms.set(n);
+        let id = format!("!room{n}:example.org");
+        let mut first = message_from_other(&format!("{id}-root"), root);
+        let root_id = format!("${id}-root");
+        if let ItemBody::Event(event) = &mut first.body {
+            event.thread_replies = u32::try_from(replies.len()).expect("a few replies");
+        }
+        let mut items = vec![first];
+        items.extend(replies.iter().enumerate().map(|(at, body)| {
+            let mut reply = message_from_other(&format!("{id}-r{at}"), body);
+            if let ItemBody::Event(event) = &mut reply.body {
+                event.thread_root = Some(root_id.clone());
+            }
+            reply
+        }));
+        let _ = self.client.clone().with_room(room_summary(&id), items);
+        block_on(self.core.port().open_room(id.clone())).expect("the room opens");
+        id
+    }
+
+    fn refuse_next_thread(&self) {
+        self.client
+            .fail_next(Operation::OpenTimeline, "secret-internal-detail");
     }
 }
 
@@ -441,4 +498,72 @@ fn an_ordinary_room_does_not_offer_delete_on_other_peoples_messages() {
     let rows = open_with_powers(false);
     assert_eq!(rows.len(), 1);
     assert!(rows.iter().all(|row| row.redact.is_none()));
+}
+
+/// A fake core with a room whose message `$t-root` starts a thread with one reply, shown.
+fn showing_a_thread() -> (Fake, photon_api::EventId) {
+    let fake = Fake::new();
+    let shown = fake.open_room_with_thread("plans?", &["friday"]);
+    fake.core.show_room(Some(&shown));
+    fake.core.pump();
+    let root = fake
+        .core
+        .timeline()
+        .snapshot()
+        .rows
+        .iter()
+        .find_map(|row| row.thread.as_ref().map(|link| link.root.clone()))
+        .expect("the root links to its thread");
+    (fake, root)
+}
+
+#[test]
+fn a_thread_open_that_ends_after_the_thread_closed_records_nothing() {
+    let (fake, root) = showing_a_thread();
+    let session = fresh_signed_in(&fake.core);
+    fake.refuse_next_thread();
+
+    let opening = fake.core.open_thread(&session, &root);
+    fake.core.close_thread();
+
+    assert_eq!(
+        block_on(opening),
+        Err(photon_api::timeline::ThreadFailed::Failed)
+    );
+    let vm = fake.core.thread().snapshot();
+    assert_eq!((&vm.root, vm.failure, vm.loading), (&None, None, false));
+}
+
+#[test]
+fn a_thread_waits_for_its_rows_from_the_client() {
+    let (fake, root) = showing_a_thread();
+    let session = fresh_signed_in(&fake.core);
+
+    block_on(fake.core.open_thread(&session, &root)).expect("the thread opens");
+    assert!(fake.core.thread().snapshot().loading);
+    assert!(fake.core.thread().snapshot().rows.is_empty());
+    fake.core.pump();
+
+    let vm = fake.core.thread().snapshot();
+    assert!(!vm.loading);
+    assert_eq!(vm.rows.len(), 2);
+    assert_eq!(fake.core.thread_service().items().len(), 2);
+}
+
+#[test]
+fn opening_another_thread_replaces_the_first() {
+    let (fake, root) = showing_a_thread();
+    let session = fresh_signed_in(&fake.core);
+    block_on(fake.core.open_thread(&session, &root)).expect("the thread opens");
+    fake.core.pump();
+    let other = fake
+        .core
+        .parse_event_id("$elsewhere:example.org")
+        .expect("an event id");
+
+    let _ = block_on(fake.core.open_thread(&session, &other));
+
+    let vm = fake.core.thread().snapshot();
+    assert_eq!(vm.root, Some(other));
+    assert!(vm.rows.is_empty());
 }

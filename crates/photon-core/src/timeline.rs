@@ -10,12 +10,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use elementium_client::{EventRef, ItemBody, ListDiff, Mention, TimelineItem, apply_diffs};
-use photon_api::capabilities::CanRedact;
+use elementium_client::{
+    EventRef, ItemBody, ItemContent, ListDiff, Media, Mention, TimelineItem, apply_diffs,
+};
+use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::timeline::{
-    MarkRead, OutgoingMessage, OutgoingStatus, TimelineApi, TimelineError, TimelineFailure,
-    TimelineVm,
+    EditFailed, FileToSend, MarkRead, OutgoingMessage, OutgoingStatus, SendFileFailed,
+    ThreadFailed, ThreadVm, TimelineApi, TimelineError, TimelineFailure, TimelineVm,
 };
 use photon_api::{EventId, Millis, Observable, RoomId, UserId};
 use tracing::Instrument;
@@ -24,6 +26,7 @@ use crate::client_port::{
     ClientPortError, MessagesPort, OutgoingText, ReceiptsPort, ThreadsPort, TimelineUpdate,
     TypingPort, TypingUpdate,
 };
+use crate::thread::ThreadRef;
 use crate::unread::{self, Anchor};
 use crate::{Core, present, request_ui_wake};
 
@@ -187,6 +190,23 @@ impl TimelineShared {
     #[must_use]
     pub fn items(&self) -> Vec<TimelineItem> {
         self.lock().items.clone()
+    }
+
+    /// The media of the open room's picture or file named `key`, with the sender's thumbnail
+    /// and the encryption details a bare key lacks.
+    #[must_use]
+    pub fn media_for(&self, key: &str) -> Option<Media> {
+        self.lock().items.iter().find_map(|item| match &item.body {
+            ItemBody::Event(event) => match &event.content {
+                ItemContent::Image { media, .. } | ItemContent::File { media, .. }
+                    if media.key() == key =>
+                {
+                    Some(media.clone())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
     }
 
     /// Whether the open timeline has had its first `Reset`.
@@ -551,6 +571,7 @@ impl<P: TimelinePort + Clone + Send + 'static> Core<P> {
             .open()
             .is_some_and(|showing| self.rooms.redact_others_in(&showing.room));
         self.timeline.set_redact_others(redact_others);
+        self.thread.set_redact_others(redact_others);
     }
 }
 
@@ -562,6 +583,8 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     #[tracing::instrument(name = "timeline.show_room", skip(self))]
     fn show_room(&self, room: Option<&str>) {
         let unread = room.map_or(0, |room| self.rooms.unread_in(room));
+        // A thread belongs to the room it was opened in.
+        self.close_thread();
         self.timeline.show_room(room, unread);
         self.sync_powers();
     }
@@ -570,6 +593,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     fn pump(&self) {
         self.sync_powers();
         self.timeline.pump(&self.port);
+        self.thread.pump(&self.port);
     }
 
     fn parse_event_id(&self, text: &str) -> Option<EventId> {
@@ -621,6 +645,32 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         ))
     }
 
+    fn send_file(
+        &self,
+        _session: &Session<SignedIn>,
+        file: FileToSend,
+    ) -> BoxFuture<Result<(), SendFileFailed>> {
+        let Some(showing) = self.timeline.open() else {
+            return Box::pin(std::future::ready(Err(SendFileFailed::NoRoomOpen)));
+        };
+        tracing::debug!(bytes = file.bytes.len(), "sending a file");
+        let sent = self.port.send_file(
+            showing.room.clone(),
+            file.thread_root.map(|id| id.to_string()),
+            file.filename,
+            file.bytes,
+        );
+        Box::pin(
+            async move {
+                sent.await.map_err(|error| {
+                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "file not sent");
+                    SendFileFailed::Failed
+                })
+            }
+            .instrument(tracing::info_span!("timeline.send_file")),
+        )
+    }
+
     fn redact(
         &self,
         _session: &Session<SignedIn>,
@@ -644,6 +694,62 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             }
             .instrument(tracing::info_span!("timeline.redact")),
         )
+    }
+
+    fn edit(
+        &self,
+        _session: &Session<SignedIn>,
+        event: &EventId,
+        body: String,
+        _cap: &CanEdit,
+    ) -> BoxFuture<Result<(), EditFailed>> {
+        let Some(showing) = self.timeline.open() else {
+            return Box::pin(std::future::ready(Err(EditFailed::NoRoomOpen)));
+        };
+        let edited = self
+            .port
+            .edit_message(showing.room.clone(), event.to_string(), body);
+        Box::pin(
+            async move {
+                edited.await.map_err(|error| {
+                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "message not edited");
+                    EditFailed::Failed
+                })
+            }
+            .instrument(tracing::info_span!("timeline.edit")),
+        )
+    }
+
+    fn thread(&self) -> &Observable<ThreadVm> {
+        self.thread.vm()
+    }
+
+    fn open_thread(
+        &self,
+        _session: &Session<SignedIn>,
+        root: &EventId,
+    ) -> BoxFuture<Result<(), ThreadFailed>> {
+        let Some(showing) = self.timeline.open() else {
+            return Box::pin(std::future::ready(Err(ThreadFailed::NoRoomOpen)));
+        };
+        let opening = self.thread.begin(ThreadRef {
+            room: showing.room.clone(),
+            root: root.to_string(),
+        });
+        let shared = Arc::clone(&self.thread);
+        let opened = self.port.open_thread(showing.room, root.to_string());
+        Box::pin(
+            async move { shared.opened(&opening, opened.await) }
+                .instrument(tracing::info_span!("timeline.open_thread")),
+        )
+    }
+
+    #[tracing::instrument(name = "timeline.close_thread", skip(self))]
+    fn close_thread(&self) {
+        if self.thread.open().is_some() {
+            self.port.close_thread();
+        }
+        self.thread.close();
     }
 
     fn react(

@@ -11,7 +11,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy::prelude::*;
-use elementium_client::{TimelineItem, apply_diffs};
+use elementium_client::TimelineItem;
 
 use crate::client_port::{ClientPort, ClientPortError, OpenedRoom};
 use crate::runtime::{AsyncBridge, Reply};
@@ -21,7 +21,9 @@ use photon_api::rooms::{RoomsApi, RoomsFailure};
 use photon_api::session::{
     Session, SessionFailure, SessionState, SessionVm, SignedOut, UserSummary,
 };
-use photon_api::timeline::{OutgoingMessage, TimelineApi, TimelineError};
+use photon_api::timeline::{
+    FileToSend, OutgoingMessage, SendFileFailed, ThreadFailed, TimelineApi, TimelineError,
+};
 use photon_core::Core;
 
 mod create_room;
@@ -313,13 +315,15 @@ pub struct ThreadRef {
     pub root: String,
 }
 
-/// The open thread as the UI sees it: its root, then its replies.
+/// The open thread as the UI sees it, copied from the core: its root, then its replies.
 #[derive(Resource, Debug, Default)]
 pub struct ThreadState {
     /// The thread the items belong to; `None` while the room's own timeline is shown.
     pub open: Option<ThreadRef>,
     pub items: Vec<TimelineItem>,
-    pub error: Option<ClientPortError>,
+    pub error: Option<ThreadFailed>,
+    /// The version of the core's thread view-model the items were last copied at.
+    pub mirrored: u64,
 }
 
 impl ThreadState {
@@ -384,7 +388,6 @@ impl Plugin for ClientBridgePlugin {
             .init_resource::<ThreadState>()
             .init_resource::<OutgoingState>()
             .init_resource::<RoomsToOpen>()
-            .init_resource::<ThreadOpening>()
             .init_resource::<FileSending>()
             .add_systems(First, session::take_session_token)
             .add_systems(
@@ -403,8 +406,8 @@ impl Plugin for ClientBridgePlugin {
                     forward_focus,
                     poll_timeline,
                     handle_close_thread,
-                    (handle_open_thread, take_thread_opened).chain(),
-                    poll_thread,
+                    handle_open_thread,
+                    mirror_thread,
                     (
                         handle_send_message,
                         handle_send_file,
@@ -488,7 +491,6 @@ fn open_answered_rooms(
 fn handle_open_room(
     mut requests: MessageReader<OpenRoomRequested>,
     mut timeline: ResMut<TimelineState>,
-    mut thread: ResMut<ThreadState>,
     client: Res<ClientHandle>,
     driver: Res<session::SessionDriver>,
     bridge: Res<AsyncBridge>,
@@ -498,9 +500,6 @@ fn handle_open_room(
         return;
     };
     let room_id = request.room_id.clone();
-    // A thread belongs to the room it was opened in.
-    client.0.close_thread();
-    *thread = ThreadState::default();
     // The old room's items must not show under the new room's name.
     *timeline = TimelineState {
         room_id: Some(room_id.clone()),
@@ -606,103 +605,77 @@ fn mirror_rows(core: &AppCore, timeline: &mut TimelineState) {
 #[allow(clippy::needless_pass_by_value)]
 fn handle_close_thread(
     mut requests: MessageReader<CloseThreadRequested>,
-    mut thread: ResMut<ThreadState>,
     client: Res<ClientHandle>,
 ) {
-    if requests.read().last().is_none() {
-        return;
+    if requests.read().last().is_some() {
+        client.core().close_thread();
     }
-    client.0.close_thread();
-    *thread = ThreadState::default();
 }
 
-/// The latest thread open still to answer, with the thread it was for.
-#[derive(Resource, Default)]
-struct ThreadOpening(Option<(ThreadRef, Reply<Result<(), ClientPortError>>)>);
-
+/// Ask the core to open the latest thread asked for. The core records how it went; a
+/// failure shows through [`mirror_thread`].
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn handle_open_thread(
     mut requests: MessageReader<OpenThreadRequested>,
-    mut thread: ResMut<ThreadState>,
-    mut opening: ResMut<ThreadOpening>,
     client: Res<ClientHandle>,
+    driver: Res<session::SessionDriver>,
     bridge: Res<AsyncBridge>,
 ) {
     // Only the latest request matters; opening is cheap to redo.
     let Some(request) = requests.read().last() else {
         return;
     };
-    let wanted = ThreadRef {
-        room_id: request.room_id.clone(),
-        root: request.root.clone(),
+    let core = client.core();
+    let Some(session) = driver.signed_in() else {
+        tracing::debug!("a thread was asked for with nobody signed in");
+        return;
     };
-    *thread = ThreadState {
-        open: Some(wanted.clone()),
-        ..ThreadState::default()
+    if core
+        .timeline()
+        .snapshot()
+        .room
+        .as_ref()
+        .map(photon_api::RoomId::as_str)
+        != Some(request.room_id.as_str())
+    {
+        tracing::warn!(room_id = %request.room_id, "a thread was asked for in a room that is not open");
+        return;
+    }
+    let Some(root) = core.parse_event_id(&request.root) else {
+        tracing::warn!("the root of the thread to open is not an event id");
+        return;
     };
-    let reply = bridge.request(
-        client
-            .0
-            .open_thread(wanted.room_id.clone(), wanted.root.clone()),
-    );
-    // An earlier open still running is no longer wanted; dropping its reply ignores it.
-    opening.0 = Some((wanted, reply));
+    let opening = core.open_thread(session, &root);
+    bridge.run(async move {
+        // The core records the result and logs it.
+        let _ = opening.await;
+    });
 }
 
-/// Show why the latest thread open failed, if it did.
-fn take_thread_opened(mut opening: ResMut<ThreadOpening>, mut thread: ResMut<ThreadState>) {
-    let Some((_, reply)) = opening.0.as_mut() else {
-        return;
-    };
-    let result = match reply.try_take() {
-        Ok(None) => return,
-        Ok(Some(result)) => result,
-        Err(_) => Err(ClientPortError::Superseded),
-    };
-    let Some((wanted, _)) = opening.0.take() else {
-        return;
-    };
-    // The user may have closed it, or opened another, while it ran.
-    if thread.open.as_ref() != Some(&wanted) {
-        return;
-    }
-    // The same thread asked for twice: the port keeps the later open.
-    if matches!(result, Err(ClientPortError::Superseded)) {
-        return;
-    }
-    if let Err(error) = result {
-        tracing::warn!(%error, room_id = %wanted.room_id, root = %wanted.root, "thread not opened");
-        thread.error = Some(error);
-    }
-}
-
+/// Copy the core's open thread into [`ThreadState`] when it changed since the last copy.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn poll_thread(
-    shown: Res<SessionShown>,
-    client: Res<ClientHandle>,
-    mut thread: ResMut<ThreadState>,
-) {
-    if !shown.is_signed_in() {
+fn mirror_thread(client: Res<ClientHandle>, mut thread: ResMut<ThreadState>) {
+    let core = client.core();
+    let version = core.thread().version();
+    if thread.mirrored == version {
         return;
     }
-    while let Some(update) = client.0.poll_thread() {
-        let current = thread
-            .open
+    let vm = core.thread().snapshot();
+    *thread = ThreadState {
+        open: vm
+            .room
             .as_ref()
-            .is_some_and(|open| open.room_id == update.room_id && open.root == update.root);
-        if !current {
-            continue;
-        }
-        if let Err(error) = apply_diffs(&mut thread.items, update.diffs) {
-            tracing::warn!(%error, room_id = %update.room_id, root = %update.root, "thread diff did not fit; the thread may be stale");
-            thread.error = Some(ClientPortError::Failed {
-                operation: "Updating the thread",
-                source: Box::new(error),
-            });
-        }
-    }
+            .zip(vm.root.as_ref())
+            .map(|(room, root)| ThreadRef {
+                room_id: room.to_string(),
+                root: root.to_string(),
+            }),
+        items: core.thread_service().items(),
+        error: vm.failure,
+        mirrored: version,
+    };
 }
 
 // Bevy systems take their parameters by value.
@@ -748,6 +721,17 @@ fn handle_send_message(
 }
 
 /// The error shown when a message could not be handed to the core at all.
+fn file_failed(error: SendFileFailed) -> ClientPortError {
+    ClientPortError::Failed {
+        operation: "Sending a file",
+        source: Box::new(error),
+    }
+}
+
+fn file_not_sent() -> ClientPortError {
+    file_failed(SendFileFailed::Failed)
+}
+
 fn send_failed() -> ClientPortError {
     ClientPortError::Failed {
         operation: "Sending the message",
@@ -820,30 +804,62 @@ fn mirror_outgoing(client: Res<ClientHandle>, mut outgoing: ResMut<OutgoingState
 
 /// The file send under way, if any. `OutgoingState::in_flight` allows one at a time.
 #[derive(Resource, Default)]
-struct FileSending(Option<Reply<Result<(), ClientPortError>>>);
+struct FileSending(Option<Reply<Result<(), SendFileFailed>>>);
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 #[tracing::instrument(name = "client_bridge.send_file", skip_all)]
 fn handle_send_file(
-    mut requests: MessageReader<SendFileRequested>,
+    mut requests: ResMut<Messages<SendFileRequested>>,
     mut outgoing: ResMut<OutgoingState>,
     mut sending: ResMut<FileSending>,
+    driver: Res<session::SessionDriver>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
-    for request in requests.read() {
+    // Drained, not read, so each file's bytes move into the send.
+    for request in requests.drain() {
         if outgoing.in_flight {
             continue;
         }
+        let core = client.core();
+        let Some(session) = driver.signed_in() else {
+            tracing::debug!("a file was asked for with nobody signed in");
+            outgoing.error = Some(file_not_sent());
+            continue;
+        };
+        if core
+            .timeline()
+            .snapshot()
+            .room
+            .as_ref()
+            .map(photon_api::RoomId::as_str)
+            != Some(request.room_id.as_str())
+        {
+            tracing::warn!(room_id = %request.room_id, "a file was asked for a room that is not open");
+            outgoing.error = Some(file_not_sent());
+            continue;
+        }
+        let thread_root = match request.thread_root.as_deref() {
+            None => None,
+            Some(root) => {
+                let Some(root) = core.parse_event_id(root) else {
+                    tracing::warn!("the root of the thread to send a file in is not an event id");
+                    outgoing.error = Some(file_not_sent());
+                    continue;
+                };
+                Some(root)
+            }
+        };
         outgoing.in_flight = true;
         outgoing.error = None;
-        tracing::debug!(bytes = request.bytes.len(), "sending a file");
-        let send = client.0.send_file(
-            request.room_id.clone(),
-            request.thread_root.clone(),
-            request.filename.clone(),
-            request.bytes.clone(),
+        let send = core.send_file(
+            session,
+            FileToSend {
+                filename: request.filename,
+                bytes: request.bytes,
+                thread_root,
+            },
         );
         sending.0 = Some(bridge.request(send));
     }
@@ -856,7 +872,7 @@ fn take_file_sent(mut sending: ResMut<FileSending>, mut outgoing: ResMut<Outgoin
     };
     let result = match reply.try_take() {
         Ok(None) => return,
-        Ok(Some(result)) => result,
+        Ok(Some(result)) => result.map_err(file_failed),
         Err(_) => Err(send_failed()),
     };
     sending.0 = None;
@@ -913,21 +929,37 @@ fn handle_toggle_reaction(
 #[allow(clippy::needless_pass_by_value)]
 #[tracing::instrument(name = "client_bridge.edit_message", skip_all)]
 fn handle_edit_message(
-    mut requests: MessageReader<EditMessageRequested>,
+    mut requests: ResMut<Messages<EditMessageRequested>>,
     client: Res<ClientHandle>,
+    driver: Res<session::SessionDriver>,
     bridge: Res<AsyncBridge>,
 ) {
-    for request in requests.read() {
-        let edit = client.0.edit_message(
-            request.room_id.clone(),
-            request.event_id.clone(),
-            request.body.clone(),
-        );
-        // The edited row arrives in the timeline; a failure is only logged.
-        bridge.spawner().spawn(async move {
-            if let Err(error) = edit.await {
-                tracing::warn!(%error, cause = ?std::error::Error::source(&error), "message not edited");
-            }
+    // Drained, not read, so each new text moves into the edit.
+    for request in requests.drain() {
+        let core = client.core();
+        let Some(session) = driver.signed_in() else {
+            tracing::debug!("an edit was asked for with nobody signed in");
+            continue;
+        };
+        let vm = core.timeline().snapshot();
+        if vm.room.as_ref().map(photon_api::RoomId::as_str) != Some(request.room_id.as_str()) {
+            tracing::warn!(room_id = %request.room_id, "an edit was asked for in a room that is not open");
+            continue;
+        }
+        // The power to edit comes with the core's row of the message.
+        let Some((event, cap)) = vm.rows.iter().find_map(|row| {
+            row.event_id
+                .as_ref()
+                .filter(|event| event.as_str() == request.event_id)
+                .zip(row.edit.as_ref())
+        }) else {
+            tracing::warn!(event_id = %request.event_id, "an edit was asked for a message that cannot be edited");
+            continue;
+        };
+        let edit = core.edit(session, event, request.body, cap);
+        // The edited row arrives in the timeline; the core logs a failure.
+        bridge.run(async move {
+            let _ = edit.await;
         });
     }
 }
