@@ -708,17 +708,14 @@ pub fn show_startup_dialog(title: &str, body: &str) -> bool {
     false
 }
 
-/// Which key is "Ctrl" in the app's shortcuts: Command on Apple systems, Control elsewhere.
-///
-/// The browser build reads Control even on a Mac for now; telling a Mac browser apart needs the
-/// page's user agent.
+/// The core's default keymap, written and matched for `style`, or for this platform's "Ctrl"
+/// with `None`: for the keymap resource before the core's own arrives, and for tests.
 #[must_use]
-pub const fn modifier_style() -> crate::ui::keymap::ModifierStyle {
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
-    let style = crate::ui::keymap::ModifierStyle::Mac;
-    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-    let style = crate::ui::keymap::ModifierStyle::Pc;
-    style
+pub fn default_keymap(
+    style: Option<photon_api::keymap::ModifierStyle>,
+) -> photon_api::keymap::KeymapVm {
+    let style = style.unwrap_or_else(photon_core::keymap::platform_style);
+    photon_core::keymap::Keymap::with_style(style).vm()
 }
 
 /// Where the client keeps its local store, or `None` where the target gives no data directory.

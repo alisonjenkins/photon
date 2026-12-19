@@ -399,7 +399,18 @@ mod tests {
             ""
         }
     }
-    impl KeymapApi for Fake {}
+    impl KeymapApi for Fake {
+        fn keymap(&self) -> &crate::Observable<crate::keymap::KeymapVm> {
+            unimplemented!()
+        }
+        fn rebind(
+            &self,
+            _: crate::keymap::Action,
+            _: Option<crate::keymap::KeyChord>,
+        ) -> Result<(), crate::keymap::Conflict> {
+            Ok(())
+        }
+    }
     impl MediaApi for Fake {
         fn picture(
             &self,

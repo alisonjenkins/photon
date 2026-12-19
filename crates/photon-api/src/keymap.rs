@@ -7,8 +7,41 @@
 
 use std::sync::Arc;
 
-/// What the core offers for this area. Methods arrive with the lane that moves the area.
-pub trait KeymapApi: Sized {}
+use crate::Observable;
+
+/// What the core offers for this area: the one keymap every frontend matches key presses
+/// with, and the one place it is changed.
+pub trait KeymapApi: Sized {
+    /// The chords in force and the shortcuts card's lines, published again on every change.
+    fn keymap(&self) -> &Observable<KeymapVm>;
+
+    /// Bind `action` to `chord`, or unbind it with `None`. Refused, with no change, when
+    /// another action already has the chord.
+    ///
+    /// # Errors
+    ///
+    /// [`Conflict`] names the action holding the chord.
+    fn rebind(&self, action: Action, chord: Option<KeyChord>) -> Result<(), Conflict>;
+}
+
+/// Two actions given the same chord.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Conflict {
+    pub chord: KeyChord,
+    pub taken_by: Action,
+}
+
+impl std::fmt::Display for Conflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{:?} is already bound to {:?}",
+            self.chord, self.taken_by
+        )
+    }
+}
+
+impl std::error::Error for Conflict {}
 
 /// Which key a chord's "Ctrl" is, and how chords are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -272,10 +305,125 @@ impl Action {
     ];
 }
 
-/// The chords in force, for a frontend to match key presses against. An unbound action is
-/// left out.
+/// One bound action: its chord, and the chord as the user reads it ("Ctrl+K", "⌘K").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Binding {
+    pub action: Action,
+    pub chord: KeyChord,
+    pub keys: String,
+}
+
+/// One line of the shortcuts card: the keys, and what they do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelpRow {
+    pub keys: String,
+    pub description: &'static str,
+}
+
+/// One section of the shortcuts card, with its title and lines in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelpSection {
+    pub group: ActionGroup,
+    pub title: &'static str,
+    pub rows: Arc<[HelpRow]>,
+}
+
+/// The chords in force, for a frontend to match key presses against, and the shortcuts card
+/// that lists them. An unbound action is left out of both.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeymapVm {
     pub style: ModifierStyle,
-    pub bindings: Arc<[(Action, KeyChord)]>,
+    pub bindings: Arc<[Binding]>,
+    /// The card's sections in order: the bound chords first, then the keys that only act in
+    /// one place. A section with no lines is left out.
+    pub help: Arc<[HelpSection]>,
+}
+
+impl KeymapVm {
+    /// The chord bound to `action`, if any.
+    #[must_use]
+    pub fn chord(&self, action: Action) -> Option<KeyChord> {
+        self.binding(action).map(|binding| binding.chord)
+    }
+
+    /// `action`'s chord as the user reads it, or `None` while it is unbound.
+    #[must_use]
+    pub fn label(&self, action: Action) -> Option<&str> {
+        self.binding(action).map(|binding| binding.keys.as_str())
+    }
+
+    /// The action bound to `chord`, if any.
+    #[must_use]
+    pub fn bound_to(&self, chord: KeyChord) -> Option<Action> {
+        self.bindings
+            .iter()
+            .find(|binding| binding.chord == chord)
+            .map(|binding| binding.action)
+    }
+
+    fn binding(&self, action: Action) -> Option<&Binding> {
+        self.bindings
+            .iter()
+            .find(|binding| binding.action == action)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vm() -> KeymapVm {
+        KeymapVm {
+            style: ModifierStyle::Pc,
+            bindings: [
+                Binding {
+                    action: Action::QuickSwitcher,
+                    chord: KeyChord::ctrl(Key::K),
+                    keys: "Ctrl+K".to_owned(),
+                },
+                Binding {
+                    action: Action::OpenSettings,
+                    chord: KeyChord::ctrl(Key::Comma),
+                    keys: "Ctrl+,".to_owned(),
+                },
+            ]
+            .into(),
+            help: Arc::default(),
+        }
+    }
+
+    #[test]
+    fn a_bound_action_has_its_chord_and_label() {
+        let vm = vm();
+        assert_eq!(
+            vm.chord(Action::OpenSettings),
+            Some(KeyChord::ctrl(Key::Comma))
+        );
+        assert_eq!(vm.label(Action::OpenSettings), Some("Ctrl+,"));
+        assert_eq!(
+            vm.bound_to(KeyChord::ctrl(Key::Comma)),
+            Some(Action::OpenSettings)
+        );
+    }
+
+    #[test]
+    fn an_unbound_action_has_neither() {
+        let vm = vm();
+        assert_eq!(vm.chord(Action::SignOut), None);
+        assert_eq!(vm.label(Action::SignOut), None);
+        assert_eq!(vm.bound_to(KeyChord::ctrl(Key::P)), None);
+    }
+
+    #[test]
+    fn a_conflict_names_the_chord_and_its_holder() {
+        let conflict = Conflict {
+            chord: KeyChord::ctrl(Key::K),
+            taken_by: Action::QuickSwitcher,
+        };
+        assert!(
+            conflict
+                .to_string()
+                .ends_with("is already bound to QuickSwitcher")
+        );
+    }
 }

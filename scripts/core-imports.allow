@@ -25,7 +25,6 @@ crates/photon-bevy/src/notifications.rs
 crates/photon-bevy/src/obs/mod.rs
 crates/photon-bevy/src/settings/sections/account.rs
 crates/photon-bevy/src/settings/sections/calls.rs
-crates/photon-bevy/src/settings/sections/shortcuts.rs
 crates/photon-bevy/src/settings/sections/telemetry.rs
 crates/photon-bevy/src/settings/store.rs
 crates/photon-bevy/src/settings/sync.rs
@@ -41,8 +40,6 @@ crates/photon-bevy/src/ui/device_picker/view.rs
 crates/photon-bevy/src/ui/emoji_picker/recent.rs
 crates/photon-bevy/src/ui/files.rs
 crates/photon-bevy/src/ui/image_viewer.rs
-crates/photon-bevy/src/ui/keymap.rs
-crates/photon-bevy/src/ui/keymap/shortcuts_help.rs
 crates/photon-bevy/src/ui/links.rs
 crates/photon-bevy/src/ui/links/systems.rs
 crates/photon-bevy/src/ui/media.rs

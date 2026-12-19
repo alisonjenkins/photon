@@ -425,12 +425,18 @@ mod tests {
 
     #[test]
     fn the_keymap_panel_keeps_the_snapshot_it_is_shown() {
-        use photon_api::keymap::{Action, Key, KeyChord, KeymapVm, ModifierStyle};
+        use photon_api::keymap::{Action, Binding, Key, KeyChord, KeymapVm, ModifierStyle};
 
         let mut gui = BevyFrontend::new();
         let shown = KeymapVm {
             style: ModifierStyle::Mac,
-            bindings: [(Action::QuickSwitcher, KeyChord::ctrl(Key::K))].into(),
+            bindings: [Binding {
+                action: Action::QuickSwitcher,
+                chord: KeyChord::ctrl(Key::K),
+                keys: "\u{2318}K".to_owned(),
+            }]
+            .into(),
+            help: std::sync::Arc::default(),
         };
         gui.keymap().show_keymap(&shown);
         assert_eq!(gui.keymap().shown(), &shown);
