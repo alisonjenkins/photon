@@ -115,7 +115,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 ## Phase 8: Zero-copy video in iced (US6)
 
 - [ ] T070 [US6] Spike R1, not a PR unless it lands a dependency bump: which wgpu iced's next release and development branch use, and whether a `shader` widget can reach the device for a DMA-BUF import; record the answer in research.md
-- [ ] T071 [US6] DMA-BUF import in iced's `FrameSink::show_gpu_frame`, one `unsafe` module to spec 011's bar (bounds checks, fuzzing, fallback); copy counter at zero (row 60, SC-006)
+- [x] T071 [US6] DMA-BUF import in iced's `FrameSink::show_gpu_frame`, one `unsafe` module to spec 011's bar (bounds checks, fuzzing, fallback); copy counter at zero (row 60, SC-006)
 
 ## Phase 9: Browser and phone (US8)
 
