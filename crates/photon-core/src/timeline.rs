@@ -168,6 +168,7 @@ impl TimelineShared {
     fn publish(&self, state: &mut State) {
         let rows = present::rows_reusing(&state.items, &mut state.rows);
         let (new_messages_line, new_messages) = unread::line(&rows, &state.items, &state.anchor);
+        let folds = present::folds(&rows).into();
         self.vm.publish(TimelineVm {
             room: state.room.as_deref().map(RoomId::new),
             rows: rows.into(),
@@ -185,6 +186,7 @@ impl TimelineShared {
             new_messages,
             failure: state.failure,
             outgoing: state.outgoing.clone(),
+            folds,
         });
     }
 
