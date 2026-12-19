@@ -16,6 +16,7 @@ use std::hash::BuildHasher;
 
 use bevy::prelude::*;
 use elementium_client::{ItemBody, ItemContent, Media, TimelineItem};
+use photon_api::drafts::MentionSpan;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::rooms::RoomRow;
 use photon_api::timeline as core;
@@ -300,7 +301,7 @@ impl RowParts for Mirror<'_> {
         self.row.quote = Some(quote.to_owned());
     }
 
-    fn body(&mut self, body: &str, mentions_me: bool) {
+    fn body(&mut self, body: &str, _mentions: &[MentionSpan], mentions_me: bool) {
         body.clone_into(&mut self.row.body);
         self.row.mentions_me = mentions_me;
     }

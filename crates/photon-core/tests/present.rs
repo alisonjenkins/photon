@@ -4,8 +4,10 @@
 
 use elementium_client::{
     CallIntent, Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, MemberChange,
-    NameChange, Reaction, ReplyQuote, RoomChange, SendState, Sender, TimelineItem,
+    Mention, NameChange, Reaction, ReplyQuote, RoomChange, SendState, Sender, TimelineItem,
 };
+use photon_api::UserId;
+use photon_api::drafts::MentionSpan;
 use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus};
 use photon_core::present::{
     RowCache, format_day, format_time, preview, rows, rows_for, rows_reusing,
@@ -509,6 +511,69 @@ fn a_highlighted_message_from_someone_else_mentions_me_and_mine_does_not() {
     assert!(rows[0].mentions_me);
     assert!(!rows[1].mentions_me);
     assert!(!rows[2].mentions_me);
+}
+
+fn user_at(user_id: &str, start: usize, end: usize) -> Mention {
+    Mention {
+        target: elementium_client::MentionTarget::User(user_id.to_owned()),
+        start,
+        end,
+    }
+}
+
+#[test]
+fn a_message_row_carries_its_mentions_as_spans_of_the_body() {
+    let mut said = text("m", "bob", "hi Ada and @room");
+    said.mentions = vec![
+        user_at("@ada:example.org", 3, 6),
+        Mention {
+            target: elementium_client::MentionTarget::Room,
+            start: 11,
+            end: 16,
+        },
+    ];
+    let rows = rows(&[item("m", said)]);
+    assert_eq!(
+        &*rows[0].mentions,
+        [
+            MentionSpan {
+                start: 3,
+                end: 6,
+                target: photon_api::drafts::MentionTarget::User(UserId::new("@ada:example.org")),
+            },
+            MentionSpan {
+                start: 11,
+                end: 16,
+                target: photon_api::drafts::MentionTarget::Room,
+            },
+        ]
+    );
+}
+
+#[test]
+fn an_emote_shifts_its_mentions_past_the_sender_it_starts_with() {
+    let mut waved = event(
+        "e",
+        "bob",
+        ItemContent::Emote {
+            body: "waves at Ada".to_owned(),
+        },
+    );
+    waved.mentions = vec![user_at("@ada:example.org", 9, 12)];
+    let rows = rows(&[item("e", waved)]);
+    let span = &rows[0].mentions[0];
+    assert_eq!(rows[0].body.get(span.start..span.end), Some("Ada"));
+}
+
+#[test]
+fn a_message_that_cannot_be_decrypted_draws_no_mentions() {
+    let mut hidden = text("u", "bob", "hi Ada");
+    hidden.mentions = vec![user_at("@ada:example.org", 3, 6)];
+    hidden.decryption = Decryption::UnableToDecrypt {
+        reason: elementium_client::UtdReason::MissingKey,
+    };
+    let rows = rows(&[item("u", hidden)]);
+    assert!(rows[0].mentions.is_empty());
 }
 
 #[test]
