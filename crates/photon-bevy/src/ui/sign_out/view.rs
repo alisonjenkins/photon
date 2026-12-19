@@ -5,10 +5,10 @@ use bevy::prelude::*;
 use bevy::ui::UiTargetCamera;
 use bevy::ui_widgets::{Activate, Button};
 
-use photon_core::sign_out::SignOutStage;
+use photon_api::session::SignOutStage;
 
-use super::{CloseSignOut, ConfirmSignOut, SignOutCard, loses_history};
-use crate::client_bridge::{RecoveryFlow, SessionShown};
+use super::{CloseSignOut, ConfirmSignOut, SignOutCard};
+use crate::client_bridge::SessionShown;
 use crate::ui::fit::FitToView;
 use crate::ui::focus::OpenPanels;
 use crate::ui::layout::OVERLAY_Z;
@@ -60,8 +60,8 @@ pub fn title(user_id: &str) -> String {
 pub const fn status_line(stage: SignOutStage) -> &'static str {
     match stage {
         SignOutStage::Asking => "Enter signs out, Escape cancels.",
-        SignOutStage::LeavingCall { .. } => "Leaving the call…",
-        SignOutStage::Sent => "Signing out…",
+        SignOutStage::LeavingCall => "Leaving the call…",
+        SignOutStage::SigningOut => "Signing out…",
     }
 }
 
@@ -160,7 +160,7 @@ fn spawn_view(
                 |_: On<Activate>,
                  card: Res<SignOutCard>,
                  mut closes: MessageWriter<CloseSignOut>| {
-                    if card.0.is_asking() {
+                    if card.is_asking() {
                         closes.write(CloseSignOut);
                     }
                 },
@@ -180,13 +180,11 @@ fn spawn_view(
 fn show_text(
     shown: Res<SessionShown>,
     card: Res<SignOutCard>,
-    recovery: Option<Res<RecoveryFlow>>,
     mut titles: Query<&mut Text, (With<TitleText>, Without<StatusText>)>,
     mut statuses: Query<&mut Text, (With<StatusText>, Without<TitleText>)>,
     mut warnings: Query<&mut Visibility, With<WarningText>>,
 ) {
-    let recovery_changed = recovery.as_ref().is_some_and(Res::is_changed);
-    if !(shown.is_changed() || card.is_changed() || recovery_changed) {
+    if !(shown.is_changed() || card.is_changed()) {
         return;
     }
     if let Some(user) = shown.user().filter(|_| shown.is_signed_in()) {
@@ -197,13 +195,13 @@ fn show_text(
             }
         }
     }
-    let status = status_line(card.0.stage());
+    let status = status_line(card.stage());
     for mut text in &mut statuses {
         if text.0 != status {
             status.clone_into(&mut text.0);
         }
     }
-    let warn = loses_history(recovery.as_ref().and_then(|flow| flow.status.as_ref()));
+    let warn = card.0.is_some_and(|card| card.loses_history);
     let wanted = if warn {
         Visibility::Inherited
     } else {
@@ -238,8 +236,6 @@ fn show_when_open(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     #[test]
@@ -249,12 +245,7 @@ mod tests {
             status_line(SignOutStage::Asking),
             "Enter signs out, Escape cancels."
         );
-        assert_eq!(
-            status_line(SignOutStage::LeavingCall {
-                since: Duration::ZERO
-            }),
-            "Leaving the call…"
-        );
-        assert_eq!(status_line(SignOutStage::Sent), "Signing out…");
+        assert_eq!(status_line(SignOutStage::LeavingCall), "Leaving the call…");
+        assert_eq!(status_line(SignOutStage::SigningOut), "Signing out…");
     }
 }
