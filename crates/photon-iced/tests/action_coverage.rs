@@ -1,0 +1,164 @@
+//! The action-coverage suite over iced, headless (spec 017 FR-005): each `UserAction` the GUI
+//! maps is driven through the control `IcedFrontend::way_in` names, against the core on the
+//! fake port, and the port must have logged the matching request. No window, no GPU.
+//!
+//! Buttons are clicked through `iced_test`'s simulator, which draws the shell's `view()` on
+//! the CPU. A room is opened by sending the message its row sends, because the rows come from
+//! sync and the harness does not run the executor that polls it.
+#![allow(clippy::expect_used, clippy::panic)]
+
+use std::sync::Arc;
+
+use elementium_client::fake::FakeClient;
+use elementium_client::{Membership, RoomSummary, UnreadCounts};
+use photon_api::actions::{UserAction, WayIn};
+use photon_api::contract::actions::{Drive, GuiHarness, actions_contract};
+use photon_api::session::SessionApi;
+use photon_api::session::{Password, PasswordSignIn, Session, SignedOut};
+use photon_api::{Frontend, RoomId};
+use photon_core::{Core, FakePort};
+use photon_iced::IcedFrontend;
+use photon_iced::shell::{Handoff, Message, Shell};
+use photon_iced::sign_in::Field;
+
+const USER: &str = "@alice:example.org";
+const PASSWORD: &str = "test password";
+const ROOM: &str = "!room:example.org";
+const HOMESERVER: &str = "https://example.org";
+
+type FakeCore = Core<FakePort>;
+
+struct Iced {
+    port: FakePort,
+    core: Arc<FakeCore>,
+    signed_out: Option<Session<SignedOut>>,
+    shell: Option<Shell<FakeCore>>,
+}
+
+impl Iced {
+    fn new() -> Self {
+        let client = FakeClient::new().with_account(USER, PASSWORD).with_room(
+            RoomSummary {
+                powers: elementium_client::RoomPowers::default(),
+                call: Vec::new(),
+                avatar: None,
+                room_id: ROOM.to_owned(),
+                display_name: "General".to_owned(),
+                encrypted: false,
+                unread: UnreadCounts::default(),
+                membership: Membership::Joined,
+                kind: elementium_client::RoomKind::Room,
+            },
+            vec![],
+        );
+        let port = FakePort::new(client);
+        let (core, signed_out) = Core::new(port.clone());
+        Self {
+            port,
+            core: Arc::new(core),
+            signed_out: Some(signed_out),
+            shell: None,
+        }
+    }
+
+    fn shell(&mut self) -> Result<&mut Shell<FakeCore>, String> {
+        self.shell.as_mut().ok_or_else(|| "no shell yet".to_owned())
+    }
+
+    /// Feed `message` to the shell. The task it returns is dropped: the core was already asked.
+    fn send(&mut self, message: Message) -> Result<(), String> {
+        drop(self.shell()?.update(message));
+        Ok(())
+    }
+
+    /// Click the control labelled `label` on the screen the shell draws now.
+    fn click(&mut self, label: &str) -> Result<(), String> {
+        let messages: Vec<Message> = {
+            let mut ui = iced_test::simulator(self.shell()?.view());
+            ui.click(label)
+                .map_err(|error| format!("no control `{label}` to click: {error:?}"))?;
+            ui.into_messages().collect()
+        };
+        if messages.is_empty() {
+            return Err(format!("clicking `{label}` sent nothing"));
+        }
+        for message in messages {
+            self.send(message)?;
+        }
+        Ok(())
+    }
+
+    fn signed_in_shell(&mut self) -> Result<(), String> {
+        let signed_out = self.signed_out.take().ok_or("already signed in")?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .map_err(|error| error.to_string())?;
+        let request = PasswordSignIn {
+            homeserver: HOMESERVER.to_owned(),
+            username: USER.to_owned(),
+            password: Password::new(PASSWORD.to_owned()),
+        };
+        let session = runtime
+            .block_on(self.core.sign_in_password(signed_out, request))
+            .map_err(|failed| failed.failure.to_string())?;
+        self.shell = Some(Shell::without_session(Arc::clone(&self.core)));
+        self.send(Message::SignInFinished(Handoff::new(Ok(session))))
+    }
+
+    fn fill_form(&mut self) -> Result<(), String> {
+        self.send(Message::SignIn(Field::Homeserver, HOMESERVER.to_owned()))?;
+        self.send(Message::SignIn(Field::Username, USER.to_owned()))?;
+        self.send(Message::SignIn(Field::Password, PASSWORD.to_owned()))
+    }
+}
+
+impl GuiHarness for Iced {
+    fn way_in(action: UserAction) -> WayIn {
+        IcedFrontend::way_in(action)
+    }
+
+    fn prepare(&mut self, action: UserAction) -> Result<(), String> {
+        match action {
+            UserAction::OpenRoom => self.signed_in_shell(),
+            _ => {
+                let signed_out = self.signed_out.take().ok_or("already prepared")?;
+                self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
+                Ok(())
+            }
+        }
+    }
+
+    fn perform(&mut self, action: UserAction, _: WayIn) -> Result<Drive, String> {
+        match action {
+            UserAction::SignInPassword => {
+                self.fill_form()?;
+                self.click("Sign in")?;
+            }
+            UserAction::SignInSso => {
+                self.send(Message::SignIn(Field::Homeserver, HOMESERVER.to_owned()))?;
+                self.click("Sign in with SSO")?;
+            }
+            UserAction::OpenRoom => self.send(Message::OpenRoom(RoomId::new(ROOM)))?,
+            _ => return Ok(Drive::NotDriven("the iced harness does not drive it yet")),
+        }
+        Ok(Drive::Done)
+    }
+
+    fn take_requests(&mut self) -> Vec<&'static str> {
+        self.port.take_requests()
+    }
+}
+
+#[test]
+fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
+    let coverage = actions_contract(Iced::new).unwrap_or_else(|failures| panic!("{failures}"));
+    let covered: Vec<_> = coverage.covered().map(UserAction::name).collect();
+    assert_eq!(covered, ["SignInPassword", "SignInSso", "OpenRoom"]);
+    for (action, why) in coverage.declined() {
+        assert!(
+            !why.is_empty(),
+            "{} is declined without a reason",
+            action.name()
+        );
+    }
+}

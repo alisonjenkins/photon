@@ -1,0 +1,368 @@
+//! The action-coverage suite (spec 017 FR-005): every GUI proves it can trigger each
+//! [`UserAction`] the contract lists, or names why it does not.
+//!
+//! A GUI implements [`GuiHarness`] for its tests: it drives its own controls headlessly over
+//! a core on the in-memory fake, and reports the requests the fake's port logged.
+//! [`actions_contract`] runs every action on a fresh harness and checks that the request
+//! [`expected_request`] names reached the port.
+//!
+//! An action is not checked, and is listed in the [`Coverage`], when
+//!
+//! - the GUI declines its [`WayIn`] (the GUI's own allowlist, with its [`Reason`](crate::frontend::Reason)),
+//! - [`expected_request`] has no port request to look for yet, or
+//! - the harness cannot drive it yet and says why ([`Drive::NotDriven`]).
+//!
+//! Each Phase 2 task that gives an action a port request replaces its `Err` in
+//! [`expected_request`]; the list only shrinks.
+
+use super::{Failure, Failures};
+use crate::actions::{UserAction, WayIn};
+
+const AREA: &str = "actions";
+
+/// What a harness did with an action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drive {
+    /// The harness used the action's way in.
+    Done,
+    /// The harness cannot drive this action yet; the string says why.
+    NotDriven(&'static str),
+}
+
+/// One GUI, driven headlessly over a core on the fake port.
+pub trait GuiHarness {
+    /// Where this GUI's user asks for `action`: the GUI's `Frontend::way_in`.
+    fn way_in(action: UserAction) -> WayIn;
+
+    /// Bring the GUI to where `action` can be asked for (for example signed in, with a
+    /// room list), by whatever means. Requests made here are not counted.
+    ///
+    /// # Errors
+    ///
+    /// Why the GUI could not get there.
+    fn prepare(&mut self, action: UserAction) -> Result<(), String>;
+
+    /// Use `way`, the GUI's way in for `action`, as its user would.
+    ///
+    /// # Errors
+    ///
+    /// Why the control could not be used.
+    fn perform(&mut self, action: UserAction, way: WayIn) -> Result<Drive, String>;
+
+    /// The names of the requests the fake port logged since the last call, oldest first.
+    fn take_requests(&mut self) -> Vec<&'static str>;
+}
+
+const NO_PORT_REQUEST: &str = "the core answers without a port request";
+const NOT_CHECKED_YET: &str = "no port request is named for it yet";
+
+/// The request `action` makes of the port, by the name the fake logs it under; or why none is
+/// checked. The match names every action, so a new one fails to build until it is placed.
+///
+/// # Errors
+///
+/// The reason there is no request to look for.
+#[deny(clippy::wildcard_enum_match_arm)]
+pub const fn expected_request(action: UserAction) -> Result<&'static str, &'static str> {
+    match action {
+        UserAction::SignInPassword => Ok("sign_in_password"),
+        UserAction::SignInSso => Ok("sign_in_sso"),
+        UserAction::SignOut => Ok("sign_out"),
+        UserAction::OpenRoom => Ok("open_room"),
+        UserAction::CancelSignIn
+        | UserAction::OpenSettings
+        | UserAction::EditSetting
+        | UserAction::ToggleRoomList
+        | UserAction::OpenSwitcher
+        | UserAction::ShowShortcuts => Err(NO_PORT_REQUEST),
+        UserAction::NextRoom
+        | UserAction::PreviousRoom
+        | UserAction::NextUnreadRoom
+        | UserAction::PreviousUnreadRoom
+        | UserAction::CreateRoom
+        | UserAction::StartDm
+        | UserAction::AcceptInvite
+        | UserAction::DeclineInvite
+        | UserAction::EditDraft
+        | UserAction::PickMention
+        | UserAction::Send
+        | UserAction::Reply
+        | UserAction::Edit
+        | UserAction::Delete
+        | UserAction::React
+        | UserAction::OpenThread
+        | UserAction::AttachFile
+        | UserAction::PastePicture
+        | UserAction::SaveFile
+        | UserAction::ViewPicture
+        | UserAction::CopyPermalink
+        | UserAction::OpenLink
+        | UserAction::LoadOlder
+        | UserAction::JoinOrLeaveCall
+        | UserAction::ToggleMicrophone
+        | UserAction::ToggleCamera
+        | UserAction::PickDevice
+        | UserAction::ToggleScreenShare
+        | UserAction::ToggleObsShare
+        | UserAction::NextShareAudio
+        | UserAction::FollowActiveTab
+        | UserAction::ToggleWatchChat
+        | UserAction::SetParticipantVolume
+        | UserAction::OpenProfile
+        | UserAction::StartVerification
+        | UserAction::AnswerVerification
+        | UserAction::SetUpRecovery
+        | UserAction::RestoreRecovery
+        | UserAction::SaveDiagnostics => Err(NOT_CHECKED_YET),
+    }
+}
+
+/// What the suite found for one action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// Driven through its way in; the expected request reached the port.
+    Covered,
+    /// Not checked, and why.
+    Declined(&'static str),
+}
+
+/// Every action's outcome, in [`UserAction::ALL`] order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Coverage(pub Vec<(UserAction, Outcome)>);
+
+impl Coverage {
+    /// The actions that were driven and checked.
+    pub fn covered(&self) -> impl Iterator<Item = UserAction> + '_ {
+        self.0
+            .iter()
+            .filter(|(_, outcome)| *outcome == Outcome::Covered)
+            .map(|(action, _)| *action)
+    }
+
+    /// The actions that were not checked, with the reason.
+    pub fn declined(&self) -> impl Iterator<Item = (UserAction, &'static str)> + '_ {
+        self.0.iter().filter_map(|(action, outcome)| match outcome {
+            Outcome::Declined(why) => Some((*action, *why)),
+            Outcome::Covered => None,
+        })
+    }
+}
+
+/// Drive every action of `H` on a fresh harness and check the request reached the port.
+///
+/// # Errors
+///
+/// [`Failures`] naming each action whose way in could not be used or whose request did not
+/// reach the port.
+pub fn actions_contract<H: GuiHarness>(make: impl Fn() -> H) -> Result<Coverage, Failures> {
+    let mut outcomes = Vec::new();
+    let mut failures = Vec::new();
+    for &action in UserAction::ALL {
+        match check_one(&mut make(), action) {
+            Ok(outcome) => outcomes.push((action, outcome)),
+            Err(reason) => failures.push(Failure {
+                area: AREA,
+                check: action.name(),
+                reason,
+            }),
+        }
+    }
+    if failures.is_empty() {
+        Ok(Coverage(outcomes))
+    } else {
+        Err(Failures(failures))
+    }
+}
+
+fn check_one<H: GuiHarness>(harness: &mut H, action: UserAction) -> Result<Outcome, String> {
+    let way = H::way_in(action);
+    if let WayIn::Declined(why) = way {
+        return Ok(Outcome::Declined(why));
+    }
+    let expected = match expected_request(action) {
+        Ok(request) => request,
+        Err(why) => return Ok(Outcome::Declined(why)),
+    };
+    harness.prepare(action)?;
+    // Whatever getting ready asked of the port must not satisfy the check.
+    drop(harness.take_requests());
+    match harness.perform(action, way)? {
+        Drive::NotDriven(why) => Ok(Outcome::Declined(why)),
+        Drive::Done => {
+            let logged = harness.take_requests();
+            if logged.contains(&expected) {
+                Ok(Outcome::Covered)
+            } else {
+                Err(format!(
+                    "expected the port to be asked for `{expected}` through {way:?}, it logged {logged:?}"
+                ))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::panic)]
+
+    use super::*;
+    use crate::frontend::{NotYetBuilt, Reason};
+
+    /// A harness whose "GUI" logs what it is told to, for each action.
+    struct Stub {
+        log: Vec<&'static str>,
+        declines: &'static [UserAction],
+        skips: &'static [UserAction],
+        /// Logs this instead of the expected request.
+        wrong: &'static [UserAction],
+        /// Logs a request while getting ready, never while performing.
+        noisy_prepare: bool,
+    }
+
+    impl Stub {
+        const fn new() -> Self {
+            Self {
+                log: Vec::new(),
+                declines: &[],
+                skips: &[],
+                wrong: &[],
+                noisy_prepare: false,
+            }
+        }
+    }
+
+    thread_local! {
+        static SETUP: std::cell::RefCell<fn() -> Stub> = const { std::cell::RefCell::new(Stub::new) };
+    }
+
+    impl GuiHarness for Stub {
+        fn way_in(action: UserAction) -> WayIn {
+            let stub = SETUP.with(|s| (s.borrow())());
+            if stub.declines.contains(&action) {
+                WayIn::declined::<NotYetBuilt>()
+            } else {
+                WayIn::Control(crate::actions::ControlId::new("stub"))
+            }
+        }
+
+        fn prepare(&mut self, action: UserAction) -> Result<(), String> {
+            if self.noisy_prepare
+                && let Ok(request) = expected_request(action)
+            {
+                self.log.push(request);
+            }
+            Ok(())
+        }
+
+        fn perform(&mut self, action: UserAction, _: WayIn) -> Result<Drive, String> {
+            if self.skips.contains(&action) {
+                return Ok(Drive::NotDriven("stub cannot"));
+            }
+            if self.wrong.contains(&action) {
+                self.log.push("something_else");
+            } else if let Ok(request) = expected_request(action) {
+                self.log.push(request);
+            }
+            Ok(Drive::Done)
+        }
+
+        fn take_requests(&mut self) -> Vec<&'static str> {
+            std::mem::take(&mut self.log)
+        }
+    }
+
+    fn run(setup: fn() -> Stub) -> Result<Coverage, Failures> {
+        SETUP.with(|s| *s.borrow_mut() = setup);
+        actions_contract(setup)
+    }
+
+    #[test]
+    fn every_action_is_reported_once_in_order() {
+        let Ok(coverage) = run(Stub::new) else {
+            panic!("a harness that logs each expected request passes");
+        };
+        let listed: Vec<_> = coverage.0.iter().map(|(a, _)| *a).collect();
+        assert_eq!(listed, UserAction::ALL);
+        assert_eq!(
+            coverage.covered().collect::<Vec<_>>(),
+            [
+                UserAction::SignInPassword,
+                UserAction::SignInSso,
+                UserAction::SignOut,
+                UserAction::OpenRoom
+            ]
+        );
+        assert!(
+            coverage
+                .declined()
+                .any(|(a, why)| a == UserAction::OpenSettings && why == NO_PORT_REQUEST)
+        );
+    }
+
+    #[test]
+    fn a_declined_way_in_is_reported_with_its_reason_and_not_driven() {
+        let Ok(coverage) = run(|| Stub {
+            declines: &[UserAction::OpenRoom],
+            ..Stub::new()
+        }) else {
+            panic!("a declined action is not a failure");
+        };
+        assert!(
+            coverage
+                .declined()
+                .any(|d| d == (UserAction::OpenRoom, NotYetBuilt::WHY))
+        );
+        assert!(!coverage.covered().any(|a| a == UserAction::OpenRoom));
+    }
+
+    #[test]
+    fn a_harness_that_cannot_drive_an_action_declines_it_with_its_reason() {
+        let Ok(coverage) = run(|| Stub {
+            skips: &[UserAction::SignOut],
+            ..Stub::new()
+        }) else {
+            panic!("a skip is not a failure");
+        };
+        assert!(
+            coverage
+                .declined()
+                .any(|d| d == (UserAction::SignOut, "stub cannot"))
+        );
+    }
+
+    #[test]
+    fn a_missing_request_fails_and_names_the_action_and_what_was_logged() {
+        let Err(failures) = run(|| Stub {
+            wrong: &[UserAction::SignInSso],
+            ..Stub::new()
+        }) else {
+            panic!("a request that never reached the port must fail");
+        };
+        assert_eq!(failures.0.len(), 1);
+        let text = failures.to_string();
+        assert!(text.contains("`SignInSso`"), "{text}");
+        assert!(text.contains("sign_in_sso"), "{text}");
+        assert!(text.contains("something_else"), "{text}");
+    }
+
+    #[test]
+    fn a_request_made_while_getting_ready_does_not_count() {
+        let Err(failures) = run(|| Stub {
+            noisy_prepare: true,
+            wrong: &[UserAction::OpenRoom],
+            ..Stub::new()
+        }) else {
+            panic!("only the request made by the action counts");
+        };
+        assert_eq!(failures.0.len(), 1, "{failures}");
+    }
+
+    #[test]
+    fn the_declined_list_has_a_reason_for_every_action_that_has_no_request() {
+        for &action in UserAction::ALL {
+            if let Err(why) = expected_request(action) {
+                assert!(!why.is_empty(), "{}", action.name());
+            }
+        }
+    }
+}

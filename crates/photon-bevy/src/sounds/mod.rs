@@ -4,46 +4,22 @@
 //! device joins or leaves a call, when another person does so while this device is in it, once
 //! for each burst of mentions in rooms the user is not reading, and for the sounds page's test
 //! button, each only when the user's sound settings and the repeat gap allow it.
-//! [`SoundsPlugin`] hands the clip to the platform's [`SoundOutput`] through [`SoundBackend`]
+//! [`SoundsPlugin`] hands the sound to the platform's output through [`SoundBackend`]
 //! at the volume given. Without a back-end (the browser build today, and headless tests)
 //! nothing plays.
 //!
 //! Everything runs on change only: no timer, no frame is asked for.
 
-use std::collections::HashMap;
-use std::sync::Arc;
-
 use bevy::prelude::*;
-use elementium_platform::sound::{SoundClip, SoundOutput};
 use photon_api::events::Event;
 pub use photon_core::sounds::{SoundId as Sound, synth};
+use photon_native::sounds::SoundPlayer;
 
 use crate::core_events::{CoreEvent, CoreEventsPlugin, CoreEventsSet};
 
 /// Where sounds are played. Inserted by `main` from the platform's back-ends.
-#[derive(Resource, Clone)]
-pub struct SoundBackend(pub Arc<dyn SoundOutput + Send + Sync>);
-
-impl std::fmt::Debug for SoundBackend {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SoundBackend").finish_non_exhaustive()
-    }
-}
-
-/// The rendered sounds, made once when the plugin is built.
-#[derive(Resource, Debug)]
-struct Clips(HashMap<Sound, SoundClip>);
-
-impl Default for Clips {
-    fn default() -> Self {
-        Self(
-            Sound::ALL
-                .into_iter()
-                .map(|sound| (sound, synth::clip(sound)))
-                .collect(),
-        )
-    }
-}
+#[derive(Resource, Clone, Debug)]
+pub struct SoundBackend(pub SoundPlayer);
 
 /// Sound effects: playing what the core pushes through [`SoundBackend`].
 #[derive(Debug, Default, Clone, Copy)]
@@ -54,34 +30,19 @@ impl Plugin for SoundsPlugin {
         if !app.is_plugin_added::<CoreEventsPlugin>() {
             app.add_plugins(CoreEventsPlugin);
         }
-        app.init_resource::<Clips>()
-            .add_systems(Update, play.after(CoreEventsSet));
+        app.add_systems(Update, play.after(CoreEventsSet));
     }
-}
-
-/// The gain a pushed volume of 0 to 100 plays at.
-fn gain(volume: u8) -> f32 {
-    f32::from(volume.min(100)) / 100.0
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn play(
-    mut events: MessageReader<CoreEvent>,
-    backend: Option<Res<SoundBackend>>,
-    clips: Res<Clips>,
-) {
+fn play(mut events: MessageReader<CoreEvent>, backend: Option<Res<SoundBackend>>) {
     for CoreEvent(event) in events.read() {
         let Event::PlaySound { sound, volume } = *event else {
             continue;
         };
-        let gain = gain(volume);
-        let (Some(backend), Some(clip)) = (backend.as_ref(), clips.0.get(&sound)) else {
-            continue;
-        };
-        tracing::debug!(?sound, "playing sound");
-        if let Err(error) = backend.0.play(clip.clone(), gain) {
-            tracing::warn!(%error, ?sound, "could not play a sound");
+        if let Some(backend) = backend.as_ref() {
+            backend.0.play(sound, volume);
         }
     }
 }
@@ -93,9 +54,9 @@ fn play(
     clippy::arithmetic_side_effects
 )]
 mod tests {
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
-    use elementium_platform::sound::SoundError;
+    use elementium_platform::sound::{SoundClip, SoundError, SoundOutput};
 
     use super::*;
 
@@ -114,7 +75,7 @@ mod tests {
         let recorder = Arc::new(Recorder::default());
         let mut app = App::new();
         app.add_plugins(SoundsPlugin)
-            .insert_resource(SoundBackend(recorder.clone()));
+            .insert_resource(SoundBackend(SoundPlayer::new(recorder.clone())));
         app.update();
         (app, recorder)
     }

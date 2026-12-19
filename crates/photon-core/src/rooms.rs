@@ -100,6 +100,15 @@ impl RoomsShared {
             .is_some_and(|summary| summary.powers.redact_others)
     }
 
+    /// Whether the account may mention `@room` in `room`; false when the room is not listed.
+    pub fn notify_room_in(&self, room: &str) -> bool {
+        self.lock()
+            .rooms
+            .iter()
+            .find(|summary| summary.room_id == room)
+            .is_some_and(|summary| summary.powers.notify_room)
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }

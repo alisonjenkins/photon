@@ -11,11 +11,11 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy::prelude::*;
-use elementium_client::{TimelineItem, apply_diffs};
+use elementium_client::{MentionTarget as ClientMentionTarget, TimelineItem, apply_diffs};
 
 use crate::client_port::{ClientPort, ClientPortError, OpenedRoom};
 use crate::runtime::{AsyncBridge, Reply};
-use photon_api::drafts::MentionSpan;
+use photon_api::drafts::{MentionSpan, MentionTarget};
 use photon_api::ids::RoomId;
 use photon_api::rooms::{RoomsApi, RoomsFailure};
 use photon_api::session::{
@@ -774,17 +774,23 @@ fn outgoing_message(core: &AppCore, request: &SendMessageRequested) -> Option<Ou
         .mentions
         .iter()
         .map(|mention| {
-            let user = core.parse_user_id(&mention.user_id);
-            if user.is_none() {
-                tracing::warn!(
-                    field = "mentions",
-                    "an id in a message to send is not a user id"
-                );
-            }
+            let target = match &mention.target {
+                ClientMentionTarget::Room => Some(MentionTarget::Room),
+                ClientMentionTarget::User(user_id) => {
+                    let user = core.parse_user_id(user_id);
+                    if user.is_none() {
+                        tracing::warn!(
+                            field = "mentions",
+                            "an id in a message to send is not a user id"
+                        );
+                    }
+                    user.map(MentionTarget::User)
+                }
+            };
             Some(MentionSpan {
                 start: mention.start,
                 end: mention.end,
-                user: user?,
+                target: target?,
             })
         })
         .collect::<Option<Vec<_>>>()?;
