@@ -17,7 +17,10 @@ use bevy::prelude::*;
 use bevy::text::FontWeight;
 use bevy::ui::UiTargetCamera;
 use elementium_platform::call_media::{TrackId, TrackKind};
+use photon_api::ids::UserId;
+use photon_api::parts::{TileKind, TileParts, TileVm};
 use photon_api::rooms::RoomRow;
+use std::sync::Arc;
 
 use crate::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
 use crate::call::remote::{RemoteMedia, RemoteMediaRes};
@@ -106,6 +109,61 @@ pub struct ShownVideo {
     pub aspect: f32,
 }
 
+/// The tile of `user`'s `kind`, named as `names` and the id's local part say.
+///
+/// Who is speaking and whose microphone is off are not here: they change without the tiles
+/// being rebuilt, so [`light_speakers`] and the muted badge follow them.
+fn tile_vm<S: BuildHasher>(
+    user: &str,
+    kind: TileKind,
+    names: &HashMap<String, String, S>,
+) -> TileVm {
+    TileVm {
+        user: UserId::new(user),
+        name: Arc::from(display_name(user, names)),
+        kind,
+        speaking: false,
+        microphone_muted: false,
+        unsupported: None,
+    }
+}
+
+/// A tile's pieces, as [`TileVm::draw`] hands them over.
+#[derive(Default)]
+struct TilePieces {
+    user: String,
+    label: String,
+    avatar: bool,
+    screen: bool,
+}
+
+impl TileParts for TilePieces {
+    fn tile(&mut self, user: &UserId, kind: TileKind) {
+        user.as_str().clone_into(&mut self.user);
+        self.screen = kind == TileKind::Screen;
+    }
+
+    fn name(&mut self, name: &str) {
+        self.label = if self.screen {
+            format!("{name} \u{b7} screen")
+        } else {
+            name.to_owned()
+        };
+    }
+
+    // The pill's muted badge, the speaking edge and glow follow their own resources.
+    fn mute_badge(&mut self) {}
+
+    fn speaking(&mut self) {}
+
+    fn avatar_card(&mut self) {
+        self.avatar = true;
+    }
+
+    // Nothing hands Bevy an unsupported-media notice yet; it still draws the picture or card.
+    fn unsupported(&mut self, _notice: &str) {}
+}
+
 /// The name a pill shows for `user`: their name in the room when known, else their id's local
 /// part.
 #[must_use]
@@ -136,21 +194,26 @@ pub fn tile_chrome<S: BuildHasher>(
         .iter()
         .zip(&grid)
         .filter_map(|(slot, &(cell, kind))| {
-            let (user, label, aspect, avatar) = match slot {
+            let (shown, aspect) = match slot {
                 StageSlot::Video(track_id) => {
                     let video = videos.iter().find(|video| &video.track_id == track_id)?;
-                    let name = display_name(&video.user, names);
-                    let label = if video.kind == TrackKind::Screen {
-                        format!("{name} \u{b7} screen")
+                    let kind = if video.kind == TrackKind::Screen {
+                        TileKind::Screen
                     } else {
-                        name
+                        TileKind::Camera
                     };
-                    (video.user.clone(), label, video.aspect, false)
+                    (tile_vm(&video.user, kind, names), video.aspect)
                 }
-                StageSlot::Avatar(user) => {
-                    (user.clone(), display_name(user, names), TILE_ASPECT, true)
-                }
+                StageSlot::Avatar(user) => (tile_vm(user, TileKind::Avatar, names), TILE_ASPECT),
             };
+            let mut pieces = TilePieces::default();
+            shown.draw(&mut pieces);
+            let TilePieces {
+                user,
+                label,
+                avatar,
+                screen: _,
+            } = pieces;
             let chip = kind == CellKind::Chip;
             let tile = if chip {
                 chip_in(cell)
