@@ -646,6 +646,38 @@ fn only_one<T>(mut items: impl Iterator<Item = T>) -> Option<T> {
     items.next().is_none().then_some(first)
 }
 
+/// The stream a share should move to after `lost`, the stream it was carrying, went away.
+///
+/// A browser drops a tab's stream and makes a new one, with a new serial, when the tab pauses
+/// or moves to the next video, so the share follows the same process: a stream with the same
+/// `media.name` (a playing one first), else the only one playing, else its only stream. `None`
+/// when the process has no other stream or several and none stands out.
+#[cfg(target_os = "linux")]
+#[must_use]
+pub fn replacement_stream<'a>(
+    lost: &elementium_media::pipewire_nodes::PipewireAudioSource,
+    nodes: &'a [elementium_media::pipewire_nodes::PipewireAudioSource],
+    own_pid: u32,
+) -> Option<&'a elementium_media::pipewire_nodes::PipewireAudioSource> {
+    let lost_key = stream_key(lost);
+    let process = application_of(lost);
+    let streams: Vec<_> = application_streams(nodes, own_pid)
+        .filter(|node| application_of(node) == process && stream_key(node) != lost_key)
+        .collect();
+    let same_media: Vec<_> = streams
+        .iter()
+        .copied()
+        .filter(|node| !lost.media_name.is_empty() && node.media_name == lost.media_name)
+        .collect();
+    same_media
+        .iter()
+        .copied()
+        .find(|node| node.running)
+        .or_else(|| same_media.first().copied())
+        .or_else(|| only_one(streams.iter().copied().filter(|node| node.running)))
+        .or_else(|| only_one(streams.iter().copied()))
+}
+
 /// The streams of process `pid`, by the pid the stream reports or the one its client connected
 /// with.
 #[cfg(target_os = "linux")]
@@ -843,7 +875,6 @@ impl elementium_platform::ShareAudioBackend for PipewireShareAudio {
         '_,
         Result<elementium_platform::CaptureHandle, elementium_platform::ShareAudioError>,
     > {
-        use elementium_media::pipewire_audio::{AudioSourceKind, PipewireAudioCapture};
         use elementium_platform::{CaptureHandle, ShareAudioError};
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -857,38 +888,23 @@ impl elementium_platform::ShareAudioBackend for PipewireShareAudio {
                 .await
                 .map_err(|e| backend_error(Box::new(e)))?
                 .map_err(|e| backend_error(Box::new(e)))?;
-            let node = select_node(&scope, &nodes, self.own_pid)?;
-            let node_id = node.node_id;
-            let kind = AudioSourceKind::AppStream {
-                serial: node.serial,
-            };
-
-            let capture = PipewireAudioCapture::start(node_id, kind)
-                .map_err(|e| backend_error(Box::new(e)))?;
+            let node = select_node(&scope, &nodes, self.own_pid)?.clone();
+            tracing::info!(
+                node_id = node.node_id,
+                serial = node.serial,
+                media_name = %node.media_name,
+                running = node.running,
+                "share audio capturing stream"
+            );
+            let capture = start_stream_capture(&node).map_err(|e| backend_error(Box::new(e)))?;
             let running = std::sync::Arc::new(AtomicBool::new(true));
             let pump_running = std::sync::Arc::clone(&running);
+            let lister = std::sync::Arc::clone(&self.lister);
+            let own_pid = self.own_pid;
             std::thread::Builder::new()
                 .name("share-audio".to_owned())
                 .spawn(move || {
-                    let mut reported_failure = false;
-                    while pump_running.load(Ordering::SeqCst) {
-                        if !reported_failure && capture.failed() {
-                            // The session manager could not link the stream to its target and,
-                            // told not to fall back, failed it: the share now carries silence.
-                            tracing::warn!(
-                                node_id,
-                                "share audio capture failed; no audio is being sent"
-                            );
-                            reported_failure = true;
-                        }
-                        if let Some(frame) = capture.try_recv() {
-                            sink(frame);
-                        } else {
-                            std::thread::sleep(std::time::Duration::from_millis(2));
-                        }
-                    }
-                    capture.stop();
-                    tracing::info!(node_id, "share audio capture stopped");
+                    pump_share_audio(&pump_running, node, capture, &lister, own_pid, &sink);
                 })
                 .map_err(|e| backend_error(Box::new(e)))?;
             Ok(CaptureHandle::new(move || {
@@ -896,6 +912,137 @@ impl elementium_platform::ShareAudioBackend for PipewireShareAudio {
                 Ok(())
             }))
         })
+    }
+}
+
+/// The first wait before looking for a stream to replace a lost one, doubled after each miss.
+#[cfg(target_os = "linux")]
+const FOLLOW_FIRST_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// The longest wait between looks: a paused tab that plays again is heard within this, and a
+/// look is one short `PipeWire` connection, so this is cheap while the share is silent.
+#[cfg(target_os = "linux")]
+const FOLLOW_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// How long the pump sleeps when the capture has no frame ready.
+#[cfg(target_os = "linux")]
+const PUMP_IDLE: std::time::Duration = std::time::Duration::from_millis(2);
+
+/// Capture exactly `node`, never falling back to another.
+#[cfg(target_os = "linux")]
+fn start_stream_capture(
+    node: &elementium_media::pipewire_nodes::PipewireAudioSource,
+) -> Result<
+    elementium_media::pipewire_audio::PipewireAudioCapture,
+    elementium_media::pipewire_nodes::PipewireError,
+> {
+    use elementium_media::pipewire_audio::{AudioSourceKind, PipewireAudioCapture};
+
+    PipewireAudioCapture::start(
+        node.node_id,
+        AudioSourceKind::AppStream {
+            serial: node.serial,
+        },
+    )
+}
+
+/// Move `capture`'s frames to `sink` until `running` clears. When the stream goes away the
+/// session manager fails the capture; the pump then follows the same application to the
+/// stream that replaced it (see [`replacement_stream`]), looking again with a growing wait
+/// until one appears.
+#[cfg(target_os = "linux")]
+fn pump_share_audio(
+    running: &std::sync::atomic::AtomicBool,
+    mut node: elementium_media::pipewire_nodes::PipewireAudioSource,
+    mut capture: elementium_media::pipewire_audio::PipewireAudioCapture,
+    lister: &AudioLister,
+    own_pid: u32,
+    sink: &elementium_platform::AudioFrameSink,
+) {
+    use std::sync::atomic::Ordering;
+    use std::time::Instant;
+
+    let mut lost_since: Option<Instant> = None;
+    let mut next_look = Instant::now();
+    let mut wait = FOLLOW_FIRST_WAIT;
+    while running.load(Ordering::SeqCst) {
+        if capture.failed() {
+            if lost_since.is_none() {
+                tracing::warn!(
+                    node_id = node.node_id,
+                    serial = node.serial,
+                    media_name = %node.media_name,
+                    "share audio stream went away; looking for the application's new stream"
+                );
+                lost_since = Some(Instant::now());
+                next_look = Instant::now();
+                wait = FOLLOW_FIRST_WAIT;
+            }
+            if Instant::now() >= next_look {
+                if let Some((new_node, new_capture)) = follow_stream(&node, lister, own_pid) {
+                    tracing::info!(
+                        from_serial = node.serial,
+                        node_id = new_node.node_id,
+                        serial = new_node.serial,
+                        media_name = %new_node.media_name,
+                        running = new_node.running,
+                        silent_ms = lost_since.map_or(0, |at| {
+                            u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX)
+                        }),
+                        "share audio followed the application to a new stream"
+                    );
+                    capture.stop();
+                    node = new_node;
+                    capture = new_capture;
+                    lost_since = None;
+                    continue;
+                }
+                next_look = Instant::now() + wait;
+                wait = (wait * 2).min(FOLLOW_MAX_WAIT);
+            }
+            std::thread::sleep(PUMP_IDLE);
+            continue;
+        }
+        if let Some(frame) = capture.try_recv() {
+            sink(frame);
+        } else {
+            std::thread::sleep(PUMP_IDLE);
+        }
+    }
+    capture.stop();
+    tracing::info!(
+        node_id = node.node_id,
+        serial = node.serial,
+        "share audio capture stopped"
+    );
+}
+
+/// List the graph and start capturing the stream that replaced `lost`, if there is one.
+#[cfg(target_os = "linux")]
+fn follow_stream(
+    lost: &elementium_media::pipewire_nodes::PipewireAudioSource,
+    lister: &AudioLister,
+    own_pid: u32,
+) -> Option<(
+    elementium_media::pipewire_nodes::PipewireAudioSource,
+    elementium_media::pipewire_audio::PipewireAudioCapture,
+)> {
+    let nodes = lister()
+        .inspect_err(|error| {
+            tracing::warn!(%error, "share audio could not list streams to follow");
+        })
+        .ok()?;
+    let next = replacement_stream(lost, &nodes, own_pid)?.clone();
+    match start_stream_capture(&next) {
+        Ok(capture) => Some((next, capture)),
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                serial = next.serial,
+                "share audio could not capture the new stream"
+            );
+            None
+        }
     }
 }
 
