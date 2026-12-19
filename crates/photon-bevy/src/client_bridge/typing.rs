@@ -1,19 +1,11 @@
-//! The bridge for typing notices, through the core's `TimelineApi`: the composer writes
-//! [`SetTypingRequested`] as this account starts and stops typing, and [`TypingState`] mirrors
-//! who else is typing in the open room, as the core's `TimelineVm` says.
+//! Who else is typing, through the core's `TimelineApi`: [`TypingState`] mirrors who is typing
+//! in the open room, as the core's `TimelineVm` says. This account's own notices go from the
+//! composer straight to the core (`ui::typing`).
 
 use bevy::prelude::*;
 use photon_api::timeline::TimelineApi;
 
 use super::{BridgeSet, ClientHandle, SessionShown};
-use crate::runtime::AsyncBridge;
-
-/// Tell the open room `room_id` whether this account is typing.
-#[derive(Message, Debug, Clone, PartialEq, Eq)]
-pub struct SetTypingRequested {
-    pub room_id: String,
-    pub typing: bool,
-}
 
 /// Who else is typing in the open room.
 #[derive(Resource, Debug, Default)]
@@ -30,12 +22,8 @@ pub struct TypingBridgePlugin;
 
 impl Plugin for TypingBridgePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SetTypingRequested>()
-            .init_resource::<TypingState>()
-            .add_systems(
-                Update,
-                (mirror_typing, send_typing).chain().after(BridgeSet),
-            );
+        app.init_resource::<TypingState>()
+            .add_systems(Update, mirror_typing.after(BridgeSet));
     }
 }
 
@@ -63,23 +51,5 @@ fn mirror_typing(
     }
     if typing.others != others {
         typing.others = others;
-    }
-}
-
-// Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
-fn send_typing(
-    mut requests: MessageReader<SetTypingRequested>,
-    client: Res<ClientHandle>,
-    bridge: Res<AsyncBridge>,
-) {
-    let core = client.core();
-    for SetTypingRequested { room_id, typing } in requests.read() {
-        let open = core.timeline().snapshot();
-        if open.room.as_ref().map(photon_api::RoomId::as_str) != Some(room_id.as_str()) {
-            tracing::debug!(%room_id, "typing notice for a room that is not open");
-            continue;
-        }
-        bridge.run(core.set_typing(*typing));
     }
 }

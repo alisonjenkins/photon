@@ -49,6 +49,7 @@ pub mod sync_retry;
 pub mod strings;
 pub mod thread;
 pub mod timeline;
+mod typing;
 pub mod verify_user;
 mod unread;
 mod vault;
@@ -79,6 +80,7 @@ use photon_api::session::{
 use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
+use photon_api::timeline::OutgoingMessage;
 use photon_api::strings::{MessageId, StringsApi};
 use photon_api::{DraftId, EventId, Observable, RoomId, UserId, Volume};
 use rooms::RoomsShared;
@@ -123,6 +125,7 @@ pub struct Core<P> {
     media: media::MediaShared,
     rooms: Arc<RoomsShared>,
     drafts: DraftStore,
+    typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     profiles: Arc<profiles::ProfilesShared>,
     events: Arc<Events>,
@@ -161,6 +164,7 @@ impl<P> Core<P> {
             media: media::MediaShared::default(),
             rooms: Arc::new(RoomsShared::new()),
             drafts: DraftStore::default(),
+            typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             events,
@@ -453,6 +457,11 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
 
     fn outgoing_mentions(&self, id: &DraftId) -> Vec<MentionSpan> {
         self.mentions.outgoing(id, &self.drafts.get(id).text)
+    }
+
+    fn outgoing(&self, id: &DraftId) -> Option<OutgoingMessage> {
+        let text = self.drafts.get(id).text;
+        drafts::outgoing(id, &text, self.mentions.outgoing(id, &text))
     }
 }
 impl<P: CallsPort> CallApi for Core<P> {

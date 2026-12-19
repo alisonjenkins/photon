@@ -272,7 +272,11 @@ impl TimelineApi for Gui {
     fn mark_read(&self, _: photon_api::Millis) -> photon_api::timeline::MarkRead {
         photon_api::timeline::MarkRead::Nothing
     }
-    fn set_typing(&self, _: bool) -> BoxFuture<()> {
+    fn notice_typing(
+        &self,
+        _: &photon_api::DraftId,
+        _: photon_api::Millis,
+    ) -> Option<BoxFuture<()>> {
         unimplemented!()
     }
     fn focus_changed(&self, _: bool) {}
@@ -319,6 +323,9 @@ impl DraftsApi for Gui {
     }
 
     fn outgoing_mentions(&self, _: &photon_api::DraftId) -> Vec<photon_api::drafts::MentionSpan> {
+        unimplemented!()
+    }
+    fn outgoing(&self, _: &photon_api::DraftId) -> Option<photon_api::timeline::OutgoingMessage> {
         unimplemented!()
     }
 }

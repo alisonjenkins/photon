@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::capabilities::{CanEdit, CanRedact};
 use crate::drafts::MentionSpan;
-use crate::ids::{EventId, Millis, RoomId, UserId};
+use crate::ids::{DraftId, EventId, Millis, RoomId, UserId};
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
 
@@ -258,9 +258,13 @@ pub trait TimelineApi: Sized {
     /// clock that only the caller reads, so a failed receipt is retried after a growing wait.
     fn mark_read(&self, now: Millis) -> MarkRead;
 
-    /// Tell the open room whether the user is typing. A notice is a hint: a failure is logged
-    /// and not retried.
-    fn set_typing(&self, typing: bool) -> BoxFuture<()>;
+    /// Tell the open room whether the user is typing in draft `id`, when that is due: a start
+    /// once the draft holds text, again every 3 s while its text keeps changing, and a stop once
+    /// it is empty. Call it after each change to the draft; unchanged text says nothing. `now` is
+    /// a monotonic clock that only the caller reads. Another draft than last time starts afresh,
+    /// and the old room's notice runs out on its own. `None` when nothing is due, or `id` is not
+    /// a draft of the open room. A notice is a hint: a failure is logged and not retried.
+    fn notice_typing(&self, id: &DraftId, now: Millis) -> Option<BoxFuture<()>>;
 
     /// Tell the core whether the user can see the app. While they cannot, they read nothing:
     /// losing focus with no "New messages" line showing moves the line after the newest

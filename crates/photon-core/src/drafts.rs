@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_api::DraftId;
 use photon_api::drafts::{DraftEdit, DraftError, DraftVm, MentionSpan};
+use photon_api::timeline::OutgoingMessage;
 
 /// Every draft the core holds.
 #[derive(Default)]
@@ -26,6 +27,37 @@ impl fmt::Debug for DraftStore {
             .len();
         write!(f, "DraftStore({count} drafts)")
     }
+}
+
+/// The message to send for draft `id` holding `text` with `mentions`: blank space round it
+/// removed, the mentions that lie inside what is left moved to match, and the thread root of a
+/// thread's draft. `None` when nothing is left.
+pub fn outgoing(id: &DraftId, text: &str, mentions: Vec<MentionSpan>) -> Option<OutgoingMessage> {
+    let body = text.trim();
+    if body.is_empty() {
+        return None;
+    }
+    let offset = text.len().saturating_sub(text.trim_start().len());
+    let end = offset.saturating_add(body.len());
+    let mentions = mentions
+        .into_iter()
+        .filter(|span| span.start >= offset && span.end <= end)
+        .map(|span| MentionSpan {
+            start: span.start.saturating_sub(offset),
+            end: span.end.saturating_sub(offset),
+            target: span.target,
+        })
+        .collect();
+    let thread_root = match id {
+        DraftId::Thread { root, .. } => Some(root.clone()),
+        _ => None,
+    };
+    Some(OutgoingMessage {
+        body: body.to_owned(),
+        thread_root,
+        in_reply_to: None,
+        mentions,
+    })
 }
 
 impl DraftStore {
@@ -172,6 +204,44 @@ mod tests {
 
     fn composer(room: &str) -> DraftId {
         DraftId::Composer(RoomId::new(room))
+    }
+
+    #[test]
+    fn the_message_sent_is_trimmed_and_its_mentions_move_with_it() {
+        let span = |start, end| MentionSpan {
+            start,
+            end,
+            target: photon_api::drafts::MentionTarget::User(UserId::new("@bob:example.org")),
+        };
+        assert_eq!(
+            outgoing(
+                &composer("!a:example.org"),
+                "  hi Bob \n",
+                vec![span(5, 8), span(0, 1)]
+            ),
+            Some(OutgoingMessage {
+                body: "hi Bob".to_owned(),
+                thread_root: None,
+                in_reply_to: None,
+                mentions: vec![span(3, 6)],
+            }),
+            "trimmed, and a span in the blank space is dropped"
+        );
+        assert!(
+            outgoing(&composer("!a:example.org"), " \n ", Vec::new()).is_none(),
+            "blank text sends nothing"
+        );
+    }
+
+    #[test]
+    fn a_thread_draft_goes_to_its_thread() {
+        let thread = DraftId::Thread {
+            room: RoomId::new("!a:example.org"),
+            root: photon_api::EventId::new("$root"),
+        };
+        let sent = outgoing(&thread, "hi", Vec::new()).expect("a message");
+        assert_eq!(sent.thread_root, Some(photon_api::EventId::new("$root")));
+        assert_eq!(sent.in_reply_to, None);
     }
 
     fn mention(start: usize, end: usize, user: &str) -> DraftEdit {

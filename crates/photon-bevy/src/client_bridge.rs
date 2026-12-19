@@ -53,7 +53,7 @@ pub use receipts::{ReadReceiptBridgePlugin, ReadReceiptState};
 pub use rooms::RoomsMirrored;
 pub use session::SessionControl;
 pub use start_dm::{StartDmBridgePlugin, StartDmRequested};
-pub use typing::{SetTypingRequested, TypingBridgePlugin, TypingState};
+pub use typing::{TypingBridgePlugin, TypingState};
 
 /// The port the app talks to. `Send + Sync` because Bevy stores resources across threads.
 #[derive(Resource, Clone)]

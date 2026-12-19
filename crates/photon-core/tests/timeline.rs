@@ -113,8 +113,8 @@ impl TimelineApi for Fake {
     fn mark_read(&self, now: Millis) -> MarkRead {
         self.core.mark_read(now)
     }
-    fn set_typing(&self, typing: bool) -> BoxFuture<()> {
-        self.core.set_typing(typing)
+    fn notice_typing(&self, id: &photon_api::DraftId, now: Millis) -> Option<BoxFuture<()>> {
+        self.core.notice_typing(id, now)
     }
 
     fn focus_changed(&self, focused: bool) {
