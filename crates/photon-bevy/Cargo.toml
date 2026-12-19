@@ -328,3 +328,7 @@ required-features = ["fake"]
 name = "network_reconnect"
 required-features = ["fake"]
 
+
+[[test]]
+name = "ui_profile"
+required-features = ["fake"]
