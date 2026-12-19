@@ -9249,7 +9249,6 @@ dependencies = [
 name = "photon-bevy"
 version = "0.1.0"
 dependencies = [
- "arboard",
  "bevy",
  "bevy_mod_openxr",
  "bevy_mod_xr",
@@ -9373,6 +9372,7 @@ dependencies = [
 name = "photon-native"
 version = "0.1.0"
 dependencies = [
+ "arboard",
  "ashpd",
  "elementium-client",
  "elementium-codec",
@@ -9388,12 +9388,17 @@ dependencies = [
  "futures-lite",
  "futures-util",
  "image",
+ "js-sys",
  "notify-rust",
+ "photon-api",
  "photon-core",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

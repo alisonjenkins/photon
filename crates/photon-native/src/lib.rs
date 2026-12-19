@@ -6,6 +6,7 @@
 //! (`scripts/check-crate-boundaries.sh` refuses `bevy`, `winit`, `iced` and `wgpu` here).
 //! A binary builds a call from these parts the same way whichever front end it has.
 
+pub mod clipboard;
 #[cfg(target_os = "linux")]
 pub mod devices;
 pub mod files;
