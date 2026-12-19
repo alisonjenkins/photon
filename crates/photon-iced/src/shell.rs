@@ -18,6 +18,7 @@ use photon_api::frontend::{
 };
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
+use photon_api::timeline::TimelineError;
 use photon_api::vault::VaultSlot;
 use photon_api::{DraftId, Frontend, PhotonCore, RoomId, UserId};
 
@@ -31,6 +32,7 @@ use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::mentions::MentionMsg;
 use crate::settings::SettingsMsg;
 use crate::sign_in::Field;
+use crate::timeline::TimelineMsg;
 use crate::vault_gate::{GateArea, GateMsg};
 
 /// What the shell reacts to.
@@ -83,6 +85,10 @@ pub enum Message {
     Composer(ComposerMsg),
     /// A task ended with nothing to report.
     Done,
+    /// Something in the timeline.
+    Timeline(TimelineMsg),
+    /// A reaction asked for ended, done or not.
+    Reacted(Result<(), TimelineError>),
     /// Open a person's profile card: their name was clicked.
     OpenProfile(UserId),
     /// The open profile card's fetch ended; the core has published what it found.
@@ -327,6 +333,10 @@ impl<C: PhotonCore> Shell<C> {
         &self.core
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one short arm per message, each handing off to the area or a method"
+    )]
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::CoreChanged => self.core_changed(),
@@ -386,6 +396,14 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             Message::OpenRoom(room) => self.open_room(room),
+            Message::Timeline(message) => self.timeline_message(message),
+            Message::Reacted(result) => {
+                if let Err(error) = result {
+                    tracing::warn!(%error, "reaction not changed");
+                    self.notice = Some("Reacting to the message failed. The log has details.");
+                }
+                Task::none()
+            }
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::Settings(message) => {
@@ -580,6 +598,20 @@ impl<C: PhotonCore> Shell<C> {
             Some(typing) => Task::future(self.core.set_typing(typing)).discard(),
             None => Task::none(),
         }
+    }
+
+    /// Hand a timeline message to the timeline, and a reaction it hands back to the core.
+    fn timeline_message(&mut self, message: TimelineMsg) -> Task<Message> {
+        let Some((event, key)) = self.gui.timeline_area().update(message) else {
+            return Task::none();
+        };
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("reaction ignored: nobody is signed in");
+            return Task::none();
+        };
+        self.notice = None;
+        tracing::info!(%event, "toggling a reaction");
+        Task::perform(self.core.react(session, &event, &key), Message::Reacted)
     }
 
     /// Hand a settings-screen message to the screen, and any edit it makes to the core.

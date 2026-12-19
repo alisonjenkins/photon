@@ -1,9 +1,11 @@
 //! The open room's timeline: each message's sender, time and text, oldest first.
 
+use std::sync::Arc;
+
 use iced::Element;
-use iced::widget::{column, row, scrollable, text};
-use photon_api::UserId;
+use iced::widget::{button, column, mouse_area, row, scrollable, text};
 use photon_api::drafts::MentionSpan;
+use photon_api::{EventId, UserId};
 use photon_api::frontend::TimelineView;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineVm};
@@ -11,10 +13,33 @@ use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus, Thread
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
 
+/// The reactions a message's action bar offers, one press each.
+pub const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
+
+/// The label of the button that opens and closes a message's action bar.
+pub const ACTIONS_LABEL: &str = "⋯";
+
+/// What the timeline reacts to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TimelineMsg {
+    /// The pointer moved onto the row with this id.
+    Hover(Arc<str>),
+    /// The pointer left the row with this id.
+    Unhover(Arc<str>),
+    /// Open or close the action bar of the row with this id, from the keyboard or a click.
+    ToggleActions(Arc<str>),
+    /// Add this account's `key` reaction to `event`, or take it back.
+    React { event: EventId, key: Arc<str> },
+}
+
 /// The timeline as the iced GUI draws it.
 #[derive(Debug, Default)]
 pub struct TimelineArea {
     timeline: TimelineVm,
+    /// The row under the pointer, whose action bar shows.
+    hovered: Option<Arc<str>>,
+    /// The row whose action bar was opened with its button; it stays open until closed.
+    pinned: Option<Arc<str>>,
 }
 
 impl TimelineView for TimelineArea {
@@ -24,6 +49,35 @@ impl TimelineView for TimelineArea {
 }
 
 impl TimelineArea {
+    /// Act on a timeline message that changes only what is drawn. A reaction is the shell's,
+    /// as it goes to the core: it is handed back.
+    pub fn update(&mut self, message: TimelineMsg) -> Option<(EventId, Arc<str>)> {
+        match message {
+            TimelineMsg::Hover(row) => self.hovered = Some(row),
+            TimelineMsg::Unhover(row) => {
+                if self.hovered.as_ref() == Some(&row) {
+                    self.hovered = None;
+                }
+            }
+            TimelineMsg::ToggleActions(row) => {
+                self.pinned = if self.pinned.as_ref() == Some(&row) {
+                    None
+                } else {
+                    Some(row)
+                };
+            }
+            TimelineMsg::React { event, key } => return Some((event, key)),
+        }
+        None
+    }
+
+    /// Whether the action bar of the row with this id shows.
+    fn bar_open(&self, row: &str) -> bool {
+        [&self.hovered, &self.pinned]
+            .into_iter()
+            .any(|open| open.as_deref() == Some(row))
+    }
+
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         let vm = &self.timeline;
@@ -37,9 +91,19 @@ impl TimelineArea {
             lines = lines.push(text("Older messages could not be loaded."));
         }
         for message in vm.rows.iter() {
-            let mut parts = RowLines::default();
+            let mut parts = RowLines {
+                lines: Vec::new(),
+                id: &message.id,
+                event: message.event_id.as_ref(),
+                bar_open: self.bar_open(&message.id),
+            };
             message.draw(&mut parts);
-            lines = lines.push(column(parts.lines).spacing(2));
+            let id = &message.id;
+            lines = lines.push(
+                mouse_area(column(parts.lines).spacing(2))
+                    .on_enter(Message::Timeline(TimelineMsg::Hover(Arc::clone(id))))
+                    .on_exit(Message::Timeline(TimelineMsg::Unhover(Arc::clone(id)))),
+            );
         }
         if !vm.typing.is_empty() {
             lines = lines.push(text(format!("{} typing…", vm.typing.join(", "))).size(12));
@@ -51,10 +115,15 @@ impl TimelineArea {
     }
 }
 
-/// One row's pieces as lines of text, in the order the row hands them over.
-#[derive(Default)]
+/// One row's pieces as lines, in the order the row hands them over.
 struct RowLines<'a> {
     lines: Vec<Element<'a, Message>>,
+    /// The row's id, which its action bar button names.
+    id: &'a Arc<str>,
+    /// The row's event, which its reaction chips act on; `None` for a local echo.
+    event: Option<&'a EventId>,
+    /// The row's action bar shows.
+    bar_open: bool,
 }
 
 impl RowParts for RowLines<'_> {
@@ -91,8 +160,28 @@ impl RowParts for RowLines<'_> {
     }
 
     fn reactions(&mut self, chips: &[ReactionChip]) {
-        let labels: Vec<&str> = chips.iter().map(|chip| &*chip.label).collect();
-        self.push(text(labels.join("  ")).size(12));
+        let Some(event) = self.event else {
+            // Nothing can act on a local echo yet: its chips are words.
+            let labels: Vec<&str> = chips.iter().map(|chip| &*chip.label).collect();
+            self.push(text(labels.join("  ")).size(12));
+            return;
+        };
+        let chips = chips.iter().map(|chip| {
+            let press = Message::Timeline(TimelineMsg::React {
+                event: event.clone(),
+                key: Arc::clone(&chip.key),
+            });
+            // Filled when this account is one of the reactors, so pressing takes it back.
+            let style = if chip.mine {
+                button::primary
+            } else {
+                button::secondary
+            };
+            focusable_button(text(chip.label.to_string()).size(12), press)
+                .style(style)
+                .into()
+        });
+        self.push(row(chips).spacing(4));
     }
 
     fn thread(&mut self, link: &ThreadLink) {
@@ -107,8 +196,26 @@ impl RowParts for RowLines<'_> {
         self.push(text("(edited)").size(12));
     }
 
-    // Reply, edit and delete are buttons; they come with the message actions task.
-    fn actions(&mut self, _actions: RowActions<'_>) {}
+    // Reply, edit and delete join the bar with their own tasks (T035, T040).
+    fn actions(&mut self, actions: RowActions<'_>) {
+        let Some(event) = actions.event_id else {
+            return;
+        };
+        let toggle = Message::Timeline(TimelineMsg::ToggleActions(Arc::clone(self.id)));
+        let mut bar =
+            row![focusable_button(text(ACTIONS_LABEL).size(12), toggle).style(button::text)]
+                .spacing(4);
+        if self.bar_open {
+            for key in QUICK_REACTIONS {
+                let press = Message::Timeline(TimelineMsg::React {
+                    event: event.clone(),
+                    key: Arc::from(key),
+                });
+                bar = bar.push(focusable_button(text(key).size(12), press).style(button::text));
+            }
+        }
+        self.push(bar);
+    }
 }
 
 impl<'a> RowLines<'a> {
@@ -165,5 +272,125 @@ mod tests {
         assert!(shows(&area, "Bob: lunch?"), "the quote is not shown");
         assert!(shows(&area, "(edited)"), "the edit mark is not shown");
         assert!(shows(&area, "hello"), "the body is not shown");
+    }
+
+    fn reacted(event: &str, reactions: &[(&str, bool)]) -> TimelineRow {
+        TimelineRow {
+            id: Arc::from(format!("item-{event}")),
+            event_id: Some(EventId::new(format!("${event}"))),
+            quote: None,
+            reactions: reactions
+                .iter()
+                .map(|(key, mine)| ReactionChip {
+                    key: Arc::from(*key),
+                    label: Arc::from(format!("{key} 2")),
+                    mine: *mine,
+                })
+                .collect(),
+            ..row_with("", false)
+        }
+    }
+
+    fn area_with(rows: Vec<TimelineRow>) -> TimelineArea {
+        let mut area = TimelineArea::default();
+        area.show_timeline(&TimelineVm {
+            room: Some(RoomId::new("!room:example.org")),
+            rows: rows.into(),
+            ..TimelineVm::default()
+        });
+        area
+    }
+
+    /// What clicking `label` sends, leaving out the pointer entering and leaving rows.
+    fn click(area: &TimelineArea, label: &str) -> Vec<Message> {
+        let mut ui = simulator(area.view());
+        if ui.click(label).is_err() {
+            return Vec::new();
+        }
+        ui.into_messages()
+            .filter(|message| {
+                !matches!(
+                    message,
+                    Message::Timeline(TimelineMsg::Hover(_) | TimelineMsg::Unhover(_))
+                )
+            })
+            .collect()
+    }
+
+    fn react(event: &str, key: &str) -> Message {
+        Message::Timeline(TimelineMsg::React {
+            event: EventId::new(format!("${event}")),
+            key: Arc::from(key),
+        })
+    }
+
+    #[test]
+    fn pressing_a_reaction_chip_toggles_that_reaction() {
+        let area = area_with(vec![reacted("e1", &[("👍", true), ("🎉", false)])]);
+        assert_eq!(click(&area, "👍 2"), vec![react("e1", "👍")]);
+        assert_eq!(click(&area, "🎉 2"), vec![react("e1", "🎉")]);
+    }
+
+    #[test]
+    fn a_local_echo_shows_its_chips_but_nothing_presses_them() {
+        let mut echo = reacted("e1", &[("👍", true)]);
+        echo.event_id = None;
+        let area = area_with(vec![echo]);
+        assert!(shows(&area, "👍 2"), "the chip is not shown");
+        assert!(
+            click(&area, "👍 2").is_empty(),
+            "a local echo was reacted to"
+        );
+        assert!(
+            click(&area, ACTIONS_LABEL).is_empty(),
+            "a local echo has actions"
+        );
+    }
+
+    #[test]
+    fn the_quick_reactions_show_once_the_bar_is_opened() {
+        let mut area = area_with(vec![reacted("e1", &[])]);
+        assert!(!shows(&area, "😂"), "the bar shows before it is opened");
+        assert_eq!(
+            click(&area, ACTIONS_LABEL),
+            vec![Message::Timeline(TimelineMsg::ToggleActions(Arc::from(
+                "item-e1"
+            )))]
+        );
+        assert_eq!(
+            area.update(TimelineMsg::ToggleActions(Arc::from("item-e1"))),
+            None
+        );
+        for key in QUICK_REACTIONS {
+            assert_eq!(click(&area, key), vec![react("e1", key)], "{key}");
+        }
+        let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
+        assert!(!shows(&area, "😂"), "a second press does not close the bar");
+    }
+
+    #[test]
+    fn hovering_a_row_opens_its_bar_and_leaving_it_closes_it() {
+        let mut area = area_with(vec![reacted("e1", &[]), reacted("e2", &[])]);
+        let _ = area.update(TimelineMsg::Hover(Arc::from("item-e1")));
+        assert!(area.bar_open("item-e1"));
+        // The next row is entered before the last is left.
+        let _ = area.update(TimelineMsg::Hover(Arc::from("item-e2")));
+        let _ = area.update(TimelineMsg::Unhover(Arc::from("item-e1")));
+        assert!(area.bar_open("item-e2"), "leaving one row closed the next");
+        assert!(!area.bar_open("item-e1"));
+        let _ = area.update(TimelineMsg::Unhover(Arc::from("item-e2")));
+        assert!(!area.bar_open("item-e2"));
+    }
+
+    #[test]
+    fn a_reaction_is_handed_to_the_shell() {
+        let mut area = TimelineArea::default();
+        assert_eq!(
+            area.update(TimelineMsg::React {
+                event: EventId::new("$e1"),
+                key: Arc::from("👍"),
+            }),
+            Some((EventId::new("$e1"), Arc::from("👍")))
+        );
     }
 }

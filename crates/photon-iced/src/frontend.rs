@@ -227,6 +227,11 @@ impl IcedFrontend {
         &mut self.composer
     }
 
+    /// The timeline, for its own messages.
+    pub const fn timeline_area(&mut self) -> &mut TimelineArea {
+        &mut self.timeline
+    }
+
     /// The sign-in area, for the form's own messages.
     pub const fn sign_in_area(&mut self) -> &mut SignInArea {
         &mut self.sign_in
@@ -301,6 +306,8 @@ impl Frontend for IcedFrontend {
             UserAction::OpenRoom => control("room_list.row"),
             // Typing and Enter, both in the composer's field.
             UserAction::EditDraft | UserAction::Send => control("composer.field"),
+            // A reaction chip, or a quick reaction in the message's action bar.
+            UserAction::React => control("timeline.react"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
             UserAction::StartVerification => control("encryption.start_verification"),
@@ -323,7 +330,6 @@ impl Frontend for IcedFrontend {
             | UserAction::Reply
             | UserAction::Edit
             | UserAction::Delete
-            | UserAction::React
             | UserAction::OpenThread
             | UserAction::AttachFile
             | UserAction::PastePicture
@@ -370,6 +376,7 @@ mod tests {
                 "OpenRoom",
                 "EditDraft",
                 "Send",
+                "React",
                 "OpenProfile",
                 "StartVerification",
                 "AnswerVerification",
