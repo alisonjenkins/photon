@@ -23,6 +23,7 @@ pub mod profile;
 pub mod rail;
 pub mod room_list;
 pub mod settings;
+pub mod share;
 pub mod shell;
 pub mod sign_in;
 pub mod stage;
