@@ -214,7 +214,7 @@ pub struct GpuImporter {
 impl GpuImporter {
     #[must_use]
     pub fn new(device: &wgpu::Device) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("gpu_import.wgsl"));
+        let shader = device.create_shader_module(wgpu::include_wgsl!("import.wgsl"));
         let texture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,

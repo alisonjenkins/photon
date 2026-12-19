@@ -9173,6 +9173,7 @@ dependencies = [
  "parley",
  "photon-api",
  "photon-core",
+ "photon-gpu-import",
  "photon-native",
  "photon-web",
  "regex",
@@ -9223,6 +9224,19 @@ dependencies = [
  "web-sys",
  "web-time",
  "zeroize",
+]
+
+[[package]]
+name = "photon-gpu-import"
+version = "0.1.0"
+dependencies = [
+ "elementium-codec",
+ "elementium-types",
+ "photon-api",
+ "pollster",
+ "thiserror 2.0.21",
+ "tracing",
+ "wgpu",
 ]
 
 [[package]]

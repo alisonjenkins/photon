@@ -3,20 +3,19 @@
 //!
 //! [`GpuTiles::show`] imports a [`GpuFrame`] with [`GpuImporter`] and waits for the
 //! conversion, so the frame, and with it the decoder's surface, is handed back as soon as
-//! the call returns. The tile's `Image` is then filled from the converted texture on the
-//! render world (see [`super::tiles`]).
+//! the call returns. The GUI then draws or copies from the converted texture.
 
-use bevy::math::UVec2;
-use photon_api::frames::{FrameTarget, GpuFrame};
+use photon_api::frames::{FrameTarget, GpuFrame, GpuRefusal};
 
-use super::gpu_import::{GpuImporter, ImportError, Nv12, TARGET_FORMAT};
+use crate::import::{GpuImporter, ImportError, Nv12, TARGET_FORMAT};
 
 /// A picture converted to [`TARGET_FORMAT`] for a tile, ready to copy into its image.
 #[derive(Debug, Clone)]
 pub struct GpuPicture {
     /// The target's own texture; the next picture for the target overwrites it.
     pub texture: wgpu::Texture,
-    pub extent: UVec2,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// A GPU's PCI vendor and device ids.
@@ -89,7 +88,8 @@ impl GpuTiles {
             .import(&self.device, &self.queue, &picture, &texture)?;
         Ok(GpuPicture {
             texture,
-            extent: UVec2::new(width, height),
+            width,
+            height,
         })
     }
 
@@ -125,14 +125,53 @@ impl GpuTiles {
     }
 }
 
+/// Why GPU frames cannot be converted on the renderer's GPU, if they cannot: it must be the
+/// GPU the decoder lends from, with DMA-BUF import.
+#[must_use]
+pub const fn gpu_refusal(
+    renderer: PciIds,
+    decoder: Option<PciIds>,
+    imports_dma_buf: bool,
+) -> Option<GpuRefusal> {
+    match decoder {
+        Some(decoder) if decoder.vendor == renderer.vendor && decoder.device == renderer.device => {
+            if imports_dma_buf {
+                None
+            } else {
+                Some(GpuRefusal::NoExternalMemory)
+            }
+        }
+        _ => Some(GpuRefusal::NotOnThisPlatform),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::super::picture::RGBA_FORMAT;
-    use super::TARGET_FORMAT;
+    use super::*;
 
     #[test]
-    fn converted_pictures_have_the_format_of_the_tile_image_they_are_copied_into() {
-        // A texture copy needs both formats equal; a mismatch would drop every copy.
-        assert_eq!(TARGET_FORMAT, RGBA_FORMAT);
+    fn only_the_decoders_gpu_with_dma_buf_import_converts_frames() {
+        let amd = PciIds {
+            vendor: 0x1002,
+            device: 0x744c,
+        };
+        let intel = PciIds {
+            vendor: 0x8086,
+            device: 0x56a0,
+        };
+        assert_eq!(gpu_refusal(amd, Some(amd), true), None);
+        assert_eq!(
+            gpu_refusal(amd, Some(amd), false),
+            Some(GpuRefusal::NoExternalMemory)
+        );
+        assert_eq!(
+            gpu_refusal(amd, Some(intel), true),
+            Some(GpuRefusal::NotOnThisPlatform),
+            "a buffer from another GPU would cross the bus, or not import at all"
+        );
+        assert_eq!(
+            gpu_refusal(amd, None, true),
+            Some(GpuRefusal::NotOnThisPlatform)
+        );
     }
 }
