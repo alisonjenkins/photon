@@ -167,6 +167,8 @@ pub struct UnsupportedVm {
     pub track: UnsupportedTrack,
     /// What the GUI shows, such as "Cannot show @bob:example.org's video: …".
     pub notice: Arc<str>,
+}
+
 /// One microphone or camera the call can switch to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallDevice {
