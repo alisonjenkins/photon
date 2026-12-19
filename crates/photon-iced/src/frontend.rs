@@ -21,6 +21,7 @@ use crate::dialogs::DialogsArea;
 use crate::encryption::EncryptionArea;
 use crate::layout::{self, Areas};
 use crate::mentions::MentionPicker;
+use crate::panels::PanelsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
@@ -51,6 +52,7 @@ pub struct IcedFrontend {
     profile: ProfileArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     mentions: MentionPicker,
+    panels: PanelsArea,
 }
 
 impl IcedFrontend {
@@ -73,6 +75,7 @@ impl IcedFrontend {
             keymap: Unbuilt::default(),
             profile: ProfileArea::default(),
             mentions: MentionPicker::default(),
+            panels: PanelsArea::default(),
         }
     }
 
@@ -143,6 +146,7 @@ impl IcedFrontend {
                 .into(),
             composer: self.composer_unless_invited(),
             stage: self.call.view(),
+            place: self.panels.place(),
             settings: if card.is_some() {
                 iced::widget::Space::new().into()
             } else {
@@ -238,6 +242,17 @@ impl IcedFrontend {
         &mut self.call
     }
 
+    /// The panel sizes and the rooms drawer, for their own messages.
+    pub const fn panels_area(&mut self) -> &mut PanelsArea {
+        &mut self.panels
+    }
+
+    /// The panel sizes and the rooms drawer.
+    #[must_use]
+    pub const fn panels(&self) -> &PanelsArea {
+        &self.panels
+    }
+
     /// The sign-in area, for the form's own messages.
     pub const fn sign_in_area(&mut self) -> &mut SignInArea {
         &mut self.sign_in
@@ -322,6 +337,8 @@ impl Frontend for IcedFrontend {
             UserAction::Delete => control("timeline.delete"),
             // A message's "N replies", which opens its thread.
             UserAction::OpenThread => control("timeline.thread"),
+            // The button above the timeline: hides or shows the list, or opens the drawer.
+            UserAction::ToggleRoomList => control("room_list.toggle"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
             UserAction::StartVerification => control("encryption.start_verification"),
@@ -335,7 +352,6 @@ impl Frontend for IcedFrontend {
             | UserAction::NextUnreadRoom
             | UserAction::PreviousUnreadRoom
             | UserAction::OpenSwitcher
-            | UserAction::ToggleRoomList
             | UserAction::CreateRoom
             | UserAction::StartDm
             | UserAction::AcceptInvite
@@ -384,6 +400,7 @@ mod tests {
                 "SignInSso",
                 "CancelSignIn",
                 "OpenRoom",
+                "ToggleRoomList",
                 "EditDraft",
                 "Send",
                 "Reply",
