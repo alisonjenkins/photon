@@ -7,6 +7,8 @@ description = "Photon on iced: the spec 016 spike that tries a second GUI agains
 
 [dependencies]
 photon-api = { workspace = true }
+# The desktop notifier and sound player every GUI shares (spec 017, T020).
+photon-native = { workspace = true }
 elementium-platform = { workspace = true }
 # iced 0.14 renders through wgpu 27 (Bevy is on wgpu 30); photon-api names no wgpu type, so
 # the two never meet (spec 016, research R14).
@@ -36,12 +38,18 @@ required-features = ["bin"]
 
 [dev-dependencies]
 tokio = { workspace = true }
+# The action-coverage suite (tests/action_coverage.rs).
+photon-api = { workspace = true, features = ["contract-tests"] }
 # Drives `view()` without a window.
 iced_test = "0.14"
 photon-core = { workspace = true, features = ["fake"] }
 elementium-client = { path = "../elementium-client", features = ["fake"] }
 # Builds pictures and GPU leases for the call area's frame sink.
 elementium-types = { workspace = true }
+
+[[test]]
+name = "action_coverage"
+required-features = ["fake"]
 
 [lints]
 workspace = true

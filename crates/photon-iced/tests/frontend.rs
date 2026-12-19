@@ -58,7 +58,15 @@ fn only_the_built_areas_say_so() {
         .collect();
     assert_eq!(
         built,
-        ["sign in", "room list", "timeline", "encryption", "call", "settings"],
+        [
+            "sign in",
+            "room list",
+            "timeline",
+            "encryption",
+            "call",
+            "settings",
+            "notifications"
+        ],
         "the built areas changed"
     );
 }

@@ -53,6 +53,7 @@ pub enum Operation {
     RestartSync,
     Members,
     Profile,
+    MutualRooms,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -472,6 +473,29 @@ impl FakeClient {
             .ok_or_else(|| FakeError::UnknownUser {
                 user_id: user_id.to_owned(),
             })
+    }
+
+    /// The rooms, in the order they were added, whose members given with
+    /// [`Self::with_members`] include `user_id`.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn mutual_rooms(&self, user_id: &str) -> Result<Vec<String>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::MutualRooms)?;
+        Self::signed_in(&state, Operation::MutualRooms)?;
+        Ok(state
+            .rooms
+            .iter()
+            .filter(|room| {
+                state
+                    .members
+                    .get(&room.room_id)
+                    .is_some_and(|members| members.iter().any(|member| member.user_id == user_id))
+            })
+            .map(|room| room.room_id.clone())
+            .collect())
     }
 
     /// The items of `room_id`'s timeline, oldest first. Thread replies are left out, as the

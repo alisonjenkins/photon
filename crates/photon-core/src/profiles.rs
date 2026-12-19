@@ -1,0 +1,379 @@
+//! The open profile card, served through `ProfilesApi` (spec 018).
+//!
+//! Opening a card publishes it at once from whatever [`ProfileBook`] holds, then the
+//! person's profile and the rooms in common arrive and fill it in. Each open bumps a
+//! generation, so an answer meant for a card that was closed or replaced is dropped rather
+//! than drawn over the card now open.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use photon_api::profiles::{MutualRoom, ProfileCardVm, StatusVm};
+use photon_api::rooms::RoomRow;
+use photon_api::{Observable, RoomId, UserId};
+use serde_json::{Map, Value};
+use web_time::Instant;
+
+use crate::client_port::ClientPortError;
+use crate::profile::{Profile, card_names};
+use crate::profile_book::ProfileBook;
+use crate::request_ui_wake;
+
+/// The open card and the profiles held for it.
+#[derive(Debug)]
+pub struct ProfilesShared {
+    vm: Observable<Option<ProfileCardVm>>,
+    state: Mutex<State>,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    book: ProfileBook,
+    open: Option<Open>,
+    generation: u64,
+}
+
+#[derive(Debug)]
+struct Open {
+    generation: u64,
+    user: UserId,
+    room: Option<RoomId>,
+    is_me: bool,
+    mutual: Arc<[MutualRoom]>,
+    /// Answers still to come: the profile, the rooms in common, or both.
+    waiting_profile: bool,
+    waiting_mutual: bool,
+}
+
+/// What [`ProfilesShared::open`] wants fetched for the card it opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fetch {
+    pub generation: u64,
+    /// Ask the person's server for their profile too; otherwise the one held is fresh.
+    pub profile: bool,
+}
+
+impl Default for ProfilesShared {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ProfilesShared {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            vm: Observable::new(None, request_ui_wake),
+            state: Mutex::new(State::default()),
+        }
+    }
+
+    pub const fn vm(&self) -> &Observable<Option<ProfileCardVm>> {
+        &self.vm
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Open `user`'s card, replacing any open card, and publish it from what is held.
+    pub fn open(&self, user: UserId, room: Option<RoomId>, own: &UserId, now: Instant) -> Fetch {
+        let mut state = self.state();
+        state.generation = state.generation.wrapping_add(1);
+        let generation = state.generation;
+        let want = state.book.want(user.as_str(), now);
+        state.open = Some(Open {
+            generation,
+            is_me: &user == own,
+            user,
+            room,
+            mutual: Arc::new([]),
+            waiting_profile: want.fetch,
+            waiting_mutual: true,
+        });
+        let card = card_of(&state);
+        drop(state);
+        self.vm.publish(card);
+        Fetch {
+            generation,
+            profile: want.fetch,
+        }
+    }
+
+    /// `user`'s profile arrived, or the request was refused. Held either way; the card is
+    /// redrawn only if it is still theirs.
+    pub fn profile_arrived(
+        &self,
+        generation: u64,
+        user: &UserId,
+        answer: Result<Map<String, Value>, ClientPortError>,
+        now: Instant,
+    ) {
+        let profile = match answer {
+            Ok(fields) => Some(Profile::from_fields(&fields)),
+            Err(error) => {
+                tracing::debug!(%error, "profile not read; the card shows what it has");
+                None
+            }
+        };
+        let mut state = self.state();
+        state.book.settle(user.as_str(), profile, now);
+        let Some(open) = state
+            .open
+            .as_mut()
+            .filter(|open| open.generation == generation)
+        else {
+            return;
+        };
+        open.waiting_profile = false;
+        let card = card_of(&state);
+        drop(state);
+        self.vm.publish(card);
+    }
+
+    /// The rooms in common with the open card's person arrived; named from `rooms`, the room
+    /// list, in its order. Rooms not in the list (left meanwhile) are left out.
+    pub fn mutual_arrived(
+        &self,
+        generation: u64,
+        answer: Result<Vec<String>, ClientPortError>,
+        rooms: &[RoomRow],
+    ) {
+        let ids = answer.unwrap_or_else(|error| {
+            tracing::debug!(%error, "rooms in common not read");
+            Vec::new()
+        });
+        let mutual: Arc<[MutualRoom]> = rooms
+            .iter()
+            .filter(|row| ids.iter().any(|id| id == row.id.as_str()))
+            .map(|row| MutualRoom {
+                id: row.id.clone(),
+                name: Arc::clone(&row.name),
+            })
+            .collect();
+        let mut state = self.state();
+        let Some(open) = state
+            .open
+            .as_mut()
+            .filter(|open| open.generation == generation)
+        else {
+            return;
+        };
+        open.waiting_mutual = false;
+        open.mutual = mutual;
+        let card = card_of(&state);
+        drop(state);
+        self.vm.publish(card);
+    }
+
+    /// Close the open card; answers still on their way for it are dropped.
+    pub fn close(&self) {
+        let mut state = self.state();
+        state.open = None;
+        drop(state);
+        self.vm.publish(None);
+    }
+}
+
+/// The card for what is open, from what the book holds.
+fn card_of(state: &State) -> Option<ProfileCardVm> {
+    let open = state.open.as_ref()?;
+    let mut card = ProfileCardVm::opening(open.user.clone(), open.room.clone(), open.is_me);
+    card.mutual_rooms = Arc::clone(&open.mutual);
+    card.loading = open.waiting_profile || open.waiting_mutual;
+    let held = state.book.peek(open.user.as_str());
+    if let Some(profile) = held.as_deref() {
+        let names = card_names(open.user.as_str(), profile.display_name.as_deref(), None);
+        card.title = names.title.into();
+        card.also_known_as = names.also_known_as.map(Into::into);
+        card.avatar = profile.avatar.as_deref().map(Into::into);
+        card.banner = profile.banner.as_deref().map(Into::into);
+        card.about = profile.about.as_deref().map(Into::into);
+        card.time_zone = profile.time_zone.as_deref().map(Into::into);
+        card.status = profile.status.as_ref().map(|status| StatusVm {
+            emoji: status.emoji.as_deref().map(Into::into),
+            text: status.text.as_deref().map(Into::into),
+        });
+    }
+    Some(card)
+}
+
+#[cfg(test)]
+#[allow(clippy::panic, reason = "a test that panics is a failing test")]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn me() -> UserId {
+        UserId::new("@me:x")
+    }
+
+    fn bob() -> UserId {
+        UserId::new("@bob:x")
+    }
+
+    fn fields(value: Value) -> Map<String, Value> {
+        match value {
+            Value::Object(fields) => fields,
+            other => panic!("test profiles are objects, not {other}"),
+        }
+    }
+
+    fn card(shared: &ProfilesShared) -> ProfileCardVm {
+        shared
+            .vm()
+            .snapshot()
+            .as_ref()
+            .clone()
+            .unwrap_or_else(|| panic!("no card is open"))
+    }
+
+    fn row(id: &str, name: &str) -> RoomRow {
+        RoomRow::new(RoomId::new(id), name)
+    }
+
+    #[test]
+    fn a_card_opens_at_once_with_the_user_id_and_asks_for_the_rest() {
+        let shared = ProfilesShared::new();
+        let fetch = shared.open(bob(), None, &me(), Instant::now());
+        assert!(fetch.profile);
+        let card = card(&shared);
+        assert_eq!(card.title.as_ref(), "@bob:x");
+        assert!(card.loading);
+        assert!(!card.is_me);
+    }
+
+    #[test]
+    fn the_profile_fills_the_card_in_when_it_arrives() {
+        let shared = ProfilesShared::new();
+        let now = Instant::now();
+        let fetch = shared.open(bob(), None, &me(), now);
+        shared.profile_arrived(
+            fetch.generation,
+            &bob(),
+            Ok(fields(json!({
+                "displayname": "Bob",
+                "org.matrix.msc4426.status": { "emoji": "🎮", "text": "raiding" },
+                "m.tz": "Europe/Paris",
+            }))),
+            now,
+        );
+        shared.mutual_arrived(fetch.generation, Ok(Vec::new()), &[]);
+
+        let card = card(&shared);
+        assert_eq!(card.title.as_ref(), "Bob");
+        assert_eq!(card.time_zone.as_deref(), Some("Europe/Paris"));
+        assert_eq!(
+            card.status,
+            Some(StatusVm {
+                emoji: Some("🎮".into()),
+                text: Some("raiding".into())
+            })
+        );
+        assert!(!card.loading);
+    }
+
+    #[test]
+    fn opening_a_held_profile_again_shows_it_without_asking() {
+        let shared = ProfilesShared::new();
+        let now = Instant::now();
+        let first = shared.open(bob(), None, &me(), now);
+        shared.profile_arrived(
+            first.generation,
+            &bob(),
+            Ok(fields(json!({ "displayname": "Bob" }))),
+            now,
+        );
+        shared.close();
+
+        let again = shared.open(bob(), None, &me(), now);
+
+        assert!(!again.profile);
+        assert_eq!(card(&shared).title.as_ref(), "Bob");
+    }
+
+    #[test]
+    fn rooms_in_common_are_named_in_room_list_order() {
+        let shared = ProfilesShared::new();
+        let fetch = shared.open(bob(), None, &me(), Instant::now());
+        let rooms = [
+            row("!a:x", "Alpha"),
+            row("!b:x", "Beta"),
+            row("!c:x", "Gamma"),
+        ];
+
+        shared.mutual_arrived(
+            fetch.generation,
+            Ok(vec![
+                "!c:x".to_owned(),
+                "!a:x".to_owned(),
+                "!gone:x".to_owned(),
+            ]),
+            &rooms,
+        );
+
+        let names: Vec<_> = card(&shared)
+            .mutual_rooms
+            .iter()
+            .map(|room| room.name.to_string())
+            .collect();
+        assert_eq!(names, ["Alpha", "Gamma"]);
+    }
+
+    #[test]
+    fn an_answer_for_a_replaced_card_is_held_but_not_drawn() {
+        let shared = ProfilesShared::new();
+        let now = Instant::now();
+        let for_bob = shared.open(bob(), None, &me(), now);
+        shared.open(UserId::new("@carol:x"), None, &me(), now);
+
+        shared.profile_arrived(
+            for_bob.generation,
+            &bob(),
+            Ok(fields(json!({ "displayname": "Bob" }))),
+            now,
+        );
+
+        assert_eq!(card(&shared).title.as_ref(), "@carol:x");
+        let back = shared.open(bob(), None, &me(), now);
+        assert!(!back.profile, "Bob's profile was held");
+        assert_eq!(card(&shared).title.as_ref(), "Bob");
+    }
+
+    #[test]
+    fn a_refused_profile_leaves_the_card_open_and_stops_loading() {
+        let shared = ProfilesShared::new();
+        let now = Instant::now();
+        let fetch = shared.open(bob(), None, &me(), now);
+        shared.profile_arrived(
+            fetch.generation,
+            &bob(),
+            Err(ClientPortError::NotSignedIn),
+            now,
+        );
+        shared.mutual_arrived(fetch.generation, Err(ClientPortError::NotSignedIn), &[]);
+
+        let card = card(&shared);
+        assert_eq!(card.title.as_ref(), "@bob:x");
+        assert!(!card.loading);
+    }
+
+    #[test]
+    fn closing_clears_the_card_and_drops_late_answers() {
+        let shared = ProfilesShared::new();
+        let fetch = shared.open(bob(), None, &me(), Instant::now());
+        shared.close();
+        shared.mutual_arrived(
+            fetch.generation,
+            Ok(vec!["!a:x".to_owned()]),
+            &[row("!a:x", "A")],
+        );
+        assert!(shared.vm().snapshot().is_none());
+    }
+
+    #[test]
+    fn my_own_card_says_so() {
+        let shared = ProfilesShared::new();
+        shared.open(me(), None, &me(), Instant::now());
+        assert!(card(&shared).is_me);
+    }
+}

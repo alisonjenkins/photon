@@ -3,20 +3,23 @@
 //! Each spike task replaces one area's `Unsupported<NotYetBuilt>` here with the real view.
 
 use iced::Element;
+use iced::widget::column;
 use photon_api::Frontend;
-use photon_api::strings::StringsApi;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
-    RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
+    ProfileView, RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
+use photon_api::strings::StringsApi;
 
+use crate::alerts::NoticesArea;
 use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::cards;
-use crate::layout::{self, Areas};
-use crate::rail::RailArea;
 use crate::encryption::EncryptionArea;
+use crate::layout::{self, Areas};
+use crate::mentions::MentionPicker;
+use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
 use crate::shell::Message;
@@ -39,8 +42,11 @@ pub struct IcedFrontend {
     call: CallArea,
     screen_share: Unbuilt,
     settings: SettingsArea,
-    notifications: Unbuilt,
+    notifications: NoticesArea,
     keymap: Unbuilt,
+    profile: Unbuilt,
+    /// The composer's @mention list; part of the composer, so no area of its own.
+    mentions: MentionPicker,
 }
 
 impl IcedFrontend {
@@ -58,8 +64,10 @@ impl IcedFrontend {
             call: CallArea::default(),
             screen_share: Unbuilt::default(),
             settings: SettingsArea::default(),
-            notifications: Unbuilt::default(),
+            notifications: NoticesArea,
             keymap: Unbuilt::default(),
+            profile: Unbuilt::default(),
+            mentions: MentionPicker::default(),
         }
     }
 
@@ -104,6 +112,10 @@ impl IcedFrontend {
                 "Keymap",
                 <<Self as Frontend>::Keymap as KeymapView>::SUPPORTED,
             ),
+            (
+                "Profile",
+                <<Self as Frontend>::Profile as ProfileView>::SUPPORTED,
+            ),
         ]
         .into_iter()
         .filter(|(_, built)| !built)
@@ -120,7 +132,9 @@ impl IcedFrontend {
             sign_in: self.sign_in.view(),
             rail: self.rail.view(),
             rooms: self.room_list.view(),
-            timeline: self.open_room(),
+            timeline: column![self.open_room()]
+                .push(self.mentions.view().map(|list| list.map(Message::Mention)))
+                .into(),
             stage: self.call.view(),
             settings: if card.is_some() {
                 iced::widget::Space::new().into()
@@ -161,6 +175,11 @@ impl IcedFrontend {
         &mut self.settings
     }
 
+    /// The @mention picker, for its own messages and the composer's hook.
+    pub const fn mentions_area(&mut self) -> &mut MentionPicker {
+        &mut self.mentions
+    }
+
     /// The encryption panel, for its own messages.
     pub const fn encryption_area(&mut self) -> &mut EncryptionArea {
         &mut self.encryption
@@ -181,8 +200,9 @@ impl Frontend for IcedFrontend {
     type Call = CallArea;
     type ScreenShare = Unbuilt;
     type Settings = SettingsArea;
-    type Notifications = Unbuilt;
+    type Notifications = NoticesArea;
     type Keymap = Unbuilt;
+    type Profile = Unbuilt;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -222,6 +242,10 @@ impl Frontend for IcedFrontend {
 
     fn keymap(&mut self) -> &mut Self::Keymap {
         &mut self.keymap
+    }
+
+    fn profile(&mut self) -> &mut Self::Profile {
+        &mut self.profile
     }
 
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.

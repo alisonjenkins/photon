@@ -10,6 +10,7 @@ use crate::drafts::DraftsApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::keymap::KeymapApi;
+use crate::profiles::ProfilesApi;
 use crate::rooms::RoomsApi;
 use crate::session::SessionApi;
 use crate::settings::SettingsApi;
@@ -45,6 +46,8 @@ pub trait PhotonCore:
     + StringsApi
     + KeymapApi
     + EventsApi
+    + ProfilesApi
+    + VaultApi
 {
 }
 
@@ -62,6 +65,7 @@ impl<T> PhotonCore for T where
         + StringsApi
         + KeymapApi
         + EventsApi
+        + ProfilesApi
         + VaultApi
 {
 }
@@ -343,6 +347,20 @@ mod tests {
         }
     }
     impl SoundsApi for Fake {}
+    impl ProfilesApi for Fake {
+        fn profile_card(&self) -> &crate::Observable<Option<crate::profiles::ProfileCardVm>> {
+            unimplemented!()
+        }
+        fn open_profile(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::UserId,
+            _: Option<RoomId>,
+        ) -> Option<BoxFuture<()>> {
+            None
+        }
+        fn close_profile(&self) {}
+    }
     impl StringsApi for Fake {
         fn text(_: crate::strings::MessageId) -> &'static str {
             ""

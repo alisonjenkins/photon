@@ -10,12 +10,12 @@ use elementium_client::{
     JoinRule, MemberChange, Mention, MentionTarget, NameChange, Reaction, ReplyQuote, RoomChange,
     SendState, Sender, TimelineItem,
 };
+use photon_api::{EventId, UserId};
 use photon_api::capabilities::CanRedact;
 use photon_api::drafts::{self, MentionSpan};
 use photon_api::timeline::{
     Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow,
 };
-use photon_api::{EventId, UserId};
 
 /// How many replies a thread has, in words.
 #[must_use]
@@ -550,6 +550,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool) -> TimelineRow {
         redact: (is_deletable(event, redact_others) && kind == RowKind::Message)
             .then(CanRedact::granted),
         attachment: attachment(event),
+        sender_id: UserId::new(event.sender.user_id.as_str()),
         day: None,
         kind,
         mentions_me: event.highlighted && event.send_state.is_none(),
