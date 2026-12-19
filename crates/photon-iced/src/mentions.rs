@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use iced::widget::{button, column, container, row, text};
 use iced::{Background, Border, Color, Element, Length};
-use photon_api::drafts::{MentionCandidate, MentionPick, MentionQuery, MentionsVm};
-use photon_api::{DraftId, UserId};
+use photon_api::DraftId;
+use photon_api::drafts::{MentionCandidate, MentionPick, MentionQuery, MentionTarget, MentionsVm};
 
 use crate::focusable_button::focusable_button;
 
@@ -30,8 +30,8 @@ pub enum MentionMsg {
     Down,
     /// Pick the highlighted row.
     PickHighlighted,
-    /// Pick this member.
-    Pick(UserId),
+    /// Pick this member, or the whole room.
+    Pick(MentionTarget),
     /// Close the list until the next `@`.
     Dismiss,
 }
@@ -124,11 +124,11 @@ impl MentionPicker {
     }
 
     /// Act on `message`, and return whom to pick from the composer's draft, if anyone.
-    pub fn update(&mut self, message: MentionMsg) -> Option<(DraftId, UserId)> {
+    pub fn update(&mut self, message: MentionMsg) -> Option<(DraftId, MentionTarget)> {
         if !self.is_open() {
             return None;
         }
-        let user = match message {
+        let target = match message {
             MentionMsg::Up => {
                 self.step(false);
                 return None;
@@ -141,10 +141,10 @@ impl MentionPicker {
                 self.dismissed = self.query.as_ref().map(|query| query.start);
                 return None;
             }
-            MentionMsg::PickHighlighted => self.highlighted()?.user.clone(),
-            MentionMsg::Pick(user) => user,
+            MentionMsg::PickHighlighted => self.highlighted()?.target.clone(),
+            MentionMsg::Pick(target) => target,
         };
-        Some((self.composer.clone()?, user))
+        Some((self.composer.clone()?, target))
     }
 
     /// The core took a pick: the list is closed and the composer places its caret after it.
@@ -178,8 +178,9 @@ impl MentionPicker {
             .map(|(index, candidate)| (candidate, index == self.selected))
     }
 
-    /// The open list, one row per member: their initial on a disc, their name and user id. The
-    /// highlighted row is drawn as the primary button. Nothing while the list is shut.
+    /// The open list, one row per member: their initial on a disc, their name and user id; the
+    /// whole room's row is its name and what it does, with no disc. The highlighted row is drawn
+    /// as the primary button. Nothing while the list is shut.
     #[must_use]
     pub fn view(&self) -> Option<Element<'_, MentionMsg>> {
         if !self.is_open() {
@@ -187,13 +188,8 @@ impl MentionPicker {
         }
         let rows = self.rows().map(|(candidate, highlighted)| {
             focusable_button(
-                row![
-                    disc(candidate),
-                    text(candidate.name.as_ref()),
-                    text(candidate.user.as_str()).size(12),
-                ]
-                .spacing(8),
-                MentionMsg::Pick(candidate.user.clone()),
+                row_content(candidate),
+                MentionMsg::Pick(candidate.target.clone()),
             )
             .style(row_style(highlighted))
             .width(Length::Fill)
@@ -203,11 +199,30 @@ impl MentionPicker {
     }
 }
 
+/// What notifying the whole room says beside its row.
+pub const ROOM_HINT: &str = "Notify everyone in this room";
+
+/// One row's content: a member's disc, name and user id, or the whole room's name and hint.
+fn row_content(candidate: &MentionCandidate) -> Element<'_, MentionMsg> {
+    match &candidate.target {
+        MentionTarget::User(user) => row![
+            disc(user.as_str(), &candidate.name),
+            text(candidate.name.as_ref()),
+            text(user.as_str()).size(12),
+        ]
+        .spacing(8)
+        .into(),
+        MentionTarget::Room => row![text(candidate.name.as_ref()), text(ROOM_HINT).size(12)]
+            .spacing(8)
+            .into(),
+    }
+}
+
 /// The disc in place of a member's picture: their initial on a colour their user id picks.
 /// Their picture covers it once pictures come through the core (spec 017, T014).
-fn disc(candidate: &MentionCandidate) -> Element<'_, MentionMsg> {
-    let style = disc_style(candidate.user.as_str());
-    container(text(initial(&candidate.name)).color(Color::WHITE))
+fn disc<'a>(user: &str, name: &str) -> Element<'a, MentionMsg> {
+    let style = disc_style(user);
+    container(text(initial(name)).color(Color::WHITE))
         .center(DISC)
         .style(move |_| style)
         .into()

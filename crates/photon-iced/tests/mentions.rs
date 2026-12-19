@@ -9,7 +9,8 @@ use std::sync::Arc;
 use elementium_client::RoomMember;
 use iced::keyboard::{Key as IcedKey, key::Named};
 use photon_api::drafts::{
-    DraftEdit, DraftsApi, MentionCandidate, MentionPick, MentionQuery, MentionsVm,
+    DraftEdit, DraftsApi, MentionCandidate, MentionPick, MentionQuery, MentionTarget, MentionsVm,
+    ROOM_MENTION,
 };
 use photon_api::{DraftId, RoomId, UserId};
 use photon_iced::mentions::{
@@ -27,7 +28,7 @@ fn draft() -> DraftId {
 
 fn candidate(user: &str, name: &str) -> MentionCandidate {
     MentionCandidate {
-        user: UserId::new(user),
+        target: MentionTarget::User(UserId::new(user)),
         name: Arc::from(name),
         avatar: None,
     }
@@ -70,8 +71,12 @@ fn highlighted(picker: &MentionPicker) -> Option<&str> {
         .map(|candidate| candidate.name.as_ref())
 }
 
-fn pick(user: &str) -> (DraftId, UserId) {
-    (draft(), UserId::new(user))
+fn member(user: &str) -> MentionTarget {
+    MentionTarget::User(UserId::new(user))
+}
+
+fn pick(user: &str) -> (DraftId, MentionTarget) {
+    (draft(), member(user))
 }
 
 #[test]
@@ -162,7 +167,7 @@ fn enter_picks_the_highlighted_member_and_a_row_picks_its_own() {
         Some(pick("@alan:example.org"))
     );
     assert_eq!(
-        picker.update(MentionMsg::Pick(UserId::new("@alice:example.org"))),
+        picker.update(MentionMsg::Pick(member("@alice:example.org"))),
         Some(pick("@alice:example.org"))
     );
 }
@@ -218,7 +223,7 @@ fn tab_reaches_each_row_and_enter_or_space_picks_it() {
         }
         assert_eq!(
             keys.press(picker.view().expect("open"), key),
-            vec![MentionMsg::Pick(UserId::new(user))],
+            vec![MentionMsg::Pick(member(user))],
             "Tab x{tabs} then {key:?}"
         );
     }
@@ -231,7 +236,7 @@ fn clicking_a_row_picks_it() {
     assert!(ui.click("Alan").is_ok());
     assert_eq!(
         ui.into_messages().collect::<Vec<_>>(),
-        vec![MentionMsg::Pick(UserId::new("@alan:example.org"))]
+        vec![MentionMsg::Pick(member("@alan:example.org"))]
     );
 }
 
@@ -351,4 +356,35 @@ fn a_disc_is_round_and_in_the_members_colour() {
         Some(iced::Background::Color(avatar_color("@alice:example.org")))
     );
     assert_eq!(style.border.radius, iced::border::Radius::from(DISC / 2.0));
+}
+
+#[test]
+fn the_whole_room_has_a_row_with_its_hint_and_no_disc() {
+    let mut vm = two();
+    vm.results = vec![
+        MentionCandidate {
+            target: MentionTarget::Room,
+            name: Arc::from(ROOM_MENTION),
+            avatar: None,
+        },
+        candidate("@alice:example.org", "Alice"),
+    ]
+    .into();
+    let mut picker = picker(&vm);
+    {
+        let mut ui = iced_test::simulator(picker.view().expect("open"));
+        assert!(ui.find(ROOM_MENTION).is_ok(), "no @room row");
+        assert!(ui.find(photon_iced::mentions::ROOM_HINT).is_ok(), "no hint");
+        assert!(ui.find("R").is_err(), "the room row drew a disc");
+    }
+    let mut ui = iced_test::simulator(picker.view().expect("open"));
+    assert!(ui.click(ROOM_MENTION).is_ok());
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        vec![MentionMsg::Pick(MentionTarget::Room)]
+    );
+    assert_eq!(
+        picker.update(MentionMsg::PickHighlighted),
+        Some((draft(), MentionTarget::Room))
+    );
 }

@@ -388,10 +388,10 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Hand a picker message to the picker, and any pick it makes to the core.
     fn pick_mention(&mut self, message: MentionMsg) {
-        let Some((draft, user)) = self.gui.mentions_area().update(message) else {
+        let Some((draft, target)) = self.gui.mentions_area().update(message) else {
             return;
         };
-        if let Some(pick) = self.core.pick_mention(&draft, &user) {
+        if let Some(pick) = self.core.pick_mention(&draft, &target) {
             tracing::info!("mention picked");
             self.gui.mentions_area().picked(pick);
         } else {
