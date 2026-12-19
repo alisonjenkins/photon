@@ -617,8 +617,9 @@ pub fn scope_for_source(
 }
 
 /// The stream of `owner` the share should carry: the one whose `media.name` is in the window
-/// title (the longest when several are), else its only stream. `None` when it has several and
-/// the title names none, so the user picks rather than hearing the wrong tab.
+/// title (the longest when several are), else its only stream, else the only one playing.
+/// `None` when it has several, the title names none and none or several play, so the user
+/// picks rather than hearing the wrong tab.
 #[cfg(target_os = "linux")]
 fn owner_stream<'a>(
     owner: &elementium_platform::WindowOwner,
@@ -634,8 +635,15 @@ fn owner_stream<'a>(
     match (named, streams.as_slice()) {
         (Some(node), _) => Some(node),
         (None, [only]) => Some(only),
-        (None, _) => None,
+        (None, _) => only_one(streams.iter().copied().filter(|node| node.running)),
     }
+}
+
+/// The single item of `items`, or `None` when there are none or several.
+#[cfg(target_os = "linux")]
+fn only_one<T>(mut items: impl Iterator<Item = T>) -> Option<T> {
+    let first = items.next()?;
+    items.next().is_none().then_some(first)
 }
 
 /// The streams of process `pid`, by the pid the stream reports or the one its client connected

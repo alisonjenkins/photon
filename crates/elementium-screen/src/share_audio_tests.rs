@@ -416,3 +416,23 @@ fn the_backend_reports_activity_for_a_window_but_none_for_a_monitor() {
     assert_eq!(backend.stream_activity(&window("x")).len(), 1);
     assert!(backend.stream_activity(&monitor()).is_empty());
 }
+
+#[test]
+fn an_owner_with_several_tabs_and_no_title_match_gets_the_only_one_playing() {
+    let nodes = [
+        stream(2, 21, Some(7), "Tab one"),
+        playing(stream(3, 22, Some(7), "Tab two")),
+    ];
+    let scope = scope_for_source(&window("x"), &nodes, OWN_PID, Some(&owner(7, "Settings")));
+    assert_eq!(scope, picked("Browser: Tab two", "22"));
+}
+
+#[test]
+fn an_owner_with_several_tabs_playing_and_no_title_match_carries_no_audio() {
+    let nodes = [
+        playing(stream(2, 21, Some(7), "Tab one")),
+        playing(stream(3, 22, Some(7), "Tab two")),
+    ];
+    let scope = scope_for_source(&window("x"), &nodes, OWN_PID, Some(&owner(7, "Settings")));
+    assert_eq!(scope, AudioScope::NoAudio);
+}
