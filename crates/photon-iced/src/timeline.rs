@@ -529,6 +529,20 @@ mod tests {
         assert!(shows(&area, "hello"), "the body is not shown");
     }
 
+    #[test]
+    fn a_new_day_is_marked_above_its_first_message() {
+        let row = TimelineRow {
+            day: Some(Arc::from("Saturday 19 December")),
+            ..row_with("", false)
+        };
+        let area = area_with(vec![row]);
+
+        assert!(
+            shows(&area, "Saturday 19 December"),
+            "the day separator is not shown"
+        );
+    }
+
     fn reacted(event: &str, reactions: &[(&str, bool)]) -> TimelineRow {
         TimelineRow {
             id: Arc::from(format!("item-{event}")),
