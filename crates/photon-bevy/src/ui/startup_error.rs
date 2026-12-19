@@ -1,8 +1,11 @@
 //! What the user is told when the app cannot start (FR-025): no usable GPU adapter.
 //!
 //! The decision is pure ([`check_gpu`]); [`platform::probe_gpu`](crate::platform::probe_gpu)
-//! gathers the probe. Without an adapter Bevy cannot draw anything, not even this text, so
-//! `main` shows the explanation on the terminal and in the log, and exits non-zero.
+//! gathers the probe. The probe stays per GUI, but the words are the core's ([`MessageId`]), so
+//! every GUI says the same. Without an adapter Bevy cannot draw anything, not even this text,
+//! so `main` shows the explanation on the terminal and in the log, and exits non-zero.
+
+use photon_api::strings::{MessageId, StringsApi};
 
 /// What the adapter probe found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,7 +22,7 @@ pub enum GpuProbe {
 }
 
 /// A reason the app cannot start, with text for the user.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartupError {
     NoGpuAdapter,
 }
@@ -27,33 +30,26 @@ pub enum StartupError {
 impl StartupError {
     /// One short line naming the problem.
     #[must_use]
-    pub const fn title(&self) -> &'static str {
+    pub const fn title(self) -> MessageId {
         match self {
-            Self::NoGpuAdapter => "No usable graphics adapter was found",
+            Self::NoGpuAdapter => MessageId::NoGpuAdapter,
         }
     }
 
     /// Short lines saying what to check, one idea per line.
     #[must_use]
-    pub const fn explanation(&self) -> &'static str {
+    pub const fn explanation(self) -> MessageId {
         match self {
-            Self::NoGpuAdapter => {
-                "Photon draws everything on the graphics card, and this device offers none it can use.\n\
-                 Check that your graphics driver is installed and up to date.\n\
-                 On Linux, check that a Vulkan driver is present: run `vulkaninfo`.\n\
-                 The log file lists what was probed."
-            }
+            Self::NoGpuAdapter => MessageId::NoGpuAdapterHelp,
         }
     }
-}
 
-impl std::fmt::Display for StartupError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.title())
+    /// The title and the explanation, in the words of `S`, the core's table.
+    #[must_use]
+    pub fn text<S: StringsApi>(self) -> (&'static str, &'static str) {
+        (S::text(self.title()), S::text(self.explanation()))
     }
 }
-
-impl std::error::Error for StartupError {}
 
 /// Decide from the probe whether the app can start.
 ///
