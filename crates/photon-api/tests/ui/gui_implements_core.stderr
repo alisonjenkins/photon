@@ -13,9 +13,9 @@ note: found an item that was configured out
    |         ^^^^^^
 
 error[E0046]: not all trait items implemented, missing: `start_screen_share`, `start_stream_share`, `stop_share`, `next_share_audio`, `set_follow_active_tab`
-  --> tests/ui/gui_implements_core.rs:27:1
+  --> tests/ui/gui_implements_core.rs:28:1
    |
-27 | impl ShareApi for Gui {}
+28 | impl ShareApi for Gui {}
    | ^^^^^^^^^^^^^^^^^^^^^ missing `start_screen_share`, `start_stream_share`, `stop_share`, `next_share_audio`, `set_follow_active_tab` in implementation
    |
    = help: implement the missing item: `fn start_screen_share(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) { todo!() }`
@@ -45,15 +45,15 @@ note: required by a bound in `PhotonCore`
    |       ^^^^^^^^^^^ required by this bound in `PhotonCore`
 
 error[E0277]: the trait bound `Gui: photon_api::core_api::private::Sealed` is not satisfied
-  --> tests/ui/gui_implements_core.rs:36:21
+  --> tests/ui/gui_implements_core.rs:62:21
    |
-36 | impl PhotonCore for Gui {}
+62 | impl PhotonCore for Gui {}
    |                     ^^^ unsatisfied trait bound
    |
 help: the trait `photon_api::core_api::private::Sealed` is not implemented for `Gui`
-  --> tests/ui/gui_implements_core.rs:22:1
+  --> tests/ui/gui_implements_core.rs:23:1
    |
-22 | struct Gui;
+23 | struct Gui;
    | ^^^^^^^^^^
 note: required by a bound in `PhotonCore`
   --> src/core_api.rs

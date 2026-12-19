@@ -10,6 +10,7 @@ pub mod events;
 pub mod focusable_button;
 pub mod focusable_controls;
 pub mod frontend;
+pub mod invite;
 pub mod launch;
 pub mod layout;
 pub mod profile;

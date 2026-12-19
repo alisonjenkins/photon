@@ -1,0 +1,120 @@
+//! The invite card (spec 017, T033, row 17): drawn in the timeline's place while the open
+//! room is one the account is invited to, with Accept and Decline, which Tab reaches and Enter
+//! or Space presses.
+
+use iced::Element;
+use iced::widget::{column, row, text};
+use photon_api::RoomId;
+use photon_api::rooms::{Membership, RoomOpenState, RoomRow, RoomsVm};
+
+use crate::focusable_button::focusable_button;
+use crate::shell::Message;
+
+/// The core's `MessageId::InviteNotice`.
+const NOTICE: &str = "You are invited to join this room.";
+const ACCEPT: &str = "Accept";
+const DECLINE: &str = "Decline";
+const JOINING: &str = "Joining…";
+const DECLINING: &str = "Declining…";
+
+/// The card for the open room, or `None` when the open room is not an unanswered invite.
+#[must_use]
+pub fn card<'a>(rows: &'a [RoomRow], state: &'a RoomsVm) -> Option<Element<'a, Message>> {
+    let RoomOpenState::Invited { room } = &state.open else {
+        return None;
+    };
+    let mut lines = column![].spacing(8);
+    if let Some(row) = rows.iter().find(|row| row.id == *room) {
+        lines = lines.push(text(row.name.as_ref()).size(18));
+    }
+    lines = lines.push(text(NOTICE));
+    let invite = &state.invite;
+    lines = if invite.busy {
+        lines.push(text(if invite.accepting { JOINING } else { DECLINING }))
+    } else {
+        lines.push(
+            row![
+                focusable_button(text(ACCEPT), Message::AnswerInvite(room.clone(), true)),
+                focusable_button(text(DECLINE), Message::AnswerInvite(room.clone(), false)),
+            ]
+            .spacing(8),
+        )
+    };
+    if let Some(failure) = &invite.failure {
+        lines = lines.push(text(failure.to_string()));
+    }
+    Some(lines.into())
+}
+
+/// The open invite that the list now shows as joined, here or on another device: the room
+/// to open in the card's place.
+#[must_use]
+pub fn joined(rows: &[RoomRow], state: &RoomsVm) -> Option<RoomId> {
+    let RoomOpenState::Invited { room } = &state.open else {
+        return None;
+    };
+    if !state.loaded {
+        return None;
+    }
+    rows.iter()
+        .find(|row| row.id == *room && row.membership != Membership::Invited)
+        .map(|row| row.id.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use photon_api::RoomId;
+    use photon_api::rooms::{Membership, RoomOpenState, RoomRow, RoomsVm};
+
+    use super::joined;
+
+    fn invited(loaded: bool) -> RoomsVm {
+        RoomsVm {
+            open: RoomOpenState::Invited {
+                room: RoomId::new("!a:example.org"),
+            },
+            loaded,
+            ..RoomsVm::default()
+        }
+    }
+
+    fn row(membership: Membership) -> RoomRow {
+        RoomRow {
+            membership,
+            ..RoomRow::new(RoomId::new("!a:example.org"), "A")
+        }
+    }
+
+    #[test]
+    fn a_joined_invite_is_opened() {
+        assert_eq!(
+            joined(&[row(Membership::Joined)], &invited(true)),
+            Some(RoomId::new("!a:example.org"))
+        );
+    }
+
+    #[test]
+    fn a_still_invited_room_is_not_opened() {
+        assert_eq!(joined(&[row(Membership::Invited)], &invited(true)), None);
+    }
+
+    #[test]
+    fn nothing_is_opened_before_the_list_loads() {
+        assert_eq!(joined(&[row(Membership::Joined)], &invited(false)), None);
+    }
+
+    #[test]
+    fn nothing_is_opened_without_an_open_invite() {
+        let state = RoomsVm {
+            loaded: true,
+            ..RoomsVm::default()
+        };
+        assert_eq!(joined(&[row(Membership::Joined)], &state), None);
+    }
+
+    #[test]
+    fn another_rooms_join_does_not_open_the_invite() {
+        let other = RoomRow::new(RoomId::new("!b:example.org"), "B");
+        assert_eq!(joined(&[other], &invited(true)), None);
+    }
+}

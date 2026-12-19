@@ -38,33 +38,6 @@ pub struct SubmitStartDm;
 #[derive(Message, Debug, Clone, Copy, Default)]
 pub struct CancelStartDm;
 
-/// What is wrong with the form. Shown under it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum StartDmFormError {
-    #[error("Enter the user id of the person to chat with, like @name:example.org.")]
-    MissingUserId,
-}
-
-/// The dialog's own problem, if any. Server failures are in the core's `RoomsVm`.
-#[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
-pub struct StartDmForm {
-    pub error: Option<StartDmFormError>,
-}
-
-/// Check the form and build the request. The homeserver side checks the id's shape.
-///
-/// # Errors
-/// [`StartDmFormError::MissingUserId`] when the field is blank.
-pub fn validate(user_id: &str) -> Result<StartDmRequested, StartDmFormError> {
-    let user_id = user_id.trim();
-    if user_id.is_empty() {
-        return Err(StartDmFormError::MissingUserId);
-    }
-    Ok(StartDmRequested {
-        user_id: user_id.to_owned(),
-    })
-}
-
 /// The dialog's logic. No rendering.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct StartDmPlugin;
@@ -75,7 +48,6 @@ impl Plugin for StartDmPlugin {
             .add_message::<SubmitStartDm>()
             .add_message::<CancelStartDm>()
             .init_resource::<Keymap>()
-            .init_resource::<StartDmForm>()
             .add_systems(
                 Update,
                 (
@@ -98,11 +70,9 @@ fn close(
     panels: &mut OpenPanels,
     focus: &mut UiFocus,
     input: &mut InputFocus,
-    form: &mut StartDmForm,
     fields: &mut Query<(Entity, &mut EditableText), With<StartDmField>>,
 ) {
     panels.start_dm = false;
-    *form = StartDmForm::default();
     clear_fields(fields);
     if focus.stop.is_start_dm() {
         focus.stop = FocusStop::RoomList;
@@ -140,7 +110,6 @@ fn open_dialog(
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
-    mut form: ResMut<StartDmForm>,
     rooms: ShownRooms,
     client: Res<ClientHandle>,
     mut fields: Query<(Entity, &mut EditableText), With<StartDmField>>,
@@ -160,7 +129,6 @@ fn open_dialog(
         return;
     }
     panels.start_dm = true;
-    *form = StartDmForm::default();
     if !rooms.state().start_dm.busy {
         client.core().forget_dialog_results();
     }
@@ -206,7 +174,6 @@ fn submit(
     mut submits: MessageReader<SubmitStartDm>,
     panels: Res<OpenPanels>,
     rooms: ShownRooms,
-    mut form: ResMut<StartDmForm>,
     fields: Query<(Entity, &mut EditableText), With<StartDmField>>,
     mut requests: MessageWriter<StartDmRequested>,
 ) {
@@ -218,13 +185,8 @@ fn submit(
         .next()
         .map(|(_, input)| input.value().to_string())
         .unwrap_or_default();
-    match validate(&user_id) {
-        Ok(request) => {
-            form.error = None;
-            requests.write(request);
-        }
-        Err(error) => form.error = Some(error),
-    }
+    // The core refuses a blank id and says why; the homeserver checks the id's shape.
+    requests.write(StartDmRequested { user_id });
 }
 
 // Bevy systems take their parameters by value.
@@ -234,13 +196,12 @@ fn cancel(
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
-    mut form: ResMut<StartDmForm>,
     mut fields: Query<(Entity, &mut EditableText), With<StartDmField>>,
 ) {
     if cancels.read().count() == 0 || !panels.start_dm {
         return;
     }
-    close(&mut panels, &mut focus, &mut input, &mut form, &mut fields);
+    close(&mut panels, &mut focus, &mut input, &mut fields);
 }
 
 /// The bridge opens the chat once it is started; the dialog's work is done.
@@ -251,7 +212,6 @@ fn close_when_started(
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
-    mut form: ResMut<StartDmForm>,
     mut fields: Query<(Entity, &mut EditableText), With<StartDmField>>,
 ) {
     // Asked before the early return, so this reader keeps up while the dialog is shut.
@@ -259,21 +219,5 @@ fn close_when_started(
     if !panels.start_dm || !changed || rooms.state().start_dm.done.is_none() {
         return;
     }
-    close(&mut panels, &mut focus, &mut input, &mut form, &mut fields);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn validate_trims_and_needs_a_user_id() {
-        assert_eq!(validate("   "), Err(StartDmFormError::MissingUserId));
-        assert_eq!(
-            validate(" @friend:example.org "),
-            Ok(StartDmRequested {
-                user_id: "@friend:example.org".into(),
-            })
-        );
-    }
+    close(&mut panels, &mut focus, &mut input, &mut fields);
 }

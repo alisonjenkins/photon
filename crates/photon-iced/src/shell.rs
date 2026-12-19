@@ -50,6 +50,10 @@ pub enum Message {
     OpenRoom(RoomId),
     /// A room finished opening, or could not.
     RoomOpened(Result<RoomId, RoomsFailure>),
+    /// Join (`true`) or turn down the invite to a room.
+    AnswerInvite(RoomId, bool),
+    /// An invite answer ended, or could not.
+    InviteAnswered(Result<(), RoomsFailure>),
     /// Tab: move keyboard focus to the next text field.
     FocusNext,
     /// Shift+Tab: move keyboard focus to the previous text field.
@@ -213,7 +217,7 @@ impl<C: PhotonCore> Shell<C> {
                 ui_wake::frame_started();
                 self.drain();
                 self.refresh();
-                self.take_events()
+                Task::batch([self.take_events(), self.follow_invite()])
             }
             Message::Quit => {
                 tracing::info!("closing the window");
@@ -271,15 +275,14 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             Message::OpenRoom(room) => self.open_room(room),
+            Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
+            Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::Settings(message) => {
                 self.notice = None;
                 self.edit_setting(message);
                 self.take_events()
             }
-            Message::Cards(CardsMsg::Dismiss) => {
-                self.dismiss_card();
-                Task::none()
-            }
+            Message::Cards(CardsMsg::Dismiss) => self.dismiss_card(),
             Message::Encryption(message) => {
                 let ended = matches!(
                     message,
@@ -344,14 +347,15 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// Close the top card, if one is open.
-    fn dismiss_card(&mut self) {
+    fn dismiss_card(&mut self) -> Task<Message> {
         if self.gui.encryption_area().is_open() {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
         } else if self.gui.profile_area().is_open() {
-            let _ = self.profile_changed(true);
+            return self.profile_changed(true);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
         }
+        Task::none()
     }
 
     /// Hand a settings-screen message to the screen, and any edit it makes to the core.
@@ -420,6 +424,8 @@ impl<C: PhotonCore> Shell<C> {
             tracing::debug!(%room, "room ignored: nobody is signed in");
             return Task::none();
         };
+        // An invite answer's failure belongs to the invite it was about.
+        self.core.forget_invite_failure();
         self.core.show_room(Some(room.as_str()));
         tracing::info!(%room, "opening room");
         Task::perform(self.core.open_room(session, room), Message::RoomOpened)
@@ -447,6 +453,37 @@ impl<C: PhotonCore> Shell<C> {
         fetch.map_or_else(Task::none, |fetch| {
             Task::perform(fetch, |()| Message::ProfileFetched)
         })
+    }
+
+    /// Join or turn down the invite to `room`. The core ignores a second answer while one runs.
+    fn answer_invite(&self, room: RoomId, accept: bool) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!(%room, "invite answer ignored: nobody is signed in");
+            return Task::none();
+        };
+        tracing::info!(%room, accept, "answering invite");
+        Task::perform(
+            self.core.answer_invite(session, room, accept),
+            Message::InviteAnswered,
+        )
+    }
+
+    /// Show how an invite answer ended, and open the room it joined.
+    fn invite_answered(&mut self, result: &Result<(), RoomsFailure>) -> Task<Message> {
+        if let Err(failure) = result {
+            tracing::warn!(%failure, "invite not answered");
+        }
+        self.drain();
+        self.refresh();
+        self.follow_invite()
+    }
+
+    /// Open the invited room in the card's place once the list shows it joined, whether the
+    /// answer came from here or from another device.
+    fn follow_invite(&self) -> Task<Message> {
+        let area = self.gui.room_list_area();
+        crate::invite::joined(area.rows(), area.state())
+            .map_or_else(Task::none, |room| self.open_room(room))
     }
 
     /// Hand the form to the core, if nobody is signed in and no sign-in is running.

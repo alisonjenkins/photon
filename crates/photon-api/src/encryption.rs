@@ -11,6 +11,7 @@ use std::fmt;
 use zeroize::Zeroizing;
 
 use crate::Observable;
+use crate::rooms::{RoomKind, RoomRow};
 use crate::session::{BoxFuture, Session, SignedIn};
 
 /// A recovery key, or the passphrase typed in its place. Shown once, never stored or logged:
@@ -150,6 +151,37 @@ pub enum VerifyWith {
     DirectMessage { room_id: String },
 }
 
+/// The other person in the open direct message, whom a panel can offer to verify.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectPerson {
+    pub room_id: String,
+    pub name: String,
+}
+
+impl DirectPerson {
+    /// The way to verify this person, for [`EncryptionApi::start_verification`].
+    #[must_use]
+    pub fn verify_with(&self) -> VerifyWith {
+        VerifyWith::DirectMessage {
+            room_id: self.room_id.clone(),
+        }
+    }
+}
+
+/// The person to offer, given the id of the room that is open (if any) and the room list: the
+/// open room's name when it is a direct message, otherwise nobody.
+#[must_use]
+pub fn direct_person(open_room: Option<&str>, rooms: &[RoomRow]) -> Option<DirectPerson> {
+    let open_room = open_room?;
+    rooms
+        .iter()
+        .find(|room| room.id.as_str() == open_room && room.kind == RoomKind::Direct)
+        .map(|room| DirectPerson {
+            room_id: room.id.as_str().to_owned(),
+            name: room.name.to_string(),
+        })
+}
+
 /// A verification the user is in, as the panel shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerificationSession {
@@ -273,6 +305,12 @@ pub trait EncryptionApi: Sized {
     /// could not be made shows up as its `error`. Does nothing while a flow is running.
     fn start_verification(&self, session: &Session<SignedIn>, with: VerifyWith) -> BoxFuture<()>;
 
+    /// Ask `person` to verify. Same as [`EncryptionApi::start_verification`] with
+    /// [`DirectPerson::verify_with`]: the flow shows up in the view-model.
+    fn verify_user(&self, session: &Session<SignedIn>, person: &DirectPerson) -> BoxFuture<()> {
+        self.start_verification(session, person.verify_with())
+    }
+
     /// Take a step in the running verification. A failure shows up as the flow's `error`.
     fn verification_step(
         &self,
@@ -301,7 +339,10 @@ pub trait EncryptionApi: Sized {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used)]
+
     use super::*;
+    use crate::RoomId;
 
     #[test]
     fn debug_of_a_recovery_key_names_the_type_and_hides_the_key() {
@@ -323,5 +364,34 @@ mod tests {
         assert!(!VerificationState::Waiting.is_terminal());
         assert!(!VerificationState::QrScanned.is_terminal());
         assert!(!VerificationState::Confirmed.is_terminal());
+    }
+
+    fn rooms() -> Vec<RoomRow> {
+        vec![
+            RoomRow::new(RoomId::new("!team:example.org"), "Team"),
+            RoomRow {
+                kind: RoomKind::Direct,
+                ..RoomRow::new(RoomId::new("!ana:example.org"), "Ana")
+            },
+        ]
+    }
+
+    #[test]
+    fn an_open_direct_message_offers_its_person_and_a_way_to_verify() {
+        let person = direct_person(Some("!ana:example.org"), &rooms()).expect("a person");
+        assert_eq!(person.name, "Ana");
+        assert_eq!(
+            person.verify_with(),
+            VerifyWith::DirectMessage {
+                room_id: "!ana:example.org".to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn no_person_is_offered_for_a_room_a_missing_room_or_no_room() {
+        assert_eq!(direct_person(Some("!team:example.org"), &rooms()), None);
+        assert_eq!(direct_person(Some("!gone:example.org"), &rooms()), None);
+        assert_eq!(direct_person(None, &rooms()), None);
     }
 }
