@@ -10,6 +10,7 @@ use photon_api::ids::RoomId;
 use photon_api::parts::RoomRowParts;
 use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, RoomsVm, UnreadBadge};
 
+use crate::dialogs::DialogsArea;
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
 
@@ -55,6 +56,9 @@ impl RoomListArea {
                 focusable_button(text(label.0), Message::OpenRoom(row.id.clone()))
                     .width(iced::Fill),
             );
+        }
+        if self.state.loaded {
+            list = list.push(DialogsArea::openers());
         }
         scrollable(list).into()
     }

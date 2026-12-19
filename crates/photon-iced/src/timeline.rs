@@ -4,10 +4,9 @@ use std::sync::Arc;
 
 use iced::Element;
 use iced::widget::{button, column, mouse_area, row, scrollable, text};
-use photon_api::EventId;
 use photon_api::capabilities::{CanEdit, CanRedact};
+use photon_api::{EventId, UserId};
 use photon_api::frontend::TimelineView;
-use photon_api::UserId;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineVm};
 

@@ -31,6 +31,7 @@ mod encryption;
 mod history;
 mod invites;
 mod mentions;
+mod profile;
 mod receipts;
 mod rooms;
 mod session;
@@ -47,6 +48,7 @@ pub use encryption::{
 pub use history::{HistoryBridgePlugin, HistoryState, LoadOlderRequested};
 pub use invites::{AnswerInviteRequested, InviteBridgePlugin};
 pub use mentions::follow_caret as follow_mention_caret;
+pub use profile::{CloseProfileRequested, OpenProfileRequested, ProfileBridgePlugin};
 pub use receipts::{ReadReceiptBridgePlugin, ReadReceiptState};
 pub use rooms::RoomsMirrored;
 pub use session::SessionControl;

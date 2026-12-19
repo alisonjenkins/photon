@@ -157,6 +157,7 @@ fn open_card(
         || panels.sign_out
         || panels.emoji_picker
         || panels.image_viewer
+        || panels.profile
     {
         return;
     }
