@@ -6,7 +6,7 @@
 )]
 
 use super::*;
-use crate::client_port::{ProfilesPort, RoomsPort};
+use photon_core::client_port::{ProfilesPort, RoomsPort};
 use elementium_client::RoomMember;
 
 impl RoomsPort for WebClientPort {
@@ -86,6 +86,16 @@ impl ProfilesPort for WebClientPort {
     ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
         self.forward("Finding rooms in common", move |port| {
             port.mutual_rooms(user_id)
+        })
+    }
+
+    fn save_profile_field(
+        &self,
+        key: &'static str,
+        value: Option<serde_json::Value>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Saving your profile", move |port| {
+            port.save_profile_field(key, value)
         })
     }
 }

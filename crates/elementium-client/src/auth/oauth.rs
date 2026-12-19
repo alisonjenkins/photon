@@ -1,8 +1,11 @@
-//! Sign in through OIDC (or SSO behind it) with a loopback redirect.
+//! Sign in through OIDC (or SSO behind it).
 //!
-//! The app supplies the step this crate cannot do: opening the authorization URL in the user's
-//! browser. Everything else happens here: registering the client, listening on 127.0.0.1 for
-//! the redirect, and exchanging the code.
+//! Natively the redirect comes back to a loopback listener, and the app supplies the step this
+//! crate cannot do: opening the authorization URL in the user's browser. In the browser build
+//! the authorization page opens in a pop-up window, and the homeserver redirects it to
+//! `sso-callback.html` beside the app's page, which posts its address back
+//! ([`crate::auth::page_redirect`]). Either way the rest happens here: registering the client,
+//! waiting for the redirect, and exchanging the code.
 
 use std::time::Duration;
 
@@ -34,11 +37,20 @@ pub struct OAuthSignInRequest<'a> {
 /// A failed attempt leaves nothing behind: a store directory it created is removed, and a
 /// device that was signed in but could not be saved is logged out again (best effort).
 ///
-/// Native only: in the browser build this returns [`OAuthSignInError::Unsupported`].
+/// In the browser build `open_browser` is not called: the page opens the authorization URL in
+/// a pop-up itself, and the redirect comes back from it. `request.client_uri` is not used there
+/// either, as a web client's home page must be on the redirect's host: the app's own page
+/// folder is registered instead.
 ///
 /// # Errors
 /// [`OAuthSignInError`], naming the step that failed.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
 pub async fn sign_in_with_oauth<F>(
     request: &OAuthSignInRequest<'_>,
     open_browser: F,
@@ -53,7 +65,14 @@ where
     let set_aside = crate::auth::SetAside::existing(store);
     let created_store = crate::auth::store_is_new(store);
     let session_id = crate::CorrelationId::new();
-    let result = native::sign_in(request, open_browser, secrets, store, session_id.clone())
+    #[cfg(not(target_arch = "wasm32"))]
+    let attempt = native::sign_in(request, open_browser, secrets, store, session_id.clone());
+    #[cfg(target_arch = "wasm32")]
+    let attempt = {
+        drop(open_browser);
+        browser::sign_in(request, secrets, store, session_id.clone())
+    };
+    let result = attempt
         .instrument(tracing::info_span!(
             "sign_in_oauth",
             homeserver = request.homeserver,
@@ -71,66 +90,58 @@ where
     result
 }
 
-/// Browser build: there is no loopback listener, so this always fails.
-///
-/// # Errors
-/// [`OAuthSignInError::Unsupported`].
-#[cfg(target_arch = "wasm32")]
-#[allow(clippy::unused_async, reason = "same signature as the native build")]
-pub async fn sign_in_with_oauth<F>(
-    _request: &OAuthSignInRequest<'_>,
-    _open_browser: F,
-    _secrets: &dyn SecretStore,
-    _store: &StoreLocation,
-) -> Result<SignedIn, OAuthSignInError>
-where
-    F: FnOnce(Url) -> Result<(), OpenBrowserError>,
-{
-    Err(OAuthSignInError::Unsupported)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-mod native {
+/// The steps both targets share: registering this client, and turning the redirect into a
+/// saved session.
+mod flow {
     use elementium_platform::SecretStore;
+    use matrix_sdk::Client;
+    use matrix_sdk::authentication::oauth::OAuthAuthorizationData;
     use matrix_sdk::authentication::oauth::registration::{
         ApplicationType, ClientMetadata, Localized, OAuthGrantType,
     };
     use matrix_sdk::ruma::serde::Raw;
     use url::Url;
 
-    use super::OAuthSignInRequest;
-    use crate::auth::loopback::Loopback;
     use crate::auth::{log_out_best_effort, new_store_passphrase};
-    use crate::error::{OAuthSignInError, OpenBrowserError};
+    use crate::error::OAuthSignInError;
     use crate::session::passphrase_text;
     use crate::{
         AccountSession, AuthKind, CorrelationId, SessionMeta, SessionSecrets, SignedIn,
         StoreLocation,
     };
 
-    pub(super) async fn sign_in<F>(
-        request: &OAuthSignInRequest<'_>,
-        open_browser: F,
-        secrets: &dyn SecretStore,
+    /// A sign-in waiting for its redirect.
+    pub(super) struct Pending {
+        pub client: Client,
+        pub authorization: OAuthAuthorizationData,
+        store_passphrase: Vec<u8>,
+    }
+
+    /// Who this client is, as it registers with the homeserver.
+    pub(super) struct Registration<'a> {
+        pub homeserver: &'a str,
+        pub kind: ApplicationType,
+        pub redirect_uri: Url,
+        pub client_uri: Url,
+        pub client_name: &'a str,
+    }
+
+    /// Open the client over a fresh store passphrase, register it for `registration`'s
+    /// redirect, and prepare the authorization URL.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(
+            clippy::future_not_send,
+            reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+        )
+    )]
+    pub(super) async fn start(
+        registration: Registration<'_>,
         store: &StoreLocation,
-        session_id: CorrelationId,
-    ) -> Result<SignedIn, OAuthSignInError>
-    where
-        F: FnOnce(Url) -> Result<(), OpenBrowserError>,
-    {
-        let homeserver = request.homeserver;
-        let client_uri =
-            Url::parse(request.client_uri).map_err(|source| OAuthSignInError::ClientUri {
-                value: request.client_uri.to_owned(),
-                source,
-            })?;
+    ) -> Result<Pending, OAuthSignInError> {
+        let homeserver = registration.homeserver;
         let store_passphrase =
             new_store_passphrase().map_err(|source| OAuthSignInError::Passphrase { source })?;
-        let listener = Loopback::bind()
-            .await
-            .map_err(|source| OAuthSignInError::Listen { source })?;
-        let redirect_uri = listener.redirect_uri();
-
         let client = crate::build_client_with_passphrase(
             homeserver,
             store,
@@ -142,37 +153,64 @@ mod native {
             source: Box::new(source),
         })?;
 
-        // The port is only known now, so each sign-in registers its own client.
+        // Each sign-in registers its own client: the native redirect's port is only known now.
         let mut metadata = ClientMetadata::new(
-            ApplicationType::Native,
+            registration.kind,
             vec![OAuthGrantType::AuthorizationCode {
-                redirect_uris: vec![redirect_uri.clone()],
+                redirect_uris: vec![registration.redirect_uri.clone()],
             }],
-            Localized::new(client_uri, []),
+            Localized::new(registration.client_uri, []),
         );
-        metadata.client_name = Some(Localized::new(request.client_name.to_owned(), []));
+        metadata.client_name = Some(Localized::new(registration.client_name.to_owned(), []));
         let metadata =
             Raw::new(&metadata).map_err(|source| OAuthSignInError::Metadata { source })?;
 
-        let oauth = client.oauth();
-        let authorization = oauth
-            .login(redirect_uri, None, Some(metadata.into()), None)
+        let authorization = client
+            .oauth()
+            .login(registration.redirect_uri, None, Some(metadata.into()), None)
             .build()
             .await
             .map_err(|source| OAuthSignInError::Authorize {
                 homeserver: homeserver.to_owned(),
                 source,
             })?;
+        Ok(Pending {
+            client,
+            authorization,
+            store_passphrase,
+        })
+    }
 
-        let redirect =
-            match wait_for_redirect(request, open_browser, listener, &authorization).await {
-                Ok(redirect) => redirect,
-                Err(error) => {
-                    // Forget the pending authorization rather than leave it to a later redirect.
-                    oauth.abort_login(&authorization.state).await;
-                    return Err(error);
-                }
-            };
+    /// Exchange the code in `redirect` and save the session in `secrets`. A device that signed
+    /// in but could not be saved is logged out again.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(
+            clippy::future_not_send,
+            reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+        )
+    )]
+    pub(super) async fn finish(
+        pending: Pending,
+        redirect: Result<Url, OAuthSignInError>,
+        homeserver: &str,
+        secrets: &dyn SecretStore,
+        session_id: CorrelationId,
+    ) -> Result<SignedIn, OAuthSignInError> {
+        let Pending {
+            client,
+            authorization,
+            store_passphrase,
+        } = pending;
+        let oauth = client.oauth();
+        let redirect = match redirect {
+            Ok(redirect) => redirect,
+            Err(error) => {
+                // Forget the pending authorization rather than leave it to a later redirect.
+                oauth.abort_login(&authorization.state).await;
+                return Err(error);
+            }
+        };
 
         oauth
             .finish_login(redirect.into())
@@ -217,6 +255,52 @@ mod native {
             session_id,
         })
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use elementium_platform::SecretStore;
+    use matrix_sdk::authentication::oauth::registration::ApplicationType;
+    use url::Url;
+
+    use super::OAuthSignInRequest;
+    use super::flow::{self, Registration};
+    use crate::auth::loopback::Loopback;
+    use crate::error::{OAuthSignInError, OpenBrowserError};
+    use crate::{CorrelationId, SignedIn, StoreLocation};
+
+    pub(super) async fn sign_in<F>(
+        request: &OAuthSignInRequest<'_>,
+        open_browser: F,
+        secrets: &dyn SecretStore,
+        store: &StoreLocation,
+        session_id: CorrelationId,
+    ) -> Result<SignedIn, OAuthSignInError>
+    where
+        F: FnOnce(Url) -> Result<(), OpenBrowserError>,
+    {
+        let client_uri =
+            Url::parse(request.client_uri).map_err(|source| OAuthSignInError::ClientUri {
+                value: request.client_uri.to_owned(),
+                source,
+            })?;
+        let listener = Loopback::bind()
+            .await
+            .map_err(|source| OAuthSignInError::Listen { source })?;
+        let pending = flow::start(
+            Registration {
+                homeserver: request.homeserver,
+                kind: ApplicationType::Native,
+                redirect_uri: listener.redirect_uri(),
+                client_uri,
+                client_name: request.client_name,
+            },
+            store,
+        )
+        .await?;
+        let redirect = wait_for_redirect(request, open_browser, listener, &pending.authorization).await;
+        flow::finish(pending, redirect, request.homeserver, secrets, session_id).await
+    }
 
     async fn wait_for_redirect<F>(
         request: &OAuthSignInRequest<'_>,
@@ -243,3 +327,6 @@ mod native {
         }
     }
 }
+
+#[cfg(target_arch = "wasm32")]
+mod browser;

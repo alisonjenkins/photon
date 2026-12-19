@@ -18,6 +18,7 @@ pub mod keymap;
 pub mod links;
 pub mod media;
 mod mentions;
+mod navigation;
 pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
@@ -72,7 +73,7 @@ use photon_api::drafts::{
 };
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
-use photon_api::profiles::{ProfileCardVm, ProfilesApi};
+use photon_api::profiles::{ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi};
 use photon_api::sealed::Sealed;
 use photon_api::session::{
     BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionState,
@@ -98,7 +99,7 @@ use settings::sections::telemetry as telemetry_page;
 use tracing::Instrument;
 use vault::VaultShared;
 
-use crate::client_port::{CallsPort, ProfilesPort, RoomsPort, SessionPort};
+use crate::client_port::{CallsPort, ClientPortError, ProfilesPort, RoomsPort, SessionPort};
 
 /// The pages whose values the core itself reads: whether notices and sounds go out.
 fn register_core_pages(settings: &SettingsService) {
@@ -133,6 +134,7 @@ pub struct Core<P> {
     events: Arc<Events>,
     account: Arc<AccountPage>,
     calls_page: Arc<CallsPage>,
+    keymap: Arc<keymap::KeymapShared>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
 }
@@ -146,6 +148,10 @@ impl<P> Core<P> {
         let events = Arc::new(Events::new(Arc::clone(&settings)));
         let account = Arc::new(AccountPage::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
+        let keymap = Arc::new(keymap::KeymapShared::new(
+            keymap::platform_style(),
+            Arc::clone(&settings),
+        ));
         #[cfg(target_os = "linux")]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
         let core = Self {
@@ -172,6 +178,7 @@ impl<P> Core<P> {
             events,
             account,
             calls_page,
+            keymap,
             #[cfg(target_os = "linux")]
             obs_page,
         };
@@ -187,6 +194,7 @@ impl<P> Core<P> {
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));
+        self.keymap.use_settings(Arc::clone(&settings));
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
         Self { settings, ..self }
@@ -206,11 +214,12 @@ impl<P> Core<P> {
         self.settings.show(telemetry_page::page(endpoint));
     }
 
-    /// Shows on the shortcuts page what `keymap` binds. The frontend passes the keymap it
-    /// matches key presses with, so the page shows the keys that really fire.
-    pub fn show_keymap(&self, keymap: &keymap::Keymap) {
-        self.settings
-            .show(settings::sections::shortcuts::page(keymap));
+    /// The core with its shortcuts written and matched for `style`: the platform's "Ctrl".
+    /// What each action is bound to is kept.
+    #[must_use]
+    pub fn with_modifier_style(self, style: keymap::ModifierStyle) -> Self {
+        self.keymap.use_style(style);
+        self
     }
 
     /// The core timing the sounds' repeat gap by `clock`, in place of the platform's.
@@ -581,6 +590,14 @@ impl<P> ShareApi for Core<P> {
     fn set_follow_active_tab(&self, _call: &Call<Joined>, on: bool) {
         self.calls.send(CallControlRequest::SetFollowActiveTab(on));
     }
+
+    #[tracing::instrument(name = "share.watch", skip_all, fields(%user, watched = watched))]
+    fn watch_share(&self, _call: &Call<Joined>, user: &UserId, watched: bool) {
+        self.calls.send(CallControlRequest::WatchShare {
+            user_id: user.as_str().to_owned(),
+            watched,
+        });
+    }
 }
 
 /// The kind of audio scope, for the log: an application's name stays out of it.
@@ -684,13 +701,63 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
     fn close_profile(&self) {
         self.profiles.close();
     }
+
+    #[tracing::instrument(name = "profile.save", skip_all)]
+    fn save_profile(
+        &self,
+        session: &Session<SignedIn>,
+        edit: ProfileEdit,
+    ) -> BoxFuture<Result<(), ProfileSaveFailure>> {
+        let (key, value) = match profile::field_for(edit) {
+            Ok(field) => field,
+            Err(failure) => return Box::pin(async move { Err(failure) }),
+        };
+        let own = session.user().user_id.clone();
+        let save = self.port.save_profile_field(key, value);
+        // Lazy: it asks the server only if awaited, once the save is through.
+        let reload = self.port.fetch_profile(own.as_str().to_owned());
+        let shared = Arc::clone(&self.profiles);
+        Box::pin(
+            async move {
+                save.await.map_err(|error| match error {
+                    ClientPortError::Unsupported { .. } => ProfileSaveFailure::Unsupported,
+                    ClientPortError::NotSignedIn | ClientPortError::SessionEnded => {
+                        ProfileSaveFailure::NotSignedIn
+                    }
+                    other => ProfileSaveFailure::Failed {
+                        reason: other.to_string(),
+                    },
+                })?;
+                tracing::info!(key, "profile field saved");
+                if let Some(generation) = shared.own_changed(&own) {
+                    let answer = reload.await;
+                    shared.profile_arrived(generation, &own, answer, web_time::Instant::now());
+                }
+                Ok(())
+            }
+            .instrument(tracing::info_span!("profile.save.send")),
+        )
+    }
 }
 impl<P> StringsApi for Core<P> {
     fn text(id: MessageId) -> &'static str {
         strings::text(id)
     }
 }
-impl<P> KeymapApi for Core<P> {}
+impl<P> KeymapApi for Core<P> {
+    fn keymap(&self) -> &Observable<keymap::KeymapVm> {
+        self.keymap.vm()
+    }
+
+    #[tracing::instrument(name = "keymap.rebind", skip(self))]
+    fn rebind(
+        &self,
+        action: keymap::Action,
+        chord: Option<keymap::KeyChord>,
+    ) -> Result<(), keymap::Conflict> {
+        self.keymap.rebind(action, chord)
+    }
+}
 impl<P> EventsApi for Core<P> {
     #[tracing::instrument(name = "events.attach", skip_all)]
     fn attach_events(&self, sink: Arc<dyn EventSink>) {
