@@ -4,7 +4,7 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use iced::{Subscription, Task};
+use iced::{Subscription, Task, window};
 use photon_api::PhotonCore;
 use photon_api::session::{Session, SignedOut};
 use photon_iced::alerts::Alerts;
@@ -165,20 +165,27 @@ where
     let signed_out = Handoff::new(signed_out);
     let alerts = Handoff::new(alerts);
     let exit_after = launch.exit_after;
-    let result = iced::application(
+    let result = iced::daemon(
         move || {
             let (shell, task) = signed_out.take().map_or_else(
                 || (Shell::without_session(Arc::clone(&core)), Task::none()),
                 |session| first(Arc::clone(&core), session),
             );
             let shell = with_saved_panels(shell);
+            // A daemon opens no window of its own. The main window leaves closing to the
+            // shell, which ends the app, so the screens popped out of it can close alone.
+            let (_, open) = window::open(window::Settings {
+                exit_on_close_request: false,
+                ..window::Settings::default()
+            });
+            let task = Task::batch([task, open.discard()]);
             match alerts.take() {
                 Some(alerts) => (shell.with_alerts(alerts), task),
                 None => (shell, task),
             }
         },
         Shell::update,
-        Shell::view,
+        window_view,
     )
     .title("Photon (iced)")
     .subscription(move |shell| {
@@ -199,4 +206,9 @@ where
             ExitCode::FAILURE
         }
     }
+}
+
+/// What a window shows. Until a screen can be popped out, every window is the main one.
+fn window_view<C: PhotonCore>(shell: &Shell<C>, _: window::Id) -> iced::Element<'_, Message> {
+    shell.view()
 }

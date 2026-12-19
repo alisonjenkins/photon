@@ -19,6 +19,7 @@ use iced::Task;
 use iced::Widget as _;
 use iced::widget::column;
 use iced::widget::text;
+use iced::window;
 use photon_api::DraftId;
 use photon_api::EventId;
 use photon_api::Millis;
@@ -111,6 +112,8 @@ pub enum Message {
     CloseMembers,
     /// Close the profile card.
     CloseProfile,
+    /// The user asked a window to close, with its close button or the window manager.
+    CloseRequested(window::Id),
     /// Something in the composer.
     Composer(ComposerMsg),
     /// The core published something new.
@@ -433,6 +436,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Cards(CardsMsg::Dismiss) => self.dismiss_card(),
             Message::CloseMembers => self.members_changed(true),
             Message::CloseProfile => self.profile_changed(true),
+            Message::CloseRequested(id) => close_requested(id),
             Message::Composer(message) => self.compose(message),
             Message::CoreChanged => self.core_changed(),
             Message::DevicePicker(message) => self.device_picker(message),
@@ -1411,6 +1415,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
             iced::keyboard::listen().filter_map(zoom_key),
+            window::close_requests().map(Message::CloseRequested),
         ])
     }
 
@@ -1462,6 +1467,12 @@ impl<C: PhotonCore> Shell<C> {
 }
 
 /// Close the window and end the app.
+/// A close request on the main window ends the app, as closing it did before the daemon.
+fn close_requested(id: window::Id) -> Task<Message> {
+    tracing::info!(?id, "a window asked to close");
+    iced::exit()
+}
+
 fn quit() -> Task<Message> {
     tracing::info!("closing the window");
     iced::exit()
