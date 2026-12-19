@@ -15,6 +15,7 @@ const BOB: &str = "@bob:example.org";
 
 fn member(user_id: &str) -> RoomMember {
     RoomMember {
+        power_level: 0,
         user_id: user_id.to_owned(),
         display_name: None,
         avatar: None,
