@@ -57,6 +57,7 @@ pub mod verify_user;
 pub mod watch_calm;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::call::controls::CallControlRequest;
 pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
@@ -77,7 +78,8 @@ use photon_api::profiles::{ProfileCardVm, ProfileEdit, ProfileSaveFailure, Profi
 use photon_api::sealed::Sealed;
 use photon_api::session::{
     BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionState,
-    SessionVm, SignInFailed, SignedIn, SignedOut, SignedOutAgain, SsoSignIn,
+    SessionVm, SignInFailed, SignOutStep, SignOutVm, SignedIn, SignedOut, SignedOutAgain,
+    SsoSignIn,
 };
 use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
@@ -134,6 +136,7 @@ pub struct Core<P> {
     events: Arc<Events>,
     account: Arc<AccountPage>,
     calls_page: Arc<CallsPage>,
+    sign_out: Arc<sign_out::SignOutShared>,
     keymap: Arc<keymap::KeymapShared>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
@@ -148,6 +151,7 @@ impl<P> Core<P> {
         let events = Arc::new(Events::new(Arc::clone(&settings)));
         let account = Arc::new(AccountPage::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
+        let sign_out = Arc::new(sign_out::SignOutShared::new());
         let keymap = Arc::new(keymap::KeymapShared::new(
             keymap::platform_style(),
             Arc::clone(&settings),
@@ -160,12 +164,17 @@ impl<P> Core<P> {
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
                 Arc::clone(&account),
+                Arc::clone(&sign_out),
             )),
             calls: Arc::new(CallShared::with_events(
                 Arc::clone(&events),
                 Some(Arc::clone(&calls_page)),
             )),
-            encryption: Arc::new(EncryptionShared::new(Arc::clone(&account))),
+            encryption: Arc::new(EncryptionShared::new(
+                Arc::clone(&account),
+                Arc::clone(&sign_out),
+            )),
+            sign_out,
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
@@ -360,6 +369,26 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 ))
             }
         }
+    }
+
+    fn sign_out_card(&self) -> &Observable<Option<SignOutVm>> {
+        self.sign_out.vm()
+    }
+
+    fn ask_sign_out(&self) {
+        self.sign_out.open();
+    }
+
+    fn keep_session(&self) {
+        self.sign_out.keep();
+    }
+
+    fn confirm_sign_out(&self, now: Duration) -> SignOutStep {
+        self.sign_out.confirm(now, &self.calls.vm().snapshot())
+    }
+
+    fn poll_sign_out(&self, now: Duration) -> SignOutStep {
+        self.sign_out.poll(now, &self.calls.vm().snapshot())
     }
 }
 impl<P: RoomsPort> DraftsApi for Core<P> {
