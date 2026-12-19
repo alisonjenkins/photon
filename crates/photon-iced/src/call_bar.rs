@@ -5,6 +5,7 @@ use iced::widget::{column, row, text};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::rooms::RoomRow;
 
+use crate::device_picker::DevicePickerMsg;
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
 
@@ -20,6 +21,8 @@ pub enum CallBarMsg {
     ToggleShare,
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
+    /// Turn "Follow active tab" on or off for the live share.
+    ToggleFollowTab,
 }
 
 /// Whether the call is up, so the control bar applies. While it is joining or leaving
@@ -74,6 +77,10 @@ pub fn view<'a>(call: &CallVm, open: Option<&RoomRow>) -> Element<'a, Message> {
                 },
                 CallBarMsg::ToggleCamera
             ),
+            focusable_button(
+                text("Devices"),
+                Message::DevicePicker(DevicePickerMsg::Open)
+            ),
             button(
                 if call.local_share.is_some() {
                     "Stop sharing"
@@ -90,6 +97,16 @@ pub fn view<'a>(call: &CallVm, open: Option<&RoomRow>) -> Element<'a, Message> {
             .is_some_and(|share| share.audio_can_change)
         {
             controls = controls.push(button("Share audio", CallBarMsg::NextShareAudio));
+        }
+        if let Some(share) = &call.local_share {
+            controls = controls.push(button(
+                if share.follow_active_tab {
+                    "Stop following tab"
+                } else {
+                    "Follow active tab"
+                },
+                CallBarMsg::ToggleFollowTab,
+            ));
         }
         bar = bar.push(controls.push(button("Leave", CallBarMsg::Leave)));
     }

@@ -13,10 +13,9 @@ use photon_api::ids::RoomId;
 use photon_api::parts::RoomRowParts;
 use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
 
-use super::rail::{RailEntry, RailSelection, rail_entries, rail_title, rail_unread, visible_rooms};
 use super::{RoomSelection, badge_count, room_list_shown};
 use crate::call::controls::ControlsStatus;
-use crate::client_bridge::{OpenRoomRequested, SessionShown};
+use crate::client_bridge::{ClientHandle, OpenRoomRequested, SessionShown};
 use crate::frontend::ShownCall;
 use crate::frontend::ShownRooms;
 use crate::ui::avatars::picture_of;
@@ -38,6 +37,7 @@ use crate::ui::style::{
 };
 use crate::ui::wheel_scroll::scroll_with_wheel;
 use bevy::text::FontWeight;
+use photon_api::navigation::{NavigationApi, RailEntry, RailItem};
 const PANEL: PanelSpec = layout::ROOM_LIST;
 
 /// The rail's width, the gap after it, and its icons.
@@ -425,11 +425,11 @@ fn spawn_call_members(rows: &mut ChildSpawnerCommands, room: &RowPieces) {
 
 /// What a rail icon shows: a symbol for People and Home, the space's initial otherwise, on a
 /// quiet fill; the chosen one is lit with the accent instead.
-fn rail_glyph(rooms: &[RoomRow], entry: &RailEntry) -> (String, Color) {
-    match entry {
+fn rail_glyph(item: &RailItem) -> (String, Color) {
+    match item.entry {
         RailEntry::People => ("@".to_owned(), SECONDARY_BUTTON),
         RailEntry::Home => ("#".to_owned(), SECONDARY_BUTTON),
-        RailEntry::Space(_) => (initial(&rail_title(rooms, entry)), SECONDARY_BUTTON),
+        RailEntry::Space(_) => (initial(&item.title), SECONDARY_BUTTON),
     }
 }
 
@@ -439,14 +439,10 @@ struct RailUnreadDot;
 
 /// One rail icon: a rounded square, lit with the accent and marked with a bar when chosen,
 /// with the entry's unread total in its corner.
-fn spawn_rail_icon(
-    rail: &mut ChildSpawnerCommands,
-    rooms: &[RoomRow],
-    entry: &RailEntry,
-    selected: bool,
-) {
-    let (glyph, colour) = rail_glyph(rooms, entry);
-    let unread = rail_unread(rooms, entry);
+fn spawn_rail_icon(rail: &mut ChildSpawnerCommands, item: &RailItem, selected: bool) {
+    let (glyph, colour) = rail_glyph(item);
+    let unread = item.unread;
+    let entry = &item.entry;
     let mut icon = rail.spawn((
         Node {
             width: px(RAIL_ICON),
@@ -477,10 +473,9 @@ fn spawn_rail_icon(
             text_font(size::BODY + 0.5, FontWeight::SEMIBOLD),
             TextColor(if selected { Color::WHITE } else { TEXT_2 }),
         ));
-        if let RailEntry::Space(id) = entry {
-            let space = rooms.iter().find(|room| room.id.as_str() == id);
+        if let RailEntry::Space(_) = entry {
             icon.spawn(picture_of(
-                space.and_then(|space| space.avatar.as_deref()),
+                item.avatar.as_deref(),
                 BorderRadius::all(px(10)),
             ));
         }
@@ -552,12 +547,10 @@ fn spawn_rail_icon(
 /// A click on a rail icon shows that entry's rooms.
 fn show_clicked_entry(
     entry: RailEntry,
-) -> impl FnMut(On<PointerClick>, ResMut<RailSelection>, ResMut<UiFocus>) {
-    move |_, mut rail, mut focus| {
+) -> impl FnMut(On<PointerClick>, Res<ClientHandle>, ResMut<UiFocus>) {
+    move |_, client, mut focus| {
         focus.stop = FocusStop::RoomList;
-        rail.set_if_neq(RailSelection {
-            entry: entry.clone(),
-        });
+        client.core().show_rail_entry(entry.clone());
     }
 }
 
@@ -567,19 +560,19 @@ fn rebuild_rail(
     mut commands: Commands,
     shown: Res<SessionShown>,
     mut rooms: ShownRooms,
-    rail: Res<RailSelection>,
     gear: Option<Res<GearIcon>>,
     container: Single<Entity, With<RailIcons>>,
 ) {
     let gear_changed = gear.as_ref().is_some_and(Res::is_changed);
     let rooms_changed = rooms.changed();
-    if !shown.is_changed() && !rooms_changed && !rail.is_changed() && !gear_changed {
+    if !shown.is_changed() && !rooms_changed && !gear_changed {
         return;
     }
     commands.entity(*container).despawn_children();
     commands.entity(*container).with_children(|icons| {
-        for entry in rail_entries(rooms.rows()) {
-            spawn_rail_icon(icons, rooms.rows(), &entry, entry == rail.entry);
+        let nav = rooms.nav();
+        for item in nav.rail.iter() {
+            spawn_rail_icon(icons, item, item.entry == nav.shown);
         }
         spawn_create_room_icon(icons);
         if let Some(user) = shown.user().filter(|_| shown.is_signed_in()) {
@@ -712,11 +705,11 @@ fn spawn_create_room_icon(rail: &mut ChildSpawnerCommands) {
 #[allow(clippy::needless_pass_by_value)]
 fn open_create_room(
     _: On<PointerClick>,
-    rail: Res<RailSelection>,
+    rooms: ShownRooms,
     mut start_dm: MessageWriter<OpenStartDmRequested>,
     mut create_room: MessageWriter<OpenCreateRoomRequested>,
 ) {
-    if rail.entry == RailEntry::People {
+    if rooms.nav().shown == RailEntry::People {
         start_dm.write(OpenStartDmRequested);
     } else {
         create_room.write(OpenCreateRoomRequested);
@@ -726,17 +719,13 @@ fn open_create_room(
 /// The heading names the rail entry: People, Home, or the space.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn retitle(
-    mut rooms: ShownRooms,
-    rail: Res<RailSelection>,
-    mut title: Single<&mut Text, With<ListTitle>>,
-) {
-    if !rooms.changed() && !rail.is_changed() {
+fn retitle(mut rooms: ShownRooms, mut title: Single<&mut Text, With<ListTitle>>) {
+    if !rooms.changed() {
         return;
     }
-    let wanted = rail_title(rooms.rows(), &rail.entry);
-    if title.0 != wanted {
-        title.0 = wanted;
+    let wanted = &rooms.nav().title;
+    if *title.0 != **wanted {
+        wanted.as_ref().clone_into(&mut title.0);
     }
 }
 
@@ -760,33 +749,24 @@ fn rebuild_rows(
     mut commands: Commands,
     mut rooms: ShownRooms,
     selection: Res<RoomSelection>,
-    rail: Res<RailSelection>,
     container: Single<Entity, With<RoomRows>>,
 ) {
-    if !rooms.changed() && !selection.is_changed() && !rail.is_changed() {
+    if !rooms.changed() && !selection.is_changed() {
         return;
     }
     // Rebuilt whole: the list is a few hundred short rows. Scrolling a long list needs
     // windowing, which comes with the focus work.
     commands.entity(*container).despawn_children();
-    let visible = visible_rooms(rooms.rows(), &rail.entry);
+    let visible = rooms.visible();
     commands.entity(*container).with_children(|rows| {
         if visible.is_empty() {
             let message = rooms.state().list_failure.as_ref().map_or_else(
                 || {
-                    if rooms.state().loaded {
-                        match rail.entry {
-                            RailEntry::People => strings::text(MessageId::NoDirectMessages),
-                            RailEntry::Home if rooms.rows().is_empty() => {
-                                strings::text(MessageId::NoRooms)
-                            }
-                            RailEntry::Home => strings::text(MessageId::EveryRoomInASpace),
-                            RailEntry::Space(_) => strings::text(MessageId::NoRoomsInSpace),
-                        }
-                    } else {
-                        strings::text(MessageId::LoadingRooms)
-                    }
-                    .to_owned()
+                    rooms
+                        .nav()
+                        .empty
+                        .map_or("", |message| strings::text(message))
+                        .to_owned()
                 },
                 ToString::to_string,
             );

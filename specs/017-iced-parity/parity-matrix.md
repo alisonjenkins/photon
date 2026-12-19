@@ -39,9 +39,9 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 11 | Mention counts and lit mentions | `ui/room_list` | API | part (no lit style) | T030 |
 | 12 | Room avatars | `ui/avatars` | Helper (`avatars`) + Port (media) | – | T014, T030 |
 | 13 | Who is in a room's call, on its row | `ui/room_list` | API (`RoomRow::call`) | – | T030 |
-| 14 | Spaces rail with badges | `ui/room_list/rail` | Helper (`rail`) | – | T015, T031 |
-| 15 | Room switcher card (Ctrl+K) | `ui/room_switcher` | Helper (`room_switcher`, `room_step`) | – | T015, T032 |
-| 16 | Next and previous room keys | `ui/keymap` | Helper (`room_step`) | – | T015, T032 |
+| 14 | Spaces rail with badges | `ui/room_list` | API (`NavigationApi`) | – | T015, T031 |
+| 15 | Room switcher card (Ctrl+K) | `ui/room_switcher` | API (`NavigationApi::switcher`) | – | T015, T032 |
+| 16 | Next and previous room keys | `ui/keymap` | API (`NavigationApi::step_room`) | – | T015, T032 |
 | 17 | Accept or decline an invite | `ui/invite` | API | – | T033 |
 | 18 | Create a room dialog | `ui/create_room` | API | – | T033 |
 | 19 | Start a DM dialog | `ui/start_dm` | API | – | T033 |
@@ -64,29 +64,29 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 31 | Arrival rise and channel-switch fade | `ui/timeline/arrive` | Bevy | – | look pass T093 (not in parity) |
 | 32 | Mention highlight in messages | `ui/timeline` | API (`mentions_me`) | – | T034 |
 | 33 | Quoted reply line | `ui/reply` | API (`quote`) + Helper (`reply_label`) | – | T016, T035 |
-| 34 | Reaction chips, press to toggle | `ui/timeline` | API | – | T035 |
+| 34 | Reaction chips, press to toggle | `ui/timeline` | API | done | T035 |
 | 35 | Edited mark | `ui/timeline` | API (`edited`) | – | T034 |
 | 36 | Sender avatars | `ui/avatars` | Helper + Port | – | T014, T034 |
 | 37 | Selectable text, copy | `ui/text_select` | Bevy | – | T037 (research R2) |
 | 38 | Links open; matrix.to links open rooms | `ui/links` | Helper (`links`) | – | T017, T037 |
 | 39 | Copy a message's permalink | `ui/links` | Helper (`links`) | – | T017, T037 |
-| 40 | Message hover bar (react, reply, thread, more) | `ui/timeline` | Bevy | – | T035 |
+| 40 | Message hover bar (react, reply, thread, more) | `ui/timeline` | Bevy | done | T035 |
 | 41 | Sync failure notice on the timeline | `ui/timeline` | API (`failure`) | – | T034 |
 
 ## Composer and message actions
 
 | # | Feature | Bevy module | Contract | iced | Task |
 |---|---------|-------------|----------|------|------|
-| 42 | Composer with drafts kept per room and thread | `ui/composer`, `ui/draft_sync` | API (drafts) | – | T038 |
-| 43 | Send text | `ui/composer` | API | part (test hook only) | T038 |
+| 42 | Composer with drafts kept per room and thread | `ui/composer`, `ui/draft_sync` | API (drafts) | done | T038 |
+| 43 | Send text | `ui/composer` | API | done | T038 |
 | 44 | IME input, selection, clipboard in the composer | `ui/composer` | Bevy (widget) | – | T038 (research R3) |
 | 45 | @mention picker with avatars | `ui/mentions` | API | – | T039 |
-| 46 | Reply to a message | `ui/reply` | API (`in_reply_to`) | – | T035 |
-| 47 | Edit a message (and Up edits the last one) | `ui/edit` | Port (`edit_message`) | – | T018, T040 |
-| 48 | Delete a message, after asking | `ui/delete` | API (`redact` + `CanRedact`) | – | T040 |
+| 46 | Reply to a message | `ui/reply` | API (`in_reply_to`) | done | T035 |
+| 47 | Edit a message (and Up edits the last one) | `ui/edit` | API (`edit` + `CanEdit`) | done | T018, T040 |
+| 48 | Delete a message, after asking | `ui/delete` | API (`redact` + `CanRedact`) | done | T040 |
 | 49 | Emoji picker with search, sections, recent | `ui/emoji_picker` | Helper (`recent_emoji`) + Bevy (grid) | – | T019, T041 |
-| 50 | Typing notices sent | `ui/typing` | API | – | T038 |
-| 51 | Threads: open, read, answer | `client_bridge` (thread) | Port (`open_thread`, `poll_thread`, `close_thread`) | – | T018, T042 |
+| 50 | Typing notices sent | `ui/typing` | API | done | T038 |
+| 51 | Threads: open, read, answer | `client_bridge` (thread) | API (`thread`, `open_thread`, `close_thread`) | done | T018, T042 |
 | 52 | Attach a file (file chooser) | `ui/attach` | Port (`send_file`) + Platform (portal) | – | T018, T020, T043 |
 | 53 | Paste a picture, preview, send | `ui/paste` | Port + Platform (clipboard) | – | T018, T020, T043 |
 | 54 | Pictures in messages | `ui/media` | Port (`fetch_media`) + Helper (`picture`) | – | T014, T044 |

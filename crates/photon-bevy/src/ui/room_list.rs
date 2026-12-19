@@ -5,21 +5,27 @@
 //! is dropped when the room goes away. The logic ([`RoomListPlugin`]) has no rendering; the
 //! view ([`RoomListViewPlugin`]) draws rows on a texture-backed panel.
 //!
-//! The spaces rail ([`rail`]) picks which rooms the list shows: People (direct messages),
-//! Home, or one space. Up and Down walk that slice; Ctrl+Up and Ctrl+Down walk the rail.
+//! The spaces rail picks which rooms the list shows: People (direct messages), Home, or one
+//! space. The core keeps which entry is shown (`NavigationApi`). Up and Down walk that slice;
+//! Ctrl+Up and Ctrl+Down walk the rail.
 //!
 //! Keys apply while the focus model ([`UiFocus`]) is on the room list. From anywhere, the
 //! keymap's room shortcuts (Alt+Up and Alt+Down, with Shift for unread rooms) open the room
-//! above or below the open one ([`step_room`]).
+//! above or below the open one (`NavigationApi::step_room`).
 
-pub mod rail;
 mod view;
+
+use std::sync::Arc;
+
+use photon_api::navigation::{NavVm, NavigationApi, RoomStep};
+use photon_api::rooms::RoomsApi;
 
 /// The Bevy GUI's room list as a [`RoomListView`]: it keeps what the core last showed it.
 #[derive(Debug, Default)]
 pub struct RoomListPanel {
     rows: Vec<RoomRow>,
     state: RoomsVm,
+    nav: Arc<NavVm>,
     generation: u64,
 }
 
@@ -39,6 +45,24 @@ impl RoomListPanel {
     #[must_use]
     pub const fn state(&self) -> &RoomsVm {
         &self.state
+    }
+
+    /// The rail and the slice of the list it shows, as the core last handed them over.
+    #[must_use]
+    pub fn nav(&self) -> &NavVm {
+        &self.nav
+    }
+
+    /// The rows the rail shows, in list order.
+    #[must_use]
+    pub fn visible(&self) -> Vec<&RoomRow> {
+        visible_rows(&self.rows, &self.nav)
+    }
+
+    /// Keep the core's rail. Shared, not copied.
+    pub fn show_nav(&mut self, nav: Arc<NavVm>) {
+        self.nav = nav;
+        self.generation = self.generation.wrapping_add(1);
     }
 
     /// Changes each time the core hands over a snapshot. Systems compare it with the one they
@@ -63,19 +87,15 @@ use photon_api::frontend::RoomListView;
 use photon_api::rooms::{RoomRow, RoomsVm};
 
 use crate::call::controls::ControlsStatus;
-use crate::client_bridge::{OpenRoomRequested, RoomOpenState, SessionShown};
-use crate::frontend::ShownRooms;
+use crate::client_bridge::{ClientHandle, OpenRoomRequested, SessionShown};
 use crate::frontend::{BevyFrontend, ShownCall};
-use crate::ui::call_bar::open_room_id;
 use crate::ui::call_bar::view_model;
 use crate::ui::fit::PlacedChat;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
-use rail::{RailSelection, rail_entries, rail_moved, visible_rooms};
 
 pub use photon_core::room_label::{badge_count, is_unread, row_label};
 pub use photon_core::room_panel::{call_member_names as call_names, room_list_shown};
-pub use photon_core::room_step::{RoomStep, step_room};
 pub use view::RoomListViewPlugin;
 
 /// A keyboard action on the room list.
@@ -112,15 +132,21 @@ pub fn moved_to<'a, R: std::borrow::Borrow<RoomRow>>(
             .iter()
             .position(|room| room.borrow().id.as_str() == id)
     });
-    let last = rooms.len().checked_sub(1)?;
-    let index = match (nav, current) {
+    let index = moved_index(rooms.len(), current, nav)?;
+    rooms.get(index).map(std::borrow::Borrow::borrow)
+}
+
+/// The index `nav` moves to from `current` in a list of `len`, as [`moved_to`] moves.
+#[must_use]
+pub fn moved_index(len: usize, current: Option<usize>, nav: RoomNav) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    Some(match (nav, current) {
         (RoomNav::Activate | RoomNav::RailUp | RoomNav::RailDown, _) => return None,
         (RoomNav::First, _) | (RoomNav::Down, None) => 0,
         (RoomNav::Last, _) | (RoomNav::Up, None) => last,
         (RoomNav::Down, Some(index)) => index.saturating_add(1).min(last),
         (RoomNav::Up, Some(index)) => index.saturating_sub(1),
-    };
-    rooms.get(index).map(std::borrow::Borrow::borrow)
+    })
 }
 
 /// The room shortcuts and the step each takes.
@@ -153,10 +179,8 @@ impl Plugin for RoomListPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<RoomNav>()
             .init_resource::<RoomSelection>()
-            .init_resource::<RoomOpenState>()
             .init_resource::<Keymap>()
             .add_message::<OpenRoomRequested>()
-            .init_resource::<RailSelection>()
             .init_resource::<BevyFrontend>()
             .init_resource::<ControlsStatus>()
             .init_resource::<OpenPanels>()
@@ -230,17 +254,29 @@ fn keys_to_nav(
     }
 }
 
+/// The rows `nav` shows, in list order.
+#[must_use]
+pub fn visible_rows<'a>(rows: &'a [RoomRow], nav: &NavVm) -> Vec<&'a RoomRow> {
+    nav.visible
+        .iter()
+        .filter_map(|id| rows.iter().find(|row| &row.id == id))
+        .collect()
+}
+
 /// The room shortcuts: open the room above or below the open one, in the list the rail shows.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn step_rooms(
     keys: Res<ButtonInput<KeyCode>>,
     keymap: Res<Keymap>,
-    (shown, panels, open): (Res<SessionShown>, Res<OpenPanels>, Res<RoomOpenState>),
-    (rooms, rail): (ShownRooms, Res<RailSelection>),
+    (shown, panels): (Res<SessionShown>, Res<OpenPanels>),
+    client: Option<Res<ClientHandle>>,
     mut selection: ResMut<RoomSelection>,
     mut opens: MessageWriter<OpenRoomRequested>,
 ) {
+    let Some(client) = client else {
+        return;
+    };
     if !shown.is_signed_in() || a_card_holds_the_keys(&panels) {
         return;
     }
@@ -250,12 +286,10 @@ fn step_rooms(
     else {
         return;
     };
-    let visible = visible_rooms(rooms.rows(), &rail.entry);
-    if let Some(room) = step_room(&visible, open_room_id(&open), step) {
-        tracing::debug!(?step, "room shortcut");
-        selection.room_id = Some(room.id.to_string());
+    if let Some(room) = client.core().step_room(step) {
+        selection.room_id = Some(room.to_string());
         opens.write(OpenRoomRequested {
-            room_id: room.id.to_string(),
+            room_id: room.to_string(),
         });
     }
 }
@@ -264,17 +298,19 @@ fn step_rooms(
 #[allow(clippy::needless_pass_by_value)]
 fn navigate(
     mut nav: MessageReader<RoomNav>,
-    rooms: ShownRooms,
-    mut rail: ResMut<RailSelection>,
+    client: Option<Res<ClientHandle>>,
     mut selection: ResMut<RoomSelection>,
     mut open: MessageWriter<OpenRoomRequested>,
 ) {
+    let Some(client) = client else {
+        nav.clear();
+        return;
+    };
+    let core = client.core();
     for action in nav.read() {
         match action {
             RoomNav::RailUp | RoomNav::RailDown => {
-                let down = *action == RoomNav::RailDown;
-                let next = rail_moved(&rail_entries(rooms.rows()), &rail.entry, down);
-                rail.set_if_neq(RailSelection { entry: next });
+                core.move_rail(*action == RoomNav::RailDown);
             }
             RoomNav::Activate => {
                 if let Some(id) = selection.room_id.clone() {
@@ -282,31 +318,24 @@ fn navigate(
                 }
             }
             RoomNav::Up | RoomNav::Down | RoomNav::First | RoomNav::Last => {
-                keep_in_view(rooms.rows(), &mut rail, &mut selection);
-                let visible = visible_rooms(rooms.rows(), &rail.entry);
+                let shown = core.navigation().snapshot();
+                keep_in_view(&shown, &mut selection);
+                let rows = core.room_list().snapshot();
+                let visible = visible_rows(&rows, &shown);
                 if let Some(room) = moved_to(&visible, selection.room_id.as_deref(), *action) {
                     selection.room_id = Some(room.id.to_string());
                 }
             }
         }
     }
-    keep_in_view(rooms.rows(), &mut rail, &mut selection);
+    keep_in_view(&core.navigation().snapshot(), &mut selection);
 }
 
-/// A space that left the rail falls back to Home, and a room the shown entry no longer holds
-/// cannot stay selected. Writes only on a change, so change detection stays quiet.
-fn keep_in_view(
-    rooms: &[RoomRow],
-    rail: &mut ResMut<RailSelection>,
-    selection: &mut ResMut<RoomSelection>,
-) {
-    if !rail_entries(rooms).contains(&rail.entry) {
-        rail.entry = rail::RailEntry::Home;
-    }
+/// A room the shown entry no longer holds cannot stay selected. Writes only on a change, so
+/// change detection stays quiet.
+fn keep_in_view(nav: &NavVm, selection: &mut ResMut<RoomSelection>) {
     if let Some(id) = &selection.room_id
-        && !visible_rooms(rooms, &rail.entry)
-            .iter()
-            .any(|room| room.id.as_str() == id)
+        && !nav.visible.iter().any(|room| room.as_str() == id)
     {
         selection.room_id = None;
     }

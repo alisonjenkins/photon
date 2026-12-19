@@ -18,6 +18,7 @@ use crate::call::CallArea;
 use crate::call_bar;
 use crate::cards;
 use crate::composer::ComposerArea;
+use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
 use crate::encryption::EncryptionArea;
 use crate::layout::{self, Areas};
@@ -26,6 +27,7 @@ use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
+use crate::share;
 use crate::shell::Message;
 use crate::sign_in::SignInArea;
 use crate::timeline::TimelineArea;
@@ -47,6 +49,7 @@ pub struct IcedFrontend {
     screen_share: Unbuilt,
     settings: SettingsArea,
     dialogs: DialogsArea,
+    devices: DevicePickerArea,
     notifications: NoticesArea,
     /// The room on screen, whose call presence and Join button the call area shows.
     open_room: Option<RoomId>,
@@ -72,6 +75,7 @@ impl IcedFrontend {
             screen_share: Unbuilt::default(),
             settings: SettingsArea::default(),
             dialogs: DialogsArea::default(),
+            devices: DevicePickerArea::default(),
             notifications: NoticesArea,
             keymap: Unbuilt::default(),
             profile: ProfileArea::default(),
@@ -147,6 +151,7 @@ impl IcedFrontend {
                 .into(),
             composer: self.composer_unless_invited(),
             stage: column![
+                share::view(self.call.vm()),
                 self.call.view(),
                 call_bar::view(self.call.vm(), self.call_room()),
             ]
@@ -163,6 +168,9 @@ impl IcedFrontend {
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
     fn top_card(&self) -> Option<Element<'_, Message>> {
+        if let Some(picker) = self.devices.view(self.call.vm()) {
+            return Some(picker);
+        }
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state());
         }
@@ -179,6 +187,11 @@ impl IcedFrontend {
     #[must_use]
     pub const fn profile_area(&self) -> &ProfileArea {
         &self.profile
+    }
+
+    /// The profile card, for the editor's own messages.
+    pub const fn profile_area_mut(&mut self) -> &mut ProfileArea {
+        &mut self.profile
     }
 
     /// The sync-lost banner, for the shell to feed.
@@ -209,6 +222,11 @@ impl IcedFrontend {
             return iced::widget::Space::new().into();
         }
         self.composer.view()
+    }
+
+    /// The device picker, for its own messages.
+    pub const fn device_picker_area(&mut self) -> &mut DevicePickerArea {
+        &mut self.devices
     }
 
     /// The create-room and start-chat dialogs.
@@ -358,7 +376,10 @@ impl Frontend for IcedFrontend {
             UserAction::JoinOrLeaveCall => control("call_bar.join_leave"),
             UserAction::ToggleMicrophone => control("call_bar.microphone"),
             UserAction::ToggleCamera => control("call_bar.camera"),
+            UserAction::PickDevice => control("call_bar.devices"),
             UserAction::ToggleScreenShare => control("call_bar.screen_share"),
+            UserAction::NextShareAudio => control("call_bar.share_audio"),
+            UserAction::FollowActiveTab => control("call_bar.follow_tab"),
             UserAction::StartVerification => control("encryption.start_verification"),
             UserAction::AnswerVerification => control("encryption.verification_step"),
             UserAction::SetUpRecovery => control("encryption.set_up"),
@@ -383,10 +404,7 @@ impl Frontend for IcedFrontend {
             | UserAction::CopyPermalink
             | UserAction::OpenLink
             | UserAction::LoadOlder
-            | UserAction::PickDevice
             | UserAction::ToggleObsShare
-            | UserAction::NextShareAudio
-            | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
             | UserAction::SaveDiagnostics
@@ -425,7 +443,10 @@ mod tests {
                 "JoinOrLeaveCall",
                 "ToggleMicrophone",
                 "ToggleCamera",
+                "PickDevice",
                 "ToggleScreenShare",
+                "NextShareAudio",
+                "FollowActiveTab",
                 "OpenProfile",
                 "StartVerification",
                 "AnswerVerification",

@@ -54,6 +54,7 @@ pub enum Operation {
     Members,
     Profile,
     MutualRooms,
+    SaveProfile,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -473,6 +474,34 @@ impl FakeClient {
             .ok_or_else(|| FakeError::UnknownUser {
                 user_id: user_id.to_owned(),
             })
+    }
+
+    /// Set the signed-in user's own profile field `key` to `value`, or remove it for `None`.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] without a session, or a failure scripted for
+    /// [`Operation::SaveProfile`].
+    #[allow(clippy::unused_async, reason = "async to match the real client's call")]
+    pub async fn save_own_profile_field(
+        &self,
+        key: &str,
+        value: Option<serde_json::Value>,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SaveProfile)?;
+        let user_id = Self::signed_in(&state, Operation::SaveProfile)?
+            .user_id
+            .clone();
+        let fields = state.profiles.entry(user_id).or_default();
+        match value {
+            Some(value) => {
+                fields.insert(key.to_owned(), value);
+            }
+            None => {
+                fields.remove(key);
+            }
+        }
+        Ok(())
     }
 
     /// The rooms, in the order they were added, whose members given with

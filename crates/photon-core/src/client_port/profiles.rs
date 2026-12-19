@@ -36,6 +36,21 @@ pub trait ProfilesPort {
         let _ = user_id;
         Box::pin(async { Ok(Vec::new()) })
     }
+
+    /// Set the signed-in user's own profile field `key` to `value`, or remove it for `None`.
+    /// The core checks the value first. Ports that cannot save profiles say so.
+    fn save_profile_field(
+        &self,
+        key: &'static str,
+        value: Option<Value>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (key, value);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Saving your profile",
+            })
+        })
+    }
 }
 
 impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
@@ -51,5 +66,13 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         user_id: String,
     ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
         (**self).mutual_rooms(user_id)
+    }
+
+    fn save_profile_field(
+        &self,
+        key: &'static str,
+        value: Option<Value>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).save_profile_field(key, value)
     }
 }
