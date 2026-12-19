@@ -104,12 +104,6 @@ impl ViewerArea {
         self.viewed.is_some()
     }
 
-    /// How far in the viewer is, as a multiple of the fitted picture.
-    #[must_use]
-    pub const fn scale(&self) -> f32 {
-        self.scale
-    }
-
     /// Take the timeline shown. Another room, or the shown picture leaving it, closes the
     /// viewer.
     pub fn show_timeline(&mut self, timeline: &TimelineVm) {
@@ -286,6 +280,14 @@ pub fn fit_within(natural: (u32, u32), area: Size) -> Size {
     Size::new((width * scale).round() as f32, (height * scale).round() as f32)
 }
 
+/// The size a picture `natural` pixels large is drawn at inside `area`, `scale` times its
+/// fitted size.
+#[must_use]
+pub fn zoomed_size(natural: (u32, u32), area: Size, scale: f32) -> Size {
+    let fitted = fit_within(natural, area);
+    Size::new(fitted.width * scale, fitted.height * scale)
+}
+
 /// The picture at `scale` times its fitted size, in a pane that scrolls both ways once it is
 /// larger than the card.
 fn zoomed<'a>(
@@ -295,10 +297,10 @@ fn zoomed<'a>(
 ) -> Element<'a, Message> {
     let handle = handle.clone();
     responsive(move |area| {
-        let fitted = fit_within(natural, area);
+        let drawn = zoomed_size(natural, area, scale);
         let picture = image(handle.clone())
-            .width(fitted.width * scale)
-            .height(fitted.height * scale);
+            .width(drawn.width)
+            .height(drawn.height);
         scrollable(container(picture).center_x(Fill))
             .direction(scrollable::Direction::Both {
                 vertical: scrollable::Scrollbar::default(),
@@ -323,6 +325,13 @@ mod tests {
         assert_eq!(fit_within((100, 50), area), Size::new(100.0, 50.0));
         assert_eq!(fit_within((0, 50), area), Size::ZERO);
         assert_eq!(fit_within((50, 0), area), Size::ZERO);
+    }
+
+    #[test]
+    fn zooming_scales_the_fitted_picture() {
+        let area = Size::new(400.0, 300.0);
+        assert_eq!(zoomed_size((800, 300), area, 1.0), Size::new(400.0, 150.0));
+        assert_eq!(zoomed_size((800, 300), area, 2.5), Size::new(1000.0, 375.0));
     }
 
     #[test]
