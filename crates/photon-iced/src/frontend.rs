@@ -10,10 +10,12 @@ use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
     RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
+use photon_api::strings::StringsApi;
 
 use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::cards;
+use crate::encryption::EncryptionArea;
 use crate::layout::{self, Areas};
 use crate::mentions::MentionPicker;
 use crate::rail::RailArea;
@@ -27,7 +29,7 @@ use crate::timeline::TimelineArea;
 type Unbuilt = Unsupported<NotYetBuilt>;
 
 /// The iced GUI: the latest view-model of every area it draws, for `view()` to render.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct IcedFrontend {
     banner: BannerArea,
     sign_in: SignInArea,
@@ -35,7 +37,7 @@ pub struct IcedFrontend {
     room_list: RoomListArea,
     timeline: TimelineArea,
     composer: Unbuilt,
-    encryption: Unbuilt,
+    encryption: EncryptionArea,
     call: CallArea,
     screen_share: Unbuilt,
     settings: SettingsArea,
@@ -46,9 +48,24 @@ pub struct IcedFrontend {
 }
 
 impl IcedFrontend {
+    /// A GUI that shows the on-screen text of the core `S`.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new<S: StringsApi>() -> Self {
+        Self {
+            banner: BannerArea::default(),
+            sign_in: SignInArea::default(),
+            rail: RailArea,
+            room_list: RoomListArea::default(),
+            timeline: TimelineArea::default(),
+            composer: Unbuilt::default(),
+            encryption: EncryptionArea::new(S::text),
+            call: CallArea::default(),
+            screen_share: Unbuilt::default(),
+            settings: SettingsArea::default(),
+            notifications: Unbuilt::default(),
+            keymap: Unbuilt::default(),
+            mentions: MentionPicker::default(),
+        }
     }
 
     /// The names of the areas this GUI does not draw yet, in window order.
@@ -123,6 +140,9 @@ impl IcedFrontend {
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
     fn top_card(&self) -> Option<Element<'_, Message>> {
+        if self.encryption.is_open() {
+            return Some(self.encryption.view());
+        }
         self.settings.is_open().then(|| self.settings.view())
     }
 
@@ -141,6 +161,11 @@ impl IcedFrontend {
         &mut self.mentions
     }
 
+    /// The encryption panel, for its own messages.
+    pub const fn encryption_area(&mut self) -> &mut EncryptionArea {
+        &mut self.encryption
+    }
+
     /// The sign-in area, for the form's own messages.
     pub const fn sign_in_area(&mut self) -> &mut SignInArea {
         &mut self.sign_in
@@ -152,7 +177,7 @@ impl Frontend for IcedFrontend {
     type RoomList = RoomListArea;
     type Timeline = TimelineArea;
     type Composer = Unbuilt;
-    type Encryption = Unbuilt;
+    type Encryption = EncryptionArea;
     type Call = CallArea;
     type ScreenShare = Unbuilt;
     type Settings = SettingsArea;
@@ -210,6 +235,10 @@ impl Frontend for IcedFrontend {
             UserAction::OpenRoom => control("room_list.row"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
+            UserAction::StartVerification => control("encryption.start_verification"),
+            UserAction::AnswerVerification => control("encryption.verification_step"),
+            UserAction::SetUpRecovery => control("encryption.set_up"),
+            UserAction::RestoreRecovery => control("encryption.restore"),
             UserAction::SignOut
             | UserAction::NextRoom
             | UserAction::PreviousRoom
@@ -246,10 +275,6 @@ impl Frontend for IcedFrontend {
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
-            | UserAction::StartVerification
-            | UserAction::AnswerVerification
-            | UserAction::SetUpRecovery
-            | UserAction::RestoreRecovery
             | UserAction::SaveDiagnostics
             | UserAction::ShowShortcuts => WayIn::declined::<NotYetBuilt>(),
         }
@@ -276,6 +301,10 @@ mod tests {
                 "SignInSso",
                 "CancelSignIn",
                 "OpenRoom",
+                "StartVerification",
+                "AnswerVerification",
+                "SetUpRecovery",
+                "RestoreRecovery",
                 "OpenSettings",
                 "EditSetting"
             ]
