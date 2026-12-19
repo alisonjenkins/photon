@@ -47,6 +47,13 @@ impl CallArea {
         self.stage.update(message)
     }
 
+    /// Whether a call is held (joining, in it, reconnecting, failed or leaving), so the
+    /// window makes room for the stage.
+    #[must_use]
+    pub fn held(&self) -> bool {
+        self.call.status != CallStatus::Idle
+    }
+
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         let mut area = column![text(status_line(&self.call.status))].spacing(4);

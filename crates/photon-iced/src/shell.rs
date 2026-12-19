@@ -424,11 +424,11 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             Message::OpenRoom(room) => {
-                self.gui.panels_area().update(PanelMsg::RoomPicked);
+                self.gui.panels_update(PanelMsg::RoomPicked);
                 self.open_room(room)
             }
             Message::Panels(message) => {
-                self.gui.panels_area().update(message);
+                self.gui.panels_update(message);
                 Task::none()
             }
             Message::Timeline(message) => self.timeline_message(message),
@@ -551,7 +551,7 @@ impl<C: PhotonCore> Shell<C> {
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
         } else if self.gui.panels().drawer_open() {
-            self.gui.panels_area().update(PanelMsg::CloseDrawer);
+            self.gui.panels_update(PanelMsg::CloseDrawer);
         } else {
             let _ = self.gui.timeline_area().update(TimelineMsg::CancelDelete);
         }

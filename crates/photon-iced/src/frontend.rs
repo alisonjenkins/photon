@@ -146,7 +146,7 @@ impl IcedFrontend {
                 .into(),
             composer: self.composer_unless_invited(),
             stage: self.call.view(),
-            place: self.panels.place(),
+            placed: self.panels.place(self.call.held()),
             settings: if card.is_some() {
                 iced::widget::Space::new().into()
             } else {
@@ -251,6 +251,18 @@ impl IcedFrontend {
     #[must_use]
     pub const fn panels(&self) -> &PanelsArea {
         &self.panels
+    }
+
+    /// Whether a call is held, so the panels make room for its stage.
+    #[must_use]
+    pub fn call_held(&self) -> bool {
+        self.call.held()
+    }
+
+    /// Apply a panels message, with the call as it stands.
+    pub fn panels_update(&mut self, message: crate::panels::PanelMsg) {
+        let held = self.call.held();
+        self.panels.update(message, held);
     }
 
     /// The sign-in area, for the form's own messages.
