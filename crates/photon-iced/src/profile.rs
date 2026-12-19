@@ -5,6 +5,7 @@
 //! server answers.
 
 use iced::Element;
+use iced::Widget as _;
 use iced::widget::{column, row, scrollable, text, text_input};
 use photon_api::frontend::ProfileView;
 use photon_api::profiles::{ProfileCardVm, ProfileEdit, ProfileSaveFailure, StatusVm};
@@ -183,35 +184,39 @@ impl ProfileArea {
         }
         let mut lines = column![text(card.title.as_ref()).size(22)].spacing(6);
         if card.title.as_ref() != card.user.as_str() {
-            lines = lines.push(text(card.user.as_str()).size(12));
+            lines = lines.push(text(card.user.as_str()).size(12).boxed());
         }
         if let Some(pronouns) = &card.pronouns {
             lines = lines.push(text(pronouns.as_ref()).size(12));
         }
         if let Some(name) = &card.also_known_as {
-            lines = lines.push(text(format!("Also known as {name}")).size(12));
+            lines = lines.push(text(format!("Also known as {name}")).size(12).boxed());
         }
         if card.is_me {
-            lines = lines.push(text("This is you").size(12));
+            lines = lines.push(text("This is you").size(12).boxed());
         }
         if let Some(status) = card.status.as_ref().and_then(status_line) {
-            lines = lines.push(text(status));
+            lines = lines.push(text(status).boxed());
         }
         if let Some(about) = &card.about {
-            lines = lines.push(column![text("About me").size(14), text(about.as_ref())].spacing(2));
+            lines = lines.push(
+                column![text("About me").size(14), text(about.as_ref())]
+                    .spacing(2)
+                    .boxed(),
+            );
         }
         if let Some(zone) = &card.time_zone {
-            lines = lines.push(text(format!("Time zone: {zone}")).size(12));
+            lines = lines.push(text(format!("Time zone: {zone}")).size(12).boxed());
         }
         if !card.mutual_rooms.is_empty() {
             let rooms = card.mutual_rooms.iter().fold(
                 column![text("Rooms in common").size(14)].spacing(2),
-                |rooms, room| rooms.push(text(room.name.as_ref()).size(12)),
+                |rooms, room| rooms.push(text(room.name.as_ref()).size(12).boxed()),
             );
-            lines = lines.push(rooms);
+            lines = lines.push(rooms.boxed());
         }
         if card.loading {
-            lines = lines.push(text("Loading profile…").size(12));
+            lines = lines.push(text("Loading profile…").size(12).boxed());
         }
         let close = focusable_button(text("Close profile"), Message::CloseProfile);
         let buttons = if card.is_me {
@@ -223,13 +228,18 @@ impl ProfileArea {
         } else {
             row![close]
         };
-        Some(scrollable(column![lines, buttons].spacing(12).padding(16).width(360)).into())
+        Some(scrollable(column![lines, buttons].spacing(12).padding(16).width(360)).boxed())
     }
 }
 
 /// The editor: each field, and Save and Cancel.
 fn editor(draft: &Draft) -> Element<'_, Message> {
-    let field = |label: &'static str, hint: &'static str, field: EditField, value: &str| {
+    fn field<'a>(
+        label: &'static str,
+        hint: &'static str,
+        field: EditField,
+        value: &'a str,
+    ) -> Element<'a, Message> {
         column![
             text(label).size(14),
             text_input(hint, value)
@@ -237,7 +247,8 @@ fn editor(draft: &Draft) -> Element<'_, Message> {
                 .on_submit(Message::Profile(ProfileMsg::Save)),
         ]
         .spacing(2)
-    };
+        .boxed()
+    }
     let typed = &draft.typed;
     let mut form = column![
         text("Edit profile").size(20),
@@ -269,12 +280,12 @@ fn editor(draft: &Draft) -> Element<'_, Message> {
     ]
     .spacing(8);
     if draft.saving {
-        form = form.push(text("Saving…").size(12));
+        form = form.push(text("Saving…").size(12).boxed());
     }
     if let Some(failure) = &draft.failure {
-        form = form.push(text(failure.as_str()).size(12));
+        form = form.push(text(failure.as_str()).size(12).boxed());
     }
-    scrollable(form.padding(16).width(360)).into()
+    scrollable(form.padding(16).width(360)).boxed()
 }
 
 /// A status as one line: its emoji, then its text, whichever are set.
