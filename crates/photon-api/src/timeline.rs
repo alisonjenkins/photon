@@ -493,6 +493,70 @@ pub struct TimelineVm {
     pub new_messages: usize,
     pub failure: Option<TimelineFailure>,
     pub outgoing: OutgoingStatus,
+    /// Runs of room notices to show folded under one summary line, in row order.
+    pub folds: Arc<[NoticeFold]>,
+}
+
+/// A run of room notices, all on one day, that a GUI shows as one summary line, such as
+/// "Lace joined, rodji left and 3 more", until the person opens it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct NoticeFold {
+    /// The id of the run's first row, which also names the fold.
+    pub first: Arc<str>,
+    /// How many rows the run holds, from `first` on.
+    pub len: usize,
+    pub summary: Arc<str>,
+}
+
+// The summary holds names and room details, which are not for logs.
+impl fmt::Debug for NoticeFold {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NoticeFold")
+            .field("first", &self.first)
+            .field("len", &self.len)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One entry of a timeline once its notice runs are folded.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Folded<'a, R> {
+    Row(&'a R),
+    /// A fold's summary; when `open`, the run's rows follow it.
+    Fold { fold: &'a NoticeFold, open: bool },
+}
+
+/// `rows` laid out with each of `folds` standing for the rows it holds.
+///
+/// A fold's rows are left out unless `is_open` says the person opened it. `id` reads a row's
+/// id. A fold whose first row is missing, or that runs past the end, is drawn as plain rows.
+pub fn folded<'a, R>(
+    rows: &'a [R],
+    id: impl Fn(&R) -> &str,
+    folds: &'a [NoticeFold],
+    is_open: impl Fn(&str) -> bool,
+) -> Vec<Folded<'a, R>> {
+    let mut out = Vec::with_capacity(rows.len());
+    let mut at = 0;
+    while let Some(row) = rows.get(at) {
+        let fold = folds
+            .iter()
+            .find(|fold| *fold.first == *id(row))
+            .filter(|fold| fold.len > 0 && at.saturating_add(fold.len) <= rows.len());
+        let Some(fold) = fold else {
+            out.push(Folded::Row(row));
+            at = at.saturating_add(1);
+            continue;
+        };
+        let open = is_open(&fold.first);
+        out.push(Folded::Fold { fold, open });
+        let end = at.saturating_add(fold.len);
+        if open {
+            out.extend(rows.get(at..end).unwrap_or_default().iter().map(Folded::Row));
+        }
+        at = end;
+    }
+    out
 }
 
 // Names of people typing are not for logs.
@@ -511,6 +575,7 @@ impl fmt::Debug for TimelineVm {
             .field("new_messages", &self.new_messages)
             .field("failure", &self.failure)
             .field("outgoing", &self.outgoing)
+            .field("folds", &self.folds.len())
             .finish()
     }
 }
@@ -545,6 +610,54 @@ pub enum NotificationKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fold(first: &str, len: usize) -> NoticeFold {
+        NoticeFold {
+            first: first.into(),
+            len,
+            summary: "Lace joined and 2 more".into(),
+        }
+    }
+
+    fn keys(entries: &[Folded<'_, &str>]) -> Vec<String> {
+        entries
+            .iter()
+            .map(|entry| match entry {
+                Folded::Row(row) => (**row).to_owned(),
+                Folded::Fold { fold, open } => format!("fold({}, open={open})", fold.first),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_closed_fold_stands_for_its_rows_and_an_open_one_shows_them() {
+        let rows = ["m0", "s0", "s1", "s2", "m1"];
+        let folds = [fold("s0", 3)];
+        let closed = folded(&rows, |row| row, &folds, |_| false);
+        assert_eq!(keys(&closed), ["m0", "fold(s0, open=false)", "m1"]);
+        let open = folded(&rows, |row| row, &folds, |key| key == "s0");
+        assert_eq!(
+            keys(&open),
+            ["m0", "fold(s0, open=true)", "s0", "s1", "s2", "m1"]
+        );
+    }
+
+    #[test]
+    fn a_fold_that_does_not_fit_the_rows_is_left_out() {
+        let rows = ["m0", "s0", "s1"];
+        let folds = [fold("s0", 3), fold("gone", 1), fold("m0", 0)];
+        assert_eq!(
+            keys(&folded(&rows, |row| row, &folds, |_| false)),
+            ["m0", "s0", "s1"]
+        );
+    }
+
+    #[test]
+    fn a_fold_keeps_its_summary_out_of_logs() {
+        let logged = format!("{:?}", fold("s0", 3));
+        assert!(!logged.contains("Lace"), "{logged}");
+        assert!(logged.contains("s0") && logged.contains("len: 3"), "{logged}");
+    }
 
     fn row(body: &str) -> TimelineRow {
         TimelineRow {

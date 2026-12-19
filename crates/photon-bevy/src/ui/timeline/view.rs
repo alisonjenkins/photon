@@ -2,6 +2,7 @@
 //! card over the backdrop. Needs the render plugins.
 
 use photon_api::strings::MessageId;
+use photon_api::timeline::{Folded, folded};
 use photon_core::strings;
 use std::collections::{HashMap, HashSet};
 
@@ -16,7 +17,7 @@ use elementium_client::Media;
 use super::arrive::{Arrive, ArrivePlugin};
 use super::history::{kept_from_bottom, near_top, prepended};
 use super::{
-    Attachment, Folded, RowKind, ThreadLink, TimelineRow, TimelineView, fold_state_runs,
+    Attachment, RowKind, ThreadLink, TimelineRow, TimelineView,
     format_size, heading, image_box, note, starts_group,
 };
 use crate::call::CallJoinRequested;
@@ -1859,7 +1860,13 @@ fn rebuild_rows(
             .rev()
             .find(|row| row.kind == RowKind::Call)
             .map(|row| row.id.as_str());
-        for entry in fold_state_runs(&view.rows, &folds.0) {
+        let entries = folded(
+            &view.rows,
+            |row| row.id.as_str(),
+            &view.folds,
+            |key| folds.0.contains(key),
+        );
+        for entry in entries {
             match entry {
                 Folded::Row(row) => {
                     if let Some(day) = &row.day {
@@ -1881,7 +1888,8 @@ fn rebuild_rows(
                     drawn.push((row.id.clone(), entity));
                     previous = Some(row);
                 }
-                Folded::Fold { key, summary, open } => {
+                Folded::Fold { fold, open } => {
+                    let key = &*fold.first;
                     let first = view.rows.iter().find(|row| row.id == key);
                     if let Some(day) = first.and_then(|row| row.day.as_ref()) {
                         drawn.push((format!("day:{day}"), spawn_day_divider(rows, day)));
@@ -1891,10 +1899,10 @@ fn rebuild_rows(
                     }
                     drawn.push((
                         format!("fold:{key}"),
-                        spawn_fold(rows, &key, &summary, open),
+                        spawn_fold(rows, key, &fold.summary, open),
                     ));
                     // The row after a fold opens a new group, as after any notice.
-                    previous = view.rows.iter().find(|row| row.id == key);
+                    previous = first;
                 }
             }
         }
