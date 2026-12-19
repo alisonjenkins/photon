@@ -9,6 +9,7 @@ use photon_api::Frontend;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::calls::CallVm;
 use photon_api::keymap::Action as Chord;
+use photon_api::navigation::NavVm;
 use photon_api::profiles::ProfileCardVm;
 use photon_api::rooms::{RoomRow, RoomsVm};
 use photon_api::settings::Page;
@@ -146,6 +147,18 @@ impl ShownRooms<'_, '_> {
     #[must_use]
     pub fn state(&self) -> &RoomsVm {
         self.gui.room_list.state()
+    }
+
+    /// The rail and the slice of the list it shows.
+    #[must_use]
+    pub fn nav(&self) -> &NavVm {
+        self.gui.room_list.nav()
+    }
+
+    /// The rows the rail shows, in list order.
+    #[must_use]
+    pub fn visible(&self) -> Vec<&RoomRow> {
+        self.gui.room_list.visible()
     }
 
     /// The row of the room with this id, if the list holds it.

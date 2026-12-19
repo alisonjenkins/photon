@@ -11,6 +11,7 @@ use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::keymap::KeymapApi;
 use crate::media::MediaApi;
+use crate::navigation::NavigationApi;
 use crate::profiles::ProfilesApi;
 use crate::rooms::RoomsApi;
 use crate::session::SessionApi;
@@ -37,6 +38,7 @@ pub trait PhotonCore:
     private::Sealed
     + SessionApi
     + RoomsApi
+    + NavigationApi
     + TimelineApi
     + DraftsApi
     + EncryptionApi
@@ -57,6 +59,7 @@ impl<T> PhotonCore for T where
     T: private::Sealed
         + SessionApi
         + RoomsApi
+        + NavigationApi
         + TimelineApi
         + DraftsApi
         + EncryptionApi
@@ -168,6 +171,19 @@ mod tests {
             _: bool,
         ) -> BoxFuture<Result<(), RoomsFailure>> {
             unimplemented!()
+        }
+    }
+    impl crate::navigation::NavigationApi for Fake {
+        fn navigation(&self) -> &crate::Observable<crate::navigation::NavVm> {
+            unimplemented!()
+        }
+        fn show_rail_entry(&self, _: crate::navigation::RailEntry) {}
+        fn move_rail(&self, _: bool) {}
+        fn step_room(&self, _: crate::navigation::RoomStep) -> Option<RoomId> {
+            None
+        }
+        fn switcher(&self) -> crate::navigation::SwitcherVm {
+            crate::navigation::SwitcherVm::default()
         }
     }
     impl TimelineApi for Fake {

@@ -48,9 +48,7 @@ crates/photon-bevy/src/ui/recovery.rs
 crates/photon-bevy/src/ui/recovery/view.rs
 crates/photon-bevy/src/ui/reply.rs
 crates/photon-bevy/src/ui/room_list.rs
-crates/photon-bevy/src/ui/room_list/rail.rs
 crates/photon-bevy/src/ui/room_list/view.rs
-crates/photon-bevy/src/ui/room_switcher.rs
 crates/photon-bevy/src/ui/share_window/windows.rs
 crates/photon-bevy/src/ui/sign_in.rs
 crates/photon-bevy/src/ui/sign_in/view.rs

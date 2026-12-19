@@ -45,6 +45,26 @@ note: required by a bound in `PhotonCore`
    |     + ProfilesApi
    |       ^^^^^^^^^^^ required by this bound in `PhotonCore`
 
+error[E0277]: the trait bound `Gui: NavigationApi` is not satisfied
+  --> tests/ui/gui_implements_core.rs:63:21
+   |
+63 | impl PhotonCore for Gui {}
+   |                     ^^^ unsatisfied trait bound
+   |
+help: the trait `NavigationApi` is not implemented for `Gui`
+  --> tests/ui/gui_implements_core.rs:24:1
+   |
+24 | struct Gui;
+   | ^^^^^^^^^^
+note: required by a bound in `PhotonCore`
+  --> src/core_api.rs
+   |
+   | pub trait PhotonCore:
+   |           ---------- required by a bound in this trait
+...
+   |     + NavigationApi
+   |       ^^^^^^^^^^^^^ required by this bound in `PhotonCore`
+
 error[E0277]: the trait bound `Gui: photon_api::core_api::private::Sealed` is not satisfied
   --> tests/ui/gui_implements_core.rs:74:21
    |
