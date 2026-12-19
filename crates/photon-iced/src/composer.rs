@@ -221,7 +221,7 @@ pub fn outgoing(text: &str, mentions: Vec<MentionSpan>) -> Option<OutgoingMessag
         .map(|span| MentionSpan {
             start: span.start.saturating_sub(offset),
             end: span.end.saturating_sub(offset),
-            user: span.user,
+            target: span.target,
         })
         .collect();
     Some(OutgoingMessage {
@@ -428,7 +428,7 @@ mod tests {
         let span = |start, end| MentionSpan {
             start,
             end,
-            user: bob.clone(),
+            target: photon_api::drafts::MentionTarget::User(bob.clone()),
         };
         assert_eq!(
             outgoing("  hi Bob \n", vec![span(5, 8), span(0, 1)]),

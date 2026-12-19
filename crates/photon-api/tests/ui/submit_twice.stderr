@@ -1,0 +1,27 @@
+error[E0308]: mismatched types
+  --> tests/ui/submit_twice.rs:20:23
+   |
+20 |     drop(vault.opened(gate, session));
+   |                ------ ^^^^ expected `Vault<Open>`, found `Vault<Asking>`
+   |                |
+   |                arguments to this method are incorrect
+   |
+   = note: expected struct `photon_api::vault::Vault<photon_api::vault::Open>`
+              found struct `photon_api::vault::Vault<photon_api::vault::Asking>`
+note: method defined here
+  --> src/vault.rs
+   |
+   |     fn opened(&self, _: Vault<Open>, session: Session<SignedOut>) -> BoxFuture<SessionSlot> {
+   |        ^^^^^^
+
+error[E0382]: use of moved value: `gate`
+  --> tests/ui/submit_twice.rs:13:9
+   |
+ 6 | fn submit_twice<V: VaultApi>(vault: &V, gate: Vault<Asking>) {
+   |                                         ---- move occurs because `gate` has type `photon_api::vault::Vault<photon_api::vault::Asking>`, which does not implement the `Copy` trait
+ 7 |     drop(vault.submit(
+ 8 |         gate,
+   |         ---- value moved here
+...
+13 |         gate,
+   |         ^^^^ value used here after move
