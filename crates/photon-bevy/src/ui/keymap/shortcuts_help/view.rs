@@ -5,9 +5,9 @@ use bevy::prelude::*;
 use bevy::ui::UiTargetCamera;
 use bevy::ui_widgets::{Activate, Button};
 
-use super::{HelpRow, ShortcutsHelpOpen, ToggleShortcutsHelp, sections};
+use super::{ShortcutsHelpOpen, ToggleShortcutsHelp};
 use crate::ui::fit::FitToView;
-use crate::ui::keymap::{Keymap, Shortcut, ShortcutGroup, group_title};
+use crate::ui::keymap::{HelpRow, HelpSection, Keymap, Shortcut, ShortcutGroup};
 use crate::ui::layout::OVERLAY_Z;
 use crate::ui::panel::{Panel, PanelLook, PanelQuad, PanelSpec, spawn_panel_with};
 use crate::ui::style::{
@@ -174,11 +174,7 @@ fn spawn_row(column: &mut ChildSpawnerCommands, row: &HelpRow) {
         });
 }
 
-fn spawn_column(
-    parent: &mut ChildSpawnerCommands,
-    sections: &[(ShortcutGroup, Vec<HelpRow>)],
-    left: bool,
-) {
+fn spawn_column(parent: &mut ChildSpawnerCommands, sections: &[HelpSection], left: bool) {
     parent
         .spawn(Node {
             flex_direction: FlexDirection::Column,
@@ -188,12 +184,12 @@ fn spawn_column(
             ..default()
         })
         .with_children(|column| {
-            for (group, rows) in sections {
-                if LEFT.contains(group) != left {
+            for section in sections {
+                if LEFT.contains(&section.group) != left {
                     continue;
                 }
                 column.spawn((
-                    Text::new(group_title(*group)),
+                    Text::new(section.title),
                     text_font(HEADING_FONT, FontWeight::SEMIBOLD),
                     TextColor(MUTED_TEXT),
                     Node {
@@ -201,7 +197,7 @@ fn spawn_column(
                         ..default()
                     },
                 ));
-                for row in rows {
+                for row in section.rows.iter() {
                     spawn_row(column, row);
                 }
             }
@@ -220,14 +216,14 @@ fn fill_columns(
     if !keymap.is_changed() && added.is_empty() {
         return;
     }
-    let sections = sections(&keymap);
+    let sections = &keymap.help;
     for entity in &columns {
         commands
             .entity(entity)
             .despawn_children()
             .with_children(|parent| {
-                spawn_column(parent, &sections, true);
-                spawn_column(parent, &sections, false);
+                spawn_column(parent, sections, true);
+                spawn_column(parent, sections, false);
             });
     }
     let wanted = hint(&keymap);
@@ -263,9 +259,9 @@ mod tests {
 
     #[test]
     fn the_hint_names_the_chord_that_closes_the_card() {
-        let mut keymap = Keymap::with_style(ModifierStyle::Pc);
+        let keymap = Keymap::with_style(ModifierStyle::Pc);
         assert_eq!(hint(&keymap), "Ctrl+/ or Esc closes this card.");
-        keymap.rebind(Shortcut::ShortcutsHelp, None).ok();
+        let keymap = keymap.without(Shortcut::ShortcutsHelp);
         assert_eq!(hint(&keymap), "Esc closes this card.");
     }
 }

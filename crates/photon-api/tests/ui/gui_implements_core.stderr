@@ -26,9 +26,9 @@ error[E0046]: not all trait items implemented, missing: `start_screen_share`, `s
    = help: implement the missing item: `fn watch_share(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>, _: &UserId, _: bool) { todo!() }`
 
 error[E0277]: the trait bound `Gui: ProfilesApi` is not satisfied
-  --> tests/ui/gui_implements_core.rs:63:21
+  --> tests/ui/gui_implements_core.rs:74:21
    |
-63 | impl PhotonCore for Gui {}
+74 | impl PhotonCore for Gui {}
    |                     ^^^ unsatisfied trait bound
    |
 help: the trait `ProfilesApi` is not implemented for `Gui`
@@ -46,9 +46,9 @@ note: required by a bound in `PhotonCore`
    |       ^^^^^^^^^^^ required by this bound in `PhotonCore`
 
 error[E0277]: the trait bound `Gui: photon_api::core_api::private::Sealed` is not satisfied
-  --> tests/ui/gui_implements_core.rs:63:21
+  --> tests/ui/gui_implements_core.rs:74:21
    |
-63 | impl PhotonCore for Gui {}
+74 | impl PhotonCore for Gui {}
    |                     ^^^ unsatisfied trait bound
    |
 help: the trait `photon_api::core_api::private::Sealed` is not implemented for `Gui`
