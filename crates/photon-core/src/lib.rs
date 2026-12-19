@@ -71,7 +71,7 @@ use photon_api::drafts::{
 };
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
-use photon_api::profiles::{ProfileCardVm, ProfilesApi};
+use photon_api::profiles::{ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi};
 use photon_api::sealed::Sealed;
 use photon_api::session::{
     BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionState,
@@ -96,7 +96,7 @@ use settings::sections::sounds as sounds_page;
 use settings::sections::telemetry as telemetry_page;
 use tracing::Instrument;
 
-use crate::client_port::{CallsPort, ProfilesPort, RoomsPort, SessionPort};
+use crate::client_port::{CallsPort, ClientPortError, ProfilesPort, RoomsPort, SessionPort};
 
 /// The pages whose values the core itself reads: whether notices and sounds go out.
 fn register_core_pages(settings: &SettingsService) {
@@ -662,6 +662,43 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
     #[tracing::instrument(name = "profile.close", skip_all)]
     fn close_profile(&self) {
         self.profiles.close();
+    }
+
+    #[tracing::instrument(name = "profile.save", skip_all)]
+    fn save_profile(
+        &self,
+        session: &Session<SignedIn>,
+        edit: ProfileEdit,
+    ) -> BoxFuture<Result<(), ProfileSaveFailure>> {
+        let (key, value) = match profile::field_for(edit) {
+            Ok(field) => field,
+            Err(failure) => return Box::pin(async move { Err(failure) }),
+        };
+        let own = session.user().user_id.clone();
+        let save = self.port.save_profile_field(key, value);
+        // Lazy: it asks the server only if awaited, once the save is through.
+        let reload = self.port.fetch_profile(own.as_str().to_owned());
+        let shared = Arc::clone(&self.profiles);
+        Box::pin(
+            async move {
+                save.await.map_err(|error| match error {
+                    ClientPortError::Unsupported { .. } => ProfileSaveFailure::Unsupported,
+                    ClientPortError::NotSignedIn | ClientPortError::SessionEnded => {
+                        ProfileSaveFailure::NotSignedIn
+                    }
+                    other => ProfileSaveFailure::Failed {
+                        reason: other.to_string(),
+                    },
+                })?;
+                tracing::info!(key, "profile field saved");
+                if let Some(generation) = shared.own_changed(&own) {
+                    let answer = reload.await;
+                    shared.profile_arrived(generation, &own, answer, web_time::Instant::now());
+                }
+                Ok(())
+            }
+            .instrument(tracing::info_span!("profile.save.send")),
+        )
     }
 }
 impl<P> StringsApi for Core<P> {
