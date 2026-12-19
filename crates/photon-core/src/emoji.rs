@@ -1,0 +1,316 @@
+//! The emoji picker's data (spec 017 T019), served through `EmojiApi`.
+//!
+//! What a search finds, every emoji by category, and the emoji reacted with most recently,
+//! kept between launches in a file the wiring names ([`crate::Core::with_recent_emoji_file`]).
+
+use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
+
+use emojis::{Emoji, Group};
+use photon_api::emoji::{EmojiCell, EmojiRun, EmojiSection, EmojiVm};
+
+use crate::recent_emoji;
+
+/// How many recent emoji the picker keeps: two rows of ten.
+pub const KEPT: usize = 20;
+
+/// The section of Unicode's category `group`.
+#[must_use]
+pub const fn section_of(group: Group) -> EmojiSection {
+    match group {
+        Group::SmileysAndEmotion => EmojiSection::Smileys,
+        Group::PeopleAndBody => EmojiSection::People,
+        Group::AnimalsAndNature => EmojiSection::Animals,
+        Group::FoodAndDrink => EmojiSection::Food,
+        Group::TravelAndPlaces => EmojiSection::Travel,
+        Group::Activities => EmojiSection::Activities,
+        Group::Objects => EmojiSection::Objects,
+        Group::Symbols => EmojiSection::Symbols,
+        Group::Flags => EmojiSection::Flags,
+    }
+}
+
+fn cell(emoji: &'static Emoji) -> EmojiCell {
+    EmojiCell {
+        glyph: emoji.as_str(),
+        name: emoji.name(),
+        shortcode: emoji.shortcode(),
+        category: section_of(emoji.group()),
+    }
+}
+
+/// Every emoji whose name or shortcodes hold each word of `query`, best first.
+///
+/// Those with a word that starts with the query's first word come first, both halves in
+/// Unicode's order. An empty query is every emoji; an emoji typed as the query is that emoji.
+/// Skin-tone variants are left out.
+#[must_use]
+pub fn search(query: &str) -> Vec<&'static Emoji> {
+    if let Some(emoji) = emojis::get(query.trim()) {
+        return vec![emoji];
+    }
+    let terms: Vec<String> = query
+        .split_whitespace()
+        .map(|term| term.trim_matches(':').to_lowercase())
+        .filter(|term| !term.is_empty())
+        .collect();
+    let Some(first) = terms.first() else {
+        return emojis::iter().collect();
+    };
+    let mut found: Vec<(bool, &'static Emoji)> = emojis::iter()
+        .filter_map(|emoji| {
+            let name = emoji.name().to_lowercase();
+            let words = || {
+                name.split(|c: char| !c.is_alphanumeric())
+                    .chain(emoji.shortcodes())
+                    .filter(|word| !word.is_empty())
+            };
+            let holds = |term: &String| {
+                name.contains(term.as_str())
+                    || emoji.shortcodes().any(|code| code.contains(term.as_str()))
+            };
+            terms.iter().all(holds).then(|| {
+                let starts = words().any(|word| word.starts_with(first.as_str()));
+                (starts, emoji)
+            })
+        })
+        .collect();
+    found.sort_by_key(|(starts, _)| !starts);
+    found.into_iter().map(|(_, emoji)| emoji).collect()
+}
+
+/// The `recent` emoji, then every emoji by category in Unicode's order.
+#[must_use]
+pub fn browse(recent: &[&'static Emoji]) -> EmojiVm {
+    let mut results: Vec<EmojiCell> = recent.iter().copied().map(cell).collect();
+    let mut runs = vec![EmojiRun {
+        section: EmojiSection::Recent,
+        start: 0,
+        len: recent.len(),
+    }];
+    for group in Group::iter() {
+        let start = results.len();
+        results.extend(group.emojis().map(cell));
+        runs.push(EmojiRun {
+            section: section_of(group),
+            start,
+            len: results.len().saturating_sub(start),
+        });
+    }
+    EmojiVm {
+        results: results.into(),
+        runs: runs.into(),
+    }
+}
+
+/// What the picker lists for `query`, with `recent` first when the query is blank.
+#[must_use]
+pub fn listed(query: &str, recent: &[&'static Emoji]) -> EmojiVm {
+    if query.trim().is_empty() {
+        return browse(recent);
+    }
+    let results: Vec<EmojiCell> = search(query).into_iter().map(cell).collect();
+    let runs = [EmojiRun {
+        section: EmojiSection::Matches,
+        start: 0,
+        len: results.len(),
+    }];
+    EmojiVm {
+        results: results.into(),
+        runs: runs.into(),
+    }
+}
+
+/// The recent emoji, and the file they are kept in.
+#[derive(Debug, Default)]
+pub struct EmojiShared {
+    recent: Mutex<Vec<String>>,
+    file: Option<PathBuf>,
+}
+
+impl EmojiShared {
+    /// Recent emoji kept in `file`, read from it now; none when it is missing or unreadable.
+    #[must_use]
+    pub fn in_file(file: PathBuf) -> Self {
+        let recent = match crate::runtime::read_session_meta(&file) {
+            Ok(Some(bytes)) => {
+                recent_emoji::parse(&bytes, |glyph| emojis::get(glyph).is_some(), KEPT)
+            }
+            Ok(None) => Vec::new(),
+            Err(error) => {
+                tracing::warn!(%error, "could not read the recent emoji");
+                Vec::new()
+            }
+        };
+        Self {
+            recent: Mutex::new(recent),
+            file: Some(file),
+        }
+    }
+
+    /// The recent emoji that are still emoji, newest first.
+    fn recent(&self) -> Vec<&'static Emoji> {
+        self.recent
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter_map(|glyph| emojis::get(glyph))
+            .collect()
+    }
+
+    #[must_use]
+    pub fn listed(&self, query: &str) -> EmojiVm {
+        listed(query, &self.recent())
+    }
+
+    /// `glyph` was reacted with: first among the recent, and saved.
+    pub fn used(&self, glyph: &str) {
+        if emojis::get(glyph).is_none() {
+            return;
+        }
+        let json = {
+            let mut recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
+            recent_emoji::remember(&mut recent, glyph, KEPT);
+            recent_emoji::serialize(&recent)
+        };
+        let Some(file) = &self.file else {
+            return;
+        };
+        match crate::runtime::write_session_meta(file, &json) {
+            Ok(()) => tracing::debug!("saved recent emoji"),
+            Err(error) => tracing::warn!(%error, "could not save the recent emoji"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::indexing_slicing, clippy::expect_used)]
+
+    use super::*;
+
+    fn glyphs(query: &str) -> Vec<&'static str> {
+        search(query).into_iter().map(Emoji::as_str).collect()
+    }
+
+    #[test]
+    fn an_empty_search_is_every_emoji_without_skin_tones() {
+        let all = search("  ");
+        assert_eq!(all.len(), emojis::iter().count());
+        assert!(all.len() > 1500, "only {} emoji", all.len());
+        assert_eq!(all.first().map(|emoji| emoji.as_str()), Some("😀"));
+    }
+
+    #[test]
+    fn a_search_matches_names_and_shortcodes_with_word_starts_first() {
+        let hearts = glyphs("heart");
+        assert!(hearts.contains(&"❤️"), "{hearts:?}");
+        assert!(hearts.contains(&"💔"), "{hearts:?}");
+        assert!(glyphs(":thumbsup:").contains(&"👍"));
+        assert!(glyphs("THUMBS up").contains(&"👍"));
+        let faces = glyphs("smil");
+        assert!(faces.contains(&"😀") || faces.contains(&"😊"), "{faces:?}");
+        let cat = search("cat");
+        let first_late = cat
+            .iter()
+            .position(|emoji| {
+                !emoji
+                    .name()
+                    .split(|c: char| !c.is_alphanumeric())
+                    .chain(emoji.shortcodes())
+                    .any(|word| word.to_lowercase().starts_with("cat"))
+            })
+            .unwrap_or(cat.len());
+        assert!(
+            cat.iter().skip(first_late).all(|emoji| !emoji
+                .name()
+                .split(|c: char| !c.is_alphanumeric())
+                .chain(emoji.shortcodes())
+                .any(|word| word.to_lowercase().starts_with("cat"))),
+            "word-start matches come first"
+        );
+        assert!(glyphs("no such emoji anywhere").is_empty());
+    }
+
+    fn glyphs_of(vm: &EmojiVm) -> Vec<&'static str> {
+        vm.results.iter().map(|cell| cell.glyph).collect()
+    }
+
+    #[test]
+    fn a_blank_query_lists_the_recent_then_every_category_in_order() {
+        let rocket = emojis::get("🚀").expect("a rocket");
+        let vm = listed(" ", &[rocket]);
+
+        assert_eq!(vm.results.len(), emojis::iter().count() + 1);
+        assert_eq!(vm.results[0].glyph, "🚀");
+        assert_eq!(vm.results[0].category, EmojiSection::Travel);
+        let sections: Vec<_> = vm.runs.iter().map(|run| run.section).collect();
+        assert_eq!(sections, EmojiSection::TABS);
+        assert_eq!(vm.runs[0].len, 1);
+        assert_eq!(vm.runs[1].start, 1);
+        assert_eq!(vm.results[1].glyph, "😀");
+        let covered: usize = vm.runs.iter().map(|run| run.len).sum();
+        assert_eq!(covered, vm.results.len());
+        let food = vm.runs.iter().find(|run| run.section == EmojiSection::Food).expect("food");
+        assert!(
+            vm.results[food.start..food.start + food.len]
+                .iter()
+                .all(|cell| cell.category == EmojiSection::Food)
+        );
+    }
+
+    #[test]
+    fn an_emoji_typed_as_the_search_is_that_emoji() {
+        assert_eq!(glyphs("🎉"), ["🎉"]);
+    }
+
+    #[test]
+    fn every_tab_icon_is_an_emoji() {
+        for section in EmojiSection::TABS {
+            assert!(emojis::get(section.icon()).is_some(), "{section:?}");
+        }
+    }
+
+    #[test]
+    fn a_query_lists_its_matches_as_one_run() {
+        let vm = listed("rocket", &[]);
+        assert_eq!(glyphs_of(&vm), ["🚀"]);
+        assert_eq!(
+            *vm.runs,
+            [EmojiRun {
+                section: EmojiSection::Matches,
+                start: 0,
+                len: 1
+            }]
+        );
+        assert_eq!(vm.results[0].name, "rocket");
+        assert_eq!(vm.results[0].shortcode, Some("rocket"));
+    }
+
+    #[test]
+    fn a_used_emoji_comes_first_and_a_stranger_is_ignored() {
+        let shared = EmojiShared::default();
+        shared.used("👍");
+        shared.used("🚀");
+        shared.used("not an emoji");
+        shared.used("👍");
+
+        let vm = shared.listed("");
+        assert_eq!(vm.runs[0].len, 2);
+        assert_eq!(glyphs_of(&vm)[..2], ["👍", "🚀"]);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_recent_emoji_are_kept_in_their_file_between_launches() {
+        let dir = std::env::temp_dir().join(format!("photon-emoji-{}", std::process::id()));
+        let file = dir.join("recent_emoji.json");
+        let _ = std::fs::remove_file(&file);
+
+        EmojiShared::in_file(file.clone()).used("🚀");
+        let again = EmojiShared::in_file(file.clone());
+
+        assert_eq!(glyphs_of(&again.listed(""))[..1], ["🚀"]);
+        let _ = std::fs::remove_file(&file);
+    }
+}

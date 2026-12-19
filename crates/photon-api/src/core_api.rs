@@ -7,6 +7,7 @@
 
 use crate::calls::CallApi;
 use crate::drafts::DraftsApi;
+use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::keymap::KeymapApi;
@@ -52,6 +53,7 @@ pub trait PhotonCore:
     + EventsApi
     + ProfilesApi
     + VaultApi
+    + EmojiApi
 {
 }
 
@@ -73,6 +75,7 @@ impl<T> PhotonCore for T where
         + EventsApi
         + ProfilesApi
         + VaultApi
+        + EmojiApi
 {
 }
 
@@ -124,6 +127,12 @@ mod tests {
         fn poll_session_ended(&self, _: Session<SignedIn>) -> SessionPoll {
             unimplemented!()
         }
+    }
+    impl EmojiApi for Fake {
+        fn emoji(&self, _: &str) -> crate::emoji::EmojiVm {
+            unimplemented!()
+        }
+        fn emoji_used(&self, _: &str) {}
     }
     impl RoomsApi for Fake {
         fn room_list(&self) -> &crate::ObservableList<RoomRow> {

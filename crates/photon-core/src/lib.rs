@@ -11,6 +11,7 @@ mod calls;
 pub mod client_port;
 pub mod download_name;
 mod drafts;
+pub mod emoji;
 mod encryption;
 mod events;
 pub mod file_uri;
@@ -72,6 +73,7 @@ use photon_api::drafts::{
     DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionTarget, MentionsVm,
 };
 use photon_api::events::{Event, EventSink, EventsApi};
+use photon_api::emoji::{EmojiApi, EmojiVm};
 use photon_api::keymap::KeymapApi;
 use photon_api::profiles::{ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi};
 use photon_api::sealed::Sealed;
@@ -128,6 +130,7 @@ pub struct Core<P> {
     media: media::MediaShared,
     rooms: Arc<RoomsShared>,
     drafts: DraftStore,
+    emoji: emoji::EmojiShared,
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     profiles: Arc<profiles::ProfilesShared>,
@@ -172,6 +175,7 @@ impl<P> Core<P> {
             media: media::MediaShared::default(),
             rooms: Arc::new(RoomsShared::new()),
             drafts: DraftStore::default(),
+            emoji: emoji::EmojiShared::default(),
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
@@ -183,6 +187,16 @@ impl<P> Core<P> {
             obs_page,
         };
         (core, Session::signed_out())
+    }
+
+    /// The core with its recent emoji kept in `file` between launches, read from it now,
+    /// instead of only in memory.
+    #[must_use]
+    pub fn with_recent_emoji_file(self, file: std::path::PathBuf) -> Self {
+        Self {
+            emoji: emoji::EmojiShared::in_file(file),
+            ..self
+        }
     }
 
     /// The core with `settings` as its settings service, instead of an in-memory one. The
@@ -475,6 +489,17 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
         drafts::outgoing(id, &text, self.mentions.outgoing(id, &text))
     }
 }
+impl<P> EmojiApi for Core<P> {
+    fn emoji(&self, query: &str) -> EmojiVm {
+        self.emoji.listed(query)
+    }
+
+    #[tracing::instrument(name = "emoji.used", skip_all)]
+    fn emoji_used(&self, glyph: &str) {
+        self.emoji.used(glyph);
+    }
+}
+
 impl<P: CallsPort> CallApi for Core<P> {
     fn call(&self) -> &Observable<CallVm> {
         self.calls.vm()

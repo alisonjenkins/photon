@@ -10,6 +10,7 @@ pub mod capabilities;
 pub mod contract;
 mod core_api;
 pub mod drafts;
+pub mod emoji;
 pub mod encryption;
 pub mod events;
 pub mod frames;
