@@ -125,6 +125,10 @@ pub enum RoomKind {
 }
 
 /// What the signed-in account may do in a room, from the room's power levels.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one independent permission, not a state"
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RoomPowers {
     /// May kick and ban people.
@@ -133,6 +137,8 @@ pub struct RoomPowers {
     pub edit_room: bool,
     /// May delete other people's messages.
     pub redact_others: bool,
+    /// May mention `@room`, which notifies everyone in it.
+    pub notify_room: bool,
 }
 
 /// One row of the room list. The key is `room_id`.
@@ -241,6 +247,7 @@ fn powers_from(levels: &RoomPowerLevels, me: &UserId) -> RoomPowers {
         edit_room: levels.user_can_send_state(me, StateEventType::RoomName)
             && levels.user_can_send_state(me, StateEventType::RoomTopic),
         redact_others: levels.user_can_redact_event_of_other(me),
+        notify_room: levels.user_can_trigger_room_notification(me),
     }
 }
 
@@ -617,6 +624,18 @@ mod tests {
         assert!(!powers_from(&raised, alice).redact_others);
         let lowered = levels(|content| content.redact = int!(0));
         assert!(powers_from(&lowered, alice).redact_others);
+    }
+
+    #[test]
+    fn notifying_the_room_needs_its_notification_level() {
+        let alice = user_id!("@alice:example.org");
+        assert!(!powers_from(&levels(|_| {}), alice).notify_room);
+        let moderator = levels(|content| {
+            content.users.insert(alice.to_owned(), int!(50));
+        });
+        assert!(powers_from(&moderator, alice).notify_room);
+        let lowered = levels(|content| content.notifications.room = int!(0));
+        assert!(powers_from(&lowered, alice).notify_room);
     }
 
     const WAIT: Duration = Duration::from_secs(5);

@@ -36,12 +36,18 @@ required-features = ["bin"]
 
 [dev-dependencies]
 tokio = { workspace = true }
+# The action-coverage suite (tests/action_coverage.rs).
+photon-api = { workspace = true, features = ["contract-tests"] }
 # Drives `view()` without a window.
 iced_test = "0.14"
 photon-core = { workspace = true, features = ["fake"] }
 elementium-client = { path = "../elementium-client", features = ["fake"] }
 # Builds pictures and GPU leases for the call area's frame sink.
 elementium-types = { workspace = true }
+
+[[test]]
+name = "action_coverage"
+required-features = ["fake"]
 
 [lints]
 workspace = true

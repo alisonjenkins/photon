@@ -26,6 +26,16 @@ pub trait ProfilesPort {
             })
         })
     }
+
+    /// The ids of the rooms this account and `user_id` have both joined, from what this
+    /// device knows, never asking the server. Ports that cannot tell return none.
+    fn mutual_rooms(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let _ = user_id;
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
@@ -34,5 +44,12 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         user_id: String,
     ) -> BoxFuture<'static, Result<Map<String, Value>, ClientPortError>> {
         (**self).fetch_profile(user_id)
+    }
+
+    fn mutual_rooms(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        (**self).mutual_rooms(user_id)
     }
 }
