@@ -265,3 +265,26 @@ fn tab_reaches_the_room_list_buttons() {
         ]
     );
 }
+
+#[test]
+fn reopening_the_create_card_forgets_the_last_refusal() {
+    let client = client().with_room(room(GENERAL, "General"), Vec::new());
+    client.fail_next(
+        elementium_client::fake::Operation::CreateRoom,
+        "secret detail",
+    );
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "New room");
+    dialog(&mut shell, DialogMsg::Name("Planning".to_owned()));
+    click(&mut shell, "Create room");
+    click(&mut shell, "Cancel");
+
+    click(&mut shell, "New room");
+
+    assert!(
+        !shows(&shell, "Creating the room failed. The log has details."),
+        "the last failure is still shown"
+    );
+}

@@ -219,10 +219,15 @@ fn buttons(submit: &'static str) -> Element<'static, Message> {
 
 /// The line under the buttons: progress, then why the core refused.
 fn status(activity: &Activity, busy: &'static str) -> Element<'static, Message> {
+    text(status_text(activity, busy)).into()
+}
+
+/// What [`status`] says: `busy` while a request runs, else the core's refusal, else nothing.
+fn status_text(activity: &Activity, busy: &'static str) -> String {
     match &activity.failure {
-        _ if activity.busy => text(busy).into(),
-        Some(failure) => text(failure.to_string()).into(),
-        None => text("").into(),
+        _ if activity.busy => busy.to_owned(),
+        Some(failure) => failure.to_string(),
+        None => String::new(),
     }
 }
 
@@ -230,7 +235,35 @@ fn status(activity: &Activity, busy: &'static str) -> Element<'static, Message> 
 mod tests {
     use photon_api::rooms::{NewRoom, RoomPrivacy};
 
-    use super::{DialogMsg, DialogsArea, Request};
+    use photon_api::rooms::{Activity, RoomsFailure};
+
+    use super::{DialogMsg, DialogsArea, Request, status_text};
+
+    #[test]
+    fn the_status_shows_progress_then_the_refusal() {
+        assert_eq!(status_text(&Activity::default(), "Busy"), "");
+        let refused = Activity {
+            failure: Some(RoomsFailure::NotSignedIn),
+            ..Activity::default()
+        };
+        assert_eq!(status_text(&refused, "Busy"), "Sign in first.");
+        let busy = Activity {
+            busy: true,
+            ..refused
+        };
+        assert_eq!(status_text(&busy, "Busy"), "Busy");
+    }
+
+    #[test]
+    fn the_user_id_is_what_was_typed_while_the_chat_dialog_is_open() {
+        let mut area = DialogsArea::default();
+        assert_eq!(area.user_id(), None);
+        let _ = area.update(DialogMsg::OpenStartDm);
+        let _ = area.update(DialogMsg::User("@a:b".to_owned()));
+        assert_eq!(area.user_id(), Some("@a:b"));
+        let _ = area.update(DialogMsg::OpenCreateRoom);
+        assert_eq!(area.user_id(), None);
+    }
 
     #[test]
     fn submitting_the_create_dialog_sends_what_was_typed() {

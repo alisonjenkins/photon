@@ -1,18 +1,20 @@
-//! A view that is drawn but that focus moves skip: the window behind an open card.
+//! A view that is drawn and nothing else: the window behind an open card, like HTML's `inert`.
 //!
-//! The cards layer already keeps clicks from what is under the card. Tab and Shift+Tab run
-//! iced's focus operations over the whole tree, so without this a Tab from the card's last
-//! control would walk on into the room list behind it. [`inert`] keeps those operations, and
-//! every other operation, out of `content`, so focus stays on the card.
+//! Tab and Shift+Tab run iced's focus operations over the whole tree, so without this a Tab
+//! from the card's last control would walk on into the room list behind it, and a text field
+//! focused there before the card opened would still take the keys typed into the card.
+//! [`inert`] keeps every operation, event and overlay out of `content`, so focus and input
+//! stay on the card.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
 use iced::advanced::widget::operation::Operation;
 use iced::advanced::widget::{Tree, tree};
-use iced::advanced::{Clipboard, Shell, Widget, overlay};
-use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, mouse};
+use iced::advanced::{Clipboard, Shell, Widget};
+use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, mouse};
 
-/// `content`, drawn as it is, that no operation reaches: Tab never lands in it.
+/// `content`, drawn as it is, that no operation, input event or overlay reaches: Tab never
+/// lands in it and no click or key reaches it.
 pub fn inert<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     Element::new(Inert {
         content: content.into(),
@@ -61,6 +63,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Inert<'_, Message> {
         _operation: &mut dyn Operation,
     ) {
         // Nothing inside is focusable, scrollable or findable while a card is in front.
+        // The mouse cursor and overlays keep the trait's defaults: neither reaches it.
     }
 
     fn update(
@@ -68,15 +71,26 @@ impl<Message> Widget<Message, Theme, Renderer> for Inert<'_, Message> {
         tree: &mut Tree,
         event: &Event,
         layout: Layout<'_>,
-        cursor: mouse::Cursor,
+        _cursor: mouse::Cursor,
         renderer: &Renderer,
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        self.content.as_widget_mut().update(
-            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
-        );
+        // Window events only (a redraw, a resize), so widgets keep the look they settle on
+        // each frame; no key, click or touch, and the mouse counts as away.
+        if matches!(event, Event::Window(_)) {
+            self.content.as_widget_mut().update(
+                tree,
+                event,
+                layout,
+                mouse::Cursor::Unavailable,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
     }
 
     fn draw(
@@ -86,37 +100,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Inert<'_, Message> {
         theme: &Theme,
         style: &renderer::Style,
         layout: Layout<'_>,
-        cursor: mouse::Cursor,
+        _cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        // Drawn as if the mouse were away, so nothing behind the card lights up under it.
+        let away = mouse::Cursor::Unavailable;
         self.content
             .as_widget()
-            .draw(tree, renderer, theme, style, layout, cursor, viewport);
-    }
-
-    fn mouse_interaction(
-        &self,
-        tree: &Tree,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-        renderer: &Renderer,
-    ) -> mouse::Interaction {
-        self.content
-            .as_widget()
-            .mouse_interaction(tree, layout, cursor, viewport, renderer)
-    }
-
-    fn overlay<'b>(
-        &'b mut self,
-        tree: &'b mut Tree,
-        layout: Layout<'b>,
-        renderer: &Renderer,
-        viewport: &Rectangle,
-        translation: Vector,
-    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        self.content
-            .as_widget_mut()
-            .overlay(tree, layout, renderer, viewport, translation)
+            .draw(tree, renderer, theme, style, layout, away, viewport);
     }
 }
