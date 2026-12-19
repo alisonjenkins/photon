@@ -11,12 +11,19 @@ use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{DraftId, UserId};
 
-/// A mention inside a draft: the bytes `start..end` of the text name `user`.
+/// Whom a mention means: one person, or everyone in the room (`@room`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum MentionTarget {
+    User(UserId),
+    Room,
+}
+
+/// A mention inside a draft: the bytes `start..end` of the text name `target`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MentionSpan {
     pub start: usize,
     pub end: usize,
-    pub user: UserId,
+    pub target: MentionTarget,
 }
 
 /// One field's text and the mentions in it. Spans are sorted, never overlap, and lie on
@@ -80,11 +87,15 @@ impl std::error::Error for DraftError {}
 /// The most people the mention list offers at once.
 pub const MENTION_ROWS: usize = 8;
 
+/// The text that mentions everyone in a room.
+pub const ROOM_MENTION: &str = "@room";
+
 /// Someone the mention list offers: whom, the name a pick inserts, and their picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MentionCandidate {
-    pub user: UserId,
-    /// Their display name, or their user id when they have none or share it with another member.
+    pub target: MentionTarget,
+    /// Their display name, or their user id when they have none or share it with another
+    /// member. For the whole room, [`ROOM_MENTION`].
     pub name: Arc<str>,
     /// Their picture's `mxc://` URI, if they set one.
     pub avatar: Option<Arc<str>>,
@@ -98,8 +109,11 @@ pub struct MentionQuery {
     pub text: Arc<str>,
 }
 
-/// The mention list: the draft the caret is in, the `@` being typed there, and the members
-/// matching it, best first, at most [`MENTION_ROWS`]. No query means no list.
+/// The mention list: the draft the caret is in, the `@` being typed there, and its matches.
+///
+/// The members matching it come best first, at most [`MENTION_ROWS`]. Where the user may notify
+/// the whole room, [`ROOM_MENTION`] leads the list once the query starts "room"; a bare `@` never offers
+/// it, so a quick pick cannot notify everyone by accident. No query means no list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MentionsVm {
     pub draft: Option<DraftId>,
@@ -162,10 +176,10 @@ pub trait DraftsApi: Sized {
         caret: usize,
     ) -> Option<BoxFuture<()>>;
 
-    /// Pick `user` from the open list of draft `id`: the core replaces the `@` being typed with
-    /// their name and a space, remembers whom the name means, and closes the list. `None` when
-    /// the list does not offer `user` or the text changed under it.
-    fn pick_mention(&self, id: &DraftId, user: &UserId) -> Option<MentionPick>;
+    /// Pick `target` from the open list of draft `id`: the core replaces the `@` being typed
+    /// with their name and a space, remembers whom the name means, and closes the list. `None`
+    /// when the list does not offer `target` or the text changed under it.
+    fn pick_mention(&self, id: &DraftId, target: &MentionTarget) -> Option<MentionPick>;
 
     /// The mentions to send with draft `id` as its text is now: every whole-word place a name
     /// picked into it still appears, longer names first, not overlapping, in text order.

@@ -15,6 +15,11 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::text::EditableText;
+use elementium_client::fake::{FakeClient, Operation};
+use elementium_client::{
+    Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, MentionTarget, RoomMember,
+    RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
+};
 use photon_bevy::client_bridge::{
     ClientHandle, OpenRoomRequested, OutgoingState, RoomOpenState, SessionControl, TimelineState,
 };
@@ -26,11 +31,6 @@ use photon_bevy::ui::avatars::AvatarCache;
 use photon_bevy::ui::composer::{ComposerInput, SubmitComposer};
 use photon_bevy::ui::focus::{FocusStop, UiFocus};
 use photon_bevy::ui::mentions::{MentionPicker, PickMention};
-use elementium_client::fake::{FakeClient, Operation};
-use elementium_client::{
-    Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomMember, RoomSummary,
-    SendState, Sender, TimelineItem, UnreadCounts,
-};
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -253,7 +253,10 @@ fn arrows_and_enter_pick_and_the_sent_message_mentions_them() {
     let sent = &port.sent_messages()[0];
     assert_eq!(sent.body, "hey Alice Smith look");
     assert_eq!(sent.mentions.len(), 1);
-    assert_eq!(sent.mentions[0].user_id, "@alice:example.org");
+    assert_eq!(
+        sent.mentions[0].target,
+        MentionTarget::User("@alice:example.org".to_owned())
+    );
     assert_eq!(
         &sent.body[sent.mentions[0].start..sent.mentions[0].end],
         "Alice Smith"
