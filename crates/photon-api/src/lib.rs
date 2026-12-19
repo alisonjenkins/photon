@@ -17,6 +17,7 @@ pub mod frontend;
 pub mod ids;
 pub mod keymap;
 pub mod media;
+pub mod navigation;
 pub mod observable;
 pub mod parity;
 pub mod parts;

@@ -30,7 +30,18 @@ impl ShareApi for Gui {}
 // SettingsApi and MediaApi are implemented at the end of the file.
 impl SoundsApi for Gui {}
 // StringsApi is implemented at the end of the file.
-impl KeymapApi for Gui {}
+impl KeymapApi for Gui {
+    fn keymap(&self) -> &photon_api::Observable<photon_api::keymap::KeymapVm> {
+        unimplemented!()
+    }
+    fn rebind(
+        &self,
+        _: photon_api::keymap::Action,
+        _: Option<photon_api::keymap::KeyChord>,
+    ) -> Result<(), photon_api::keymap::Conflict> {
+        Ok(())
+    }
+}
 impl EventsApi for Gui {
     fn attach_events(&self, _: std::sync::Arc<dyn EventSink>) {}
     fn detach_events(&self) {}
@@ -362,6 +373,14 @@ impl CallApi for Gui {
     ) {
     }
     fn set_camera_on(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>, _: bool) {}
+    fn list_devices(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) {}
+    fn choose_device(
+        &self,
+        _: &photon_api::calls::Call<photon_api::calls::Joined>,
+        _: photon_api::calls::DeviceKind,
+        _: Option<std::sync::Arc<str>>,
+    ) {
+    }
     fn set_participant_volume(
         &self,
         _: &photon_api::calls::Call<photon_api::calls::Joined>,

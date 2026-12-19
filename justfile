@@ -213,7 +213,7 @@ web-build features="":
     # Decided overnight, review: -Os as in the T013 spike, with every wasm feature rustc may
     # emit enabled so wasm-opt does not reject the module.
     wasm-opt -Os --all-features target/web/photon-bevy_bg.wasm -o target/web/photon-bevy_bg.wasm
-    cp web/index.html target/web/
+    cp web/index.html web/sso-callback.html target/web/
     cp "$ELEMENTIUM_WEB_FONTS"/* target/web/assets/fonts/
     chmod -R u+w target/web
     du -h target/web/photon-bevy_bg.wasm target/web/assets/fonts/*

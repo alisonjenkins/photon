@@ -6,7 +6,7 @@
 )]
 
 use super::*;
-use crate::client_port::MessagesPort;
+use photon_core::client_port::MessagesPort;
 
 impl MessagesPort for WebClientPort {
     fn poll_timeline(&self) -> Option<TimelineUpdate> {
