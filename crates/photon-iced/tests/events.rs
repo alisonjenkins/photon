@@ -53,16 +53,33 @@ fn opening_a_surface_iced_lacks_says_so() {
 
     support::send(
         &mut shell,
+        edit("account", "sign-out", Edit::Action("sign-out")),
+    );
+
+    assert!(
+        support::shows(&shell, "The sign-out card is not available in iced yet"),
+        "the open request vanished without a word"
+    );
+}
+
+#[test]
+fn the_account_page_opens_the_encryption_panel() {
+    let mut shell = support::shell(support::client());
+    support::sign_in(&mut shell);
+
+    support::send(
+        &mut shell,
         edit("account", "recovery", Edit::Action("open-recovery")),
     );
 
     assert!(
-        support::shows(
-            &shell,
-            "The recovery key screen is not available in iced yet"
-        ),
-        "the open request vanished without a word"
+        support::shows(&shell, "Verification"),
+        "the panel did not open"
     );
+    assert!(!support::shows(
+        &shell,
+        "The recovery key screen is not available in iced yet"
+    ));
 }
 
 #[test]
