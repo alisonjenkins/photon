@@ -401,6 +401,13 @@ mod tests {
             None
         }
         fn close_profile(&self) {}
+        fn save_profile(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::profiles::ProfileEdit,
+        ) -> BoxFuture<Result<(), crate::profiles::ProfileSaveFailure>> {
+            Box::pin(async { Ok(()) })
+        }
     }
     impl StringsApi for Fake {
         fn text(_: crate::strings::MessageId) -> &'static str {
