@@ -48,7 +48,7 @@ pub mod sign_out;
 pub mod sounds;
 pub mod store_lock;
 pub mod strings;
-pub mod sync_retry;
+pub mod sync;
 pub mod thread;
 pub mod timeline;
 mod typing;
@@ -129,6 +129,7 @@ pub struct Core<P> {
     thread: Arc<thread::ThreadShared>,
     media: media::MediaShared,
     rooms: Arc<RoomsShared>,
+    sync: Arc<sync::SyncShared>,
     drafts: DraftStore,
     emoji: emoji::EmojiShared,
     typing: typing::TypingNotice,
@@ -157,6 +158,12 @@ impl<P> Core<P> {
         ));
         #[cfg(target_os = "linux")]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
+        let calls = Arc::new(CallShared::with_events(
+            Arc::clone(&events),
+            Some(Arc::clone(&calls_page)),
+        ));
+        #[cfg(target_os = "linux")]
+        obs_page.use_calls(Arc::clone(&calls));
         let core = Self {
             port,
             settings,
@@ -164,16 +171,14 @@ impl<P> Core<P> {
                 Arc::clone(&events),
                 Arc::clone(&account),
             )),
-            calls: Arc::new(CallShared::with_events(
-                Arc::clone(&events),
-                Some(Arc::clone(&calls_page)),
-            )),
+            calls,
             encryption: Arc::new(EncryptionShared::new(Arc::clone(&account))),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
             media: media::MediaShared::default(),
             rooms: Arc::new(RoomsShared::new()),
+            sync: Arc::new(sync::SyncShared::new()),
             drafts: DraftStore::default(),
             emoji: emoji::EmojiShared::default(),
             typing: typing::TypingNotice::default(),
@@ -236,9 +241,11 @@ impl<P> Core<P> {
         self
     }
 
-    /// The core timing the sounds' repeat gap by `clock`, in place of the platform's.
+    /// The core timing the sounds' repeat gap and the waits between restarts of a failed sync
+    /// by `clock`, in place of the platform's.
     #[must_use]
     pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {
+        self.sync.use_clock(Arc::clone(&clock));
         self.events.use_clock(clock);
         self
     }
@@ -346,6 +353,8 @@ impl<P: SessionPort> SessionApi for Core<P> {
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
         let shared = Arc::clone(&self.session);
         let rooms = Arc::clone(&self.rooms);
+        // Signing out ends sync: the banner goes now, and a planned restart does nothing.
+        self.sync.reset();
         shared.show(SessionState::SigningOut, None);
         let attempt = self.port.sign_out();
         Box::pin(
@@ -365,6 +374,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 tracing::warn!("session ended by the homeserver; signed out");
                 self.session.ended();
                 self.rooms.clear();
+                self.sync.reset();
                 SessionPoll::Ended(Box::pin(
                     async move {
                         cleanup.await;

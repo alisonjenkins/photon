@@ -9392,6 +9392,7 @@ dependencies = [
  "futures-util",
  "image",
  "notify-rust",
+ "photon-api",
  "photon-core",
  "tempfile",
  "thiserror 2.0.21",

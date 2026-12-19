@@ -3,6 +3,7 @@
 use std::num::NonZeroU8;
 
 use bevy::prelude::*;
+use photon_bevy::client_bridge::AppCore;
 use photon_bevy::platform::{PlatformBackends, show_startup_dialog};
 use photon_bevy::ui::passphrase::VaultHandle;
 use photon_bevy::ui::startup_error::check_gpu;
@@ -26,8 +27,9 @@ fn main() -> AppExit {
     // Bevy panics when it finds no adapter, which would look like a crash. Say why instead.
     let probe = platform::probe_gpu();
     if let Err(error) = check_gpu(&probe) {
-        tracing::error!(%error, ?probe, "cannot start");
-        explain(error.title(), error.explanation());
+        let (title, body) = error.text::<AppCore>();
+        tracing::error!(?error, title, ?probe, "cannot start");
+        explain(title, body);
         drop(logging);
         return AppExit::Error(NonZeroU8::MIN);
     }
@@ -42,7 +44,7 @@ fn main() -> AppExit {
     let vault = backends.vault;
     let sounds = backends.sounds;
     #[cfg(target_os = "linux")]
-    let (client_secrets, obs_secrets) = photon_bevy::obs::share_secrets(backends.secrets);
+    let (client_secrets, obs_secrets) = photon_native::obs::share_secrets(backends.secrets);
     #[cfg(not(target_os = "linux"))]
     let client_secrets = backends.secrets;
     let client = match platform::real_client(client_secrets) {
@@ -80,8 +82,7 @@ fn main() -> AppExit {
     #[cfg_attr(feature = "fake", allow(unused_variables))]
     let obs = photon_bevy::obs::install(
         &mut app,
-        obs_secrets,
-        std::sync::Arc::clone(handle.core().obs()),
+        photon_native::obs::Obs::new(std::sync::Arc::clone(handle.core().obs()), obs_secrets),
     );
     #[cfg(all(not(feature = "fake"), target_os = "linux"))]
     app.add_plugins(photon_bevy::call::owner::CallOwnerPlugin::new(
