@@ -8,67 +8,68 @@ mod support;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use elementium_client::{RoomSummary, UnreadCounts};
+use elementium_platform::sound::{SoundClip, SoundError, SoundOutput};
 use photon_api::RoomId;
 use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
+use photon_core::sounds::synth;
 use photon_core::{Core, FakeCore, FakePort};
-use photon_iced::alerts::{Alerts, Notifier, OnClick, SoundPlayer};
+use photon_iced::alerts::{Alerts, Notice, Notifier, OnClick, SoundPlayer};
 use photon_iced::shell::{Message, Shell};
 use support::{client, message_from_bob, room, send, shows};
 
 const GENERAL: &str = "!general:example.org";
 
-/// Remembers what it was asked to show and play, and clicks with the handler it was given.
+/// Stands in for the desktop: remembers the notices it was asked to show and the clips it
+/// was asked to play, and clicks with the handler the wiring gave it.
 #[derive(Default)]
 struct Desktop {
-    shown: Mutex<Vec<NotificationVm>>,
-    played: Mutex<Vec<(SoundId, u8)>>,
+    shown: Mutex<Vec<Notice>>,
+    /// Each clip's length in samples, and its gain.
+    played: Mutex<Vec<(usize, f32)>>,
     on_click: Mutex<Option<OnClick>>,
 }
 
 impl Notifier for Desktop {
-    fn show(&self, notice: &NotificationVm) {
+    fn show(&self, notice: Notice) {
         self.shown
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(notice.clone());
+            .push(notice);
     }
 }
 
-impl SoundPlayer for Desktop {
-    fn play(&self, sound: SoundId, volume: u8) {
+impl SoundOutput for Desktop {
+    fn play(&self, clip: SoundClip, volume: f32) -> Result<(), SoundError> {
         self.played
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push((sound, volume));
+            .push((clip.samples.len(), volume));
+        Ok(())
     }
 }
 
 impl Desktop {
-    fn notices(&self) -> Vec<NotificationVm> {
+    fn notices(&self) -> Vec<Notice> {
         self.shown
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
 
-    fn sounds(&self) -> Vec<SoundId> {
+    fn played(&self) -> Vec<(usize, f32)> {
         self.played
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .map(|(sound, _)| *sound)
-            .collect()
+            .clone()
     }
 
     /// Click the first notice shown, as the desktop would: its room id to the handler.
     fn click_first(&self) {
         let room = self
-            .shown
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .notices()
             .first()
-            .map(|notice| notice.room.as_str().to_owned())
+            .map(|notice| notice.room_id.clone())
             .expect("a notice was shown");
         let on_click = self
             .on_click
@@ -80,15 +81,21 @@ impl Desktop {
     }
 }
 
+/// Alerts over `desktop`, wired as `photon_native::wire` would: the notifier gets the alerts'
+/// click handler, the player plays on the desktop's output.
 fn alerts(desktop: &Arc<Desktop>) -> Alerts {
-    let notifier: Arc<dyn Notifier> = Arc::<Desktop>::clone(desktop);
-    let sounds: Arc<dyn SoundPlayer> = Arc::<Desktop>::clone(desktop);
-    let alerts = Alerts::new(Some(notifier), Some(sounds));
+    let alerts = Alerts::default();
     *desktop
         .on_click
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = Some(alerts.on_click());
-    alerts
+    let notifier: Arc<dyn Notifier> = Arc::<Desktop>::clone(desktop);
+    let output: Arc<dyn SoundOutput + Send + Sync> = Arc::<Desktop>::clone(desktop);
+    alerts.with_back_ends(Some(notifier), Some(SoundPlayer::new(output)))
+}
+
+fn mention_clip() -> usize {
+    synth::clip(SoundId::Mention).samples.len()
 }
 
 fn mentioned(highlights: u64) -> RoomSummary {
@@ -130,9 +137,12 @@ fn a_mention_in_a_room_not_being_read_notifies_and_plays_its_sound() {
     let notices = desktop.notices();
     assert_eq!(notices.len(), 1, "expected one notice, got {notices:?}");
     let notice = notices.first().expect("one notice");
-    assert_eq!(notice.room, RoomId::new(GENERAL));
-    assert_eq!(notice.kind, NotificationKind::Mention);
-    assert_eq!(desktop.sounds(), vec![SoundId::Mention]);
+    assert_eq!(notice.room_id, GENERAL);
+    assert_eq!(notice.title, "General");
+    assert!(!notice.body.is_empty(), "the notice says nothing");
+    let played = desktop.played();
+    assert_eq!(played.len(), 1, "expected one sound, got {played:?}");
+    assert_eq!(played.first().map(|(len, _)| *len), Some(mention_clip()));
 }
 
 #[test]
@@ -181,15 +191,32 @@ fn a_click_for_a_room_never_notified_opens_nothing() {
 }
 
 #[test]
-fn the_volume_reaches_the_player_as_given() {
+fn a_sound_plays_its_clip_at_the_volume_given() {
     let desktop = Arc::new(Desktop::default());
     alerts(&desktop).play(SoundId::CallJoin, 40);
+    let played = desktop.played();
+    assert_eq!(played.len(), 1);
+    let (len, gain) = played.first().copied().expect("one sound");
+    assert_eq!(len, synth::clip(SoundId::CallJoin).samples.len());
+    assert!((gain - 0.4).abs() < 1e-6, "gain {gain}");
+}
+
+#[test]
+fn a_notice_carries_its_room_title_and_body() {
+    let desktop = Arc::new(Desktop::default());
+    alerts(&desktop).notify(&NotificationVm {
+        room: RoomId::new(GENERAL),
+        title: "General".to_owned(),
+        body: "Bob mentioned you".to_owned(),
+        kind: NotificationKind::Mention,
+    });
     assert_eq!(
-        *desktop
-            .played
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner),
-        vec![(SoundId::CallJoin, 40)]
+        desktop.notices(),
+        vec![Notice {
+            room_id: GENERAL.to_owned(),
+            title: "General".to_owned(),
+            body: "Bob mentioned you".to_owned(),
+        }]
     );
 }
 
