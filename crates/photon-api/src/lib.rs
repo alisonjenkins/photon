@@ -18,6 +18,7 @@ pub mod ids;
 pub mod keymap;
 pub mod media;
 pub mod observable;
+pub mod parity;
 pub mod parts;
 pub mod profiles;
 pub mod rooms;
