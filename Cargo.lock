@@ -5894,6 +5894,7 @@ dependencies = [
  "iced_runtime",
  "iced_widget",
  "iced_winit",
+ "image",
  "thiserror 2.0.21",
 ]
 
@@ -5953,6 +5954,8 @@ dependencies = [
  "half",
  "iced_core",
  "iced_futures",
+ "image",
+ "kamadak-exif",
  "log",
  "raw-window-handle",
  "rustc-hash 2.1.3",
@@ -6639,6 +6642,15 @@ dependencies = [
  "sha2 0.11.3",
  "signature",
  "zeroize",
+]
+
+[[package]]
+name = "kamadak-exif"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8772c92c0f41c4a672cbdee6728253e5ae8fcc1c5eb5c6c676579565684bbf68"
+dependencies = [
+ "mutate_once",
 ]
 
 [[package]]
@@ -7819,6 +7831,12 @@ name = "mutants"
 version = "0.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bc0287524726960e07b119cebd01678f852f147742ae0d925e6a520dca956126"
+
+[[package]]
+name = "mutate_once"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13d2233c9842d08cfe13f9eac96e207ca6a2ea10b80259ebe8ad0268be27d2af"
 
 [[package]]
 name = "naga"
@@ -9353,16 +9371,19 @@ dependencies = [
 name = "photon-iced"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "elementium-client",
  "elementium-keyring",
  "elementium-platform",
  "elementium-types",
  "iced",
  "iced_test",
+ "image",
  "photon-api",
  "photon-core",
  "photon-native",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -9374,6 +9395,7 @@ name = "photon-native"
 version = "0.1.0"
 dependencies = [
  "ashpd",
+ "dirs",
  "elementium-client",
  "elementium-codec",
  "elementium-keyring",
@@ -9389,6 +9411,7 @@ dependencies = [
  "futures-util",
  "image",
  "notify-rust",
+ "open",
  "photon-core",
  "tempfile",
  "thiserror 2.0.21",

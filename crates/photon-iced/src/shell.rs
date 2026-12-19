@@ -31,6 +31,8 @@ use crate::composer::{self, ComposerMsg, Editing, Reply};
 use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
+use crate::image_viewer::{ViewerMsg, ViewerRequest, viewer_key};
+use crate::media::FilesMsg;
 use crate::mentions::MentionMsg;
 use crate::settings::SettingsMsg;
 use crate::sign_in::Field;
@@ -106,6 +108,10 @@ pub enum Message {
     Gate(GateMsg),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
+    /// Something on the picture viewer.
+    Viewer(ViewerMsg),
+    /// Saving a message's file, or a save that ended.
+    Files(FilesMsg),
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -203,6 +209,8 @@ pub struct Shell<C> {
     alerts: Alerts,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
+    /// What the latest save of a file came to, such as "Saved notes.pdf to Downloads."
+    file_notice: Option<String>,
     /// The call this shell is in; the join and leave messages own it.
     joined: Option<Call<Joined>>,
 }
@@ -323,6 +331,7 @@ impl<C: PhotonCore> Shell<C> {
             events,
             alerts: Alerts::default(),
             notice: None,
+            file_notice: None,
             joined: None,
         };
         shell.refresh();
@@ -440,6 +449,8 @@ impl<C: PhotonCore> Shell<C> {
             Message::ProfileFetched => self.profile_changed(false),
             Message::CloseProfile => self.profile_changed(true),
             Message::Stage(message) => self.stage(message),
+            Message::Viewer(message) => self.viewer(message),
+            Message::Files(message) => self.files(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::RoomOpened(result) => {
@@ -449,6 +460,61 @@ impl<C: PhotonCore> Shell<C> {
                 }
                 self.drain();
                 self.refresh();
+                self.load_pictures()
+            }
+        }
+    }
+
+    /// Something on the picture viewer: pass it on, and load what it now shows.
+    fn viewer(&mut self, message: ViewerMsg) -> Task<Message> {
+        let saving = match self.gui.viewer_area().update(message) {
+            Some(ViewerRequest::Save { key, name }) => self.files(FilesMsg::Save {
+                key,
+                name,
+                open: false,
+            }),
+            None => Task::none(),
+        };
+        Task::batch([saving, self.load_pictures()])
+    }
+
+    /// Ask the core for each picture the window now shows, and drop the rest. Each load
+    /// publishes the picture, which wakes the shell to draw it.
+    fn load_pictures(&mut self) -> Task<Message> {
+        let wanted = self.gui.wanted_pictures();
+        let loads = self.gui.pictures().want(&*self.core, wanted);
+        self.gui.pictures().settle();
+        Task::batch(loads.into_iter().map(|load| Task::future(load).discard()))
+    }
+
+    /// Save a message's file, and say how it went.
+    fn files(&mut self, message: FilesMsg) -> Task<Message> {
+        match message {
+            FilesMsg::Save { key, name, open } => match self.core.save_file(&key, &name) {
+                Err(failed) => {
+                    tracing::warn!(error = %failed, "file not saved");
+                    self.file_notice = Some(failed.to_string());
+                    Task::none()
+                }
+                Ok(work) => {
+                    tracing::info!(open, "saving a file");
+                    self.file_notice = Some(self.core.saving_line(&name));
+                    Task::perform(work, move |result| {
+                        Message::Files(FilesMsg::Saved { result, open })
+                    })
+                }
+            },
+            FilesMsg::Saved { result, open } => {
+                let line = match result {
+                    Err(failed) => failed.to_string(),
+                    Ok(file) if !open => file.saved_line(),
+                    Ok(file) => self
+                        .core
+                        .open_saved(&file)
+                        .map_or_else(|failed| failed.to_string(), |()| file.opened_line()),
+                };
+                tracing::info!(%line, "file save ended");
+                self.file_notice = Some(line);
                 Task::none()
             }
         }
@@ -484,6 +550,7 @@ impl<C: PhotonCore> Shell<C> {
             .collect();
         tasks.push(self.take_events());
         tasks.push(self.follow_invite());
+        tasks.push(self.load_pictures());
         Task::batch(tasks)
     }
 
@@ -523,6 +590,8 @@ impl<C: PhotonCore> Shell<C> {
     fn dismiss_card(&mut self) -> Task<Message> {
         if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
+        } else if self.gui.viewer_open() {
+            return self.viewer(ViewerMsg::Close);
         } else if self.gui.encryption_area().is_open() {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
         } else if self.gui.profile_area().is_open() {
@@ -1048,6 +1117,9 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(notice) = self.notice {
             lines = lines.push(text(notice));
         }
+        if let Some(notice) = &self.file_notice {
+            lines = lines.push(text(notice.as_str()));
+        }
         // Until the gate opens, the prompt is the whole window.
         if self.guarded.is_some() {
             return lines.push(self.gate.view()).into();
@@ -1064,11 +1136,15 @@ impl<C: PhotonCore> Shell<C> {
     pub fn subscription(&self) -> Subscription<Message> {
         // A focused text field keeps the keys it uses; Tab reaches the shell only when
         // no widget took it, which is when focus should move.
-        Subscription::batch([
+        let mut subscriptions = vec![
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
             iced::keyboard::listen().filter_map(cards::escape_key),
-        ])
+        ];
+        if self.gui.viewer_open() {
+            subscriptions.push(iced::keyboard::listen().filter_map(viewer_key));
+        }
+        Subscription::batch(subscriptions)
     }
 
     /// Take what the client has queued for the room list and the open room. Each feed found
@@ -1116,6 +1192,7 @@ impl<C: PhotonCore> Shell<C> {
         if (self.shown_timeline, self.shown_thread) != (Some(versions.0), Some(versions.1)) {
             let shown = timeline.snapshot();
             self.gui.timeline().show_timeline(&shown);
+            self.gui.viewer_area().show_timeline(&shown);
             self.gui.timeline_area().show_thread(&thread.snapshot());
             self.point_composer(shown.room.as_ref());
             (self.shown_timeline, self.shown_thread) = (Some(versions.0), Some(versions.1));
@@ -1151,6 +1228,7 @@ impl<C: PhotonCore> Shell<C> {
             self.shown_encryption = Some(version);
             tracing::debug!(version, "showed encryption");
         }
+        self.gui.pictures().settle();
         let card = self.core.profile_card();
         let version = card.version();
         if self.shown_profile != Some(version) {
