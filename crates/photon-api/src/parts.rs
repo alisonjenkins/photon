@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use crate::capabilities::{CanEditRoom, CanModerate, CanRedact};
+use crate::capabilities::{CanEdit, CanEditRoom, CanModerate, CanRedact};
 use crate::drafts::MentionSpan;
 use crate::ids::{EventId, RoomId, UserId};
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
@@ -19,8 +19,8 @@ use crate::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink,
 pub struct RowActions<'a> {
     /// The server's event id; `None` for a local echo, which nothing can act on yet.
     pub event_id: Option<&'a EventId>,
-    /// The text can be changed.
-    pub editable: bool,
+    /// Present when the text can be changed.
+    pub edit: Option<&'a CanEdit>,
     /// Present when the message can be deleted.
     pub redact: Option<&'a CanRedact>,
 }
@@ -61,7 +61,7 @@ impl TimelineRow {
             quote,
             reactions,
             edited,
-            editable,
+            edit,
             redact,
             attachment,
             kind,
@@ -94,7 +94,7 @@ impl TimelineRow {
         }
         parts.actions(RowActions {
             event_id: event_id.as_ref(),
-            editable: *editable,
+            edit: edit.as_ref(),
             redact: redact.as_ref(),
         });
     }
@@ -269,9 +269,9 @@ mod tests {
         }
         fn actions(&mut self, actions: RowActions<'_>) {
             self.0.push(format!(
-                "actions event={} editable={} redact={}",
+                "actions event={} edit={} redact={}",
                 actions.event_id.is_some(),
-                actions.editable,
+                actions.edit.is_some(),
                 actions.redact.is_some()
             ));
         }
@@ -291,7 +291,7 @@ mod tests {
             quote: None,
             reactions: Arc::from([]),
             edited: false,
-            editable: false,
+            edit: None,
             redact: None,
             attachment: None,
             kind: RowKind::Message,
@@ -314,7 +314,7 @@ mod tests {
                 "row a Message",
                 "header Alice @alice:example.org 09:30",
                 "body hello [] false",
-                "actions event=false editable=false redact=false",
+                "actions event=false edit=false redact=false",
             ]
         );
     }
@@ -336,7 +336,7 @@ mod tests {
                 mine: true,
             }]),
             edited: true,
-            editable: true,
+            edit: Some(CanEdit::granted()),
             redact: Some(CanRedact::granted()),
             attachment: Some(Attachment::File {
                 name: Arc::from("a.txt"),
@@ -364,7 +364,7 @@ mod tests {
                 "thread 2 replies",
                 "status sending",
                 "edited",
-                "actions event=true editable=true redact=true",
+                "actions event=true edit=true redact=true",
             ]
         );
     }

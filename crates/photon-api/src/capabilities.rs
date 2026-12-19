@@ -36,3 +36,16 @@ impl CanRedact {
         Self(())
     }
 }
+
+/// The user may change a message's text. Carried by a timeline row the user sent as text and
+/// the server has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CanEdit(());
+
+impl CanEdit {
+    #[cfg(any(test, feature = "implementor"))]
+    #[must_use]
+    pub const fn granted() -> Self {
+        Self(())
+    }
+}

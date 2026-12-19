@@ -10,8 +10,8 @@ use elementium_client::{
     JoinRule, MemberChange, Mention, MentionTarget, NameChange, Reaction, ReplyQuote, RoomChange,
     SendState, Sender, TimelineItem,
 };
+use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::{EventId, UserId};
-use photon_api::capabilities::CanRedact;
 use photon_api::drafts::{self, MentionSpan};
 use photon_api::timeline::{
     Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow,
@@ -546,7 +546,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool) -> TimelineRow {
             .map(|quote| quote_text(quote).into()),
         reactions: event.reactions.iter().map(chip).collect(),
         edited: event.edited,
-        editable: is_editable(event),
+        edit: is_editable(event).then(CanEdit::granted),
         redact: (is_deletable(event, redact_others) && kind == RowKind::Message)
             .then(CanRedact::granted),
         attachment: attachment(event),

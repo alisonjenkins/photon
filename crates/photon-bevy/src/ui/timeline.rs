@@ -365,7 +365,7 @@ impl RowParts for Mirror<'_> {
 
     fn actions(&mut self, actions: RowActions<'_>) {
         self.row.event_id = actions.event_id.map(ToString::to_string);
-        self.row.editable = actions.editable;
+        self.row.editable = actions.edit.is_some();
         self.row.deletable = actions.redact.is_some();
     }
 }
