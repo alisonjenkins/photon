@@ -45,9 +45,9 @@ committed 2026-12-11T19:21:31Z):
 3. Patch `iced_wgpu` in `vendor/` to expose the raw wgpu device for a `shader` widget, as
    `vendor/str0m` and `vendor/bevy_winit` are patched today. Only if 1 and 2 are months away.
 
-**Proposed, waiting on Alison** (spec 017 says stay on iced 0.14 with no fork, so this needs her call): option 2. Pin iced git master (wgpu 30) at a commit and carry a small patch
+**Decision** (Alison, 2026-12-19): option 2, and offer the patch upstream. Vendor it the way `vendor/str0m` and `vendor/bevy_winit` are vendored. Pin iced git master (wgpu 30) at a commit and carry a small patch
 that requests `VULKAN_EXTERNAL_MEMORY_DMA_BUF`, because 0.15 has no date and 0.14 cannot import.
-Keep the picture path until that lands. Not done in T070; no bump made.
+Keep the picture path until that lands. The pin is its own PR; T070 made no bump.
 
 **Settled when**: T070 records which wgpu iced's development branch uses and whether its
 `shader` widget can reach the `wgpu::Device` that a `hal` import needs. Until then iced keeps
