@@ -60,6 +60,19 @@ impl CallApi for Fake {
     fn set_participant_volume(&self, call: &Call<Joined>, user: &UserId, volume: Volume) {
         self.core.set_participant_volume(call, user, volume);
     }
+
+    fn watch(&self) -> &Observable<photon_api::calls::WatchVm> {
+        self.core.watch()
+    }
+
+    fn watch_activity(
+        &self,
+        watching: bool,
+        input: bool,
+        now: photon_api::Millis,
+    ) -> Option<photon_api::Millis> {
+        self.core.watch_activity(watching, input, now)
+    }
 }
 
 impl ShareApi for Fake {
