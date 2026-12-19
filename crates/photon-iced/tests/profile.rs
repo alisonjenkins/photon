@@ -64,3 +64,34 @@ fn the_close_button_and_escape_each_close_the_card() {
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert!(!shows(&shell, "Close profile"), "Escape left it open");
 }
+
+#[test]
+fn editing_my_profile_saves_it_and_my_card_shows_it() {
+    use photon_iced::profile::{EditField, ProfileMsg};
+
+    let mut shell = signed_in_in_general();
+    send(
+        &mut shell,
+        Message::OpenProfile(photon_api::UserId::new(support::USER)),
+    );
+    click(&mut shell, "Edit profile");
+    send(
+        &mut shell,
+        Message::Profile(ProfileMsg::Field(EditField::Name, "Alice".into())),
+    );
+    send(
+        &mut shell,
+        Message::Profile(ProfileMsg::Field(EditField::About, "Builds Photon".into())),
+    );
+    click(&mut shell, "Save");
+
+    assert!(!shows(&shell, "Save"), "the editor stayed open");
+    assert!(
+        shows(&shell, "Alice"),
+        "the card does not show the new name"
+    );
+    assert!(
+        shows(&shell, "Builds Photon"),
+        "the card does not show the new about"
+    );
+}
