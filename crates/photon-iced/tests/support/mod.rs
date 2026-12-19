@@ -4,7 +4,7 @@
 
 pub mod keyboard;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use elementium_client::fake::FakeClient;
 use elementium_client::{
@@ -14,7 +14,7 @@ use elementium_client::{
 use iced::futures::StreamExt;
 use iced_test::runtime::{Action, Task, task};
 use iced_test::simulator;
-use photon_core::{Core, FakeCore, FakePort};
+use photon_core::{CallSpawn, Core, FakeCore, FakePort};
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
 
@@ -27,8 +27,30 @@ pub fn client() -> FakeClient {
 }
 
 pub fn shell(client: FakeClient) -> Shell<FakeCore> {
-    let (core, signed_out) = Core::new(FakePort::new(client));
-    Shell::new(Arc::new(core), signed_out)
+    shell_with_port(client).0
+}
+
+/// A shell whose calls run the fake call task, and the port that records what that task is
+/// asked. No call touches a network or a sound device.
+pub fn shell_with_port(client: FakeClient) -> (Shell<FakeCore>, FakePort) {
+    let port = FakePort::new(client);
+    let (core, signed_out) = Core::new(port.clone());
+    core.calls()
+        .wire(Arc::new(port.call_builder()), call_spawn());
+    (Shell::new(Arc::new(core), signed_out), port)
+}
+
+/// Runs each call task on one runtime that outlives the test's own, since a join waits on its
+/// task while the shell's tasks run on another.
+fn call_spawn() -> CallSpawn {
+    static CALLS: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    let handle = CALLS
+        .get_or_init(|| tokio::runtime::Runtime::new().expect("a tokio runtime"))
+        .handle()
+        .clone();
+    Arc::new(move |task| {
+        handle.spawn(task);
+    })
 }
 
 /// Run what `update` handed back to iced, feeding each message it yields back in, as the

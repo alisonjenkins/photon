@@ -15,7 +15,9 @@ use super::{
     ThreadUpdate, TimelineUpdate, TypingUpdate, VerificationCommand, VerificationUpdate,
 };
 mod calls;
-pub use calls::{FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand};
+pub use calls::{
+    FAKE_CAMERAS, FAKE_MICROPHONES, FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand,
+};
 mod open_gate;
 mod profiles;
 pub use open_gate::OpenGate;
