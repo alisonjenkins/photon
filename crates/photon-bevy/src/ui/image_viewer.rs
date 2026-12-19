@@ -356,6 +356,7 @@ fn open_viewer(
         || panels.sign_out
         || panels.delete_confirm
         || panels.emoji_picker
+        || panels.profile
     {
         return;
     }
