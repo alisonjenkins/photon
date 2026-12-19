@@ -13,7 +13,9 @@ use std::fmt::Write as _;
 use matrix_sdk::RoomMemberships;
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
-use matrix_sdk::ruma::{OwnedUserId, RoomId, UserId};
+use matrix_sdk::ruma::html::{ElementData, Html, NodeRef};
+use matrix_sdk::ruma::matrix_uri::MatrixId;
+use matrix_sdk::ruma::{MatrixToUri, MatrixUri, OwnedUserId, RoomId, UserId};
 
 use crate::SignedIn;
 
@@ -149,5 +151,210 @@ fn push_escaped(html: &mut String, text: &str) {
             '\n' => html.push_str("<br>"),
             other => html.push(other),
         }
+    }
+}
+
+/// The mentions an edit keeps: each person linked in the message's current `formatted`
+/// body, and listed in its `mentioned` users, whose link text still stands as a whole word in
+/// `new_body`. Each link keeps at most one place, the first one not already kept.
+#[must_use]
+pub fn kept_mentions(
+    new_body: &str,
+    formatted: Option<&str>,
+    mentioned: &[OwnedUserId],
+) -> Vec<Mention> {
+    let Some(formatted) = formatted else {
+        return Vec::new();
+    };
+    let mut kept: Vec<Mention> = Vec::new();
+    for (user_id, text) in user_links(formatted) {
+        if !mentioned.contains(&user_id) {
+            continue;
+        }
+        let place = whole_word_places(new_body, &text)
+            .find(|&(start, end)| kept.iter().all(|k| end <= k.start || start >= k.end));
+        if let Some((start, end)) = place {
+            kept.push(Mention {
+                user_id: user_id.to_string(),
+                start,
+                end,
+            });
+        }
+    }
+    kept.sort_by_key(|mention| mention.start);
+    kept
+}
+
+/// The links to users in an HTML body, in document order: whom each names and its text.
+/// Links by `matrix.to` URL and `matrix:` URI both count; links to rooms, events or other sites
+/// do not.
+pub fn user_links(html: &str) -> Vec<(OwnedUserId, String)> {
+    let mut links = Vec::new();
+    collect_user_links(Html::parse(html).children(), &mut links);
+    links
+}
+
+fn collect_user_links(
+    nodes: impl Iterator<Item = NodeRef>,
+    links: &mut Vec<(OwnedUserId, String)>,
+) {
+    for node in nodes {
+        if let Some(user_id) = node.as_element().and_then(linked_user) {
+            let mut text = String::new();
+            push_text(&node, &mut text);
+            if !text.is_empty() {
+                links.push((user_id, text));
+            }
+        } else {
+            collect_user_links(node.children(), links);
+        }
+    }
+}
+
+fn linked_user(element: &ElementData) -> Option<OwnedUserId> {
+    if &*element.name.local != "a" {
+        return None;
+    }
+    let attrs = element.attrs.borrow();
+    let href = attrs.iter().find(|attr| &*attr.name.local == "href")?;
+    let id = MatrixToUri::parse(&href.value)
+        .map(|uri| uri.id().clone())
+        .or_else(|_| MatrixUri::parse(&href.value).map(|uri| uri.id().clone()))
+        .ok()?;
+    match id {
+        MatrixId::User(user_id) => Some(user_id),
+        _ => None,
+    }
+}
+
+fn push_text(node: &NodeRef, text: &mut String) {
+    if let Some(own) = node.as_text() {
+        text.push_str(&own.borrow());
+    }
+    for child in node.children() {
+        push_text(&child, text);
+    }
+}
+
+/// Where `word` stands in `body` with no letter or digit right before or after it, as byte
+/// ranges in body order.
+fn whole_word_places<'a>(
+    body: &'a str,
+    word: &'a str,
+) -> impl Iterator<Item = (usize, usize)> + 'a {
+    body.match_indices(word).filter_map(move |(start, found)| {
+        let end = start.checked_add(found.len())?;
+        let before = body.get(..start)?.chars().next_back();
+        let after = body.get(end..)?.chars().next();
+        let bounded = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+        (bounded(before) && bounded(after)).then_some((start, end))
+    })
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::string_slice
+)]
+mod tests {
+    use matrix_sdk::ruma::{OwnedUserId, owned_user_id};
+
+    use super::{Mention, kept_mentions};
+
+    const ALICE_LINK: &str = "<a href=\"https://matrix.to/#/@alice:example.org\">Alice</a>";
+    const BOB_LINK: &str = "<a href=\"https://matrix.to/#/@bob:example.org\">Bob</a>";
+
+    fn alice() -> OwnedUserId {
+        owned_user_id!("@alice:example.org")
+    }
+
+    fn bob() -> OwnedUserId {
+        owned_user_id!("@bob:example.org")
+    }
+
+    fn at(user_id: &str, body: &str, from: usize, name: &str) -> Mention {
+        let start = body[from..].find(name).unwrap() + from;
+        Mention {
+            user_id: user_id.to_owned(),
+            start,
+            end: start + name.len(),
+        }
+    }
+
+    #[test]
+    fn a_name_still_in_the_new_body_keeps_its_mention() {
+        let html = format!("hi {ALICE_LINK} and {BOB_LINK}");
+        let body = "hello Alice and Bob!";
+        assert_eq!(
+            kept_mentions(body, Some(&html), &[alice(), bob()]),
+            vec![
+                at("@alice:example.org", body, 0, "Alice"),
+                at("@bob:example.org", body, 0, "Bob"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_taken_out_of_the_body_drops_its_mention() {
+        let html = format!("hi {ALICE_LINK} and {BOB_LINK}");
+        let body = "hello Bob";
+        assert_eq!(
+            kept_mentions(body, Some(&html), &[alice(), bob()]),
+            vec![at("@bob:example.org", body, 0, "Bob")]
+        );
+    }
+
+    #[test]
+    fn a_name_inside_a_longer_word_is_not_kept() {
+        let html = format!("hi {BOB_LINK}");
+        assert!(kept_mentions("hi Bobby", Some(&html), &[bob()]).is_empty());
+        assert!(kept_mentions("hi aBob", Some(&html), &[bob()]).is_empty());
+    }
+
+    #[test]
+    fn a_link_to_someone_not_mentioned_is_not_kept() {
+        let html = format!("hi {ALICE_LINK} and {BOB_LINK}");
+        let body = "hi Alice and Bob";
+        assert_eq!(
+            kept_mentions(body, Some(&html), &[bob()]),
+            vec![at("@bob:example.org", body, 0, "Bob")]
+        );
+    }
+
+    #[test]
+    fn no_formatted_body_keeps_nothing() {
+        assert!(kept_mentions("hi Bob", None, &[bob()]).is_empty());
+    }
+
+    #[test]
+    fn the_same_person_twice_keeps_both_places() {
+        let html = format!("{BOB_LINK} and {BOB_LINK}");
+        let body = "Bob, Bob";
+        assert_eq!(
+            kept_mentions(body, Some(&html), &[bob()]),
+            vec![
+                at("@bob:example.org", body, 0, "Bob"),
+                at("@bob:example.org", body, 1, "Bob"),
+            ]
+        );
+    }
+
+    #[test]
+    fn non_ascii_names_and_escaped_text_land_on_their_bytes() {
+        let html = "à <a href=\"https://matrix.to/#/@zoe:example.org\">Zoë &amp; co</a>";
+        let body = "ça va, Zoë & co?";
+        assert_eq!(
+            kept_mentions(body, Some(html), &[owned_user_id!("@zoe:example.org")]),
+            vec![at("@zoe:example.org", body, 0, "Zoë & co")]
+        );
+    }
+
+    #[test]
+    fn links_to_rooms_or_other_sites_are_not_mentions() {
+        let html = "<a href=\"https://matrix.to/#/#room:example.org\">Bob</a> \
+                    <a href=\"https://example.org/@bob:example.org\">Bob</a>";
+        assert!(kept_mentions("Bob Bob", Some(html), &[bob()]).is_empty());
     }
 }
