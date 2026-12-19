@@ -43,13 +43,14 @@ use futures_channel::mpsc::UnboundedReceiver;
 
 use photon_native::share::control::{AppShare, ScreenBackends, ShareControlsExt};
 
-use super::controls::{CallControlRequest, CallControls};
-use super::keys::KeyExchange;
-use super::owner::{CallBuilder, CallParts, CallShared, fail_until_left, run_call};
-use super::participants::SyncParticipants;
-use super::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
-use super::state::{CallError, ReconnectPolicy};
-use crate::client_port::{CallsPort, RealPort};
+use photon_core::call::controls::{CallControlRequest, CallControls};
+use photon_core::call::keys::KeyExchange;
+use photon_core::CallShared;
+use photon_core::call::owner::{CallBuilder, CallParts, fail_until_left, run_call};
+use photon_core::call::participants::SyncParticipants;
+use photon_core::call::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
+use photon_core::call::state::{CallError, ReconnectPolicy};
+use photon_core::client_port::{CallsPort, RealPort};
 
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
@@ -223,7 +224,7 @@ fn assemble(
             DEFAULT_KEY_SWITCH_DELAY_MS,
         ),
         own: own.clone(),
-        clock: crate::platform::call_clock(),
+        clock: photon_core::runtime::call_clock(),
         hold: Some(Box::new(feed_guard)),
     };
     let grants = SelectingGrant::new(
@@ -288,7 +289,7 @@ fn assemble(
         )
         .with_local_preview(TrackKind::Camera, camera_preview)
         .with_local_preview(TrackKind::Screen, screen_preview),
-        controls: CallControls::new(
+        controls: CallControls::<_, _, AppShare>::new(
             Traced::new(capture.clone(), id.clone()),
             Traced::new(capture.clone(), id),
             audio_sink,

@@ -42,7 +42,7 @@ fn methods_in(dir: &Path) -> BTreeSet<String> {
 fn the_browser_port_forwards_every_method_of_the_real_port() {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let real = methods_in(&here.join("../photon-core/src/client_port/real"));
-    let web = methods_in(&here.join("src/web_client"));
+    let web = methods_in(&here.join("src/client"));
 
     let missing: Vec<&String> = real
         .iter()
