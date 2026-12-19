@@ -642,6 +642,34 @@ mod tests {
     }
 
     #[test]
+    fn a_call_stacks_below_the_same_width_as_the_chat_does() {
+        let call = situation(PanelPrefs::default(), true);
+        assert!(matches!(
+            place(Size::new(STACK_BELOW, 600.0), &call).stage,
+            Some(Stage::Beside { .. })
+        ));
+        assert_eq!(
+            place(Size::new(STACK_BELOW - 1.0, 600.0), &call).stage,
+            Some(Stage::Above)
+        );
+    }
+
+    #[test]
+    fn a_wide_dragged_chat_gives_way_to_keep_the_stage_with_the_list_hidden() {
+        let prefs = PanelPrefs {
+            call_chat_width: Some(CALL_CHAT_MAX),
+            rooms_hidden: true,
+            ..PanelPrefs::default()
+        };
+        let placed = place(Size::new(1300.0, 800.0), &situation(prefs, true));
+        assert_eq!(placed.rooms, Rooms::Hidden);
+        assert_eq!(
+            placed.chat_handle(),
+            Some(1300.0 - MARGINS - GAP - STAGE_MIN)
+        );
+    }
+
+    #[test]
     fn a_narrow_call_stacks_the_stage_and_keeps_the_list_in_a_drawer() {
         let closed = place(NARROW, &situation(PanelPrefs::default(), true));
         assert_eq!(closed.rooms, Rooms::Away);
@@ -726,6 +754,67 @@ mod tests {
             ..PanelPrefs::default()
         };
         assert!((infinite.sanitised().rooms_width - ROOM_COLUMN).abs() < f32::EPSILON);
+    }
+
+    fn key(c: &str, modifiers: iced::keyboard::Modifiers) -> iced::keyboard::Event {
+        use iced::keyboard::{Key, Location, key};
+        iced::keyboard::Event::KeyPressed {
+            key: Key::Character(c.into()),
+            modified_key: Key::Character(c.into()),
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers,
+            text: None,
+            repeat: false,
+        }
+    }
+
+    fn toggles(event: iced::keyboard::Event) -> bool {
+        matches!(
+            toggle_key(event),
+            Some(Message::Panels(PanelMsg::ToggleRooms))
+        )
+    }
+
+    #[test]
+    fn command_shift_b_toggles_the_room_list_and_nothing_else_does() {
+        use iced::keyboard::Modifiers;
+        let both = Modifiers::COMMAND | Modifiers::SHIFT;
+        assert!(toggles(key("B", both)));
+        assert!(toggles(key("b", both)));
+        assert!(!toggles(key("b", Modifiers::COMMAND)));
+        assert!(!toggles(key("B", Modifiers::SHIFT)));
+        assert!(!toggles(key("c", both)));
+    }
+
+    fn drag(event: iced::Event) -> Option<Message> {
+        drag_event(
+            event,
+            iced::event::Status::Ignored,
+            iced::window::Id::unique(),
+        )
+    }
+
+    #[test]
+    fn a_held_handle_follows_the_pointer_until_the_left_button_goes_up() {
+        use iced::mouse::{Button, Event};
+        assert!(matches!(
+            drag(iced::Event::Mouse(Event::CursorMoved {
+                position: iced::Point::new(412.0, 30.0)
+            })),
+            Some(Message::Panels(PanelMsg::Moved(x))) if (x - 412.0).abs() < f32::EPSILON
+        ));
+        assert!(matches!(
+            drag(iced::Event::Mouse(Event::ButtonReleased(Button::Left))),
+            Some(Message::Panels(PanelMsg::Released))
+        ));
+        assert!(drag(iced::Event::Mouse(Event::ButtonReleased(Button::Right))).is_none());
+        assert!(drag(iced::Event::Mouse(Event::ButtonPressed(Button::Left))).is_none());
+    }
+
+    #[test]
+    fn the_saver_names_itself_in_debug_output() {
+        assert_eq!(format!("{:?}", PrefsSaver::new(|_| {})), "PrefsSaver");
     }
 
     fn area() -> (PanelsArea, Arc<Mutex<Vec<PanelPrefs>>>) {
