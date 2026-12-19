@@ -7,16 +7,7 @@ use photon_api::rooms::RoomRow;
 
 use crate::room_label::is_unread;
 
-/// A move to another room from anywhere in the app.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RoomStep {
-    Previous,
-    Next,
-    /// The nearest room above with unread messages.
-    PreviousUnread,
-    /// The nearest room below with unread messages.
-    NextUnread,
-}
+pub use photon_api::navigation::RoomStep;
 
 /// The room `step` opens from the `open` room, in room-list order, or `None` when there is
 /// none that way.

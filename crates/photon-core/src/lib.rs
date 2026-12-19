@@ -18,6 +18,7 @@ pub mod keymap;
 pub mod links;
 pub mod media;
 mod mentions;
+mod navigation;
 pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
