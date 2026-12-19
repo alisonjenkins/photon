@@ -42,7 +42,7 @@ fn main() -> AppExit {
     let vault = backends.vault;
     let sounds = backends.sounds;
     #[cfg(target_os = "linux")]
-    let (client_secrets, obs_secrets) = photon_bevy::obs::share_secrets(backends.secrets);
+    let (client_secrets, obs_secrets) = photon_native::obs::share_secrets(backends.secrets);
     #[cfg(not(target_os = "linux"))]
     let client_secrets = backends.secrets;
     let client = match platform::real_client(client_secrets) {
@@ -80,8 +80,7 @@ fn main() -> AppExit {
     #[cfg_attr(feature = "fake", allow(unused_variables))]
     let obs = photon_bevy::obs::install(
         &mut app,
-        obs_secrets,
-        std::sync::Arc::clone(handle.core().obs()),
+        photon_native::obs::Obs::new(std::sync::Arc::clone(handle.core().obs()), obs_secrets),
     );
     #[cfg(all(not(feature = "fake"), target_os = "linux"))]
     app.add_plugins(photon_bevy::call::owner::CallOwnerPlugin::new(

@@ -4,6 +4,7 @@ use iced::Element;
 use iced::widget::{column, row, text};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::rooms::RoomRow;
+use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, SharedVideo};
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -20,6 +21,8 @@ pub enum CallBarMsg {
     ToggleShare,
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
+    /// Share what OBS streams, or stop that share or the wait for it.
+    ToggleObsShare,
 }
 
 /// Whether the call is up, so the control bar applies. While it is joining or leaving
@@ -44,6 +47,44 @@ pub fn presence_line(room: &RoomRow) -> Option<String> {
     }
     let names: Vec<&str> = room.call.iter().map(|person| &*person.name).collect();
     Some(format!("In the call here: {}", names.join(", ")))
+}
+
+/// Whether the share going out, or being waited for, is OBS's stream rather than the screen.
+#[must_use]
+pub fn sharing_stream(call: &CallVm) -> bool {
+    call.share_prompt == Some(SharePromptVm::WaitingForStream)
+        || call
+            .local_share
+            .as_ref()
+            .is_some_and(|share| matches!(share.video, SharedVideo::Stream { .. }))
+}
+
+/// The OBS button's label, from what the call says of the stream share.
+fn obs_label(call: &CallVm) -> &'static str {
+    match &call.local_share {
+        Some(share) if matches!(share.video, SharedVideo::Stream { .. }) => {
+            if share.transcoded {
+                "OBS, re-encoding"
+            } else {
+                "Sharing OBS"
+            }
+        }
+        _ if call.share_prompt == Some(SharePromptVm::WaitingForStream) => "Waiting for OBS",
+        _ => "Share OBS",
+    }
+}
+
+/// Where to point OBS, as one line. The stream key is never in it, only where to copy it from.
+#[must_use]
+pub fn obs_line(endpoint: &ObsEndpointVm) -> String {
+    match &endpoint.key {
+        ObsKeyState::Ready => format!(
+            "OBS: stream to {}, with the key from Settings › OBS",
+            endpoint.server
+        ),
+        ObsKeyState::Making => "OBS: making a stream key…".to_owned(),
+        ObsKeyState::Missing { reason } => format!("OBS has no stream key: {reason}"),
+    }
 }
 
 /// The bar for `call`, with the presence and Join button of `open`, the room on screen.
@@ -74,16 +115,28 @@ pub fn view<'a>(call: &CallVm, open: Option<&RoomRow>) -> Element<'a, Message> {
                 },
                 CallBarMsg::ToggleCamera
             ),
-            button(
+        ]
+        .spacing(8);
+        let stream = sharing_stream(call);
+        // One share at a time: each share button steps aside while the other is in use.
+        if !stream {
+            controls = controls.push(button(
                 if call.local_share.is_some() {
                     "Stop sharing"
                 } else {
                     "Share screen"
                 },
-                CallBarMsg::ToggleShare
-            ),
-        ]
-        .spacing(8);
+                CallBarMsg::ToggleShare,
+            ));
+        }
+        if let Some(endpoint) = &call.obs_endpoint
+            && (stream || call.local_share.is_none())
+        {
+            controls = controls.push(button(obs_label(call), CallBarMsg::ToggleObsShare));
+            if call.local_share.is_none() {
+                bar = bar.push(text(obs_line(endpoint)));
+            }
+        }
         if call
             .local_share
             .as_ref()
@@ -98,4 +151,77 @@ pub fn view<'a>(call: &CallVm, open: Option<&RoomRow>) -> Element<'a, Message> {
 
 fn button(label: &str, message: CallBarMsg) -> Element<'_, Message> {
     focusable_button(text(label), Message::CallBar(message)).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use photon_api::share::{SharedAudio, ShareVm};
+
+    use super::*;
+
+    fn endpoint(key: ObsKeyState) -> ObsEndpointVm {
+        ObsEndpointVm {
+            server: "http://127.0.0.1:8189/whip".to_owned(),
+            key,
+        }
+    }
+
+    fn stream_share(transcoded: bool) -> ShareVm {
+        ShareVm {
+            video: SharedVideo::Stream {
+                name: Arc::from("OBS"),
+            },
+            audio: SharedAudio::Stream {
+                name: Arc::from("OBS"),
+            },
+            follow_active_tab: false,
+            transcoded,
+            audio_can_change: false,
+        }
+    }
+
+    #[test]
+    fn a_ready_key_points_at_the_server_and_where_to_copy_the_key() {
+        assert_eq!(
+            obs_line(&endpoint(ObsKeyState::Ready)),
+            "OBS: stream to http://127.0.0.1:8189/whip, with the key from Settings › OBS"
+        );
+    }
+
+    #[test]
+    fn the_obs_label_follows_the_stream_share() {
+        let mut call = CallVm::default();
+        assert_eq!(obs_label(&call), "Share OBS");
+        assert!(!sharing_stream(&call));
+
+        call.share_prompt = Some(SharePromptVm::WaitingForStream);
+        assert_eq!(obs_label(&call), "Waiting for OBS");
+        assert!(sharing_stream(&call));
+
+        call.share_prompt = None;
+        call.local_share = Some(stream_share(false));
+        assert_eq!(obs_label(&call), "Sharing OBS");
+        assert!(sharing_stream(&call));
+
+        call.local_share = Some(stream_share(true));
+        assert_eq!(obs_label(&call), "OBS, re-encoding");
+    }
+
+    #[test]
+    fn a_screen_share_is_not_a_stream_share() {
+        let call = CallVm {
+            local_share: Some(ShareVm {
+                video: SharedVideo::Monitor {
+                    name: Arc::from("DP-1"),
+                },
+                ..stream_share(false)
+            }),
+            share_prompt: Some(SharePromptVm::StartFailed),
+            ..CallVm::default()
+        };
+        assert!(!sharing_stream(&call));
+        assert_eq!(obs_label(&call), "Share OBS");
+    }
 }

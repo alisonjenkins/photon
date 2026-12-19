@@ -359,6 +359,7 @@ impl Frontend for IcedFrontend {
             UserAction::ToggleMicrophone => control("call_bar.microphone"),
             UserAction::ToggleCamera => control("call_bar.camera"),
             UserAction::ToggleScreenShare => control("call_bar.screen_share"),
+            UserAction::ToggleObsShare => control("call_bar.obs_share"),
             UserAction::StartVerification => control("encryption.start_verification"),
             UserAction::AnswerVerification => control("encryption.verification_step"),
             UserAction::SetUpRecovery => control("encryption.set_up"),
@@ -384,7 +385,6 @@ impl Frontend for IcedFrontend {
             | UserAction::OpenLink
             | UserAction::LoadOlder
             | UserAction::PickDevice
-            | UserAction::ToggleObsShare
             | UserAction::NextShareAudio
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
@@ -426,6 +426,7 @@ mod tests {
                 "ToggleMicrophone",
                 "ToggleCamera",
                 "ToggleScreenShare",
+                "ToggleObsShare",
                 "OpenProfile",
                 "StartVerification",
                 "AnswerVerification",
