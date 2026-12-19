@@ -121,8 +121,8 @@ impl IcedFrontend {
             sign_in: self.sign_in.view(),
             rail: self.rail.view(),
             rooms: self.room_list.view(),
-            timeline: self.timeline.view(),
-            composer: self.composer.view(),
+            timeline: self.open_room(),
+            composer: self.composer_unless_invited(),
             stage: self.call.view(),
             settings: if card.is_some() {
                 iced::widget::Space::new().into()
@@ -147,6 +147,26 @@ impl IcedFrontend {
     /// The sync-lost banner, for the shell to feed.
     pub const fn banner_area(&mut self) -> &mut BannerArea {
         &mut self.banner
+    }
+
+    /// The open room: its invite card while it is an unanswered invite, else its timeline.
+    fn open_room(&self) -> Element<'_, Message> {
+        crate::invite::card(self.room_list.rows(), self.room_list.state())
+            .unwrap_or_else(|| self.timeline.view())
+    }
+
+    /// The composer, except while the open room is an invitation, which has nothing to write.
+    fn composer_unless_invited(&self) -> Element<'_, Message> {
+        if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
+            return iced::widget::Space::new().into();
+        }
+        self.composer.view()
+    }
+
+    /// The room list, for what the shell does with its rows.
+    #[must_use]
+    pub const fn room_list_area(&self) -> &RoomListArea {
+        &self.room_list
     }
 
     /// The settings screen, for its own messages.
