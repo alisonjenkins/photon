@@ -916,4 +916,28 @@ mod tests {
         assert_eq!(vm.share_prompt, Some(SharePromptVm::StartFailed));
         assert!(!format!("{vm:?}").contains("portal"));
     }
+
+    #[test]
+    fn a_reading_for_a_room_no_longer_open_is_not_shown() {
+        let shared = CallShared::new();
+        shared.follow_room(Some(&RoomId::new("!open:example.test")));
+
+        shared.heard_presence(&PresenceReading {
+            room_id: "!left:example.test".to_owned(),
+            people: 3,
+        });
+        assert_eq!(shared.vm().snapshot().presence, None, "a late reading of the room before");
+
+        shared.heard_presence(&PresenceReading {
+            room_id: "!open:example.test".to_owned(),
+            people: 2,
+        });
+        assert_eq!(
+            shared.vm().snapshot().presence,
+            Some(CallPresenceVm {
+                room: RoomId::new("!open:example.test"),
+                people: 2,
+            })
+        );
+    }
 }
