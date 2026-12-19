@@ -1,7 +1,7 @@
 error[E0432]: unresolved import `photon_api::sealed`
-  --> tests/ui/gui_implements_core.rs:12:17
+  --> tests/ui/gui_implements_core.rs:13:17
    |
-12 | use photon_api::sealed::Sealed;
+13 | use photon_api::sealed::Sealed;
    |                 ^^^^^^ could not find `sealed` in `photon_api`
    |
 note: found an item that was configured out
@@ -13,9 +13,9 @@ note: found an item that was configured out
    |         ^^^^^^
 
 error[E0046]: not all trait items implemented, missing: `start_screen_share`, `start_stream_share`, `stop_share`, `next_share_audio`, `set_follow_active_tab`
-  --> tests/ui/gui_implements_core.rs:28:1
+  --> tests/ui/gui_implements_core.rs:29:1
    |
-28 | impl ShareApi for Gui {}
+29 | impl ShareApi for Gui {}
    | ^^^^^^^^^^^^^^^^^^^^^ missing `start_screen_share`, `start_stream_share`, `stop_share`, `next_share_audio`, `set_follow_active_tab` in implementation
    |
    = help: implement the missing item: `fn start_screen_share(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) { todo!() }`
@@ -25,15 +25,15 @@ error[E0046]: not all trait items implemented, missing: `start_screen_share`, `s
    = help: implement the missing item: `fn set_follow_active_tab(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>, _: bool) { todo!() }`
 
 error[E0277]: the trait bound `Gui: ProfilesApi` is not satisfied
-  --> tests/ui/gui_implements_core.rs:62:21
+  --> tests/ui/gui_implements_core.rs:63:21
    |
-62 | impl PhotonCore for Gui {}
+63 | impl PhotonCore for Gui {}
    |                     ^^^ unsatisfied trait bound
    |
 help: the trait `ProfilesApi` is not implemented for `Gui`
-  --> tests/ui/gui_implements_core.rs:23:1
+  --> tests/ui/gui_implements_core.rs:24:1
    |
-23 | struct Gui;
+24 | struct Gui;
    | ^^^^^^^^^^
 note: required by a bound in `PhotonCore`
   --> src/core_api.rs
@@ -45,15 +45,15 @@ note: required by a bound in `PhotonCore`
    |       ^^^^^^^^^^^ required by this bound in `PhotonCore`
 
 error[E0277]: the trait bound `Gui: photon_api::core_api::private::Sealed` is not satisfied
-  --> tests/ui/gui_implements_core.rs:62:21
+  --> tests/ui/gui_implements_core.rs:63:21
    |
-62 | impl PhotonCore for Gui {}
+63 | impl PhotonCore for Gui {}
    |                     ^^^ unsatisfied trait bound
    |
 help: the trait `photon_api::core_api::private::Sealed` is not implemented for `Gui`
-  --> tests/ui/gui_implements_core.rs:23:1
+  --> tests/ui/gui_implements_core.rs:24:1
    |
-23 | struct Gui;
+24 | struct Gui;
    | ^^^^^^^^^^
 note: required by a bound in `PhotonCore`
   --> src/core_api.rs

@@ -8,6 +8,7 @@ use photon_api::drafts::DraftsApi;
 use photon_api::encryption::EncryptionApi;
 use photon_api::events::{EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
+use photon_api::media::{MediaApi, MediaFailed, MediaKey, PictureRequest, PictureSize, SavedFile};
 use photon_api::rooms::{NewRoom, RoomRow, RoomsApi, RoomsFailure, RoomsVm};
 use photon_api::sealed::Sealed;
 use photon_api::session::{
@@ -26,7 +27,7 @@ impl Sealed for Gui {}
 // SessionApi is implemented at the end of the file.
 // CallApi, DraftsApi, EncryptionApi, RoomsApi and TimelineApi are implemented at the end of the file.
 impl ShareApi for Gui {}
-// SettingsApi is implemented at the end of the file.
+// SettingsApi and MediaApi are implemented at the end of the file.
 impl SoundsApi for Gui {}
 // StringsApi is implemented at the end of the file.
 impl KeymapApi for Gui {}
@@ -225,6 +226,13 @@ impl TimelineApi for Gui {
     fn load_older(&self) -> Option<BoxFuture<()>> {
         None
     }
+    fn send_file(
+        &self,
+        _: &Session<SignedIn>,
+        _: photon_api::timeline::FileToSend,
+    ) -> BoxFuture<Result<(), photon_api::timeline::SendFileFailed>> {
+        unimplemented!()
+    }
     fn react(
         &self,
         _: &Session<SignedIn>,
@@ -337,5 +345,24 @@ impl CallApi for Gui {
 impl photon_api::strings::StringsApi for Gui {
     fn text(_: photon_api::strings::MessageId) -> &'static str {
         ""
+    }
+}
+
+impl MediaApi for Gui {
+    fn picture(&self, _: &MediaKey, _: PictureSize) -> PictureRequest {
+        unimplemented!()
+    }
+    fn saving_line(&self, _: &str) -> String {
+        unimplemented!()
+    }
+    fn save_file(
+        &self,
+        _: &MediaKey,
+        _: &str,
+    ) -> Result<BoxFuture<Result<SavedFile, MediaFailed>>, MediaFailed> {
+        unimplemented!()
+    }
+    fn open_saved(&self, _: &SavedFile) -> Result<(), MediaFailed> {
+        unimplemented!()
     }
 }

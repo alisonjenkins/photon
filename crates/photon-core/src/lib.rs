@@ -16,6 +16,7 @@ mod encryption;
 mod events;
 pub mod keymap;
 pub mod links;
+pub mod media;
 mod mentions;
 pub mod network;
 pub mod notifications;
@@ -117,6 +118,7 @@ pub struct Core<P> {
     encryption: Arc<EncryptionShared>,
     vault: Arc<VaultShared>,
     timeline: Arc<timeline::TimelineShared>,
+    media: media::MediaShared,
     rooms: Arc<RoomsShared>,
     drafts: DraftStore,
     mentions: Arc<MentionsShared>,
@@ -153,6 +155,7 @@ impl<P> Core<P> {
             encryption: Arc::new(EncryptionShared::new(Arc::clone(&account))),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
+            media: media::MediaShared::default(),
             rooms: Arc::new(RoomsShared::new()),
             drafts: DraftStore::default(),
             mentions: Arc::new(MentionsShared::new()),
