@@ -21,7 +21,6 @@ crates/photon-bevy/src/client_bridge/session.rs
 crates/photon-bevy/src/lib.rs
 crates/photon-bevy/src/network.rs
 crates/photon-bevy/src/notifications.rs
-crates/photon-bevy/src/obs/mod.rs
 crates/photon-bevy/src/settings/sections/account.rs
 crates/photon-bevy/src/settings/sections/calls.rs
 crates/photon-bevy/src/settings/sections/telemetry.rs
