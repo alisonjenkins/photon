@@ -17,6 +17,7 @@ pub mod frontend;
 pub mod ids;
 pub mod keymap;
 pub mod media;
+pub mod navigation;
 pub mod observable;
 pub mod parts;
 pub mod profiles;
@@ -26,6 +27,7 @@ pub mod settings;
 pub mod share;
 pub mod sounds;
 pub mod strings;
+pub mod sync;
 pub mod timeline;
 pub mod vault;
 

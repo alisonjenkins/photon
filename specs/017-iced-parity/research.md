@@ -3,7 +3,7 @@
 Each item says what is known, what is not, and the task that settles it. Items marked
 **open** are spikes in tasks.md, each time-boxed to one PR.
 
-## R1. DMA-BUF import in iced (open, T070)
+## R1. DMA-BUF import in iced (answered 2026-12-19, T070)
 
 **Known**: `photon-iced` is on iced 0.14, which renders through wgpu 27. Spec 016 T061
 found wgpu 27's Vulkan back-end cannot import a DMA-BUF with a DRM format modifier, so
@@ -13,6 +13,30 @@ Bevy is on wgpu 30 and imports (`photon-bevy/src/call/gpu_import.rs`).
 **Unknown**: whether iced's development branch or next release moves to a wgpu that can, and
 when.
 
+**Found** (read 2026-12-19; iced master at commit `1778a675d3183f40c2e7cc2ab3234fe03cdba734`,
+committed 2026-12-11T19:21:31Z):
+
+- iced master is `0.15.0-dev` and its root `Cargo.toml` has `wgpu = { version = "30", ... }`
+  ([Cargo.toml](https://raw.githubusercontent.com/iced-rs/iced/master/Cargo.toml)). The bump
+  commit is "Update `wgpu` to `0.30`", `9c0fbe571b2a82718a8dd6222244a2f104292892`, 2026-10-03
+  ([commit](https://github.com/iced-rs/iced/commit/9c0fbe571b2a82718a8dd6222244a2f104292892)).
+  Bevy here is on wgpu 30.0.2 (`Cargo.lock`), so iced master is on the same major.
+- The latest release is 0.14.0 (2025-12-07, wgpu 27.0). There is no 0.15 tag and no release
+  candidate yet. I found no date for 0.15; that is unknown.
+- The `shader` widget reaches the device. `Primitive::prepare(&self, pipeline, device:
+  &wgpu::Device, queue, bounds, viewport)` is the same on master and on 0.14.0, and
+  `Pipeline::new(device, queue, format)` also gets it
+  ([wgpu/src/primitive.rs](https://raw.githubusercontent.com/iced-rs/iced/master/wgpu/src/primitive.rs)).
+  So `device.as_hal::<wgpu::hal::api::Vulkan>()` and `texture_from_dmabuf_fd` work from
+  `prepare`, as in `gpu_import.rs`. On 0.14 the same code compiles but wgpu 27 has no modifier
+  import.
+- Catch: `gpu_import.rs` requires the device to have `VULKAN_EXTERNAL_MEMORY_DMA_BUF`. iced's
+  compositor asks only for `SHADER_F16` (`required_features` in
+  [wgpu/src/window/compositor.rs](https://raw.githubusercontent.com/iced-rs/iced/master/wgpu/src/window/compositor.rs))
+  and has no setting to add more. So even master needs a small patch there (request that
+  feature when the adapter has it). I did not check whether wgpu 30 `as_hal` needs extra
+  cargo features beyond iced's defaults; unverified.
+
 **Options, in order of preference**:
 
 1. Move to the iced release that brings a new enough wgpu, when it ships.
@@ -20,6 +44,10 @@ when.
    the API churn is small.
 3. Patch `iced_wgpu` in `vendor/` to expose the raw wgpu device for a `shader` widget, as
    `vendor/str0m` and `vendor/bevy_winit` are patched today. Only if 1 and 2 are months away.
+
+**Decision** (Alison, 2026-12-19): option 2, and offer the patch upstream. Vendor it the way `vendor/str0m` and `vendor/bevy_winit` are vendored. Pin iced git master (wgpu 30) at a commit and carry a small patch
+that requests `VULKAN_EXTERNAL_MEMORY_DMA_BUF`, because 0.15 has no date and 0.14 cannot import.
+Keep the picture path until that lands. The pin is its own PR; T070 made no bump.
 
 **Settled when**: T070 records which wgpu iced's development branch uses and whether its
 `shader` widget can reach the `wgpu::Device` that a `hal` import needs. Until then iced keeps

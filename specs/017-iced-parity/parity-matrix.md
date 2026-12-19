@@ -25,8 +25,8 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 2 | SSO sign-in in the browser | `ui/sign_in` | API | done | – |
 | 3 | Restore the saved session on start | `client_bridge/session` | API | part (test account only) | T020 |
 | 4 | Sign out, warning when this device holds the only keys | `ui/sign_out` | Helper (`sign_out`) | – | T011, T046 |
-| 5 | Startup error when no GPU is usable | `ui/startup_error` | Bevy | – | T021 |
-| 6 | Sync-lost banner with retry | `ui/sync_banner` | Port (`poll_sync_status`, `restart_sync`) + Helper (`sync_retry`) | – | T012, T036 |
+| 5 | Startup error when no GPU is usable | `ui/startup_error` | API (`StringsApi`); the GPU probe stays per GUI | – | T021 |
+| 6 | Sync-lost banner with retry | `ui/sync_banner` | API (`SyncApi`) | – | T012, T036 |
 | 7 | Reconnect when the network changes | `network.rs` | Helper (`network`) + Platform | – | T020 |
 | 8 | Browser passphrase gate for the secret store | `ui/passphrase` | Helper (`passphrase`) | – | T013, T048 |
 | 9 | Signed-out backdrop and logo | `ui/backdrop`, `ui/logo` | Bevy (3D) | – | look pass T092 (not in parity) |
@@ -39,9 +39,9 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 11 | Mention counts and lit mentions | `ui/room_list` | API | part (no lit style) | T030 |
 | 12 | Room avatars | `ui/avatars` | Helper (`avatars`) + Port (media) | – | T014, T030 |
 | 13 | Who is in a room's call, on its row | `ui/room_list` | API (`RoomRow::call`) | – | T030 |
-| 14 | Spaces rail with badges | `ui/room_list/rail` | Helper (`rail`) | – | T015, T031 |
-| 15 | Room switcher card (Ctrl+K) | `ui/room_switcher` | Helper (`room_switcher`, `room_step`) | – | T015, T032 |
-| 16 | Next and previous room keys | `ui/keymap` | Helper (`room_step`) | – | T015, T032 |
+| 14 | Spaces rail with badges | `ui/room_list` | API (`NavigationApi`) | – | T015, T031 |
+| 15 | Room switcher card (Ctrl+K) | `ui/room_switcher` | API (`NavigationApi::switcher`) | – | T015, T032 |
+| 16 | Next and previous room keys | `ui/keymap` | API (`NavigationApi::step_room`) | – | T015, T032 |
 | 17 | Accept or decline an invite | `ui/invite` | API | – | T033 |
 | 18 | Create a room dialog | `ui/create_room` | API | – | T033 |
 | 19 | Start a DM dialog | `ui/start_dm` | API | – | T033 |
