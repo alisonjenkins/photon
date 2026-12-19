@@ -248,3 +248,30 @@ fn it_does_not_open_over_the_create_room_dialog() {
 
     assert!(!is_open(&app));
 }
+
+#[test]
+fn reopening_forgets_the_last_refusal() {
+    let client = fake();
+    let mut app = signed_in_app(&client);
+    let failure = |w: &World| {
+        w.resource::<BevyFrontend>()
+            .shown_rooms()
+            .state()
+            .start_dm
+            .failure
+            .clone()
+    };
+    open(&mut app);
+    type_user_id(&mut app, "   ");
+    tap(&mut app, &[KeyCode::Enter]);
+    assert!(run_until(&mut app, |w| failure(w).is_some()));
+    tap(&mut app, &[KeyCode::Escape]);
+    assert!(!is_open(&app));
+
+    open(&mut app);
+
+    assert!(
+        run_until(&mut app, |w| failure(w).is_none()),
+        "the fresh dialog still shows the last refusal"
+    );
+}

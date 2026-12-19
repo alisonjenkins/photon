@@ -329,3 +329,32 @@ fn show_when_open(
         }
     }
 }
+
+#[cfg(test)]
+mod status_tests {
+    use photon_api::rooms::{Activity, RoomsFailure, RoomsVm};
+
+    use super::status_line;
+
+    fn with(activity: Activity) -> RoomsVm {
+        RoomsVm {
+            create: activity,
+            ..RoomsVm::default()
+        }
+    }
+
+    #[test]
+    fn the_status_line_shows_progress_then_the_refusal() {
+        assert_eq!(status_line(&with(Activity::default())), "");
+        let refused = Activity {
+            failure: Some(RoomsFailure::NotSignedIn),
+            ..Activity::default()
+        };
+        assert_eq!(status_line(&with(refused.clone())), "Sign in first.");
+        let busy = Activity {
+            busy: true,
+            ..refused
+        };
+        assert_eq!(status_line(&with(busy)), "Creating the room...");
+    }
+}
