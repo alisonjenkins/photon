@@ -1,7 +1,8 @@
 //! The open room's call presence with its Join button, and the control bar of a call that is up.
 
 use iced::Element;
-use iced::widget::{column, row, text};
+use iced::Widget as _;
+use iced::widget::{Column, row, text};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::rooms::RoomRow;
 
@@ -50,9 +51,9 @@ pub fn presence_line(room: &RoomRow) -> Option<String> {
 /// The bar for `call`, with the presence and Join button of `open`, the room on screen.
 #[must_use]
 pub fn view<'a>(call: &CallVm, open: Option<&RoomRow>) -> Element<'a, Message> {
-    let mut bar = column![].spacing(4);
+    let mut bar = Column::<Element<'a, Message>>::new().spacing(4);
     if let Some(line) = open.and_then(presence_line) {
-        bar = bar.push(text(line));
+        bar = bar.push(text(line).boxed());
     }
     if open.is_some() && can_join(&call.status) {
         bar = bar.push(button("Join call", CallBarMsg::Join));
@@ -96,11 +97,11 @@ pub fn view<'a>(call: &CallVm, open: Option<&RoomRow>) -> Element<'a, Message> {
         {
             controls = controls.push(button("Share audio", CallBarMsg::NextShareAudio));
         }
-        bar = bar.push(controls.push(button("Leave", CallBarMsg::Leave)));
+        bar = bar.push(controls.push(button("Leave", CallBarMsg::Leave)).boxed());
     }
-    bar.into()
+    bar.boxed()
 }
 
 fn button(label: &str, message: CallBarMsg) -> Element<'_, Message> {
-    focusable_button(text(label), Message::CallBar(message)).into()
+    focusable_button(text(label), Message::CallBar(message)).boxed()
 }

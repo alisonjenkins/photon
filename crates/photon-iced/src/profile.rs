@@ -5,6 +5,7 @@
 //! server answers.
 
 use iced::Element;
+use iced::Widget as _;
 use iced::widget::{column, row, scrollable, text};
 use photon_api::frontend::ProfileView;
 use photon_api::profiles::{ProfileCardVm, StatusVm};
@@ -37,32 +38,36 @@ impl ProfileArea {
         let card = self.card.as_ref()?;
         let mut lines = column![text(card.title.as_ref()).size(22)].spacing(6);
         if card.title.as_ref() != card.user.as_str() {
-            lines = lines.push(text(card.user.as_str()).size(12));
+            lines = lines.push(text(card.user.as_str()).size(12).boxed());
         }
         if let Some(name) = &card.also_known_as {
-            lines = lines.push(text(format!("Also known as {name}")).size(12));
+            lines = lines.push(text(format!("Also known as {name}")).size(12).boxed());
         }
         if card.is_me {
-            lines = lines.push(text("This is you").size(12));
+            lines = lines.push(text("This is you").size(12).boxed());
         }
         if let Some(status) = card.status.as_ref().and_then(status_line) {
-            lines = lines.push(text(status));
+            lines = lines.push(text(status).boxed());
         }
         if let Some(about) = &card.about {
-            lines = lines.push(column![text("About me").size(14), text(about.as_ref())].spacing(2));
+            lines = lines.push(
+                column![text("About me").size(14), text(about.as_ref())]
+                    .spacing(2)
+                    .boxed(),
+            );
         }
         if let Some(zone) = &card.time_zone {
-            lines = lines.push(text(format!("Time zone: {zone}")).size(12));
+            lines = lines.push(text(format!("Time zone: {zone}")).size(12).boxed());
         }
         if !card.mutual_rooms.is_empty() {
             let rooms = card.mutual_rooms.iter().fold(
                 column![text("Rooms in common").size(14)].spacing(2),
-                |rooms, room| rooms.push(text(room.name.as_ref()).size(12)),
+                |rooms, room| rooms.push(text(room.name.as_ref()).size(12).boxed()),
             );
-            lines = lines.push(rooms);
+            lines = lines.push(rooms.boxed());
         }
         if card.loading {
-            lines = lines.push(text("Loading profile…").size(12));
+            lines = lines.push(text("Loading profile…").size(12).boxed());
         }
         let close = focusable_button(text("Close profile"), Message::CloseProfile);
         Some(
@@ -72,7 +77,7 @@ impl ProfileArea {
                     .padding(16)
                     .width(360),
             )
-            .into(),
+            .boxed(),
         )
     }
 }

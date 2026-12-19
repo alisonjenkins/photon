@@ -5,6 +5,7 @@
 //! lands.
 
 use iced::Element;
+use iced::Widget as _;
 use iced::widget::{Space, text};
 
 use crate::shell::Message;
@@ -31,6 +32,6 @@ impl BannerArea {
     pub fn view(&self) -> Element<'_, Message> {
         self.line
             .as_deref()
-            .map_or_else(|| Space::new().into(), |line| text(line).into())
+            .map_or_else(|| Space::new().boxed(), |line| text(line).boxed())
     }
 }

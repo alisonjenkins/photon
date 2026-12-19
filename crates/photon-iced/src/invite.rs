@@ -3,7 +3,8 @@
 //! or Space presses.
 
 use iced::Element;
-use iced::widget::{column, row, text};
+use iced::Widget as _;
+use iced::widget::{Column, row, text};
 use photon_api::RoomId;
 use photon_api::rooms::{Membership, RoomOpenState, RoomRow, RoomsVm};
 
@@ -23,27 +24,28 @@ pub fn card<'a>(rows: &'a [RoomRow], state: &'a RoomsVm) -> Option<Element<'a, M
     let RoomOpenState::Invited { room } = &state.open else {
         return None;
     };
-    let mut lines = column![].spacing(8);
+    let mut lines = Column::<Element<'a, Message>>::new().spacing(8);
     if let Some(row) = rows.iter().find(|row| row.id == *room) {
-        lines = lines.push(text(row.name.as_ref()).size(18));
+        lines = lines.push(text(row.name.as_ref()).size(18).boxed());
     }
-    lines = lines.push(text(NOTICE));
+    lines = lines.push(text(NOTICE).boxed());
     let invite = &state.invite;
     lines = if invite.busy {
-        lines.push(text(if invite.accepting { JOINING } else { DECLINING }))
+        lines.push(text(if invite.accepting { JOINING } else { DECLINING }).boxed())
     } else {
         lines.push(
             row![
                 focusable_button(text(ACCEPT), Message::AnswerInvite(room.clone(), true)),
                 focusable_button(text(DECLINE), Message::AnswerInvite(room.clone(), false)),
             ]
-            .spacing(8),
+            .spacing(8)
+            .boxed(),
         )
     };
     if let Some(failure) = &invite.failure {
-        lines = lines.push(text(failure.to_string()));
+        lines = lines.push(text(failure.to_string()).boxed());
     }
-    Some(lines.into())
+    Some(lines.boxed())
 }
 
 /// The open invite that the list now shows as joined, here or on another device: the room

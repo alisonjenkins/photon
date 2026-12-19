@@ -175,3 +175,7 @@ opt-level = 3
 [patch.crates-io]
 str0m = { path = "vendor/str0m" }
 bevy_winit = { path = "vendor/bevy_winit" }
+
+# iced is a git dependency (crates/photon-iced/Cargo.toml), so its patch names the git source.
+[patch."https://github.com/iced-rs/iced"]
+iced_wgpu = { path = "vendor/iced_wgpu" }

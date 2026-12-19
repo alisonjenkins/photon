@@ -7,8 +7,9 @@
 //! [`TileChrome`] implements [`TileParts`]: [`TileVm::draw`] fills it, and [`TileChrome::view`]
 //! lays the pieces over the tile's picture.
 
+use iced::Widget as _;
 use iced::widget::{Space, column, container, row, stack, text};
-use iced::{Background, Border, Color, Element, Length, Shadow, Vector};
+use iced::{Background, Border, Color, Element, Fit, Length, Shadow, Vector};
 use photon_api::calls::SpeakingLook;
 use photon_api::ids::UserId;
 use photon_api::parts::{TileKind, TileParts, TileVm};
@@ -74,19 +75,24 @@ impl TileChrome {
         let base: Element<'a, M> = if self.avatar {
             self.card()
         } else {
-            face.unwrap_or_else(|| backdrop().into())
+            face.unwrap_or_else(|| backdrop().boxed())
         };
         let mut layers = stack![base].width(Length::Fill).height(TILE_HEIGHT);
         if let Some(notice) = self.notice.clone() {
-            layers = layers.push(container(notice_view(notice)).center(Length::Fill));
+            layers = layers.push(container(notice_view(notice)).center(Length::Fill).boxed());
         }
-        layers = layers.push(container(self.pill()).align_bottom(Length::Fill).padding(8));
+        layers = layers.push(
+            container(self.pill())
+                .align_bottom(Length::Fill)
+                .padding(8)
+                .boxed(),
+        );
         let lit = self.speaking && look.lights_edge();
         let glow = self.speaking && look.glows();
         container(layers)
             .width(Length::Fill)
             .style(move |_| edge_style(lit, glow))
-            .into()
+            .boxed()
     }
 
     fn pill<'a, M: 'a>(&self) -> Element<'a, M> {
@@ -97,7 +103,8 @@ impl TileChrome {
             pill = pill.push(
                 text(MUTED_LABEL)
                     .size(11)
-                    .color(Color::from_rgb(0.95, 0.5, 0.5)),
+                    .color(Color::from_rgb(0.95, 0.5, 0.5))
+                    .boxed(),
             );
         }
         container(pill)
@@ -108,7 +115,7 @@ impl TileChrome {
                 border: Border::default().rounded(14),
                 ..container::Style::default()
             })
-            .into()
+            .boxed()
     }
 
     /// The card of a person with no camera: their initial on their colour.
@@ -127,7 +134,7 @@ impl TileChrome {
         container(column![letter].align_x(iced::Alignment::Center))
             .center(Length::Fill)
             .style(card_style)
-            .into()
+            .boxed()
     }
 }
 
@@ -165,7 +172,7 @@ pub fn fallback_name(user: &UserId) -> String {
     id.split_once(':').map_or(id, |(local, _)| local).to_owned()
 }
 
-fn backdrop<'a, M: 'a>() -> container::Container<'a, M> {
+fn backdrop<'a>() -> container::Container<'a, Space> {
     container(Space::new())
         .width(Length::Fill)
         .height(Length::Fill)
@@ -193,20 +200,20 @@ fn dot<'a, M: 'a>(speaking: bool) -> Element<'a, M> {
             border: Border::default().rounded(4),
             ..container::Style::default()
         })
-        .into()
+        .boxed()
 }
 
 fn notice_view<'a, M: 'a>(notice: String) -> Element<'a, M> {
     container(text(notice).size(13))
         .padding(10)
-        .max_width(320)
+        .width(Fit.max(320))
         .style(|_| container::Style {
             background: Some(Background::Color(PILL_BACKDROP)),
             text_color: Some(Color::WHITE),
             border: Border::default().rounded(8),
             ..container::Style::default()
         })
-        .into()
+        .boxed()
 }
 
 fn edge_style(lit: bool, glow: bool) -> container::Style {
