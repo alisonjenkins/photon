@@ -567,3 +567,47 @@ fn opening_another_thread_replaces_the_first() {
     assert_eq!(vm.root, Some(other));
     assert!(vm.rows.is_empty());
 }
+
+#[test]
+fn an_open_outlived_by_a_close_does_not_fail_the_next_thread() {
+    let (fake, root) = showing_a_thread();
+    let session = fresh_signed_in(&fake.core);
+    fake.refuse_next_thread();
+    let first = fake.core.open_thread(&session, &root);
+    fake.core.close_thread();
+    let _second = fake.core.open_thread(&session, &root);
+
+    assert_eq!(
+        block_on(first),
+        Err(photon_api::timeline::ThreadFailed::Failed)
+    );
+    assert_eq!(fake.core.thread().snapshot().failure, None);
+}
+
+#[test]
+fn a_moderated_room_offers_delete_on_other_peoples_messages_in_a_thread() {
+    let client = fake_client();
+    let core = fake_core(&client);
+    let session = fresh_signed_in(&core);
+    let room = "!powers:example.org";
+    let mut summary = room_summary(room);
+    summary.powers.redact_others = true;
+    let mut reply = message_from_other("r", "friday");
+    if let ItemBody::Event(event) = &mut reply.body {
+        event.thread_root = Some("$root".to_owned());
+    }
+    let _ = client.with_room(summary, vec![message_from_other("root", "plans?"), reply]);
+    block_on(core.start_room_list(&session)).expect("the room list opens");
+    core.poll_room_list(&session);
+    block_on(core.port().open_room(room.to_owned())).expect("the room opens");
+    core.show_room(Some(room));
+    core.pump();
+    let thread_root = core.parse_event_id("$root").expect("an event id");
+
+    block_on(core.open_thread(&session, &thread_root)).expect("the thread opens");
+    core.pump();
+
+    let rows = core.thread().snapshot().rows.to_vec();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row.redact.is_some()));
+}

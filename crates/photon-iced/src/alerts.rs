@@ -1,0 +1,127 @@
+//! Desktop notifications and sound effects (spec 017, T046).
+//!
+//! The core decides what notifies and which sound plays, and pushes each as an event
+//! ([`Event::Notify`](photon_api::events::Event::Notify),
+//! [`Event::PlaySound`](photon_api::events::Event::PlaySound)). Showing and playing them is
+//! the shared native wiring's: `photon_native::wire` hands over a [`Notifier`] and a
+//! [`SoundPlayer`], which the shell takes through [`Shell::with_alerts`]. Without them, notices
+//! and sounds are logged and dropped.
+//!
+//! A click on a notification opens its room: the wiring gives the notifier the handler
+//! [`Alerts::on_click`] makes, the notifier calls it with the room id from any thread, and the
+//! shell opens the room on its next wake.
+//!
+//! [`Shell::with_alerts`]: crate::shell::Shell::with_alerts
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use elementium_platform::ui_wake;
+use photon_api::RoomId;
+use photon_api::sounds::SoundId;
+use photon_api::timeline::NotificationVm;
+pub use photon_native::notify::{Notice, Notifier, OnClick};
+pub use photon_native::sounds::SoundPlayer;
+
+/// The notifier and sound player, if the wiring gave any, and the clicks not yet acted on.
+#[derive(Default)]
+pub struct Alerts {
+    notifier: Option<Arc<dyn Notifier>>,
+    sounds: Option<SoundPlayer>,
+    /// Room ids of clicked notices, as the notifier reported them.
+    opened: Arc<Mutex<Vec<String>>>,
+    /// Each room a notice was shown for, by its id, so a click maps back to the core's id. A
+    /// GUI cannot make a `RoomId` from a string.
+    notified: Mutex<HashMap<String, RoomId>>,
+}
+
+impl std::fmt::Debug for Alerts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Alerts")
+            .field("notifier", &self.notifier.is_some())
+            .field("sounds", &self.sounds.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Alerts {
+    /// Show notices through `notifier` and play sounds through `sounds`. Make the notifier
+    /// with [`Self::on_click`] of these alerts first, so its clicks come back here.
+    #[must_use]
+    pub fn with_back_ends(
+        mut self,
+        notifier: Option<Arc<dyn Notifier>>,
+        sounds: Option<SoundPlayer>,
+    ) -> Self {
+        self.notifier = notifier;
+        self.sounds = sounds;
+        self
+    }
+
+    /// Show `notice`, or log it when there is no notifier.
+    pub fn notify(&self, notice: &NotificationVm) {
+        let Some(notifier) = &self.notifier else {
+            tracing::debug!(room = %notice.room, "no notifier; notice dropped");
+            return;
+        };
+        tracing::debug!(room = %notice.room, kind = ?notice.kind, "showing a notification");
+        self.notified
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(notice.room.as_str().to_owned(), notice.room.clone());
+        notifier.show(Notice {
+            room_id: notice.room.as_str().to_owned(),
+            title: notice.title.clone(),
+            body: notice.body.clone(),
+        });
+    }
+
+    /// Play `sound`, or log it when there is no player.
+    pub fn play(&self, sound: SoundId, volume: u8) {
+        let Some(sounds) = &self.sounds else {
+            tracing::debug!(?sound, "no sound player; sound dropped");
+            return;
+        };
+        sounds.play(sound, volume);
+    }
+
+    /// The click handler for the notifier: each call opens that room on the shell's next
+    /// wake, and wakes it.
+    #[must_use]
+    pub fn on_click(&self) -> OnClick {
+        let opened = Arc::clone(&self.opened);
+        Arc::new(move |room: String| {
+            tracing::info!(%room, "notification clicked");
+            opened
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(room);
+            ui_wake::request();
+        })
+    }
+
+    /// The rooms whose notices were clicked since the last take, oldest first. A click on a
+    /// room no notice was shown for is dropped.
+    pub fn take_clicked(&self) -> Vec<RoomId> {
+        let clicked =
+            std::mem::take(&mut *self.opened.lock().unwrap_or_else(PoisonError::into_inner));
+        let notified = self.notified.lock().unwrap_or_else(PoisonError::into_inner);
+        clicked
+            .into_iter()
+            .filter_map(|room| {
+                let known = notified.get(&room).cloned();
+                if known.is_none() {
+                    tracing::warn!(%room, "click on a notice never shown; ignored");
+                }
+                known
+            })
+            .collect()
+    }
+}
+
+/// The iced GUI's notification view: notices come in as events and go to the [`Notifier`];
+/// this only says the GUI shows them.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoticesArea;
+
+impl photon_api::frontend::NotificationView for NoticesArea {}
