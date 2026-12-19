@@ -234,7 +234,7 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
                     changed |= unsupported
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .record_all(session.take_unsupported_media());
+                        .record_all(&session.take_unsupported_media());
                     if changed {
                         report(&session, &controls);
                     }
