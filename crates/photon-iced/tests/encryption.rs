@@ -337,6 +337,112 @@ fn a_verified_session_is_named_as_this_one() {
     if let Some(session) = vm.verification.session.as_mut() {
         session.is_self = true;
     }
-    let (lines, _) = photon_iced::encryption::verification_view(&vm);
+    let (lines, _) = photon_iced::encryption::verification_view(&vm, None);
     assert_eq!(lines, ["This session is verified."]);
+}
+
+fn ana() -> photon_api::encryption::DirectPerson {
+    photon_api::encryption::DirectPerson {
+        room_id: "!ana:example.org".to_owned(),
+        name: "Ana".to_owned(),
+    }
+}
+
+#[test]
+fn an_open_direct_message_offers_its_person_first() {
+    let (lines, actions) =
+        photon_iced::encryption::verification_view(&EncryptionVm::default(), Some(&ana()));
+
+    assert_eq!(
+        lines.first().map(String::as_str),
+        Some("Verify Ana to be sure who you are talking to.")
+    );
+    assert_eq!(
+        actions,
+        [
+            photon_iced::encryption::VerificationAction::VerifyPerson,
+            photon_iced::encryption::VerificationAction::Start
+        ]
+    );
+}
+
+#[test]
+fn a_finished_flow_offers_the_person_again_without_the_invitation_line() {
+    let (lines, actions) = photon_iced::encryption::verification_view(
+        &incoming(VerificationState::Done),
+        Some(&ana()),
+    );
+
+    assert_eq!(lines, ["@bob:example.org is verified."]);
+    assert_eq!(
+        actions.first(),
+        Some(&photon_iced::encryption::VerificationAction::VerifyPerson)
+    );
+}
+
+#[test]
+fn a_request_to_a_person_waits_for_them_by_name() {
+    let mut vm = EncryptionVm::default();
+    vm.verification.starting = true;
+    vm.verification.starting_room = Some("!ana:example.org".to_owned());
+    let ana = ana();
+    let view = |vm: &EncryptionVm, person| photon_iced::encryption::verification_view(vm, person).0;
+
+    assert_eq!(view(&vm, Some(&ana)), ["Waiting for Ana to answer..."]);
+    assert_eq!(view(&vm, None), ["Waiting for them to answer..."]);
+    vm.verification.starting_room = None;
+    assert_eq!(
+        view(&vm, Some(&ana)),
+        ["Waiting for your other sessions to answer..."]
+    );
+}
+
+#[test]
+fn verify_this_person_asks_the_core_for_them_and_nobody_without_a_dm() {
+    use photon_iced::encryption::EncryptionRequest;
+    let mut area = area();
+    assert!(
+        area.update(EncryptionMsg::VerifyPerson).is_none(),
+        "asked to verify with no direct message open"
+    );
+
+    area.show_person(Some(ana()));
+    let asked = area.update(EncryptionMsg::VerifyPerson);
+    assert!(
+        matches!(&asked, Some(EncryptionRequest::VerifyUser(person)) if *person == ana()),
+        "{asked:?}"
+    );
+}
+
+#[test]
+fn opening_a_direct_message_lets_the_panel_verify_its_person() {
+    // The fake reads its room list once, at sign-in: make the direct message first.
+    let client = client();
+    let room = tokio::runtime::Runtime::new()
+        .expect("a tokio runtime")
+        .block_on(async {
+            client
+                .sign_in_with_password(support::USER, support::SECRET)
+                .await
+                .expect("signed in");
+            let room = client.start_dm("@bob:example.org").await;
+            client.sign_out().await.expect("signed out");
+            room
+        })
+        .expect("a direct message");
+    let mut shell = shell(client);
+    sign_in(&mut shell);
+    send(
+        &mut shell,
+        Message::OpenRoom(photon_api::RoomId::new(room.as_str())),
+    );
+    open_panel(&mut shell);
+
+    assert!(shows(
+        &shell,
+        "Verify @bob:example.org to be sure who you are talking to."
+    ));
+    click(&mut shell, "Verify this person");
+
+    assert!(shows(&shell, "Waiting for @bob:example.org to accept."));
 }

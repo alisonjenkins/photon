@@ -13,7 +13,8 @@ use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
     EncryptionView, NotYetBuilt, Reason, RoomListView, SettingsView, SignInView, TimelineView,
 };
-use photon_api::rooms::RoomsFailure;
+use photon_api::encryption::direct_person;
+use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
 use photon_api::{Frontend, PhotonCore, RoomId};
 
@@ -399,6 +400,9 @@ impl<C: PhotonCore> Shell<C> {
                     Message::Encryption(EncryptionMsg::Finished)
                 })
             }
+            EncryptionRequest::VerifyUser(person) => {
+                Task::perform(core.verify_user(session, &person), finished)
+            }
             EncryptionRequest::Verify(with) => {
                 Task::perform(core.start_verification(session, with), finished)
             }
@@ -530,7 +534,15 @@ impl<C: PhotonCore> Shell<C> {
         let versions = (list.version(), rooms.version());
         if self.shown_rooms != Some(versions) {
             let rows = list.snapshot();
-            self.gui.room_list().show_rooms(&rows, &rooms.snapshot());
+            let shown = rooms.snapshot();
+            self.gui.room_list().show_rooms(&rows, &shown);
+            let open = match &shown.open {
+                RoomOpenState::Open { room } => Some(room.as_str()),
+                _ => None,
+            };
+            self.gui
+                .encryption_area()
+                .show_person(direct_person(open, &rows));
             self.shown_rooms = Some(versions);
             if self.shown_rows != Some(rows.len()) {
                 self.shown_rows = Some(rows.len());

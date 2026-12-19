@@ -13,7 +13,7 @@
 use iced::Element;
 use iced::widget::{Column, Row, column, text, text_input};
 use photon_api::encryption::{
-    BackupStatus, EncryptionStatus, EncryptionVm, OlderHistory, RecoveryBusy, RecoveryKey,
+    DirectPerson,     BackupStatus, EncryptionStatus, EncryptionVm, OlderHistory, RecoveryBusy, RecoveryKey,
     RecoveryStatus, VerificationCommand, VerificationSession, VerificationState, VerifyWith,
 };
 use photon_api::frontend::EncryptionView;
@@ -40,6 +40,8 @@ pub enum EncryptionMsg {
     KeyWrittenDown,
     /// Ask this account's other sessions to verify this one.
     StartVerification,
+    /// Ask the other person in the open direct message to verify.
+    VerifyPerson,
     /// A step in the running verification.
     Step(VerificationCommand),
     /// A set-up ended, with the only copy of the new key.
@@ -56,6 +58,8 @@ pub enum EncryptionRequest {
     SetUp(Option<RecoveryKey>),
     Restore(RecoveryKey),
     Verify(VerifyWith),
+    /// Verify the other person in a direct message.
+    VerifyUser(DirectPerson),
     Step(VerificationCommand),
 }
 
@@ -72,6 +76,8 @@ pub struct EncryptionArea {
     new_key: Option<RecoveryKey>,
     /// The panel has opened by itself for missing keys since the last sign-in.
     prompted: bool,
+    /// The other person in the open direct message, if one is open.
+    person: Option<DirectPerson>,
 }
 
 impl EncryptionArea {
@@ -85,6 +91,7 @@ impl EncryptionArea {
             typed: empty_key(),
             new_key: None,
             prompted: false,
+            person: None,
         }
     }
 }
@@ -125,6 +132,11 @@ fn asked_to_verify(vm: &EncryptionVm) -> bool {
 }
 
 impl EncryptionArea {
+    /// Offer to verify `person`, the other person in the open direct message, or nobody.
+    pub fn show_person(&mut self, person: Option<DirectPerson>) {
+        self.person = person;
+    }
+
     /// Whether the panel is open.
     #[must_use]
     pub const fn is_open(&self) -> bool {
@@ -174,6 +186,11 @@ impl EncryptionArea {
                 self.new_key = None;
                 None
             }
+            EncryptionMsg::VerifyPerson => {
+                let person = self.person.clone()?;
+                tracing::info!("verifying the other person in the open direct message");
+                Some(EncryptionRequest::VerifyUser(person))
+            }
             EncryptionMsg::StartVerification => {
                 tracing::info!("verifying this session with the account's other sessions");
                 Some(EncryptionRequest::Verify(VerifyWith::OwnSessions))
@@ -209,7 +226,7 @@ impl EncryptionArea {
     }
 
     fn verification(&self) -> Element<'_, Message> {
-        let (lines, actions) = verification_view(&self.vm);
+        let (lines, actions) = verification_view(&self.vm, self.person.as_ref());
         let mut panel = Column::new().spacing(6).push(text("Verification").size(18));
         for line in lines {
             panel = panel.push(text(line));
@@ -275,6 +292,8 @@ const fn encryption(message: EncryptionMsg) -> Message {
 /// A button of the verification part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VerificationAction {
+    /// Verify the other person in the open direct message.
+    VerifyPerson,
     Start,
     Accept,
     CompareEmoji,
@@ -287,6 +306,7 @@ impl VerificationAction {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
+            Self::VerifyPerson => "Verify this person",
             Self::Start => "Start verification",
             Self::Accept => "Accept",
             Self::CompareEmoji => "Compare emoji",
@@ -298,6 +318,7 @@ impl VerificationAction {
 
     const fn message(self) -> EncryptionMsg {
         match self {
+            Self::VerifyPerson => EncryptionMsg::VerifyPerson,
             Self::Start => EncryptionMsg::StartVerification,
             Self::Accept => EncryptionMsg::Step(VerificationCommand::Accept),
             Self::CompareEmoji => EncryptionMsg::Step(VerificationCommand::StartSas),
@@ -316,19 +337,45 @@ fn who(session: &VerificationSession) -> String {
     }
 }
 
-/// The verification part's lines and buttons, in Tab order. A step that cannot be undone is
-/// never the first button.
+/// The verification part's lines and buttons, in Tab order, offering to verify `person` when
+/// the open room is a direct message. A step that cannot be undone is never the first button.
 #[must_use]
-pub fn verification_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
+pub fn verification_view(
+    vm: &EncryptionVm,
+    person: Option<&DirectPerson>,
+) -> (Vec<String>, Vec<VerificationAction>) {
+    let verification = &vm.verification;
+    if verification.session.is_none() && verification.starting {
+        let asked = person.filter(|person| {
+            verification.starting_room.as_deref() == Some(person.room_id.as_str())
+        });
+        let line = match (&verification.starting_room, asked) {
+            (Some(_), Some(person)) => format!("Waiting for {} to answer...", person.name),
+            (Some(_), None) => "Waiting for them to answer...".to_owned(),
+            (None, _) => "Waiting for your other sessions to answer...".to_owned(),
+        };
+        return (vec![line], Vec::new());
+    }
+    let (mut lines, mut actions) = flow_view(vm);
+    if let Some(person) = person
+        && actions.contains(&VerificationAction::Start)
+    {
+        if verification.session.is_none() {
+            lines.insert(
+                0,
+                format!("Verify {} to be sure who you are talking to.", person.name),
+            );
+        }
+        actions.insert(0, VerificationAction::VerifyPerson);
+    }
+    (lines, actions)
+}
+
+/// The lines and buttons for the flow alone, with nobody to offer and no request going out.
+fn flow_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
     use VerificationAction::{Accept, Cancel, CompareEmoji, Match, NoMatch, Start};
     let verification = &vm.verification;
     let Some(session) = &verification.session else {
-        if verification.starting {
-            return (
-                vec!["Waiting for your other sessions to answer...".to_owned()],
-                Vec::new(),
-            );
-        }
         return (
             vec![
                 "Verify this session so your other sessions trust it.".to_owned(),
