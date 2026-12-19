@@ -29,6 +29,10 @@ elementium-types = { workspace = true, optional = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 photon-gpu-import = { workspace = true }
 
+# Encodes and decodes a real H.264 stream, so the GPU path is tested on lent DMA-BUFs.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+elementium-codec = { workspace = true }
+
 [features]
 # The bin with neither back-end; each feature below adds one.
 bin = ["dep:photon-core", "dep:tracing-subscriber"]
