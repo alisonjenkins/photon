@@ -260,13 +260,16 @@ impl RowParts for RowLines<'_> {
         self.push(text(day.to_owned()).size(12));
     }
 
-    fn header(&mut self, sender: &str, _sender_id: &UserId, time: &str) {
+    fn header(&mut self, sender: &str, sender_id: &UserId, time: &str) {
         if self.bar_open {
             self.sender = Some(Arc::from(sender));
         }
         self.push(
             row![
-                text(sender.to_owned()).size(14),
+                focusable_button(
+                    text(sender.to_owned()).size(14),
+                    Message::OpenProfile(sender_id.clone())
+                ),
                 text(time.to_owned()).size(12)
             ]
             .spacing(8),
