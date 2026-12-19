@@ -8,6 +8,7 @@ pub mod call;
 pub mod call_bar;
 pub mod cards;
 pub mod composer;
+pub mod device_picker;
 pub mod dialogs;
 pub mod encryption;
 pub mod events;
