@@ -7,8 +7,6 @@ crates/photon-bevy/src/call/mic_muted.rs
 crates/photon-bevy/src/call/mod.rs
 crates/photon-bevy/src/call/owner.rs
 crates/photon-bevy/src/call/picture.rs
-crates/photon-bevy/src/call/presence.rs
-crates/photon-bevy/src/call/presence_feed.rs
 crates/photon-bevy/src/call/remote.rs
 crates/photon-bevy/src/call/stage.rs
 crates/photon-bevy/src/call/tile_frames.rs

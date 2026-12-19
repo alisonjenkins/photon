@@ -322,6 +322,8 @@ impl<P: SessionPort> SessionApi for Core<P> {
         let shared = Arc::clone(&self.session);
         let rooms = Arc::clone(&self.rooms);
         shared.show(SessionState::SigningOut, None);
+        // No room is open once signed out, so no room's call is watched.
+        self.calls.follow_room(None);
         let attempt = self.port.sign_out();
         Box::pin(
             async move {
@@ -340,6 +342,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 tracing::warn!("session ended by the homeserver; signed out");
                 self.session.ended();
                 self.rooms.clear();
+                self.calls.follow_room(None);
                 SessionPoll::Ended(Box::pin(
                     async move {
                         cleanup.await;

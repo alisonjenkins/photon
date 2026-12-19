@@ -10,7 +10,7 @@ use elementium_matrixrtc::keys::{CallKeyRing, KeySource, OsKeySource};
 use elementium_matrixrtc::to_device::{ToDeviceError, ToDeviceMessage, ToDevicePort};
 use elementium_platform::call_media::{
     CallMediaBackend, CallMediaCaps, CallState, ConnectError, FrameKey, FrameSlot, MediaSession,
-    SessionError, SfuGrant, TrackId, TransportStats,
+    SessionError, SfuGrant, TrackId, TransportStats, UnsupportedMedia,
 };
 use elementium_platform::fake::{FakeAudioDevices, FakeCallMedia, FakeCamera, PlaybackChange};
 
@@ -93,6 +93,8 @@ impl std::fmt::Debug for InstalledKey {
 
 #[derive(Default)]
 struct HarnessState {
+    /// Reports of media this client cannot show, not yet taken by the session.
+    unsupported: Vec<UnsupportedMedia>,
     /// How many times the membership was renewed.
     renewals: u32,
     /// How far a test moved the call's clock past real time, in milliseconds.
@@ -303,6 +305,10 @@ impl MediaSession for RecordingSession {
         lock(&self.state).speakers.clone()
     }
 
+    fn take_unsupported_media(&self) -> Vec<UnsupportedMedia> {
+        std::mem::take(&mut lock(&self.state).unsupported)
+    }
+
     fn screen_sharers(&self) -> Vec<ParticipantId> {
         lock(&self.state).sharers.clone()
     }
@@ -475,6 +481,11 @@ impl FakeCallHarness {
     /// Replaces who the call's media reports as speaking.
     pub fn set_speakers(&self, speakers: Vec<ParticipantId>) {
         lock(&self.state).speakers = speakers;
+    }
+
+    /// Queue a report that `media` cannot be shown; the session hands it out once.
+    pub fn report_unsupported(&self, media: UnsupportedMedia) {
+        lock(&self.state).unsupported.push(media);
     }
 
     /// Replaces who the call's media reports as sharing a screen.

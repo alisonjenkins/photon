@@ -1,8 +1,8 @@
 //! A participant whose codec or encryption setting we do not support is named to the user.
-#![cfg(not(target_arch = "wasm32"))]
+#![cfg(all(feature = "fake", not(target_arch = "wasm32")))]
 #![allow(clippy::expect_used)]
 
-use photon_bevy::call::unsupported::{UnsupportedNotices, notice_for};
+use photon_core::call::unsupported::{UnsupportedNotices, notice_for};
 use elementium_platform::call_media::{
     CallMediaBackend, ParticipantId, SfuGrant, TrackKind, UnsupportedMedia, UnsupportedReason,
 };

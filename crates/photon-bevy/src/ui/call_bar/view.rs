@@ -13,7 +13,6 @@ use super::{
     CallIcon, join_hint, view_model,
 };
 use crate::call::controls::ControlsStatus;
-use crate::call::presence::CallPresence;
 use crate::client_bridge::RoomOpenState;
 use crate::frontend::ShownCall;
 use crate::share::indicator::{ShareIndicator, ShareIndicatorState};
@@ -407,12 +406,11 @@ fn show_lines(
 fn show_join_hint(
     mut call: ShownCall,
     room: Res<RoomOpenState>,
-    presence: Res<CallPresence>,
     keymap: Res<Keymap>,
     mut hint: Single<&mut Text, With<JoinHintText>>,
 ) {
-    if call.changed() || room.is_changed() || presence.is_changed() || keymap.is_changed() {
-        join_hint(call.vm(), &room, &presence, &keymap)
+    if call.changed() || room.is_changed() || keymap.is_changed() {
+        join_hint(call.vm(), &room, &keymap)
             .unwrap_or_default()
             .clone_into(&mut hint.0);
     }

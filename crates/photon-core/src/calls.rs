@@ -6,7 +6,9 @@ use elementium_platform::BoxFuture;
 use elementium_platform::share_audio::AudioScope;
 use futures_channel::mpsc::{self, UnboundedSender};
 use futures_channel::oneshot;
-use photon_api::calls::{CallFailure, CallStatus, CallVm, MuteVm, ParticipantRow};
+use photon_api::calls::{
+    CallFailure, CallPresenceVm, CallStatus, CallVm, MuteVm, ParticipantRow,
+};
 use photon_api::share::{SharePromptVm, ShareVm, SharedAudio, SharedVideo};
 use photon_api::{Observable, RoomId, UserId};
 use tracing::Instrument as _;
@@ -14,6 +16,7 @@ use tracing::Instrument as _;
 use crate::call::controls::{CallControlRequest, ControlsStatus};
 use crate::call::indicator::{AudioIndicator, VideoIndicator};
 use crate::call::owner::{CallBuilder, joining};
+use crate::call::presence_feed::{PresenceFeed, PresenceReading, PresenceWatcher};
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
 use crate::events::Events;
@@ -65,6 +68,21 @@ pub struct CallShared {
     events: Arc<Events>,
     /// The settings page that offers the device picker while a call is held.
     page: Option<Arc<CallsPage>>,
+    /// Who is in the call of the open room.
+    presence: Mutex<Presence>,
+    /// Held from reading the state to publishing the view model, so publishes keep order.
+    publishing: Mutex<()>,
+}
+
+/// The open room's call watch, and its latest reading.
+#[derive(Default)]
+struct Presence {
+    /// Set once by the frontend's wiring; until then no room's call is watched.
+    watcher: Option<PresenceWatcher>,
+    /// The room the GUI has open or is opening.
+    room: Option<RoomId>,
+    /// The latest reading for `room`.
+    shown: Option<CallPresenceVm>,
 }
 
 impl std::fmt::Debug for CallShared {
@@ -100,7 +118,101 @@ impl CallShared {
             detail: Mutex::new(DetailSlot::default()),
             events,
             page,
+            presence: Mutex::default(),
+            publishing: Mutex::new(()),
         }
+    }
+
+    /// Watch who is in the call of the open room through `feed`. The first feed stays.
+    pub fn watch_presence(self: &Arc<Self>, feed: Arc<dyn PresenceFeed>) {
+        let mut presence = lock(&self.presence);
+        if presence.watcher.is_some() {
+            tracing::warn!("the call presence feed was given twice; the first stays");
+            return;
+        }
+        let shared = Arc::downgrade(self);
+        presence.watcher = Some(PresenceWatcher::with_on_reading(
+            feed,
+            Arc::new(move |reading| {
+                if let Some(shared) = shared.upgrade() {
+                    shared.heard_presence(reading);
+                }
+            }),
+        ));
+        let room = presence.room.clone();
+        drop(presence);
+        // A room opened before the feed came is watched now.
+        if let Some(room) = room {
+            self.follow_room(Some(&room));
+        }
+    }
+
+    /// The GUI has `room` open, or is opening it; `None` when no room is open. Watches who
+    /// is in that room's call, and drops the reading of the room before. The same room
+    /// again keeps its watch.
+    #[tracing::instrument(name = "calls.follow_room", skip_all, fields(open = room.is_some()))]
+    pub fn follow_room(&self, room: Option<&RoomId>) {
+        let spawn = self.wiring.get().map(|wiring| Arc::clone(&wiring.spawn));
+        let mut presence = lock(&self.presence);
+        presence.room = room.cloned();
+        let moved = match presence.watcher.as_mut() {
+            Some(watcher) => {
+                let run = |task: BoxFuture<'static, ()>| {
+                    if let Some(spawn) = &spawn {
+                        spawn(task);
+                    }
+                };
+                let run: &dyn Fn(BoxFuture<'static, ()>) = &run;
+                watcher.follow(room.map(RoomId::as_str), spawn.as_ref().map(|_| run))
+            }
+            None => true,
+        };
+        let cleared = moved && presence.shown.take().is_some();
+        drop(presence);
+        if cleared {
+            self.republish();
+        }
+    }
+
+    /// `room` did not open: stop watching its call, unless another room was opened since.
+    pub fn forget_room(&self, room: &RoomId) {
+        let still_open = lock(&self.presence).room.as_ref() == Some(room);
+        if still_open {
+            self.follow_room(None);
+        }
+    }
+
+    /// A reading from the watch task: shown if it is still for the open room.
+    fn heard_presence(&self, reading: PresenceReading) {
+        let mut presence = lock(&self.presence);
+        let room = match &presence.room {
+            Some(room) if room.as_str() == reading.room_id => room.clone(),
+            _ => return,
+        };
+        let next = Some(CallPresenceVm {
+            room,
+            people: reading.people,
+        });
+        if presence.shown == next {
+            return;
+        }
+        presence.shown = next;
+        drop(presence);
+        self.republish();
+    }
+
+    fn presence_vm(&self) -> Option<CallPresenceVm> {
+        lock(&self.presence).shown.clone()
+    }
+
+    /// Publish the view model again from the last detail, after the presence changed.
+    fn republish(&self) {
+        // So a detail published meanwhile is not overwritten by this older one.
+        let publishing = lock(&self.publishing);
+        let mut vm = vm_of(&self.detail().1);
+        vm.presence = self.presence_vm();
+        self.vm.publish(vm);
+        drop(publishing);
     }
 
     /// Give the service what runs a call. The first wiring stays; a later one is ignored,
@@ -108,6 +220,12 @@ impl CallShared {
     pub fn wire(&self, builder: Arc<dyn CallBuilder>, spawn: CallSpawn) {
         if self.wiring.set(Wiring { builder, spawn }).is_err() {
             tracing::warn!("the call service was wired twice; the first wiring stays");
+            return;
+        }
+        // A room opened before there was anything to run its call watch on is watched now.
+        let room = lock(&self.presence).room.clone();
+        if let Some(room) = room {
+            self.follow_room(Some(&room));
         }
     }
 
@@ -126,7 +244,11 @@ impl CallShared {
             CallState::Failed(error) => Some(Err(failure_from(error))),
             _ => None,
         };
-        let vm = vm_of(&detail);
+        let mut vm = vm_of(&detail);
+        vm.presence = self.presence_vm();
+        // Held to the publish, so a presence change cannot publish an older detail after it.
+        // Not the detail lock: the wake the publish sends may read the detail.
+        let publishing = lock(&self.publishing);
         // A panic elsewhere cannot leave the detail half-written: it is replaced whole.
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         let sound = call_change(&slot.detail.members, &detail.members);
@@ -137,6 +259,7 @@ impl CallShared {
             page.call(&vm);
         }
         self.vm.publish(vm);
+        drop(publishing);
         if let Some(sound) = sound {
             self.events.play(sound);
         }
@@ -306,6 +429,9 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         },
         local_share: share_of(&detail.controls),
         share_prompt: share_prompt_of(&detail.controls),
+        // The open room's call is not the running call's; the service adds it.
+        presence: None,
+        unsupported: detail.unsupported.vms().into(),
     }
 }
 
