@@ -31,7 +31,18 @@ impl ShareApi for Gui {}
 // SettingsApi and MediaApi are implemented at the end of the file.
 impl SoundsApi for Gui {}
 // StringsApi is implemented at the end of the file.
-impl KeymapApi for Gui {}
+impl KeymapApi for Gui {
+    fn keymap(&self) -> &photon_api::Observable<photon_api::keymap::KeymapVm> {
+        unimplemented!()
+    }
+    fn rebind(
+        &self,
+        _: photon_api::keymap::Action,
+        _: Option<photon_api::keymap::KeyChord>,
+    ) -> Result<(), photon_api::keymap::Conflict> {
+        Ok(())
+    }
+}
 impl EventsApi for Gui {
     fn attach_events(&self, _: std::sync::Arc<dyn EventSink>) {}
     fn detach_events(&self) {}

@@ -18,6 +18,7 @@ pub mod keymap;
 pub mod links;
 pub mod media;
 mod mentions;
+mod navigation;
 pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
@@ -134,6 +135,7 @@ pub struct Core<P> {
     events: Arc<Events>,
     account: Arc<AccountPage>,
     calls_page: Arc<CallsPage>,
+    keymap: Arc<keymap::KeymapShared>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
 }
@@ -147,6 +149,10 @@ impl<P> Core<P> {
         let events = Arc::new(Events::new(Arc::clone(&settings)));
         let account = Arc::new(AccountPage::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
+        let keymap = Arc::new(keymap::KeymapShared::new(
+            keymap::platform_style(),
+            Arc::clone(&settings),
+        ));
         #[cfg(target_os = "linux")]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
         let core = Self {
@@ -174,6 +180,7 @@ impl<P> Core<P> {
             events,
             account,
             calls_page,
+            keymap,
             #[cfg(target_os = "linux")]
             obs_page,
         };
@@ -189,6 +196,7 @@ impl<P> Core<P> {
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));
+        self.keymap.use_settings(Arc::clone(&settings));
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
         Self { settings, ..self }
@@ -208,11 +216,12 @@ impl<P> Core<P> {
         self.settings.show(telemetry_page::page(endpoint));
     }
 
-    /// Shows on the shortcuts page what `keymap` binds. The frontend passes the keymap it
-    /// matches key presses with, so the page shows the keys that really fire.
-    pub fn show_keymap(&self, keymap: &keymap::Keymap) {
-        self.settings
-            .show(settings::sections::shortcuts::page(keymap));
+    /// The core with its shortcuts written and matched for `style`: the platform's "Ctrl".
+    /// What each action is bound to is kept.
+    #[must_use]
+    pub fn with_modifier_style(self, style: keymap::ModifierStyle) -> Self {
+        self.keymap.use_style(style);
+        self
     }
 
     /// The core timing the sounds' repeat gap and the waits between restarts of a failed sync
@@ -742,7 +751,20 @@ impl<P> StringsApi for Core<P> {
         strings::text(id)
     }
 }
-impl<P> KeymapApi for Core<P> {}
+impl<P> KeymapApi for Core<P> {
+    fn keymap(&self) -> &Observable<keymap::KeymapVm> {
+        self.keymap.vm()
+    }
+
+    #[tracing::instrument(name = "keymap.rebind", skip(self))]
+    fn rebind(
+        &self,
+        action: keymap::Action,
+        chord: Option<keymap::KeyChord>,
+    ) -> Result<(), keymap::Conflict> {
+        self.keymap.rebind(action, chord)
+    }
+}
 impl<P> EventsApi for Core<P> {
     #[tracing::instrument(name = "events.attach", skip_all)]
     fn attach_events(&self, sink: Arc<dyn EventSink>) {
