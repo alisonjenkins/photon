@@ -175,6 +175,10 @@ pub enum Edit {
     Action(&'static str),
 }
 
+/// The environment variable that names where telemetry goes this run. The GUI reads it where
+/// logging starts and tells the core with [`SettingsApi::show_telemetry`].
+pub const TELEMETRY_ENDPOINT_VARIABLE: &str = "OTEL_EXPORTER_OTLP_ENDPOINT";
+
 /// What the core offers for settings.
 pub trait SettingsApi: Sized {
     /// Every page and its rows, as last published.
@@ -191,6 +195,10 @@ pub trait SettingsApi: Sized {
     /// The calls page's choices a GUI applies itself: the speaking look its tiles draw and
     /// whether it decodes camera video on the GPU.
     fn call_prefs(&self) -> &Observable<crate::calls::CallPrefs>;
+
+    /// Show on the telemetry page that this run sends telemetry to `endpoint`, or, for
+    /// `None`, how to turn sending on (with [`TELEMETRY_ENDPOINT_VARIABLE`]).
+    fn show_telemetry(&self, endpoint: Option<&str>);
 }
 
 /// Every settings page, in the order the screen lists them.
