@@ -4,9 +4,12 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use elementium_platform::BoxFuture;
 use elementium_platform::share_audio::AudioScope;
+use elementium_types::MediaDevice;
 use futures_channel::mpsc::{self, UnboundedSender};
 use futures_channel::oneshot;
-use photon_api::calls::{CallFailure, CallStatus, CallVm, MuteVm, ParticipantRow};
+use photon_api::calls::{
+    CallDevice, CallFailure, CallStatus, CallVm, DevicesVm, MuteVm, ParticipantRow,
+};
 use photon_api::share::{ObsEndpointVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo};
 use photon_api::{Observable, RoomId, UserId};
 use tracing::Instrument as _;
@@ -324,9 +327,29 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             microphone_muted: !detail.controls.microphone_live,
             camera_on: detail.controls.camera_live,
         },
+        devices: devices_of(&detail.controls),
         local_share: share_of(&detail.controls),
         share_prompt: share_prompt_of(&detail.controls),
         obs_endpoint: None,
+    }
+}
+
+/// The devices the controls found and the ones in use.
+fn devices_of(controls: &ControlsStatus) -> DevicesVm {
+    let listed = |devices: &[MediaDevice]| -> Arc<[CallDevice]> {
+        devices
+            .iter()
+            .map(|device| CallDevice {
+                id: device.id.as_str().into(),
+                label: device.label.as_str().into(),
+            })
+            .collect()
+    };
+    DevicesVm {
+        microphones: listed(&controls.microphones),
+        cameras: listed(&controls.cameras),
+        microphone: controls.microphone_device.as_deref().map(Into::into),
+        camera: controls.camera_device.as_deref().map(Into::into),
     }
 }
 

@@ -64,7 +64,9 @@ use encryption::EncryptionShared;
 use events::Events;
 use futures_util::future::{AbortHandle, Abortable};
 use mentions::{Caret, MentionsShared};
-use photon_api::calls::{Call, CallApi, CallFailure, CallPrefs, CallVm, Idle, JoinFailed, Joined};
+use photon_api::calls::{
+    Call, CallApi, CallFailure, CallPrefs, CallVm, DeviceKind, Idle, JoinFailed, Joined,
+};
 use photon_api::drafts::{
     DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionTarget, MentionsVm,
 };
@@ -532,6 +534,20 @@ impl<P: CallsPort> CallApi for Core<P> {
         self.calls.send(CallControlRequest::SetCameraOn(on));
     }
 
+    #[tracing::instrument(name = "call.list_devices", skip_all)]
+    fn list_devices(&self, _call: &Call<Joined>) {
+        self.calls.send(CallControlRequest::ListDevices);
+    }
+
+    #[tracing::instrument(name = "call.choose_device", skip_all, fields(?kind))]
+    fn choose_device(&self, _call: &Call<Joined>, kind: DeviceKind, device: Option<Arc<str>>) {
+        let device = device.map(|id| id.to_string());
+        self.calls.send(match kind {
+            DeviceKind::Microphone => CallControlRequest::ChangeMicrophone(device),
+            DeviceKind::Camera => CallControlRequest::ChangeCamera(device),
+        });
+    }
+
     #[tracing::instrument(name = "call.set_participant_volume", skip_all, fields(%user, percent = volume.percent()))]
     fn set_participant_volume(&self, _call: &Call<Joined>, user: &UserId, volume: Volume) {
         self.calls.send(CallControlRequest::SetVolume {
@@ -692,7 +708,10 @@ impl<P> EventsApi for Core<P> {
 
 /// The in-memory back-end for tests: it has no network, no disk and no devices.
 #[cfg(feature = "fake")]
-pub use client_port::{FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand, FakePort, OpenGate};
+pub use client_port::{
+    FAKE_CAMERAS, FAKE_MICROPHONES, FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand, FakePort,
+    OpenGate,
+};
 
 /// The real core over fakes. There is no second implementation of the contracts (FR-024).
 #[cfg(feature = "fake")]
