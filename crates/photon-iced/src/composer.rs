@@ -8,6 +8,10 @@
 //! at, goes back into the editor with [`ComposerView::show_draft`].
 //!
 //! Enter sends; Shift+Enter starts a new line; Tab and Shift+Tab leave the field.
+//!
+//! Editing a sent message puts its text in the field, and the next send replaces it. Up in an
+//! empty field edits this account's last message, as in Discord, Slack and Element; Escape,
+//! or the pill's Cancel edit, drops the edit and empties the field.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -18,9 +22,10 @@ use iced::keyboard::{Key, key::Named};
 use iced::widget::text_editor::{self, Action, Binding, Content, Edit, KeyPress};
 use iced::widget::{button, column, row, text};
 use iced::{Element, Length};
+use photon_api::capabilities::CanEdit;
 use photon_api::drafts::{DraftEdit, DraftVm, MentionPick, MentionSpan};
 use photon_api::frontend::ComposerView;
-use photon_api::timeline::{OutgoingMessage, TimelineError};
+use photon_api::timeline::{EditFailed, OutgoingMessage, TimelineError};
 use photon_api::{DraftId, EventId};
 
 use crate::focusable_button::focusable_button;
@@ -35,6 +40,18 @@ pub enum ComposerMsg {
     Send,
     /// Stop answering the message the reply names.
     CancelReply,
+    /// Up in the empty field: edit this account's last message.
+    EditLast,
+    /// Escape or Cancel edit: drop the edit and empty the field.
+    CancelEdit,
+    /// An edit ended. `text` is the draft as it was sent, so the field is cleared only when
+    /// the user has not written more since; `event` is the message it changed.
+    Edited {
+        draft: DraftId,
+        text: Arc<str>,
+        event: EventId,
+        result: Result<(), EditFailed>,
+    },
     /// A send ended. `text` is the draft as it was sent, so the field is cleared only when
     /// the user has not written more since; `reply` is the message it answered, so that reply
     /// ends only when it was sent.
@@ -54,6 +71,39 @@ pub struct Reply {
     pub sender: Arc<str>,
 }
 
+/// The sent message the next send replaces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Editing {
+    pub event: EventId,
+    pub cap: CanEdit,
+    /// The start of its text, for "Editing: …".
+    pub preview: Arc<str>,
+}
+
+/// How much of the edited message the pill shows, in characters.
+const PREVIEW_CHARS: usize = 60;
+
+/// The start of `body`, at most [`PREVIEW_CHARS`] characters, with "…" when it goes on.
+#[must_use]
+pub fn preview(body: &str) -> Arc<str> {
+    let mut chars = body.chars();
+    let start: String = chars.by_ref().take(PREVIEW_CHARS).collect();
+    if chars.next().is_some() {
+        format!("{start}…").into()
+    } else {
+        start.into()
+    }
+}
+
+/// What the composer's keys depend on besides the key.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct KeyState {
+    /// A sent message is being edited, so Escape drops the edit.
+    pub editing: bool,
+    /// The field is empty, so Up edits the last message.
+    pub empty: bool,
+}
+
 /// The id iced knows the composer's field by, so a reply can move the focus there.
 pub const FIELD_ID: &str = "composer.field";
 
@@ -71,6 +121,8 @@ pub struct ComposerArea {
     sending: bool,
     /// The message each draft answers, if it answers one.
     replies: HashMap<DraftId, Reply>,
+    /// The message being edited, with the draft the edit was started in.
+    editing: Option<(DraftId, Editing)>,
     typing: TypingNotice,
 }
 
@@ -102,6 +154,8 @@ impl ComposerArea {
         }
         self.draft = Some(id.clone());
         self.notice = None;
+        // An edit belongs to the room it was started in; the text stays in that draft.
+        self.editing = None;
         self.show_draft(id, draft);
         self.load(&draft.text, draft.text.len());
     }
@@ -116,6 +170,8 @@ impl ComposerArea {
     pub fn reply_to(&mut self, reply: Reply) {
         if let Some(draft) = &self.draft {
             self.replies.insert(draft.clone(), reply);
+            // A reply leaves the edited message behind; the text stays.
+            self.editing = None;
         }
     }
 
@@ -138,6 +194,61 @@ impl ComposerArea {
     pub fn reply_sent(&mut self, draft: &DraftId, sent: Option<&EventId>) {
         if self.replies.get(draft).map(|reply| &reply.event) == sent {
             self.replies.remove(draft);
+        }
+    }
+
+    /// Start editing a sent message: its text, `body`, goes in the field with the caret at
+    /// its end, in place of anything written. Returns the edits that bring the draft to it.
+    pub fn start_edit(&mut self, editing: Editing, body: &str) -> Vec<DraftEdit> {
+        let Some(draft) = self.draft.clone() else {
+            return Vec::new();
+        };
+        self.replies.remove(&draft);
+        self.editing = Some((draft, editing));
+        let before = self.editor.text();
+        self.load(body, body.len());
+        diff(&before, body)
+    }
+
+    /// The message the next send replaces, if the shown draft is editing one.
+    #[must_use]
+    pub fn editing(&self) -> Option<&Editing> {
+        self.editing
+            .as_ref()
+            .filter(|(draft, _)| self.draft.as_ref() == Some(draft))
+            .map(|(_, editing)| editing)
+    }
+
+    /// Drop the edit and empty the field. Returns the edits that empty the draft; none when
+    /// nothing is being edited.
+    pub fn cancel_edit(&mut self) -> Vec<DraftEdit> {
+        if self.editing().is_none() {
+            return Vec::new();
+        }
+        self.editing = None;
+        let before = self.editor.text();
+        self.load("", 0);
+        diff(&before, "")
+    }
+
+    /// The edit of `event` started in `draft` went through: it is done, unless another took
+    /// its place.
+    pub fn edit_sent(&mut self, draft: &DraftId, event: &EventId) {
+        if self
+            .editing
+            .as_ref()
+            .is_some_and(|(at, editing)| at == draft && editing.event == *event)
+        {
+            self.editing = None;
+        }
+    }
+
+    /// What the composer's keys depend on now.
+    #[must_use]
+    pub fn key_state(&self) -> KeyState {
+        KeyState {
+            editing: self.editing().is_some(),
+            empty: self.editor.text().is_empty(),
         }
     }
 
@@ -185,8 +296,8 @@ impl ComposerArea {
         self.sending = true;
     }
 
-    /// A send ended, with `result`.
-    pub fn sent(&mut self, result: Result<(), TimelineError>) {
+    /// A send or an edit ended, with `result`.
+    pub fn sent(&mut self, result: Result<(), impl fmt::Display>) {
         self.sending = false;
         self.notice = result.err().map(|error| error.to_string());
     }
@@ -221,10 +332,23 @@ impl ComposerArea {
         let editor = iced::widget::text_editor(&self.editor)
             .placeholder("Write a message")
             .on_action(|action| Message::Composer(ComposerMsg::Edit(action)))
-            .key_binding(composer_keys)
+            .key_binding({
+                let state = self.key_state();
+                move |press| composer_keys(press, state)
+            })
             .id(FIELD_ID)
             .height(Length::Shrink);
         let mut lines = column![].spacing(4);
+        if let Some(editing) = self.editing() {
+            let cancel = Message::Composer(ComposerMsg::CancelEdit);
+            lines = lines.push(
+                row![
+                    text(format!("Editing: {}", editing.preview)).size(12),
+                    focusable_button(text("Cancel edit").size(12), cancel).style(button::text)
+                ]
+                .spacing(8),
+            );
+        }
         if let Some(reply) = self.reply() {
             let cancel = Message::Composer(ComposerMsg::CancelReply);
             lines = lines.push(
@@ -245,19 +369,29 @@ impl ComposerArea {
     }
 }
 
-/// The composer's keys: Enter sends, Shift+Enter breaks the line, and everything else is the
-/// editor's usual binding. Tab is left to the shell, which moves the focus.
+/// The composer's keys, given what they depend on.
+///
+/// Enter sends, Shift+Enter breaks the line, Up in an empty field edits the last message,
+/// Escape drops an edit, and everything else is the editor's usual binding. Tab is left to the
+/// shell, which moves the focus.
 #[must_use]
 // text_editor::key_binding hands the key press by value.
 #[allow(clippy::needless_pass_by_value)]
-pub fn composer_keys(press: KeyPress) -> Option<Binding<Message>> {
+pub fn composer_keys(press: KeyPress, state: KeyState) -> Option<Binding<Message>> {
     if !matches!(press.status, text_editor::Status::Focused { .. }) {
         return None;
     }
+    let bare = press.modifiers.is_empty();
     match press.key.as_ref() {
         // Shift+Enter, like any other Enter, breaks the line in the editor's own binding.
-        Key::Named(Named::Enter) if press.modifiers.is_empty() => {
+        Key::Named(Named::Enter) if bare => {
             Some(Binding::Custom(Message::Composer(ComposerMsg::Send)))
+        }
+        Key::Named(Named::ArrowUp) if bare && state.empty && !state.editing => {
+            Some(Binding::Custom(Message::Composer(ComposerMsg::EditLast)))
+        }
+        Key::Named(Named::Escape) if state.editing => {
+            Some(Binding::Custom(Message::Composer(ComposerMsg::CancelEdit)))
         }
         // Tab inserts nothing there, so it reaches the shell, which moves the focus.
         _ => Binding::from_key_press(press),
@@ -520,20 +654,20 @@ mod tests {
     fn enter_sends_and_shift_enter_breaks_the_line() {
         let enter = Key::Named(Named::Enter);
         assert_eq!(
-            composer_keys(press(enter.clone(), Modifiers::empty())),
+            composer_keys(press(enter.clone(), Modifiers::empty()), KeyState::default()),
             Some(Binding::Custom(Message::Composer(ComposerMsg::Send)))
         );
         assert_eq!(
-            composer_keys(press(enter, Modifiers::SHIFT)),
+            composer_keys(press(enter, Modifiers::SHIFT), KeyState::default()),
             Some(Binding::Enter)
         );
         assert_eq!(
-            composer_keys(press(Key::Named(Named::Tab), Modifiers::empty())),
+            composer_keys(press(Key::Named(Named::Tab), Modifiers::empty()), KeyState::default()),
             None,
             "Tab is left for the focus to move"
         );
         assert_eq!(
-            composer_keys(press(Key::Named(Named::Enter), Modifiers::CTRL)),
+            composer_keys(press(Key::Named(Named::Enter), Modifiers::CTRL), KeyState::default()),
             Some(Binding::Enter),
             "only a bare Enter sends"
         );
@@ -621,7 +755,7 @@ mod tests {
             shows(&area, "Open a room first."),
             "the failure is not shown"
         );
-        area.sent(Ok(()));
+        area.sent(Ok::<(), TimelineError>(()));
         assert!(
             !shows(&area, "Open a room first."),
             "a success keeps the old failure"
@@ -730,5 +864,158 @@ mod tests {
             },
         );
         assert_eq!(area.text(), "", "another draft does not show");
+    }
+
+    fn editing(event: &str) -> Editing {
+        Editing {
+            event: EventId::new(event),
+            cap: CanEdit::granted(),
+            preview: Arc::from("lunch at 12?"),
+        }
+    }
+
+    #[test]
+    fn editing_puts_the_text_in_the_field_in_place_of_a_reply_and_what_was_written() {
+        let room = DraftId::SignInHomeserver;
+        let mut area = ComposerArea::default();
+        area.point_at(&room, &DraftVm::default());
+        let _ = area.insert_at_caret("draft");
+        area.reply_to(reply("$b"));
+
+        let edits = area.start_edit(editing("$a"), "lunch at 12?");
+
+        assert_eq!(
+            edits,
+            vec![
+                DraftEdit::DeleteRange { start: 0, end: 5 },
+                insert(0, "lunch at 12?")
+            ]
+        );
+        assert_eq!(area.text(), "lunch at 12?");
+        assert_eq!(area.caret(), "lunch at 12?".len());
+        assert_eq!(area.editing(), Some(&editing("$a")));
+        assert_eq!(area.reply(), None, "the reply stayed");
+        assert_eq!(
+            area.key_state(),
+            KeyState {
+                editing: true,
+                empty: false
+            }
+        );
+    }
+
+    #[test]
+    fn cancelling_an_edit_empties_the_field_and_a_reply_or_another_room_drops_it() {
+        let (room, other) = (DraftId::SignInHomeserver, DraftId::StartDmUser);
+        let mut area = ComposerArea::default();
+        assert!(area.cancel_edit().is_empty(), "nothing to cancel");
+        assert!(
+            area.start_edit(editing("$a"), "x").is_empty(),
+            "an edit with no draft shown"
+        );
+        area.point_at(&room, &DraftVm::default());
+        let _ = area.start_edit(editing("$a"), "hi");
+
+        assert_eq!(
+            area.cancel_edit(),
+            vec![DraftEdit::DeleteRange { start: 0, end: 2 }]
+        );
+        assert_eq!((area.editing(), area.text().as_str()), (None, ""));
+        assert!(area.cancel_edit().is_empty(), "cancelled twice");
+
+        let _ = area.start_edit(editing("$a"), "hi");
+        area.reply_to(reply("$b"));
+        assert_eq!(area.editing(), None, "a reply kept the edit");
+        assert_eq!(area.text(), "hi", "a reply dropped the text");
+
+        let _ = area.start_edit(editing("$a"), "hi");
+        area.point_at(&other, &DraftVm::default());
+        area.point_at(&room, &DraftVm::default());
+        assert_eq!(area.editing(), None, "the edit came back with the room");
+    }
+
+    #[test]
+    fn an_edit_ends_when_its_own_change_went_through() {
+        let room = DraftId::SignInHomeserver;
+        let mut area = ComposerArea::default();
+        area.point_at(&room, &DraftVm::default());
+        let _ = area.start_edit(editing("$a"), "hi");
+
+        area.edit_sent(&room, &EventId::new("$b"));
+        assert!(area.editing().is_some(), "another edit ended this one");
+        area.edit_sent(&DraftId::StartDmUser, &EventId::new("$a"));
+        assert!(area.editing().is_some(), "another draft's edit ended this one");
+        area.edit_sent(&room, &EventId::new("$a"));
+        assert_eq!(area.editing(), None);
+    }
+
+    #[test]
+    fn the_edit_is_named_above_the_field_with_a_way_to_cancel_it() {
+        let mut area = ComposerArea::default();
+        area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
+        let _ = area.start_edit(editing("$a"), "lunch at 12?");
+        let mut ui = iced_test::simulator(area.view());
+        assert!(ui.find("Editing: lunch at 12?").is_ok(), "the edit is not named");
+        assert!(ui.click("Cancel edit").is_ok(), "no way to cancel the edit");
+        assert_eq!(
+            ui.into_messages().collect::<Vec<_>>(),
+            [Message::Composer(ComposerMsg::CancelEdit)]
+        );
+    }
+
+    #[test]
+    fn up_in_an_empty_field_edits_the_last_message_and_escape_drops_an_edit() {
+        let up = || press(Key::Named(Named::ArrowUp), Modifiers::empty());
+        let escape = || press(Key::Named(Named::Escape), Modifiers::empty());
+        let empty = KeyState {
+            editing: false,
+            empty: true,
+        };
+        let edit_last = Some(Binding::Custom(Message::Composer(ComposerMsg::EditLast)));
+        assert_eq!(composer_keys(up(), empty), edit_last);
+        assert_ne!(
+            composer_keys(up(), KeyState::default()),
+            edit_last,
+            "Up in written text moves the caret"
+        );
+        assert_ne!(
+            composer_keys(
+                up(),
+                KeyState {
+                    editing: true,
+                    empty: true
+                }
+            ),
+            edit_last,
+            "Up while editing starts another edit"
+        );
+        assert_ne!(
+            composer_keys(press(Key::Named(Named::ArrowUp), Modifiers::SHIFT), empty),
+            edit_last,
+            "Shift+Up edits"
+        );
+        assert_eq!(
+            composer_keys(
+                escape(),
+                KeyState {
+                    editing: true,
+                    empty: false
+                }
+            ),
+            Some(Binding::Custom(Message::Composer(ComposerMsg::CancelEdit)))
+        );
+        assert_ne!(
+            composer_keys(escape(), empty),
+            Some(Binding::Custom(Message::Composer(ComposerMsg::CancelEdit))),
+            "Escape with no edit cancels one"
+        );
+    }
+
+    #[test]
+    fn the_preview_keeps_sixty_characters() {
+        assert_eq!(&*preview("short"), "short");
+        let long = "é".repeat(61);
+        assert_eq!(&*preview(&long), format!("{}…", "é".repeat(60)));
+        assert_eq!(&*preview(&"a".repeat(60)), "a".repeat(60));
     }
 }

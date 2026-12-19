@@ -262,6 +262,8 @@ impl Frontend for IcedFrontend {
             UserAction::React => control("timeline.react"),
             // Reply in the message's action bar.
             UserAction::Reply => control("timeline.reply"),
+            // Edit in the message's action bar, or Up in the empty composer.
+            UserAction::Edit => control("timeline.edit"),
             // Delete in the message's action bar, then the delete card's Delete.
             UserAction::Delete => control("timeline.delete"),
             UserAction::OpenSettings => control("settings.open"),
@@ -282,7 +284,6 @@ impl Frontend for IcedFrontend {
             | UserAction::AcceptInvite
             | UserAction::DeclineInvite
             | UserAction::PickMention
-            | UserAction::Edit
             | UserAction::OpenThread
             | UserAction::AttachFile
             | UserAction::PastePicture
@@ -330,6 +331,7 @@ mod tests {
                 "EditDraft",
                 "Send",
                 "Reply",
+                "Edit",
                 "Delete",
                 "React",
                 "StartVerification",
@@ -341,7 +343,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            IcedFrontend::way_in(UserAction::Edit),
+            IcedFrontend::way_in(UserAction::OpenThread),
             WayIn::Declined(NotYetBuilt::WHY)
         );
     }

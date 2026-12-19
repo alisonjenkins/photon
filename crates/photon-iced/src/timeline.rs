@@ -5,7 +5,7 @@ use std::sync::Arc;
 use iced::Element;
 use iced::widget::{button, column, mouse_area, row, scrollable, text};
 use photon_api::EventId;
-use photon_api::capabilities::CanRedact;
+use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::frontend::TimelineView;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineVm};
@@ -32,6 +32,12 @@ pub enum TimelineMsg {
     React { event: EventId, key: Arc<str> },
     /// Answer `event`, which `sender` sent, in the composer.
     Reply { event: EventId, sender: Arc<str> },
+    /// Change the text of `event`, which says `body`, in the composer.
+    Edit {
+        event: EventId,
+        body: Arc<str>,
+        cap: CanEdit,
+    },
     /// Ask whether to delete `event`, whose text begins `preview`.
     AskDelete {
         event: EventId,
@@ -64,6 +70,12 @@ pub enum TimelineRequest {
     React { event: EventId, key: Arc<str> },
     /// Point the composer's reply at `event`, from `sender`.
     Reply { event: EventId, sender: Arc<str> },
+    /// Edit `event`, which says `body`, in the composer.
+    Edit {
+        event: EventId,
+        body: Arc<str>,
+        cap: CanEdit,
+    },
     /// Delete `event`, which the user may delete and said yes to.
     Delete { event: EventId, cap: CanRedact },
 }
@@ -111,6 +123,10 @@ impl TimelineArea {
                 self.pinned = None;
                 return Some(TimelineRequest::Reply { event, sender });
             }
+            TimelineMsg::Edit { event, body, cap } => {
+                self.pinned = None;
+                return Some(TimelineRequest::Edit { event, body, cap });
+            }
             TimelineMsg::AskDelete {
                 event,
                 preview,
@@ -130,6 +146,16 @@ impl TimelineArea {
             TimelineMsg::CancelDelete => self.deleting = None,
         }
         None
+    }
+
+    /// The newest message this account can still edit: its event, its text and the power to
+    /// edit it. Up in the empty composer edits it.
+    #[must_use]
+    pub fn last_editable(&self) -> Option<(EventId, Arc<str>, CanEdit)> {
+        self.timeline.rows.iter().rev().find_map(|row| {
+            let event = row.event_id.clone()?;
+            Some((event, Arc::clone(&row.body), row.edit?))
+        })
     }
 
     /// Whether the delete card is open.
@@ -299,7 +325,6 @@ impl RowParts for RowLines<'_> {
         self.push(text("(edited)").size(12));
     }
 
-    // Reply, edit and delete join the bar with their own tasks (T035, T040).
     fn actions(&mut self, actions: RowActions<'_>) {
         let Some(event) = actions.event_id else {
             return;
@@ -321,6 +346,14 @@ impl RowParts for RowLines<'_> {
                 sender: self.sender.clone().unwrap_or_else(|| Arc::from("")),
             });
             bar = bar.push(focusable_button(text("Reply").size(12), reply).style(button::text));
+            if let Some(cap) = actions.edit {
+                let edit = Message::Timeline(TimelineMsg::Edit {
+                    event: event.clone(),
+                    body: self.body.clone().unwrap_or_else(|| Arc::from("")),
+                    cap: *cap,
+                });
+                bar = bar.push(focusable_button(text("Edit").size(12), edit).style(button::text));
+            }
             if let Some(cap) = actions.redact {
                 let ask = Message::Timeline(TimelineMsg::AskDelete {
                     event: event.clone(),
@@ -600,6 +633,61 @@ mod tests {
                 event: EventId::new("$e1"),
                 key: Arc::from("👍")
             })
+        );
+    }
+
+    fn editable(event: &str, body: &str) -> TimelineRow {
+        TimelineRow {
+            body: Arc::from(body),
+            edit: Some(CanEdit::granted()),
+            ..reacted(event, &[])
+        }
+    }
+
+    #[test]
+    fn edit_in_the_bar_hands_the_message_and_its_text_to_the_composer() {
+        let mut area = area_with(vec![editable("e1", "lunch at 12?")]);
+        let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
+        let edit = TimelineMsg::Edit {
+            event: EventId::new("$e1"),
+            body: Arc::from("lunch at 12?"),
+            cap: CanEdit::granted(),
+        };
+        assert_eq!(click(&area, "Edit"), vec![Message::Timeline(edit.clone())]);
+        assert_eq!(
+            area.update(edit),
+            Some(TimelineRequest::Edit {
+                event: EventId::new("$e1"),
+                body: Arc::from("lunch at 12?"),
+                cap: CanEdit::granted(),
+            })
+        );
+        assert!(!area.bar_open("item-e1"), "the bar stays open after Edit");
+    }
+
+    #[test]
+    fn a_message_the_user_may_not_edit_offers_no_edit() {
+        let mut area = area_with(vec![reacted("e1", &[])]);
+        let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
+        assert!(click(&area, "Edit").is_empty());
+    }
+
+    #[test]
+    fn the_last_editable_message_is_the_newest_one_the_user_may_edit() {
+        assert_eq!(TimelineArea::default().last_editable(), None);
+        let echo = TimelineRow {
+            event_id: None,
+            ..editable("e3", "sending")
+        };
+        let area = area_with(vec![
+            editable("e1", "first"),
+            editable("e2", "second"),
+            reacted("e4", &[]),
+            echo,
+        ]);
+        assert_eq!(
+            area.last_editable(),
+            Some((EventId::new("$e2"), Arc::from("second"), CanEdit::granted()))
         );
     }
 }

@@ -17,12 +17,13 @@ use photon_api::frontend::{
 };
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
+use photon_api::capabilities::CanEdit;
 use photon_api::timeline::TimelineError;
-use photon_api::{Frontend, PhotonCore, RoomId};
+use photon_api::{EventId, Frontend, PhotonCore, RoomId};
 
 use crate::IcedFrontend;
 use crate::cards::{self, CardsMsg};
-use crate::composer::{self, ComposerMsg, Reply};
+use crate::composer::{self, ComposerMsg, Editing, Reply};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::settings::SettingsMsg;
@@ -394,6 +395,36 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.composer_area().cancel_reply();
                 Task::none()
             }
+            ComposerMsg::EditLast => match self.gui.timeline_area().last_editable() {
+                Some((event, body, cap)) => self.start_edit(event, &body, cap),
+                None => Task::none(),
+            },
+            ComposerMsg::CancelEdit => {
+                let edits = self.gui.composer_area().cancel_edit();
+                self.apply_draft_edits(edits);
+                self.typing()
+            }
+            ComposerMsg::Edited {
+                draft,
+                text,
+                event,
+                result,
+            } => {
+                match result {
+                    Ok(()) => {
+                        tracing::info!("message edited");
+                        if *self.core.draft(&draft).text == *text {
+                            self.core.clear_draft(&draft);
+                        }
+                        self.gui.composer_area().edit_sent(&draft, &event);
+                    }
+                    Err(error) => tracing::warn!(%error, "message not edited"),
+                }
+                let composer = self.gui.composer_area();
+                composer.sent(result);
+                composer.show_draft(&draft, &self.core.draft(&draft));
+                self.typing()
+            }
             ComposerMsg::Sent {
                 draft,
                 text,
@@ -422,19 +453,12 @@ impl<C: PhotonCore> Shell<C> {
     /// Apply an editor action, pass the change to the core's draft, and tell the core where
     /// the caret is, for the mention list.
     fn edit_composer(&mut self, action: iced::widget::text_editor::Action) -> Task<Message> {
-        let composer = self.gui.composer_area();
-        let Some(draft) = composer.draft().cloned() else {
+        let Some(draft) = self.gui.composer_area().draft().cloned() else {
             return Task::none();
         };
-        for edit in composer.perform(action) {
-            if let Err(error) = self.core.edit_draft(&draft, edit) {
-                // The editor and the draft disagree: the draft wins.
-                tracing::warn!(%error, "composer edit refused; showing the draft again");
-                composer.show_draft(&draft, &self.core.draft(&draft));
-                break;
-            }
-        }
-        let caret = composer.caret();
+        let edits = self.gui.composer_area().perform(action);
+        self.apply_draft_edits(edits);
+        let caret = self.gui.composer_area().caret();
         let mut tasks = vec![self.typing()];
         if let Held::SignedIn(session) = &self.session
             && let Some(read) = self.core.mention_caret(session, &draft, caret)
@@ -444,8 +468,71 @@ impl<C: PhotonCore> Shell<C> {
         Task::batch(tasks)
     }
 
+    /// Hand `edits` of the shown draft to the core. A refused one shows the core's draft again.
+    fn apply_draft_edits(&mut self, edits: Vec<photon_api::drafts::DraftEdit>) {
+        let composer = self.gui.composer_area();
+        let Some(draft) = composer.draft().cloned() else {
+            return;
+        };
+        for edit in edits {
+            if let Err(error) = self.core.edit_draft(&draft, edit) {
+                // The editor and the draft disagree: the draft wins.
+                tracing::warn!(%error, "composer edit refused; showing the draft again");
+                composer.show_draft(&draft, &self.core.draft(&draft));
+                break;
+            }
+        }
+    }
+
+    /// Put `event`'s text, `body`, in the composer, whose next send replaces it.
+    fn start_edit(&mut self, event: EventId, body: &str, cap: CanEdit) -> Task<Message> {
+        tracing::info!("editing a message");
+        let editing = Editing {
+            event,
+            cap,
+            preview: composer::preview(body),
+        };
+        let edits = self.gui.composer_area().start_edit(editing, body);
+        self.apply_draft_edits(edits);
+        Task::batch([
+            iced::widget::operation::focus(composer::FIELD_ID),
+            self.typing(),
+        ])
+    }
+
+    /// Send the edit of the message being edited, if the draft holds anything.
+    fn send_edit(&mut self, editing: Editing) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        let Some(draft) = self.gui.composer_area().draft().cloned() else {
+            return Task::none();
+        };
+        let text = self.core.draft(&draft).text;
+        let body = text.trim();
+        if body.is_empty() {
+            return Task::none();
+        }
+        self.gui.composer_area().sending();
+        let edit = self
+            .core
+            .edit(session, &editing.event, body.to_owned(), &editing.cap);
+        let event = editing.event;
+        Task::perform(edit, move |result| {
+            Message::Composer(ComposerMsg::Edited {
+                draft: draft.clone(),
+                text: Arc::clone(&text),
+                event: event.clone(),
+                result,
+            })
+        })
+    }
+
     /// Send the open draft, if it holds anything and someone is signed in.
     fn send_composer(&mut self) -> Task<Message> {
+        if let Some(editing) = self.gui.composer_area().editing().cloned() {
+            return self.send_edit(editing);
+        }
         let Held::SignedIn(session) = &self.session else {
             return Task::none();
         };
@@ -495,6 +582,9 @@ impl<C: PhotonCore> Shell<C> {
                 tracing::info!("replying to a message");
                 self.gui.composer_area().reply_to(Reply { event, sender });
                 return iced::widget::operation::focus(composer::FIELD_ID);
+            }
+            Some(TimelineRequest::Edit { event, body, cap }) => {
+                return self.start_edit(event, &body, cap);
             }
             Some(TimelineRequest::Delete { event, cap }) => {
                 let Held::SignedIn(session) = &self.session else {

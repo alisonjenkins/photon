@@ -151,17 +151,7 @@ fn deleting_an_own_message_asks_first_and_escape_keeps_it() {
     use photon_iced::cards::CardsMsg;
     use photon_iced::timeline::{ACTIONS_LABEL, DELETE_TITLE};
 
-    let mut mine = support::message_from_bob("m1", "oops wrong room");
-    if let elementium_client::ItemBody::Event(event) = &mut mine.body {
-        event.sender.user_id = support::USER.to_owned();
-        event.sender.display_name = Some("Alice".to_owned());
-        event.send_state = Some(elementium_client::SendState::Sent);
-    }
-    let client = client().with_room(room(GENERAL, "General"), vec![mine]);
-    let mut shell = shell(client);
-    support::sign_in(&mut shell);
-    send(&mut shell, Message::CoreChanged);
-    open(&mut shell, "General");
+    let mut shell = with_own_message("oops wrong room");
 
     click(&mut shell, ACTIONS_LABEL);
     click(&mut shell, "Delete");
@@ -181,5 +171,78 @@ fn deleting_an_own_message_asks_first_and_escape_keeps_it() {
     assert!(
         !shows(&shell, "oops wrong room"),
         "the message was not deleted"
+    );
+}
+
+/// A shell signed in with General open, which holds this account's sent message `body`.
+fn with_own_message(body: &str) -> photon_iced::shell::Shell<photon_core::FakeCore> {
+    let mut mine = support::message_from_bob("m1", body);
+    if let elementium_client::ItemBody::Event(event) = &mut mine.body {
+        support::USER.clone_into(&mut event.sender.user_id);
+        event.sender.display_name = Some("Alice".to_owned());
+        event.send_state = Some(elementium_client::SendState::Sent);
+    }
+    let client = client().with_room(room(GENERAL, "General"), vec![mine]);
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    open(&mut shell, "General");
+    shell
+}
+
+#[test]
+fn editing_an_own_message_sends_the_new_text_in_its_place() {
+    use photon_iced::timeline::ACTIONS_LABEL;
+
+    let mut shell = with_own_message("lunch at 12?");
+    click(&mut shell, ACTIONS_LABEL);
+    click(&mut shell, "Edit");
+    assert!(
+        shows(&shell, "Editing: lunch at 12?"),
+        "the edit is not named"
+    );
+    assert_eq!(shell_composer_text(&mut shell), "lunch at 12?");
+
+    send(
+        &mut shell,
+        Message::Composer(ComposerMsg::Edit(Action::Edit(Edit::Backspace))),
+    );
+    send(
+        &mut shell,
+        Message::Composer(ComposerMsg::Edit(Action::Edit(Edit::Backspace))),
+    );
+    type_text(&mut shell, "?");
+    send(&mut shell, Message::Composer(ComposerMsg::Send));
+    send(&mut shell, Message::CoreChanged);
+
+    assert!(shows(&shell, "lunch at 1?"), "the new text is not shown");
+    assert!(shows(&shell, "(edited)"), "the message is not marked edited");
+    assert!(!shows(&shell, "lunch at 12?"), "the old text is still shown");
+    assert!(
+        !shows(&shell, "Editing: lunch at 12?"),
+        "the edit outlived its send"
+    );
+    assert_eq!(shell_composer_text(&mut shell), "", "the field kept the text");
+}
+
+#[test]
+fn up_in_the_empty_field_edits_the_last_message_and_escape_drops_it() {
+    let mut shell = with_own_message("lunch at 12?");
+
+    send(&mut shell, Message::Composer(ComposerMsg::EditLast));
+    assert!(
+        shows(&shell, "Editing: lunch at 12?"),
+        "Up did not start an edit"
+    );
+    assert_eq!(shell_composer_text(&mut shell), "lunch at 12?");
+
+    send(&mut shell, Message::Composer(ComposerMsg::CancelEdit));
+    assert!(!shows(&shell, "Editing: lunch at 12?"), "the edit stayed");
+    assert_eq!(shell_composer_text(&mut shell), "", "the field kept the text");
+    send(&mut shell, Message::Composer(ComposerMsg::Send));
+    send(&mut shell, Message::CoreChanged);
+    assert!(
+        shows(&shell, "lunch at 12?"),
+        "the cancelled edit changed the message"
     );
 }
