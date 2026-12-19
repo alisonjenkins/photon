@@ -5,7 +5,7 @@
 mod support;
 
 use elementium_client::RoomMember;
-use photon_api::profiles::{ProfileCardVm, ProfilesApi};
+use photon_api::profiles::{ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi};
 use photon_api::rooms::RoomsApi;
 use photon_api::timeline::TimelineApi;
 use serde_json::{Value, json};
@@ -63,4 +63,45 @@ fn a_card_opens_and_fills_in_from_the_server_and_the_room_list() {
 
     core.close_profile();
     assert!(core.profile_card().snapshot().is_none());
+}
+
+#[test]
+fn saving_my_profile_shows_on_my_open_card() {
+    let client = fake_client();
+    let (core, session) = signed_in_core(&client);
+    let me = core
+        .parse_user_id(USER)
+        .unwrap_or_else(|| panic!("a user id"));
+    if let Some(fetch) = core.open_profile(&session, me, None) {
+        block_on(fetch);
+    }
+
+    block_on(core.save_profile(&session, ProfileEdit::DisplayName(Some(" Alice ".into()))))
+        .unwrap_or_else(|error| panic!("{error}"));
+    block_on(core.save_profile(
+        &session,
+        ProfileEdit::Status {
+            emoji: Some("🎮".into()),
+            text: Some("Gaming".into()),
+        },
+    ))
+    .unwrap_or_else(|error| panic!("{error}"));
+
+    let card = card(&core);
+    assert_eq!(card.title.as_ref(), "Alice");
+    let status = card.status.unwrap_or_else(|| panic!("a status"));
+    assert_eq!(status.emoji.as_deref(), Some("🎮"));
+    assert_eq!(status.text.as_deref(), Some("Gaming"));
+    assert!(!card.loading);
+}
+
+#[test]
+fn a_bad_time_zone_is_refused_without_asking_the_server() {
+    let client = fake_client();
+    let (core, session) = signed_in_core(&client);
+    // Were the server asked, this failure would be the answer instead.
+    client.fail_always(elementium_client::fake::Operation::SaveProfile, "asked");
+    let refused =
+        block_on(core.save_profile(&session, ProfileEdit::TimeZone(Some("not a zone".into()))));
+    assert_eq!(refused, Err(ProfileSaveFailure::NotATimeZone));
 }

@@ -4,7 +4,6 @@
 
 use iced::Element;
 use iced::widget::column;
-use photon_api::Frontend;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, MembersView, NotYetBuilt, NotificationView,
@@ -12,12 +11,15 @@ use photon_api::frontend::{
     Unsupported,
 };
 use photon_api::strings::StringsApi;
+use photon_api::{Frontend, RoomId};
 
 use crate::alerts::NoticesArea;
 use crate::banner::BannerArea;
 use crate::call::CallArea;
+use crate::call_bar;
 use crate::cards;
 use crate::composer::ComposerArea;
+use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
 use crate::encryption::EncryptionArea;
 use crate::layout::{self, Areas};
@@ -48,7 +50,10 @@ pub struct IcedFrontend {
     screen_share: Unbuilt,
     settings: SettingsArea,
     dialogs: DialogsArea,
+    devices: DevicePickerArea,
     notifications: NoticesArea,
+    /// The room on screen, whose call presence and Join button the call area shows.
+    open_room: Option<RoomId>,
     keymap: Unbuilt,
     profile: ProfileArea,
     members: MembersArea,
@@ -72,11 +77,13 @@ impl IcedFrontend {
             screen_share: Unbuilt::default(),
             settings: SettingsArea::default(),
             dialogs: DialogsArea::default(),
+            devices: DevicePickerArea::default(),
             notifications: NoticesArea,
             keymap: Unbuilt::default(),
             profile: ProfileArea::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
+            open_room: None,
         }
     }
 
@@ -150,7 +157,12 @@ impl IcedFrontend {
                 .push(self.mentions.view().map(|list| list.map(Message::Mention)))
                 .into(),
             composer: self.composer_unless_invited(),
-            stage: self.call.view(),
+            stage: column![
+                self.call.view(),
+                call_bar::view(self.call.vm(), self.call_room()),
+            ]
+            .spacing(8)
+            .into(),
             settings: if card.is_some() {
                 iced::widget::Space::new().into()
             } else {
@@ -162,6 +174,9 @@ impl IcedFrontend {
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
     fn top_card(&self) -> Option<Element<'_, Message>> {
+        if let Some(picker) = self.devices.view(self.call.vm()) {
+            return Some(picker);
+        }
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state());
         }
@@ -199,11 +214,27 @@ impl IcedFrontend {
     }
 
     /// The composer, except while the open room is an invitation, which has nothing to write.
+    /// The room the call bar is for: the open room, unless it is still an invite, whose call
+    /// cannot be joined before the room is.
+    fn call_room(&self) -> Option<&photon_api::rooms::RoomRow> {
+        if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
+            return None;
+        }
+        self.open_room
+            .as_ref()
+            .and_then(|room| self.room_list.row(room))
+    }
+
     fn composer_unless_invited(&self) -> Element<'_, Message> {
         if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
             return iced::widget::Space::new().into();
         }
         self.composer.view()
+    }
+
+    /// The device picker, for its own messages.
+    pub const fn device_picker_area(&mut self) -> &mut DevicePickerArea {
+        &mut self.devices
     }
 
     /// The create-room and start-chat dialogs.
@@ -221,6 +252,17 @@ impl IcedFrontend {
     #[must_use]
     pub const fn room_list_area(&self) -> &RoomListArea {
         &self.room_list
+    }
+
+    /// Show the call presence of `room`, the room now on screen.
+    pub fn show_open_room(&mut self, room: RoomId) {
+        self.open_room = Some(room);
+    }
+
+    /// The room on screen, if one was opened.
+    #[must_use]
+    pub const fn open_room_id(&self) -> Option<&RoomId> {
+        self.open_room.as_ref()
     }
 
     /// The settings screen, for its own messages.
@@ -344,6 +386,11 @@ impl Frontend for IcedFrontend {
             UserAction::OpenThread => control("timeline.thread"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
+            UserAction::JoinOrLeaveCall => control("call_bar.join_leave"),
+            UserAction::ToggleMicrophone => control("call_bar.microphone"),
+            UserAction::ToggleCamera => control("call_bar.camera"),
+            UserAction::PickDevice => control("call_bar.devices"),
+            UserAction::ToggleScreenShare => control("call_bar.screen_share"),
             UserAction::StartVerification => control("encryption.start_verification"),
             UserAction::AnswerVerification => control("encryption.verification_step"),
             UserAction::SetUpRecovery => control("encryption.set_up"),
@@ -368,11 +415,6 @@ impl Frontend for IcedFrontend {
             | UserAction::CopyPermalink
             | UserAction::OpenLink
             | UserAction::LoadOlder
-            | UserAction::JoinOrLeaveCall
-            | UserAction::ToggleMicrophone
-            | UserAction::ToggleCamera
-            | UserAction::PickDevice
-            | UserAction::ToggleScreenShare
             | UserAction::ToggleObsShare
             | UserAction::NextShareAudio
             | UserAction::FollowActiveTab
@@ -411,6 +453,11 @@ mod tests {
                 "Delete",
                 "React",
                 "OpenThread",
+                "JoinOrLeaveCall",
+                "ToggleMicrophone",
+                "ToggleCamera",
+                "PickDevice",
+                "ToggleScreenShare",
                 "OpenProfile",
                 "StartVerification",
                 "AnswerVerification",

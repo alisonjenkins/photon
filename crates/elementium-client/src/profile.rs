@@ -5,6 +5,7 @@
 
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::events::room::member::MembershipState;
+use matrix_sdk::ruma::profile::{ProfileFieldName, ProfileFieldValue};
 use serde_json::{Map, Value};
 
 use crate::SignedIn;
@@ -16,6 +17,19 @@ pub enum ProfileError {
     InvalidUserId { user_id: String },
     #[error("the profile could not be fetched")]
     Fetch(#[source] matrix_sdk::Error),
+}
+
+/// Why a field of the signed-in user's own profile was not saved.
+#[derive(Debug, thiserror::Error)]
+pub enum SaveProfileError {
+    #[error("{key} cannot hold that value")]
+    InvalidValue {
+        key: String,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("the profile field could not be saved")]
+    Save(#[source] matrix_sdk::Error),
 }
 
 /// Why the rooms shared with someone were not read.
@@ -98,4 +112,46 @@ pub async fn mutual_rooms(
     }
     tracing::debug!(count = shared.len(), "mutual rooms read");
     Ok(shared)
+}
+
+/// Set the signed-in user's own profile field `key` to `value`, or remove it for `None`.
+///
+/// Any key is sent as given: the core checks values before they get here (spec 018).
+///
+/// # Errors
+/// [`SaveProfileError::InvalidValue`] when a stable field gets a value of the wrong type;
+/// [`SaveProfileError::Save`] when the server refuses or cannot be asked.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "profile.save", skip_all, fields(session_id = %signed_in.session_id, key))]
+pub async fn save_own_profile_field(
+    signed_in: &SignedIn,
+    key: &str,
+    value: Option<Value>,
+) -> Result<(), SaveProfileError> {
+    let account = signed_in.client.account();
+    match value {
+        Some(value) => {
+            let value = ProfileFieldValue::new(key, value).map_err(|source| {
+                SaveProfileError::InvalidValue {
+                    key: key.to_owned(),
+                    source,
+                }
+            })?;
+            account.set_profile_field(value).await
+        }
+        None => {
+            account
+                .delete_profile_field(ProfileFieldName::from(key))
+                .await
+        }
+    }
+    .map_err(SaveProfileError::Save)?;
+    tracing::debug!("profile field saved");
+    Ok(())
 }
