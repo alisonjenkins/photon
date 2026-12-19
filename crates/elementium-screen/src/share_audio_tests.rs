@@ -438,8 +438,8 @@ fn an_owner_with_several_tabs_playing_and_no_title_match_carries_no_audio() {
     assert_eq!(scope, AudioScope::NoAudio);
 }
 
-fn serial_of(node: Option<&PipewireAudioSource>) -> Option<u64> {
-    node.map(|node| node.serial)
+fn replacement_serial(lost: &PipewireAudioSource, nodes: &[PipewireAudioSource]) -> Option<u64> {
+    replacement_stream(lost, nodes, OWN_PID).map(|node| node.serial)
 }
 
 #[test]
@@ -449,7 +449,7 @@ fn a_lost_stream_is_replaced_by_the_same_tabs_new_stream() {
         playing(stream(3, 30, Some(7), "Other tab")),
         stream(4, 31, Some(7), "Video"),
     ];
-    assert_eq!(serial_of(replacement_stream(&lost, &nodes, OWN_PID)), Some(31));
+    assert_eq!(replacement_serial(&lost, &nodes), Some(31));
 }
 
 #[test]
@@ -459,7 +459,7 @@ fn among_same_named_streams_the_playing_one_wins() {
         stream(3, 30, Some(7), "Video"),
         playing(stream(4, 31, Some(7), "Video")),
     ];
-    assert_eq!(serial_of(replacement_stream(&lost, &nodes, OWN_PID)), Some(31));
+    assert_eq!(replacement_serial(&lost, &nodes), Some(31));
 }
 
 #[test]
@@ -470,14 +470,14 @@ fn with_no_same_named_stream_the_only_playing_one_of_that_process_is_taken() {
         playing(stream(4, 31, Some(7), "Next video")),
         playing(stream(5, 32, Some(8), "Video")),
     ];
-    assert_eq!(serial_of(replacement_stream(&lost, &nodes, OWN_PID)), Some(31));
+    assert_eq!(replacement_serial(&lost, &nodes), Some(31));
 }
 
 #[test]
 fn a_process_with_one_stream_left_gets_it() {
     let lost = stream(2, 21, Some(7), "Video");
     let nodes = [stream(3, 30, Some(7), "Next video")];
-    assert_eq!(serial_of(replacement_stream(&lost, &nodes, OWN_PID)), Some(30));
+    assert_eq!(replacement_serial(&lost, &nodes), Some(30));
 }
 
 #[test]
