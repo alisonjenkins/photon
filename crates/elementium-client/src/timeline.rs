@@ -26,7 +26,7 @@ use tokio::sync::mpsc;
 
 use crate::media::Media;
 use crate::rooms::{TaskGuard, spawn_guarded};
-use crate::{CorrelationId, ListDiff, ListUpdates, SignedIn, TimelineError, key_backfill};
+use crate::{CorrelationId, ListDiff, ListUpdates, Mention, SignedIn, TimelineError, key_backfill};
 
 /// One entry of a room's timeline. `id` is stable for the life of the item.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,6 +66,9 @@ pub struct EventItem {
     /// The user's push rules highlight it: it mentions them, by `m.mentions`, their name or a
     /// keyword. Worked out on the decrypted event, so it holds in encrypted rooms too.
     pub highlighted: bool,
+    /// The mentions to draw in the body of a text, notice or emote: each person its formatted
+    /// body links, and `@room` when it notifies the room. Byte ranges of the body, sorted.
+    pub mentions: Vec<Mention>,
 }
 
 /// Everyone who reacted to an event with one key, such as "👍".
@@ -708,7 +711,24 @@ fn map_event_item(item: &EventTimelineItem, own_user_id: &UserId) -> EventItem {
         reactions,
         edited,
         highlighted: item.is_highlighted(),
+        mentions: message_mentions(item.content()),
     }
+}
+
+/// The mentions to draw in a text, notice or emote: see [`EventItem::mentions`].
+fn message_mentions(content: &TimelineItemContent) -> Vec<Mention> {
+    let Some(message) = content.as_message() else {
+        return Vec::new();
+    };
+    let (body, formatted) = match message.msgtype() {
+        MessageType::Text(text) => (&text.body, &text.formatted),
+        MessageType::Notice(notice) => (&notice.body, &notice.formatted),
+        MessageType::Emote(emote) => (&emote.body, &emote.formatted),
+        _ => return Vec::new(),
+    };
+    let formatted = formatted.as_ref().map(|formatted| formatted.body.as_str());
+    let room = message.mentions().is_some_and(|mentions| mentions.room);
+    crate::mentions::incoming_mentions(body, formatted, room)
 }
 
 fn map_reply(details: &InReplyToDetails) -> ReplyQuote {

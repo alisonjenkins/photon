@@ -34,6 +34,7 @@ fn event(id: &str, from: &str, content: ItemContent) -> EventItem {
         reactions: Vec::new(),
         edited: false,
         highlighted: false,
+        mentions: Vec::new(),
     }
 }
 
