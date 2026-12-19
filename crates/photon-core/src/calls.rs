@@ -10,13 +10,16 @@ use futures_channel::oneshot;
 use photon_api::calls::{
     CallDevice, CallFailure, CallStatus, CallVm, DevicesVm, MuteVm, ParticipantRow,
 };
-use photon_api::share::{ObsEndpointVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo};
+use photon_api::share::{
+    ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
+};
 use photon_api::{Observable, RoomId, UserId};
 use tracing::Instrument as _;
 
 use crate::call::controls::{CallControlRequest, ControlsStatus};
 use crate::call::indicator::{AudioIndicator, VideoIndicator};
 use crate::call::owner::{CallBuilder, joining};
+use crate::call::remote::RemoteMedia;
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
 use crate::events::Events;
@@ -331,7 +334,20 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         local_share: share_of(&detail.controls),
         share_prompt: share_prompt_of(&detail.controls),
         obs_endpoint: None,
+        remote_shares: remote_shares_of(&detail.remote),
     }
+}
+
+/// The screens other people share, each with whether this user watches it.
+fn remote_shares_of(remote: &RemoteMedia) -> Arc<[RemoteShareVm]> {
+    remote
+        .sharing
+        .iter()
+        .map(|user| RemoteShareVm {
+            user: UserId::new(user.as_str()),
+            watching: remote.is_watching(user),
+        })
+        .collect()
 }
 
 /// The devices the controls found and the ones in use.
