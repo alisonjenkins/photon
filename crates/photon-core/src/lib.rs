@@ -200,12 +200,6 @@ impl<P> Core<P> {
         self
     }
 
-    /// Shows on the telemetry page that this run sends telemetry to `endpoint`, or, for
-    /// `None`, how to turn sending on. The frontend reads it where logging starts.
-    pub fn show_telemetry(&self, endpoint: Option<&str>) {
-        self.settings.show(telemetry_page::page(endpoint));
-    }
-
     /// Shows on the shortcuts page what `keymap` binds. The frontend passes the keymap it
     /// matches key presses with, so the page shows the keys that really fire.
     pub fn show_keymap(&self, keymap: &keymap::Keymap) {
@@ -591,6 +585,10 @@ const fn scope_kind(scope: &elementium_platform::AudioScope) -> &'static str {
 impl<P> SettingsApi for Core<P> {
     fn settings(&self) -> &Observable<SettingsVm> {
         self.settings.vm()
+    }
+
+    fn show_telemetry(&self, endpoint: Option<&str>) {
+        self.settings.show(telemetry_page::page(endpoint));
     }
 
     #[tracing::instrument(name = "settings.edit", skip(self, edit))]

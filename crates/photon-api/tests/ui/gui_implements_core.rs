@@ -69,6 +69,8 @@ impl SettingsApi for Gui {
         unimplemented!()
     }
 
+    fn show_telemetry(&self, _: Option<&str>) {}
+
     fn edit_setting(
         &self,
         _: &str,

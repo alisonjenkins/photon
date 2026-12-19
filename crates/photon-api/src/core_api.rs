@@ -381,6 +381,8 @@ mod tests {
             Ok(())
         }
 
+        fn show_telemetry(&self, _: Option<&str>) {}
+
         fn call_prefs(&self) -> &crate::Observable<crate::calls::CallPrefs> {
             &self.1
         }
