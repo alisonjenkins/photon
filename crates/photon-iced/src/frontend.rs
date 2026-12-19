@@ -163,6 +163,7 @@ impl IcedFrontend {
         self.profile
             .view()
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
+            .or_else(|| self.timeline.delete_card())
     }
 
     /// The profile card, for the shell to close.
@@ -310,6 +311,8 @@ impl Frontend for IcedFrontend {
             UserAction::React => control("timeline.react"),
             // Reply in the message's action bar.
             UserAction::Reply => control("timeline.reply"),
+            // Delete in the message's action bar, then the delete card's Delete.
+            UserAction::Delete => control("timeline.delete"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
             UserAction::StartVerification => control("encryption.start_verification"),
@@ -330,7 +333,6 @@ impl Frontend for IcedFrontend {
             | UserAction::DeclineInvite
             | UserAction::PickMention
             | UserAction::Edit
-            | UserAction::Delete
             | UserAction::OpenThread
             | UserAction::AttachFile
             | UserAction::PastePicture
@@ -378,6 +380,7 @@ mod tests {
                 "EditDraft",
                 "Send",
                 "Reply",
+                "Delete",
                 "React",
                 "OpenProfile",
                 "StartVerification",

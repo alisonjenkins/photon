@@ -87,8 +87,12 @@ pub enum Message {
     Done,
     /// Something in the timeline.
     Timeline(TimelineMsg),
-    /// A reaction asked for ended, done or not.
-    Reacted(Result<(), TimelineError>),
+    /// A reaction or delete asked for ended, done or not; `failed` is the line to show if
+    /// it failed.
+    TimelineActed {
+        failed: &'static str,
+        result: Result<(), TimelineError>,
+    },
     /// Open a person's profile card: their name was clicked.
     OpenProfile(UserId),
     /// The open profile card's fetch ended; the core has published what it found.
@@ -397,10 +401,10 @@ impl<C: PhotonCore> Shell<C> {
             }
             Message::OpenRoom(room) => self.open_room(room),
             Message::Timeline(message) => self.timeline_message(message),
-            Message::Reacted(result) => {
+            Message::TimelineActed { failed, result } => {
                 if let Err(error) = result {
-                    tracing::warn!(%error, "reaction not changed");
-                    self.notice = Some("Reacting to the message failed. The log has details.");
+                    tracing::warn!(%error, failed, "timeline action failed");
+                    self.notice = Some(failed);
                 }
                 Task::none()
             }
@@ -514,6 +518,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.profile_changed(true);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
+        } else {
+            let _ = self.gui.timeline_area().update(TimelineMsg::CancelDelete);
         }
         Task::none()
     }
@@ -623,6 +629,20 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.composer_area().reply_to(Reply { event, sender });
                 return iced::widget::operation::focus(composer::FIELD_ID);
             }
+            Some(TimelineRequest::Delete { event, cap }) => {
+                let Held::SignedIn(session) = &self.session else {
+                    tracing::debug!("delete ignored: nobody is signed in");
+                    return Task::none();
+                };
+                self.notice = None;
+                tracing::info!("deleting a message");
+                return Task::perform(self.core.redact(session, &event, &cap), |result| {
+                    Message::TimelineActed {
+                        failed: "Deleting the message failed. The log has details.",
+                        result,
+                    }
+                });
+            }
             Some(TimelineRequest::React { event, key }) => (event, key),
         };
         let Held::SignedIn(session) = &self.session else {
@@ -631,7 +651,12 @@ impl<C: PhotonCore> Shell<C> {
         };
         self.notice = None;
         tracing::info!(%event, "toggling a reaction");
-        Task::perform(self.core.react(session, &event, &key), Message::Reacted)
+        Task::perform(self.core.react(session, &event, &key), |result| {
+            Message::TimelineActed {
+                failed: "Reacting to the message failed. The log has details.",
+                result,
+            }
+        })
     }
 
     /// Hand a settings-screen message to the screen, and any edit it makes to the core.
