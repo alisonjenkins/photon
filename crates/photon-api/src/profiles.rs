@@ -86,6 +86,127 @@ pub enum ProfileEdit {
     },
 }
 
+/// A field of the profile editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProfileDraftField {
+    Name,
+    StatusEmoji,
+    StatusText,
+    About,
+    TimeZone,
+}
+
+impl ProfileDraftField {
+    /// The fields in the order the editor lists them.
+    pub const ALL: [Self; 5] = [
+        Self::Name,
+        Self::StatusEmoji,
+        Self::StatusText,
+        Self::About,
+        Self::TimeZone,
+    ];
+
+    /// The field's label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Name => "Name",
+            Self::StatusEmoji => "Status emoji",
+            Self::StatusText => "Status",
+            Self::About => "About me",
+            Self::TimeZone => "Time zone",
+        }
+    }
+
+    /// The field's hint while it is empty.
+    #[must_use]
+    pub const fn hint(self) -> &'static str {
+        match self {
+            Self::Name => "Your display name",
+            Self::StatusEmoji => "🌴",
+            Self::StatusText => "What are you up to?",
+            Self::About => "A little about you",
+            Self::TimeZone => "Europe/London",
+        }
+    }
+}
+
+/// The profile editor's text, one string per [`ProfileDraftField`]. A GUI keeps the draft it
+/// opened with and the one being typed, and saves [`ProfileDraft::edits_from`] the first.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProfileDraft {
+    pub name: String,
+    pub status_emoji: String,
+    pub status_text: String,
+    pub about: String,
+    pub time_zone: String,
+}
+
+impl ProfileDraft {
+    /// The draft one's own `card` starts from. The name is the global name: the one a room
+    /// nickname hides when there is one, else the title unless that is only the user id.
+    #[must_use]
+    pub fn of(card: &ProfileCardVm) -> Self {
+        let own = |value: Option<&Arc<str>>| value.map(ToString::to_string).unwrap_or_default();
+        let title = (card.title.as_ref() != card.user.as_str()).then_some(&card.title);
+        let status = card.status.as_ref();
+        Self {
+            name: own(card.also_known_as.as_ref().or(title)),
+            status_emoji: own(status.and_then(|status| status.emoji.as_ref())),
+            status_text: own(status.and_then(|status| status.text.as_ref())),
+            about: own(card.about.as_ref()),
+            time_zone: own(card.time_zone.as_ref()),
+        }
+    }
+
+    /// One field's text.
+    #[must_use]
+    pub fn field(&self, field: ProfileDraftField) -> &str {
+        match field {
+            ProfileDraftField::Name => &self.name,
+            ProfileDraftField::StatusEmoji => &self.status_emoji,
+            ProfileDraftField::StatusText => &self.status_text,
+            ProfileDraftField::About => &self.about,
+            ProfileDraftField::TimeZone => &self.time_zone,
+        }
+    }
+
+    /// One field's text, to change.
+    pub const fn field_mut(&mut self, field: ProfileDraftField) -> &mut String {
+        match field {
+            ProfileDraftField::Name => &mut self.name,
+            ProfileDraftField::StatusEmoji => &mut self.status_emoji,
+            ProfileDraftField::StatusText => &mut self.status_text,
+            ProfileDraftField::About => &mut self.about,
+            ProfileDraftField::TimeZone => &mut self.time_zone,
+        }
+    }
+
+    /// The edits that turn `shown` into this draft, one per changed field, in editor order.
+    /// The status is sent whole when either part changed.
+    #[must_use]
+    pub fn edits_from(&self, shown: &Self) -> Vec<ProfileEdit> {
+        let some = |text: &str| Some(text.to_owned());
+        let mut edits = Vec::new();
+        if self.name != shown.name {
+            edits.push(ProfileEdit::DisplayName(some(&self.name)));
+        }
+        if self.status_emoji != shown.status_emoji || self.status_text != shown.status_text {
+            edits.push(ProfileEdit::Status {
+                emoji: some(&self.status_emoji),
+                text: some(&self.status_text),
+            });
+        }
+        if self.about != shown.about {
+            edits.push(ProfileEdit::About(some(&self.about)));
+        }
+        if self.time_zone != shown.time_zone {
+            edits.push(ProfileEdit::TimeZone(some(&self.time_zone)));
+        }
+        edits
+    }
+}
+
 /// Why a profile edit was not saved. The `Display` text is what the user reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProfileSaveFailure {
@@ -144,4 +265,69 @@ pub trait ProfilesApi: Sized {
         session: &Session<SignedIn>,
         edit: ProfileEdit,
     ) -> BoxFuture<Result<(), ProfileSaveFailure>>;
+}
+
+#[cfg(test)]
+mod draft_tests {
+    use super::*;
+
+    fn me() -> ProfileCardVm {
+        ProfileCardVm {
+            title: "Ali".into(),
+            status: Some(StatusVm {
+                emoji: Some("🌴".into()),
+                text: None,
+            }),
+            time_zone: Some("Europe/London".into()),
+            loading: false,
+            ..ProfileCardVm::opening(UserId::new("@ali:example.org"), None, true)
+        }
+    }
+
+    #[test]
+    fn a_draft_starts_from_the_card() {
+        let draft = ProfileDraft::of(&me());
+        assert_eq!(draft.name, "Ali");
+        assert_eq!(draft.status_emoji, "🌴");
+        assert_eq!(draft.status_text, "");
+        assert_eq!(draft.about, "");
+        assert_eq!(draft.time_zone, "Europe/London");
+    }
+
+    #[test]
+    fn the_name_is_the_global_one_and_never_the_user_id() {
+        let nicknamed = ProfileCardVm {
+            title: "Ali in this room".into(),
+            also_known_as: Some("Ali".into()),
+            ..me()
+        };
+        assert_eq!(ProfileDraft::of(&nicknamed).name, "Ali");
+        let bare = ProfileCardVm {
+            title: "@ali:example.org".into(),
+            ..me()
+        };
+        assert_eq!(ProfileDraft::of(&bare).name, "");
+    }
+
+    #[test]
+    fn only_changed_fields_are_edits_and_the_status_goes_whole() {
+        let shown = ProfileDraft::of(&me());
+        assert_eq!(shown.edits_from(&shown), []);
+        let mut typed = shown.clone();
+        typed
+            .field_mut(ProfileDraftField::StatusText)
+            .push_str("Away");
+        typed.field_mut(ProfileDraftField::TimeZone).clear();
+        assert_eq!(typed.field(ProfileDraftField::StatusText), "Away");
+        assert_eq!(
+            typed.edits_from(&shown),
+            [
+                ProfileEdit::Status {
+                    emoji: Some("🌴".to_owned()),
+                    text: Some("Away".to_owned()),
+                },
+                ProfileEdit::TimeZone(Some(String::new())),
+            ]
+        );
+    }
 }

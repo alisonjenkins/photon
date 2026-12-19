@@ -7,7 +7,9 @@
 use iced::Element;
 use iced::widget::{column, row, scrollable, text, text_input};
 use photon_api::frontend::ProfileView;
-use photon_api::profiles::{ProfileCardVm, ProfileEdit, ProfileSaveFailure, StatusVm};
+use photon_api::profiles::{
+    ProfileCardVm, ProfileDraft, ProfileDraftField, ProfileEdit, ProfileSaveFailure, StatusVm,
+};
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -19,95 +21,23 @@ pub struct ProfileArea {
     draft: Option<Draft>,
 }
 
-/// A field of the profile editor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EditField {
-    Name,
-    TimeZone,
-    About,
-    StatusEmoji,
-    StatusText,
-}
-
 /// Something on the profile editor, or a save it started that ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProfileMsg {
     /// Open the editor over one's own card.
     Edit,
-    Field(EditField, String),
+    Field(ProfileDraftField, String),
     Save,
     Cancel,
     Saved(Result<(), ProfileSaveFailure>),
 }
 
-/// The editor's fields as typed, and what they started from.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Fields {
-    name: String,
-    time_zone: String,
-    about: String,
-    emoji: String,
-    status: String,
-}
-
 #[derive(Debug, Clone, Default)]
 struct Draft {
-    typed: Fields,
-    shown: Fields,
+    typed: ProfileDraft,
+    shown: ProfileDraft,
     saving: bool,
     failure: Option<String>,
-}
-
-impl Fields {
-    fn of(card: &ProfileCardVm) -> Self {
-        let own = |value: Option<&std::sync::Arc<str>>| {
-            value.map(ToString::to_string).unwrap_or_default()
-        };
-        // The global name: under a room nickname when one hides it, else the title unless
-        // that is only the user id.
-        let title = (card.title.as_ref() != card.user.as_str()).then_some(&card.title);
-        let name = own(card.also_known_as.as_ref().or(title));
-        let status = card.status.as_ref();
-        Self {
-            name,
-            time_zone: own(card.time_zone.as_ref()),
-            about: own(card.about.as_ref()),
-            emoji: own(status.and_then(|status| status.emoji.as_ref())),
-            status: own(status.and_then(|status| status.text.as_ref())),
-        }
-    }
-
-    const fn field(&mut self, field: EditField) -> &mut String {
-        match field {
-            EditField::Name => &mut self.name,
-            EditField::TimeZone => &mut self.time_zone,
-            EditField::About => &mut self.about,
-            EditField::StatusEmoji => &mut self.emoji,
-            EditField::StatusText => &mut self.status,
-        }
-    }
-
-    /// The edits that turn `shown` into these fields, one per changed field.
-    fn edits_from(&self, shown: &Self) -> Vec<ProfileEdit> {
-        let some = |text: &str| Some(text.to_owned());
-        let mut edits = Vec::new();
-        if self.name != shown.name {
-            edits.push(ProfileEdit::DisplayName(some(&self.name)));
-        }
-        if self.time_zone != shown.time_zone {
-            edits.push(ProfileEdit::TimeZone(some(&self.time_zone)));
-        }
-        if self.about != shown.about {
-            edits.push(ProfileEdit::About(some(&self.about)));
-        }
-        if self.emoji != shown.emoji || self.status != shown.status {
-            edits.push(ProfileEdit::Status {
-                emoji: some(&self.emoji),
-                text: some(&self.status),
-            });
-        }
-        edits
-    }
 }
 
 impl ProfileView for ProfileArea {
@@ -131,7 +61,7 @@ impl ProfileArea {
         match message {
             ProfileMsg::Edit => {
                 if let Some(card) = self.card.as_ref().filter(|card| card.is_me) {
-                    let shown = Fields::of(card);
+                    let shown = ProfileDraft::of(card);
                     self.draft = Some(Draft {
                         typed: shown.clone(),
                         shown,
@@ -141,7 +71,7 @@ impl ProfileArea {
             }
             ProfileMsg::Field(field, value) => {
                 if let Some(draft) = self.draft.as_mut() {
-                    *draft.typed.field(field) = value;
+                    *draft.typed.field_mut(field) = value;
                 }
             }
             ProfileMsg::Cancel | ProfileMsg::Saved(Ok(())) => self.draft = None,
@@ -226,45 +156,27 @@ impl ProfileArea {
 
 /// The editor: each field, and Save and Cancel.
 fn editor(draft: &Draft) -> Element<'_, Message> {
-    let field = |label: &'static str, hint: &'static str, field: EditField, value: &str| {
+    let typed = &draft.typed;
+    let fields = ProfileDraftField::ALL.into_iter().map(|field| {
         column![
-            text(label).size(14),
-            text_input(hint, value)
+            text(field.label()).size(14),
+            text_input(field.hint(), typed.field(field))
                 .on_input(move |value| Message::Profile(ProfileMsg::Field(field, value)))
                 .on_submit(Message::Profile(ProfileMsg::Save)),
         ]
         .spacing(2)
-    };
-    let typed = &draft.typed;
-    let mut form = column![
-        text("Edit profile").size(20),
-        field("Name", "Your name", EditField::Name, &typed.name),
-        field("Status emoji", "🎮", EditField::StatusEmoji, &typed.emoji),
-        field(
-            "Status",
-            "What you're up to",
-            EditField::StatusText,
-            &typed.status
-        ),
-        field(
-            "About me",
-            "A line about you",
-            EditField::About,
-            &typed.about
-        ),
-        field(
-            "Time zone",
-            "Europe/London",
-            EditField::TimeZone,
-            &typed.time_zone
-        ),
-        row![
-            focusable_button(text("Save"), Message::Profile(ProfileMsg::Save)),
-            focusable_button(text("Cancel"), Message::Profile(ProfileMsg::Cancel)),
-        ]
-        .spacing(8),
-    ]
-    .spacing(8);
+        .into()
+    });
+    let mut form = column![text("Edit profile").size(20)]
+        .extend(fields)
+        .push(
+            row![
+                focusable_button(text("Save"), Message::Profile(ProfileMsg::Save)),
+                focusable_button(text("Cancel"), Message::Profile(ProfileMsg::Cancel)),
+            ]
+            .spacing(8),
+        )
+        .spacing(8);
     if draft.saving {
         form = form.push(text("Saving…").size(12));
     }
@@ -404,8 +316,11 @@ mod tests {
         let mut area = ProfileArea::default();
         area.show_profile(Some(&me()));
         let _ = area.update(ProfileMsg::Edit);
-        let _ = area.update(ProfileMsg::Field(EditField::StatusText, "Gaming".into()));
-        let _ = area.update(ProfileMsg::Field(EditField::Name, "Alice".into()));
+        let _ = area.update(ProfileMsg::Field(
+            ProfileDraftField::StatusText,
+            "Gaming".into(),
+        ));
+        let _ = area.update(ProfileMsg::Field(ProfileDraftField::Name, "Alice".into()));
 
         let edits = area.update(ProfileMsg::Save);
         assert_eq!(
@@ -439,7 +354,10 @@ mod tests {
         let mut area = ProfileArea::default();
         area.show_profile(Some(&me()));
         let _ = area.update(ProfileMsg::Edit);
-        let _ = area.update(ProfileMsg::Field(EditField::TimeZone, "not a zone".into()));
+        let _ = area.update(ProfileMsg::Field(
+            ProfileDraftField::TimeZone,
+            "not a zone".into(),
+        ));
         let _ = area.update(ProfileMsg::Save);
         let _ = area.update(ProfileMsg::Saved(Err(ProfileSaveFailure::NotATimeZone)));
         assert!(area.is_editing());
