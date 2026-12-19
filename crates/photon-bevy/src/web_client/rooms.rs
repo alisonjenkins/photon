@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::client_port::{ProfilesPort, RoomsPort};
+use elementium_client::RoomMember;
 
 impl RoomsPort for WebClientPort {
     fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
@@ -15,6 +16,15 @@ impl RoomsPort for WebClientPort {
 
     fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>> {
         self.next(|inbox| &inbox.rooms)
+    }
+
+    fn room_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        self.forward("Reading the room's members", move |port| {
+            port.room_members(room_id)
+        })
     }
 
     fn open_room(
