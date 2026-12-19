@@ -98,9 +98,15 @@ pub type OpenBrowserError = Box<dyn std::error::Error + Send + Sync>;
 /// Why an OIDC or SSO sign-in failed.
 #[derive(Debug, thiserror::Error)]
 pub enum OAuthSignInError {
-    /// A browser build has no loopback listener to receive the redirect.
-    #[error("OIDC sign-in with a loopback redirect is not available in the browser build")]
+    /// The browser build runs where there is no page window to sign in from (a worker).
+    #[error("OIDC sign-in needs a page window, and there is none here")]
     Unsupported,
+    /// The browser would not open the sign-in pop-up.
+    #[error("the browser blocked the sign-in pop-up")]
+    PopupBlocked,
+    /// The user closed the sign-in pop-up before it finished.
+    #[error("the sign-in pop-up was closed before the sign-in finished")]
+    WindowClosed,
     #[error("drawing a random passphrase for the local store")]
     Passphrase {
         #[source]
