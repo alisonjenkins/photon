@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use iced::Element;
 use iced::widget::{button, column, mouse_area, row, scrollable, text};
+use photon_api::drafts::MentionSpan;
 use photon_api::{EventId, UserId};
 use photon_api::frontend::TimelineView;
 use photon_api::parts::{RowActions, RowParts};
@@ -152,11 +153,14 @@ impl RowParts for RowLines<'_> {
         self.push(text(day.to_owned()).size(12));
     }
 
-    fn header(&mut self, sender: &str, _sender_id: &UserId, time: &str) {
+    fn header(&mut self, sender: &str, sender_id: &UserId, time: &str) {
         self.sender = Some(Arc::from(sender));
         self.push(
             row![
-                text(sender.to_owned()).size(14),
+                focusable_button(
+                    text(sender.to_owned()).size(14),
+                    Message::OpenProfile(sender_id.clone())
+                ),
                 text(time.to_owned()).size(12)
             ]
             .spacing(8),
@@ -167,7 +171,7 @@ impl RowParts for RowLines<'_> {
         self.push(text(quote.to_owned()).size(12));
     }
 
-    fn body(&mut self, body: &str, _mentions_me: bool) {
+    fn body(&mut self, body: &str, _mentions: &[MentionSpan], _mentions_me: bool) {
         self.push(text(body.to_owned()));
     }
 
@@ -275,6 +279,7 @@ mod tests {
             attachment: None,
             kind: RowKind::Message,
             mentions_me: false,
+            mentions: Arc::from([]),
         }
     }
 
