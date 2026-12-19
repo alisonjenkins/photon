@@ -9249,7 +9249,6 @@ name = "photon-bevy"
 version = "0.1.0"
 dependencies = [
  "arboard",
- "ashpd",
  "bevy",
  "bevy_mod_openxr",
  "bevy_mod_xr",
@@ -9272,7 +9271,6 @@ dependencies = [
  "image",
  "js-sys",
  "log",
- "notify-rust",
  "open",
  "opentelemetry",
  "opentelemetry-appender-tracing",
@@ -9294,7 +9292,6 @@ dependencies = [
  "tracing-log",
  "tracing-opentelemetry",
  "tracing-subscriber",
- "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -9339,10 +9336,8 @@ name = "photon-headless"
 version = "0.1.0"
 dependencies = [
  "elementium-client",
- "elementium-keyring",
  "elementium-network",
  "elementium-platform",
- "elementium-types",
  "photon-api",
  "photon-core",
  "photon-native",
@@ -9375,10 +9370,13 @@ dependencies = [
 name = "photon-native"
 version = "0.1.0"
 dependencies = [
+ "ashpd",
  "elementium-client",
  "elementium-codec",
+ "elementium-keyring",
  "elementium-matrixrtc",
  "elementium-media",
+ "elementium-network",
  "elementium-platform",
  "elementium-screen",
  "elementium-types",
@@ -9387,7 +9385,9 @@ dependencies = [
  "futures-lite",
  "futures-util",
  "image",
+ "notify-rust",
  "photon-core",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

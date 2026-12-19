@@ -23,10 +23,8 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# The real call stack and the client's secret store: Linux has the back-ends today.
+# The real call stack and the client's back-end wiring: Linux has the back-ends today.
 photon-native = { workspace = true }
-elementium-keyring = { workspace = true }
-elementium-types = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
