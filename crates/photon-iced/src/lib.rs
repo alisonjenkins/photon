@@ -22,6 +22,7 @@ pub mod sign_in;
 pub mod test_account;
 pub mod tile;
 pub mod timeline;
+pub mod vault_gate;
 pub mod video;
 
 pub use frontend::IcedFrontend;
