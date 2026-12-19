@@ -858,8 +858,14 @@ impl<C: PhotonCore> Shell<C> {
         let Some(room) = room else {
             return;
         };
-        let thread_root = self.gui.timeline_area().thread_root().map(ToString::to_string);
-        let id = self.core.composer_draft_id(room.as_str(), thread_root.as_deref());
+        let thread_root = self
+            .gui
+            .timeline_area()
+            .thread_root()
+            .map(ToString::to_string);
+        let id = self
+            .core
+            .composer_draft_id(room.as_str(), thread_root.as_deref());
         let composer = self.gui.composer_area();
         if composer.draft() != Some(&id) {
             composer.typing_restart();

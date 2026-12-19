@@ -53,7 +53,10 @@ fn a_thread_opens_answers_and_closes() {
     }
     send(&mut shell, Message::Composer(ComposerMsg::Send));
     send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, "works for me"), "the answer is not in the thread");
+    assert!(
+        shows(&shell, "works for me"),
+        "the answer is not in the thread"
+    );
     assert!(shows(&shell, CLOSE_THREAD), "sending left the thread");
     assert_eq!(shell.gui().composer_area().text(), "");
 
@@ -61,7 +64,10 @@ fn a_thread_opens_answers_and_closes() {
     send(&mut shell, Message::CoreChanged);
     assert!(!shows(&shell, CLOSE_THREAD), "the thread stayed open");
     assert!(shows(&shell, "lunch"), "the room did not come back");
-    assert!(shows(&shell, "2 replies"), "the root does not count the answer");
+    assert!(
+        shows(&shell, "2 replies"),
+        "the root does not count the answer"
+    );
 }
 
 #[test]
@@ -73,8 +79,16 @@ fn the_thread_keeps_its_own_draft() {
     );
     click(&mut shell, "1 reply");
     send(&mut shell, Message::CoreChanged);
-    assert_eq!(shell.gui().composer_area().text(), "", "the room's draft followed");
+    assert_eq!(
+        shell.gui().composer_area().text(),
+        "",
+        "the room's draft followed"
+    );
     click(&mut shell, CLOSE_THREAD);
     send(&mut shell, Message::CoreChanged);
-    assert_eq!(shell.gui().composer_area().text(), "r", "the room lost its draft");
+    assert_eq!(
+        shell.gui().composer_area().text(),
+        "r",
+        "the room lost its draft"
+    );
 }

@@ -802,7 +802,10 @@ mod tests {
                 root: EventId::new("$e1")
             })
         );
-        assert!(!area.bar_open("item-e1"), "the bar stays open after opening the thread");
+        assert!(
+            !area.bar_open("item-e1"),
+            "the bar stays open after opening the thread"
+        );
     }
 
     #[test]
@@ -820,7 +823,10 @@ mod tests {
         ));
         assert_eq!(area.thread_root(), Some(&EventId::new("$e1")));
         assert!(shows(&area, "in the thread"));
-        assert!(!shows(&area, "in the room"), "the room shows under the thread");
+        assert!(
+            !shows(&area, "in the room"),
+            "the room shows under the thread"
+        );
         assert!(
             click(&area, ACTIONS_LABEL).is_empty(),
             "a thread's message offers actions"
@@ -860,7 +866,10 @@ mod tests {
             failure: Some(photon_api::timeline::ThreadFailed::Failed),
             ..thread_of("!room:example.org", Vec::new())
         });
-        assert!(shows(&area, "Opening the thread failed. The log has details."));
+        assert!(shows(
+            &area,
+            "Opening the thread failed. The log has details."
+        ));
         assert!(!shows(&area, LOADING_THREAD));
     }
 }
