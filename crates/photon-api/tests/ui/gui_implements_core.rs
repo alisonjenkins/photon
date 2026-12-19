@@ -340,6 +340,18 @@ impl DraftsApi for Gui {
     fn discard_attachment(&self, _: &photon_api::DraftId) -> photon_api::drafts::DraftVm {
         unimplemented!()
     }
+    fn reply_to(&self, _: &photon_api::DraftId, _: &photon_api::EventId) -> Option<photon_api::drafts::ReplyVm> {
+        unimplemented!()
+    }
+    fn reply(&self, _: &photon_api::DraftId) -> Option<photon_api::drafts::ReplyVm> {
+        unimplemented!()
+    }
+    fn cancel_reply(&self, _: &photon_api::DraftId) {
+        unimplemented!()
+    }
+    fn reply_sent(&self, _: &photon_api::DraftId, _: &photon_api::EventId) {
+        unimplemented!()
+    }
 }
 
 impl CallApi for Gui {
@@ -372,6 +384,14 @@ impl CallApi for Gui {
     ) {
     }
     fn set_camera_on(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>, _: bool) {}
+    fn list_devices(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) {}
+    fn choose_device(
+        &self,
+        _: &photon_api::calls::Call<photon_api::calls::Joined>,
+        _: photon_api::calls::DeviceKind,
+        _: Option<std::sync::Arc<str>>,
+    ) {
+    }
     fn set_participant_volume(
         &self,
         _: &photon_api::calls::Call<photon_api::calls::Joined>,

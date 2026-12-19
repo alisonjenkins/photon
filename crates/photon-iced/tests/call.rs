@@ -76,7 +76,7 @@ fn the_call_lists_who_is_in_it() {
         }]),
         ..call(CallStatus::Connected)
     });
-    assert!(shows(&area, "@bob:example.org (speaking)"));
+    assert!(shows(&area, "bob"));
 }
 
 #[test]

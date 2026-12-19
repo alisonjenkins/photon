@@ -88,6 +88,26 @@ impl DraftsApi for Fake {
     fn discard_attachment(&self, id: &DraftId) -> photon_api::drafts::DraftVm {
         self.core.discard_attachment(id)
     }
+
+    fn reply_to(
+        &self,
+        id: &DraftId,
+        event: &photon_api::EventId,
+    ) -> Option<photon_api::drafts::ReplyVm> {
+        self.core.reply_to(id, event)
+    }
+
+    fn reply(&self, id: &DraftId) -> Option<photon_api::drafts::ReplyVm> {
+        self.core.reply(id)
+    }
+
+    fn cancel_reply(&self, id: &DraftId) {
+        self.core.cancel_reply(id);
+    }
+
+    fn reply_sent(&self, id: &DraftId, answered: &photon_api::EventId) {
+        self.core.reply_sent(id, answered);
+    }
 }
 
 impl MentionsSubject for Fake {

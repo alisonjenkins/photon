@@ -292,6 +292,18 @@ mod tests {
         fn discard_attachment(&self, _: &crate::DraftId) -> crate::drafts::DraftVm {
             unimplemented!()
         }
+        fn reply_to(&self, _: &crate::DraftId, _: &crate::EventId) -> Option<crate::drafts::ReplyVm> {
+            unimplemented!()
+        }
+        fn reply(&self, _: &crate::DraftId) -> Option<crate::drafts::ReplyVm> {
+            unimplemented!()
+        }
+        fn cancel_reply(&self, _: &crate::DraftId) {
+            unimplemented!()
+        }
+        fn reply_sent(&self, _: &crate::DraftId, _: &crate::EventId) {
+            unimplemented!()
+        }
     }
     impl EncryptionApi for Fake {
         fn encryption(&self) -> &crate::Observable<crate::encryption::EncryptionVm> {
@@ -356,6 +368,14 @@ mod tests {
         }
         fn set_microphone_muted(&self, _: &crate::calls::Call<crate::calls::Joined>, _: bool) {}
         fn set_camera_on(&self, _: &crate::calls::Call<crate::calls::Joined>, _: bool) {}
+        fn list_devices(&self, _: &crate::calls::Call<crate::calls::Joined>) {}
+        fn choose_device(
+            &self,
+            _: &crate::calls::Call<crate::calls::Joined>,
+            _: crate::calls::DeviceKind,
+            _: Option<std::sync::Arc<str>>,
+        ) {
+        }
         fn set_participant_volume(
             &self,
             _: &crate::calls::Call<crate::calls::Joined>,
@@ -370,6 +390,13 @@ mod tests {
         fn stop_share(&self, _: &crate::calls::Call<crate::calls::Joined>) {}
         fn next_share_audio(&self, _: &crate::calls::Call<crate::calls::Joined>) {}
         fn set_follow_active_tab(&self, _: &crate::calls::Call<crate::calls::Joined>, _: bool) {}
+        fn watch_share(
+            &self,
+            _: &crate::calls::Call<crate::calls::Joined>,
+            _: &crate::UserId,
+            _: bool,
+        ) {
+        }
     }
     impl SettingsApi for Fake {
         fn settings(&self) -> &crate::Observable<crate::settings::SettingsVm> {
@@ -403,6 +430,13 @@ mod tests {
             None
         }
         fn close_profile(&self) {}
+        fn save_profile(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::profiles::ProfileEdit,
+        ) -> BoxFuture<Result<(), crate::profiles::ProfileSaveFailure>> {
+            Box::pin(async { Ok(()) })
+        }
     }
     impl StringsApi for Fake {
         fn text(_: crate::strings::MessageId) -> &'static str {
