@@ -15,6 +15,7 @@ use iced::widget::shader::{Pipeline, Primitive, Viewport};
 use iced::{Rectangle, Size};
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::ids::{DeviceId, UserId};
+use photon_iced::gpu::GpuSlot;
 use photon_iced::tile::{SHADER, TilePipeline, TilePrimitive, fit};
 use photon_iced::video::{Picture, PictureFormat};
 
@@ -159,7 +160,7 @@ impl Gpu {
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut pipeline = TilePipeline::new(&self.device, &self.queue, TARGET_FORMAT);
-        let primitive = TilePrimitive::new(camera(), Arc::new(picture.clone()));
+        let primitive = TilePrimitive::new(camera(), Arc::new(picture.clone()), GpuSlot::default());
         let edge = f32::from(u8::try_from(SIDE).expect("small tile"));
         let bounds = Rectangle::new(iced::Point::ORIGIN, Size::new(edge, edge));
         let viewport = Viewport::with_physical_size(Size::new(SIDE, SIDE), Scale::default());

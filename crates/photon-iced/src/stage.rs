@@ -295,10 +295,14 @@ impl Stage {
         let tile = tile_vm(slot, people);
         let picture: Option<Element<'a, StageMsg>> = match slot {
             Slot::Video(target) => frames.picture(target).map(|picture| {
-                shader(VideoTile::new(target.clone(), picture.clone()))
-                    .width(Length::Fill)
-                    .height(TILE_HEIGHT)
-                    .boxed()
+                shader(VideoTile::new(
+                    target.clone(),
+                    picture.clone(),
+                    frames.gpu().clone(),
+                ))
+                .width(Length::Fill)
+                .height(TILE_HEIGHT)
+                .boxed()
             }),
             Slot::Person(_) => None,
         };

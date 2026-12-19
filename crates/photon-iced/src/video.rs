@@ -12,6 +12,8 @@ use photon_api::frames::{
     FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture, PixelFormat, Plane,
 };
 
+use crate::gpu::GpuSlot;
+
 /// The pixel layouts the call area draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PictureFormat {
@@ -19,6 +21,9 @@ pub enum PictureFormat {
     Rgba,
     /// Planar Y, U, V; U and V at half width and height, rounded up.
     I420,
+    /// Already converted to RGBA on the GPU, in the texture the [`GpuSlot`] keeps for the
+    /// track. The picture has no planes.
+    Gpu,
 }
 
 /// One kept picture: its planes with no row padding.
@@ -61,9 +66,16 @@ pub enum Unkept {
 pub struct VideoFrames {
     kept: Vec<(FrameTarget, Arc<Picture>)>,
     generation: u64,
+    gpu: GpuSlot,
 }
 
 impl VideoFrames {
+    /// Where GPU frames are imported and their textures kept; tiles draw from it.
+    #[must_use]
+    pub const fn gpu(&self) -> &GpuSlot {
+        &self.gpu
+    }
+
     /// The newest picture shown for `target`, if any.
     #[must_use]
     pub fn picture(&self, target: &FrameTarget) -> Option<&Arc<Picture>> {

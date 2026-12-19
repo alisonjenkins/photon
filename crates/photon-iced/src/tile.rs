@@ -2,7 +2,12 @@
 //!
 //! Each picture is uploaded once, when its generation changes, into textures kept per track.
 //! I420 is uploaded as its three planes and converted in the shader, so the CPU never converts
-//! colour. Tracks not drawn in a frame lose their textures when iced trims the pipeline.
+//! colour. A GPU picture is not uploaded at all: it is drawn from the texture the
+//! [`GpuSlot`] converted the decoder's DMA-BUF into. Tracks not drawn in a frame lose their
+//! textures when iced trims the pipeline.
+//!
+//! [`GpuConnector`] is the other half of the GPU path: iced shows its device only inside a
+//! shader widget, so a one-pixel widget in the call area hands it to the slot.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,6 +16,7 @@ use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::{Rectangle, Size, mouse, wgpu};
 use photon_api::frames::FrameTarget;
 
+use crate::gpu::GpuSlot;
 use crate::video::{Picture, PictureFormat};
 
 /// The tile's WGSL source.
@@ -22,6 +28,7 @@ const QUAD_VERTICES: u32 = 4;
 const UNIFORM_BYTES: u64 = 16;
 const MODE_RGBA: u32 = 0;
 const MODE_I420: u32 = 1;
+const MODE_GPU: u32 = 2;
 
 /// The picture's size inside a tile of `bounds`, from 0 to 1 on each side, keeping its aspect
 /// ratio. Nothing is drawn for an empty picture or tile.
@@ -49,12 +56,18 @@ pub fn fit(width: u32, height: u32, bounds: Size) -> [f32; 2] {
 pub struct VideoTile {
     target: FrameTarget,
     picture: Arc<Picture>,
+    gpu: GpuSlot,
 }
 
 impl VideoTile {
+    /// `gpu` is the slot a [`PictureFormat::Gpu`] picture's texture is kept in.
     #[must_use]
-    pub const fn new(target: FrameTarget, picture: Arc<Picture>) -> Self {
-        Self { target, picture }
+    pub const fn new(target: FrameTarget, picture: Arc<Picture>, gpu: GpuSlot) -> Self {
+        Self {
+            target,
+            picture,
+            gpu,
+        }
     }
 }
 
@@ -63,7 +76,70 @@ impl<Message> shader::Program<Message> for VideoTile {
     type Primitive = TilePrimitive;
 
     fn draw(&self, (): &(), _: mouse::Cursor, _: Rectangle) -> TilePrimitive {
-        TilePrimitive::new(self.target.clone(), Arc::clone(&self.picture))
+        TilePrimitive::new(
+            self.target.clone(),
+            Arc::clone(&self.picture),
+            self.gpu.clone(),
+        )
+    }
+}
+
+/// The one-pixel widget that gives the [`GpuSlot`] iced's device: see [`ConnectPrimitive`].
+#[derive(Debug)]
+pub struct GpuConnector {
+    gpu: GpuSlot,
+}
+
+impl GpuConnector {
+    #[must_use]
+    pub const fn new(gpu: GpuSlot) -> Self {
+        Self { gpu }
+    }
+}
+
+impl<Message> shader::Program<Message> for GpuConnector {
+    type State = ();
+    type Primitive = ConnectPrimitive;
+
+    fn draw(&self, (): &(), _: mouse::Cursor, _: Rectangle) -> ConnectPrimitive {
+        ConnectPrimitive {
+            gpu: self.gpu.clone(),
+        }
+    }
+}
+
+/// Draws nothing; its `prepare` connects iced's device to the slot, once.
+#[derive(Debug)]
+pub struct ConnectPrimitive {
+    gpu: GpuSlot,
+}
+
+impl Primitive for ConnectPrimitive {
+    type Pipeline = ConnectPipeline;
+
+    fn prepare(
+        &self,
+        _: &mut ConnectPipeline,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        _: &Rectangle,
+        _: &Viewport,
+    ) {
+        self.gpu.connect(device, queue);
+    }
+
+    fn draw(&self, _: &ConnectPipeline, _: &mut wgpu::RenderPass<'_>) -> bool {
+        true
+    }
+}
+
+/// [`ConnectPrimitive`] keeps nothing between frames.
+#[derive(Debug)]
+pub struct ConnectPipeline;
+
+impl Pipeline for ConnectPipeline {
+    fn new(_: &wgpu::Device, _: &wgpu::Queue, _: wgpu::TextureFormat) -> Self {
+        Self
     }
 }
 
@@ -72,12 +148,19 @@ impl<Message> shader::Program<Message> for VideoTile {
 pub struct TilePrimitive {
     target: FrameTarget,
     picture: Arc<Picture>,
+    gpu: GpuSlot,
 }
 
 impl TilePrimitive {
+    /// `gpu` is the slot a [`PictureFormat::Gpu`] picture's texture is read from; a
+    /// [`GpuSlot::default`] draws CPU pictures only.
     #[must_use]
-    pub const fn new(target: FrameTarget, picture: Arc<Picture>) -> Self {
-        Self { target, picture }
+    pub const fn new(target: FrameTarget, picture: Arc<Picture>, gpu: GpuSlot) -> Self {
+        Self {
+            target,
+            picture,
+            gpu,
+        }
     }
 }
 
@@ -98,11 +181,25 @@ impl Primitive for TilePrimitive {
             pipeline.tiles.remove(&self.target);
             return;
         }
+        // The converted texture the slot keeps; the next frame overwrites it in place.
+        let gpu = match picture.format {
+            PictureFormat::Gpu => {
+                let Some(texture) = self.gpu.texture(&self.target) else {
+                    // The track was cleared, or never imported here; nothing to draw.
+                    pipeline.tiles.remove(&self.target);
+                    return;
+                };
+                Some(texture)
+            }
+            PictureFormat::Rgba | PictureFormat::I420 => None,
+        };
+        let gpu = gpu.as_ref();
         let tile = match pipeline.tiles.entry(self.target.clone()) {
             std::collections::hash_map::Entry::Occupied(slot) => {
                 let tile = slot.into_mut();
-                if !tile.holds(picture) {
-                    *tile = Textures::new(device, &pipeline.layout, &pipeline.sampler, picture);
+                if !tile.holds(picture, gpu) {
+                    *tile =
+                        Textures::new(device, &pipeline.layout, &pipeline.sampler, picture, gpu);
                 }
                 tile
             }
@@ -111,6 +208,7 @@ impl Primitive for TilePrimitive {
                 &pipeline.layout,
                 &pipeline.sampler,
                 picture,
+                gpu,
             )),
         };
         if tile.generation != Some(picture.generation) {
@@ -139,6 +237,7 @@ fn uniform(scale: [f32; 2], format: PictureFormat, srgb_target: bool) -> [u8; 16
     let mode = match format {
         PictureFormat::Rgba => MODE_RGBA,
         PictureFormat::I420 => MODE_I420,
+        PictureFormat::Gpu => MODE_GPU,
     };
     let mut bytes = [0; 16];
     for (slot, word) in bytes.chunks_exact_mut(4).zip([
@@ -273,6 +372,7 @@ impl Textures {
         layout: &wgpu::BindGroupLayout,
         sampler: &wgpu::Sampler,
         picture: &Picture,
+        gpu: Option<&wgpu::Texture>,
     ) -> Self {
         tracing::debug!(
             format = ?picture.format,
@@ -298,6 +398,13 @@ impl Textures {
         };
         let full = (picture.width, picture.height);
         let planes = match picture.format {
+            // The slot's texture is the picture; the other two bindings need something valid.
+            PictureFormat::Gpu => vec![
+                gpu.cloned()
+                    .unwrap_or_else(|| texture(full, wgpu::TextureFormat::Rgba8UnormSrgb)),
+                texture((1, 1), wgpu::TextureFormat::R8Unorm),
+                texture((1, 1), wgpu::TextureFormat::R8Unorm),
+            ],
             PictureFormat::Rgba => vec![
                 texture(full, wgpu::TextureFormat::Rgba8Unorm),
                 texture((1, 1), wgpu::TextureFormat::R8Unorm),
@@ -355,16 +462,23 @@ impl Textures {
         }
     }
 
-    fn holds(&self, picture: &Picture) -> bool {
+    /// Whether these textures still fit `picture`, and for a GPU picture are still `gpu`'s.
+    fn holds(&self, picture: &Picture, gpu: Option<&wgpu::Texture>) -> bool {
         self.format == picture.format
             && self.width == picture.width
             && self.height == picture.height
+            && gpu.is_none_or(|texture| self.planes.first() == Some(texture))
     }
 
     fn upload(&mut self, queue: &wgpu::Queue, picture: &Picture) {
         let bytes_per_texel = match picture.format {
             PictureFormat::Rgba => 4,
             PictureFormat::I420 => 1,
+            PictureFormat::Gpu => {
+                // The slot already converted into the texture; there is nothing to copy.
+                self.generation = Some(picture.generation);
+                return;
+            }
         };
         for (plane, data) in self.planes.iter().zip(&picture.planes) {
             let size = plane.size();

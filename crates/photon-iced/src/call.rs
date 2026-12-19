@@ -1,14 +1,16 @@
 //! The call area: where the call stands, who is in it, and each video track's newest picture.
 
 use iced::Element;
+use iced::Length;
 use iced::Widget as _;
-use iced::widget::{column, text};
+use iced::widget::{column, row, shader, text};
 use photon_api::calls::{CallPrefs, CallStatus, CallVm};
 use photon_api::frames::FrameSink;
 use photon_api::frontend::CallView;
 
 use crate::shell::Message;
 use crate::stage::{Stage, StageMsg, VolumeChange};
+use crate::tile::GpuConnector;
 use crate::video::VideoFrames;
 
 /// The call as the iced GUI draws it.
@@ -57,7 +59,13 @@ impl CallArea {
 
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
-        let area = column![text(status_line(&self.call.status))].spacing(4);
+        // One pixel, drawn first: it hands iced's device to the GPU slot before any call video
+        // arrives, so the first GPU frame is not refused for lack of a device.
+        let connector = shader(GpuConnector::new(self.frames.gpu().clone()))
+            .width(Length::Fixed(1.0))
+            .height(Length::Fixed(1.0));
+        let area =
+            column![row![text(status_line(&self.call.status)), connector].spacing(4)].spacing(4);
         let stage = self
             .stage
             .view(&self.call.participants, &self.frames)
