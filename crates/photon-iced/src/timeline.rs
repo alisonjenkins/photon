@@ -30,6 +30,17 @@ pub enum TimelineMsg {
     ToggleActions(Arc<str>),
     /// Add this account's `key` reaction to `event`, or take it back.
     React { event: EventId, key: Arc<str> },
+    /// Answer `event`, which `sender` sent, in the composer.
+    Reply { event: EventId, sender: Arc<str> },
+}
+
+/// What the timeline asks of the rest of the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TimelineRequest {
+    /// Toggle this account's `key` reaction on `event`, in the core.
+    React { event: EventId, key: Arc<str> },
+    /// Point the composer's reply at `event`, from `sender`.
+    Reply { event: EventId, sender: Arc<str> },
 }
 
 /// The timeline as the iced GUI draws it.
@@ -49,9 +60,9 @@ impl TimelineView for TimelineArea {
 }
 
 impl TimelineArea {
-    /// Act on a timeline message that changes only what is drawn. A reaction is the shell's,
-    /// as it goes to the core: it is handed back.
-    pub fn update(&mut self, message: TimelineMsg) -> Option<(EventId, Arc<str>)> {
+    /// Act on a timeline message that changes only what is drawn. One for another area or the
+    /// core is handed back.
+    pub fn update(&mut self, message: TimelineMsg) -> Option<TimelineRequest> {
         match message {
             TimelineMsg::Hover(row) => self.hovered = Some(row),
             TimelineMsg::Unhover(row) => {
@@ -66,7 +77,13 @@ impl TimelineArea {
                     Some(row)
                 };
             }
-            TimelineMsg::React { event, key } => return Some((event, key)),
+            TimelineMsg::React { event, key } => {
+                return Some(TimelineRequest::React { event, key });
+            }
+            TimelineMsg::Reply { event, sender } => {
+                self.pinned = None;
+                return Some(TimelineRequest::Reply { event, sender });
+            }
         }
         None
     }
@@ -96,6 +113,7 @@ impl TimelineArea {
                 id: &message.id,
                 event: message.event_id.as_ref(),
                 bar_open: self.bar_open(&message.id),
+                sender: None,
             };
             message.draw(&mut parts);
             let id = &message.id;
@@ -124,6 +142,8 @@ struct RowLines<'a> {
     event: Option<&'a EventId>,
     /// The row's action bar shows.
     bar_open: bool,
+    /// Who sent the row, once its header is drawn; a reply names them.
+    sender: Option<Arc<str>>,
 }
 
 impl RowParts for RowLines<'_> {
@@ -134,6 +154,7 @@ impl RowParts for RowLines<'_> {
     }
 
     fn header(&mut self, sender: &str, sender_id: &UserId, time: &str) {
+        self.sender = Some(Arc::from(sender));
         self.push(
             row![
                 focusable_button(
@@ -213,6 +234,11 @@ impl RowParts for RowLines<'_> {
                 });
                 bar = bar.push(focusable_button(text(key).size(12), press).style(button::text));
             }
+            let reply = Message::Timeline(TimelineMsg::Reply {
+                event: event.clone(),
+                sender: self.sender.clone().unwrap_or_else(|| Arc::from("")),
+            });
+            bar = bar.push(focusable_button(text("Reply").size(12), reply).style(button::text));
         }
         self.push(bar);
     }
@@ -383,6 +409,32 @@ mod tests {
     }
 
     #[test]
+    fn reply_in_the_bar_names_the_message_and_its_sender_and_closes_the_bar() {
+        let mut area = area_with(vec![reacted("e1", &[])]);
+        assert!(
+            click(&area, "Reply").is_empty(),
+            "Reply shows before the bar opens"
+        );
+        let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
+        let reply = TimelineMsg::Reply {
+            event: EventId::new("$e1"),
+            sender: Arc::from("Alice"),
+        };
+        assert_eq!(
+            click(&area, "Reply"),
+            vec![Message::Timeline(reply.clone())]
+        );
+        assert_eq!(
+            area.update(reply),
+            Some(TimelineRequest::Reply {
+                event: EventId::new("$e1"),
+                sender: Arc::from("Alice"),
+            })
+        );
+        assert!(!area.bar_open("item-e1"), "the bar stays open after Reply");
+    }
+
+    #[test]
     fn a_reaction_is_handed_to_the_shell() {
         let mut area = TimelineArea::default();
         assert_eq!(
@@ -390,7 +442,10 @@ mod tests {
                 event: EventId::new("$e1"),
                 key: Arc::from("👍"),
             }),
-            Some((EventId::new("$e1"), Arc::from("👍")))
+            Some(TimelineRequest::React {
+                event: EventId::new("$e1"),
+                key: Arc::from("👍")
+            })
         );
     }
 }

@@ -25,14 +25,14 @@ use photon_api::{DraftId, Frontend, PhotonCore, RoomId, UserId};
 use crate::IcedFrontend;
 use crate::alerts::Alerts;
 use crate::cards::{self, CardsMsg};
-use crate::composer::{self, ComposerMsg};
+use crate::composer::{self, ComposerMsg, Reply};
 use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::mentions::MentionMsg;
 use crate::settings::SettingsMsg;
 use crate::sign_in::Field;
-use crate::timeline::TimelineMsg;
+use crate::timeline::{TimelineMsg, TimelineRequest};
 use crate::vault_gate::{GateArea, GateMsg};
 
 /// What the shell reacts to.
@@ -523,9 +523,14 @@ impl<C: PhotonCore> Shell<C> {
         match message {
             ComposerMsg::Edit(action) => self.edit_composer(action),
             ComposerMsg::Send => self.send_composer(),
+            ComposerMsg::CancelReply => {
+                self.gui.composer_area().cancel_reply();
+                Task::none()
+            }
             ComposerMsg::Sent {
                 draft,
                 text,
+                reply,
                 result,
             } => {
                 match result {
@@ -535,6 +540,7 @@ impl<C: PhotonCore> Shell<C> {
                         if *self.core.draft(&draft).text == *text {
                             self.core.clear_draft(&draft);
                         }
+                        self.gui.composer_area().reply_sent(&draft, reply.as_ref());
                     }
                     Err(error) => tracing::warn!(%error, "message not sent"),
                 }
@@ -574,9 +580,16 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         let text = self.core.draft(&draft).text;
-        let Some(message) = composer::outgoing(&text, self.core.outgoing_mentions(&draft)) else {
+        let Some(mut message) = composer::outgoing(&text, self.core.outgoing_mentions(&draft))
+        else {
             return Task::none();
         };
+        let reply = self
+            .gui
+            .composer_area()
+            .reply()
+            .map(|reply| reply.event.clone());
+        message.in_reply_to.clone_from(&reply);
         tracing::info!(mentions = message.mentions.len(), "sending a message");
         self.gui.composer_area().sending();
         let send = self.core.send(session, message);
@@ -584,6 +597,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Composer(ComposerMsg::Sent {
                 draft: draft.clone(),
                 text: Arc::clone(&text),
+                reply: reply.clone(),
                 result,
             })
         })
@@ -602,8 +616,14 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Hand a timeline message to the timeline, and a reaction it hands back to the core.
     fn timeline_message(&mut self, message: TimelineMsg) -> Task<Message> {
-        let Some((event, key)) = self.gui.timeline_area().update(message) else {
-            return Task::none();
+        let (event, key) = match self.gui.timeline_area().update(message) {
+            None => return Task::none(),
+            Some(TimelineRequest::Reply { event, sender }) => {
+                tracing::info!("replying to a message");
+                self.gui.composer_area().reply_to(Reply { event, sender });
+                return iced::widget::operation::focus(composer::FIELD_ID);
+            }
+            Some(TimelineRequest::React { event, key }) => (event, key),
         };
         let Held::SignedIn(session) = &self.session else {
             tracing::debug!("reaction ignored: nobody is signed in");

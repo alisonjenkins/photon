@@ -308,6 +308,8 @@ impl Frontend for IcedFrontend {
             UserAction::EditDraft | UserAction::Send => control("composer.field"),
             // A reaction chip, or a quick reaction in the message's action bar.
             UserAction::React => control("timeline.react"),
+            // Reply in the message's action bar.
+            UserAction::Reply => control("timeline.reply"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
             UserAction::StartVerification => control("encryption.start_verification"),
@@ -327,7 +329,6 @@ impl Frontend for IcedFrontend {
             | UserAction::AcceptInvite
             | UserAction::DeclineInvite
             | UserAction::PickMention
-            | UserAction::Reply
             | UserAction::Edit
             | UserAction::Delete
             | UserAction::OpenThread
@@ -376,6 +377,7 @@ mod tests {
                 "OpenRoom",
                 "EditDraft",
                 "Send",
+                "Reply",
                 "React",
                 "OpenProfile",
                 "StartVerification",
@@ -387,7 +389,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            IcedFrontend::way_in(UserAction::Reply),
+            IcedFrontend::way_in(UserAction::Edit),
             WayIn::Declined(NotYetBuilt::WHY)
         );
     }
