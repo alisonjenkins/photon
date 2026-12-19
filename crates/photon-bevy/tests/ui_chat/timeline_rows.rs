@@ -171,6 +171,7 @@ pub fn messages_in_a_row_from_one_sender_share_one_header() {
         avatar: None,
         id: String::new(),
         sender: sender.to_owned(),
+        sender_id: None,
         time: "12:00".to_owned(),
         body: "hello".to_owned(),
         status: None,

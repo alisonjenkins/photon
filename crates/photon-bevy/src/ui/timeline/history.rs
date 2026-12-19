@@ -38,6 +38,7 @@ mod tests {
             avatar: None,
             id: id.to_owned(),
             sender: String::new(),
+            sender_id: None,
             time: String::new(),
             body: String::new(),
             status: None,

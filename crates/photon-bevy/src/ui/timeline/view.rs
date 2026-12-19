@@ -49,6 +49,7 @@ use crate::ui::panel::{
     Panel, PanelLook, PanelQuad, PanelSpec, ensure_scene_camera, spawn_panel_with,
 };
 use crate::ui::panel_sizes::ToggleRoomsRequested;
+use crate::ui::profile::ProfileClicked;
 use crate::ui::reply::{CancelReply, ReplyDraft, ReplyRequested};
 use crate::ui::room_list::RoomSelection;
 use crate::ui::save_diagnostics::{SaveDiagnosticsStatus, diagnostics_text};
@@ -835,11 +836,20 @@ fn spawn_message(
                         ..default()
                     })
                     .with_children(|header| {
-                        header.spawn((
+                        let mut name = header.spawn((
                             Text::new(row.sender.clone()),
                             bold(SENDER_FONT),
                             TextColor(colour.lighter(0.15)),
                         ));
+                        if let Some(user_id) = row.sender_id.clone() {
+                            name.insert(Button).observe(
+                                move |_: On<Activate>, mut clicks: MessageWriter<ProfileClicked>| {
+                                    clicks.write(ProfileClicked {
+                                        user_id: user_id.clone(),
+                                    });
+                                },
+                            );
+                        }
                         header.spawn((
                             Text::new(row.time.clone()),
                             font(size::SMALL - 0.5),
