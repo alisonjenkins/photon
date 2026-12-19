@@ -13,6 +13,7 @@ use tracing::Instrument;
 
 use crate::client_port::{ClientPortError, EncryptionPort, VerificationUpdate};
 use crate::settings::sections::account::AccountPage;
+use crate::sign_out::SignOutShared;
 use crate::{Core, request_ui_wake};
 
 /// What the encryption service shares with the futures it hands out.
@@ -21,14 +22,16 @@ pub struct EncryptionShared {
     vm: Observable<EncryptionVm>,
     state: Mutex<EncryptionVm>,
     account: Arc<AccountPage>,
+    sign_out: Arc<SignOutShared>,
 }
 
 impl EncryptionShared {
-    pub fn new(account: Arc<AccountPage>) -> Self {
+    pub fn new(account: Arc<AccountPage>, sign_out: Arc<SignOutShared>) -> Self {
         Self {
             vm: Observable::new(EncryptionVm::default(), request_ui_wake),
             state: Mutex::new(EncryptionVm::default()),
             account,
+            sign_out,
         }
     }
 
@@ -43,6 +46,7 @@ impl EncryptionShared {
         let (changed, result) = change(&mut state);
         if changed {
             self.account.encryption(state.status.as_ref());
+            self.sign_out.encryption(state.status.as_ref());
             self.vm.publish(state.clone());
         }
         result
@@ -365,7 +369,10 @@ mod tests {
 
     fn shared() -> EncryptionShared {
         let settings = Arc::new(SettingsService::in_memory(|| {}));
-        EncryptionShared::new(Arc::new(AccountPage::new(settings)))
+        EncryptionShared::new(
+            Arc::new(AccountPage::new(settings)),
+            Arc::new(SignOutShared::new()),
+        )
     }
 
     #[test]

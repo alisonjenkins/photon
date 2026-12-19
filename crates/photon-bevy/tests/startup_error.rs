@@ -1,6 +1,9 @@
 //! FR-025 / constitution I: with no usable GPU adapter the user is told why, in words, instead
-//! of getting a blank window. The decision is a pure function; no GPU is needed to test it.
+//! of getting a blank window. The decision is a pure function; no GPU is needed to test it. The
+//! words come from the core's table, where they are pinned.
 
+use photon_api::strings::{MessageId, StringsApi};
+use photon_bevy::client_bridge::AppCore;
 use photon_bevy::ui::startup_error::{GpuProbe, StartupError, check_gpu};
 
 fn found(name: &str, software: bool) -> GpuProbe {
@@ -34,22 +37,12 @@ fn an_unchecked_target_is_left_to_the_renderer() {
 }
 
 #[test]
-fn the_explanation_says_what_is_wrong_and_what_to_do() {
+fn the_words_are_the_cores() {
     let error = StartupError::NoGpuAdapter;
-    let title = error.title();
-    let body = error.explanation();
-    assert!(!title.trim().is_empty(), "title is empty");
-    assert!(body.contains("graphics"), "{body}");
-    assert!(body.contains("driver"), "{body}");
+    assert_eq!(error.title(), MessageId::NoGpuAdapter);
+    assert_eq!(error.explanation(), MessageId::NoGpuAdapterHelp);
+    let (title, body) = error.text::<AppCore>();
+    assert_eq!(title, AppCore::text(MessageId::NoGpuAdapter));
+    assert_eq!(body, AppCore::text(MessageId::NoGpuAdapterHelp));
     assert!(body.contains("Vulkan"), "{body}");
-    assert!(
-        body.lines().count() >= 2,
-        "one idea per line, not a wall of text: {body}"
-    );
-}
-
-#[test]
-fn display_is_the_title_so_logs_carry_the_cause() {
-    let error = StartupError::NoGpuAdapter;
-    assert_eq!(error.to_string(), error.title());
 }
