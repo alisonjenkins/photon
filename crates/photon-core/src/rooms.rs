@@ -645,3 +645,41 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use photon_api::rooms::{NewRoom, RoomPrivacy, RoomsFailure};
+
+    use super::{checked_room, checked_user};
+
+    #[test]
+    fn a_checked_room_is_trimmed_and_keeps_the_rest() {
+        let room = NewRoom {
+            name: "  Plans \t".to_owned(),
+            topic: "\n Next steps ".to_owned(),
+            privacy: RoomPrivacy::Public,
+            invite: vec!["@a:example.org".to_owned()],
+        };
+
+        assert_eq!(
+            checked_room(room),
+            Ok(NewRoom {
+                name: "Plans".to_owned(),
+                topic: "Next steps".to_owned(),
+                privacy: RoomPrivacy::Public,
+                invite: vec!["@a:example.org".to_owned()],
+            })
+        );
+    }
+
+    #[test]
+    fn a_blank_name_or_user_is_refused() {
+        let blank = NewRoom {
+            name: " \t".to_owned(),
+            ..NewRoom::default()
+        };
+        assert_eq!(checked_room(blank), Err(RoomsFailure::MissingName));
+        assert_eq!(checked_user(" "), Err(RoomsFailure::MissingUserId));
+        assert_eq!(checked_user(" @a:b "), Ok("@a:b".to_owned()));
+    }
+}
