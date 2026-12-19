@@ -55,3 +55,26 @@ Drop it when a Bevy release keeps updating a window that gets no frames:
 delete `vendor/bevy_winit` and the patch entry, then run
 `cargo update -p bevy_winit`, and give `call::tiles::report_watched` another source
 for whether the window is shown.
+
+## iced_wgpu 0.15.0-dev (iced master 1778a675)
+
+Not from crates.io: iced has not released 0.15, so `photon-iced` depends on iced's git
+master pinned at commit `1778a675d3183f40c2e7cc2ab3234fe03cdba734` (2026-12-11), and this
+crate replaces that commit's `iced_wgpu` through `[patch."https://github.com/iced-rs/iced"]`.
+Its `Cargo.toml` has iced's workspace inheritance written out; `Cargo.toml.orig` is the
+original. `cargo test -p iced_wgpu` cannot pass `--features image`, which iced's own `nudge`
+tests need, so run its tests from an iced checkout with this change applied.
+
+Change: the compositor requests `VULKAN_EXTERNAL_MEMORY_DMA_BUF` alongside `SHADER_F16`,
+each only when the adapter has it (`optional_features` in `src/window/compositor.rs`,
+marked `Photon change`).
+
+Why: importing a DMA-BUF (a decoded video frame) as a wgpu texture through `wgpu-hal`
+needs a device created with that feature, and iced's compositor creates the device with
+`SHADER_F16` only, with no setting to ask for more (spec 017, research R1). Without it
+photon-iced copies every video frame through the CPU. Bevy already asks for it
+(`photon-bevy/src/call/gpu_import.rs`).
+
+Drop it when an iced release requests the feature (or lets an app ask for device
+features), the change having been offered upstream: delete `vendor/iced_wgpu` and its patch
+entry, move `photon-iced` to that release, and run `cargo update -p iced`.
