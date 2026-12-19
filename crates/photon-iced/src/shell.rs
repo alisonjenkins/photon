@@ -5,6 +5,7 @@
 //! view-model that moved into the [`IcedFrontend`], and `view()` draws what the frontend holds.
 
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use elementium_platform::ui_wake;
 use iced::widget::{column, text};
@@ -12,8 +13,8 @@ use iced::{Element, Subscription, Task};
 use photon_api::encryption::direct_person;
 use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
-    EncryptionView, NotYetBuilt, ProfileView, Reason, RoomListView, SettingsView, SignInView,
-    TimelineView,
+    ComposerView, EncryptionView, NotYetBuilt, ProfileView, Reason, RoomListView, SettingsView,
+    SignInView, TimelineView,
 };
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
@@ -23,6 +24,7 @@ use photon_api::{DraftId, Frontend, PhotonCore, RoomId, UserId};
 use crate::IcedFrontend;
 use crate::alerts::Alerts;
 use crate::cards::{self, CardsMsg};
+use crate::composer::{self, ComposerMsg};
 use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
@@ -32,7 +34,8 @@ use crate::sign_in::Field;
 use crate::vault_gate::{GateArea, GateMsg};
 
 /// What the shell reacts to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+// Not `Eq`: the composer's editor actions carry pointer positions.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Message {
     /// The core published something new.
     CoreChanged,
@@ -76,6 +79,10 @@ pub enum Message {
     Mention(MentionMsg),
     /// Something on the encryption panel, or a core call it made that ended.
     Encryption(EncryptionMsg),
+    /// Something in the composer.
+    Composer(ComposerMsg),
+    /// A task ended with nothing to report.
+    Done,
     /// Open a person's profile card: their name was clicked.
     OpenProfile(UserId),
     /// The open profile card's fetch ended; the core has published what it found.
@@ -302,10 +309,9 @@ impl<C: PhotonCore> Shell<C> {
         shell
     }
 
-    /// The GUI's areas as last shown.
-    #[must_use]
-    pub const fn gui(&self) -> &IcedFrontend {
-        &self.gui
+    /// The GUI, as the shell last filled it.
+    pub const fn gui(&mut self) -> &mut IcedFrontend {
+        &mut self.gui
     }
 
     /// Show notices and play sounds through the platform's `alerts`.
@@ -395,18 +401,9 @@ impl<C: PhotonCore> Shell<C> {
                 self.pick_mention(message);
                 Task::none()
             }
-            Message::Encryption(message) => {
-                let ended = matches!(
-                    message,
-                    EncryptionMsg::Finished | EncryptionMsg::SetUpFinished(_)
-                );
-                let request = self.gui.encryption_area().update(message);
-                if ended {
-                    self.drain();
-                    self.refresh();
-                }
-                self.encryption_call(request)
-            }
+            Message::Encryption(message) => self.encryption(message),
+            Message::Composer(message) => self.compose(message),
+            Message::Done => Task::none(),
             Message::OpenProfile(user) => self.open_profile(user),
             Message::ProfileFetched => self.profile_changed(false),
             Message::CloseProfile => self.profile_changed(true),
@@ -422,6 +419,20 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
         }
+    }
+
+    /// Something on the encryption panel: pass it on, and copy the core in once a call ends.
+    fn encryption(&mut self, message: EncryptionMsg) -> Task<Message> {
+        let ended = matches!(
+            message,
+            EncryptionMsg::Finished | EncryptionMsg::SetUpFinished(_)
+        );
+        let request = self.gui.encryption_area().update(message);
+        if ended {
+            self.drain();
+            self.refresh();
+        }
+        self.encryption_call(request)
     }
 
     /// The core published something: copy it in, open the rooms of clicked notices, and act
@@ -489,6 +500,88 @@ impl<C: PhotonCore> Shell<C> {
         Task::none()
     }
 
+    /// Hand a composer message to the composer, and what it changes to the core.
+    fn compose(&mut self, message: ComposerMsg) -> Task<Message> {
+        match message {
+            ComposerMsg::Edit(action) => self.edit_composer(action),
+            ComposerMsg::Send => self.send_composer(),
+            ComposerMsg::Sent {
+                draft,
+                text,
+                result,
+            } => {
+                match result {
+                    Ok(()) => {
+                        tracing::info!("message sent");
+                        // Cleared only when nothing was written since it went.
+                        if *self.core.draft(&draft).text == *text {
+                            self.core.clear_draft(&draft);
+                        }
+                    }
+                    Err(error) => tracing::warn!(%error, "message not sent"),
+                }
+                let composer = self.gui.composer_area();
+                composer.sent(result);
+                composer.show_draft(&draft, &self.core.draft(&draft));
+                self.typing()
+            }
+        }
+    }
+
+    /// Apply an editor action, pass the change to the core's draft, and tell the core where
+    /// the caret is, for the mention list.
+    fn edit_composer(&mut self, action: iced::widget::text_editor::Action) -> Task<Message> {
+        let composer = self.gui.composer_area();
+        let Some(draft) = composer.draft().cloned() else {
+            return Task::none();
+        };
+        for edit in composer.perform(action) {
+            if let Err(error) = self.core.edit_draft(&draft, edit) {
+                // The editor and the draft disagree: the draft wins.
+                tracing::warn!(%error, "composer edit refused; showing the draft again");
+                composer.show_draft(&draft, &self.core.draft(&draft));
+                break;
+            }
+        }
+        let caret = composer.caret();
+        Task::batch([self.typing(), self.mention_caret(draft, caret)])
+    }
+
+    /// Send the open draft, if it holds anything and someone is signed in.
+    fn send_composer(&mut self) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        let Some(draft) = self.gui.composer_area().draft().cloned() else {
+            return Task::none();
+        };
+        let text = self.core.draft(&draft).text;
+        let Some(message) = composer::outgoing(&text, self.core.outgoing_mentions(&draft)) else {
+            return Task::none();
+        };
+        tracing::info!(mentions = message.mentions.len(), "sending a message");
+        self.gui.composer_area().sending();
+        let send = self.core.send(session, message);
+        Task::perform(send, move |result| {
+            Message::Composer(ComposerMsg::Sent {
+                draft: draft.clone(),
+                text: Arc::clone(&text),
+                result,
+            })
+        })
+    }
+
+    /// Tell the open room whether this account is typing, when that is due.
+    fn typing(&mut self) -> Task<Message> {
+        if !matches!(self.session, Held::SignedIn(_)) {
+            return Task::none();
+        }
+        match self.gui.composer_area().typing_due(Instant::now()) {
+            Some(typing) => Task::future(self.core.set_typing(typing)).discard(),
+            None => Task::none(),
+        }
+    }
+
     /// Hand a settings-screen message to the screen, and any edit it makes to the core.
     fn edit_setting(&mut self, message: SettingsMsg) {
         let Some((page, row, edit)) = self.gui.settings_area().update(message) else {
@@ -524,6 +617,9 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(pick) = self.core.pick_mention(&draft, &target) {
             tracing::info!("mention picked");
             self.gui.mentions_area().picked(pick);
+            if let Some(pick) = self.gui.mentions_area().take_pick() {
+                self.gui.composer_area().apply_pick(&pick);
+            }
         } else {
             tracing::warn!("mention pick refused: the list changed under it");
         }
@@ -806,7 +902,9 @@ impl<C: PhotonCore> Shell<C> {
         let timeline = self.core.timeline();
         let version = timeline.version();
         if self.shown_timeline != Some(version) {
-            self.gui.timeline().show_timeline(&timeline.snapshot());
+            let shown = timeline.snapshot();
+            self.point_composer(shown.room.as_ref());
+            self.gui.timeline().show_timeline(&shown);
             self.shown_timeline = Some(version);
             tracing::debug!(version, "showed timeline");
         }
@@ -848,6 +946,21 @@ impl<C: PhotonCore> Shell<C> {
                 .show_profile(card.snapshot().as_ref().as_ref());
             self.shown_profile = Some(version);
             tracing::debug!(version, "showed profile card");
+        }
+    }
+}
+
+impl<C: PhotonCore> Shell<C> {
+    /// Point the composer at the draft of `room`, the open room.
+    fn point_composer(&mut self, room: Option<&RoomId>) {
+        let Some(room) = room else {
+            return;
+        };
+        let id = self.core.composer_draft_id(room.as_str(), None);
+        let composer = self.gui.composer_area();
+        if composer.draft() != Some(&id) {
+            composer.typing_restart();
+            composer.point_at(&id, &self.core.draft(&id));
         }
     }
 }

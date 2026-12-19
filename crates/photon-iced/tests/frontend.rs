@@ -66,6 +66,7 @@ fn only_the_built_areas_say_so() {
             "sign in",
             "room list",
             "timeline",
+            "composer",
             "encryption",
             "call",
             "settings",
@@ -79,5 +80,5 @@ fn only_the_built_areas_say_so() {
 #[test]
 fn every_unbuilt_area_says_why() {
     let mut gui = IcedFrontend::new::<photon_core::FakeCore>();
-    assert_eq!(gui.composer().why(), "this GUI has not built this area yet");
+    assert_eq!(gui.keymap().why(), "this GUI has not built this area yet");
 }

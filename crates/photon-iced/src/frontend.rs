@@ -16,6 +16,7 @@ use crate::alerts::NoticesArea;
 use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::cards;
+use crate::composer::ComposerArea;
 use crate::dialogs::DialogsArea;
 use crate::encryption::EncryptionArea;
 use crate::layout::{self, Areas};
@@ -39,7 +40,7 @@ pub struct IcedFrontend {
     rail: RailArea,
     room_list: RoomListArea,
     timeline: TimelineArea,
-    composer: Unbuilt,
+    composer: ComposerArea,
     encryption: EncryptionArea,
     call: CallArea,
     screen_share: Unbuilt,
@@ -62,7 +63,7 @@ impl IcedFrontend {
             rail: RailArea,
             room_list: RoomListArea::default(),
             timeline: TimelineArea::default(),
-            composer: Unbuilt::default(),
+            composer: ComposerArea::default(),
             encryption: EncryptionArea::new(S::text),
             call: CallArea::default(),
             screen_share: Unbuilt::default(),
@@ -136,9 +137,11 @@ impl IcedFrontend {
             sign_in: self.sign_in.view(),
             rail: self.rail.view(),
             rooms: self.room_list.view(),
+            // The mention list sits between the timeline and the composer it fills.
             timeline: column![self.open_room()]
                 .push(self.mentions.view().map(|list| list.map(Message::Mention)))
                 .into(),
+            composer: self.composer_unless_invited(),
             stage: self.call.view(),
             settings: if card.is_some() {
                 iced::widget::Space::new().into()
@@ -179,6 +182,14 @@ impl IcedFrontend {
             .unwrap_or_else(|| self.timeline.view())
     }
 
+    /// The composer, except while the open room is an invitation, which has nothing to write.
+    fn composer_unless_invited(&self) -> Element<'_, Message> {
+        if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
+            return iced::widget::Space::new().into();
+        }
+        self.composer.view()
+    }
+
     /// The create-room and start-chat dialogs.
     #[must_use]
     pub const fn dialogs(&self) -> &DialogsArea {
@@ -211,6 +222,11 @@ impl IcedFrontend {
         &mut self.encryption
     }
 
+    /// The composer, for its own messages.
+    pub const fn composer_area(&mut self) -> &mut ComposerArea {
+        &mut self.composer
+    }
+
     /// The sign-in area, for the form's own messages.
     pub const fn sign_in_area(&mut self) -> &mut SignInArea {
         &mut self.sign_in
@@ -221,7 +237,7 @@ impl Frontend for IcedFrontend {
     type SignIn = SignInArea;
     type RoomList = RoomListArea;
     type Timeline = TimelineArea;
-    type Composer = Unbuilt;
+    type Composer = ComposerArea;
     type Encryption = EncryptionArea;
     type Call = CallArea;
     type ScreenShare = Unbuilt;
@@ -283,6 +299,8 @@ impl Frontend for IcedFrontend {
             UserAction::SignInSso => control("sign_in.sso"),
             UserAction::CancelSignIn => control("sign_in.cancel"),
             UserAction::OpenRoom => control("room_list.row"),
+            // Typing and Enter, both in the composer's field.
+            UserAction::EditDraft | UserAction::Send => control("composer.field"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
             UserAction::StartVerification => control("encryption.start_verification"),
@@ -301,9 +319,7 @@ impl Frontend for IcedFrontend {
             | UserAction::StartDm
             | UserAction::AcceptInvite
             | UserAction::DeclineInvite
-            | UserAction::EditDraft
             | UserAction::PickMention
-            | UserAction::Send
             | UserAction::Reply
             | UserAction::Edit
             | UserAction::Delete
@@ -352,6 +368,8 @@ mod tests {
                 "SignInSso",
                 "CancelSignIn",
                 "OpenRoom",
+                "EditDraft",
+                "Send",
                 "OpenProfile",
                 "StartVerification",
                 "AnswerVerification",
@@ -362,7 +380,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            IcedFrontend::way_in(UserAction::Send),
+            IcedFrontend::way_in(UserAction::Reply),
             WayIn::Declined(NotYetBuilt::WHY)
         );
     }

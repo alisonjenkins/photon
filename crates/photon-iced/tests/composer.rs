@@ -1,0 +1,116 @@
+//! The composer: writing in the open room, sending, and each room keeping its own draft.
+
+mod support;
+
+use iced::widget::text_editor::{Action, Edit};
+use photon_iced::composer::ComposerMsg;
+use photon_iced::shell::Message;
+use support::{click, client, room, send, shell, shows};
+
+const GENERAL: &str = "!general:example.org";
+const RANDOM: &str = "!random:example.org";
+
+fn type_text(shell: &mut photon_iced::shell::Shell<photon_core::FakeCore>, text: &str) {
+    for c in text.chars() {
+        send(
+            shell,
+            Message::Composer(ComposerMsg::Edit(Action::Edit(Edit::Insert(c)))),
+        );
+    }
+}
+
+fn open(shell: &mut photon_iced::shell::Shell<photon_core::FakeCore>, name: &str) {
+    click(shell, name);
+    send(shell, Message::CoreChanged);
+}
+
+#[test]
+fn enter_sends_the_message_and_empties_the_field() {
+    let client = client().with_room(room(GENERAL, "General"), Vec::new());
+    let mut shell = shell(client.clone());
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    open(&mut shell, "General");
+
+    type_text(&mut shell, "  lunch at noon? ");
+    assert_eq!(client.typing_sent(GENERAL), Some(true), "no typing notice");
+    send(&mut shell, Message::Composer(ComposerMsg::Send));
+    send(&mut shell, Message::CoreChanged);
+
+    assert!(
+        shows(&shell, "lunch at noon?"),
+        "the sent message is not shown"
+    );
+    let composer = shell_composer_text(&mut shell);
+    assert_eq!(composer, "", "the field keeps the sent text");
+    assert_eq!(
+        client.typing_sent(GENERAL),
+        Some(false),
+        "typing did not end"
+    );
+}
+
+#[test]
+fn a_blank_message_is_not_sent() {
+    let client = client().with_room(room(GENERAL, "General"), Vec::new());
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    open(&mut shell, "General");
+
+    type_text(&mut shell, "   ");
+    send(&mut shell, Message::Composer(ComposerMsg::Send));
+    send(&mut shell, Message::CoreChanged);
+
+    assert!(!shows(&shell, "Sending…"), "a blank send started");
+    assert_eq!(shell_composer_text(&mut shell), "   ");
+}
+
+#[test]
+fn each_room_keeps_its_own_draft() {
+    let client = client()
+        .with_room(room(GENERAL, "General"), Vec::new())
+        .with_room(room(RANDOM, "Random"), Vec::new());
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+
+    open(&mut shell, "General");
+    type_text(&mut shell, "for general");
+    open(&mut shell, "Random");
+    assert_eq!(
+        shell_composer_text(&mut shell),
+        "",
+        "the draft followed to Random"
+    );
+    type_text(&mut shell, "for random");
+    open(&mut shell, "General");
+
+    assert_eq!(shell_composer_text(&mut shell), "for general");
+}
+
+#[test]
+fn a_failed_send_keeps_the_text_and_says_why() {
+    use elementium_client::fake::Operation;
+
+    let client = client().with_room(room(GENERAL, "General"), Vec::new());
+    let mut shell = shell(client.clone());
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    open(&mut shell, "General");
+
+    type_text(&mut shell, "hello");
+    client.fail_next(Operation::SendMessage, "offline");
+    send(&mut shell, Message::Composer(ComposerMsg::Send));
+    send(&mut shell, Message::CoreChanged);
+
+    assert_eq!(shell_composer_text(&mut shell), "hello");
+    assert!(
+        shows(&shell, "Sending the message failed. The log has details."),
+        "the failure is not shown"
+    );
+}
+
+fn shell_composer_text(shell: &mut photon_iced::shell::Shell<photon_core::FakeCore>) -> String {
+    shell.gui().composer_area().text()
+}

@@ -6,6 +6,7 @@ pub mod alerts;
 pub mod banner;
 pub mod call;
 pub mod cards;
+pub mod composer;
 pub mod dialogs;
 pub mod encryption;
 pub mod events;
