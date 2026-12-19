@@ -10,13 +10,13 @@ use std::time::Instant;
 use elementium_platform::ui_wake;
 use iced::widget::{column, text};
 use iced::{Element, Subscription, Task};
-use photon_api::calls::{Call, Joined};
+use photon_api::calls::{Call, Idle, JoinFailed, Joined};
 use photon_api::capabilities::CanEdit;
 use photon_api::encryption::direct_person;
 use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
-    ComposerView, EncryptionView, NotYetBuilt, ProfileView, Reason, RoomListView, SettingsView,
-    SignInView, TimelineView,
+    CallView, ComposerView, EncryptionView, NotYetBuilt, ProfileView, Reason, RoomListView,
+    SettingsView, SignInView, TimelineView,
 };
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
@@ -26,6 +26,7 @@ use photon_api::{DraftId, EventId, Frontend, Millis, PhotonCore, RoomId, UserId}
 
 use crate::IcedFrontend;
 use crate::alerts::Alerts;
+use crate::call_bar::CallBarMsg;
 use crate::cards::{self, CardsMsg};
 use crate::composer::{self, ComposerMsg, Editing, Reply};
 use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
@@ -106,6 +107,12 @@ pub enum Message {
     Gate(GateMsg),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
+    /// Something in the call bar.
+    CallBar(CallBarMsg),
+    /// A join ended: the joined call, or the idle one back with the cause.
+    CallJoined(Handoff<Result<Call<Joined>, JoinFailed>>),
+    /// A leave ended, and the idle call is back.
+    CallLeft(Handoff<Call<Idle>>),
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -176,6 +183,12 @@ pub struct Shell<C> {
     core: Arc<C>,
     gui: IcedFrontend,
     session: Held,
+    /// The idle call a join starts from; `None` while a call is joined or a join or leave runs.
+    idle: Option<Call<Idle>>,
+    /// The call this window is in; `None` while not in one.
+    joined: Option<Call<Joined>>,
+    /// The call view-model version the GUI last showed.
+    shown_call: Option<u64>,
     /// The session view-model version the GUI last showed; `None` before the first copy.
     shown_session: Option<u64>,
     /// The room list and rooms view-model versions the GUI last showed.
@@ -203,8 +216,6 @@ pub struct Shell<C> {
     alerts: Alerts,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
-    /// The call this shell is in; the join and leave messages own it.
-    joined: Option<Call<Joined>>,
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -304,9 +315,12 @@ impl<C: PhotonCore> Shell<C> {
         let sink: Arc<dyn EventSink> = Arc::<Inbox>::clone(&events);
         core.attach_events(sink);
         let mut shell = Self {
+            idle: Some(core.idle_call()),
+            joined: None,
             core,
             gui: IcedFrontend::new::<C>(),
             session,
+            shown_call: None,
             shown_session: None,
             shown_rooms: None,
             shown_rows: None,
@@ -323,7 +337,6 @@ impl<C: PhotonCore> Shell<C> {
             events,
             alerts: Alerts::default(),
             notice: None,
-            joined: None,
         };
         shell.refresh();
         shell
@@ -420,6 +433,9 @@ impl<C: PhotonCore> Shell<C> {
             }
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::InviteAnswered(result) => self.invite_answered(&result),
+            Message::CallBar(message) => self.call_bar(message),
+            Message::CallJoined(result) => self.call_joined(&result),
+            Message::CallLeft(result) => self.call_left(&result),
             Message::Settings(message) => {
                 self.notice = None;
                 self.edit_setting(message);
@@ -485,6 +501,98 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.take_events());
         tasks.push(self.follow_invite());
         Task::batch(tasks)
+    }
+
+    /// Take back the idle call a leave ended with.
+    fn call_left(&mut self, result: &Handoff<Call<Idle>>) -> Task<Message> {
+        if let Some(call) = result.take() {
+            tracing::info!("left the call");
+            self.idle = Some(call);
+        } else {
+            tracing::warn!("a leave result was delivered twice");
+        }
+        self.refresh();
+        Task::none()
+    }
+
+    /// Hold the call a join ended with, joined or handed back idle, and redraw.
+    fn call_joined(&mut self, result: &Handoff<Result<Call<Joined>, JoinFailed>>) -> Task<Message> {
+        match result.take() {
+            Some(Ok(call)) => {
+                tracing::info!(room = %call.room(), "joined the call");
+                self.joined = Some(call);
+            }
+            Some(Err(JoinFailed { call, failure })) => {
+                tracing::warn!(%failure, "call not joined");
+                self.idle = Some(call);
+            }
+            None => tracing::warn!("a join result was delivered twice"),
+        }
+        self.drain();
+        self.refresh();
+        Task::none()
+    }
+
+    /// Do what a press in the call bar asks of the core.
+    fn call_bar(&mut self, message: CallBarMsg) -> Task<Message> {
+        match message {
+            CallBarMsg::Join => return self.join_call(),
+            CallBarMsg::Leave => return self.leave_call(),
+            CallBarMsg::ToggleMicrophone
+            | CallBarMsg::ToggleCamera
+            | CallBarMsg::ToggleShare
+            | CallBarMsg::NextShareAudio => {}
+        }
+        let Some(call) = &self.joined else {
+            tracing::debug!(?message, "call control ignored: no call is up");
+            return Task::none();
+        };
+        let vm = self.core.call().snapshot();
+        match message {
+            CallBarMsg::ToggleMicrophone => {
+                self.core
+                    .set_microphone_muted(call, !vm.mute.microphone_muted);
+            }
+            CallBarMsg::ToggleCamera => self.core.set_camera_on(call, !vm.mute.camera_on),
+            CallBarMsg::ToggleShare => {
+                if vm.local_share.is_some() {
+                    self.core.stop_share(call);
+                } else {
+                    self.core.start_screen_share(call);
+                }
+            }
+            CallBarMsg::NextShareAudio => self.core.next_share_audio(call),
+            CallBarMsg::Join | CallBarMsg::Leave => {}
+        }
+        Task::none()
+    }
+
+    /// Join the call of the room on screen, if nobody is signed out and no call is held.
+    fn join_call(&mut self) -> Task<Message> {
+        let (Held::SignedIn(session), Some(room)) = (&self.session, self.gui.open_room_id()) else {
+            tracing::debug!("join ignored: nobody is signed in or no room is open");
+            return Task::none();
+        };
+        let room = room.clone();
+        let Some(call) = self.idle.take() else {
+            tracing::debug!(%room, "join ignored: a call is held or busy");
+            return Task::none();
+        };
+        tracing::info!(%room, "joining the call");
+        Task::perform(self.core.join(session, call, room), |result| {
+            Message::CallJoined(Handoff::new(result))
+        })
+    }
+
+    fn leave_call(&mut self) -> Task<Message> {
+        let Some(call) = self.joined.take() else {
+            tracing::debug!("leave ignored: no call is up");
+            return Task::none();
+        };
+        tracing::info!("leaving the call");
+        Task::perform(self.core.leave(call), |idle| {
+            Message::CallLeft(Handoff::new(idle))
+        })
     }
 
     /// Act on each event the core pushed since the last take.
@@ -891,7 +999,7 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// Show `room`'s timeline now and ask the core to open it, which fills the timeline.
-    fn open_room(&self, room: RoomId) -> Task<Message> {
+    fn open_room(&mut self, room: RoomId) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {
             tracing::debug!(%room, "room ignored: nobody is signed in");
             return Task::none();
@@ -899,6 +1007,7 @@ impl<C: PhotonCore> Shell<C> {
         // An invite answer's failure belongs to the invite it was about.
         self.core.forget_invite_failure();
         self.core.show_room(Some(room.as_str()));
+        self.gui.show_open_room(room.clone());
         tracing::info!(%room, "opening room");
         Task::perform(self.core.open_room(session, room), Message::RoomOpened)
     }
@@ -1008,10 +1117,10 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Open the invited room in the card's place once the list shows it joined, whether the
     /// answer came from here or from another device.
-    fn follow_invite(&self) -> Task<Message> {
+    fn follow_invite(&mut self) -> Task<Message> {
         let area = self.gui.room_list_area();
-        crate::invite::joined(area.rows(), area.state())
-            .map_or_else(Task::none, |room| self.open_room(room))
+        let joined = crate::invite::joined(area.rows(), area.state());
+        joined.map_or_else(Task::none, |room| self.open_room(room))
     }
 
     /// Hand the form to the core, if nobody is signed in and no sign-in is running.
@@ -1120,6 +1229,13 @@ impl<C: PhotonCore> Shell<C> {
             self.point_composer(shown.room.as_ref());
             (self.shown_timeline, self.shown_thread) = (Some(versions.0), Some(versions.1));
             tracing::debug!(?versions, "showed timeline");
+        }
+        let call = self.core.call();
+        let version = call.version();
+        if self.shown_call != Some(version) {
+            self.gui.call().show_call(&call.snapshot());
+            self.shown_call = Some(version);
+            tracing::debug!(version, "showed call");
         }
         let settings = self.core.settings();
         let version = settings.version();
