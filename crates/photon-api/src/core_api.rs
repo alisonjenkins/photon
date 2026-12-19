@@ -233,7 +233,7 @@ mod tests {
         fn pick_mention(
             &self,
             _: &crate::DraftId,
-            _: &crate::UserId,
+            _: &crate::drafts::MentionTarget,
         ) -> Option<crate::drafts::MentionPick> {
             unimplemented!()
         }

@@ -258,7 +258,7 @@ impl DraftsApi for Gui {
     fn pick_mention(
         &self,
         _: &photon_api::DraftId,
-        _: &photon_api::UserId,
+        _: &photon_api::drafts::MentionTarget,
     ) -> Option<photon_api::drafts::MentionPick> {
         unimplemented!()
     }

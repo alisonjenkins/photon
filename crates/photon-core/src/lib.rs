@@ -59,7 +59,7 @@ use futures_util::future::{AbortHandle, Abortable};
 use mentions::{Caret, MentionsShared};
 use photon_api::calls::{Call, CallApi, CallFailure, CallPrefs, CallVm, Idle, JoinFailed, Joined};
 use photon_api::drafts::{
-    DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionsVm,
+    DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionTarget, MentionsVm,
 };
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
@@ -359,7 +359,9 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
         caret: usize,
     ) -> Option<photon_api::session::BoxFuture<()>> {
         let text = self.drafts.get(id).text;
-        let Caret::ReadMembers(room) = self.mentions.caret(id, text, caret) else {
+        let notify_room =
+            mentions::room_of(id).is_some_and(|room| self.rooms.notify_room_in(room.as_str()));
+        let Caret::ReadMembers(room) = self.mentions.caret(id, text, caret, notify_room) else {
             return None;
         };
         let read = self.port.room_members(room.as_str().to_owned());
@@ -375,8 +377,8 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
     }
 
     #[tracing::instrument(name = "mentions.pick", skip_all)]
-    fn pick_mention(&self, id: &DraftId, user: &UserId) -> Option<MentionPick> {
-        let (query, candidate) = self.mentions.offered(id, user)?;
+    fn pick_mention(&self, id: &DraftId, target: &MentionTarget) -> Option<MentionPick> {
+        let (query, candidate) = self.mentions.offered(id, target)?;
         let typed = format!("@{}", query.text);
         if self.drafts.get(id).text.get(query.start..query.end) != Some(typed.as_str()) {
             tracing::warn!("the draft changed under the mention list; pick dropped");
