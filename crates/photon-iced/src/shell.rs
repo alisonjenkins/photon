@@ -35,6 +35,7 @@ use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::mentions::MentionMsg;
 use crate::settings::SettingsMsg;
+use crate::share::ShareMsg;
 use crate::sign_in::Field;
 use crate::stage::{StageMsg, VolumeChange};
 use crate::timeline::{TimelineMsg, TimelineRequest};
@@ -110,6 +111,8 @@ pub enum Message {
     Stage(StageMsg),
     /// Something in the call bar.
     CallBar(CallBarMsg),
+    /// Something on a share prompt.
+    Share(ShareMsg),
     /// Something on the device picker.
     DevicePicker(DevicePickerMsg),
     /// A join ended: the joined call, or the idle one back with the cause.
@@ -440,6 +443,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::CallBar(message) => self.call_bar(message),
+            Message::Share(message) => self.share(message),
             Message::DevicePicker(message) => self.device_picker(message),
             Message::CallJoined(result) => self.call_joined(&result),
             Message::CallLeft(result) => self.call_left(&result),
@@ -549,7 +553,8 @@ impl<C: PhotonCore> Shell<C> {
             CallBarMsg::ToggleMicrophone
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
-            | CallBarMsg::NextShareAudio => {}
+            | CallBarMsg::NextShareAudio
+            | CallBarMsg::ToggleFollowTab => {}
         }
         let Some(call) = &self.joined else {
             tracing::debug!(?message, "call control ignored: no call is up");
@@ -570,7 +575,25 @@ impl<C: PhotonCore> Shell<C> {
                 }
             }
             CallBarMsg::NextShareAudio => self.core.next_share_audio(call),
+            CallBarMsg::ToggleFollowTab => {
+                let on = vm
+                    .local_share
+                    .as_ref()
+                    .is_some_and(|share| share.follow_active_tab);
+                self.core.set_follow_active_tab(call, !on);
+            }
             CallBarMsg::Join | CallBarMsg::Leave => {}
+        }
+        Task::none()
+    }
+
+    /// Watch or stop watching a person's share, if this shell is in a call.
+    fn share(&self, message: ShareMsg) -> Task<Message> {
+        let ShareMsg::Watch(user, watched) = message;
+        if let Some(call) = &self.joined {
+            self.core.watch_share(call, &user, watched);
+        } else {
+            tracing::debug!(%user, "watch ignored: not in a call");
         }
         Task::none()
     }

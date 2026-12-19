@@ -71,6 +71,54 @@ impl ProfileCardVm {
     }
 }
 
+/// A change to the signed-in user's own profile. `None`, or text that is only spaces,
+/// removes the field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProfileEdit {
+    DisplayName(Option<String>),
+    /// An IANA zone name such as `Europe/London`.
+    TimeZone(Option<String>),
+    About(Option<String>),
+    /// Both parts unset removes the status.
+    Status {
+        emoji: Option<String>,
+        text: Option<String>,
+    },
+}
+
+/// Why a profile edit was not saved. The `Display` text is what the user reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProfileSaveFailure {
+    /// The text is longer than the field holds. Never sent.
+    TooLong {
+        field: &'static str,
+        max: usize,
+    },
+    /// The time zone is not a zone name. Never sent.
+    NotATimeZone,
+    NotSignedIn,
+    /// This build cannot save profiles.
+    Unsupported,
+    /// The server refused, or could not be reached.
+    Failed {
+        reason: String,
+    },
+}
+
+impl std::fmt::Display for ProfileSaveFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLong { field, max } => write!(f, "{field} is longer than {max} allows"),
+            Self::NotATimeZone => f.write_str("That is not a time zone, such as Europe/London"),
+            Self::NotSignedIn => f.write_str("Sign in to change your profile"),
+            Self::Unsupported => f.write_str("This version cannot change your profile"),
+            Self::Failed { reason } => write!(f, "Your profile was not saved: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for ProfileSaveFailure {}
+
 /// What the core offers for profile cards.
 pub trait ProfilesApi: Sized {
     /// The open card; `None` while no card is open.
@@ -88,4 +136,12 @@ pub trait ProfilesApi: Sized {
 
     /// Close the open card. Answers still on their way for it are dropped.
     fn close_profile(&self);
+
+    /// Save one change to the signed-in user's own profile. The core checks it first, so a
+    /// bad value never reaches the server. Once saved, an open card of their own shows it.
+    fn save_profile(
+        &self,
+        session: &Session<SignedIn>,
+        edit: ProfileEdit,
+    ) -> BoxFuture<Result<(), ProfileSaveFailure>>;
 }

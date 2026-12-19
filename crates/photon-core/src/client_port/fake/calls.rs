@@ -48,6 +48,10 @@ pub enum FakeCallCommand {
     FollowActiveTab {
         on: bool,
     },
+    WatchShare {
+        user_id: String,
+        watched: bool,
+    },
     ListDevices,
     /// `None` is the system default.
     ChooseMicrophone(Option<String>),
@@ -101,10 +105,12 @@ pub static FAKE_CAMERAS: LazyLock<[MediaDevice; 2]> = LazyLock::new(|| {
 });
 
 /// A change in the connection a test scripts while the fake call runs.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum ConnectionEvent {
     Lost,
     Restored,
+    /// These people share a screen now.
+    Sharing(Vec<String>),
 }
 
 /// The scripted call: the failure the next join gets, the commands received, and a line to
@@ -143,6 +149,13 @@ impl FakePort {
     /// Drop the running call's connection: it reports reconnecting, first attempt.
     pub fn lose_call_connection(&self) {
         self.script(ConnectionEvent::Lost);
+    }
+
+    /// Tell the running call that these people (user ids) share a screen now.
+    pub fn set_call_sharers(&self, users: &[&str]) {
+        let mut users: Vec<String> = users.iter().map(|user| (*user).to_owned()).collect();
+        users.sort();
+        self.script(ConnectionEvent::Sharing(users));
     }
 
     /// Give the running call its connection back: it reports connected again.
@@ -198,6 +211,48 @@ fn share_screen(detail: &mut CallDetail, audio: AudioScope) {
     detail.controls.screen_live = true;
     detail.controls.screen_indicator = Some(ShareIndicator::for_share(monitor, audio));
     detail.controls.screen_audio_choices = FAKE_SHARE_AUDIO.to_vec();
+}
+
+/// Record the watch and apply it; only a person who shares can be watched.
+fn watch_share(calls: &Mutex<FakeCalls>, detail: &mut CallDetail, user_id: String, watched: bool) {
+    lock(calls).commands.push(FakeCallCommand::WatchShare {
+        user_id: user_id.clone(),
+        watched,
+    });
+    let watching = &mut detail.remote.watching;
+    watching.retain(|user| *user != user_id);
+    if watched && detail.remote.sharing.contains(&user_id) {
+        watching.push(user_id);
+        watching.sort();
+    }
+}
+
+/// Take the people who share a screen now; whoever stopped is no longer watched.
+fn set_sharers(detail: &mut CallDetail, users: Vec<String>) {
+    detail.remote.watching.retain(|user| users.contains(user));
+    detail.remote.sharing = users;
+}
+
+/// What a scripted change in the connection or in who shares does to the call.
+fn apply_connection(detail: &mut CallDetail, event: ConnectionEvent) {
+    match event {
+        ConnectionEvent::Lost => {
+            detail.call.state = CallState::Reconnecting {
+                attempt: 1,
+                phase: ReconnectPhase::InFlight,
+            };
+        }
+        ConnectionEvent::Restored => detail.call.state = CallState::Connected,
+        ConnectionEvent::Sharing(users) => set_sharers(detail, users),
+    }
+}
+
+/// No share is live and no stream is awaited.
+fn end_share(detail: &mut CallDetail) {
+    detail.controls.screen_live = false;
+    detail.controls.screen_indicator = None;
+    detail.controls.screen_audio_choices.clear();
+    detail.controls.stream_waiting = false;
 }
 
 #[allow(
@@ -269,10 +324,7 @@ async fn run_fake_call(
             }
             Input::Request(CallControlRequest::StopScreenShare) => {
                 record(FakeCallCommand::StopShare);
-                detail.controls.screen_live = false;
-                detail.controls.screen_indicator = None;
-                detail.controls.screen_audio_choices.clear();
-                detail.controls.stream_waiting = false;
+                end_share(&mut detail);
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::SetShareAudio(scope)) => {
@@ -285,6 +337,10 @@ async fn run_fake_call(
             Input::Request(CallControlRequest::SetFollowActiveTab(on)) => {
                 record(FakeCallCommand::FollowActiveTab { on });
                 detail.controls.follow_active_tab = on;
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::WatchShare { user_id, watched }) => {
+                watch_share(&calls, &mut detail, user_id, watched);
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::ListDevices) => {
@@ -306,15 +362,8 @@ async fn run_fake_call(
             Input::Request(other) => {
                 tracing::debug!(?other, "the fake call ignores this control");
             }
-            Input::Connection(ConnectionEvent::Lost) => {
-                detail.call.state = CallState::Reconnecting {
-                    attempt: 1,
-                    phase: ReconnectPhase::InFlight,
-                };
-                status.publish_detail(detail.clone());
-            }
-            Input::Connection(ConnectionEvent::Restored) => {
-                detail.call.state = CallState::Connected;
+            Input::Connection(event) => {
+                apply_connection(&mut detail, event);
                 status.publish_detail(detail.clone());
             }
         }

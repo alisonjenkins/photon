@@ -10,7 +10,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::session::{BoxFuture, Session, SignedIn};
-use crate::share::{SharePromptVm, ShareVm};
+use crate::share::{RemoteShareVm, SharePromptVm, ShareVm};
 use crate::{Observable, RoomId, UserId, Volume};
 
 /// How a call tile shows that its person is speaking. Chosen on the calls settings page.
@@ -179,6 +179,8 @@ pub struct CallVm {
     pub local_share: Option<ShareVm>,
     /// What the user is shown about a share that is not live.
     pub share_prompt: Option<SharePromptVm>,
+    /// The screens other people share now, sorted by user.
+    pub remote_shares: Arc<[RemoteShareVm]>,
 }
 
 /// Typestate: no call is running.
