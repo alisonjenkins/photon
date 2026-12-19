@@ -172,6 +172,11 @@ impl IcedFrontend {
         &self.profile
     }
 
+    /// The profile card, for the editor's own messages.
+    pub const fn profile_area_mut(&mut self) -> &mut ProfileArea {
+        &mut self.profile
+    }
+
     /// The sync-lost banner, for the shell to feed.
     pub const fn banner_area(&mut self) -> &mut BannerArea {
         &mut self.banner
