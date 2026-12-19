@@ -64,7 +64,8 @@ fn only_the_built_areas_say_so() {
             "timeline",
             "encryption",
             "call",
-            "settings"
+            "settings",
+            "notifications"
         ],
         "the built areas changed"
     );

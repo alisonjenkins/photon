@@ -12,6 +12,7 @@ use photon_api::frontend::{
 };
 use photon_api::strings::StringsApi;
 
+use crate::alerts::NoticesArea;
 use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::cards;
@@ -41,7 +42,7 @@ pub struct IcedFrontend {
     call: CallArea,
     screen_share: Unbuilt,
     settings: SettingsArea,
-    notifications: Unbuilt,
+    notifications: NoticesArea,
     keymap: Unbuilt,
     profile: Unbuilt,
     /// The composer's @mention list; part of the composer, so no area of its own.
@@ -63,7 +64,7 @@ impl IcedFrontend {
             call: CallArea::default(),
             screen_share: Unbuilt::default(),
             settings: SettingsArea::default(),
-            notifications: Unbuilt::default(),
+            notifications: NoticesArea,
             keymap: Unbuilt::default(),
             profile: Unbuilt::default(),
             mentions: MentionPicker::default(),
@@ -199,7 +200,7 @@ impl Frontend for IcedFrontend {
     type Call = CallArea;
     type ScreenShare = Unbuilt;
     type Settings = SettingsArea;
-    type Notifications = Unbuilt;
+    type Notifications = NoticesArea;
     type Keymap = Unbuilt;
     type Profile = Unbuilt;
 

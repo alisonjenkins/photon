@@ -18,6 +18,7 @@ use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOu
 use photon_api::{DraftId, Frontend, PhotonCore, RoomId};
 
 use crate::IcedFrontend;
+use crate::alerts::Alerts;
 use crate::cards::{self, CardsMsg};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
@@ -150,6 +151,8 @@ pub struct Shell<C> {
     shown_encryption: Option<u64>,
     /// Where the core pushes its one-shot events.
     events: Arc<Inbox>,
+    /// The platform's notifier and sound player.
+    alerts: Alerts,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
 }
@@ -194,10 +197,18 @@ impl<C: PhotonCore> Shell<C> {
             shown_mentions: None,
             shown_encryption: None,
             events,
+            alerts: Alerts::default(),
             notice: None,
         };
         shell.refresh();
         shell
+    }
+
+    /// Show notices and play sounds through the platform's `alerts`.
+    #[must_use]
+    pub fn with_alerts(mut self, alerts: Alerts) -> Self {
+        self.alerts = alerts;
+        self
     }
 
     /// The core this shell shows.
@@ -306,14 +317,23 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    /// The core published something: copy it in and act on what it asks for.
+    /// The core published something: copy it in, open the rooms of clicked notices, and act
+    /// on the core's events.
     fn core_changed(&mut self) -> Task<Message> {
         // Everything published before this point is copied below; a later change must wake
         // the shell again.
         ui_wake::frame_started();
         self.drain();
         self.refresh();
-        Task::batch([self.take_events(), self.follow_invite()])
+        let mut tasks: Vec<_> = self
+            .alerts
+            .take_clicked()
+            .into_iter()
+            .map(|room| self.open_room(room))
+            .collect();
+        tasks.push(self.take_events());
+        tasks.push(self.follow_invite());
+        Task::batch(tasks)
     }
 
     /// Act on each event the core pushed since the last take.
@@ -338,11 +358,9 @@ impl<C: PhotonCore> Shell<C> {
                     tracing::info!("asked to save diagnostics, which iced cannot yet");
                     self.notice = Some(SAVE_DIAGNOSTICS_NOT_BUILT);
                 }
-                Event::SignInFailed(_)
-                | Event::Notify(_)
-                | Event::PlaySound { .. }
-                | Event::Toast(_) => {
-                    // Notifications, sounds and toasts come with the rest of the platform wiring.
+                Event::Notify(notice) => self.alerts.notify(&notice),
+                Event::PlaySound { sound, volume } => self.alerts.play(sound, volume),
+                Event::SignInFailed(_) | Event::Toast(_) => {
                     tracing::trace!("core event iced does not act on yet");
                 }
             }
