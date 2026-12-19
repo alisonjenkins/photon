@@ -32,16 +32,6 @@ pub mod tracing_setup;
 #[cfg(target_arch = "wasm32")]
 pub mod tracing_setup {}
 
-/// The browser's client lives on the page's one thread; this hands the UI a `Send` handle to it.
-#[cfg(target_arch = "wasm32")]
-#[path = "web_client.rs"]
-mod web_client;
-
-/// The browser's secret store, opened on first use.
-#[cfg(target_arch = "wasm32")]
-#[path = "web_secrets.rs"]
-mod web_secrets;
-
 /// The platform back-ends the app uses, chosen once at startup.
 ///
 /// A `None` field means this target has no such back-end. Each present back-end is wrapped
@@ -168,11 +158,8 @@ fn build_backends(id: &CorrelationId, secret_passphrase: Option<String>) -> Plat
     use elementium_web::devices::{WebAudioDevices, WebCamera};
     use elementium_web::screen::web_screen_backends;
 
-    let database = format!("{}-secrets", elementium_types::product::DATA_DIR_NAME);
     let (screen, share_audio) = web_screen_backends();
-    let prompted = secret_passphrase.is_none();
-    let secrets = web_secrets::LazyWebSecrets::new(database, secret_passphrase);
-    let vault = prompted.then(|| web_secrets::WebVault::start(secrets.clone()));
+    let (secrets, vault) = photon_web::wire::secrets(secret_passphrase);
     PlatformBackends {
         screen: Some(Box::new(Traced::new(screen, id.clone()))),
         share_audio: Some(Box::new(Traced::new(share_audio, id.clone()))),
@@ -579,13 +566,13 @@ pub struct RealClient {
     pub handle: crate::client_bridge::ClientHandle,
     /// The browser's calls run on the client's own thread, so they come from the same client.
     #[cfg(target_arch = "wasm32")]
-    pub calls: crate::call::web::WebCallBuilder,
+    pub calls: photon_web::calls::WebCallBuilder,
 }
 
 /// The real Matrix client over this target's secret store.
 ///
 /// The browser's client is not `Send`, which Bevy's resources require, so there it stays on
-/// the page's thread and the handle talks to it over a channel (`web_client.rs`).
+/// the page's thread and the handle talks to it over a channel (`photon_web::client`).
 ///
 /// # Errors
 /// [`SetupError`] when the target lacks a secret store or data directory.
@@ -604,7 +591,7 @@ pub fn real_client(
     #[cfg(target_arch = "wasm32")]
     {
         crate::assembly::real_port(secrets).map(|port| {
-            let port = web_client::WebClientPort::start(port);
+            let port = photon_web::client::WebClientPort::start(port);
             let calls = port.call_builder();
             RealClient {
                 handle: crate::client_bridge::ClientHandle::with_settings(

@@ -21,6 +21,8 @@ pub enum CallBarMsg {
     ToggleShare,
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
+    /// Turn "Follow active tab" on or off for the live share.
+    ToggleFollowTab,
 }
 
 /// Whether the call is up, so the control bar applies. While it is joining or leaving
@@ -95,6 +97,16 @@ pub fn view<'a>(call: &CallVm, open: Option<&RoomRow>) -> Element<'a, Message> {
             .is_some_and(|share| share.audio_can_change)
         {
             controls = controls.push(button("Share audio", CallBarMsg::NextShareAudio));
+        }
+        if let Some(share) = &call.local_share {
+            controls = controls.push(button(
+                if share.follow_active_tab {
+                    "Stop following tab"
+                } else {
+                    "Follow active tab"
+                },
+                CallBarMsg::ToggleFollowTab,
+            ));
         }
         bar = bar.push(controls.push(button("Leave", CallBarMsg::Leave)));
     }

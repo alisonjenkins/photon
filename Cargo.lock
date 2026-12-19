@@ -9282,6 +9282,7 @@ dependencies = [
  "photon-api",
  "photon-core",
  "photon-native",
+ "photon-web",
  "regex",
  "serde",
  "serde_json",
@@ -9394,6 +9395,27 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "photon-web"
+version = "0.1.0"
+dependencies = [
+ "elementium-client",
+ "elementium-matrixrtc",
+ "elementium-platform",
+ "elementium-types",
+ "elementium-web",
+ "futures-channel",
+ "futures-util",
+ "photon-core",
+ "photon-native",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test",
+ "zeroize",
 ]
 
 [[package]]

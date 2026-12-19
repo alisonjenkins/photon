@@ -128,6 +128,21 @@ expect "iced in photon-headless" fail "$(workspace headless-iced \
     "photon-core|$core_with_seal|" \
     'photon-headless|iced = "0.14"|')" "photon-headless depends on iced"
 
+expect "photon-web names photon-core" pass "$(workspace web-clean \
+    'photon-api||' \
+    "photon-core|$core_with_seal|" \
+    "photon-web|$core|")"
+
+expect "iced in photon-web" fail "$(workspace web-iced \
+    'photon-api||' \
+    "photon-core|$core_with_seal|" \
+    'photon-web|iced = "0.14"|')" "photon-web depends on iced"
+
+expect "wgpu in photon-web" fail "$(workspace web-wgpu \
+    'photon-api||' \
+    "photon-core|$core_with_seal|" \
+    'photon-web|wgpu = "27"|')" "photon-web depends on wgpu"
+
 # The source ratchet (spec 017, FR-002): GUI files outside the wiring files name neither
 # photon_core nor the client port, except the files scripts/core-imports.allow lists.
 gui_ws() { workspace "$1" 'photon-api||' "photon-core|$core_with_seal|" \

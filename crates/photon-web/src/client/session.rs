@@ -6,7 +6,7 @@
 )]
 
 use super::*;
-use crate::client_port::SessionPort;
+use photon_core::client_port::SessionPort;
 
 impl SessionPort for WebClientPort {
     fn sign_in_password(

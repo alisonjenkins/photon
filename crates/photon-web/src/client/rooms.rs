@@ -6,7 +6,7 @@
 )]
 
 use super::*;
-use crate::client_port::{ProfilesPort, RoomsPort};
+use photon_core::client_port::{ProfilesPort, RoomsPort};
 use elementium_client::RoomMember;
 
 impl RoomsPort for WebClientPort {
