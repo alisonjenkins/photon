@@ -30,6 +30,7 @@ mod create_room;
 mod encryption;
 mod history;
 mod invites;
+mod members;
 mod mentions;
 mod profile;
 mod receipts;
@@ -47,6 +48,7 @@ pub use encryption::{
 };
 pub use history::{HistoryBridgePlugin, HistoryState, LoadOlderRequested};
 pub use invites::{AnswerInviteRequested, InviteBridgePlugin};
+pub use members::{CloseMembersRequested, MembersBridgePlugin, ToggleMembersRequested};
 pub use mentions::follow_caret as follow_mention_caret;
 pub use profile::{CloseProfileRequested, OpenProfileRequested, ProfileBridgePlugin};
 pub use receipts::{ReadReceiptBridgePlugin, ReadReceiptState};

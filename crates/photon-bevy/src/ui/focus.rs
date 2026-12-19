@@ -86,6 +86,8 @@ pub enum FocusStop {
     Settings,
     /// A person's profile card, while it is open: Escape closes it.
     Profile,
+    /// The open room's member list, while it is open: Escape closes it.
+    Members,
 }
 
 impl FocusStop {
@@ -179,7 +181,8 @@ impl FocusStop {
             | Self::FollowTab
             | Self::ImageViewer
             | Self::Settings
-            | Self::Profile => None,
+            | Self::Profile
+            | Self::Members => None,
         }
     }
 
@@ -264,6 +267,9 @@ pub struct OpenPanels {
     pub settings: bool,
     /// A person's profile card. While it is open it is the only thing that takes keys.
     pub profile: bool,
+    /// The open room's member list. While it is open, it and the profile cards it opens are
+    /// the only things that take keys.
+    pub members: bool,
     /// A call has taken the room list's side of the screen, so Tab and Escape pass it by.
     pub room_list_hidden: bool,
     /// The call bar shows its "Follow tab" button.
@@ -351,6 +357,9 @@ pub fn stops_with(signed_in: bool, room_open: bool, panels: OpenPanels) -> Vec<F
     }
     if signed_in && panels.profile {
         return vec![FocusStop::Profile];
+    }
+    if signed_in && panels.members {
+        return vec![FocusStop::Members];
     }
     let mut all = stops(signed_in, room_open).to_vec();
     if panels.room_list_hidden {

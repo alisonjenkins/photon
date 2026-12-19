@@ -27,6 +27,7 @@ pub mod layout;
 pub mod links;
 pub mod logo;
 pub mod media;
+pub mod members;
 pub mod mentions;
 pub mod mic_badge;
 pub mod panel;
@@ -63,8 +64,8 @@ pub mod wheel_scroll;
 
 use crate::client_bridge::{
     ClientBridgePlugin, CreateRoomBridgePlugin, EncryptionBridgePlugin, HistoryBridgePlugin,
-    InviteBridgePlugin, ProfileBridgePlugin, ReadReceiptBridgePlugin, StartDmBridgePlugin,
-    TypingBridgePlugin,
+    InviteBridgePlugin, MembersBridgePlugin, ProfileBridgePlugin, ReadReceiptBridgePlugin,
+    StartDmBridgePlugin, TypingBridgePlugin,
 };
 use attach::AttachPlugin;
 use avatars::AvatarsPlugin;
@@ -85,6 +86,7 @@ use image_viewer::{ImageViewerPlugin, ImageViewerViewPlugin};
 use invite::InvitePlugin;
 use keymap::KeymapPlugin;
 use media::MediaPlugin;
+use members::{MembersPlugin, MembersViewPlugin};
 use mentions::{MentionsPlugin, MentionsViewPlugin};
 use panel_pointer::PanelPointerPlugin;
 use passphrase::{PassphrasePlugin, PassphraseViewPlugin};
@@ -152,6 +154,8 @@ impl PluginGroup for ChatLogicFeatures {
             .add(KeymapPlugin)
             .add(links::LinksPlugin)
             .add(MediaPlugin)
+            .add(MembersBridgePlugin)
+            .add(MembersPlugin)
             .add(MentionsPlugin)
             .add(PassphrasePlugin)
             .add(paste::PastePlugin)
@@ -208,6 +212,7 @@ impl PluginGroup for ChatViewFeatures {
             .add(DevicePickerViewPlugin)
             .add(EmojiPickerViewPlugin)
             .add(ImageViewerViewPlugin)
+            .add(MembersViewPlugin)
             .add(MentionsViewPlugin)
             .add(MicBadgePlugin)
             .add(panel_sizes::PanelSizesPlugin)
