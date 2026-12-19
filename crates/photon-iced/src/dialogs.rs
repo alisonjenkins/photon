@@ -5,8 +5,9 @@
 //! in `RoomsVm`, which the card shows under its buttons. A made room or chat closes the card
 //! and opens; a refused one leaves the card and its text as they were.
 
-use iced::Element;
+use iced::Widget as _;
 use iced::widget::{column, container, row, text, text_input};
+use iced::{Element, Fit};
 use photon_api::rooms::{Activity, NewRoom, RoomPrivacy, RoomsVm};
 
 use crate::focusable_button::focusable_button;
@@ -144,9 +145,9 @@ impl DialogsArea {
         Some(
             container(card)
                 .padding(16)
-                .max_width(420)
+                .width(Fit.max(420))
                 .style(container::bordered_box)
-                .into(),
+                .boxed(),
         )
     }
 
@@ -158,7 +159,7 @@ impl DialogsArea {
             focusable_button(text("Start chat"), dialog(DialogMsg::OpenStartDm)).width(iced::Fill),
         ]
         .spacing(4)
-        .into()
+        .boxed()
     }
 }
 
@@ -190,7 +191,7 @@ fn create_card<'a>(form: &'a RoomForm, activity: &'a Activity) -> Element<'a, Me
         status(activity, "Creating the room..."),
     ]
     .spacing(8)
-    .into()
+    .boxed()
 }
 
 fn start_dm_card<'a>(user: &'a str, activity: &'a Activity) -> Element<'a, Message> {
@@ -205,7 +206,7 @@ fn start_dm_card<'a>(user: &'a str, activity: &'a Activity) -> Element<'a, Messa
         status(activity, "Starting the chat..."),
     ]
     .spacing(8)
-    .into()
+    .boxed()
 }
 
 fn buttons(submit: &'static str) -> Element<'static, Message> {
@@ -214,12 +215,12 @@ fn buttons(submit: &'static str) -> Element<'static, Message> {
         focusable_button(text("Cancel"), dialog(DialogMsg::Cancel)),
     ]
     .spacing(8)
-    .into()
+    .boxed()
 }
 
 /// The line under the buttons: progress, then why the core refused.
 fn status(activity: &Activity, busy: &'static str) -> Element<'static, Message> {
-    text(status_text(activity, busy)).into()
+    text(status_text(activity, busy)).boxed()
 }
 
 /// What [`status`] says: `busy` while a request runs, else the core's refusal, else nothing.

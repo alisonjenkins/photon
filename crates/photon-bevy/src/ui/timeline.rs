@@ -118,32 +118,7 @@ pub fn image_box(width: Option<u32>, height: Option<u32>) -> Vec2 {
     Vec2::new(width * scale, height * scale)
 }
 
-/// A file size the way people read it, such as "2.4 MB". Decimal units, as file managers use.
-#[must_use]
-pub fn format_size(bytes: u64) -> String {
-    if bytes < 1000 {
-        return format!("{bytes} B");
-    }
-    #[allow(
-        clippy::as_conversions,
-        clippy::cast_precision_loss,
-        reason = "a size label needs three figures"
-    )]
-    let mut value = bytes as f64 / 1000.0;
-    let mut unit = "KB";
-    for larger in ["MB", "GB", "TB"] {
-        if value < 999.95 {
-            break;
-        }
-        value /= 1000.0;
-        unit = larger;
-    }
-    if value < 10.0 {
-        format!("{value:.1} {unit}")
-    } else {
-        format!("{value:.0} {unit}")
-    }
-}
+pub use photon_api::media::format_size;
 
 /// One reaction key under a message, and how many people used it.
 #[derive(Debug, Clone, PartialEq, Eq)]

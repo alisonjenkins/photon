@@ -5,6 +5,7 @@
 //! Which card is open stays with the area that owns it, so a lane that adds a card edits its
 //! own area and one line in the shell's [`top_card`](crate::frontend::IcedFrontend::top_card).
 
+use iced::Widget as _;
 use iced::widget::{center, mouse_area, opaque, stack};
 use iced::{Color, Element, Fill};
 
@@ -55,5 +56,5 @@ pub fn layer<'a>(
         opaque(dim),
         center(opaque(card)).padding(32)
     ]
-    .into()
+    .boxed()
 }
