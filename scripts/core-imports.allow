@@ -21,7 +21,6 @@ crates/photon-bevy/src/client_bridge/session.rs
 crates/photon-bevy/src/lib.rs
 crates/photon-bevy/src/network.rs
 crates/photon-bevy/src/notifications.rs
-crates/photon-bevy/src/obs/mod.rs
 crates/photon-bevy/src/settings/sections/account.rs
 crates/photon-bevy/src/settings/sections/calls.rs
 crates/photon-bevy/src/settings/sections/telemetry.rs
@@ -54,7 +53,6 @@ crates/photon-bevy/src/ui/sign_in.rs
 crates/photon-bevy/src/ui/sign_in/view.rs
 crates/photon-bevy/src/ui/sign_out.rs
 crates/photon-bevy/src/ui/sign_out/view.rs
-crates/photon-bevy/src/ui/sync_banner.rs
 crates/photon-bevy/src/ui/timeline.rs
 crates/photon-bevy/src/ui/timeline/view.rs
 crates/photon-bevy/src/ui/timeline/view/unread.rs
