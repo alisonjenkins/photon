@@ -1,0 +1,91 @@
+//! A person's profile card (spec 018).
+//!
+//! Clicking a person's name or picture asks the core to open their card. The card opens at
+//! once with whatever the core holds and fills in as their server answers, so a GUI simply
+//! redraws [`ProfilesApi::profile_card`] whenever it changes. One card is open at a time.
+
+use std::sync::Arc;
+
+use crate::session::{BoxFuture, Session, SignedIn};
+use crate::{Observable, RoomId, UserId};
+
+/// A custom status: an emoji, a line of text, or both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusVm {
+    pub emoji: Option<Arc<str>>,
+    pub text: Option<Arc<str>>,
+}
+
+/// A room the viewer and the person have both joined.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MutualRoom {
+    pub id: RoomId,
+    pub name: Arc<str>,
+}
+
+/// The open profile card. Fields the person has not set are `None`; a GUI leaves no space
+/// for them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileCardVm {
+    pub user: UserId,
+    /// The room the card was opened from, if any.
+    pub room: Option<RoomId>,
+    /// The big name: their name, or their user id when they have none.
+    pub title: Arc<str>,
+    /// Their global name, when a name set for this room is the title.
+    pub also_known_as: Option<Arc<str>>,
+    /// An `mxc://` URI.
+    pub avatar: Option<Arc<str>>,
+    /// An `mxc://` URI.
+    pub banner: Option<Arc<str>>,
+    pub status: Option<StatusVm>,
+    pub about: Option<Arc<str>>,
+    /// An IANA zone name such as `Europe/London`.
+    pub time_zone: Option<Arc<str>>,
+    /// Rooms in common, in room-list order.
+    pub mutual_rooms: Arc<[MutualRoom]>,
+    /// The card is the signed-in user's own.
+    pub is_me: bool,
+    /// The server has not answered yet; what is shown may be filled in or change.
+    pub loading: bool,
+}
+
+impl ProfileCardVm {
+    /// A card that knows only who it is for, as it is the moment it opens.
+    #[must_use]
+    pub fn opening(user: UserId, room: Option<RoomId>, is_me: bool) -> Self {
+        Self {
+            title: Arc::from(user.as_str()),
+            user,
+            room,
+            also_known_as: None,
+            avatar: None,
+            banner: None,
+            status: None,
+            about: None,
+            time_zone: None,
+            mutual_rooms: Arc::new([]),
+            is_me,
+            loading: true,
+        }
+    }
+}
+
+/// What the core offers for profile cards.
+pub trait ProfilesApi: Sized {
+    /// The open card; `None` while no card is open.
+    fn profile_card(&self) -> &Observable<Option<ProfileCardVm>>;
+
+    /// Open `user`'s card, opened from `room` if a room's timeline, member list or call was
+    /// where they were clicked. Replaces any open card. The card shows at once; the future,
+    /// when there is one, fetches what is missing and must be run by the GUI.
+    fn open_profile(
+        &self,
+        session: &Session<SignedIn>,
+        user: UserId,
+        room: Option<RoomId>,
+    ) -> Option<BoxFuture<()>>;
+
+    /// Close the open card. Answers still on their way for it are dropped.
+    fn close_profile(&self);
+}
