@@ -130,6 +130,10 @@ pub enum RoomsFailure {
         user_id: String,
     },
     OwnUserId,
+    /// The create-room dialog's name was blank. Never sent to the homeserver.
+    MissingName,
+    /// The direct-message dialog's user id was blank. Never sent to the homeserver.
+    MissingUserId,
     UnknownRoom {
         room_id: String,
     },
@@ -158,6 +162,10 @@ impl fmt::Display for RoomsFailure {
             ),
             Self::OwnUserId => {
                 f.write_str("A direct message needs someone other than you. Enter their user id.")
+            }
+            Self::MissingName => f.write_str("Give the room a name."),
+            Self::MissingUserId => {
+                f.write_str("Enter the user id of the person to chat with, like @name:example.org.")
             }
             Self::UnknownRoom { room_id } => write!(f, "There is no room {room_id}."),
             Self::NotSignedIn => f.write_str("Sign in first."),
@@ -327,6 +335,11 @@ mod tests {
                 "nobody is not a Matrix user id",
             ),
             (RoomsFailure::OwnUserId, "someone other than you"),
+            (RoomsFailure::MissingName, "Give the room a name."),
+            (
+                RoomsFailure::MissingUserId,
+                "Enter the user id of the person to chat with, like @name:example.org.",
+            ),
             (
                 RoomsFailure::UnknownRoom {
                     room_id: "!gone:example.org".to_owned(),
