@@ -1,5 +1,6 @@
 //! Call notifications and membership changes in the timeline: one compact line each, repeats
-//! collapsed. Folding lives in photon-core (tests/notice_folds.rs). Pure view-model tests, no Bevy app.
+//! collapsed. Folding lives in photon-core (`tests/notice_folds.rs`). Pure view-model tests,
+//! no Bevy app.
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(
     clippy::arithmetic_side_effects,
