@@ -16,15 +16,13 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::text::EditableText;
 use elementium_client::fake::{FakeClient, Operation};
-use photon_api::rooms::RoomPrivacy;
+use photon_api::rooms::{RoomPrivacy, RoomsFailure};
 use photon_bevy::client_bridge::{ClientHandle, RoomOpenState, SessionControl};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
-use photon_bevy::ui::create_room::{
-    CreateRoomField, CreateRoomForm, CreateRoomFormError, OpenCreateRoomRequested,
-};
+use photon_bevy::ui::create_room::{CreateRoomField, CreateRoomForm, OpenCreateRoomRequested};
 use photon_bevy::ui::focus::{FocusStop, OpenPanels, UiFocus, stops_with};
 
 const USER: &str = "@tester1:example.org";
@@ -273,10 +271,6 @@ fn a_blank_name_sends_nothing() {
         app.update();
     }
 
-    assert_eq!(
-        app.world().resource::<CreateRoomForm>().error,
-        Some(CreateRoomFormError::MissingName)
-    );
     let flow = &app
         .world()
         .resource::<BevyFrontend>()
@@ -284,6 +278,7 @@ fn a_blank_name_sends_nothing() {
         .state()
         .create;
     assert!(!flow.busy && flow.done.is_none());
+    assert_eq!(flow.failure, Some(RoomsFailure::MissingName));
     assert_eq!(
         app.world()
             .resource::<BevyFrontend>()
