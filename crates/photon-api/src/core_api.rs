@@ -130,6 +130,17 @@ mod tests {
         fn poll_session_ended(&self, _: Session<SignedIn>) -> SessionPoll {
             unimplemented!()
         }
+        fn sign_out_card(&self) -> &crate::Observable<Option<crate::session::SignOutVm>> {
+            unimplemented!()
+        }
+        fn ask_sign_out(&self) {}
+        fn keep_session(&self) {}
+        fn confirm_sign_out(&self, _: std::time::Duration) -> crate::session::SignOutStep {
+            crate::session::SignOutStep::Idle
+        }
+        fn poll_sign_out(&self, _: std::time::Duration) -> crate::session::SignOutStep {
+            crate::session::SignOutStep::Idle
+        }
     }
     impl LinksApi for Fake {
         fn classify_link(&self, _: &str) -> Option<crate::links::LinkGo> {
@@ -448,6 +459,19 @@ mod tests {
             _: crate::profiles::ProfileEdit,
         ) -> BoxFuture<Result<(), crate::profiles::ProfileSaveFailure>> {
             Box::pin(async { Ok(()) })
+        }
+        fn my_presence(&self) -> &crate::Observable<crate::profiles::MyPresenceVm> {
+            unimplemented!()
+        }
+        fn set_presence(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::profiles::PresenceChoice,
+        ) -> BoxFuture<()> {
+            Box::pin(async {})
+        }
+        fn notice_idle(&self, _: &Session<SignedIn>, _: bool) -> Option<BoxFuture<()>> {
+            None
         }
     }
     impl StringsApi for Fake {
