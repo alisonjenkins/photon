@@ -131,7 +131,12 @@ fn follow_card(
         focus.stop = FocusStop::Profile;
         input.clear();
     } else if focus.stop == FocusStop::Profile {
-        focus.stop = FocusStop::Timeline;
+        // A card opened from the member list hands the keyboard back to the list.
+        focus.stop = if panels.members {
+            FocusStop::Members
+        } else {
+            FocusStop::Timeline
+        };
         input.clear();
     }
 }

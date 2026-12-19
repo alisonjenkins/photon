@@ -45,6 +45,7 @@ use crate::ui::focus_ring::{focus_on, ring};
 use crate::ui::image_viewer::OpenImageRequested;
 use crate::ui::layout::{self, ChatPanel};
 use crate::ui::media::{MediaCache, MediaState};
+use crate::ui::members;
 use crate::ui::panel::{
     Panel, PanelLook, PanelQuad, PanelSpec, ensure_scene_camera, spawn_panel_with,
 };
@@ -141,6 +142,10 @@ struct HeaderCallButton;
 #[derive(Component)]
 struct HeaderCallLabel;
 
+/// The room header's Members pill, which shows or closes the member list.
+#[derive(Component)]
+struct HeaderMembersButton;
+
 /// The header's Back pill, shown while a thread is open.
 #[derive(Component)]
 struct ThreadBackButton;
@@ -192,7 +197,7 @@ impl Plugin for TimelineViewPlugin {
                 show_diagnostics_status,
                 show_only_with_a_room,
                 show_header_call_button,
-                join_from_the_header,
+                (join_from_the_header, toggle_members_from_the_header),
                 show_composer_placeholder,
                 show_reply_pill,
                 cancel_from_the_pill,
@@ -502,6 +507,23 @@ fn title_bar(rooms_icon: Handle<Image>) -> impl Bundle {
                     HeaderCallLabel
                 )],
             ),
+            (
+                rounded(
+                    Node {
+                        flex_shrink: 0.0,
+                        padding: UiRect::axes(px(12), px(6)),
+                        ..default()
+                    },
+                    radius::CONTROL,
+                ),
+                BackgroundColor(SECONDARY_BUTTON),
+                HeaderMembersButton,
+                children![(
+                    Text::new(members::TOGGLE_LABEL),
+                    bold(size::SMALL),
+                    TextColor(Color::WHITE),
+                )],
+            ),
         ],
     )
 }
@@ -585,6 +607,20 @@ fn close_thread_from_the_header(
         commands.entity(button).observe(
             |_: On<PointerClick>, mut closes: MessageWriter<CloseThreadRequested>| {
                 closes.write(CloseThreadRequested);
+            },
+        );
+    }
+}
+
+/// The button is spawned inside `children!`, where it cannot be given an observer.
+fn toggle_members_from_the_header(
+    mut commands: Commands,
+    added: Query<Entity, Added<HeaderMembersButton>>,
+) {
+    for button in &added {
+        commands.entity(button).observe(
+            |_: On<PointerClick>, mut toggles: MessageWriter<members::ToggleMembersRequested>| {
+                toggles.write(members::ToggleMembersRequested);
             },
         );
     }
