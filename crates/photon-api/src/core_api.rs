@@ -209,6 +209,26 @@ mod tests {
         ) -> BoxFuture<Result<(), TimelineError>> {
             unimplemented!()
         }
+        fn edit(
+            &self,
+            _: &Session<SignedIn>,
+            _: &crate::EventId,
+            _: String,
+            _: &crate::capabilities::CanEdit,
+        ) -> BoxFuture<Result<(), crate::timeline::EditFailed>> {
+            unimplemented!()
+        }
+        fn thread(&self) -> &crate::Observable<crate::timeline::ThreadVm> {
+            unimplemented!()
+        }
+        fn open_thread(
+            &self,
+            _: &Session<SignedIn>,
+            _: &crate::EventId,
+        ) -> BoxFuture<Result<(), crate::timeline::ThreadFailed>> {
+            unimplemented!()
+        }
+        fn close_thread(&self) {}
         fn mark_read(&self, _: crate::Millis) -> MarkRead {
             MarkRead::Nothing
         }

@@ -45,6 +45,7 @@ pub mod sounds;
 pub mod store_lock;
 pub mod sync_retry;
 pub mod strings;
+pub mod thread;
 pub mod timeline;
 pub mod verify_user;
 mod unread;
@@ -112,6 +113,7 @@ pub struct Core<P> {
     calls: Arc<CallShared>,
     encryption: Arc<EncryptionShared>,
     timeline: Arc<timeline::TimelineShared>,
+    thread: Arc<thread::ThreadShared>,
     media: media::MediaShared,
     rooms: Arc<RoomsShared>,
     drafts: DraftStore,
@@ -147,6 +149,7 @@ impl<P> Core<P> {
             )),
             encryption: Arc::new(EncryptionShared::new(Arc::clone(&account))),
             timeline: Arc::new(timeline::TimelineShared::new()),
+            thread: Arc::new(thread::ThreadShared::new()),
             media: media::MediaShared::default(),
             rooms: Arc::new(RoomsShared::new()),
             drafts: DraftStore::default(),
@@ -219,6 +222,12 @@ impl<P> Core<P> {
     #[must_use]
     pub fn timeline_service(&self) -> &timeline::TimelineShared {
         &self.timeline
+    }
+
+    /// The thread service, for a GUI that still draws from the open thread's raw items.
+    #[must_use]
+    pub fn thread_service(&self) -> &thread::ThreadShared {
+        &self.thread
     }
 }
 

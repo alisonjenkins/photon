@@ -126,8 +126,8 @@ fn only_the_users_own_delivered_messages_can_be_deleted() {
     };
     echo.send_state = Some(SendState::Sending);
     let rows = rows(&[item("a", own), item("b", theirs), item("c", echo)]);
-    assert!(rows[0].redact.is_some() && rows[0].editable);
-    assert!(rows[1].redact.is_none() && !rows[1].editable);
+    assert!(rows[0].redact.is_some() && rows[0].edit.is_some());
+    assert!(rows[1].redact.is_none() && rows[1].edit.is_none());
     assert!(rows[2].redact.is_none());
     assert_eq!(rows[2].status, Some(SendStatus::Sending));
     assert_eq!(rows[2].event_id, None);
@@ -193,7 +193,7 @@ fn an_unreadable_message_says_so_and_cannot_be_deleted() {
     };
     let rows = rows(&[item("a", locked)]);
     assert_eq!(&*rows[0].body, "Unable to decrypt this message.");
-    assert!(!rows[0].editable);
+    assert!(rows[0].edit.is_none());
 }
 
 #[test]
@@ -261,7 +261,7 @@ fn a_moderator_can_delete_other_peoples_delivered_messages_but_not_edit_them() {
     let theirs = text("b", "bob", "theirs");
     let rows = rows_for(&[item("b", theirs)], true);
     assert!(rows[0].redact.is_some());
-    assert!(!rows[0].editable);
+    assert!(rows[0].edit.is_none());
 }
 
 #[test]

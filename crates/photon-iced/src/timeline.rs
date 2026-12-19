@@ -134,7 +134,7 @@ mod tests {
             quote: Some(Arc::from(quote)),
             reactions: Arc::from([]),
             edited,
-            editable: false,
+            edit: None,
             redact: None,
             attachment: None,
             kind: RowKind::Message,

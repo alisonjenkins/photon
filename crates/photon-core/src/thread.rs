@@ -1,0 +1,204 @@
+//! The open thread, served through [`photon_api::timeline::TimelineApi::thread`].
+//!
+//! The service owns the thread's items: [`ThreadShared::pump`] drains the client's thread queue,
+//! applies the diffs that belong to the open thread and publishes rows made by
+//! [`crate::present`]. An open that outlives the thread it was for (the user closed it, opened
+//! another or moved to another room) records nothing.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use elementium_client::{TimelineItem, apply_diffs};
+use photon_api::timeline::{ThreadFailed, ThreadVm};
+use photon_api::{EventId, Observable, RoomId};
+
+use crate::client_port::{ClientPortError, ThreadsPort};
+use crate::{present, request_ui_wake};
+
+/// A thread: the room it is in and the event id of its root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadRef {
+    pub room: String,
+    pub root: String,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    /// Names one opening of a thread, so an open that outlives it (or opening the same thread
+    /// again) does not write into the next.
+    generation: u64,
+    open: Option<ThreadRef>,
+    items: Vec<TimelineItem>,
+    loading: bool,
+    failure: Option<ThreadFailed>,
+    /// The rows last published, so an unchanged message keeps its strings.
+    rows: present::RowCache,
+}
+
+/// A ticket for an open that is running: which opening of which thread it is for.
+#[derive(Debug, Clone)]
+pub struct Opening {
+    thread: ThreadRef,
+    generation: u64,
+}
+
+/// What the thread service shares with the futures it hands out.
+#[derive(Debug)]
+pub struct ThreadShared {
+    vm: Observable<ThreadVm>,
+    state: Mutex<State>,
+}
+
+impl Default for ThreadShared {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[allow(
+    clippy::significant_drop_tightening,
+    reason = "the view-model is published under the lock, so a stale snapshot never overwrites a newer one"
+)]
+impl ThreadShared {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            vm: Observable::new(ThreadVm::default(), request_ui_wake),
+            state: Mutex::new(State::default()),
+        }
+    }
+
+    pub const fn vm(&self) -> &Observable<ThreadVm> {
+        &self.vm
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn publish(&self, state: &mut State) {
+        let mut rows = present::rows_reusing(&state.items, &mut state.rows);
+        // Every row is in the thread already.
+        for row in &mut rows {
+            row.thread = None;
+        }
+        self.vm.publish(ThreadVm {
+            room: state
+                .open
+                .as_ref()
+                .map(|open| RoomId::new(open.room.as_str())),
+            root: state
+                .open
+                .as_ref()
+                .map(|open| EventId::new(open.root.as_str())),
+            rows: rows.into(),
+            loading: state.loading,
+            failure: state.failure,
+        });
+    }
+
+    /// The raw items of the open thread, for what has not moved behind the view-model yet.
+    #[must_use]
+    pub fn items(&self) -> Vec<TimelineItem> {
+        self.lock().items.clone()
+    }
+
+    /// The thread open now, if any.
+    #[must_use]
+    pub fn open(&self) -> Option<ThreadRef> {
+        self.lock().open.clone()
+    }
+
+    /// Start showing `thread`, in place of any open thread, while the client opens it.
+    pub fn begin(&self, thread: ThreadRef) -> Opening {
+        let mut state = self.lock();
+        let generation = state.generation.saturating_add(1);
+        let redact_others = state.rows.redact_others();
+        *state = State {
+            generation,
+            open: Some(thread.clone()),
+            loading: true,
+            ..State::default()
+        };
+        state.rows.set_redact_others(redact_others);
+        self.publish(&mut state);
+        Opening { thread, generation }
+    }
+
+    /// Record how `opening` ended, if its thread is still the one open.
+    ///
+    /// # Errors
+    ///
+    /// [`ThreadFailed::Failed`] when the client refused, whether or not the thread is still
+    /// open.
+    pub fn opened(
+        &self,
+        opening: &Opening,
+        result: Result<(), ClientPortError>,
+    ) -> Result<(), ThreadFailed> {
+        let error = match result {
+            // `Superseded`: the same thread asked for again, and the client keeps the later open.
+            Ok(()) | Err(ClientPortError::Superseded) => return Ok(()),
+            Err(error) => error,
+        };
+        let Opening { thread, generation } = opening;
+        tracing::warn!(room_id = %thread.room, root = %thread.root, %error, cause = ?std::error::Error::source(&error), "thread not opened");
+        let mut state = self.lock();
+        if state.generation == *generation {
+            state.loading = false;
+            state.failure = Some(ThreadFailed::Failed);
+            self.publish(&mut state);
+        }
+        Err(ThreadFailed::Failed)
+    }
+
+    /// Stop showing the open thread, if any. An open still running then records nothing.
+    pub fn close(&self) {
+        let mut state = self.lock();
+        if state.open.is_none() {
+            return;
+        }
+        let generation = state.generation.saturating_add(1);
+        let redact_others = state.rows.redact_others();
+        *state = State {
+            generation,
+            ..State::default()
+        };
+        state.rows.set_redact_others(redact_others);
+        self.publish(&mut state);
+    }
+
+    /// Whether the account may delete other people's messages in the thread's room. Rows are
+    /// built again, and published if they differ, when this changes.
+    pub fn set_redact_others(&self, redact_others: bool) {
+        let mut state = self.lock();
+        if state.rows.redact_others() != redact_others {
+            state.rows.set_redact_others(redact_others);
+            self.publish(&mut state);
+        }
+    }
+
+    /// Apply what the client has queued for the open thread. Updates for any other thread are
+    /// dropped.
+    pub fn pump(&self, port: &impl ThreadsPort) {
+        let mut state = self.lock();
+        let mut changed = false;
+        while let Some(update) = port.poll_thread() {
+            let current = state
+                .open
+                .as_ref()
+                .is_some_and(|open| (&open.room, &open.root) == (&update.room_id, &update.root));
+            if !current {
+                continue;
+            }
+            changed = true;
+            state.loading = false;
+            if let Err(error) = apply_diffs(&mut state.items, update.diffs) {
+                tracing::warn!(%error, room_id = %update.room_id, root = %update.root, "thread diff did not fit; the thread may be stale");
+                state.failure = Some(ThreadFailed::OutOfSync);
+            }
+        }
+        if changed {
+            self.publish(&mut state);
+        }
+    }
+}

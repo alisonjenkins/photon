@@ -223,6 +223,26 @@ impl TimelineApi for Gui {
     ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
         unimplemented!()
     }
+    fn edit(
+        &self,
+        _: &Session<SignedIn>,
+        _: &photon_api::EventId,
+        _: String,
+        _: &photon_api::capabilities::CanEdit,
+    ) -> BoxFuture<Result<(), photon_api::timeline::EditFailed>> {
+        unimplemented!()
+    }
+    fn thread(&self) -> &photon_api::Observable<photon_api::timeline::ThreadVm> {
+        unimplemented!()
+    }
+    fn open_thread(
+        &self,
+        _: &Session<SignedIn>,
+        _: &photon_api::EventId,
+    ) -> BoxFuture<Result<(), photon_api::timeline::ThreadFailed>> {
+        unimplemented!()
+    }
+    fn close_thread(&self) {}
     fn mark_read(&self, _: photon_api::Millis) -> photon_api::timeline::MarkRead {
         photon_api::timeline::MarkRead::Nothing
     }
