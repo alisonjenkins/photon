@@ -118,14 +118,12 @@ impl GuiHarness for Iced {
     }
 
     fn prepare(&mut self, action: UserAction) -> Result<(), String> {
-        match action {
-            UserAction::OpenRoom => self.signed_in_shell(),
-            _ => {
-                let signed_out = self.signed_out.take().ok_or("already prepared")?;
-                self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
-                Ok(())
-            }
+        if action == UserAction::OpenRoom {
+            return self.signed_in_shell();
         }
+        let signed_out = self.signed_out.take().ok_or("already prepared")?;
+        self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
+        Ok(())
     }
 
     fn perform(&mut self, action: UserAction, _: WayIn) -> Result<Drive, String> {
