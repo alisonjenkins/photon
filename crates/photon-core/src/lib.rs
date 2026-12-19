@@ -9,11 +9,11 @@ pub mod avatars;
 pub mod call;
 mod calls;
 pub mod client_port;
-mod drafts;
 pub mod download_name;
-pub mod file_uri;
+mod drafts;
 mod encryption;
 mod events;
+pub mod file_uri;
 pub mod keymap;
 pub mod links;
 pub mod media;
@@ -23,36 +23,36 @@ pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
 pub mod passphrase;
-pub mod picture;
 pub mod paths;
+pub mod picture;
 pub mod present;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
 pub mod rail;
+pub mod recent_emoji;
+pub mod reply_label;
 pub mod room_label;
 pub mod room_panel;
 pub mod room_step;
 pub mod room_switcher;
 mod rooms;
-pub mod recent_emoji;
-pub mod reply_label;
 pub mod runtime;
 pub mod saved_file;
 mod session;
-pub mod sign_out;
 pub mod session_meta;
 pub mod settings;
+pub mod sign_out;
 pub mod sounds;
 pub mod store_lock;
-pub mod sync_retry;
 pub mod strings;
+pub mod sync_retry;
 pub mod thread;
 pub mod timeline;
 mod typing;
-pub mod verify_user;
 mod unread;
 mod vault;
+pub mod verify_user;
 pub mod watch_calm;
 
 use std::sync::Arc;
@@ -61,17 +61,18 @@ use crate::call::controls::CallControlRequest;
 pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
-use vault::VaultShared;
 use events::Events;
 use futures_util::future::{AbortHandle, Abortable};
 use mentions::{Caret, MentionsShared};
-use photon_api::calls::{Call, CallApi, CallFailure, CallPrefs, CallVm, Idle, JoinFailed, Joined};
+use photon_api::calls::{
+    Call, CallApi, CallFailure, CallPrefs, CallVm, DeviceKind, Idle, JoinFailed, Joined,
+};
 use photon_api::drafts::{
     DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionTarget, MentionsVm,
 };
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
-use photon_api::profiles::{ProfileCardVm, ProfilesApi};
+use photon_api::profiles::{ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi};
 use photon_api::sealed::Sealed;
 use photon_api::session::{
     BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionState,
@@ -80,8 +81,8 @@ use photon_api::session::{
 use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
-use photon_api::timeline::OutgoingMessage;
 use photon_api::strings::{MessageId, StringsApi};
+use photon_api::timeline::OutgoingMessage;
 use photon_api::{DraftId, EventId, Observable, RoomId, UserId, Volume};
 use rooms::RoomsShared;
 #[cfg(feature = "fake")]
@@ -95,8 +96,9 @@ use settings::sections::calls::CallsPage;
 use settings::sections::sounds as sounds_page;
 use settings::sections::telemetry as telemetry_page;
 use tracing::Instrument;
+use vault::VaultShared;
 
-use crate::client_port::{CallsPort, ProfilesPort, RoomsPort, SessionPort};
+use crate::client_port::{CallsPort, ClientPortError, ProfilesPort, RoomsPort, SessionPort};
 
 /// The pages whose values the core itself reads: whether notices and sounds go out.
 fn register_core_pages(settings: &SettingsService) {
@@ -529,6 +531,20 @@ impl<P: CallsPort> CallApi for Core<P> {
         self.calls.send(CallControlRequest::SetCameraOn(on));
     }
 
+    #[tracing::instrument(name = "call.list_devices", skip_all)]
+    fn list_devices(&self, _call: &Call<Joined>) {
+        self.calls.send(CallControlRequest::ListDevices);
+    }
+
+    #[tracing::instrument(name = "call.choose_device", skip_all, fields(?kind))]
+    fn choose_device(&self, _call: &Call<Joined>, kind: DeviceKind, device: Option<Arc<str>>) {
+        let device = device.map(|id| id.to_string());
+        self.calls.send(match kind {
+            DeviceKind::Microphone => CallControlRequest::ChangeMicrophone(device),
+            DeviceKind::Camera => CallControlRequest::ChangeCamera(device),
+        });
+    }
+
     #[tracing::instrument(name = "call.set_participant_volume", skip_all, fields(%user, percent = volume.percent()))]
     fn set_participant_volume(&self, _call: &Call<Joined>, user: &UserId, volume: Volume) {
         self.calls.send(CallControlRequest::SetVolume {
@@ -564,6 +580,14 @@ impl<P> ShareApi for Core<P> {
     #[tracing::instrument(name = "share.follow_active_tab", skip_all, fields(on = on))]
     fn set_follow_active_tab(&self, _call: &Call<Joined>, on: bool) {
         self.calls.send(CallControlRequest::SetFollowActiveTab(on));
+    }
+
+    #[tracing::instrument(name = "share.watch", skip_all, fields(%user, watched = watched))]
+    fn watch_share(&self, _call: &Call<Joined>, user: &UserId, watched: bool) {
+        self.calls.send(CallControlRequest::WatchShare {
+            user_id: user.as_str().to_owned(),
+            watched,
+        });
     }
 }
 
@@ -650,7 +674,12 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
             async move {
                 if let Some(profile) = profile {
                     let answer = profile.await;
-                    shared.profile_arrived(fetch.generation, &user, answer, web_time::Instant::now());
+                    shared.profile_arrived(
+                        fetch.generation,
+                        &user,
+                        answer,
+                        web_time::Instant::now(),
+                    );
                 }
                 let answer = mutual.await;
                 shared.mutual_arrived(fetch.generation, answer, &rooms.list().snapshot());
@@ -662,6 +691,43 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
     #[tracing::instrument(name = "profile.close", skip_all)]
     fn close_profile(&self) {
         self.profiles.close();
+    }
+
+    #[tracing::instrument(name = "profile.save", skip_all)]
+    fn save_profile(
+        &self,
+        session: &Session<SignedIn>,
+        edit: ProfileEdit,
+    ) -> BoxFuture<Result<(), ProfileSaveFailure>> {
+        let (key, value) = match profile::field_for(edit) {
+            Ok(field) => field,
+            Err(failure) => return Box::pin(async move { Err(failure) }),
+        };
+        let own = session.user().user_id.clone();
+        let save = self.port.save_profile_field(key, value);
+        // Lazy: it asks the server only if awaited, once the save is through.
+        let reload = self.port.fetch_profile(own.as_str().to_owned());
+        let shared = Arc::clone(&self.profiles);
+        Box::pin(
+            async move {
+                save.await.map_err(|error| match error {
+                    ClientPortError::Unsupported { .. } => ProfileSaveFailure::Unsupported,
+                    ClientPortError::NotSignedIn | ClientPortError::SessionEnded => {
+                        ProfileSaveFailure::NotSignedIn
+                    }
+                    other => ProfileSaveFailure::Failed {
+                        reason: other.to_string(),
+                    },
+                })?;
+                tracing::info!(key, "profile field saved");
+                if let Some(generation) = shared.own_changed(&own) {
+                    let answer = reload.await;
+                    shared.profile_arrived(generation, &own, answer, web_time::Instant::now());
+                }
+                Ok(())
+            }
+            .instrument(tracing::info_span!("profile.save.send")),
+        )
     }
 }
 impl<P> StringsApi for Core<P> {
@@ -684,7 +750,10 @@ impl<P> EventsApi for Core<P> {
 
 /// The in-memory back-end for tests: it has no network, no disk and no devices.
 #[cfg(feature = "fake")]
-pub use client_port::{FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand, FakePort, OpenGate};
+pub use client_port::{
+    FAKE_CAMERAS, FAKE_MICROPHONES, FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand, FakePort,
+    OpenGate,
+};
 
 /// The real core over fakes. There is no second implementation of the contracts (FR-024).
 #[cfg(feature = "fake")]

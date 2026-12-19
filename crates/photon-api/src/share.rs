@@ -12,6 +12,7 @@
 use std::sync::Arc;
 
 use crate::calls::{Call, Joined};
+use crate::ids::UserId;
 
 /// Starting and stopping the local share of a joined call, and what it carries.
 ///
@@ -35,6 +36,18 @@ pub trait ShareApi: Sized {
 
     /// Turn "Follow active tab" on or off. Kept across shares.
     fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool);
+
+    /// Show and hear `user`'s share, or stop. A share another person sends is hidden until
+    /// watched; [`crate::calls::CallVm::remote_shares`] says who is sharing and who is watched.
+    fn watch_share(&self, call: &Call<Joined>, user: &UserId, watched: bool);
+}
+
+/// Another person's screen share in the call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteShareVm {
+    pub user: UserId,
+    /// This user chose to watch it; until then nothing of it is shown or played.
+    pub watching: bool,
 }
 
 /// Which picture the local share sends.

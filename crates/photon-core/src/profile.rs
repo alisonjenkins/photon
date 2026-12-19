@@ -5,7 +5,8 @@
 //! that is not an `mxc://` URI is treated as unset, and long text is cut to the limit its
 //! proposal sets. Frontends only ever see the checked [`Profile`].
 
-use serde_json::{Map, Value};
+use photon_api::profiles::{ProfileEdit, ProfileSaveFailure};
+use serde_json::{Map, Value, json};
 
 /// The profile field keys Photon reads and writes.
 ///
@@ -32,6 +33,8 @@ pub const STATUS_TEXT_MAX_BYTES: usize = 256;
 pub const STATUS_EMOJI_MAX_BYTES: usize = 32;
 /// About me is as long as Discord's.
 pub const ABOUT_MAX_CHARS: usize = 1024;
+/// Synapse refuses display names longer than this.
+pub const DISPLAY_NAME_MAX_CHARS: usize = 256;
 /// IANA zone names are short; anything longer is not one.
 const TIME_ZONE_MAX_BYTES: usize = 64;
 
@@ -105,6 +108,80 @@ fn cut_chars(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
+/// The profile field an edit of one's own profile writes, and its new value.
+///
+/// `None` removes the field. Text is trimmed and blank text removes; text over its field's
+/// limit, and a time zone that cannot be a zone name, are refused before anything is sent.
+///
+/// # Errors
+/// [`ProfileSaveFailure::TooLong`] or [`ProfileSaveFailure::NotATimeZone`].
+pub fn field_for(edit: ProfileEdit) -> Result<(&'static str, Option<Value>), ProfileSaveFailure> {
+    match edit {
+        ProfileEdit::DisplayName(name) => {
+            let name = within_chars(name, "Your name", DISPLAY_NAME_MAX_CHARS)?;
+            Ok((keys::DISPLAY_NAME, name.map(Value::String)))
+        }
+        ProfileEdit::TimeZone(zone) => {
+            let zone = trimmed(zone);
+            if zone.as_deref().is_some_and(|zone| {
+                zone.len() > TIME_ZONE_MAX_BYTES || zone.contains(char::is_whitespace)
+            }) {
+                return Err(ProfileSaveFailure::NotATimeZone);
+            }
+            Ok((keys::TIME_ZONE, zone.map(Value::String)))
+        }
+        ProfileEdit::About(about) => {
+            let about = within_chars(about, "About me", ABOUT_MAX_CHARS)?;
+            Ok((keys::ABOUT, about.map(Value::String)))
+        }
+        ProfileEdit::Status { emoji, text } => {
+            let emoji = within_bytes(emoji, "The status emoji", STATUS_EMOJI_MAX_BYTES)?;
+            let text = within_bytes(text, "The status", STATUS_TEXT_MAX_BYTES)?;
+            let value = (emoji.is_some() || text.is_some()).then(|| {
+                json!({
+                    "emoji": emoji.unwrap_or_default(),
+                    "text": text.unwrap_or_default(),
+                })
+            });
+            Ok((keys::STATUS, value))
+        }
+    }
+}
+
+/// `text` trimmed, or `None` when nothing is left.
+fn trimmed(text: Option<String>) -> Option<String> {
+    let text = text?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+fn within_chars(
+    text: Option<String>,
+    field: &'static str,
+    max: usize,
+) -> Result<Option<String>, ProfileSaveFailure> {
+    let text = trimmed(text);
+    if text
+        .as_deref()
+        .is_some_and(|text| text.chars().count() > max)
+    {
+        return Err(ProfileSaveFailure::TooLong { field, max });
+    }
+    Ok(text)
+}
+
+fn within_bytes(
+    text: Option<String>,
+    field: &'static str,
+    max: usize,
+) -> Result<Option<String>, ProfileSaveFailure> {
+    let text = trimmed(text);
+    if text.as_deref().is_some_and(|text| text.len() > max) {
+        return Err(ProfileSaveFailure::TooLong { field, max });
+    }
+    Ok(text)
+}
+
 /// A person's role in a room, from their power level, as Discord groups a member list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Role {
@@ -168,7 +245,6 @@ fn non_blank(name: Option<&str>) -> Option<&str> {
 #[allow(clippy::panic, reason = "a test that panics is a failing test")]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn profile(value: Value) -> Profile {
         match value {
@@ -330,5 +406,58 @@ mod tests {
     fn with_no_names_the_user_id_is_the_title() {
         assert_eq!(card_names("@a:x", None, Some("  ")).title, "@a:x");
         assert_eq!(card_names("@a:x", Some("Alice"), None).title, "Alice");
+    }
+
+    #[test]
+    fn an_edit_writes_its_field_trimmed_and_blank_removes_it() {
+        let name = field_for(ProfileEdit::DisplayName(Some("  Alison ".into())));
+        assert_eq!(name, Ok((keys::DISPLAY_NAME, Some(json!("Alison")))));
+        let blank = field_for(ProfileEdit::About(Some("   ".into())));
+        assert_eq!(blank, Ok((keys::ABOUT, None)));
+        let zone = field_for(ProfileEdit::TimeZone(Some("Europe/London".into())));
+        assert_eq!(zone, Ok((keys::TIME_ZONE, Some(json!("Europe/London")))));
+    }
+
+    #[test]
+    fn a_status_is_written_whole_and_removed_when_both_parts_are_unset() {
+        let status = field_for(ProfileEdit::Status {
+            emoji: Some("🎮".into()),
+            text: None,
+        });
+        assert_eq!(
+            status,
+            Ok((keys::STATUS, Some(json!({ "emoji": "🎮", "text": "" }))))
+        );
+        let cleared = field_for(ProfileEdit::Status {
+            emoji: Some(" ".into()),
+            text: None,
+        });
+        assert_eq!(cleared, Ok((keys::STATUS, None)));
+    }
+
+    #[test]
+    fn values_past_their_limits_are_refused_before_sending() {
+        let long_name = "a".repeat(DISPLAY_NAME_MAX_CHARS + 1);
+        assert_eq!(
+            field_for(ProfileEdit::DisplayName(Some(long_name))),
+            Err(ProfileSaveFailure::TooLong {
+                field: "Your name",
+                max: DISPLAY_NAME_MAX_CHARS
+            })
+        );
+        let long_text = "a".repeat(STATUS_TEXT_MAX_BYTES + 1);
+        assert!(matches!(
+            field_for(ProfileEdit::Status {
+                emoji: None,
+                text: Some(long_text)
+            }),
+            Err(ProfileSaveFailure::TooLong { .. })
+        ));
+        assert_eq!(
+            field_for(ProfileEdit::TimeZone(Some("Europe London".into()))),
+            Err(ProfileSaveFailure::NotATimeZone)
+        );
+        let exactly = "é".repeat(ABOUT_MAX_CHARS);
+        assert!(field_for(ProfileEdit::About(Some(exactly))).is_ok());
     }
 }
