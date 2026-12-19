@@ -9,9 +9,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use elementium_platform::ui_wake;
 use iced::widget::{column, text};
 use iced::{Element, Subscription, Task};
-use photon_api::events::{Event, EventSink};
+use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
-    NotYetBuilt, Reason, RoomListView, SettingsView, SignInView, TimelineView,
+    EncryptionView, NotYetBuilt, Reason, RoomListView, SettingsView, SignInView, TimelineView,
 };
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
@@ -20,6 +20,7 @@ use photon_api::{Frontend, PhotonCore, RoomId};
 use crate::IcedFrontend;
 use crate::cards::{self, CardsMsg};
 use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
+use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::settings::SettingsMsg;
 use crate::sign_in::Field;
@@ -65,6 +66,8 @@ pub enum Message {
     Dialog(DialogMsg),
     /// The dialog's room or chat was made, or could not be.
     DialogDone(Result<RoomId, RoomsFailure>),
+    /// Something on the encryption panel, or a core call it made that ended.
+    Encryption(EncryptionMsg),
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -144,6 +147,7 @@ pub struct Shell<C> {
     /// The timeline view-model version the GUI last showed.
     shown_timeline: Option<u64>,
     shown_settings: Option<u64>,
+    shown_encryption: Option<u64>,
     /// Where the core pushes its one-shot events.
     events: Arc<Inbox>,
     /// A line telling the user why the last thing they asked for did nothing.
@@ -180,13 +184,14 @@ impl<C: PhotonCore> Shell<C> {
         core.attach_events(sink);
         let mut shell = Self {
             core,
-            gui: IcedFrontend::new(),
+            gui: IcedFrontend::new::<C>(),
             session,
             shown_session: None,
             shown_rooms: None,
             shown_rows: None,
             shown_timeline: None,
             shown_settings: None,
+            shown_encryption: None,
             events,
             notice: None,
         };
@@ -285,6 +290,18 @@ impl<C: PhotonCore> Shell<C> {
                 self.dismiss_card();
                 Task::none()
             }
+            Message::Encryption(message) => {
+                let ended = matches!(
+                    message,
+                    EncryptionMsg::Finished | EncryptionMsg::SetUpFinished(_)
+                );
+                let request = self.gui.encryption_area().update(message);
+                if ended {
+                    self.drain();
+                    self.refresh();
+                }
+                self.encryption_call(request)
+            }
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::RoomOpened(result) => {
@@ -307,6 +324,11 @@ impl<C: PhotonCore> Shell<C> {
                 Event::Copy(text) => {
                     tracing::info!(bytes = text.expose().len(), "copying to the clipboard");
                     tasks.push(iced::clipboard::write(text.expose().to_owned()));
+                }
+                Event::Open(Surface::Recovery) => {
+                    tracing::info!("opening the encryption panel for the recovery key");
+                    let request = self.gui.encryption_area().open();
+                    tasks.push(self.encryption_call(request));
                 }
                 Event::Open(surface) => {
                     tracing::info!(?surface, "asked for a surface iced does not draw yet");
@@ -332,9 +354,9 @@ impl<C: PhotonCore> Shell<C> {
     fn dismiss_card(&mut self) {
         if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
-            return;
-        }
-        if self.gui.settings_area().is_open() {
+        } else if self.gui.encryption_area().is_open() {
+            let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
+        } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
         }
     }
@@ -350,12 +372,53 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    /// Hold `session` and open the room list.
+    /// Hold `session`, open the room list and read the encryption status.
     fn signed_in(&mut self, session: Session<SignedIn>) -> Task<Message> {
         let start = self.core.start_room_list(&session);
         self.session = Held::SignedIn(session);
         self.refresh();
-        Task::perform(start, Message::RoomListStarted)
+        Task::batch([
+            Task::perform(start, Message::RoomListStarted),
+            self.encryption_call(Some(EncryptionRequest::Refresh)),
+        ])
+    }
+
+    /// Make the core call the encryption panel asked for, if someone is signed in.
+    fn encryption_call(&self, request: Option<EncryptionRequest>) -> Task<Message> {
+        let Some(request) = request else {
+            return Task::none();
+        };
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!(?request, "encryption call ignored: nobody is signed in");
+            return Task::none();
+        };
+        let finished = |()| Message::Encryption(EncryptionMsg::Finished);
+        let core = &self.core;
+        match request {
+            EncryptionRequest::Refresh => Task::perform(core.refresh_encryption(session), finished),
+            EncryptionRequest::SetUp(passphrase) => {
+                Task::perform(core.setup_recovery(session, passphrase), |result| {
+                    let key = result
+                        .inspect_err(|failure| tracing::info!(%failure, "set-up failed"))
+                        .ok();
+                    Message::Encryption(EncryptionMsg::SetUpFinished(Handoff::new(key)))
+                })
+            }
+            EncryptionRequest::Restore(key) => {
+                Task::perform(core.restore_recovery(session, key), |result| {
+                    if let Err(failure) = result {
+                        tracing::info!(%failure, "restore failed");
+                    }
+                    Message::Encryption(EncryptionMsg::Finished)
+                })
+            }
+            EncryptionRequest::Verify(with) => {
+                Task::perform(core.start_verification(session, with), finished)
+            }
+            EncryptionRequest::Step(command) => {
+                Task::perform(core.verification_step(session, command), finished)
+            }
+        }
     }
 
     /// Show `room`'s timeline now and ask the core to open it, which fills the timeline.
@@ -517,6 +580,7 @@ impl<C: PhotonCore> Shell<C> {
     fn drain(&self) {
         if let Held::SignedIn(session) = &self.session {
             self.core.poll_room_list(session);
+            self.core.poll_encryption(session);
             self.core.pump();
         }
     }
@@ -555,6 +619,15 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.settings().show_settings(&settings.snapshot());
             self.shown_settings = Some(version);
             tracing::debug!(version, "showed settings");
+        }
+        let encryption = self.core.encryption();
+        let version = encryption.version();
+        if self.shown_encryption != Some(version) {
+            self.gui
+                .encryption()
+                .show_encryption(&encryption.snapshot());
+            self.shown_encryption = Some(version);
+            tracing::debug!(version, "showed encryption");
         }
     }
 }

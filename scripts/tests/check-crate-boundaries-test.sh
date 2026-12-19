@@ -57,6 +57,23 @@ expect() {
     fi
 }
 
+# src_file <manifest> <crate> <path under src/> <content> : add a source file to a fixture crate.
+src_file() {
+    local dir
+    dir="$(dirname "$1")/crates/$2/src/$(dirname "$3")"
+    mkdir -p "$dir"
+    printf '%s\n' "$4" >"$dir/$(basename "$3")"
+}
+
+# allow <manifest> <path>... : write the fixture's scripts/core-imports.allow.
+allow() {
+    local file
+    file="$(dirname "$1")/scripts/core-imports.allow"
+    mkdir -p "$(dirname "$file")"
+    shift
+    { echo "# fixture allowlist"; printf '%s\n' "$@"; } >"$file"
+}
+
 api='photon-api = { path = "../photon-api" }'
 core='photon-core = { path = "../photon-core" }'
 core_with_seal='photon-api = { path = "../photon-api", features = ["implementor"] }'
@@ -110,6 +127,61 @@ expect "iced in photon-headless" fail "$(workspace headless-iced \
     'photon-api||' \
     "photon-core|$core_with_seal|" \
     'photon-headless|iced = "0.14"|')" "photon-headless depends on iced"
+
+# The source ratchet (spec 017, FR-002): GUI files outside the wiring files name neither
+# photon_core nor the client port, except the files scripts/core-imports.allow lists.
+gui_ws() { workspace "$1" 'photon-api||' "photon-core|$core_with_seal|" \
+    "photon-bevy|$api\n$core|" "photon-iced|$api\n$core|"; }
+
+m="$(gui_ws ratchet-wiring)"
+for f in main assembly platform launch test_account runtime; do
+    src_file "$m" photon-iced "$f.rs" 'use photon_core::Core;'
+    src_file "$m" photon-bevy "$f.rs" 'use photon_core::client_port::RealPort;'
+done
+expect "wiring files may name the core and the port" pass "$m"
+
+m="$(gui_ws ratchet-core-bevy)"
+src_file "$m" photon-bevy ui/rail.rs 'use photon_core::rail::Rail;'
+expect "bevy file names photon_core, unlisted" fail "$m" "photon-bevy/src/ui/rail.rs names photon_core"
+
+m="$(gui_ws ratchet-core-iced)"
+src_file "$m" photon-iced timeline.rs 'fn f() -> photon_core::Core { todo!() }'
+expect "iced file names photon_core, unlisted" fail "$m" "photon-iced/src/timeline.rs names photon_core"
+
+m="$(gui_ws ratchet-port)"
+src_file "$m" photon-iced shell.rs 'use crate::client_port::ClientPortError;'
+expect "iced file names the client port, unlisted" fail "$m" "photon-iced/src/shell.rs names"
+
+m="$(gui_ws ratchet-port-trait)"
+src_file "$m" photon-bevy ui/x.rs 'fn f(_: &dyn ClientPort) {}'
+expect "file names the ClientPort trait, unlisted" fail "$m" "photon-bevy/src/ui/x.rs names"
+
+m="$(gui_ws ratchet-nested-wiring-name)"
+src_file "$m" photon-bevy ui/main.rs 'use photon_core::Core;'
+expect "wiring names count only at the crate's src root" fail "$m" "photon-bevy/src/ui/main.rs names"
+
+m="$(gui_ws ratchet-listed)"
+src_file "$m" photon-bevy ui/rail.rs 'use photon_core::rail::Rail;'
+allow "$m" crates/photon-bevy/src/ui/rail.rs
+expect "listed file naming photon_core passes" pass "$m"
+
+m="$(gui_ws ratchet-stale)"
+src_file "$m" photon-bevy ui/rail.rs 'use photon_api::Rail;'
+allow "$m" crates/photon-bevy/src/ui/rail.rs
+expect "listed file that no longer names the core fails" fail "$m" "crates/photon-bevy/src/ui/rail.rs is listed in scripts/core-imports.allow"
+
+m="$(gui_ws ratchet-gone)"
+allow "$m" crates/photon-bevy/src/ui/gone.rs
+expect "listed file that no longer exists fails" fail "$m" "crates/photon-bevy/src/ui/gone.rs is listed in scripts/core-imports.allow"
+
+m="$(gui_ws ratchet-word)"
+src_file "$m" photon-iced shell.rs 'struct WebClientPortable; // my_client_port_x'
+expect "similar identifiers are not the client port" pass "$m"
+
+m="$(gui_ws ratchet-other-crate)"
+mkdir -p "$(dirname "$m")/crates/photon-api/src"
+echo 'use photon_core::Core;' >"$(dirname "$m")/crates/photon-api/src/x.rs"
+expect "non-GUI crates are outside the ratchet" pass "$m"
 
 echo
 if [[ $failures -ne 0 ]]; then

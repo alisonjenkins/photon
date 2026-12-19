@@ -16,6 +16,12 @@
 #    binary's wiring point injects those through the elementium-platform traits (R17).
 #  - Only photon-core enables photon-api's `implementor` feature, directly or by forwarding
 #    it from a feature of its own: it is what lets a crate implement the sealed PhotonCore.
+#  - The source ratchet (spec 017, FR-002): in photon-bevy and photon-iced, only the wiring
+#    files directly under src/ (wiring_files below) may name photon_core or the client port
+#    (ClientPort, ClientPortError, client_port). Every other file that does must be listed in
+#    scripts/core-imports.allow, and a listed file that no longer does fails too, so the list
+#    only shrinks. Doc comments count: they name the same things. Test code (tests/) is not
+#    scanned. The Bevy-side ClientHandle is not matched; it goes when its callers do.
 #
 # Reads `cargo metadata --no-deps`, so it sees every dependency table (normal, dev, build
 # and target-specific). Pass a manifest path to check another workspace.
@@ -25,6 +31,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 manifest="${1:-$root/Cargo.toml}"
+root_dir="$(cd "$(dirname "$manifest")" && pwd)"
 
 metadata="$(cargo metadata --format-version 1 --no-deps --manifest-path "$manifest")"
 
@@ -77,6 +84,45 @@ violations="$(
           )
     ' <<<"$metadata" | sort -u
 )"
+
+# The source ratchet. Paths are relative to the workspace root, as scripts/core-imports.allow
+# lists them. A missing allowlist is an empty one.
+ratchet_crates=(photon-bevy photon-iced)
+wiring_files='main.rs assembly.rs platform.rs launch.rs test_account.rs runtime.rs'
+names_core='photon_core|\bclient_port\b|\bClientPort(Error)?\b'
+allowlist="$root_dir/scripts/core-imports.allow"
+listed=""
+if [[ -f "$allowlist" ]]; then
+    listed="$(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$allowlist" | sort -u)"
+fi
+
+naming=""
+for crate_name in "${ratchet_crates[@]}"; do
+    crate_dir="$(jq -r --arg name "$crate_name" \
+        '.packages[] | select(.name == $name) | .manifest_path | sub("/Cargo.toml$"; "")' <<<"$metadata")"
+    [[ -n "$crate_dir" && -d "$crate_dir/src" ]] || continue
+    while IFS= read -r file; do
+        rel="${file#"$root_dir"/}"
+        base="${file#"$crate_dir/src/"}"
+        [[ " $wiring_files " == *" $base "* ]] && continue
+        naming+="$rel"$'\n'
+    done < <(grep -rlE --include='*.rs' "$names_core" "$crate_dir/src" | sort || true)
+done
+naming="$(sort -u <<<"$naming" | sed '/^$/d')"
+
+ratchet="$(
+    {
+        comm -23 <(echo "$naming") <(echo "$listed") | sed '/^$/d' | while IFS= read -r f; do
+            echo "$f names photon_core or the client port; reach it through photon-api, or move the code to a wiring file"
+        done
+        comm -13 <(echo "$naming") <(echo "$listed") | sed '/^$/d' | while IFS= read -r f; do
+            echo "$f is listed in scripts/core-imports.allow but no longer names photon_core or the client port; remove it from the list"
+        done
+    }
+)"
+if [[ -n "$ratchet" ]]; then
+    violations="${violations:+$violations$'\n'}$ratchet"
+fi
 
 if [[ -n "$violations" ]]; then
     while IFS= read -r line; do

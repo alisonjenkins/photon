@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fail if a `*View` trait or `FrameSink` in photon-api (or any GUI crate that defines view
+# Fail if a `*View` or `*Parts` trait or `FrameSink` in photon-api (or any GUI crate that defines view
 # traits) gives a method a default body. Only `const SUPPORTED` may be defaulted: a default
 # would let a GUI skip a feature without saying so (spec 016 R5, FR-009).
 #

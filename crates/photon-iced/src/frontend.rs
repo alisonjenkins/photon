@@ -4,15 +4,18 @@
 
 use iced::Element;
 use photon_api::Frontend;
+use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
     RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
+use photon_api::strings::StringsApi;
 
 use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::cards;
 use crate::dialogs::DialogsArea;
+use crate::encryption::EncryptionArea;
 use crate::layout::{self, Areas};
 use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
@@ -25,7 +28,7 @@ use crate::timeline::TimelineArea;
 type Unbuilt = Unsupported<NotYetBuilt>;
 
 /// The iced GUI: the latest view-model of every area it draws, for `view()` to render.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct IcedFrontend {
     banner: BannerArea,
     sign_in: SignInArea,
@@ -33,7 +36,7 @@ pub struct IcedFrontend {
     room_list: RoomListArea,
     timeline: TimelineArea,
     composer: Unbuilt,
-    encryption: Unbuilt,
+    encryption: EncryptionArea,
     call: CallArea,
     screen_share: Unbuilt,
     settings: SettingsArea,
@@ -43,9 +46,24 @@ pub struct IcedFrontend {
 }
 
 impl IcedFrontend {
+    /// A GUI that shows the on-screen text of the core `S`.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new<S: StringsApi>() -> Self {
+        Self {
+            banner: BannerArea::default(),
+            sign_in: SignInArea::default(),
+            rail: RailArea,
+            room_list: RoomListArea::default(),
+            timeline: TimelineArea::default(),
+            composer: Unbuilt::default(),
+            encryption: EncryptionArea::new(S::text),
+            call: CallArea::default(),
+            screen_share: Unbuilt::default(),
+            settings: SettingsArea::default(),
+            dialogs: DialogsArea::default(),
+            notifications: Unbuilt::default(),
+            keymap: Unbuilt::default(),
+        }
     }
 
     /// The names of the areas this GUI does not draw yet, in window order.
@@ -121,6 +139,9 @@ impl IcedFrontend {
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state());
         }
+        if self.encryption.is_open() {
+            return Some(self.encryption.view());
+        }
         self.settings.is_open().then(|| self.settings.view())
     }
 
@@ -157,6 +178,11 @@ impl IcedFrontend {
         &mut self.settings
     }
 
+    /// The encryption panel, for its own messages.
+    pub const fn encryption_area(&mut self) -> &mut EncryptionArea {
+        &mut self.encryption
+    }
+
     /// The sign-in area, for the form's own messages.
     pub const fn sign_in_area(&mut self) -> &mut SignInArea {
         &mut self.sign_in
@@ -168,7 +194,7 @@ impl Frontend for IcedFrontend {
     type RoomList = RoomListArea;
     type Timeline = TimelineArea;
     type Composer = Unbuilt;
-    type Encryption = Unbuilt;
+    type Encryption = EncryptionArea;
     type Call = CallArea;
     type ScreenShare = Unbuilt;
     type Settings = SettingsArea;
@@ -213,5 +239,96 @@ impl Frontend for IcedFrontend {
 
     fn keymap(&mut self) -> &mut Self::Keymap {
         &mut self.keymap
+    }
+
+    // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
+    #[deny(clippy::wildcard_enum_match_arm)]
+    fn way_in(action: UserAction) -> WayIn {
+        let control = |name| WayIn::Control(ControlId::new(name));
+        match action {
+            UserAction::SignInPassword => control("sign_in.password"),
+            UserAction::SignInSso => control("sign_in.sso"),
+            UserAction::CancelSignIn => control("sign_in.cancel"),
+            UserAction::OpenRoom => control("room_list.row"),
+            UserAction::OpenSettings => control("settings.open"),
+            UserAction::EditSetting => control("settings.row"),
+            UserAction::StartVerification => control("encryption.start_verification"),
+            UserAction::AnswerVerification => control("encryption.verification_step"),
+            UserAction::SetUpRecovery => control("encryption.set_up"),
+            UserAction::RestoreRecovery => control("encryption.restore"),
+            UserAction::SignOut
+            | UserAction::NextRoom
+            | UserAction::PreviousRoom
+            | UserAction::NextUnreadRoom
+            | UserAction::PreviousUnreadRoom
+            | UserAction::OpenSwitcher
+            | UserAction::ToggleRoomList
+            | UserAction::CreateRoom
+            | UserAction::StartDm
+            | UserAction::AcceptInvite
+            | UserAction::DeclineInvite
+            | UserAction::EditDraft
+            | UserAction::PickMention
+            | UserAction::Send
+            | UserAction::Reply
+            | UserAction::Edit
+            | UserAction::Delete
+            | UserAction::React
+            | UserAction::OpenThread
+            | UserAction::AttachFile
+            | UserAction::PastePicture
+            | UserAction::SaveFile
+            | UserAction::ViewPicture
+            | UserAction::CopyPermalink
+            | UserAction::OpenLink
+            | UserAction::LoadOlder
+            | UserAction::JoinOrLeaveCall
+            | UserAction::ToggleMicrophone
+            | UserAction::ToggleCamera
+            | UserAction::PickDevice
+            | UserAction::ToggleScreenShare
+            | UserAction::ToggleObsShare
+            | UserAction::NextShareAudio
+            | UserAction::FollowActiveTab
+            | UserAction::ToggleWatchChat
+            | UserAction::SetParticipantVolume
+            | UserAction::SaveDiagnostics
+            | UserAction::ShowShortcuts => WayIn::declined::<NotYetBuilt>(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use photon_api::frontend::Reason;
+
+    use super::*;
+
+    #[test]
+    fn iced_maps_what_it_draws_and_declines_the_rest_as_not_yet_built() {
+        let mapped: Vec<_> = UserAction::ALL
+            .iter()
+            .filter(|a| !matches!(IcedFrontend::way_in(**a), WayIn::Declined(_)))
+            .map(|a| a.name())
+            .collect();
+        assert_eq!(
+            mapped,
+            [
+                "SignInPassword",
+                "SignInSso",
+                "CancelSignIn",
+                "OpenRoom",
+                "StartVerification",
+                "AnswerVerification",
+                "SetUpRecovery",
+                "RestoreRecovery",
+                "OpenSettings",
+                "EditSetting"
+            ]
+        );
+        assert_eq!(
+            IcedFrontend::way_in(UserAction::Send),
+            WayIn::Declined(NotYetBuilt::WHY)
+        );
     }
 }
