@@ -11,9 +11,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use elementium_client::{
-    EventRef, ItemBody, ItemContent, ListDiff, Media, Mention, TimelineItem, apply_diffs,
+    EventRef, ItemBody, ItemContent, ListDiff, Media, Mention,
+    MentionTarget as ClientMentionTarget, TimelineItem, apply_diffs,
 };
 use photon_api::capabilities::{CanEdit, CanRedact};
+use photon_api::drafts::MentionTarget;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::timeline::{
     EditFailed, FileToSend, MarkRead, OutgoingMessage, OutgoingStatus, SendFileFailed,
@@ -621,7 +623,10 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                 .mentions
                 .into_iter()
                 .map(|span| Mention {
-                    user_id: span.user.to_string(),
+                    target: match span.target {
+                        MentionTarget::User(user) => ClientMentionTarget::User(user.to_string()),
+                        MentionTarget::Room => ClientMentionTarget::Room,
+                    },
                     start: span.start,
                     end: span.end,
                 })

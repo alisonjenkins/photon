@@ -293,7 +293,7 @@ fn insert_pick(
         tracing::warn!("composer changed under the mention list; pick dropped");
         return;
     }
-    let Some(pick) = client.core().pick_mention(draft, &candidate.user) else {
+    let Some(pick) = client.core().pick_mention(draft, &candidate.target) else {
         // The core logs why.
         return;
     };

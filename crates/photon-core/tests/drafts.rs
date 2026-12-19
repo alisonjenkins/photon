@@ -6,7 +6,7 @@
 use elementium_client::fake::FakeClient;
 use photon_api::contract::drafts::{DraftsSubject, drafts_contract};
 use photon_api::drafts::{
-    DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionsVm,
+    DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionTarget, MentionsVm,
 };
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::{DraftId, Observable, UserId};
@@ -51,8 +51,8 @@ impl DraftsApi for Fake {
         self.0.mention_caret(s, id, caret)
     }
 
-    fn pick_mention(&self, id: &DraftId, user: &UserId) -> Option<MentionPick> {
-        self.0.pick_mention(id, user)
+    fn pick_mention(&self, id: &DraftId, target: &MentionTarget) -> Option<MentionPick> {
+        self.0.pick_mention(id, target)
     }
 
     fn outgoing_mentions(&self, id: &DraftId) -> Vec<MentionSpan> {
@@ -146,7 +146,7 @@ fn a_mention_may_sit_beside_another() {
             DraftEdit::Mention(MentionSpan {
                 start,
                 end,
-                user: core.user(who),
+                target: MentionTarget::User(core.user(who)),
             }),
         )
         .expect("mention");
