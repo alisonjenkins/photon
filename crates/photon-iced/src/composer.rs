@@ -654,7 +654,10 @@ mod tests {
     fn enter_sends_and_shift_enter_breaks_the_line() {
         let enter = Key::Named(Named::Enter);
         assert_eq!(
-            composer_keys(press(enter.clone(), Modifiers::empty()), KeyState::default()),
+            composer_keys(
+                press(enter.clone(), Modifiers::empty()),
+                KeyState::default()
+            ),
             Some(Binding::Custom(Message::Composer(ComposerMsg::Send)))
         );
         assert_eq!(
@@ -662,12 +665,18 @@ mod tests {
             Some(Binding::Enter)
         );
         assert_eq!(
-            composer_keys(press(Key::Named(Named::Tab), Modifiers::empty()), KeyState::default()),
+            composer_keys(
+                press(Key::Named(Named::Tab), Modifiers::empty()),
+                KeyState::default()
+            ),
             None,
             "Tab is left for the focus to move"
         );
         assert_eq!(
-            composer_keys(press(Key::Named(Named::Enter), Modifiers::CTRL), KeyState::default()),
+            composer_keys(
+                press(Key::Named(Named::Enter), Modifiers::CTRL),
+                KeyState::default()
+            ),
             Some(Binding::Enter),
             "only a bare Enter sends"
         );
@@ -944,7 +953,10 @@ mod tests {
         area.edit_sent(&room, &EventId::new("$b"));
         assert!(area.editing().is_some(), "another edit ended this one");
         area.edit_sent(&DraftId::StartDmUser, &EventId::new("$a"));
-        assert!(area.editing().is_some(), "another draft's edit ended this one");
+        assert!(
+            area.editing().is_some(),
+            "another draft's edit ended this one"
+        );
         area.edit_sent(&room, &EventId::new("$a"));
         assert_eq!(area.editing(), None);
     }
@@ -955,7 +967,10 @@ mod tests {
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let _ = area.start_edit(editing("$a"), "lunch at 12?");
         let mut ui = iced_test::simulator(area.view());
-        assert!(ui.find("Editing: lunch at 12?").is_ok(), "the edit is not named");
+        assert!(
+            ui.find("Editing: lunch at 12?").is_ok(),
+            "the edit is not named"
+        );
         assert!(ui.click("Cancel edit").is_ok(), "no way to cancel the edit");
         assert_eq!(
             ui.into_messages().collect::<Vec<_>>(),

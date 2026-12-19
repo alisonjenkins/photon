@@ -216,13 +216,23 @@ fn editing_an_own_message_sends_the_new_text_in_its_place() {
     send(&mut shell, Message::CoreChanged);
 
     assert!(shows(&shell, "lunch at 1?"), "the new text is not shown");
-    assert!(shows(&shell, "(edited)"), "the message is not marked edited");
-    assert!(!shows(&shell, "lunch at 12?"), "the old text is still shown");
+    assert!(
+        shows(&shell, "(edited)"),
+        "the message is not marked edited"
+    );
+    assert!(
+        !shows(&shell, "lunch at 12?"),
+        "the old text is still shown"
+    );
     assert!(
         !shows(&shell, "Editing: lunch at 12?"),
         "the edit outlived its send"
     );
-    assert_eq!(shell_composer_text(&mut shell), "", "the field kept the text");
+    assert_eq!(
+        shell_composer_text(&mut shell),
+        "",
+        "the field kept the text"
+    );
 }
 
 #[test]
@@ -238,7 +248,11 @@ fn up_in_the_empty_field_edits_the_last_message_and_escape_drops_it() {
 
     send(&mut shell, Message::Composer(ComposerMsg::CancelEdit));
     assert!(!shows(&shell, "Editing: lunch at 12?"), "the edit stayed");
-    assert_eq!(shell_composer_text(&mut shell), "", "the field kept the text");
+    assert_eq!(
+        shell_composer_text(&mut shell),
+        "",
+        "the field kept the text"
+    );
     send(&mut shell, Message::Composer(ComposerMsg::Send));
     send(&mut shell, Message::CoreChanged);
     assert!(
