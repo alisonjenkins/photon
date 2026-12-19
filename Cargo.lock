@@ -9362,6 +9362,7 @@ dependencies = [
  "photon-api",
  "photon-core",
  "photon-native",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
