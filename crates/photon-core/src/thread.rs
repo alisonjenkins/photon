@@ -102,12 +102,6 @@ impl ThreadShared {
         self.lock().items.clone()
     }
 
-    /// The thread open now, if any.
-    #[must_use]
-    pub fn open(&self) -> Option<ThreadRef> {
-        self.lock().open.clone()
-    }
-
     /// Start showing `thread`, in place of any open thread, while the client opens it.
     pub fn begin(&self, thread: ThreadRef) -> Opening {
         let mut state = self.lock();

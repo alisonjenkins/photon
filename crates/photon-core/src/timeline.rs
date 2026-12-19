@@ -746,9 +746,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
 
     #[tracing::instrument(name = "timeline.close_thread", skip(self))]
     fn close_thread(&self) {
-        if self.thread.open().is_some() {
-            self.port.close_thread();
-        }
+        self.port.close_thread();
         self.thread.close();
     }
 
