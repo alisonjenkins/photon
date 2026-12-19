@@ -13,7 +13,7 @@ use photon_core::passphrase::VaultPort;
 use photon_core::{Core, FakeCore, FakePort};
 use photon_iced::shell::{Message, Shell};
 use photon_iced::vault_gate::{GateField, GateMsg};
-use support::{client, click, room, run, send, shows};
+use support::{click, client, room, run, send, shows};
 
 const GENERAL: &str = "!general:example.org";
 const PASSPHRASE: &str = "invented passphrase words";
@@ -77,10 +77,7 @@ fn saved_client() -> elementium_client::fake::FakeClient {
     client
 }
 
-fn restoring(
-    client: elementium_client::fake::FakeClient,
-    vault: &FakeVault,
-) -> Shell<FakeCore> {
+fn restoring(client: elementium_client::fake::FakeClient, vault: &FakeVault) -> Shell<FakeCore> {
     let (core, signed_out) = Core::new(FakePort::new(client));
     let core = core.with_vault(Arc::new(vault.clone()));
     let (mut shell, task) = Shell::restoring(Arc::new(core), signed_out);
@@ -104,7 +101,10 @@ fn the_first_run_chooses_a_passphrase_then_shows_the_sign_in_form() {
     click(&mut shell, "Save passphrase");
 
     assert!(!shows(&shell, "Choose a passphrase"));
-    assert!(shows(&shell, "Sign in"), "nothing was saved, so the form shows");
+    assert!(
+        shows(&shell, "Sign in"),
+        "nothing was saved, so the form shows"
+    );
     assert_eq!(vault.0.lock().unwrap().saved.as_deref(), Some(PASSPHRASE));
 }
 
@@ -137,7 +137,10 @@ fn the_right_passphrase_unlocks_and_restores_the_saved_session() {
     send(&mut shell, Message::CoreChanged);
 
     assert!(!shows(&shell, "Enter your passphrase"));
-    assert!(shows(&shell, "General"), "the saved session was not restored");
+    assert!(
+        shows(&shell, "General"),
+        "the saved session was not restored"
+    );
 }
 
 #[test]
