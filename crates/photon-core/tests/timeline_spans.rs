@@ -10,6 +10,7 @@ mod support;
 
 use elementium_observability_test::LogCapture;
 use photon_api::Millis;
+use photon_api::drafts::{DraftEdit, DraftsApi};
 use photon_api::timeline::{MarkRead, OutgoingMessage, TimelineApi};
 use photon_core::client_port::RoomsPort;
 use support::{
@@ -44,7 +45,10 @@ fn every_method_runs_in_its_own_span_and_none_shows_message_text() {
         panic!("a receipt was due");
     };
     block_on(receipt);
-    block_on(core.set_typing(true));
+    let draft = core.composer_draft_id(room, None);
+    core.edit_draft(&draft, DraftEdit::ReplaceAll(SECRET_BODY.to_owned()))
+        .expect("the draft takes the text");
+    block_on(core.notice_typing(&draft, Millis(0)).expect("a typing notice is due"));
 
     for name in [
         "timeline.show_room",
@@ -54,7 +58,7 @@ fn every_method_runs_in_its_own_span_and_none_shows_message_text() {
         "timeline.load_older",
         "timeline.mark_read",
         "timeline.send_receipt",
-        "timeline.set_typing",
+        "timeline.notice_typing",
     ] {
         assert!(
             capture.find_span(name).is_some(),
