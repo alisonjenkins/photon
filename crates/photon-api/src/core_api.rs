@@ -349,6 +349,14 @@ mod tests {
         }
         fn set_microphone_muted(&self, _: &crate::calls::Call<crate::calls::Joined>, _: bool) {}
         fn set_camera_on(&self, _: &crate::calls::Call<crate::calls::Joined>, _: bool) {}
+        fn list_devices(&self, _: &crate::calls::Call<crate::calls::Joined>) {}
+        fn choose_device(
+            &self,
+            _: &crate::calls::Call<crate::calls::Joined>,
+            _: crate::calls::DeviceKind,
+            _: Option<std::sync::Arc<str>>,
+        ) {
+        }
         fn set_participant_volume(
             &self,
             _: &crate::calls::Call<crate::calls::Joined>,

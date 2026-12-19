@@ -372,6 +372,14 @@ impl CallApi for Gui {
     ) {
     }
     fn set_camera_on(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>, _: bool) {}
+    fn list_devices(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) {}
+    fn choose_device(
+        &self,
+        _: &photon_api::calls::Call<photon_api::calls::Joined>,
+        _: photon_api::calls::DeviceKind,
+        _: Option<std::sync::Arc<str>>,
+    ) {
+    }
     fn set_participant_volume(
         &self,
         _: &photon_api::calls::Call<photon_api::calls::Joined>,
