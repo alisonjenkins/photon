@@ -49,5 +49,11 @@ pub fn layer<'a>(
             .style(|_| iced::widget::container::background(Color::from_rgba(0.0, 0.0, 0.0, 0.5))),
     )
     .on_press(Message::Cards(CardsMsg::Dismiss));
-    stack![base, opaque(dim), center(opaque(card)).padding(32)].into()
+    // Behind the card nothing takes focus, so Tab stays on the card.
+    stack![
+        crate::inert::inert(base),
+        opaque(dim),
+        center(opaque(card)).padding(32)
+    ]
+    .into()
 }

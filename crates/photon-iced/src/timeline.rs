@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use iced::Element;
 use iced::widget::{button, column, mouse_area, row, scrollable, text};
-use photon_api::EventId;
+use photon_api::{EventId, UserId};
 use photon_api::frontend::TimelineView;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineVm};
@@ -132,7 +132,7 @@ impl RowParts for RowLines<'_> {
         self.push(text(day.to_owned()).size(12));
     }
 
-    fn header(&mut self, sender: &str, time: &str) {
+    fn header(&mut self, sender: &str, _sender_id: &UserId, time: &str) {
         self.push(
             row![
                 text(sender.to_owned()).size(14),
@@ -235,6 +235,7 @@ mod tests {
             id: Arc::from("a"),
             event_id: None,
             sender: Arc::from("Alice"),
+            sender_id: photon_api::UserId::new("@alice:example.org"),
             time: Arc::from("09:30"),
             body: Arc::from("hello"),
             status: None,

@@ -16,6 +16,7 @@ use crate::drafts::DraftVm;
 use crate::encryption::EncryptionVm;
 use crate::frames::{FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture};
 use crate::keymap::KeymapVm;
+use crate::profiles::ProfileCardVm;
 use crate::rooms::{RoomRow, RoomsVm};
 use crate::session::SessionVm;
 use crate::settings::SettingsVm;
@@ -253,6 +254,21 @@ impl<R: Reason> KeymapView for Unsupported<R> {
     fn show_keymap(&mut self, _: &KeymapVm) {}
 }
 
+/// A person's profile card (spec 018).
+pub trait ProfileView {
+    /// False only on [`Unsupported`]; the core hides the feature when it is false.
+    const SUPPORTED: bool = true;
+
+    /// Show the open card, or close it when `None`.
+    fn show_profile(&mut self, card: Option<&ProfileCardVm>);
+}
+
+impl<R: Reason> ProfileView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_profile(&mut self, _: Option<&ProfileCardVm>) {}
+}
+
 macro_rules! unsupported_views {
     ($($name:ident),+ $(,)?) => {$(
         impl<R: Reason> $name for Unsupported<R> {
@@ -276,6 +292,7 @@ pub trait Frontend {
     type Settings: SettingsView;
     type Notifications: NotificationView;
     type Keymap: KeymapView;
+    type Profile: ProfileView;
 
     fn sign_in(&mut self) -> &mut Self::SignIn;
     fn room_list(&mut self) -> &mut Self::RoomList;
@@ -287,6 +304,7 @@ pub trait Frontend {
     fn settings(&mut self) -> &mut Self::Settings;
     fn notifications(&mut self) -> &mut Self::Notifications;
     fn keymap(&mut self) -> &mut Self::Keymap;
+    fn profile(&mut self) -> &mut Self::Profile;
 
     /// Where this GUI's user asks for `action`. The match must name every [`UserAction`]
     /// (the GUI crates deny `clippy::wildcard_enum_match_arm`), so a new action fails to
@@ -326,6 +344,7 @@ mod tests {
             <U as SettingsView>::SUPPORTED,
             <U as NotificationView>::SUPPORTED,
             <U as KeymapView>::SUPPORTED,
+            <U as ProfileView>::SUPPORTED,
         ];
         assert!(all.iter().all(|supported| !supported), "{all:?}");
     }
@@ -396,6 +415,7 @@ mod tests {
         type Settings = Unsupported<NotYetBuilt>;
         type Notifications = Unsupported<NotYetBuilt>;
         type Keymap = Unsupported<NotYetBuilt>;
+        type Profile = Unsupported<NotYetBuilt>;
 
         unsupported_accessors!(
             sign_in: SignIn,
@@ -406,7 +426,8 @@ mod tests {
             screen_share: ScreenShare,
             settings: Settings,
             notifications: Notifications,
-            keymap: Keymap
+            keymap: Keymap,
+            profile: Profile
         );
 
         fn call(&mut self) -> &mut RealCall {

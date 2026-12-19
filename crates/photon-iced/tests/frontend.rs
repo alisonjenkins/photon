@@ -65,7 +65,8 @@ fn only_the_built_areas_say_so() {
             "composer",
             "encryption",
             "call",
-            "settings"
+            "settings",
+            "notifications"
         ],
         "the built areas changed"
     );

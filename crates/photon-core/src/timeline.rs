@@ -11,15 +11,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use elementium_client::{
-    EventRef, ItemBody, ListDiff, Mention, MentionTarget as ClientMentionTarget, TimelineItem,
-    apply_diffs,
+    EventRef, ItemBody, ItemContent, ListDiff, Media, Mention,
+    MentionTarget as ClientMentionTarget, TimelineItem, apply_diffs,
 };
 use photon_api::capabilities::CanRedact;
 use photon_api::drafts::MentionTarget;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::timeline::{
-    MarkRead, OutgoingMessage, OutgoingStatus, TimelineApi, TimelineError, TimelineFailure,
-    TimelineVm,
+    FileToSend, MarkRead, OutgoingMessage, OutgoingStatus, SendFileFailed, TimelineApi,
+    TimelineError, TimelineFailure, TimelineVm,
 };
 use photon_api::{EventId, Millis, Observable, RoomId, UserId};
 use tracing::Instrument;
@@ -191,6 +191,23 @@ impl TimelineShared {
     #[must_use]
     pub fn items(&self) -> Vec<TimelineItem> {
         self.lock().items.clone()
+    }
+
+    /// The media of the open room's picture or file named `key`, with the sender's thumbnail
+    /// and the encryption details a bare key lacks.
+    #[must_use]
+    pub fn media_for(&self, key: &str) -> Option<Media> {
+        self.lock().items.iter().find_map(|item| match &item.body {
+            ItemBody::Event(event) => match &event.content {
+                ItemContent::Image { media, .. } | ItemContent::File { media, .. }
+                    if media.key() == key =>
+                {
+                    Some(media.clone())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
     }
 
     /// Whether the open timeline has had its first `Reset`.
@@ -626,6 +643,32 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             async move { shared.older_done(&showing, loading.await, &port) }
                 .instrument(tracing::info_span!("timeline.load_older")),
         ))
+    }
+
+    fn send_file(
+        &self,
+        _session: &Session<SignedIn>,
+        file: FileToSend,
+    ) -> BoxFuture<Result<(), SendFileFailed>> {
+        let Some(showing) = self.timeline.open() else {
+            return Box::pin(std::future::ready(Err(SendFileFailed::NoRoomOpen)));
+        };
+        tracing::debug!(bytes = file.bytes.len(), "sending a file");
+        let sent = self.port.send_file(
+            showing.room.clone(),
+            file.thread_root.map(|id| id.to_string()),
+            file.filename,
+            file.bytes,
+        );
+        Box::pin(
+            async move {
+                sent.await.map_err(|error| {
+                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "file not sent");
+                    SendFileFailed::Failed
+                })
+            }
+            .instrument(tracing::info_span!("timeline.send_file")),
+        )
     }
 
     fn redact(

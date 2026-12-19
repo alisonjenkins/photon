@@ -117,6 +117,9 @@ user_actions! {
     ToggleWatchChat,
     /// Set how loud one participant is, for the user only.
     SetParticipantVolume,
+    // People.
+    /// Open a person's profile card from their name or picture.
+    OpenProfile,
     // Encryption.
     /// Start verifying this device or another user.
     StartVerification,

@@ -86,6 +86,27 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::expect_used)]
+    fn the_card_names_the_invited_room() {
+        let rows = [
+            RoomRow::new(RoomId::new("!other:example.org"), "Other"),
+            RoomRow {
+                membership: Membership::Invited,
+                ..RoomRow::new(RoomId::new("!a:example.org"), "Book club")
+            },
+        ];
+        let state = invited(true);
+        let card = super::card(&rows, &state).expect("an open invite has a card");
+        let mut ui = iced_test::simulator(card);
+
+        assert!(
+            ui.find("Book club").is_ok(),
+            "the card does not name the room"
+        );
+        assert!(ui.find("Other").is_err(), "the card names another room");
+    }
+
+    #[test]
     fn a_joined_invite_is_opened() {
         assert_eq!(
             joined(&[row(Membership::Joined)], &invited(true)),

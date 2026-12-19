@@ -84,6 +84,8 @@ pub enum FocusStop {
     ImageViewer,
     /// The settings screen, while it is open: it moves the keyboard over its pages itself.
     Settings,
+    /// A person's profile card, while it is open: Escape closes it.
+    Profile,
 }
 
 impl FocusStop {
@@ -176,7 +178,8 @@ impl FocusStop {
             | Self::EmojiPicker
             | Self::FollowTab
             | Self::ImageViewer
-            | Self::Settings => None,
+            | Self::Settings
+            | Self::Profile => None,
         }
     }
 
@@ -259,6 +262,8 @@ pub struct OpenPanels {
     pub image_viewer: bool,
     /// The settings screen. While it is open it is the only thing that takes keys.
     pub settings: bool,
+    /// A person's profile card. While it is open it is the only thing that takes keys.
+    pub profile: bool,
     /// A call has taken the room list's side of the screen, so Tab and Escape pass it by.
     pub room_list_hidden: bool,
     /// The call bar shows its "Follow tab" button.
@@ -343,6 +348,9 @@ pub fn stops_with(signed_in: bool, room_open: bool, panels: OpenPanels) -> Vec<F
     }
     if signed_in && panels.settings {
         return vec![FocusStop::Settings];
+    }
+    if signed_in && panels.profile {
+        return vec![FocusStop::Profile];
     }
     let mut all = stops(signed_in, room_open).to_vec();
     if panels.room_list_hidden {
