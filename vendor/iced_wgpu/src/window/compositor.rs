@@ -165,12 +165,8 @@ impl Compositor {
             ..limits
         });
 
-        // Request SHADER_F16 only if the adapter supports it (e.g., not available in WebGL2)
-        let required_features = if adapter.features().contains(wgpu::Features::SHADER_F16) {
-            wgpu::Features::SHADER_F16
-        } else {
-            wgpu::Features::empty()
-        };
+        // Photon change: request every optional feature the adapter has, not only SHADER_F16.
+        let required_features = optional_features(adapter.features());
 
         let mut errors = Vec::new();
 
@@ -442,5 +438,60 @@ pub fn present_mode_from_env() -> Option<wgpu::PresentMode> {
         "fifo_relaxed" => Some(wgpu::PresentMode::FifoRelaxed),
         "mailbox" => Some(wgpu::PresentMode::Mailbox),
         _ => None,
+    }
+}
+
+/// The device features the compositor requests, out of those the adapter offers.
+///
+/// Each one is requested only when the adapter has it, so a device is still created on an
+/// adapter without them:
+///
+/// - `SHADER_F16`, which is not available in WebGL2.
+/// - `VULKAN_EXTERNAL_MEMORY_DMA_BUF`, so that a `shader` widget can import a DMA-BUF
+///   (a decoded video frame, a screen capture) as a texture through `wgpu-hal`, without
+///   copying it through the CPU.
+// Photon change (vendor/README.md): iced asks for SHADER_F16 only.
+fn optional_features(adapter: wgpu::Features) -> wgpu::Features {
+    let wanted = wgpu::Features::SHADER_F16 | wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF;
+
+    adapter & wanted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::optional_features;
+
+    #[test]
+    fn an_adapter_without_optional_features_gets_none() {
+        let adapter = wgpu::Features::TIMESTAMP_QUERY;
+
+        assert_eq!(optional_features(adapter), wgpu::Features::empty());
+    }
+
+    #[test]
+    fn shader_f16_is_requested_when_the_adapter_has_it() {
+        let adapter = wgpu::Features::SHADER_F16 | wgpu::Features::TIMESTAMP_QUERY;
+
+        assert_eq!(optional_features(adapter), wgpu::Features::SHADER_F16);
+    }
+
+    #[test]
+    fn dma_buf_import_is_requested_when_the_adapter_has_it() {
+        let adapter = wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF;
+
+        assert_eq!(
+            optional_features(adapter),
+            wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF
+        );
+    }
+
+    #[test]
+    fn both_are_requested_together() {
+        let adapter = wgpu::Features::all();
+
+        assert_eq!(
+            optional_features(adapter),
+            wgpu::Features::SHADER_F16 | wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF
+        );
     }
 }
