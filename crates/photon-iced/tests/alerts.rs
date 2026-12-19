@@ -200,3 +200,13 @@ fn without_a_platform_notices_and_sounds_are_dropped_quietly() {
     send(&mut shell, Message::CoreChanged);
     assert!(shows(&shell, "General"), "the shell stopped drawing");
 }
+
+#[test]
+fn debug_says_which_back_ends_are_there() {
+    let desktop = Arc::new(Desktop::default());
+    let shown = format!("{:?}", alerts(&desktop));
+    assert!(shown.contains("notifier: true"), "{shown}");
+    assert!(shown.contains("sounds: true"), "{shown}");
+    let none = format!("{:?}", Alerts::default());
+    assert!(none.contains("notifier: false"), "{none}");
+}
