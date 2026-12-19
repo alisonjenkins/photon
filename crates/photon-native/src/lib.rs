@@ -14,6 +14,8 @@ pub mod files;
 pub mod native_encoders;
 pub mod notify;
 #[cfg(target_os = "linux")]
+pub mod obs;
+#[cfg(target_os = "linux")]
 pub mod real;
 #[cfg(target_os = "linux")]
 pub mod screen;

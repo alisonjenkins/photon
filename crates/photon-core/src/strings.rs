@@ -2,6 +2,12 @@
 
 use photon_api::strings::MessageId;
 
+/// What to check when no graphics adapter is usable: short lines, one idea each.
+const NO_GPU_ADAPTER_HELP: &str = "Photon draws everything on the graphics card, and this device offers none it can use.\n\
+     Check that your graphics driver is installed and up to date.\n\
+     On Linux, check that a Vulkan driver is present: run `vulkaninfo`.\n\
+     The log file lists what was probed.";
+
 /// The English text for `id`.
 #[must_use]
 pub const fn text(id: MessageId) -> &'static str {
@@ -86,6 +92,14 @@ pub const fn text(id: MessageId) -> &'static str {
         }
         MessageId::KeyOrPassphrase => "Recovery key or passphrase",
         MessageId::PassphraseOptional => "Passphrase (optional)",
+        // The call bar and start-up.
+        _ => later_text(id),
+    }
+}
+
+/// The text of the call bar and of start-up, so that `text` stays short enough to read.
+const fn later_text(id: MessageId) -> &'static str {
+    match id {
         MessageId::MicOn => "Mic on",
         MessageId::MicOff => "Mic off",
         MessageId::CameraOn => "Camera on",
@@ -104,6 +118,10 @@ pub const fn text(id: MessageId) -> &'static str {
         MessageId::BackToCall => "Back to call",
         MessageId::StartCall => "Start call",
         MessageId::JoinCall => "Join call",
+        MessageId::NoGpuAdapter => "No usable graphics adapter was found",
+        MessageId::NoGpuAdapterHelp => NO_GPU_ADAPTER_HELP,
+        // `text` answers every other id itself; the pins test that none is blank.
+        _ => "",
     }
 }
 
@@ -112,7 +130,7 @@ mod tests {
     use super::{MessageId, text};
 
     /// What each id said in the views before the table moved here.
-    const PINNED: [(MessageId, &str); 90] = [
+    const PINNED: [(MessageId, &str); 92] = [
         (MessageId::SignInTitle, "Sign in to Matrix"),
         (MessageId::SignInServer, "Server"),
         (MessageId::SignInUserName, "User name"),
@@ -242,6 +260,17 @@ mod tests {
         (MessageId::BackToCall, "Back to call"),
         (MessageId::StartCall, "Start call"),
         (MessageId::JoinCall, "Join call"),
+        (
+            MessageId::NoGpuAdapter,
+            "No usable graphics adapter was found",
+        ),
+        (
+            MessageId::NoGpuAdapterHelp,
+            "Photon draws everything on the graphics card, and this device offers none it can use.\n\
+             Check that your graphics driver is installed and up to date.\n\
+             On Linux, check that a Vulkan driver is present: run `vulkaninfo`.\n\
+             The log file lists what was probed.",
+        ),
     ];
 
     #[test]
@@ -271,6 +300,16 @@ mod tests {
                 "{id:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_no_adapter_help_says_what_to_check_one_idea_per_line() {
+        let help = text(MessageId::NoGpuAdapterHelp);
+        for word in ["graphics", "driver", "Vulkan"] {
+            assert!(help.contains(word), "{help}");
+        }
+        assert_eq!(help.lines().count(), 4, "{help}");
+        assert!(help.lines().all(|line| line == line.trim()), "{help}");
     }
 
     #[test]

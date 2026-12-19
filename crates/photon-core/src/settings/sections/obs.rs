@@ -8,8 +8,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_api::events::CopyText;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use photon_api::share::{ObsEndpointVm, ObsKeyState};
 use serde::{Deserialize, Serialize};
 
+use crate::calls::CallShared;
 use crate::obs::keys::{self, StreamKeyStore};
 use crate::obs::{DEFAULT_PORT, ObsWhipConfig, ObsWhipShared, StreamKey};
 use crate::runtime::Spawner;
@@ -138,6 +140,22 @@ pub fn rows(prefs: ObsWhipPrefs, key: &ObsKey) -> Vec<Row> {
     ]
 }
 
+/// What the call's view model shows of the page: `None` while sharing from OBS is off. The key
+/// is never in it, only whether there is one.
+#[must_use]
+pub fn endpoint_of(prefs: ObsWhipPrefs, key: &ObsKey) -> Option<ObsEndpointVm> {
+    prefs.enabled.then(|| ObsEndpointVm {
+        server: server_url(prefs.port),
+        key: match (&key.key, &key.problem) {
+            (Some(_), _) => ObsKeyState::Ready,
+            (None, Some(problem)) => ObsKeyState::Missing {
+                reason: problem.clone(),
+            },
+            (None, None) => ObsKeyState::Making,
+        },
+    })
+}
+
 /// Where the key is kept and the runtime that reads it, once the frontend has handed them in.
 struct KeyPlace {
     store: Arc<dyn StreamKeyStore>,
@@ -152,6 +170,8 @@ pub struct ObsPage {
     key: Mutex<ObsKey>,
     place: Mutex<Option<KeyPlace>>,
     shared: ObsWhipShared,
+    /// The call service told where OBS is pointed at each change.
+    calls: Mutex<Option<Arc<CallShared>>>,
 }
 
 impl std::fmt::Debug for ObsPage {
@@ -172,6 +192,7 @@ impl ObsPage {
             key: Mutex::new(ObsKey::default()),
             place: Mutex::new(None),
             shared: ObsWhipShared::default(),
+            calls: Mutex::new(None),
         };
         page.show(&page.lock_key());
         page
@@ -181,6 +202,14 @@ impl ObsPage {
     pub fn use_settings(&self, settings: Arc<SettingsService>) {
         settings.keep::<ObsWhipPrefs>();
         *self.settings.lock().unwrap_or_else(PoisonError::into_inner) = settings;
+        let key = self.lock_key();
+        self.show(&key);
+        drop(key);
+    }
+
+    /// Tell `calls` where OBS is pointed, now and at each change.
+    pub fn use_calls(&self, calls: Arc<CallShared>) {
+        *self.calls.lock().unwrap_or_else(PoisonError::into_inner) = Some(calls);
         let key = self.lock_key();
         self.show(&key);
         drop(key);
@@ -321,6 +350,14 @@ impl ObsPage {
             port: prefs.port,
             key: key.key.clone(),
         });
+        let calls = self
+            .calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(calls) = calls {
+            calls.show_obs(endpoint_of(prefs, key));
+        }
     }
 }
 
@@ -357,6 +394,67 @@ mod tests {
             key: Some(StreamKey::from_secret(secret.to_owned())),
             problem: None,
         }
+    }
+
+    #[test]
+    fn the_endpoint_is_off_with_the_page_and_never_holds_the_key() {
+        let prefs = ObsWhipPrefs::default();
+        assert_eq!(
+            endpoint_of(
+                ObsWhipPrefs {
+                    enabled: false,
+                    ..prefs
+                },
+                &key("s3cret")
+            ),
+            None
+        );
+        let shown = endpoint_of(prefs, &key("s3cret"));
+        assert_eq!(
+            shown.as_ref().map(|e| e.key.clone()),
+            Some(ObsKeyState::Ready)
+        );
+        assert_eq!(
+            shown.as_ref().map(|e| e.server.as_str()),
+            Some("http://127.0.0.1:8189/whip")
+        );
+        assert!(!format!("{shown:?}").contains("s3cret"));
+    }
+
+    #[test]
+    fn the_endpoint_says_when_the_key_is_being_made_or_cannot_be() {
+        let prefs = ObsWhipPrefs::default();
+        let state = |key: &ObsKey| endpoint_of(prefs, key).map(|e| e.key);
+        assert_eq!(state(&ObsKey::default()), Some(ObsKeyState::Making));
+        let missing = ObsKey {
+            key: None,
+            problem: Some("no store".to_owned()),
+        };
+        assert_eq!(
+            state(&missing),
+            Some(ObsKeyState::Missing {
+                reason: "no store".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn a_page_tells_the_calls_where_obs_is_pointed() {
+        let calls = Arc::new(CallShared::new());
+        let page = page();
+        page.use_calls(Arc::clone(&calls));
+        let shown = calls.vm().snapshot().obs_endpoint.clone();
+        assert_eq!(shown.map(|e| e.key), Some(ObsKeyState::Making));
+        page.set_key(key("s3cret"));
+        assert_eq!(
+            calls
+                .vm()
+                .snapshot()
+                .obs_endpoint
+                .as_ref()
+                .map(|e| e.key.clone()),
+            Some(ObsKeyState::Ready)
+        );
     }
 
     fn row<'a>(rows: &'a [Row], id: &str) -> Option<&'a Row> {
