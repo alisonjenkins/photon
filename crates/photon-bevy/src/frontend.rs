@@ -9,6 +9,7 @@ use photon_api::Frontend;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::calls::CallVm;
 use photon_api::keymap::Action as Chord;
+use photon_api::profiles::ProfileCardVm;
 use photon_api::rooms::{RoomRow, RoomsVm};
 use photon_api::settings::Page;
 
@@ -17,6 +18,7 @@ use crate::notifications::NotificationsPanel;
 use crate::share::panel::ScreenSharePanel;
 use crate::ui::composer::ComposerPanel;
 use crate::ui::keymap::panel::KeymapPanel;
+use crate::ui::profile::ProfilePanel;
 use crate::ui::recovery::EncryptionPanel;
 use crate::ui::room_list::RoomListPanel;
 use crate::ui::settings::SettingsPanel;
@@ -36,6 +38,7 @@ pub struct BevyFrontend {
     settings: SettingsPanel,
     notifications: NotificationsPanel,
     keymap: KeymapPanel,
+    profile: ProfilePanel,
 }
 
 impl BevyFrontend {
@@ -52,6 +55,7 @@ impl BevyFrontend {
             settings: SettingsPanel::new(),
             notifications: NotificationsPanel,
             keymap: KeymapPanel::new(),
+            profile: ProfilePanel::new(),
         }
     }
 
@@ -71,6 +75,34 @@ impl BevyFrontend {
     #[must_use]
     pub const fn shown_settings(&self) -> &SettingsPanel {
         &self.settings
+    }
+
+    /// The profile card as the core last showed it; `None` while none is open.
+    #[must_use]
+    pub const fn shown_profile(&self) -> Option<&ProfileCardVm> {
+        self.profile.card()
+    }
+}
+
+/// The profile card as the core last showed it, for a system that draws from it.
+#[derive(SystemParam)]
+pub struct ShownProfile<'w, 's> {
+    gui: Res<'w, BevyFrontend>,
+    seen: Local<'s, Option<u64>>,
+}
+
+impl ShownProfile<'_, '_> {
+    #[must_use]
+    pub fn card(&self) -> Option<&ProfileCardVm> {
+        self.gui.profile.card()
+    }
+
+    /// Whether the card changed since this system last asked; true on its first ask.
+    pub fn changed(&mut self) -> bool {
+        let now = Some(self.gui.profile.generation());
+        let changed = *self.seen != now;
+        *self.seen = now;
+        changed
     }
 }
 
@@ -168,6 +200,7 @@ impl Frontend for BevyFrontend {
     type Settings = SettingsPanel;
     type Notifications = NotificationsPanel;
     type Keymap = KeymapPanel;
+    type Profile = ProfilePanel;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -207,6 +240,10 @@ impl Frontend for BevyFrontend {
 
     fn keymap(&mut self) -> &mut Self::Keymap {
         &mut self.keymap
+    }
+
+    fn profile(&mut self) -> &mut Self::Profile {
+        &mut self.profile
     }
 
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
@@ -257,6 +294,7 @@ impl Frontend for BevyFrontend {
                 ControlId::new("call.tile_menu"),
                 ControlId::new("call.tile_menu.volume"),
             ),
+            UserAction::OpenProfile => control("timeline.sender"),
             UserAction::StartVerification => WayIn::Shortcut(Chord::VerifyDevice),
             UserAction::AnswerVerification => control("verification.answer"),
             UserAction::SetUpRecovery => WayIn::Shortcut(Chord::Recovery),
@@ -307,8 +345,8 @@ mod way_in_tests {
 #[cfg(test)]
 mod tests {
     use photon_api::frontend::{
-        CallView, ComposerView, EncryptionView, KeymapView, NotificationView, RoomListView,
-        ScreenShareView, SettingsView, SignInView, TimelineView,
+        CallView, ComposerView, EncryptionView, KeymapView, NotificationView, ProfileView,
+        RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView,
     };
 
     use super::*;
@@ -332,6 +370,7 @@ mod tests {
                 <F::Notifications as NotificationView>::SUPPORTED,
             ),
             ("keymap", <F::Keymap as KeymapView>::SUPPORTED),
+            ("profile", <F::Profile as ProfileView>::SUPPORTED),
         ]
         .into_iter()
         .filter_map(|(area, supported)| supported.then_some(area))
@@ -352,7 +391,8 @@ mod tests {
                 "screen_share",
                 "settings",
                 "notifications",
-                "keymap"
+                "keymap",
+                "profile",
             ]
         );
     }

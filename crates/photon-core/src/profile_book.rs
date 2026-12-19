@@ -80,6 +80,12 @@ impl ProfileBook {
         self.held.is_empty()
     }
 
+    /// The profile held for `user_id`, fresh or not, without counting as a look.
+    #[must_use]
+    pub fn peek(&self, user_id: &str) -> Option<Arc<Profile>> {
+        self.held.get(user_id)?.profile.clone()
+    }
+
     /// A card wants `user_id`'s profile at `now`.
     pub fn want(&mut self, user_id: &str, now: Instant) -> Want {
         self.looks = self.looks.wrapping_add(1);

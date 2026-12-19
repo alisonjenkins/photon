@@ -65,6 +65,13 @@ impl TimelineApi for Fake {
     fn load_older(&self) -> Option<BoxFuture<()>> {
         self.core.load_older()
     }
+    fn send_file(
+        &self,
+        session: &Session<SignedIn>,
+        file: photon_api::timeline::FileToSend,
+    ) -> BoxFuture<Result<(), photon_api::timeline::SendFileFailed>> {
+        self.core.send_file(session, file)
+    }
     fn redact(
         &self,
         session: &Session<SignedIn>,

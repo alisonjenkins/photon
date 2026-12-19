@@ -4,7 +4,10 @@
 use super::{Contract, Failures, expect_eq};
 use crate::Millis;
 use crate::session::{BoxFuture, Session, SignedIn};
-use crate::timeline::{MarkRead, OutgoingMessage, TimelineApi, TimelineError, TimelineRow};
+use crate::timeline::{
+    Attachment, FileToSend, MarkRead, OutgoingMessage, SendFileFailed, TimelineApi, TimelineError,
+    TimelineRow,
+};
 
 /// A core to test, plus what a suite needs that the contract cannot say: a way to run a
 /// future to the end and to arrange rooms at the client.
@@ -52,6 +55,8 @@ fn suite<C: TimelineSubject>() -> Contract<C> {
         .check("showing_no_room_forgets_the_rows", forgets_the_rows)
         .check("rows_carry_a_formatted_time", rows_carry_a_time)
         .check("a_sent_message_shows_as_a_row", send_shows_a_row)
+        .check("a_sent_file_shows_as_a_row", send_file_shows_a_row)
+        .check("a_file_needs_an_open_room", send_file_needs_a_room)
         .check("typing_names_are_published", typing_is_published)
         .check("a_receipt_is_sent_once_per_latest_event", receipt_once)
         .check("older_history_is_paged_in_front", older_in_front)
@@ -183,6 +188,42 @@ fn send_shows_a_row<C: TimelineSubject>(subject: &C) -> Result<(), String> {
     subject.pump();
     let vm = subject.timeline().snapshot();
     expect_eq("bodies", &bodies(&vm.rows), &vec!["one", "hello there"])
+}
+
+fn notes() -> FileToSend {
+    FileToSend {
+        filename: "notes.txt".to_owned(),
+        bytes: b"hello".to_vec(),
+        thread_root: None,
+    }
+}
+
+fn send_file_shows_a_row<C: TimelineSubject>(subject: &C) -> Result<(), String> {
+    show(subject, &["one"], &[]);
+    let session = subject.signed_in();
+    subject
+        .block_on(subject.send_file(&session, notes()))
+        .map_err(|error| format!("send_file failed: {error}"))?;
+    subject.pump();
+    let vm = subject.timeline().snapshot();
+    let names: Vec<&str> = vm
+        .rows
+        .iter()
+        .filter_map(|row| match &row.attachment {
+            Some(Attachment::File { name, .. }) => Some(&**name),
+            _ => None,
+        })
+        .collect();
+    expect_eq("files", &names, &vec!["notes.txt"])
+}
+
+fn send_file_needs_a_room<C: TimelineSubject>(subject: &C) -> Result<(), String> {
+    let session = subject.signed_in();
+    expect_eq(
+        "send_file",
+        &subject.block_on(subject.send_file(&session, notes())),
+        &Err(SendFileFailed::NoRoomOpen),
+    )
 }
 
 fn typing_is_published<C: TimelineSubject>(subject: &C) -> Result<(), String> {

@@ -16,6 +16,7 @@ use std::hash::BuildHasher;
 
 use bevy::prelude::*;
 use elementium_client::{ItemBody, ItemContent, Media, TimelineItem};
+use photon_api::UserId;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::rooms::RoomRow;
 use photon_api::timeline as core;
@@ -40,6 +41,8 @@ pub struct TimelineRow {
     /// The client's item id; stable while the item goes from local echo to sent.
     pub id: String,
     pub sender: String,
+    /// Who sent it, so a click on the name can open their profile; `None` for a notice.
+    pub sender_id: Option<UserId>,
     /// The sender's picture in this room, once their profile is known.
     pub avatar: Option<Media>,
     /// `HH:MM`, UTC.
@@ -291,8 +294,9 @@ impl RowParts for Mirror<'_> {
         self.row.day = Some(day.to_owned());
     }
 
-    fn header(&mut self, sender: &str, time: &str) {
+    fn header(&mut self, sender: &str, sender_id: &UserId, time: &str) {
         sender.clone_into(&mut self.row.sender);
+        self.row.sender_id = Some(sender_id.clone());
         time.clone_into(&mut self.row.time);
     }
 

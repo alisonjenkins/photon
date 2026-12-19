@@ -10,6 +10,8 @@ use crate::drafts::DraftsApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::keymap::KeymapApi;
+use crate::media::MediaApi;
+use crate::profiles::ProfilesApi;
 use crate::rooms::RoomsApi;
 use crate::session::SessionApi;
 use crate::settings::SettingsApi;
@@ -44,7 +46,9 @@ pub trait PhotonCore:
     + SoundsApi
     + StringsApi
     + KeymapApi
+    + MediaApi
     + EventsApi
+    + ProfilesApi
     + VaultApi
 {
 }
@@ -62,7 +66,9 @@ impl<T> PhotonCore for T where
         + SoundsApi
         + StringsApi
         + KeymapApi
+        + MediaApi
         + EventsApi
+        + ProfilesApi
         + VaultApi
 {
 }
@@ -193,6 +199,13 @@ mod tests {
         }
         fn load_older(&self) -> Option<BoxFuture<()>> {
             None
+        }
+        fn send_file(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::timeline::FileToSend,
+        ) -> BoxFuture<Result<(), crate::timeline::SendFileFailed>> {
+            unimplemented!()
         }
         fn redact(
             &self,
@@ -344,12 +357,51 @@ mod tests {
         }
     }
     impl SoundsApi for Fake {}
+    impl ProfilesApi for Fake {
+        fn profile_card(&self) -> &crate::Observable<Option<crate::profiles::ProfileCardVm>> {
+            unimplemented!()
+        }
+        fn open_profile(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::UserId,
+            _: Option<RoomId>,
+        ) -> Option<BoxFuture<()>> {
+            None
+        }
+        fn close_profile(&self) {}
+    }
     impl StringsApi for Fake {
         fn text(_: crate::strings::MessageId) -> &'static str {
             ""
         }
     }
     impl KeymapApi for Fake {}
+    impl MediaApi for Fake {
+        fn picture(
+            &self,
+            _: &crate::media::MediaKey,
+            _: crate::media::PictureSize,
+        ) -> crate::media::PictureRequest {
+            unimplemented!()
+        }
+        fn saving_line(&self, _: &str) -> String {
+            unimplemented!()
+        }
+        fn save_file(
+            &self,
+            _: &crate::media::MediaKey,
+            _: &str,
+        ) -> Result<
+            BoxFuture<Result<crate::media::SavedFile, crate::media::MediaFailed>>,
+            crate::media::MediaFailed,
+        > {
+            unimplemented!()
+        }
+        fn open_saved(&self, _: &crate::media::SavedFile) -> Result<(), crate::media::MediaFailed> {
+            unimplemented!()
+        }
+    }
     impl crate::vault::VaultApi for Fake {
         fn vault(&self) -> &crate::Observable<crate::vault::VaultVm> {
             unimplemented!()
