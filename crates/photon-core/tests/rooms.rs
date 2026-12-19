@@ -302,6 +302,66 @@ fn a_refused_create_says_why_and_keeps_nothing() {
 }
 
 #[test]
+fn blank_dialog_input_never_reaches_the_port() {
+    let client = seeded();
+    // Any request that reaches the port fails with this, not with the blank-input failure.
+    client.fail_always(Operation::CreateRoom, "the port was asked");
+    client.fail_always(Operation::StartDm, "the port was asked");
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+
+    for blank in ["", "   ", "\t\n"] {
+        let created = block_on(core.create_room(
+            &session,
+            NewRoom {
+                name: blank.to_owned(),
+                topic: "a topic".to_owned(),
+                ..NewRoom::default()
+            },
+        ));
+        assert_eq!(created, Err(RoomsFailure::MissingName), "name {blank:?}");
+        let started = block_on(core.start_dm(&session, blank.to_owned()));
+        assert_eq!(started, Err(RoomsFailure::MissingUserId), "user {blank:?}");
+    }
+    let vm = core.rooms().snapshot();
+    assert_eq!(vm.create.failure, Some(RoomsFailure::MissingName));
+    assert_eq!(vm.start_dm.failure, Some(RoomsFailure::MissingUserId));
+    assert!(!vm.create.busy && !vm.start_dm.busy);
+}
+
+#[test]
+fn dialog_input_reaches_the_port_trimmed() {
+    let (core, entry) = core_over(&seeded());
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+
+    let room = block_on(core.create_room(
+        &session,
+        NewRoom {
+            name: "  Planning \t".to_owned(),
+            ..NewRoom::default()
+        },
+    ))
+    .expect("the room is created");
+    let dm = block_on(core.start_dm(&session, format!("  {FRIEND} ")))
+        .expect("a padded user id still starts the chat");
+    for _ in 0..1000 {
+        core.poll_room_list(&session);
+        std::thread::yield_now();
+    }
+
+    let rows = core.room_list().snapshot();
+    let name = |id: &RoomId| {
+        rows.iter()
+            .find(|row| row.id == *id)
+            .map(|row| row.name.clone())
+    };
+    assert_eq!(name(&room).as_deref(), Some("Planning"));
+    assert_eq!(name(&dm).as_deref(), Some(FRIEND));
+}
+
+#[test]
 fn a_second_create_while_one_runs_is_ignored() {
     let (core, entry) = core_over(&seeded());
     let session = signed_in(&core, entry, USER, PASSWORD);

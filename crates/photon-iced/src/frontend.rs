@@ -125,7 +125,7 @@ impl IcedFrontend {
             sign_in: self.sign_in.view(),
             rail: self.rail.view(),
             rooms: self.room_list.view(),
-            timeline: column![self.timeline.view()]
+            timeline: column![self.open_room()]
                 .push(self.mentions.view().map(|list| list.map(Message::Mention)))
                 .into(),
             stage: self.call.view(),
@@ -149,6 +149,18 @@ impl IcedFrontend {
     /// The sync-lost banner, for the shell to feed.
     pub const fn banner_area(&mut self) -> &mut BannerArea {
         &mut self.banner
+    }
+
+    /// The open room: its invite card while it is an unanswered invite, else its timeline.
+    fn open_room(&self) -> Element<'_, Message> {
+        crate::invite::card(self.room_list.rows(), self.room_list.state())
+            .unwrap_or_else(|| self.timeline.view())
+    }
+
+    /// The room list, for what the shell does with its rows.
+    #[must_use]
+    pub const fn room_list_area(&self) -> &RoomListArea {
+        &self.room_list
     }
 
     /// The settings screen, for its own messages.

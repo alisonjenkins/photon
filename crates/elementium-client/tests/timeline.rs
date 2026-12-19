@@ -890,7 +890,10 @@ async fn send_during_an_outage(
         .await
         .expect("the send queue reports the failed send")
         .expect("the error channel is open");
-    assert!(error.is_recoverable, "a 500 is a passing failure: {error:?}");
+    assert!(
+        error.is_recoverable,
+        "a 500 is a passing failure: {error:?}"
+    );
     drop(outage);
 }
 
@@ -932,7 +935,11 @@ async fn messages_stuck_by_an_outage_are_sent_once_sync_is_back() {
         .up_to_n_times(1)
         .mount()
         .await;
-    server.mock_room_send().ok(event_id!("$second")).mount().await;
+    server
+        .mock_room_send()
+        .ok(event_id!("$second"))
+        .mount()
+        .await;
     handle.send_text("after it").await.expect("queued");
     status.send(SyncStatus::Running).expect("the watch listens");
 
@@ -1522,7 +1529,12 @@ async fn marking_read_moves_the_receipt_and_the_fully_read_marker_in_one_request
                 .add_timeline_event(f.text_msg("two").event_id(event_id!("$2"))),
         )
         .await;
-    server.mock_send_read_markers().ok().mock_once().mount().await;
+    server
+        .mock_send_read_markers()
+        .ok()
+        .mock_once()
+        .mount()
+        .await;
     let mut handle = TimelineHandle::open(&room, &CorrelationId::new())
         .await
         .expect("opens");
@@ -1552,4 +1564,98 @@ async fn marking_read_moves_the_receipt_and_the_fully_read_marker_in_one_request
     let body: serde_json::Value = serde_json::from_slice(&markers.body).expect("json");
     assert_eq!(body["m.fully_read"], "$2", "{body}");
     assert_eq!(body["m.read"], "$2", "{body}");
+}
+
+/// The bodies of the messages the client sent, oldest first.
+async fn sent_bodies(server: &MatrixMockServer) -> Vec<serde_json::Value> {
+    server
+        .server()
+        .received_requests()
+        .await
+        .expect("recording is on")
+        .iter()
+        .filter(|received| {
+            received.method.as_str() == "PUT" && received.url.path().contains("/send/")
+        })
+        .map(|received| received.body_json().expect("a JSON body"))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_edit_keeps_the_mentions_still_in_its_text_and_pings_nobody_again() {
+    use matrix_sdk::ruma::events::Mentions;
+
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:example.org");
+    let own = client.user_id().expect("signed in").to_owned();
+    let alice = user_id!("@alice:example.org");
+    let bob = user_id!("@bob:example.org");
+    let original = || {
+        EventFactory::new()
+            .room(room_id)
+            .sender(&own)
+            .text_html(
+                "hi Alice and Bob",
+                "hi <a href=\"https://matrix.to/#/@alice:example.org\">Alice</a> and \
+             <a href=\"https://matrix.to/#/@bob:example.org\">Bob</a>",
+            )
+            .mentions(Mentions::with_user_ids([alice.to_owned(), bob.to_owned()]))
+            .event_id(event_id!("$orig"))
+    };
+    server
+        .mock_room_event()
+        .match_event_id()
+        .ok(original().into())
+        .mount()
+        .await;
+    server.mock_room_state_encryption().plain().mount().await;
+    server.mock_room_send().ok(event_id!("$edit")).mount().await;
+    let room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id).add_timeline_event(original()),
+        )
+        .await;
+    let mut handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let mut items: Vec<TimelineItem> = Vec::new();
+    while !items
+        .iter()
+        .any(|item| matches!(&item.body, ItemBody::Event(_)))
+    {
+        apply_diffs(&mut items, next_batch(&mut handle.updates).await).expect("fits");
+    }
+
+    handle
+        .sender()
+        .edit("$orig", "hi Bob, Alicea")
+        .await
+        .expect("edit sent");
+    let mut sent = Vec::new();
+    for _ in 0..500 {
+        sent = sent_bodies(&server).await;
+        if !sent.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+
+    let [edit] = sent.as_slice() else {
+        panic!("one edit is sent: {sent:?}");
+    };
+    let new_content = &edit["m.new_content"];
+    assert_eq!(new_content["body"], "hi Bob, Alicea");
+    assert_eq!(
+        new_content["m.mentions"],
+        serde_json::json!({ "user_ids": ["@bob:example.org"] }),
+        "{edit}"
+    );
+    let html = new_content["formatted_body"].as_str().expect("html");
+    assert!(
+        html.contains(">Bob</a>") && !html.contains("alice"),
+        "{html}"
+    );
+    assert_eq!(edit["m.mentions"], serde_json::json!({}), "{edit}");
 }

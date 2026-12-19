@@ -8,14 +8,12 @@
 use std::sync::Arc;
 
 use matrix_sdk::Room;
-use matrix_sdk::room::edit::EditedContent;
 use matrix_sdk::room::Receipts;
+use matrix_sdk::room::edit::EditedContent;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::member::Change;
-use matrix_sdk::ruma::events::room::message::{
-    MessageType, RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
-};
+use matrix_sdk::ruma::events::room::message::{MessageType, RoomMessageEventContent};
 use matrix_sdk::ruma::{EventId, RoomId, UserId};
 use matrix_sdk_base::crypto::types::events::UtdCause;
 use matrix_sdk_ui::timeline::{
@@ -1148,6 +1146,9 @@ impl TimelineSender {
     /// Replaces the text of a message this account sent. The timeline shows the new text, marked
     /// edited, once the edit is sent.
     ///
+    /// People the message mentions stay mentioned while their name still stands in the new text;
+    /// the others are dropped. The edit notifies nobody the message already mentioned.
+    ///
     /// # Errors
     /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::Edit`] when the
     /// event is not in the timeline, cannot be edited (not this account's, not text), or the edit
@@ -1158,12 +1159,11 @@ impl TimelineSender {
             event_id: event_id.to_owned(),
             source,
         })?;
+        let kept = self.kept_mentions(&parsed, body).await;
         self.timeline
             .edit(
                 &TimelineEventItemId::EventId(parsed),
-                EditedContent::RoomMessage(RoomMessageEventContentWithoutRelation::text_plain(
-                    body,
-                )),
+                EditedContent::RoomMessage(crate::mention_content(body, &kept)),
             )
             .await
             .map_err(|source| TimelineError::Edit {
@@ -1173,6 +1173,29 @@ impl TimelineSender {
             })?;
         tracing::debug!("message edited");
         Ok(())
+    }
+
+    /// The mentions of the message `event_id` that still stand in its new `body`. Nothing when
+    /// the message is not in the timeline or is not text, and the edit then goes out with none.
+    async fn kept_mentions(&self, event_id: &EventId, body: &str) -> Vec<crate::Mention> {
+        let Some(item) = self.timeline.item_by_event_id(event_id).await else {
+            return Vec::new();
+        };
+        let Some(message) = item.content().as_message() else {
+            return Vec::new();
+        };
+        let MessageType::Text(text) = message.msgtype() else {
+            return Vec::new();
+        };
+        let mentioned: Vec<_> = message
+            .mentions()
+            .map(|mentions| mentions.user_ids.iter().cloned().collect())
+            .unwrap_or_default();
+        let formatted = text
+            .formatted
+            .as_ref()
+            .map(|formatted| formatted.body.as_str());
+        crate::mentions::kept_mentions(body, formatted, &mentioned)
     }
 
     /// Deletes (redacts) a message. The timeline shows it as deleted once the server has it.

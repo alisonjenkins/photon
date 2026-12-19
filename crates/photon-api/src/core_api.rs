@@ -17,6 +17,7 @@ use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
 use crate::strings::StringsApi;
 use crate::timeline::TimelineApi;
+use crate::vault::VaultApi;
 
 mod private {
     /// Implemented by the core type, and only nameable with feature `implementor`.
@@ -61,6 +62,7 @@ impl<T> PhotonCore for T where
         + StringsApi
         + KeymapApi
         + EventsApi
+        + VaultApi
 {
 }
 
@@ -347,6 +349,40 @@ mod tests {
         }
     }
     impl KeymapApi for Fake {}
+    impl crate::vault::VaultApi for Fake {
+        fn vault(&self) -> &crate::Observable<crate::vault::VaultVm> {
+            unimplemented!()
+        }
+        fn gate(&self) -> crate::vault::Vault<crate::vault::Checking> {
+            unimplemented!()
+        }
+        fn probe(
+            &self,
+            _: crate::vault::Vault<crate::vault::Checking>,
+        ) -> BoxFuture<crate::vault::VaultSlot> {
+            unimplemented!()
+        }
+        fn retry(
+            &self,
+            _: crate::vault::Vault<crate::vault::Unavailable>,
+        ) -> crate::vault::Vault<crate::vault::Checking> {
+            unimplemented!()
+        }
+        fn submit(
+            &self,
+            _: crate::vault::Vault<crate::vault::Asking>,
+            _: crate::session::Password,
+            _: crate::session::Password,
+        ) -> BoxFuture<crate::vault::VaultSlot> {
+            unimplemented!()
+        }
+        fn forget_saved(
+            &self,
+            _: crate::vault::Vault<crate::vault::Asking>,
+        ) -> BoxFuture<crate::vault::VaultSlot> {
+            unimplemented!()
+        }
+    }
     impl EventsApi for Fake {
         fn attach_events(&self, _: std::sync::Arc<dyn crate::events::EventSink>) {}
         fn detach_events(&self) {}
