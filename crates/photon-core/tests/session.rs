@@ -110,6 +110,26 @@ impl SessionApi for Fake {
     fn poll_session_ended(&self, session: Session<SignedIn>) -> SessionPoll {
         self.core.poll_session_ended(session)
     }
+
+    fn sign_out_card(&self) -> &Observable<Option<photon_api::session::SignOutVm>> {
+        self.core.sign_out_card()
+    }
+
+    fn ask_sign_out(&self) {
+        self.core.ask_sign_out();
+    }
+
+    fn keep_session(&self) {
+        self.core.keep_session();
+    }
+
+    fn confirm_sign_out(&self, now: std::time::Duration) -> photon_api::session::SignOutStep {
+        self.core.confirm_sign_out(now)
+    }
+
+    fn poll_sign_out(&self, now: std::time::Duration) -> photon_api::session::SignOutStep {
+        self.core.poll_sign_out(now)
+    }
 }
 
 impl SessionSubject for Fake {

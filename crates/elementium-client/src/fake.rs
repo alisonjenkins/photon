@@ -55,6 +55,7 @@ pub enum Operation {
     Profile,
     MutualRooms,
     SaveProfile,
+    SetPresence,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -147,6 +148,10 @@ struct State {
     members: HashMap<String, Vec<RoomMember>>,
     /// Each user's profile fields, by user id.
     profiles: HashMap<String, serde_json::Map<String, serde_json::Value>>,
+    /// The presence last set for the signed-in user; `None` until one is set.
+    presence: Option<crate::OwnPresence>,
+    /// Whether the server has MSC3026 busy presence.
+    busy_presence: bool,
 }
 
 /// What one [`FakeClient::paginate_back`] revealed.
@@ -212,6 +217,8 @@ impl FakeClient {
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
                 profiles: HashMap::new(),
+                presence: None,
+                busy_presence: true,
             })),
         }
     }
@@ -254,6 +261,19 @@ impl FakeClient {
     ) -> Self {
         self.state().profiles.insert(user_id.to_owned(), fields);
         self
+    }
+
+    /// Whether the server has MSC3026 busy presence; it does unless this says otherwise.
+    #[must_use]
+    pub fn with_busy_presence(self, supported: bool) -> Self {
+        self.state().busy_presence = supported;
+        self
+    }
+
+    /// The presence last set for the signed-in user; `None` until one is set.
+    #[must_use]
+    pub fn own_presence(&self) -> Option<crate::OwnPresence> {
+        self.state().presence
     }
 
     /// Give `room_id` these items, oldest first, before its timeline, for paging back to find.
@@ -502,6 +522,25 @@ impl FakeClient {
             }
         }
         Ok(())
+    }
+
+    /// Set the signed-in user's presence, as the real client does: busy falls back to online
+    /// on a server without MSC3026. Returns what was set.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] without a session, or a failure scripted for
+    /// [`Operation::SetPresence`].
+    #[allow(clippy::unused_async, reason = "async to match the real client's call")]
+    pub async fn set_own_presence(
+        &self,
+        wanted: crate::OwnPresence,
+    ) -> Result<crate::OwnPresence, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SetPresence)?;
+        Self::signed_in(&state, Operation::SetPresence)?;
+        let sent = crate::presence_to_send(wanted, state.busy_presence);
+        state.presence = Some(sent);
+        Ok(sent)
     }
 
     /// The rooms, in the order they were added, whose members given with

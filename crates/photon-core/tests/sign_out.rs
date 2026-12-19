@@ -1,5 +1,6 @@
-//! The order of signing out, over a real core and its fake port: a held call is left before the
-//! session ends, a call that will not end does not hold sign-out up, and the history warning.
+//! Signing out through `SessionApi`, over a real core and its fake port: the card asks first,
+//! a held call is left before the session ends, a call that will not end does not hold
+//! sign-out up, and the card warns when this device holds the only keys.
 #![cfg(feature = "fake")]
 #![allow(clippy::expect_used, clippy::panic)]
 
@@ -7,14 +8,15 @@ mod support;
 
 use std::time::Duration;
 
+use elementium_client::fake::FakeClient;
 use elementium_client::{BackupStatus, EncryptionStatus, OlderHistory, RecoveryStatus};
-use photon_api::calls::CallVm;
-use photon_api::session::{Password, PasswordSignIn, SessionApi, SessionState};
-use photon_core::sign_out::{
-    LEAVE_CALL_TIMEOUT, SignOutFlow, SignOutStage, SignOutStep, loses_history,
+use photon_api::encryption::EncryptionApi;
+use photon_api::session::{
+    Password, PasswordSignIn, SessionApi, SessionState, SignOutStage, SignOutStep, SignOutVm,
 };
-use photon_core::{FakeCallCommand, FakeCore};
-use support::{SECRET, USER, block_on, signed_in_call_core};
+use photon_core::sign_out::{LEAVE_CALL_TIMEOUT, loses_history};
+use photon_core::{Core, FakeCallCommand, FakeCore, FakePort};
+use support::{SECRET, USER, block_on, fake_client, signed_in, signed_in_call_core};
 
 const ROOM: &str = "!room:example.org";
 const START: Duration = Duration::from_secs(100);
@@ -23,12 +25,16 @@ fn in_a_call(core: &FakeCore) {
     block_on(core.calls().clone().join(ROOM.to_owned())).expect("the call joins");
 }
 
-fn call(core: &FakeCore) -> CallVm {
-    (*core.calls().vm().snapshot()).clone()
-}
-
 fn state(core: &FakeCore) -> SessionState {
     core.session().snapshot().state.clone()
+}
+
+fn card(core: &FakeCore) -> Option<SignOutVm> {
+    *core.sign_out_card().snapshot()
+}
+
+fn stage(core: &FakeCore) -> Option<SignOutStage> {
+    card(core).map(|card| card.stage)
 }
 
 const fn status(recovery: RecoveryStatus, backup: BackupStatus) -> EncryptionStatus {
@@ -40,44 +46,85 @@ const fn status(recovery: RecoveryStatus, backup: BackupStatus) -> EncryptionSta
 }
 
 #[test]
-fn with_no_call_confirming_signs_out_at_once() {
+fn the_card_opens_only_while_signed_in_and_closes_when_kept() {
+    let (core, entry) = Core::new(FakePort::new(fake_client()));
+    core.ask_sign_out();
+    assert_eq!(card(&core), None, "nobody to sign out");
+
+    let _session = signed_in(&core, entry, USER, SECRET);
+    let before = core.sign_out_card().version();
+    core.ask_sign_out();
+    assert_eq!(stage(&core), Some(SignOutStage::Asking));
+    assert_ne!(core.sign_out_card().version(), before);
+
+    let open = core.sign_out_card().version();
+    core.ask_sign_out();
+    assert_eq!(
+        core.sign_out_card().version(),
+        open,
+        "a second ask changes nothing"
+    );
+
+    core.keep_session();
+    assert_eq!(card(&core), None);
+    assert_eq!(state(&core), SessionState::SignedIn);
+}
+
+#[test]
+fn nothing_happens_before_the_card_asks() {
+    let (core, _port, _session) = signed_in_call_core();
+    assert_eq!(core.confirm_sign_out(START), SignOutStep::Idle);
+    assert_eq!(core.poll_sign_out(START), SignOutStep::Idle);
+    assert_eq!(card(&core), None);
+}
+
+#[test]
+fn with_no_call_confirming_signs_out_at_once_and_the_card_closes_after() {
     let (core, _port, session) = signed_in_call_core();
-    let mut flow = SignOutFlow::default();
-    assert!(flow.is_asking());
+    core.ask_sign_out();
 
-    assert_eq!(flow.confirm(START, &call(&core)), SignOutStep::SignOut);
-    assert_eq!(flow.stage(), SignOutStage::Sent);
+    assert_eq!(core.confirm_sign_out(START), SignOutStep::SignOut);
+    assert_eq!(stage(&core), Some(SignOutStage::SigningOut));
 
-    block_on(core.sign_out(session));
+    let signing_out = core.sign_out(session);
+    assert_eq!(
+        stage(&core),
+        Some(SignOutStage::SigningOut),
+        "the card stays while the sign-out runs"
+    );
+    block_on(signing_out);
     assert_eq!(state(&core), SessionState::SignedOut);
+    assert_eq!(card(&core), None, "the card closes with the session");
 }
 
 #[test]
 fn a_held_call_is_left_before_the_session_ends() {
     let (core, port, session) = signed_in_call_core();
     in_a_call(&core);
-    let mut flow = SignOutFlow::default();
+    core.ask_sign_out();
 
-    assert_eq!(flow.confirm(START, &call(&core)), SignOutStep::LeaveCall);
-    assert_eq!(flow.stage(), SignOutStage::LeavingCall { since: START });
-    assert!(
-        !flow.is_asking(),
+    assert_eq!(core.confirm_sign_out(START), SignOutStep::LeaveCall);
+    assert_eq!(stage(&core), Some(SignOutStage::LeavingCall));
+    core.keep_session();
+    assert_eq!(
+        stage(&core),
+        Some(SignOutStage::LeavingCall),
         "Escape cannot take back a sign-out under way"
     );
     assert_eq!(state(&core), SessionState::SignedIn, "still signed in");
 
     // The call has not ended yet: wait, sign-out is not offered.
     assert_eq!(
-        flow.poll(START + Duration::from_secs(1), &call(&core)),
+        core.poll_sign_out(START + Duration::from_secs(1)),
         SignOutStep::Wait(LEAVE_CALL_TIMEOUT.saturating_sub(Duration::from_secs(1)))
     );
 
     block_on(core.calls().leave());
     assert_eq!(
-        flow.poll(START + Duration::from_secs(2), &call(&core)),
+        core.poll_sign_out(START + Duration::from_secs(2)),
         SignOutStep::SignOut
     );
-    assert_eq!(flow.stage(), SignOutStage::Sent);
+    assert_eq!(stage(&core), Some(SignOutStage::SigningOut));
     assert_eq!(state(&core), SessionState::SignedIn, "the call ended first");
     assert_eq!(
         port.call_commands(),
@@ -97,16 +144,16 @@ fn a_held_call_is_left_before_the_session_ends() {
 fn a_call_that_will_not_end_is_waited_for_only_so_long() {
     let (core, _port, _session) = signed_in_call_core();
     in_a_call(&core);
-    let mut flow = SignOutFlow::default();
-    flow.confirm(START, &call(&core));
+    core.ask_sign_out();
+    core.confirm_sign_out(START);
 
     let just_before = (START + LEAVE_CALL_TIMEOUT).saturating_sub(Duration::from_millis(1));
     assert_eq!(
-        flow.poll(just_before, &call(&core)),
+        core.poll_sign_out(just_before),
         SignOutStep::Wait(Duration::from_millis(1))
     );
     assert_eq!(
-        flow.poll(START + LEAVE_CALL_TIMEOUT, &call(&core)),
+        core.poll_sign_out(START + LEAVE_CALL_TIMEOUT),
         SignOutStep::SignOut
     );
 }
@@ -114,12 +161,47 @@ fn a_call_that_will_not_end_is_waited_for_only_so_long() {
 #[test]
 fn a_second_yes_and_polling_do_nothing_once_it_is_under_way() {
     let (core, _port, _session) = signed_in_call_core();
-    let mut flow = SignOutFlow::default();
-    assert_eq!(flow.poll(START, &call(&core)), SignOutStep::Idle);
+    core.ask_sign_out();
+    assert_eq!(core.poll_sign_out(START), SignOutStep::Idle, "still asking");
 
-    assert_eq!(flow.confirm(START, &call(&core)), SignOutStep::SignOut);
-    assert_eq!(flow.confirm(START, &call(&core)), SignOutStep::Idle);
-    assert_eq!(flow.poll(START, &call(&core)), SignOutStep::Idle);
+    assert_eq!(core.confirm_sign_out(START), SignOutStep::SignOut);
+    assert_eq!(core.confirm_sign_out(START), SignOutStep::Idle);
+    assert_eq!(core.poll_sign_out(START), SignOutStep::Idle);
+}
+
+#[test]
+fn the_card_warns_until_recovery_and_a_backup_keep_the_history() {
+    let client = FakeClient::new().with_account(USER, SECRET);
+    let (core, entry) = Core::new(FakePort::new(client.clone()));
+    let session = signed_in(&core, entry, USER, SECRET);
+    core.ask_sign_out();
+    assert_eq!(
+        card(&core).map(|card| card.loses_history),
+        Some(true),
+        "not knowing counts as losing it"
+    );
+
+    client.set_encryption_status(status(
+        RecoveryStatus::Enabled,
+        BackupStatus::Enabled { version: None },
+    ));
+    block_on(core.refresh_encryption(&session));
+    assert_eq!(card(&core).map(|card| card.loses_history), Some(false));
+
+    client.set_encryption_status(status(RecoveryStatus::Enabled, BackupStatus::Disabled));
+    block_on(core.refresh_encryption(&session));
+    assert_eq!(card(&core).map(|card| card.loses_history), Some(true));
+}
+
+#[test]
+fn the_card_closes_when_the_homeserver_ends_the_session() {
+    let client = FakeClient::new().with_account(USER, SECRET);
+    let (core, entry) = Core::new(FakePort::new(client.clone()));
+    let session = signed_in(&core, entry, USER, SECRET);
+    core.ask_sign_out();
+    client.end_session();
+    let _ended = core.poll_session_ended(session);
+    assert_eq!(card(&core), None);
 }
 
 #[test]
@@ -182,7 +264,8 @@ mod timeout_log {
 
     impl io::Write for ThreadBuf {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            LOGS.with(|logs| logs.borrow_mut().extend_from_slice(buf));
+            // A thread that logs while it ends has no buffer left; nothing reads it then.
+            let _ = LOGS.try_with(|logs| logs.borrow_mut().extend_from_slice(buf));
             Ok(buf.len())
         }
 
@@ -213,14 +296,14 @@ mod timeout_log {
 #[test]
 fn only_a_call_that_is_still_up_at_the_timeout_is_reported_as_not_ended() {
     timeout_log::capture_logs();
-    let (core, _port, _session) = signed_in_call_core();
-    in_a_call(&core);
-    let mut flow = SignOutFlow::default();
-    flow.confirm(START, &call(&core));
     let (ended, _ended_port, _ended_session) = signed_in_call_core();
+    in_a_call(&ended);
+    ended.ask_sign_out();
+    ended.confirm_sign_out(START);
+    block_on(ended.calls().leave());
 
     assert_eq!(
-        flow.poll(START + Duration::from_secs(1), &call(&ended)),
+        ended.poll_sign_out(START + Duration::from_secs(1)),
         SignOutStep::SignOut
     );
     assert!(
@@ -228,10 +311,12 @@ fn only_a_call_that_is_still_up_at_the_timeout_is_reported_as_not_ended() {
         "a call that ended in time is not reported as one that did not"
     );
 
-    let mut late = SignOutFlow::default();
-    late.confirm(START, &call(&core));
+    let (late, _late_port, _late_session) = signed_in_call_core();
+    in_a_call(&late);
+    late.ask_sign_out();
+    late.confirm_sign_out(START);
     assert_eq!(
-        late.poll(START + LEAVE_CALL_TIMEOUT, &call(&core)),
+        late.poll_sign_out(START + LEAVE_CALL_TIMEOUT),
         SignOutStep::SignOut
     );
     assert!(

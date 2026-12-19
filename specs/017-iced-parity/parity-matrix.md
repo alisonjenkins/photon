@@ -25,8 +25,8 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 2 | SSO sign-in in the browser | `ui/sign_in` | API | done | – |
 | 3 | Restore the saved session on start | `client_bridge/session` | API | part (test account only) | T020 |
 | 4 | Sign out, warning when this device holds the only keys | `ui/sign_out` | Helper (`sign_out`) | – | T011, T046 |
-| 5 | Startup error when no GPU is usable | `ui/startup_error` | Bevy | – | T021 |
-| 6 | Sync-lost banner with retry | `ui/sync_banner` | Port (`poll_sync_status`, `restart_sync`) + Helper (`sync_retry`) | – | T012, T036 |
+| 5 | Startup error when no GPU is usable | `ui/startup_error` | API (`StringsApi`); the GPU probe stays per GUI | – | T021 |
+| 6 | Sync-lost banner with retry | `ui/sync_banner` | API (`SyncApi`) | – | T012, T036 |
 | 7 | Reconnect when the network changes | `network.rs` | Helper (`network`) + Platform | – | T020 |
 | 8 | Browser passphrase gate for the secret store | `ui/passphrase` | Helper (`passphrase`) | – | T013, T048 |
 | 9 | Signed-out backdrop and logo | `ui/backdrop`, `ui/logo` | Bevy (3D) | – | look pass T092 (not in parity) |
