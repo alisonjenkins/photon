@@ -9365,6 +9365,7 @@ dependencies = [
  "iced_test",
  "photon-api",
  "photon-core",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

@@ -3,8 +3,8 @@
 
 use photon_api::Frontend;
 use photon_api::frontend::{
-    CallView, ComposerView, EncryptionView, KeymapView, NotificationView, RoomListView,
-    ScreenShareView, SettingsView, SignInView, TimelineView,
+    CallView, ComposerView, EncryptionView, KeymapView, NotificationView, ProfileView,
+    RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView,
 };
 use photon_iced::IcedFrontend;
 
@@ -50,6 +50,10 @@ fn only_the_built_areas_say_so() {
             "keymap",
             <<Gui as Frontend>::Keymap as KeymapView>::SUPPORTED,
         ),
+        (
+            "profile",
+            <<Gui as Frontend>::Profile as ProfileView>::SUPPORTED,
+        ),
     ];
     let built: Vec<_> = built
         .iter()
@@ -58,7 +62,14 @@ fn only_the_built_areas_say_so() {
         .collect();
     assert_eq!(
         built,
-        ["sign in", "room list", "timeline", "call", "settings"],
+        [
+            "sign in",
+            "room list",
+            "timeline",
+            "call",
+            "settings",
+            "profile"
+        ],
         "the built areas changed"
     );
 }

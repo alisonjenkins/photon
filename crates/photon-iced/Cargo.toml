@@ -42,6 +42,8 @@ photon-core = { workspace = true, features = ["fake"] }
 elementium-client = { path = "../elementium-client", features = ["fake"] }
 # Builds pictures and GPU leases for the call area's frame sink.
 elementium-types = { workspace = true }
+# Profile fields for the fake client, as a server returns them.
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

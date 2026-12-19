@@ -11,11 +11,11 @@ use iced::widget::{column, text};
 use iced::{Element, Subscription, Task};
 use photon_api::events::{Event, EventSink};
 use photon_api::frontend::{
-    NotYetBuilt, Reason, RoomListView, SettingsView, SignInView, TimelineView,
+    NotYetBuilt, ProfileView, Reason, RoomListView, SettingsView, SignInView, TimelineView,
 };
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
-use photon_api::{Frontend, PhotonCore, RoomId};
+use photon_api::{Frontend, PhotonCore, RoomId, UserId};
 
 use crate::IcedFrontend;
 use crate::cards::{self, CardsMsg};
@@ -56,6 +56,12 @@ pub enum Message {
     Settings(SettingsMsg),
     /// Something on the cards layer.
     Cards(CardsMsg),
+    /// Open a person's profile card: their name was clicked.
+    OpenProfile(UserId),
+    /// The open profile card's fetch ended; the core has published what it found.
+    ProfileFetched,
+    /// Close the profile card.
+    CloseProfile,
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -135,6 +141,7 @@ pub struct Shell<C> {
     /// The timeline view-model version the GUI last showed.
     shown_timeline: Option<u64>,
     shown_settings: Option<u64>,
+    shown_profile: Option<u64>,
     /// Where the core pushes its one-shot events.
     events: Arc<Inbox>,
     /// A line telling the user why the last thing they asked for did nothing.
@@ -178,6 +185,7 @@ impl<C: PhotonCore> Shell<C> {
             shown_rows: None,
             shown_timeline: None,
             shown_settings: None,
+            shown_profile: None,
             events,
             notice: None,
         };
@@ -266,6 +274,16 @@ impl<C: PhotonCore> Shell<C> {
                 self.dismiss_card();
                 Task::none()
             }
+            Message::OpenProfile(user) => self.open_profile(user),
+            Message::ProfileFetched => {
+                self.refresh();
+                Task::none()
+            }
+            Message::CloseProfile => {
+                self.core.close_profile();
+                self.refresh();
+                Task::none()
+            }
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::RoomOpened(result) => {
@@ -311,7 +329,10 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Close the top card, if one is open.
     fn dismiss_card(&mut self) {
-        if self.gui.settings_area().is_open() {
+        if self.gui.profile_area().is_open() {
+            self.core.close_profile();
+            self.refresh();
+        } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
         }
     }
@@ -344,6 +365,21 @@ impl<C: PhotonCore> Shell<C> {
         self.core.show_room(Some(room.as_str()));
         tracing::info!(%room, "opening room");
         Task::perform(self.core.open_room(session, room), Message::RoomOpened)
+    }
+
+    /// Open `user`'s card, from the open room if there is one, and run the fetch that fills it.
+    fn open_profile(&mut self, user: UserId) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!(%user, "profile ignored: nobody is signed in");
+            return Task::none();
+        };
+        let room = self.core.timeline().snapshot().room.clone();
+        tracing::info!(%user, "opening profile card");
+        let fetch = self.core.open_profile(session, user, room);
+        self.refresh();
+        fetch.map_or_else(Task::none, |fetch| {
+            Task::perform(fetch, |()| Message::ProfileFetched)
+        })
     }
 
     /// Hand the form to the core, if nobody is signed in and no sign-in is running.
@@ -443,6 +479,15 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.settings().show_settings(&settings.snapshot());
             self.shown_settings = Some(version);
             tracing::debug!(version, "showed settings");
+        }
+        let card = self.core.profile_card();
+        let version = card.version();
+        if self.shown_profile != Some(version) {
+            self.gui
+                .profile()
+                .show_profile(card.snapshot().as_ref().as_ref());
+            self.shown_profile = Some(version);
+            tracing::debug!(version, "showed profile card");
         }
     }
 }

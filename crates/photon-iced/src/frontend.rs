@@ -6,14 +6,15 @@ use iced::Element;
 use photon_api::Frontend;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
-    CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView,
-    ProfileView, RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
+    CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView, ProfileView,
+    RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
 
 use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::cards;
 use crate::layout::{self, Areas};
+use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
@@ -39,7 +40,7 @@ pub struct IcedFrontend {
     settings: SettingsArea,
     notifications: Unbuilt,
     keymap: Unbuilt,
-    profile: Unbuilt,
+    profile: ProfileArea,
 }
 
 impl IcedFrontend {
@@ -122,7 +123,15 @@ impl IcedFrontend {
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
     fn top_card(&self) -> Option<Element<'_, Message>> {
-        self.settings.is_open().then(|| self.settings.view())
+        self.profile
+            .view()
+            .or_else(|| self.settings.is_open().then(|| self.settings.view()))
+    }
+
+    /// The profile card, for the shell to close.
+    #[must_use]
+    pub const fn profile_area(&self) -> &ProfileArea {
+        &self.profile
     }
 
     /// The sync-lost banner, for the shell to feed.
@@ -152,7 +161,7 @@ impl Frontend for IcedFrontend {
     type Settings = SettingsArea;
     type Notifications = Unbuilt;
     type Keymap = Unbuilt;
-    type Profile = Unbuilt;
+    type Profile = ProfileArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -209,6 +218,7 @@ impl Frontend for IcedFrontend {
             UserAction::OpenRoom => control("room_list.row"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
+            UserAction::OpenProfile => control("timeline.sender"),
             UserAction::SignOut
             | UserAction::NextRoom
             | UserAction::PreviousRoom
@@ -245,7 +255,6 @@ impl Frontend for IcedFrontend {
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
-            | UserAction::OpenProfile
             | UserAction::StartVerification
             | UserAction::AnswerVerification
             | UserAction::SetUpRecovery
@@ -276,6 +285,7 @@ mod tests {
                 "SignInSso",
                 "CancelSignIn",
                 "OpenRoom",
+                "OpenProfile",
                 "OpenSettings",
                 "EditSetting"
             ]
