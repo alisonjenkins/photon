@@ -212,7 +212,7 @@ pub struct OutgoingText {
 ///
 /// Add a method to the trait of the feature it belongs to, and keep the types plain. For a new
 /// feature, add a trait in its own file here, one `impl` of it in each of `fake/`, `real/` and
-/// `web_client/`, and name it in the list below; the features do not edit one another's files.
+/// `photon-web`'s `client/`, and name it in the list below; the features do not edit one another's files.
 pub trait ClientPort:
     MaybeSend
     + MaybeSync

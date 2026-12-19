@@ -19,26 +19,18 @@ use elementium_client::{EncryptionStatus, ListDiff, Media, MediaSize, RecoveryKe
 use elementium_platform::BoxFuture;
 use elementium_platform::local_actor::{LocalActor, LocalFuture};
 
-use crate::client_port::{
+use photon_core::client_port::{
     AccountInfo, ClientPortError, EncryptionPort, MessagesPort, OpenedRoom, PasswordSignIn,
     RealPort, RoomsPort, SsoSignIn, ThreadUpdate, ThreadsPort, TimelineUpdate, TypingPort,
     TypingUpdate, VerificationCommand, VerificationUpdate,
 };
-#[path = "web_client/calls.rs"]
 mod calls;
-#[path = "web_client/encryption.rs"]
 mod encryption;
-#[path = "web_client/messages.rs"]
 mod messages;
-#[path = "web_client/receipts.rs"]
 mod receipts;
-#[path = "web_client/rooms.rs"]
 mod rooms;
-#[path = "web_client/session.rs"]
 mod session;
-#[path = "web_client/threads.rs"]
 mod threads;
-#[path = "web_client/typing.rs"]
 mod typing;
 
 /// Updates the actor has pulled out of the client and the UI has not read yet.
@@ -78,8 +70,8 @@ impl WebClientPort {
 
     /// A call builder that runs each call on this client's thread.
     #[must_use]
-    pub fn call_builder(&self) -> crate::call::web::WebCallBuilder {
-        crate::call::web::WebCallBuilder::new(self.actor.clone())
+    pub fn call_builder(&self) -> crate::calls::WebCallBuilder {
+        crate::calls::WebCallBuilder::new(self.actor.clone())
     }
 
     /// Run `job` on the client's thread and give its result back as the port's own future.
