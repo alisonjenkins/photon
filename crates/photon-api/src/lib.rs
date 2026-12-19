@@ -26,6 +26,7 @@ pub mod settings;
 pub mod share;
 pub mod sounds;
 pub mod strings;
+pub mod sync;
 pub mod timeline;
 pub mod vault;
 
