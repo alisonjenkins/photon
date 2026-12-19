@@ -1,5 +1,5 @@
 //! Call notifications and membership changes in the timeline: one compact line each, repeats
-//! collapsed, long runs of membership changes folded. Pure view-model tests, no Bevy app.
+//! collapsed. Folding lives in photon-core (tests/notice_folds.rs). Pure view-model tests, no Bevy app.
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(
     clippy::arithmetic_side_effects,
@@ -8,9 +8,7 @@
     clippy::panic
 )]
 
-use std::collections::HashSet;
-
-use photon_bevy::ui::timeline::{self, Folded, RowKind, TimelineRow};
+use photon_bevy::ui::timeline::{self, RowKind};
 use elementium_client::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, RoomChange, SendState, Sender, TimelineItem,
@@ -273,103 +271,6 @@ fn a_message_after_a_notice_starts_a_new_group() {
     assert!(timeline::starts_group(Some(&rows[1]), &rows[2]));
 }
 
-fn keys(folded: &[Folded<'_>]) -> Vec<String> {
-    folded
-        .iter()
-        .map(|entry| match entry {
-            Folded::Row(row) => row.id.clone(),
-            Folded::Fold { summary, open, .. } => format!("fold({summary}, open={open})"),
-        })
-        .collect()
-}
-
-fn run(count: usize) -> Vec<TimelineRow> {
-    let names = ["Lace", "rodji", "Jana", "icelyn", "Ali"];
-    let mut items = vec![text("m0", "Alison", "hello")];
-    for index in 0..count {
-        let name = names[index % names.len()];
-        items.push(member(
-            &format!("s{index}"),
-            name,
-            name,
-            MemberChange::Joined,
-        ));
-    }
-    items.push(text("m1", "Alison", "bye"));
-    timeline::rows(&items)
-}
-
-#[test]
-fn a_short_run_of_membership_changes_shows_every_line() {
-    let rows = run(2);
-
-    assert_eq!(
-        keys(&timeline::fold_state_runs(&rows, &HashSet::new())),
-        ["m0", "s0", "s1", "m1"]
-    );
-}
-
-#[test]
-fn a_long_run_of_membership_changes_folds_into_one_summary() {
-    let rows = run(4);
-
-    assert_eq!(
-        keys(&timeline::fold_state_runs(&rows, &HashSet::new())),
-        [
-            "m0",
-            "fold(Lace joined, rodji joined and 2 more, open=false)",
-            "m1"
-        ]
-    );
-}
-
-#[test]
-fn an_opened_fold_shows_its_lines_under_the_summary() {
-    let rows = run(3);
-    let open: HashSet<String> = ["s0".to_owned()].into();
-
-    assert_eq!(
-        keys(&timeline::fold_state_runs(&rows, &open)),
-        [
-            "m0",
-            "fold(Lace joined, rodji joined and 1 more, open=true)",
-            "s0",
-            "s1",
-            "s2",
-            "m1"
-        ]
-    );
-}
-
-#[test]
-fn a_new_day_splits_a_run() {
-    let mut rows = run(4);
-    rows[3].day = Some("Monday 1 January 2024".to_owned());
-
-    let folded = keys(&timeline::fold_state_runs(&rows, &HashSet::new()));
-
-    assert_eq!(folded, ["m0", "s0", "s1", "s2", "s3", "m1"]);
-}
-
-#[test]
-fn call_notices_are_not_folded_with_membership_changes() {
-    let mut items = vec![call("c", "Alison", CallIntent::Video)];
-    for index in 0..3 {
-        items.push(member(
-            &format!("s{index}"),
-            "Lace",
-            "Lace",
-            MemberChange::Joined,
-        ));
-    }
-    let rows = timeline::rows(&items);
-
-    let folded = keys(&timeline::fold_state_runs(&rows, &HashSet::new()));
-
-    assert_eq!(folded[0], "c");
-    assert!(folded[1].starts_with("fold("));
-}
-
 fn room(id: &str, from: &str, change: RoomChange) -> TimelineItem {
     event(id, from, ItemContent::Room { change })
 }
@@ -465,26 +366,6 @@ fn room_changes_read_as_sentences() {
 }
 
 #[test]
-fn a_room_created_and_configured_by_one_person_folds_into_one_line() {
-    let rows = timeline::rows(&[
-        room("1", "Alison", RoomChange::Created),
-        member("2", "Alison", "Alison", MemberChange::Joined),
-        room("3", "Alison", RoomChange::PowerLevels),
-        room("4", "Alison", RoomChange::Encryption),
-        room("5", "Alison", RoomChange::Name(Some("Selfies".to_owned()))),
-        text("6", "Alison", "hello"),
-    ]);
-
-    assert_eq!(
-        keys(&timeline::fold_state_runs(&rows, &HashSet::new())),
-        [
-            "fold(Alison created and configured the room, open=false)",
-            "6"
-        ]
-    );
-}
-
-#[test]
 fn an_event_photon_cannot_show_says_so_quietly() {
     let item = event(
         "1",
@@ -563,36 +444,3 @@ fn call_notices_far_apart_are_separate_calls() {
     assert_eq!(rows.len(), 2);
 }
 
-#[test]
-fn a_summary_says_each_change_once_and_counts_repeats() {
-    let rows = timeline::rows(&[
-        text("m", "Alison", "hello"),
-        room("1", "Lace", RoomChange::Topic(Some("pics".to_owned()))),
-        room("2", "Lace", RoomChange::PowerLevels),
-        room("3", "Lace", RoomChange::PowerLevels),
-        room("4", "Lace", RoomChange::PowerLevels),
-    ]);
-
-    assert_eq!(
-        keys(&timeline::fold_state_runs(&rows, &HashSet::new())),
-        [
-            "m",
-            "fold(Lace changed the topic to \"pics\", Lace changed the permissions (3 times), open=false)"
-        ]
-    );
-}
-
-#[test]
-fn a_summary_of_many_different_changes_names_two_and_counts_the_rest() {
-    let rows = timeline::rows(&[
-        room("1", "Lace", RoomChange::PowerLevels),
-        room("2", "Lace", RoomChange::PowerLevels),
-        member("3", "Jana", "Jana", MemberChange::Joined),
-        member("4", "rodji", "rodji", MemberChange::Joined),
-    ]);
-
-    assert_eq!(
-        keys(&timeline::fold_state_runs(&rows, &HashSet::new())),
-        ["fold(Lace changed the permissions (2 times), Jana joined and 1 more, open=false)"]
-    );
-}

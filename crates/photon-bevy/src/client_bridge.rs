@@ -306,6 +306,8 @@ pub struct TimelineState {
     pub new_messages: usize,
     /// The account may delete other people's messages in the room.
     pub redact_others: bool,
+    /// The runs of room notices the core folds under a summary.
+    pub folds: Vec<photon_api::timeline::NoticeFold>,
     /// The version of the core's timeline view-model the items were last copied at.
     pub mirrored: u64,
 }
@@ -597,6 +599,7 @@ fn mirror_rows(core: &AppCore, timeline: &mut TimelineState) {
     let vm = core.timeline().snapshot();
     timeline.new_messages_line = vm.new_messages_line.as_ref().map(ToString::to_string);
     timeline.new_messages = vm.new_messages;
+    timeline.folds = vm.folds.to_vec();
     timeline.error = vm.failure.map(|failure| ClientPortError::Failed {
         operation: "Updating the timeline",
         source: Box::new(failure),
