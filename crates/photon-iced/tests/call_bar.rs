@@ -6,7 +6,7 @@ mod support;
 use elementium_client::CallMember;
 use photon_core::FakeCallCommand;
 use photon_iced::shell::Message;
-use support::{click, client, room, send, shell_with_port, shows};
+use support::{click, client, room, send, settle_hides, settle_shows, shell_with_port, shows};
 
 const GENERAL: &str = "!general:example.org";
 
@@ -29,9 +29,7 @@ fn an_open_room_with_a_call_shows_who_is_in_it_and_a_join_button() {
     assert!(!shows(&shell, "Join call"), "no room is open yet");
 
     click(&mut shell, "General");
-    send(&mut shell, Message::CoreChanged);
-
-    assert!(shows(&shell, "In the call here: Bob"));
+    settle_shows(&mut shell, "In the call here: Bob");
     assert!(shows(&shell, "Join call"));
 }
 
@@ -41,9 +39,7 @@ fn a_room_with_no_call_still_offers_to_start_one() {
         shell_with_port(client().with_room(room(GENERAL, "General"), Vec::new()));
     support::sign_in(&mut shell);
     click(&mut shell, "General");
-    send(&mut shell, Message::CoreChanged);
-
-    assert!(shows(&shell, "Join call"));
+    settle_shows(&mut shell, "Join call");
     assert!(!shows(&shell, "In the call here: Bob"));
 }
 
@@ -55,8 +51,7 @@ fn joining_shows_the_control_bar_and_leaving_takes_it_away() {
     send(&mut shell, Message::CoreChanged);
 
     click(&mut shell, "Join call");
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, "In the call."));
+    settle_shows(&mut shell, "In the call.");
     for control in ["Mute", "Camera on", "Share screen", "Leave"] {
         assert!(shows(&shell, control), "no {control:?} control");
     }
@@ -69,8 +64,7 @@ fn joining_shows_the_control_bar_and_leaving_takes_it_away() {
     );
 
     click(&mut shell, "Leave");
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, "Not in a call."));
+    settle_shows(&mut shell, "Not in a call.");
     assert!(shows(&shell, "Join call"));
     assert!(!shows(&shell, "Leave"));
     assert_eq!(port.call_commands().last(), Some(&FakeCallCommand::Leave));
@@ -82,29 +76,24 @@ fn each_control_asks_the_core_and_its_label_follows_the_answer() {
     support::sign_in(&mut shell);
     click(&mut shell, "General");
     click(&mut shell, "Join call");
-    send(&mut shell, Message::CoreChanged);
+    settle_shows(&mut shell, "In the call.");
 
     click(&mut shell, "Mute");
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, "Unmute"));
+    settle_shows(&mut shell, "Unmute");
     click(&mut shell, "Unmute");
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, "Mute"));
+    settle_shows(&mut shell, "Mute");
 
     click(&mut shell, "Camera on");
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, "Camera off"));
+    settle_shows(&mut shell, "Camera off");
 
     assert!(!shows(&shell, "Share audio"), "nothing is shared yet");
     click(&mut shell, "Share screen");
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, "Stop sharing"));
+    settle_shows(&mut shell, "Stop sharing");
     assert!(shows(&shell, "Share audio"));
 
     click(&mut shell, "Share audio");
     click(&mut shell, "Stop sharing");
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, "Share screen"));
+    settle_shows(&mut shell, "Share screen");
 
     let commands = port.call_commands();
     for wanted in [
@@ -151,7 +140,7 @@ fn joined_shell() -> (
     support::sign_in(&mut shell);
     click(&mut shell, "General");
     click(&mut shell, "Join call");
-    send(&mut shell, Message::CoreChanged);
+    settle_shows(&mut shell, "In the call.");
     (shell, port)
 }
 
@@ -161,8 +150,7 @@ fn a_new_share_is_offered_by_name_and_watched_only_when_chosen() {
     assert!(!shows(&shell, "Watch"));
 
     port.set_call_sharers(&["@bob:example.org"]);
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, "@bob:example.org is sharing their screen"));
+    settle_shows(&mut shell, "@bob:example.org is sharing their screen");
     assert!(shows(&shell, "Watch"));
     assert!(
         !port
@@ -173,7 +161,7 @@ fn a_new_share_is_offered_by_name_and_watched_only_when_chosen() {
     );
 
     click(&mut shell, "Watch");
-    send(&mut shell, Message::CoreChanged);
+    settle_shows(&mut shell, "Stop watching");
     assert_eq!(
         port.call_commands().last(),
         Some(&FakeCallCommand::WatchShare {
@@ -181,15 +169,16 @@ fn a_new_share_is_offered_by_name_and_watched_only_when_chosen() {
             watched: true
         })
     );
-    assert!(shows(&shell, "Stop watching"));
 
     click(&mut shell, "Stop watching");
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, "Watch"));
+    settle_shows(&mut shell, "Watch");
 
     port.set_call_sharers(&[]);
-    send(&mut shell, Message::CoreChanged);
-    assert!(!shows(&shell, "Watch"), "the share ended");
+    settle_hides(&mut shell, "Watch");
+    assert!(
+        !shows(&shell, "@bob:example.org is sharing their screen"),
+        "the share ended"
+    );
 }
 
 #[test]
@@ -198,32 +187,29 @@ fn the_live_share_says_what_it_sends_and_follow_tab_shows_only_then() {
     assert!(!shows(&shell, "Follow active tab"), "nothing is shared yet");
 
     click(&mut shell, "Share screen");
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(
-        &shell,
-        "You are sharing monitor Fake monitor, with no audio"
-    ));
+    settle_shows(
+        &mut shell,
+        "You are sharing monitor Fake monitor, with no audio",
+    );
     click(&mut shell, "Follow active tab");
-    send(&mut shell, Message::CoreChanged);
+    settle_shows(&mut shell, "Stop following tab");
     assert_eq!(
         port.call_commands().last(),
         Some(&FakeCallCommand::FollowActiveTab { on: true })
     );
-    assert!(shows(&shell, "Stop following tab"));
     assert!(shows(
         &shell,
         "You are sharing monitor Fake monitor, with no audio, following the active tab"
     ));
 
     click(&mut shell, "Stop following tab");
-    send(&mut shell, Message::CoreChanged);
+    settle_shows(&mut shell, "Follow active tab");
     assert_eq!(
         port.call_commands().last(),
         Some(&FakeCallCommand::FollowActiveTab { on: false })
     );
 
     click(&mut shell, "Stop sharing");
-    send(&mut shell, Message::CoreChanged);
-    assert!(!shows(&shell, "Follow active tab"));
+    settle_hides(&mut shell, "Follow active tab");
     assert!(!shows(&shell, "You are sharing"));
 }
