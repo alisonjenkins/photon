@@ -41,6 +41,8 @@ pub struct FakePort {
     thread: Arc<Mutex<OpenThread>>,
     verification: Arc<Mutex<VecDeque<VerificationUpdate>>>,
     sent: Arc<Mutex<Vec<OutgoingText>>>,
+    /// The name of each request made of the port, oldest first.
+    requests: Arc<Mutex<Vec<&'static str>>>,
     calls: Arc<Mutex<calls::FakeCalls>>,
     open_gate: OpenGate,
     /// The error the next recovery call returns instead of reaching the client.
@@ -71,6 +73,7 @@ impl FakePort {
             thread: Arc::default(),
             verification: Arc::default(),
             sent: Arc::default(),
+            requests: Arc::default(),
             calls: Arc::default(),
             open_gate: OpenGate::default(),
             recovery_failure: Arc::default(),
@@ -89,6 +92,29 @@ impl FakePort {
     #[must_use]
     pub const fn client(&self) -> &FakeClient {
         &self.client
+    }
+
+    /// The name of each request the core made of this port (`sign_in_password`, `open_room`,
+    /// ...), oldest first, logged when the request is made rather than when its future runs.
+    /// Only the requests a GUI's action-coverage test checks are logged (spec 017 FR-005).
+    #[must_use]
+    pub fn requests(&self) -> Vec<&'static str> {
+        self.requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// [`requests`](Self::requests), emptying the log for every clone.
+    pub fn take_requests(&self) -> Vec<&'static str> {
+        std::mem::take(&mut *self.requests.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn log_request(&self, name: &'static str) {
+        self.requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(name);
     }
 
     /// Every text message asked of [`send_message`](super::ThreadsPort::send_message), oldest first, mentions and all.

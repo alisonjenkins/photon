@@ -82,6 +82,8 @@ emojis = "0.9.1"
 # exist for wasm; the wasm build of spike_timeline must not pull them in.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tempfile = "3"
+# The action-coverage suite (tests/action_coverage.rs).
+photon-api = { workspace = true, features = ["contract-tests"] }
 log = "0.4"
 # In-memory span, log and metric exporters, to read what the OTLP layer would send (otlp/).
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "logs", "metrics", "testing"] }
@@ -106,8 +108,6 @@ dirs = "7.0.0"
 # Reads a pasted picture off the clipboard (ui/paste.rs). Pure Rust: the Wayland
 # data-control protocol or X11. The same arboard Bevy's clipboard already builds.
 arboard = { version = "3.7", default-features = false, features = ["image-data", "wayland-data-control"] }
-# Desktop notifications for new messages (notifications/desktop.rs).
-notify-rust = "4.19"
 # Opens saved files with the desktop's default app (ui/files.rs).
 open = "5.4"
 # Opt-in OTLP export (otlp.rs, R13). One matching 0.33 set: tracing-opentelemetry 0.34 pins
@@ -129,12 +129,6 @@ bevy = { version = "=0.20.1", default-features = false, features = ["system_font
 # The only platform back-ends that exist today. `platform.rs` builds them; other targets get
 # none until their back-end is written. Only this table names the back-end crates.
 [target.'cfg(target_os = "linux")'.dependencies]
-# The desktop portal's file chooser for attaching a file (ui/attach.rs). The same ashpd 0.14
-# that elementium-screen already uses for the screencast portal. It runs on async-io, not
-# tokio: xcap turns async-io on for its ashpd, and ashpd refuses both at once.
-ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser"] }
-# Turns the portal's file:// URIs into paths.
-url = { workspace = true }
 elementium-codec = { workspace = true }
 elementium-keyring = { workspace = true }
 elementium-media = { workspace = true }
@@ -328,3 +322,6 @@ required-features = ["fake"]
 name = "network_reconnect"
 required-features = ["fake"]
 
+[[test]]
+name = "action_coverage"
+required-features = ["fake"]

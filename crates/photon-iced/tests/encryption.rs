@@ -80,7 +80,10 @@ fn a_wrong_key_says_why_and_restores_nothing() {
     type_key(&mut shell, "not the key");
     click(&mut shell, "Restore from recovery key");
 
-    assert!(shows(&shell, "The recovery key or passphrase is not valid."));
+    assert!(shows(
+        &shell,
+        "The recovery key or passphrase is not valid."
+    ));
     assert!(!shows(&shell, "Keys restored."));
 }
 
@@ -287,11 +290,17 @@ fn the_missing_keys_prompt_opens_the_panel_once_per_sign_in() {
     area.show_encryption(&missing);
     let _ = area.update(EncryptionMsg::Toggle);
     area.show_encryption(&missing);
-    assert!(!area.is_open(), "a closed panel reopened on the same sign-in");
+    assert!(
+        !area.is_open(),
+        "a closed panel reopened on the same sign-in"
+    );
 
     area.show_encryption(&EncryptionVm::default());
     area.show_encryption(&missing);
-    assert!(area.is_open(), "a new sign-in missing keys was not prompted");
+    assert!(
+        area.is_open(),
+        "a new sign-in missing keys was not prompted"
+    );
 }
 
 #[test]
@@ -309,7 +318,10 @@ fn only_a_request_someone_else_made_opens_the_panel() {
         qr_show: false,
         qr_scan: false,
     }));
-    assert!(!area.is_open(), "a later step of their request opened the panel");
+    assert!(
+        !area.is_open(),
+        "a later step of their request opened the panel"
+    );
 }
 
 #[test]

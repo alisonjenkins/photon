@@ -126,9 +126,10 @@ impl EncryptionView for EncryptionArea {
 
 /// Someone else asked to verify and is waiting for an answer.
 fn asked_to_verify(vm: &EncryptionVm) -> bool {
-    vm.verification.session.as_ref().is_some_and(|session| {
-        !session.we_started && session.state == VerificationState::Requested
-    })
+    vm.verification
+        .session
+        .as_ref()
+        .is_some_and(|session| !session.we_started && session.state == VerificationState::Requested)
 }
 
 impl EncryptionArea {
@@ -169,10 +170,7 @@ impl EncryptionArea {
             EncryptionMsg::SetUp => {
                 let typed = std::mem::replace(&mut self.typed, empty_key());
                 let passphrase = (!typed.expose().trim().is_empty()).then_some(typed);
-                tracing::info!(
-                    passphrase = passphrase.is_some(),
-                    "setting up key backup"
-                );
+                tracing::info!(passphrase = passphrase.is_some(), "setting up key backup");
                 Some(EncryptionRequest::SetUp(passphrase))
             }
             EncryptionMsg::Restore => {
@@ -385,76 +383,77 @@ fn flow_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
         );
     };
     let who = who(session);
-    let (lines, actions) = match &session.state {
-        VerificationState::Requested if session.we_started => {
-            (vec![format!("Waiting for {who} to accept.")], vec![Cancel])
-        }
-        VerificationState::Requested => (
-            vec![format!("{who} wants to verify with you.")],
-            vec![Accept, Cancel],
-        ),
-        VerificationState::Ready { sas: true, .. } => (
-            vec![format!("Both sides are ready. Compare emoji with {who}.")],
-            vec![CompareEmoji, Cancel],
-        ),
-        VerificationState::Ready { .. } => (
-            vec!["Neither side offers a comparison this build can do.".to_owned()],
-            vec![Cancel],
-        ),
-        VerificationState::Waiting => (
-            vec!["Setting up the comparison...".to_owned()],
-            vec![Cancel],
-        ),
-        VerificationState::ShowingEmoji(pairs) => {
-            let mut lines = vec![format!(
-                "Check that {who} shows the same seven emoji, in this order."
-            )];
-            lines.extend(pairs.iter().enumerate().map(|(n, (symbol, name))| {
-                format!("{}   {symbol}   {name}", n.saturating_add(1))
-            }));
-            (lines, vec![NoMatch, Match, Cancel])
-        }
-        VerificationState::ShowingDecimals(numbers) => (
-            vec![
-                format!("Check that {who} shows the same three numbers."),
-                numbers
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("   "),
-            ],
-            vec![NoMatch, Match, Cancel],
-        ),
-        VerificationState::ShowingQr(_) => (
-            vec![format!(
-                "A QR code is ready for {who} to scan, but this build cannot draw it. \
+    let (lines, actions) =
+        match &session.state {
+            VerificationState::Requested if session.we_started => {
+                (vec![format!("Waiting for {who} to accept.")], vec![Cancel])
+            }
+            VerificationState::Requested => (
+                vec![format!("{who} wants to verify with you.")],
+                vec![Accept, Cancel],
+            ),
+            VerificationState::Ready { sas: true, .. } => (
+                vec![format!("Both sides are ready. Compare emoji with {who}.")],
+                vec![CompareEmoji, Cancel],
+            ),
+            VerificationState::Ready { .. } => (
+                vec!["Neither side offers a comparison this build can do.".to_owned()],
+                vec![Cancel],
+            ),
+            VerificationState::Waiting => (
+                vec!["Setting up the comparison...".to_owned()],
+                vec![Cancel],
+            ),
+            VerificationState::ShowingEmoji(pairs) => {
+                let mut lines = vec![format!(
+                    "Check that {who} shows the same seven emoji, in this order."
+                )];
+                lines.extend(pairs.iter().enumerate().map(|(n, (symbol, name))| {
+                    format!("{}   {symbol}   {name}", n.saturating_add(1))
+                }));
+                (lines, vec![NoMatch, Match, Cancel])
+            }
+            VerificationState::ShowingDecimals(numbers) => (
+                vec![
+                    format!("Check that {who} shows the same three numbers."),
+                    numbers
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join("   "),
+                ],
+                vec![NoMatch, Match, Cancel],
+            ),
+            VerificationState::ShowingQr(_) => (
+                vec![format!(
+                    "A QR code is ready for {who} to scan, but this build cannot draw it. \
                  Cancel and compare emoji instead."
-            )],
-            vec![Cancel],
-        ),
-        VerificationState::QrScanned => (
-            vec![format!("{who} scanned the code. Confirm to finish.")],
-            vec![Cancel, Match],
-        ),
-        VerificationState::Confirmed => {
-            (vec![format!("Waiting for {who} to confirm.")], vec![Cancel])
-        }
-        VerificationState::Done if session.is_self => {
-            (vec!["This session is verified.".to_owned()], vec![Start])
-        }
-        VerificationState::Done => (vec![format!("{who} is verified.")], vec![Start]),
-        VerificationState::Cancelled { reason, by_us } => {
-            let by = if *by_us {
-                "You cancelled".to_owned()
-            } else {
-                format!("{who} cancelled")
-            };
-            (
-                vec![format!("{by} the verification: {reason}")],
-                vec![Start],
-            )
-        }
-    };
+                )],
+                vec![Cancel],
+            ),
+            VerificationState::QrScanned => (
+                vec![format!("{who} scanned the code. Confirm to finish.")],
+                vec![Cancel, Match],
+            ),
+            VerificationState::Confirmed => {
+                (vec![format!("Waiting for {who} to confirm.")], vec![Cancel])
+            }
+            VerificationState::Done if session.is_self => {
+                (vec!["This session is verified.".to_owned()], vec![Start])
+            }
+            VerificationState::Done => (vec![format!("{who} is verified.")], vec![Start]),
+            VerificationState::Cancelled { reason, by_us } => {
+                let by = if *by_us {
+                    "You cancelled".to_owned()
+                } else {
+                    format!("{who} cancelled")
+                };
+                (
+                    vec![format!("{by} the verification: {reason}")],
+                    vec![Start],
+                )
+            }
+        };
     // A step in flight takes no further step until it ends.
     if verification.busy {
         return (lines, Vec::new());

@@ -17,12 +17,13 @@ use photon_api::encryption::direct_person;
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
 use photon_api::vault::VaultSlot;
-use photon_api::{Frontend, PhotonCore, RoomId};
+use photon_api::{DraftId, Frontend, PhotonCore, RoomId};
 
 use crate::IcedFrontend;
 use crate::cards::{self, CardsMsg};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
+use crate::mentions::MentionMsg;
 use crate::settings::SettingsMsg;
 use crate::sign_in::Field;
 use crate::vault_gate::{GateArea, GateMsg};
@@ -64,6 +65,8 @@ pub enum Message {
     Settings(SettingsMsg),
     /// Something on the cards layer.
     Cards(CardsMsg),
+    /// Something on the @mention picker.
+    Mention(MentionMsg),
     /// Something on the encryption panel, or a core call it made that ended.
     Encryption(EncryptionMsg),
     /// Something on the passphrase prompt, or a gate step that ended.
@@ -147,6 +150,8 @@ pub struct Shell<C> {
     /// The timeline view-model version the GUI last showed.
     shown_timeline: Option<u64>,
     shown_settings: Option<u64>,
+    /// The mention list version the picker last showed.
+    shown_mentions: Option<u64>,
     shown_encryption: Option<u64>,
     /// The passphrase prompt in front of the restore.
     gate: GateArea,
@@ -266,6 +271,7 @@ impl<C: PhotonCore> Shell<C> {
             shown_rows: None,
             shown_timeline: None,
             shown_settings: None,
+            shown_mentions: None,
             shown_encryption: None,
             gate: GateArea::default(),
             shown_vault: None,
@@ -286,14 +292,7 @@ impl<C: PhotonCore> Shell<C> {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::CoreChanged => {
-                // Everything published before this point is copied below; a later change
-                // must wake the shell again.
-                ui_wake::frame_started();
-                self.drain();
-                self.refresh();
-                Task::batch([self.take_events(), self.follow_invite()])
-            }
+            Message::CoreChanged => self.core_changed(),
             Message::Quit => {
                 tracing::info!("closing the window");
                 iced::exit()
@@ -362,6 +361,10 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             Message::Gate(message) => self.gate_message(message),
+            Message::Mention(message) => {
+                self.pick_mention(message);
+                Task::none()
+            }
             Message::Encryption(message) => {
                 let ended = matches!(
                     message,
@@ -386,6 +389,16 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
         }
+    }
+
+    /// The core published something: copy it in and act on what it asks for.
+    fn core_changed(&mut self) -> Task<Message> {
+        // Everything published before this point is copied below; a later change must wake
+        // the shell again.
+        ui_wake::frame_started();
+        self.drain();
+        self.refresh();
+        Task::batch([self.take_events(), self.follow_invite()])
     }
 
     /// Act on each event the core pushed since the last take.
@@ -442,6 +455,36 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// The composer's caret is at byte `caret` of draft `id`, whose text the core already
+    /// holds. The picker follows that draft; the core works out the `@` being typed and, when a
+    /// list opens, reads the room's members in the task returned.
+    pub fn mention_caret(&mut self, id: DraftId, caret: usize) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        let read = self.core.mention_caret(session, &id, caret);
+        self.gui.mentions_area().bind(Some(id));
+        self.shown_mentions = None;
+        self.refresh();
+        read.map_or_else(Task::none, |read| {
+            Task::perform(read, |()| Message::CoreChanged)
+        })
+    }
+
+    /// Hand a picker message to the picker, and any pick it makes to the core.
+    fn pick_mention(&mut self, message: MentionMsg) {
+        let Some((draft, target)) = self.gui.mentions_area().update(message) else {
+            return;
+        };
+        if let Some(pick) = self.core.pick_mention(&draft, &target) {
+            tracing::info!("mention picked");
+            self.gui.mentions_area().picked(pick);
+        } else {
+            tracing::warn!("mention pick refused: the list changed under it");
+        }
+        self.refresh();
+    }
+
     /// Hold `session`, open the room list and read the encryption status.
     fn signed_in(&mut self, session: Session<SignedIn>) -> Task<Message> {
         let start = self.core.start_room_list(&session);
@@ -465,9 +508,7 @@ impl<C: PhotonCore> Shell<C> {
         let finished = |()| Message::Encryption(EncryptionMsg::Finished);
         let core = &self.core;
         match request {
-            EncryptionRequest::Refresh => {
-                Task::perform(core.refresh_encryption(session), finished)
-            }
+            EncryptionRequest::Refresh => Task::perform(core.refresh_encryption(session), finished),
             EncryptionRequest::SetUp(passphrase) => {
                 Task::perform(core.setup_recovery(session, passphrase), |result| {
                     let key = result
@@ -658,10 +699,19 @@ impl<C: PhotonCore> Shell<C> {
             self.shown_vault = Some(version);
             tracing::debug!(version, "showed the passphrase gate");
         }
+        let mentions = self.core.mentions();
+        let version = mentions.version();
+        if self.shown_mentions != Some(version) {
+            self.gui.mentions_area().show(&mentions.snapshot());
+            self.shown_mentions = Some(version);
+            tracing::debug!(version, "showed mention list");
+        }
         let encryption = self.core.encryption();
         let version = encryption.version();
         if self.shown_encryption != Some(version) {
-            self.gui.encryption().show_encryption(&encryption.snapshot());
+            self.gui
+                .encryption()
+                .show_encryption(&encryption.snapshot());
             self.shown_encryption = Some(version);
             tracing::debug!(version, "showed encryption");
         }
