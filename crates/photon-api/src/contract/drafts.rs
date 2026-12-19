@@ -1,8 +1,10 @@
-//! The contract of [`DraftsApi`]: edits, mention spans that follow them, and one draft per
-//! field.
+//! The contract of [`DraftsApi`]: edits, mention spans that follow them, one draft per
+//! field, and an attachment that waits on a draft and is sent before its text.
 
 use super::{Contract, Failures, expect_eq};
-use crate::drafts::{DraftEdit, DraftError, DraftsApi, MentionSpan, MentionTarget};
+use std::sync::Arc;
+
+use crate::drafts::{DraftAttachment, DraftEdit, DraftError, DraftsApi, MentionSpan, MentionTarget};
 use crate::{DraftId, UserId};
 
 /// A core to test, plus the user ids only the core can build.
@@ -41,6 +43,137 @@ fn suite<C: DraftsSubject>() -> Contract<C> {
         .check("deleting_part_of_a_mention_drops_it", mention_deleted)
         .check("mentions_may_not_overlap", mention_overlap)
         .check("replace_all_drops_the_mentions", replace_drops_mentions)
+        .check(
+            "an_attachment_is_sent_before_the_text",
+            attachment_goes_first,
+        )
+        .check(
+            "an_attachment_alone_is_something_to_send",
+            attachment_alone,
+        )
+        .check(
+            "an_attachment_outlives_edits_to_the_text",
+            attachment_outlives_edits,
+        )
+        .check(
+            "discarding_the_attachment_keeps_the_text",
+            discard_keeps_text,
+        )
+        .check(
+            "an_attachment_stays_with_its_own_draft",
+            attachment_per_draft,
+        )
+        .check(
+            "a_thread_drafts_attachment_goes_to_its_thread",
+            attachment_to_thread,
+        )
+        .check("clearing_forgets_the_attachment", clear_attachment)
+        .check("an_empty_draft_sends_nothing", empty_sends_nothing)
+}
+
+fn picture(name: &str) -> DraftAttachment {
+    DraftAttachment {
+        filename: name.into(),
+        bytes: Arc::from(&b"png"[..]),
+        preview: None,
+    }
+}
+
+fn attachment_goes_first<C: DraftsSubject>(subject: &C) -> Result<(), String> {
+    let id = subject.composer_draft_id("!a:example.org", None);
+    set(subject, &id, " look ")?;
+    let shown = subject.attach(&id, picture("shot.png"));
+    expect_eq("text kept", &&*shown.text, &" look ")?;
+    expect_eq("attached", &shown.attachment, &Some(picture("shot.png")))?;
+    let out = subject.outgoing(&id).ok_or("nothing to send")?;
+    let file = out.file.ok_or("no file to send")?;
+    expect_eq("file name", &file.filename.as_str(), &"shot.png")?;
+    expect_eq("file bytes", &file.bytes.as_slice(), &&b"png"[..])?;
+    expect_eq("file thread", &file.thread_root, &None)?;
+    let message = out.message.ok_or("no text to send")?;
+    expect_eq("text", &message.body.as_str(), &"look")
+}
+
+fn attachment_alone<C: DraftsSubject>(subject: &C) -> Result<(), String> {
+    let id = subject.composer_draft_id("!a:example.org", None);
+    let _ = subject.attach(&id, picture("shot.png"));
+    let out = subject.outgoing(&id).ok_or("nothing to send")?;
+    expect_eq("file", &out.file.is_some(), &true)?;
+    expect_eq("no text", &out.message, &None)
+}
+
+fn attachment_outlives_edits<C: DraftsSubject>(subject: &C) -> Result<(), String> {
+    let id = subject.composer_draft_id("!a:example.org", None);
+    let _ = subject.attach(&id, picture("shot.png"));
+    set(subject, &id, "hi")?;
+    set(subject, &id, "")?;
+    expect_eq(
+        "after the text emptied",
+        &subject.draft(&id).attachment,
+        &Some(picture("shot.png")),
+    )?;
+    let _ = subject.attach(&id, picture("other.png"));
+    expect_eq(
+        "a second replaces the first",
+        &subject.draft(&id).attachment,
+        &Some(picture("other.png")),
+    )
+}
+
+fn discard_keeps_text<C: DraftsSubject>(subject: &C) -> Result<(), String> {
+    let id = subject.composer_draft_id("!a:example.org", None);
+    set(subject, &id, "hi")?;
+    let _ = subject.attach(&id, picture("shot.png"));
+    let shown = subject.discard_attachment(&id);
+    expect_eq("returned", &shown.attachment, &None)?;
+    expect_eq("returned text", &&*shown.text, &"hi")?;
+    let draft = subject.draft(&id);
+    expect_eq("attachment", &draft.attachment, &None)?;
+    expect_eq("text", &&*draft.text, &"hi")?;
+    let out = subject.outgoing(&id).ok_or("nothing to send")?;
+    expect_eq("no file", &out.file, &None)
+}
+
+fn attachment_per_draft<C: DraftsSubject>(subject: &C) -> Result<(), String> {
+    let a = subject.composer_draft_id("!a:example.org", None);
+    let b = subject.composer_draft_id("!b:example.org", None);
+    let _ = subject.attach(&a, picture("shot.png"));
+    expect_eq("other room", &subject.draft(&b).attachment, &None)?;
+    expect_eq(
+        "same room again",
+        &subject
+            .draft(&subject.composer_draft_id("!a:example.org", None))
+            .attachment,
+        &Some(picture("shot.png")),
+    )
+}
+
+fn attachment_to_thread<C: DraftsSubject>(subject: &C) -> Result<(), String> {
+    let id = subject.composer_draft_id("!a:example.org", Some("$root"));
+    let _ = subject.attach(&id, picture("shot.png"));
+    let file = subject
+        .outgoing(&id)
+        .and_then(|out| out.file)
+        .ok_or("no file to send")?;
+    expect_eq(
+        "thread",
+        &file.thread_root.as_ref().map(crate::EventId::as_str),
+        &Some("$root"),
+    )
+}
+
+fn clear_attachment<C: DraftsSubject>(subject: &C) -> Result<(), String> {
+    let id = subject.composer_draft_id("!a:example.org", None);
+    let _ = subject.attach(&id, picture("shot.png"));
+    subject.clear_draft(&id);
+    expect_eq("attachment", &subject.draft(&id).attachment, &None)?;
+    expect_eq("nothing to send", &subject.outgoing(&id), &None)
+}
+
+fn empty_sends_nothing<C: DraftsSubject>(subject: &C) -> Result<(), String> {
+    let id = subject.composer_draft_id("!a:example.org", None);
+    set(subject, &id, "  \n")?;
+    expect_eq("nothing to send", &subject.outgoing(&id), &None)
 }
 
 fn insert(at: usize, text: &str) -> DraftEdit {

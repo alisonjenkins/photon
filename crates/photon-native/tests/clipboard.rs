@@ -4,7 +4,7 @@
 
 use photon_core::client_port::ClientPortError;
 use photon_native::clipboard::{
-    PASTED_NAME, attachment_label, extension, from_file, from_rgba,
+    PASTED_NAME, extension, from_file, from_rgba,
 };
 
 const LIMIT: u64 = 100 * 1024 * 1024;
@@ -15,7 +15,7 @@ fn clipboard_pixels_become_a_png_with_a_small_preview() {
 
     let image = from_rgba(1000, 500, rgba, LIMIT).expect("encodes");
 
-    assert_eq!(image.filename, "image.png");
+    assert_eq!(&*image.filename, "image.png");
     let decoded = image::load_from_memory(&image.bytes).expect("a PNG");
     assert_eq!((decoded.width(), decoded.height()), (1000, 500));
     let preview = image.preview.expect("a preview");
@@ -44,7 +44,7 @@ fn a_picture_over_the_limit_is_refused_by_name() {
 #[test]
 fn a_browser_file_with_no_name_is_called_image_png() {
     let image = from_file("", vec![1], LIMIT).expect("small");
-    assert_eq!(image.filename, "image.png");
+    assert_eq!(&*image.filename, "image.png");
     assert!(image.preview.is_none(), "not a picture that decodes");
 }
 
@@ -52,7 +52,7 @@ fn a_browser_file_with_no_name_is_called_image_png() {
 fn the_preview_label_names_the_file_its_size_and_the_keys() {
     let image = from_file("shot.png", vec![0; 2048], LIMIT).expect("small");
     assert_eq!(
-        attachment_label(&image),
+        image.label(),
         "shot.png \u{b7} 2.0 KB \u{b7} Enter to send, Esc to remove"
     );
 }
@@ -64,7 +64,7 @@ fn a_browser_file_that_decodes_gets_a_preview() {
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .expect("encode test png");
     let image = from_file("shot.png", png.clone(), LIMIT).expect("small");
-    assert_eq!(image.bytes, png, "the file is sent as it is");
+    assert_eq!(&*image.bytes, png.as_slice(), "the file is sent as it is");
     let preview = image.preview.expect("a preview");
     assert_eq!((preview.width, preview.height), (240, 120));
     assert_eq!(preview.rgba.len(), 240 * 120 * 4);

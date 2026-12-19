@@ -2,15 +2,16 @@
 //!
 //! Drafts live in memory for the run of the app, as the Bevy composer kept them: a draft
 //! survives switching rooms and threads, and a form's draft is cleared when its form closes.
-//! A draft's text is the user's message, so nothing here logs it.
+//! A draft's text is the user's message, so nothing here logs it. A draft's attachment waits
+//! with it, so a picture pasted in one room stays with that room's draft.
 
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_api::DraftId;
-use photon_api::drafts::{DraftEdit, DraftError, DraftVm, MentionSpan};
-use photon_api::timeline::OutgoingMessage;
+use photon_api::drafts::{DraftAttachment, DraftEdit, DraftError, DraftVm, MentionSpan};
+use photon_api::timeline::{FileToSend, OutgoingMessage};
 
 /// Every draft the core holds.
 #[derive(Default)]
@@ -48,16 +49,31 @@ pub fn outgoing(id: &DraftId, text: &str, mentions: Vec<MentionSpan>) -> Option<
             target: span.target,
         })
         .collect();
-    let thread_root = match id {
-        DraftId::Thread { root, .. } => Some(root.clone()),
-        _ => None,
-    };
     Some(OutgoingMessage {
         body: body.to_owned(),
-        thread_root,
+        thread_root: thread_root(id),
         in_reply_to: None,
         mentions,
     })
+}
+
+/// The thread a draft sends to: its root for a thread's draft, else `None`.
+fn thread_root(id: &DraftId) -> Option<photon_api::EventId> {
+    match id {
+        DraftId::Thread { root, .. } => Some(root.clone()),
+        _ => None,
+    }
+}
+
+/// The file to send for draft `id`'s `attachment`, to the draft's thread if it has one.
+#[must_use]
+pub fn outgoing_file(id: &DraftId, attachment: &DraftAttachment) -> FileToSend {
+    FileToSend {
+        filename: attachment.filename.to_string(),
+        // The client takes the file by value; the draft keeps its copy until it is sent.
+        bytes: attachment.bytes.to_vec(),
+        thread_root: thread_root(id),
+    }
 }
 
 impl DraftStore {
@@ -73,14 +89,21 @@ impl DraftStore {
     pub fn edit(&self, id: &DraftId, edit: DraftEdit) -> Result<DraftVm, DraftError> {
         let mut drafts = self.drafts.lock().unwrap_or_else(PoisonError::into_inner);
         let current = drafts.get(id).cloned().unwrap_or_default();
-        let next = apply(&current, edit)?;
-        if next.text.is_empty() {
-            drafts.remove(id);
-        } else {
-            drafts.insert(id.clone(), next.clone());
-        }
+        let mut next = apply(&current, edit)?;
+        next.attachment = current.attachment;
+        keep(&mut drafts, id, &next);
         drop(drafts);
         Ok(next)
+    }
+
+    /// Put `attachment` on draft `id`, or take it off with `None`.
+    pub fn set_attachment(&self, id: &DraftId, attachment: Option<DraftAttachment>) -> DraftVm {
+        let mut drafts = self.drafts.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut next = drafts.get(id).cloned().unwrap_or_default();
+        next.attachment = attachment;
+        keep(&mut drafts, id, &next);
+        drop(drafts);
+        next
     }
 
     pub fn clear(&self, id: &DraftId) {
@@ -88,6 +111,15 @@ impl DraftStore {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(id);
+    }
+}
+
+/// Hold `draft` as draft `id`, or forget it once nothing is left in it.
+fn keep(drafts: &mut HashMap<DraftId, DraftVm>, id: &DraftId, draft: &DraftVm) {
+    if draft.text.is_empty() && draft.attachment.is_none() {
+        drafts.remove(id);
+    } else {
+        drafts.insert(id.clone(), draft.clone());
     }
 }
 
@@ -184,6 +216,7 @@ fn apply(draft: &DraftVm, edit: DraftEdit) -> Result<DraftVm, DraftError> {
             Ok(DraftVm {
                 text: Arc::clone(&draft.text),
                 mentions: mentions.into(),
+                attachment: None,
             })
         }
     }
@@ -193,6 +226,7 @@ fn vm(text: &str, mentions: Vec<MentionSpan>) -> DraftVm {
     DraftVm {
         text: Arc::from(text),
         mentions: mentions.into(),
+        attachment: None,
     }
 }
 

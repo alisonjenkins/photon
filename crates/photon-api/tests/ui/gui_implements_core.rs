@@ -325,7 +325,19 @@ impl DraftsApi for Gui {
     fn outgoing_mentions(&self, _: &photon_api::DraftId) -> Vec<photon_api::drafts::MentionSpan> {
         unimplemented!()
     }
-    fn outgoing(&self, _: &photon_api::DraftId) -> Option<photon_api::timeline::OutgoingMessage> {
+    fn outgoing(&self, _: &photon_api::DraftId) -> Option<photon_api::drafts::OutgoingDraft> {
+        unimplemented!()
+    }
+
+    fn attach(
+        &self,
+        _: &photon_api::DraftId,
+        _: photon_api::drafts::DraftAttachment,
+    ) -> photon_api::drafts::DraftVm {
+        unimplemented!()
+    }
+
+    fn discard_attachment(&self, _: &photon_api::DraftId) -> photon_api::drafts::DraftVm {
         unimplemented!()
     }
 }

@@ -67,7 +67,8 @@ use futures_util::future::{AbortHandle, Abortable};
 use mentions::{Caret, MentionsShared};
 use photon_api::calls::{Call, CallApi, CallFailure, CallPrefs, CallVm, Idle, JoinFailed, Joined};
 use photon_api::drafts::{
-    DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionTarget, MentionsVm,
+    DraftAttachment, DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan,
+    MentionTarget, MentionsVm, OutgoingDraft,
 };
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
@@ -80,7 +81,6 @@ use photon_api::session::{
 use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
-use photon_api::timeline::OutgoingMessage;
 use photon_api::strings::{MessageId, StringsApi};
 use photon_api::{DraftId, EventId, Observable, RoomId, UserId, Volume};
 use rooms::RoomsShared;
@@ -382,6 +382,16 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
         self.mentions.forget(id);
     }
 
+    #[tracing::instrument(name = "drafts.attach", skip_all, fields(bytes = attachment.bytes.len()))]
+    fn attach(&self, id: &DraftId, attachment: DraftAttachment) -> DraftVm {
+        self.drafts.set_attachment(id, Some(attachment))
+    }
+
+    #[tracing::instrument(name = "drafts.discard_attachment", skip_all)]
+    fn discard_attachment(&self, id: &DraftId) -> DraftVm {
+        self.drafts.set_attachment(id, None)
+    }
+
     fn mentions(&self) -> &Observable<MentionsVm> {
         self.mentions.vm()
     }
@@ -459,9 +469,14 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
         self.mentions.outgoing(id, &self.drafts.get(id).text)
     }
 
-    fn outgoing(&self, id: &DraftId) -> Option<OutgoingMessage> {
-        let text = self.drafts.get(id).text;
-        drafts::outgoing(id, &text, self.mentions.outgoing(id, &text))
+    fn outgoing(&self, id: &DraftId) -> Option<OutgoingDraft> {
+        let draft = self.drafts.get(id);
+        let message = drafts::outgoing(id, &draft.text, self.mentions.outgoing(id, &draft.text));
+        let file = draft
+            .attachment
+            .as_ref()
+            .map(|attachment| drafts::outgoing_file(id, attachment));
+        (file.is_some() || message.is_some()).then_some(OutgoingDraft { file, message })
     }
 }
 impl<P: CallsPort> CallApi for Core<P> {

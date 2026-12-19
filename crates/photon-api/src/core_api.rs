@@ -279,7 +279,17 @@ mod tests {
         fn outgoing_mentions(&self, _: &crate::DraftId) -> Vec<crate::drafts::MentionSpan> {
             unimplemented!()
         }
-        fn outgoing(&self, _: &crate::DraftId) -> Option<crate::timeline::OutgoingMessage> {
+        fn outgoing(&self, _: &crate::DraftId) -> Option<crate::drafts::OutgoingDraft> {
+            unimplemented!()
+        }
+        fn attach(
+            &self,
+            _: &crate::DraftId,
+            _: crate::drafts::DraftAttachment,
+        ) -> crate::drafts::DraftVm {
+            unimplemented!()
+        }
+        fn discard_attachment(&self, _: &crate::DraftId) -> crate::drafts::DraftVm {
             unimplemented!()
         }
     }

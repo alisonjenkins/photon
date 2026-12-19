@@ -683,7 +683,8 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         let text = self.core.draft(&draft).text;
-        let Some(mut message) = self.core.outgoing(&draft) else {
+        // A draft's attachment waits for the iced Attach button and paste (T043).
+        let Some(mut message) = self.core.outgoing(&draft).and_then(|out| out.message) else {
             return Task::none();
         };
         let reply = self

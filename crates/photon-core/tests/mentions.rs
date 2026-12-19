@@ -73,8 +73,20 @@ impl DraftsApi for Fake {
         self.core.outgoing_mentions(id)
     }
 
-    fn outgoing(&self, id: &DraftId) -> Option<photon_api::timeline::OutgoingMessage> {
+    fn outgoing(&self, id: &DraftId) -> Option<photon_api::drafts::OutgoingDraft> {
         self.core.outgoing(id)
+    }
+
+    fn attach(
+        &self,
+        id: &DraftId,
+        attachment: photon_api::drafts::DraftAttachment,
+    ) -> photon_api::drafts::DraftVm {
+        self.core.attach(id, attachment)
+    }
+
+    fn discard_attachment(&self, id: &DraftId) -> photon_api::drafts::DraftVm {
+        self.core.discard_attachment(id)
     }
 }
 
