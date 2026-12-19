@@ -31,9 +31,11 @@ fn card(core: &impl ProfilesApi) -> ProfileCardVm {
 
 #[test]
 fn a_card_opens_and_fills_in_from_the_server_and_the_room_list() {
-    let Value::Object(bob) =
-        json!({ "displayname": "Bob", "com.alisonjenkins.photon.about": "hi" })
-    else {
+    let Value::Object(bob) = json!({
+        "displayname": "Bob",
+        "com.alisonjenkins.photon.about": "hi",
+        "com.girlkisserwx.pronouns": { "summary": "he/him" },
+    }) else {
         panic!("an object")
     };
     let client = fake_client()
@@ -57,6 +59,7 @@ fn a_card_opens_and_fills_in_from_the_server_and_the_room_list() {
     let card = card(&core);
     assert_eq!(card.title.as_ref(), "Bob");
     assert_eq!(card.about.as_deref(), Some("hi"));
+    assert_eq!(card.pronouns.as_deref(), Some("he/him"));
     assert_eq!(card.mutual_rooms.len(), 1);
     assert!(!card.loading);
 
