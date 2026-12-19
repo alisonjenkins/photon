@@ -136,6 +136,50 @@ fn reply_sends_an_answer_that_quotes_the_message() {
     send(&mut shell, Message::CoreChanged);
 
     assert!(shows(&shell, "yes please"), "the answer is not shown");
-    assert!(shows(&shell, "Bob: hello there"), "the answer does not quote Bob");
-    assert!(!shows(&shell, "Replying to Bob"), "the reply outlived its send");
+    assert!(
+        shows(&shell, "Bob: hello there"),
+        "the answer does not quote Bob"
+    );
+    assert!(
+        !shows(&shell, "Replying to Bob"),
+        "the reply outlived its send"
+    );
+}
+
+#[test]
+fn deleting_an_own_message_asks_first_and_escape_keeps_it() {
+    use photon_iced::cards::CardsMsg;
+    use photon_iced::timeline::{ACTIONS_LABEL, DELETE_TITLE};
+
+    let mut mine = support::message_from_bob("m1", "oops wrong room");
+    if let elementium_client::ItemBody::Event(event) = &mut mine.body {
+        event.sender.user_id = support::USER.to_owned();
+        event.sender.display_name = Some("Alice".to_owned());
+        event.send_state = Some(elementium_client::SendState::Sent);
+    }
+    let client = client().with_room(room(GENERAL, "General"), vec![mine]);
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    open(&mut shell, "General");
+
+    click(&mut shell, ACTIONS_LABEL);
+    click(&mut shell, "Delete");
+    assert!(shows(&shell, DELETE_TITLE), "no delete card");
+    send(&mut shell, Message::Cards(CardsMsg::Dismiss));
+    assert!(!shows(&shell, DELETE_TITLE), "Escape left the card open");
+    assert!(
+        shows(&shell, "oops wrong room"),
+        "Escape deleted the message"
+    );
+
+    click(&mut shell, ACTIONS_LABEL);
+    click(&mut shell, "Delete");
+    click(&mut shell, "Delete");
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, DELETE_TITLE), "the card outlived its Delete");
+    assert!(
+        !shows(&shell, "oops wrong room"),
+        "the message was not deleted"
+    );
 }

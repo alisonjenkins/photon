@@ -138,7 +138,10 @@ impl IcedFrontend {
         if self.encryption.is_open() {
             return Some(self.encryption.view());
         }
-        self.settings.is_open().then(|| self.settings.view())
+        if self.settings.is_open() {
+            return Some(self.settings.view());
+        }
+        self.timeline.delete_card()
     }
 
     /// The sync-lost banner, for the shell to feed.
@@ -239,6 +242,8 @@ impl Frontend for IcedFrontend {
             UserAction::React => control("timeline.react"),
             // Reply in the message's action bar.
             UserAction::Reply => control("timeline.reply"),
+            // Delete in the message's action bar, then the delete card's Delete.
+            UserAction::Delete => control("timeline.delete"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
             UserAction::StartVerification => control("encryption.start_verification"),
@@ -258,7 +263,6 @@ impl Frontend for IcedFrontend {
             | UserAction::DeclineInvite
             | UserAction::PickMention
             | UserAction::Edit
-            | UserAction::Delete
             | UserAction::OpenThread
             | UserAction::AttachFile
             | UserAction::PastePicture
@@ -306,6 +310,7 @@ mod tests {
                 "EditDraft",
                 "Send",
                 "Reply",
+                "Delete",
                 "React",
                 "StartVerification",
                 "AnswerVerification",

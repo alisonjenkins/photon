@@ -5,6 +5,7 @@ use std::sync::Arc;
 use iced::Element;
 use iced::widget::{button, column, mouse_area, row, scrollable, text};
 use photon_api::EventId;
+use photon_api::capabilities::CanRedact;
 use photon_api::frontend::TimelineView;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineVm};
@@ -31,7 +32,30 @@ pub enum TimelineMsg {
     React { event: EventId, key: Arc<str> },
     /// Answer `event`, which `sender` sent, in the composer.
     Reply { event: EventId, sender: Arc<str> },
+    /// Ask whether to delete `event`, whose text begins `preview`.
+    AskDelete {
+        event: EventId,
+        preview: Arc<str>,
+        cap: CanRedact,
+    },
+    /// The delete card's Delete: delete the message it shows.
+    ConfirmDelete,
+    /// The delete card's Cancel, Escape, or a click outside it.
+    CancelDelete,
 }
+
+/// The message the delete card asks about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PendingDelete {
+    event: EventId,
+    preview: Arc<str>,
+    cap: CanRedact,
+}
+
+/// The delete card's title.
+pub const DELETE_TITLE: &str = "Delete this message?";
+/// The line under the delete card's buttons.
+pub const DELETE_HINT: &str = "Deleting cannot be undone.";
 
 /// What the timeline asks of the rest of the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +64,8 @@ pub enum TimelineRequest {
     React { event: EventId, key: Arc<str> },
     /// Point the composer's reply at `event`, from `sender`.
     Reply { event: EventId, sender: Arc<str> },
+    /// Delete `event`, which the user may delete and said yes to.
+    Delete { event: EventId, cap: CanRedact },
 }
 
 /// The timeline as the iced GUI draws it.
@@ -50,6 +76,8 @@ pub struct TimelineArea {
     hovered: Option<Arc<str>>,
     /// The row whose action bar was opened with its button; it stays open until closed.
     pinned: Option<Arc<str>>,
+    /// The message the delete card asks about, while it is open.
+    deleting: Option<PendingDelete>,
 }
 
 impl TimelineView for TimelineArea {
@@ -83,8 +111,56 @@ impl TimelineArea {
                 self.pinned = None;
                 return Some(TimelineRequest::Reply { event, sender });
             }
+            TimelineMsg::AskDelete {
+                event,
+                preview,
+                cap,
+            } => {
+                self.pinned = None;
+                self.deleting = Some(PendingDelete {
+                    event,
+                    preview,
+                    cap,
+                });
+            }
+            TimelineMsg::ConfirmDelete => {
+                let PendingDelete { event, cap, .. } = self.deleting.take()?;
+                return Some(TimelineRequest::Delete { event, cap });
+            }
+            TimelineMsg::CancelDelete => self.deleting = None,
         }
         None
+    }
+
+    /// Whether the delete card is open.
+    #[must_use]
+    pub const fn is_deleting(&self) -> bool {
+        self.deleting.is_some()
+    }
+
+    /// The delete card: what it deletes, Delete and Cancel. Nothing while it is closed.
+    #[must_use]
+    pub fn delete_card(&self) -> Option<Element<'_, Message>> {
+        let pending = self.deleting.as_ref()?;
+        let delete = Message::Timeline(TimelineMsg::ConfirmDelete);
+        let cancel = Message::Timeline(TimelineMsg::CancelDelete);
+        let card = column![
+            text(DELETE_TITLE).size(18),
+            text(pending.preview.to_string()),
+            row![
+                focusable_button(text("Delete"), delete).style(button::danger),
+                focusable_button(text("Cancel"), cancel).style(button::secondary),
+            ]
+            .spacing(8),
+            text(DELETE_HINT).size(12),
+        ]
+        .spacing(12);
+        Some(
+            iced::widget::container(card)
+                .padding(16)
+                .style(iced::widget::container::rounded_box)
+                .into(),
+        )
     }
 
     /// Whether the action bar of the row with this id shows.
@@ -113,6 +189,7 @@ impl TimelineArea {
                 event: message.event_id.as_ref(),
                 bar_open: self.bar_open(&message.id),
                 sender: None,
+                body: None,
             };
             message.draw(&mut parts);
             let id = &message.id;
@@ -141,8 +218,12 @@ struct RowLines<'a> {
     event: Option<&'a EventId>,
     /// The row's action bar shows.
     bar_open: bool,
-    /// Who sent the row, once its header is drawn; a reply names them.
+    /// Who sent the row, once its header is drawn, kept only while the bar shows; a reply
+    /// names them.
     sender: Option<Arc<str>>,
+    /// What the row says, once its body is drawn, kept only while the bar shows; the delete
+    /// card shows it.
+    body: Option<Arc<str>>,
 }
 
 impl RowParts for RowLines<'_> {
@@ -153,7 +234,9 @@ impl RowParts for RowLines<'_> {
     }
 
     fn header(&mut self, sender: &str, time: &str) {
-        self.sender = Some(Arc::from(sender));
+        if self.bar_open {
+            self.sender = Some(Arc::from(sender));
+        }
         self.push(
             row![
                 text(sender.to_owned()).size(14),
@@ -168,6 +251,9 @@ impl RowParts for RowLines<'_> {
     }
 
     fn body(&mut self, body: &str, _mentions_me: bool) {
+        if self.bar_open {
+            self.body = Some(Arc::from(body));
+        }
         self.push(text(body.to_owned()));
     }
 
@@ -235,6 +321,14 @@ impl RowParts for RowLines<'_> {
                 sender: self.sender.clone().unwrap_or_else(|| Arc::from("")),
             });
             bar = bar.push(focusable_button(text("Reply").size(12), reply).style(button::text));
+            if let Some(cap) = actions.redact {
+                let ask = Message::Timeline(TimelineMsg::AskDelete {
+                    event: event.clone(),
+                    preview: self.body.clone().unwrap_or_else(|| Arc::from("")),
+                    cap: *cap,
+                });
+                bar = bar.push(focusable_button(text("Delete").size(12), ask).style(button::text));
+            }
         }
         self.push(bar);
     }
@@ -426,6 +520,72 @@ mod tests {
             })
         );
         assert!(!area.bar_open("item-e1"), "the bar stays open after Reply");
+    }
+
+    fn own(event: &str) -> TimelineRow {
+        TimelineRow {
+            body: Arc::from("oops, wrong room"),
+            redact: Some(CanRedact::granted()),
+            ..reacted(event, &[])
+        }
+    }
+
+    #[test]
+    fn delete_asks_on_a_card_and_only_yes_deletes() {
+        let mut area = area_with(vec![own("e1")]);
+        let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
+        let ask = TimelineMsg::AskDelete {
+            event: EventId::new("$e1"),
+            preview: Arc::from("oops, wrong room"),
+            cap: CanRedact::granted(),
+        };
+        assert_eq!(click(&area, "Delete"), vec![Message::Timeline(ask.clone())]);
+        assert_eq!(area.update(ask.clone()), None, "asking deleted at once");
+        assert!(
+            !area.bar_open("item-e1"),
+            "the bar stays open behind the card"
+        );
+
+        let Some(card) = area.delete_card() else {
+            return assert!(area.is_deleting(), "no delete card");
+        };
+        let mut ui = simulator(card);
+        assert!(ui.find(DELETE_TITLE).is_ok(), "the card has no title");
+        assert!(
+            ui.find("oops, wrong room").is_ok(),
+            "the card does not show the message"
+        );
+        assert!(ui.click("Cancel").is_ok(), "the card has no Cancel");
+        assert_eq!(
+            ui.into_messages().collect::<Vec<_>>(),
+            vec![Message::Timeline(TimelineMsg::CancelDelete)]
+        );
+
+        assert_eq!(area.update(TimelineMsg::CancelDelete), None);
+        assert!(!area.is_deleting(), "Cancel left the card open");
+        assert_eq!(
+            area.update(TimelineMsg::ConfirmDelete),
+            None,
+            "a closed card deleted"
+        );
+
+        let _ = area.update(ask);
+        assert_eq!(
+            area.update(TimelineMsg::ConfirmDelete),
+            Some(TimelineRequest::Delete {
+                event: EventId::new("$e1"),
+                cap: CanRedact::granted(),
+            })
+        );
+        assert!(!area.is_deleting(), "the card outlived its Delete");
+    }
+
+    #[test]
+    fn a_message_the_user_may_not_delete_offers_no_delete() {
+        let mut area = area_with(vec![reacted("e1", &[])]);
+        let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
+        assert!(click(&area, "Delete").is_empty());
+        assert!(area.delete_card().is_none());
     }
 
     #[test]
