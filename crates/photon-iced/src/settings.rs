@@ -3,6 +3,7 @@
 //! These are the same pages the Bevy GUI shows, and every row's control is one Tab reaches. A
 //! closed screen is one button; an open one lists the pages and the chosen page's rows.
 
+use iced::Widget as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -144,7 +145,7 @@ impl SettingsArea {
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         if !self.open {
-            return focusable_button(text("Settings"), settings(SettingsMsg::Toggle)).into();
+            return focusable_button(text("Settings"), settings(SettingsMsg::Toggle)).boxed();
         }
         let shown = self.shown_page();
         let tabs = self
@@ -164,14 +165,14 @@ impl SettingsArea {
         ]
         .spacing(8);
         if let Some(failure) = &self.failure {
-            screen = screen.push(text(failure.as_str()));
+            screen = screen.push(text(failure.as_str()).boxed());
         }
         if let Some(page) = shown {
             for line in &page.rows {
                 screen = screen.push(self.row(page.info.id, line));
             }
         }
-        scrollable(screen).into()
+        scrollable(screen).boxed()
     }
 
     fn row<'a>(&'a self, page: &'static str, line: &'a Row) -> Element<'a, Message> {
@@ -191,7 +192,7 @@ impl SettingsArea {
                 }));
             }
             Control::Choice { options, selected } => {
-                main = main.push(text(line.label.as_str()));
+                main = main.push(text(line.label.as_str()).boxed());
                 for (index, option) in options.iter().enumerate() {
                     main = main.push(focusable_radio(
                         option.as_str(),
@@ -207,8 +208,8 @@ impl SettingsArea {
                     .get(&(page, id))
                     .cloned()
                     .unwrap_or_else(|| value.to_string());
-                main = main.push(text(line.label.as_str())).push(
-                    text_input("", &shown)
+                main = main.push(text(line.label.as_str()).boxed()).push(
+                    text_input("", shown)
                         .on_input(move |text| {
                             settings(SettingsMsg::Draft {
                                 page,
@@ -217,27 +218,28 @@ impl SettingsArea {
                             })
                         })
                         .on_submit(settings(SettingsMsg::Submit { page, row: id }))
-                        .width(120),
+                        .width(120)
+                        .boxed(),
                 );
             }
             Control::Value(value) => {
                 main = main
-                    .push(text(line.label.as_str()))
-                    .push(text(value.as_str()));
+                    .push(text(line.label.as_str()).boxed())
+                    .push(text(value.as_str()).boxed());
             }
-            Control::None => main = main.push(text(line.label.as_str())),
+            Control::None => main = main.push(text(line.label.as_str()).boxed()),
         }
         for action in &line.actions {
-            main = main.push(focusable_button(
-                text(action.label.as_str()),
-                edit(Edit::Action(action.id)),
-            ));
+            main = main.push(
+                focusable_button(text(action.label.as_str()), edit(Edit::Action(action.id)))
+                    .boxed(),
+            );
         }
-        let mut lines = Column::new().push(main.width(Fill));
+        let mut lines = Column::new().push(main.width(Fill).boxed());
         if let Some(hint) = &line.hint {
-            lines = lines.push(text(hint.as_str()).size(12));
+            lines = lines.push(text(hint.as_str()).size(12).boxed());
         }
-        lines.into()
+        lines.boxed()
     }
 }
 

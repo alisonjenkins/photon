@@ -4,6 +4,7 @@
 mod support;
 
 use iced::Element;
+use iced::Widget as _;
 use iced::widget::{column, text_input};
 use photon_iced::focusable_button::focusable_button;
 use support::keyboard::{Key, Keyboard};
@@ -24,7 +25,7 @@ fn form<'a>() -> Element<'a, Msg> {
             .on_submit(Msg::Submitted),
         focusable_button("Go", Msg::Pressed),
     ]
-    .into()
+    .boxed()
 }
 
 fn tabs(keys: &mut Keyboard, count: usize) {

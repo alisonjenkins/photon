@@ -4,6 +4,7 @@
 //! when one changes. The shell turns that hook into a [`Message::CoreChanged`], copies every
 //! view-model that moved into the [`IcedFrontend`], and `view()` draws what the frontend holds.
 
+use iced::Widget as _;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
@@ -494,7 +495,7 @@ impl<C: PhotonCore> Shell<C> {
             match event {
                 Event::Copy(text) => {
                     tracing::info!(bytes = text.expose().len(), "copying to the clipboard");
-                    tasks.push(iced::clipboard::write(text.expose().to_owned()));
+                    tasks.push(iced::clipboard::write(text.expose().to_owned()).discard());
                 }
                 Event::Open(Surface::Recovery) => {
                     tracing::info!("opening the encryption panel for the recovery key");
@@ -1046,17 +1047,17 @@ impl<C: PhotonCore> Shell<C> {
     pub fn view(&self) -> Element<'_, Message> {
         let mut lines = column![text("Photon").size(24)].spacing(8).padding(16);
         if let Some(notice) = self.notice {
-            lines = lines.push(text(notice));
+            lines = lines.push(text(notice).boxed());
         }
         // Until the gate opens, the prompt is the whole window.
         if self.guarded.is_some() {
-            return lines.push(self.gate.view()).into();
+            return lines.push(self.gate.view()).boxed();
         }
         lines = lines.push(self.gui.view());
         for area in self.gui.unbuilt() {
-            lines = lines.push(text(format!("{area}: {}", NotYetBuilt::WHY)));
+            lines = lines.push(text(format!("{area}: {}", NotYetBuilt::WHY)).boxed());
         }
-        lines.into()
+        lines.boxed()
     }
 
     /// A message each time the core asks the UI to wake, and one for each Tab press. The room list and timeline need no

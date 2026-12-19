@@ -1,5 +1,6 @@
 //! The call area: where the call stands, who is in it, and each video track's newest picture.
 
+use iced::Widget as _;
 use std::sync::Arc;
 
 use iced::Element;
@@ -51,13 +52,14 @@ impl CallArea {
     pub fn view(&self) -> Element<'_, Message> {
         let mut area = column![text(status_line(&self.call.status))].spacing(4);
         for person in self.call.participants.iter() {
-            area = area.push(text(participant_line(person)));
+            area = area.push(text(participant_line(person)).boxed());
         }
         let stage = self
             .stage
             .view(&self.call.participants, &self.frames)
-            .map(Message::Stage);
-        area.push(stage).into()
+            .map(Message::Stage)
+            .boxed();
+        area.push(stage).boxed()
     }
 }
 

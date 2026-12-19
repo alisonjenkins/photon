@@ -4,6 +4,7 @@
 //! The choices live in [`Stage`]; [`Stage::update`] hands back the volume the core should play
 //! a person at, so this module never holds a call.
 
+use iced::Widget as _;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -233,7 +234,7 @@ impl Stage {
     ) -> Element<'a, StageMsg> {
         let slots = slots(people, frames.pictures().map(|(target, _)| target));
         if slots.is_empty() {
-            return Space::new().into();
+            return Space::new().boxed();
         }
         let focus = self.shown_focus(&slots, people);
         let tile = |slot: &Slot| self.tile(slot, people, frames);
@@ -243,16 +244,16 @@ impl Stage {
                 .width(Length::FillPortion(1));
             return row![container(tile(&focus)).width(Length::FillPortion(3)), strip]
                 .spacing(8)
-                .into();
+                .boxed();
         }
         let per_row = columns(slots.len());
         column(
             slots
                 .chunks(per_row)
-                .map(|cells| row(cells.iter().map(&tile)).spacing(8).into()),
+                .map(|cells| row(cells.iter().map(&tile)).spacing(8).boxed()),
         )
         .spacing(8)
-        .into()
+        .boxed()
     }
 
     fn tile<'a>(
@@ -263,15 +264,15 @@ impl Stage {
     ) -> Element<'a, StageMsg> {
         let face: Element<'a, StageMsg> = match slot {
             Slot::Video(target) => frames.picture(target).map_or_else(
-                || text(target.user.as_str().to_owned()).into(),
+                || text(target.user.as_str().to_owned()).boxed(),
                 |picture| {
                     shader(VideoTile::new(target.clone(), picture.clone()))
                         .width(Length::Fill)
                         .height(180)
-                        .into()
+                        .boxed()
                 },
             ),
-            Slot::Person(user) => text(format!("{user}: no video")).into(),
+            Slot::Person(user) => text(format!("{user}: no video")).boxed(),
         };
         let mut cell = column![focusable_button(face, StageMsg::Focus(slot.clone()))]
             .spacing(4)
@@ -281,13 +282,13 @@ impl Stage {
         if people.iter().any(|person| &person.user == user) {
             cell = cell.push(self.menu(user));
         }
-        cell.into()
+        cell.boxed()
     }
 
     fn menu<'a>(&self, user: &UserId) -> Element<'a, StageMsg> {
         let toggle = focusable_button(text("Volume"), StageMsg::ToggleMenu(user.clone()));
         if self.menu.as_ref() != Some(user) {
-            return toggle.into();
+            return toggle.boxed();
         }
         let (volume, muted) = self.level(user);
         let percent = volume.percent();
@@ -313,7 +314,7 @@ impl Stage {
             mute,
         ]
         .spacing(4)
-        .into()
+        .boxed()
     }
 }
 

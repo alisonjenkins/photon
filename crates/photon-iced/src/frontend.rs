@@ -3,6 +3,7 @@
 //! Each spike task replaces one area's `Unsupported<NotYetBuilt>` here with the real view.
 
 use iced::Element;
+use iced::Widget as _;
 use iced::widget::column;
 use photon_api::Frontend;
 use photon_api::actions::{ControlId, UserAction, WayIn};
@@ -139,12 +140,16 @@ impl IcedFrontend {
             rooms: self.room_list.view(),
             // The mention list sits between the timeline and the composer it fills.
             timeline: column![self.open_room()]
-                .push(self.mentions.view().map(|list| list.map(Message::Mention)))
-                .into(),
+                .extend(
+                    self.mentions
+                        .view()
+                        .map(|list| list.map(Message::Mention).boxed()),
+                )
+                .boxed(),
             composer: self.composer_unless_invited(),
             stage: self.call.view(),
             settings: if card.is_some() {
-                iced::widget::Space::new().into()
+                iced::widget::Space::new().boxed()
             } else {
                 self.settings.view()
             },
@@ -186,7 +191,7 @@ impl IcedFrontend {
     /// The composer, except while the open room is an invitation, which has nothing to write.
     fn composer_unless_invited(&self) -> Element<'_, Message> {
         if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
-            return iced::widget::Space::new().into();
+            return iced::widget::Space::new().boxed();
         }
         self.composer.view()
     }
