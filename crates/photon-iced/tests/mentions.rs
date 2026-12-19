@@ -12,7 +12,9 @@ use photon_api::drafts::{
     DraftEdit, DraftsApi, MentionCandidate, MentionPick, MentionQuery, MentionsVm,
 };
 use photon_api::{DraftId, RoomId, UserId};
-use photon_iced::mentions::{MentionMsg, MentionPicker, avatar_color, initial};
+use photon_iced::mentions::{
+    DISC, MentionMsg, MentionPicker, avatar_color, disc_style, initial, row_style,
+};
 use photon_iced::shell::Message;
 use support::keyboard::{Key, Keyboard};
 use support::{client, room, run, send, shell, shows};
@@ -127,6 +129,11 @@ fn the_first_row_starts_highlighted_and_the_arrows_wrap() {
     assert_eq!(highlighted(&picker), Some("Al"), "Up from the first wraps");
     let _ = picker.update(MentionMsg::Up);
     assert_eq!(highlighted(&picker), Some("Alan"));
+    let rows: Vec<_> = picker
+        .rows()
+        .map(|(candidate, lit)| (candidate.name.as_ref(), lit))
+        .collect();
+    assert_eq!(rows, [("Alice", false), ("Alan", true), ("Al", false)]);
 }
 
 #[test]
@@ -323,4 +330,25 @@ fn a_caret_before_anyone_signs_in_does_nothing() {
     let task = shell.mention_caret(id, 0);
     run(&mut shell, task);
     assert!(!shows(&shell, "@alan:example.org"));
+}
+
+#[test]
+fn the_highlighted_row_is_primary_and_the_rest_secondary() {
+    use iced::widget::button::{self, Status};
+    let theme = iced::Theme::Light;
+    let primary = button::primary(&theme, Status::Active);
+    let secondary = button::secondary(&theme, Status::Active);
+    assert_ne!(primary, secondary);
+    assert_eq!(row_style(true)(&theme, Status::Active), primary);
+    assert_eq!(row_style(false)(&theme, Status::Active), secondary);
+}
+
+#[test]
+fn a_disc_is_round_and_in_the_members_colour() {
+    let style = disc_style("@alice:example.org");
+    assert_eq!(
+        style.background,
+        Some(iced::Background::Color(avatar_color("@alice:example.org")))
+    );
+    assert_eq!(style.border.radius, iced::border::Radius::from(DISC / 2.0));
 }

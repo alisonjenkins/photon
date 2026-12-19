@@ -170,6 +170,14 @@ impl MentionPicker {
         .unwrap_or_default();
     }
 
+    /// Each member the list offers, best first, and whether theirs is the highlighted row.
+    pub fn rows(&self) -> impl Iterator<Item = (&MentionCandidate, bool)> {
+        self.results
+            .iter()
+            .enumerate()
+            .map(|(index, candidate)| (candidate, index == self.selected))
+    }
+
     /// The open list, one row per member: their initial on a disc, their name and user id. The
     /// highlighted row is drawn as the primary button. Nothing while the list is shut.
     #[must_use]
@@ -177,12 +185,7 @@ impl MentionPicker {
         if !self.is_open() {
             return None;
         }
-        let rows = self.results.iter().enumerate().map(|(index, candidate)| {
-            let style = if index == self.selected {
-                button::primary
-            } else {
-                button::secondary
-            };
+        let rows = self.rows().map(|(candidate, highlighted)| {
             focusable_button(
                 row![
                     disc(candidate),
@@ -192,7 +195,7 @@ impl MentionPicker {
                 .spacing(8),
                 MentionMsg::Pick(candidate.user.clone()),
             )
-            .style(style)
+            .style(row_style(highlighted))
             .width(Length::Fill)
             .into()
         });
@@ -203,15 +206,34 @@ impl MentionPicker {
 /// The disc in place of a member's picture: their initial on a colour their user id picks.
 /// Their picture covers it once pictures come through the core (spec 017, T014).
 fn disc(candidate: &MentionCandidate) -> Element<'_, MentionMsg> {
-    let background = avatar_color(candidate.user.as_str());
+    let style = disc_style(candidate.user.as_str());
     container(text(initial(&candidate.name)).color(Color::WHITE))
-        .center(24)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(background)),
-            border: Border::default().rounded(12),
-            ..container::Style::default()
-        })
+        .center(DISC)
+        .style(move |_| style)
         .into()
+}
+
+/// The disc's width and height.
+pub const DISC: f32 = 24.0;
+
+/// How a row is drawn: the highlighted one as the primary button, the rest as secondary.
+#[must_use]
+pub fn row_style(highlighted: bool) -> fn(&iced::Theme, button::Status) -> button::Style {
+    if highlighted {
+        button::primary
+    } else {
+        button::secondary
+    }
+}
+
+/// The disc of the member `user`: round, in their colour.
+#[must_use]
+pub fn disc_style(user: &str) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(avatar_color(user))),
+        border: Border::default().rounded(DISC / 2.0),
+        ..container::Style::default()
+    }
 }
 
 /// The letter on a disc: the name's first character, upper case, skipping the `@` a user id
