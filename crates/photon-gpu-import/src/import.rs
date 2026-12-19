@@ -563,6 +563,65 @@ mod tests {
         }
     }
 
+    /// The values where u32 and u64 arithmetic wrap: zero, one, either side of some powers of
+    /// two a field can reach, and the maxima.
+    fn extremes(bits: u32) -> Vec<u64> {
+        let max = if bits == 64 {
+            u64::MAX
+        } else {
+            (1u64 << bits) - 1
+        };
+        let mut values = vec![0, 1, 2, max - 1, max];
+        // Every fourth power keeps the product of five fields' worth of values small.
+        for power in (1..bits).step_by(4) {
+            let at = 1u64 << power;
+            values.extend([at - 1, at, at + 1]);
+        }
+        values.retain(|value| *value <= max);
+        values.sort_unstable();
+        values.dedup();
+        values
+    }
+
+    #[test]
+    fn extreme_layouts_agree_with_wide_arithmetic() {
+        // u128 holds every product and sum of these fields, so it is the model: the plane
+        // fits when the stride covers the row, there is a row, and the last row ends inside.
+        let u32s: Vec<u32> = extremes(32)
+            .into_iter()
+            .filter_map(|value| u32::try_from(value).ok())
+            .collect();
+        let u64s = extremes(64);
+        let mut checked = 0u64;
+        for &offset in &u32s {
+            for &stride in &u32s {
+                for &row in &u64s {
+                    for &rows in &u32s {
+                        let end = u128::from(stride) * u128::from(rows.saturating_sub(1))
+                            + u128::from(offset)
+                            + u128::from(row);
+                        // Lengths on both sides of the true end, and the extremes.
+                        let mut lens = vec![0, u64::MAX];
+                        if let Ok(end) = u64::try_from(end) {
+                            lens.extend([end.saturating_sub(1), end, end.saturating_add(1)]);
+                        }
+                        for len in lens {
+                            let fits =
+                                u64::from(stride) >= row && rows > 0 && end <= u128::from(len);
+                            assert_eq!(
+                                check_plane(offset, stride, row, rows, len).is_ok(),
+                                fits,
+                                "offset {offset} stride {stride} row {row} rows {rows} len {len}"
+                            );
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 100_000, "only {checked} layouts were tried");
+    }
+
     #[test]
     fn odd_pictures_round_chroma_up() {
         let file = std::fs::File::open("/dev/null").unwrap_or_else(|e| panic!("{e}"));
