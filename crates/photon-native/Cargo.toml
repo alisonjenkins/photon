@@ -41,6 +41,10 @@ elementium-screen = { workspace = true }
 elementium-webrtc = { workspace = true }
 futures-channel = "0.3"
 
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+# Paused time for the network settle tests (network.rs).
+tokio = { workspace = true, features = ["test-util"] }
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Builds the JPEG the encoder test feeds in.
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
