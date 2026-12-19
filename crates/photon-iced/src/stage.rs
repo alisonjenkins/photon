@@ -1,0 +1,448 @@
+//! The call stage (spec 017, rows 65 and 66): every tile in a grid, or one tile large with the
+//! rest in a strip beside it, and each other person's menu for their volume.
+//!
+//! The choices live in [`Stage`]; [`Stage::update`] hands back the volume the core should play
+//! a person at, so this module never holds a call.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use iced::widget::{Space, column, container, row, shader, slider, text};
+use iced::{Element, Length};
+use photon_api::calls::ParticipantRow;
+use photon_api::frames::{FrameTarget, VideoTrack};
+use photon_api::{UserId, Volume};
+
+use crate::focusable_button::focusable_button;
+use crate::tile::VideoTile;
+use crate::video::VideoFrames;
+
+/// With this many videos or more the stage follows whoever speaks, as the Bevy GUI does.
+pub const SPEAKER_VIEW_FROM: usize = 9;
+
+/// How loud a person plays until the user says otherwise.
+const FULL: Volume = Volume::new(Volume::MAX);
+
+/// One cell of the stage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Slot {
+    /// A camera or screen with a picture to draw.
+    Video(FrameTarget),
+    /// A person in the call with no video.
+    Person(UserId),
+}
+
+impl Slot {
+    const fn user(&self) -> &UserId {
+        match self {
+            Self::Video(target) => &target.user,
+            Self::Person(user) => user,
+        }
+    }
+}
+
+/// What the stage reacts to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StageMsg {
+    /// A tile was clicked: show it large, or back in the grid when it already is.
+    Focus(Slot),
+    /// Open this person's menu, or close it when it is open.
+    ToggleMenu(UserId),
+    /// The volume slider moved to this percent.
+    SetVolume(UserId, u8),
+    /// Silence this person for the user alone, or play them again.
+    ToggleMute(UserId),
+}
+
+/// A volume for the core to apply to one person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VolumeChange {
+    pub user: UserId,
+    pub volume: Volume,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Level {
+    volume: Volume,
+    muted: bool,
+}
+
+impl Level {
+    const fn heard(self) -> Volume {
+        if self.muted {
+            Volume::new(0)
+        } else {
+            self.volume
+        }
+    }
+}
+
+/// The user's choices about the stage.
+#[derive(Debug, Default)]
+pub struct Stage {
+    pinned: Option<Slot>,
+    menu: Option<UserId>,
+    levels: HashMap<UserId, Level>,
+    /// Behind a cell because drawing remembers who spoke last.
+    last_speaker: RefCell<Option<Slot>>,
+}
+
+impl Stage {
+    /// Apply `message`; the volume to set on the core, if it changed one.
+    pub fn update(&mut self, message: StageMsg) -> Option<VolumeChange> {
+        match message {
+            StageMsg::Focus(slot) => {
+                self.pinned = if self.pinned.as_ref() == Some(&slot) {
+                    None
+                } else {
+                    Some(slot)
+                };
+                None
+            }
+            StageMsg::ToggleMenu(user) => {
+                self.menu = if self.menu.as_ref() == Some(&user) {
+                    None
+                } else {
+                    Some(user)
+                };
+                None
+            }
+            StageMsg::SetVolume(user, percent) => {
+                let level = self.level_mut(&user);
+                level.volume = Volume::new(percent);
+                // Moving the slider is asking to hear them.
+                level.muted = false;
+                Some(change(user, *level))
+            }
+            StageMsg::ToggleMute(user) => {
+                let level = self.level_mut(&user);
+                level.muted = !level.muted;
+                Some(change(user, *level))
+            }
+        }
+    }
+
+    /// How loud `user` plays for this user, and whether muted for them.
+    #[must_use]
+    pub fn level(&self, user: &UserId) -> (Volume, bool) {
+        self.levels
+            .get(user)
+            .map_or((FULL, false), |level| (level.volume, level.muted))
+    }
+
+    /// Forget everyone: the call ended, and the next one starts every person at full volume.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    fn level_mut(&mut self, user: &UserId) -> &mut Level {
+        self.levels.entry(user.clone()).or_insert(Level {
+            volume: FULL,
+            muted: false,
+        })
+    }
+
+    /// The cell shown large, if any: the user's pick while it is still on the stage, else the
+    /// speaker once there are [`SPEAKER_VIEW_FROM`] videos.
+    pub fn shown_focus(&self, slots: &[Slot], people: &[ParticipantRow]) -> Option<Slot> {
+        if let Some(pinned) = self.pinned.as_ref().filter(|pin| slots.contains(pin)) {
+            return Some(pinned.clone());
+        }
+        let videos = slots
+            .iter()
+            .filter(|slot| matches!(slot, Slot::Video(_)))
+            .count();
+        if videos < SPEAKER_VIEW_FROM {
+            return None;
+        }
+        let mut last = self.last_speaker.borrow_mut();
+        let speaker = speaker_slot(slots, people, last.as_ref()).or_else(|| slots.first().cloned());
+        last.clone_from(&speaker);
+        speaker
+    }
+}
+
+const fn change(user: UserId, level: Level) -> VolumeChange {
+    VolumeChange {
+        user,
+        volume: level.heard(),
+    }
+}
+
+/// The cells of the stage: each video in the order it first showed a picture, then one cell
+/// for each person in the call who has none.
+#[must_use]
+pub fn slots<'a>(
+    people: &[ParticipantRow],
+    targets: impl Iterator<Item = &'a FrameTarget>,
+) -> Vec<Slot> {
+    let mut slots: Vec<Slot> = targets.cloned().map(Slot::Video).collect();
+    let without_video: Vec<Slot> = people
+        .iter()
+        .filter(|person| !slots.iter().any(|slot| slot.user() == &person.user))
+        .map(|person| Slot::Person(person.user.clone()))
+        .collect();
+    slots.extend(without_video);
+    slots
+}
+
+/// The grid's column count for `count` cells: as square as the count allows.
+#[must_use]
+pub fn columns(count: usize) -> usize {
+    (1..=count)
+        .find(|c| c.saturating_mul(*c) >= count)
+        .unwrap_or(1)
+}
+
+/// The cell to show large for whoever speaks: `last` while its person still speaks or nobody
+/// does, else a speaker's camera, else their screen, else their avatar.
+#[must_use]
+pub fn speaker_slot(
+    slots: &[Slot],
+    people: &[ParticipantRow],
+    last: Option<&Slot>,
+) -> Option<Slot> {
+    let speaking = |slot: &Slot| {
+        people
+            .iter()
+            .any(|person| person.speaking && &person.user == slot.user())
+    };
+    let anyone = people.iter().any(|person| person.speaking);
+    if let Some(last) = last.filter(|last| slots.contains(last))
+        && (speaking(last) || !anyone)
+    {
+        return Some(last.clone());
+    }
+    let track = |wanted: VideoTrack| {
+        slots
+            .iter()
+            .find(|slot| matches!(slot, Slot::Video(t) if t.track == wanted) && speaking(slot))
+    };
+    track(VideoTrack::Camera)
+        .or_else(|| track(VideoTrack::Screen))
+        .or_else(|| slots.iter().find(|slot| speaking(slot)))
+        .cloned()
+}
+
+impl Stage {
+    /// The stage for the call: the grid, or the focus with the rest in a strip.
+    pub fn view<'a>(
+        &'a self,
+        people: &'a [ParticipantRow],
+        frames: &'a VideoFrames,
+    ) -> Element<'a, StageMsg> {
+        let slots = slots(people, frames.pictures().map(|(target, _)| target));
+        if slots.is_empty() {
+            return Space::new().into();
+        }
+        let focus = self.shown_focus(&slots, people);
+        let tile = |slot: &Slot| self.tile(slot, people, frames);
+        if let Some(focus) = focus {
+            let strip = column(slots.iter().filter(|slot| **slot != focus).map(tile))
+                .spacing(8)
+                .width(Length::FillPortion(1));
+            return row![container(tile(&focus)).width(Length::FillPortion(3)), strip]
+                .spacing(8)
+                .into();
+        }
+        let per_row = columns(slots.len());
+        column(
+            slots
+                .chunks(per_row)
+                .map(|cells| row(cells.iter().map(&tile)).spacing(8).into()),
+        )
+        .spacing(8)
+        .into()
+    }
+
+    fn tile<'a>(
+        &self,
+        slot: &Slot,
+        people: &[ParticipantRow],
+        frames: &'a VideoFrames,
+    ) -> Element<'a, StageMsg> {
+        let face: Element<'a, StageMsg> = match slot {
+            Slot::Video(target) => frames.picture(target).map_or_else(
+                || text(target.user.as_str().to_owned()).into(),
+                |picture| {
+                    shader(VideoTile::new(target.clone(), picture.clone()))
+                        .width(Length::Fill)
+                        .height(180)
+                        .into()
+                },
+            ),
+            Slot::Person(user) => text(format!("{user}: no video")).into(),
+        };
+        let mut cell = column![focusable_button(face, StageMsg::Focus(slot.clone()))]
+            .spacing(4)
+            .width(Length::Fill);
+        let user = slot.user();
+        // Only other people have a volume; the local preview is not in the call's list.
+        if people.iter().any(|person| &person.user == user) {
+            cell = cell.push(self.menu(user));
+        }
+        cell.into()
+    }
+
+    fn menu<'a>(&self, user: &UserId) -> Element<'a, StageMsg> {
+        let toggle = focusable_button(text("Volume"), StageMsg::ToggleMenu(user.clone()));
+        if self.menu.as_ref() != Some(user) {
+            return toggle.into();
+        }
+        let (volume, muted) = self.level(user);
+        let percent = volume.percent();
+        let id = user.clone();
+        let mute = focusable_button(
+            text(if muted {
+                "Unmute for me"
+            } else {
+                "Mute for me"
+            }),
+            StageMsg::ToggleMute(user.clone()),
+        );
+        column![
+            toggle,
+            row![
+                slider(0..=Volume::MAX, percent, move |p| StageMsg::SetVolume(
+                    id.clone(),
+                    p
+                )),
+                text(format!("{percent}%")),
+            ]
+            .spacing(8),
+            mute,
+        ]
+        .spacing(4)
+        .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use photon_api::ids::DeviceId;
+
+    use super::*;
+
+    fn user(name: &str) -> UserId {
+        UserId::new(format!("@{name}:example.org"))
+    }
+
+    fn person(name: &str, speaking: bool) -> ParticipantRow {
+        ParticipantRow {
+            user: user(name),
+            speaking,
+            microphone_muted: false,
+        }
+    }
+
+    fn video(name: &str, track: VideoTrack) -> FrameTarget {
+        FrameTarget {
+            user: user(name),
+            device: DeviceId::new("DEVICE"),
+            track,
+        }
+    }
+
+    fn set_speaking(people: &mut [ParticipantRow], at: usize, speaking: bool) {
+        if let Some(person) = people.get_mut(at) {
+            person.speaking = speaking;
+        }
+    }
+
+    #[test]
+    fn the_grid_is_as_square_as_the_count_allows() {
+        let shown: Vec<usize> = (0..=10).map(columns).collect();
+        assert_eq!(shown, [1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 4]);
+    }
+
+    #[test]
+    fn videos_come_first_then_one_cell_for_each_person_without_one() {
+        let people = [person("alice", false), person("bob", false)];
+        let target = video("bob", VideoTrack::Camera);
+        let cells = slots(&people, std::iter::once(&target));
+        assert_eq!(cells, [Slot::Video(target), Slot::Person(user("alice"))]);
+    }
+
+    #[test]
+    fn a_click_focuses_a_tile_and_a_second_click_returns_to_the_grid() {
+        let people = [person("alice", false)];
+        let cells = [Slot::Person(user("alice"))];
+        let mut stage = Stage::default();
+        stage.update(StageMsg::Focus(cells[0].clone()));
+        assert_eq!(stage.shown_focus(&cells, &people), Some(cells[0].clone()));
+        stage.update(StageMsg::Focus(cells[0].clone()));
+        assert_eq!(stage.shown_focus(&cells, &people), None);
+    }
+
+    #[test]
+    fn a_pick_that_left_the_stage_is_not_shown() {
+        let mut stage = Stage::default();
+        stage.update(StageMsg::Focus(Slot::Person(user("alice"))));
+        assert_eq!(stage.shown_focus(&[], &[]), None);
+    }
+
+    #[test]
+    fn many_videos_follow_the_speaker_until_someone_else_speaks() {
+        let names: Vec<String> = (0..SPEAKER_VIEW_FROM).map(|n| format!("p{n}")).collect();
+        let cells: Vec<Slot> = names
+            .iter()
+            .map(|name| Slot::Video(video(name, VideoTrack::Camera)))
+            .collect();
+        let mut people: Vec<ParticipantRow> =
+            names.iter().map(|name| person(name, false)).collect();
+        let stage = Stage::default();
+        assert_eq!(stage.shown_focus(&cells, &people), cells.first().cloned());
+
+        set_speaking(&mut people, 4, true);
+        assert_eq!(stage.shown_focus(&cells, &people), cells.get(4).cloned());
+        set_speaking(&mut people, 4, false);
+        assert_eq!(stage.shown_focus(&cells, &people), cells.get(4).cloned());
+        set_speaking(&mut people, 6, true);
+        assert_eq!(stage.shown_focus(&cells, &people), cells.get(6).cloned());
+    }
+
+    #[test]
+    fn a_speakers_camera_wins_over_their_screen() {
+        let screen = Slot::Video(video("alice", VideoTrack::Screen));
+        let camera = Slot::Video(video("alice", VideoTrack::Camera));
+        let cells = [screen, camera.clone()];
+        let people = [person("alice", true)];
+        assert_eq!(speaker_slot(&cells, &people, None), Some(camera));
+    }
+
+    #[test]
+    fn the_slider_sets_the_volume_and_hears_the_person_again() {
+        let alice = user("alice");
+        let mut stage = Stage::default();
+        stage.update(StageMsg::ToggleMute(alice.clone()));
+        let moved = stage.update(StageMsg::SetVolume(alice.clone(), 40));
+        assert_eq!(
+            moved,
+            Some(VolumeChange {
+                user: alice.clone(),
+                volume: Volume::new(40)
+            })
+        );
+        assert_eq!(stage.level(&alice), (Volume::new(40), false));
+    }
+
+    #[test]
+    fn mute_for_me_silences_and_unmute_restores_the_chosen_volume() {
+        let alice = user("alice");
+        let mut stage = Stage::default();
+        stage.update(StageMsg::SetVolume(alice.clone(), 35));
+        let muted = stage.update(StageMsg::ToggleMute(alice.clone()));
+        assert_eq!(muted.map(|c| c.volume), Some(Volume::new(0)));
+        let back = stage.update(StageMsg::ToggleMute(alice));
+        assert_eq!(back.map(|c| c.volume), Some(Volume::new(35)));
+    }
+
+    #[test]
+    fn a_new_call_starts_everyone_at_full_volume() {
+        let alice = user("alice");
+        let mut stage = Stage::default();
+        stage.update(StageMsg::SetVolume(alice.clone(), 10));
+        stage.reset();
+        assert_eq!(stage.level(&alice), (Volume::new(100), false));
+    }
+}

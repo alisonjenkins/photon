@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use iced::Element;
-use iced::widget::{column, row, shader, text};
+use iced::widget::{column, text};
 use photon_api::calls::{CallStatus, CallVm, ParticipantRow};
 use photon_api::frames::FrameSink;
 use photon_api::frontend::CallView;
@@ -11,23 +11,23 @@ use photon_api::ids::UserId;
 use photon_api::parts::{TileKind, TileParts, TileVm};
 
 use crate::shell::Message;
-use crate::tile::VideoTile;
+use crate::stage::{Stage, StageMsg, VolumeChange};
 use crate::video::VideoFrames;
-
-/// Each video tile's size; pictures are fitted inside it with their aspect ratio kept.
-const TILE_WIDTH: f32 = 320.0;
-const TILE_HEIGHT: f32 = 180.0;
 
 /// The call as the iced GUI draws it.
 #[derive(Debug, Default)]
 pub struct CallArea {
     call: CallVm,
     frames: VideoFrames,
+    stage: Stage,
 }
 
 impl CallView for CallArea {
     fn show_call(&mut self, call: &CallVm) {
         self.call.clone_from(call);
+        if call.status == CallStatus::Idle {
+            self.stage.reset();
+        }
     }
 
     fn frames(&mut self) -> &mut impl FrameSink {
@@ -42,19 +42,22 @@ impl CallArea {
         &self.frames
     }
 
+    /// Apply a stage message; the volume the core should play a person at, if it changed one.
+    pub fn stage_update(&mut self, message: StageMsg) -> Option<VolumeChange> {
+        self.stage.update(message)
+    }
+
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         let mut area = column![text(status_line(&self.call.status))].spacing(4);
         for person in self.call.participants.iter() {
             area = area.push(text(participant_line(person)));
         }
-        let tiles = self.frames.pictures().map(|(target, picture)| {
-            shader(VideoTile::new(target.clone(), Arc::clone(picture)))
-                .width(TILE_WIDTH)
-                .height(TILE_HEIGHT)
-                .into()
-        });
-        area.push(row(tiles).spacing(8)).into()
+        let stage = self
+            .stage
+            .view(&self.call.participants, &self.frames)
+            .map(Message::Stage);
+        area.push(stage).into()
     }
 }
 
