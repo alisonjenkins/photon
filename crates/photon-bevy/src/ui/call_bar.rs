@@ -365,7 +365,7 @@ pub fn back_to_call_request(call: &CallVm, room: &RoomOpenState) -> Option<OpenR
 #[must_use]
 pub fn join_hint(call: &CallVm, room: &RoomOpenState, keymap: &Keymap) -> Option<String> {
     let keys = keymap.label(Shortcut::JoinOrLeaveCall);
-    joinable_room(call, room).map(|room_id| hint_text(call.people_in(room_id), keys.as_deref()))
+    joinable_room(call, room).map(|room_id| hint_text(call.people_in(room_id), keys))
 }
 
 /// The label of the room header's call button, or `None` when it is hidden.

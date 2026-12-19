@@ -4,12 +4,14 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use elementium_platform::BoxFuture;
 use elementium_platform::share_audio::AudioScope;
+use elementium_types::MediaDevice;
 use futures_channel::mpsc::{self, UnboundedSender};
 use futures_channel::oneshot;
 use photon_api::calls::{
-    CallFailure, CallPresenceVm, CallStatus, CallVm, MuteVm, ParticipantRow,
+    CallDevice, CallFailure, CallPresenceVm, CallStatus, CallVm, DevicesVm, MuteVm,
+    ParticipantRow,
 };
-use photon_api::share::{SharePromptVm, ShareVm, SharedAudio, SharedVideo};
+use photon_api::share::{RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo};
 use photon_api::{Observable, RoomId, UserId};
 use tracing::Instrument as _;
 
@@ -17,6 +19,7 @@ use crate::call::controls::{CallControlRequest, ControlsStatus};
 use crate::call::indicator::{AudioIndicator, VideoIndicator};
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::presence_feed::{PresenceFeed, PresenceReading, PresenceWatcher};
+use crate::call::remote::RemoteMedia;
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
 use crate::events::Events;
@@ -424,11 +427,44 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             microphone_muted: !detail.controls.microphone_live,
             camera_on: detail.controls.camera_live,
         },
+        devices: devices_of(&detail.controls),
         local_share: share_of(&detail.controls),
         share_prompt: share_prompt_of(&detail.controls),
         // The open room's call is not the running call's; the service adds it.
         presence: None,
         unsupported: detail.unsupported.vms().into(),
+        remote_shares: remote_shares_of(&detail.remote),
+    }
+}
+
+/// The screens other people share, each with whether this user watches it.
+fn remote_shares_of(remote: &RemoteMedia) -> Arc<[RemoteShareVm]> {
+    remote
+        .sharing
+        .iter()
+        .map(|user| RemoteShareVm {
+            user: UserId::new(user.as_str()),
+            watching: remote.is_watching(user),
+        })
+        .collect()
+}
+
+/// The devices the controls found and the ones in use.
+fn devices_of(controls: &ControlsStatus) -> DevicesVm {
+    let listed = |devices: &[MediaDevice]| -> Arc<[CallDevice]> {
+        devices
+            .iter()
+            .map(|device| CallDevice {
+                id: device.id.as_str().into(),
+                label: device.label.as_str().into(),
+            })
+            .collect()
+    };
+    DevicesVm {
+        microphones: listed(&controls.microphones),
+        cameras: listed(&controls.cameras),
+        microphone: controls.microphone_device.as_deref().map(Into::into),
+        camera: controls.camera_device.as_deref().map(Into::into),
     }
 }
 
