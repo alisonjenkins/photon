@@ -1,10 +1,10 @@
 //! The call's video pictures, kept per track until the renderer draws them.
 //!
 //! The core lends each decoded picture for one call only, so [`VideoFrames`] copies it out,
-//! dropping any row padding, and keeps the newest one per track. GPU frames are refused:
-//! iced 0.14 renders through wgpu 27, whose Vulkan device is created without
-//! `VK_EXT_image_drm_format_modifier`, so a decoder's tiled DMA-BUF cannot be imported. The
-//! core then sends that track as CPU pictures.
+//! dropping any row padding, and keeps the newest one per track. GPU frames are refused
+//! until DMA-BUF import is built (spec 017 T071): iced master renders through wgpu 30 and
+//! its device can now ask for DMA-BUF import (`vendor/iced_wgpu`), but nothing imports yet.
+//! The core then sends that track as CPU pictures.
 
 use std::sync::Arc;
 

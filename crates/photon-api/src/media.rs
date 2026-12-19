@@ -202,6 +202,33 @@ impl fmt::Display for MediaFailed {
 
 impl std::error::Error for MediaFailed {}
 
+/// A file size the way people read it, such as "2.4 MB". Decimal units, as file managers use.
+#[must_use]
+pub fn format_size(bytes: u64) -> String {
+    if bytes < 1000 {
+        return format!("{bytes} B");
+    }
+    #[allow(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "a size label needs three figures"
+    )]
+    let mut value = bytes as f64 / 1000.0;
+    let mut unit = "KB";
+    for larger in ["MB", "GB", "TB"] {
+        if value < 999.95 {
+            break;
+        }
+        value /= 1000.0;
+        unit = larger;
+    }
+    if value < 10.0 {
+        format!("{value:.1} {unit}")
+    } else {
+        format!("{value:.0} {unit}")
+    }
+}
+
 /// What the core offers for pictures, avatars and files.
 pub trait MediaApi: Sized {
     /// The picture `key` at `size`. Asking again while the returned state is held shares it:
@@ -230,4 +257,28 @@ pub trait MediaApi: Sized {
     /// # Errors
     /// [`MediaFailed::WontOpen`] or [`MediaFailed::NotOpened`].
     fn open_saved(&self, file: &SavedFile) -> Result<(), MediaFailed>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_size;
+
+    #[test]
+    fn a_file_size_reads_in_decimal_units_with_two_or_three_figures() {
+        let sizes: Vec<_> = [
+            999,
+            1_000,
+            2_400_000,
+            15_000_000,
+            999_999,
+            3_000_000_000_000_000,
+        ]
+        .into_iter()
+        .map(format_size)
+        .collect();
+        assert_eq!(
+            sizes,
+            ["999 B", "1.0 KB", "2.4 MB", "15 MB", "1.0 MB", "3000 TB"]
+        );
+    }
 }

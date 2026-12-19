@@ -1,6 +1,6 @@
 //! A checkbox, a toggler and a radio option Tab can reach.
 //!
-//! Like iced 0.14 buttons, these never tell iced's focus operations they exist (spec 016,
+//! Like iced buttons, these never tell iced's focus operations they exist (spec 016,
 //! research R19). Each one here sits in the same focus wrapper as
 //! [`focusable_button`](crate::focusable_button::focusable_button): Enter or Space while it
 //! holds focus sends what a click would.
