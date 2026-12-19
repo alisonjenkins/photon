@@ -61,6 +61,7 @@ impl IcedFrontend {
             settings: SettingsArea::default(),
             notifications: Unbuilt::default(),
             keymap: Unbuilt::default(),
+            profile: Unbuilt::default(),
         }
     }
 
