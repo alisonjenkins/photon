@@ -8,6 +8,7 @@ use photon_api::frontend::TimelineView;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineVm};
 
+use crate::focusable_button::focusable_button;
 use crate::shell::Message;
 
 /// The timeline as the iced GUI draws it.
@@ -63,10 +64,13 @@ impl RowParts for RowLines<'_> {
         self.push(text(day.to_owned()).size(12));
     }
 
-    fn header(&mut self, sender: &str, _sender_id: &UserId, time: &str) {
+    fn header(&mut self, sender: &str, sender_id: &UserId, time: &str) {
         self.push(
             row![
-                text(sender.to_owned()).size(14),
+                focusable_button(
+                    text(sender.to_owned()).size(14),
+                    Message::OpenProfile(sender_id.clone())
+                ),
                 text(time.to_owned()).size(12)
             ]
             .spacing(8),

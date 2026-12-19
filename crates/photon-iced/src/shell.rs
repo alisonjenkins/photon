@@ -12,12 +12,13 @@ use iced::{Element, Subscription, Task};
 use photon_api::encryption::direct_person;
 use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
-    EncryptionView, NotYetBuilt, Reason, RoomListView, SettingsView, SignInView, TimelineView,
+    EncryptionView, NotYetBuilt, ProfileView, Reason, RoomListView, SettingsView, SignInView,
+    TimelineView,
 };
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
 use photon_api::vault::VaultSlot;
-use photon_api::{DraftId, Frontend, PhotonCore, RoomId};
+use photon_api::{DraftId, Frontend, PhotonCore, RoomId, UserId};
 
 use crate::IcedFrontend;
 use crate::alerts::Alerts;
@@ -75,6 +76,12 @@ pub enum Message {
     Mention(MentionMsg),
     /// Something on the encryption panel, or a core call it made that ended.
     Encryption(EncryptionMsg),
+    /// Open a person's profile card: their name was clicked.
+    OpenProfile(UserId),
+    /// The open profile card's fetch ended; the core has published what it found.
+    ProfileFetched,
+    /// Close the profile card.
+    CloseProfile,
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
 }
@@ -156,6 +163,7 @@ pub struct Shell<C> {
     /// The timeline view-model version the GUI last showed.
     shown_timeline: Option<u64>,
     shown_settings: Option<u64>,
+    shown_profile: Option<u64>,
     /// The mention list version the picker last showed.
     shown_mentions: Option<u64>,
     shown_encryption: Option<u64>,
@@ -279,6 +287,7 @@ impl<C: PhotonCore> Shell<C> {
             shown_rows: None,
             shown_timeline: None,
             shown_settings: None,
+            shown_profile: None,
             shown_mentions: None,
             shown_encryption: None,
             gate: GateArea::default(),
@@ -380,10 +389,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             Message::Dialog(message) => self.dialog(message),
             Message::DialogDone(result) => self.dialog_done(result),
-            Message::Cards(CardsMsg::Dismiss) => {
-                self.dismiss_card();
-                Task::none()
-            }
+            Message::Cards(CardsMsg::Dismiss) => self.dismiss_card(),
             Message::Gate(message) => self.gate_message(message),
             Message::Mention(message) => {
                 self.pick_mention(message);
@@ -401,6 +407,9 @@ impl<C: PhotonCore> Shell<C> {
                 }
                 self.encryption_call(request)
             }
+            Message::OpenProfile(user) => self.open_profile(user),
+            Message::ProfileFetched => self.profile_changed(false),
+            Message::CloseProfile => self.profile_changed(true),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::RoomOpened(result) => {
@@ -467,14 +476,17 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// Close the top card, if one is open.
-    fn dismiss_card(&mut self) {
+    fn dismiss_card(&mut self) -> Task<Message> {
         if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
         } else if self.gui.encryption_area().is_open() {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
+        } else if self.gui.profile_area().is_open() {
+            return self.profile_changed(true);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
         }
+        Task::none()
     }
 
     /// Hand a settings-screen message to the screen, and any edit it makes to the core.
@@ -581,6 +593,30 @@ impl<C: PhotonCore> Shell<C> {
         self.core.show_room(Some(room.as_str()));
         tracing::info!(%room, "opening room");
         Task::perform(self.core.open_room(session, room), Message::RoomOpened)
+    }
+
+    /// Show the profile card as the core now has it, closing it first when `close` is set.
+    fn profile_changed(&mut self, close: bool) -> Task<Message> {
+        if close {
+            self.core.close_profile();
+        }
+        self.refresh();
+        Task::none()
+    }
+
+    /// Open `user`'s card, from the open room if there is one, and run the fetch that fills it.
+    fn open_profile(&mut self, user: UserId) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!(%user, "profile ignored: nobody is signed in");
+            return Task::none();
+        };
+        let room = self.core.timeline().snapshot().room.clone();
+        tracing::info!(%user, "opening profile card");
+        let fetch = self.core.open_profile(session, user, room);
+        self.refresh();
+        fetch.map_or_else(Task::none, |fetch| {
+            Task::perform(fetch, |()| Message::ProfileFetched)
+        })
     }
 
     /// Hand `message` to the dialogs, open the one it asks for with its first field focused,
@@ -803,6 +839,15 @@ impl<C: PhotonCore> Shell<C> {
                 .show_encryption(&encryption.snapshot());
             self.shown_encryption = Some(version);
             tracing::debug!(version, "showed encryption");
+        }
+        let card = self.core.profile_card();
+        let version = card.version();
+        if self.shown_profile != Some(version) {
+            self.gui
+                .profile()
+                .show_profile(card.snapshot().as_ref().as_ref());
+            self.shown_profile = Some(version);
+            tracing::debug!(version, "showed profile card");
         }
     }
 }
