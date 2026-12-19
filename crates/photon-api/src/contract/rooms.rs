@@ -36,8 +36,10 @@ fn suite<C: RoomsSubject>() -> Contract<C> {
         .check("the_list_opens_in_order_key_order", list_in_order)
         .check("a_joined_room_opens", joined_room_opens)
         .check("create_room_reports_the_new_room", create_room)
+        .check("a_blank_room_name_is_refused", blank_name_refused)
         .check("a_dm_is_reused_for_the_same_user", dm_reused)
         .check("a_dm_with_oneself_or_a_bad_id_is_refused", dm_refused)
+        .check("a_blank_dm_user_id_is_refused", blank_user_refused)
         .check("accepting_an_invite_joins_at_once", accept_invite)
         .check("declining_an_invite_drops_the_room", decline_invite)
         .check("text_that_is_not_a_room_id_is_refused", parse_refused)
@@ -103,6 +105,43 @@ fn create_room<C: RoomsSubject>(subject: &C) -> Result<(), String> {
     let vm = subject.rooms().snapshot();
     expect_eq("busy", &vm.create.busy, &false)?;
     expect_eq("created", &vm.create.done, &Some(id))
+}
+
+fn blank_name_refused<C: RoomsSubject>(subject: &C) -> Result<(), String> {
+    let session = subject.signed_in();
+    open_list(subject, &session)?;
+    for name in ["", " \t "] {
+        let room = NewRoom {
+            name: name.to_owned(),
+            ..NewRoom::default()
+        };
+        let result = subject.block_on(subject.create_room(&session, room));
+        expect_eq("blank name", &result, &Err(RoomsFailure::MissingName))?;
+        let vm = subject.rooms().snapshot();
+        expect_eq("busy", &vm.create.busy, &false)?;
+        expect_eq(
+            "failure shown",
+            &vm.create.failure,
+            &Some(RoomsFailure::MissingName),
+        )?;
+    }
+    Ok(())
+}
+
+fn blank_user_refused<C: RoomsSubject>(subject: &C) -> Result<(), String> {
+    let session = subject.signed_in();
+    for user in ["", "  "] {
+        let result = subject.block_on(subject.start_dm(&session, user.to_owned()));
+        expect_eq("blank user id", &result, &Err(RoomsFailure::MissingUserId))?;
+        let vm = subject.rooms().snapshot();
+        expect_eq("busy", &vm.start_dm.busy, &false)?;
+        expect_eq(
+            "failure shown",
+            &vm.start_dm.failure,
+            &Some(RoomsFailure::MissingUserId),
+        )?;
+    }
+    Ok(())
 }
 
 fn dm_reused<C: RoomsSubject>(subject: &C) -> Result<(), String> {

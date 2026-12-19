@@ -4,6 +4,7 @@
 //! all, unchecked. `photon-core` decides which it trusts.
 
 use matrix_sdk::ruma::UserId;
+use matrix_sdk::ruma::events::room::member::MembershipState;
 use serde_json::{Map, Value};
 
 use crate::SignedIn;
@@ -15,6 +16,15 @@ pub enum ProfileError {
     InvalidUserId { user_id: String },
     #[error("the profile could not be fetched")]
     Fetch(#[source] matrix_sdk::Error),
+}
+
+/// Why the rooms shared with someone were not read.
+#[derive(Debug, thiserror::Error)]
+pub enum MutualRoomsError {
+    #[error("{user_id} is not a Matrix user id")]
+    InvalidUserId { user_id: String },
+    #[error("the local store could not be read")]
+    Store(#[source] matrix_sdk::Error),
 }
 
 /// Every field of `user_id`'s profile, as their homeserver returns it.
@@ -50,4 +60,42 @@ pub async fn fetch_profile(
         .collect();
     tracing::debug!(fields = fields.len(), "profile read");
     Ok(fields)
+}
+
+/// The ids of the joined rooms `user_id` has also joined, as this device's store knows them.
+///
+/// Read locally, never from the server: MSC2666's endpoint is unstable and off on most
+/// servers (spec 018 FR-006). Rooms whose members this device has not loaded yet may be
+/// missed; the person's direct message never is, as its members are always loaded.
+///
+/// # Errors
+/// [`MutualRoomsError::InvalidUserId`] for text that is not a user id;
+/// [`MutualRoomsError::Store`] when the store cannot be read.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "profile.mutual_rooms", skip_all, fields(session_id = %signed_in.session_id))]
+pub async fn mutual_rooms(
+    signed_in: &SignedIn,
+    user_id: &str,
+) -> Result<Vec<String>, MutualRoomsError> {
+    let id = UserId::parse(user_id).map_err(|_| MutualRoomsError::InvalidUserId {
+        user_id: user_id.to_owned(),
+    })?;
+    let mut shared = Vec::new();
+    for room in signed_in.client.joined_rooms() {
+        let member = room
+            .get_member_no_sync(&id)
+            .await
+            .map_err(MutualRoomsError::Store)?;
+        if member.is_some_and(|member| *member.membership() == MembershipState::Join) {
+            shared.push(room.room_id().to_string());
+        }
+    }
+    tracing::debug!(count = shared.len(), "mutual rooms read");
+    Ok(shared)
 }
