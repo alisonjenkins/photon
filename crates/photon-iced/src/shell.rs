@@ -160,6 +160,7 @@ pub struct Shell<C> {
     shown_rows: Option<usize>,
     /// The timeline view-model version the GUI last showed.
     shown_timeline: Option<u64>,
+    shown_thread: Option<u64>,
     shown_settings: Option<u64>,
     shown_encryption: Option<u64>,
     /// Where the core pushes its one-shot events.
@@ -204,6 +205,7 @@ impl<C: PhotonCore> Shell<C> {
             shown_rooms: None,
             shown_rows: None,
             shown_timeline: None,
+            shown_thread: None,
             shown_settings: None,
             shown_encryption: None,
             events,
@@ -550,6 +552,7 @@ impl<C: PhotonCore> Shell<C> {
             .reply()
             .map(|reply| reply.event.clone());
         message.in_reply_to.clone_from(&reply);
+        message.thread_root = self.gui.timeline_area().thread_root().cloned();
         tracing::info!(mentions = message.mentions.len(), "sending a message");
         self.gui.composer_area().sending();
         let send = self.core.send(session, message);
@@ -599,6 +602,21 @@ impl<C: PhotonCore> Shell<C> {
                         result,
                     }
                 });
+            }
+            Some(TimelineRequest::OpenThread { root }) => {
+                let Held::SignedIn(session) = &self.session else {
+                    tracing::debug!("thread ignored: nobody is signed in");
+                    return Task::none();
+                };
+                tracing::info!("opening a thread");
+                // How it went shows in the core's thread view-model.
+                return Task::future(self.core.open_thread(session, &root)).discard();
+            }
+            Some(TimelineRequest::CloseThread) => {
+                tracing::info!("closing the thread");
+                self.core.close_thread();
+                self.refresh();
+                return Task::none();
             }
             Some(TimelineRequest::React { event, key }) => (event, key),
         };
@@ -805,14 +823,15 @@ impl<C: PhotonCore> Shell<C> {
                 tracing::info!(rows = rows.len(), "room list rows changed");
             }
         }
-        let timeline = self.core.timeline();
-        let version = timeline.version();
-        if self.shown_timeline != Some(version) {
+        let (timeline, thread) = (self.core.timeline(), self.core.thread());
+        let versions = (timeline.version(), thread.version());
+        if (self.shown_timeline, self.shown_thread) != (Some(versions.0), Some(versions.1)) {
             let shown = timeline.snapshot();
-            self.point_composer(shown.room.as_ref());
             self.gui.timeline().show_timeline(&shown);
-            self.shown_timeline = Some(version);
-            tracing::debug!(version, "showed timeline");
+            self.gui.timeline_area().show_thread(&thread.snapshot());
+            self.point_composer(shown.room.as_ref());
+            (self.shown_timeline, self.shown_thread) = (Some(versions.0), Some(versions.1));
+            tracing::debug!(?versions, "showed timeline");
         }
         let settings = self.core.settings();
         let version = settings.version();
@@ -834,12 +853,13 @@ impl<C: PhotonCore> Shell<C> {
 }
 
 impl<C: PhotonCore> Shell<C> {
-    /// Point the composer at the draft of `room`, the open room.
+    /// Point the composer at the draft of `room`, the open room, or of its open thread.
     fn point_composer(&mut self, room: Option<&RoomId>) {
         let Some(room) = room else {
             return;
         };
-        let id = self.core.composer_draft_id(room.as_str(), None);
+        let thread_root = self.gui.timeline_area().thread_root().map(ToString::to_string);
+        let id = self.core.composer_draft_id(room.as_str(), thread_root.as_deref());
         let composer = self.gui.composer_area();
         if composer.draft() != Some(&id) {
             composer.typing_restart();
