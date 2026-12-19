@@ -21,7 +21,9 @@ use photon_api::rooms::{RoomsApi, RoomsFailure};
 use photon_api::session::{
     Session, SessionFailure, SessionState, SessionVm, SignedOut, UserSummary,
 };
-use photon_api::timeline::{OutgoingMessage, TimelineApi, TimelineError};
+use photon_api::timeline::{
+    FileToSend, OutgoingMessage, SendFileFailed, TimelineApi, TimelineError,
+};
 use photon_core::Core;
 
 mod create_room;
@@ -29,6 +31,7 @@ mod encryption;
 mod history;
 mod invites;
 mod mentions;
+mod profile;
 mod receipts;
 mod rooms;
 mod session;
@@ -45,6 +48,7 @@ pub use encryption::{
 pub use history::{HistoryBridgePlugin, HistoryState, LoadOlderRequested};
 pub use invites::{AnswerInviteRequested, InviteBridgePlugin};
 pub use mentions::follow_caret as follow_mention_caret;
+pub use profile::{CloseProfileRequested, OpenProfileRequested, ProfileBridgePlugin};
 pub use receipts::{ReadReceiptBridgePlugin, ReadReceiptState};
 pub use rooms::RoomsMirrored;
 pub use session::SessionControl;
@@ -748,6 +752,17 @@ fn handle_send_message(
 }
 
 /// The error shown when a message could not be handed to the core at all.
+fn file_failed(error: SendFileFailed) -> ClientPortError {
+    ClientPortError::Failed {
+        operation: "Sending a file",
+        source: Box::new(error),
+    }
+}
+
+fn file_not_sent() -> ClientPortError {
+    file_failed(SendFileFailed::Failed)
+}
+
 fn send_failed() -> ClientPortError {
     ClientPortError::Failed {
         operation: "Sending the message",
@@ -826,30 +841,62 @@ fn mirror_outgoing(client: Res<ClientHandle>, mut outgoing: ResMut<OutgoingState
 
 /// The file send under way, if any. `OutgoingState::in_flight` allows one at a time.
 #[derive(Resource, Default)]
-struct FileSending(Option<Reply<Result<(), ClientPortError>>>);
+struct FileSending(Option<Reply<Result<(), SendFileFailed>>>);
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 #[tracing::instrument(name = "client_bridge.send_file", skip_all)]
 fn handle_send_file(
-    mut requests: MessageReader<SendFileRequested>,
+    mut requests: ResMut<Messages<SendFileRequested>>,
     mut outgoing: ResMut<OutgoingState>,
     mut sending: ResMut<FileSending>,
+    driver: Res<session::SessionDriver>,
     client: Res<ClientHandle>,
     bridge: Res<AsyncBridge>,
 ) {
-    for request in requests.read() {
+    // Drained, not read, so each file's bytes move into the send.
+    for request in requests.drain() {
         if outgoing.in_flight {
             continue;
         }
+        let core = client.core();
+        let Some(session) = driver.signed_in() else {
+            tracing::debug!("a file was asked for with nobody signed in");
+            outgoing.error = Some(file_not_sent());
+            continue;
+        };
+        if core
+            .timeline()
+            .snapshot()
+            .room
+            .as_ref()
+            .map(photon_api::RoomId::as_str)
+            != Some(request.room_id.as_str())
+        {
+            tracing::warn!(room_id = %request.room_id, "a file was asked for a room that is not open");
+            outgoing.error = Some(file_not_sent());
+            continue;
+        }
+        let thread_root = match request.thread_root.as_deref() {
+            None => None,
+            Some(root) => {
+                let Some(root) = core.parse_event_id(root) else {
+                    tracing::warn!("the root of the thread to send a file in is not an event id");
+                    outgoing.error = Some(file_not_sent());
+                    continue;
+                };
+                Some(root)
+            }
+        };
         outgoing.in_flight = true;
         outgoing.error = None;
-        tracing::debug!(bytes = request.bytes.len(), "sending a file");
-        let send = client.0.send_file(
-            request.room_id.clone(),
-            request.thread_root.clone(),
-            request.filename.clone(),
-            request.bytes.clone(),
+        let send = core.send_file(
+            session,
+            FileToSend {
+                filename: request.filename,
+                bytes: request.bytes,
+                thread_root,
+            },
         );
         sending.0 = Some(bridge.request(send));
     }
@@ -862,7 +909,7 @@ fn take_file_sent(mut sending: ResMut<FileSending>, mut outgoing: ResMut<Outgoin
     };
     let result = match reply.try_take() {
         Ok(None) => return,
-        Ok(Some(result)) => result,
+        Ok(Some(result)) => result.map_err(file_failed),
         Err(_) => Err(send_failed()),
     };
     sending.0 = None;

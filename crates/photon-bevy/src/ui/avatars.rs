@@ -1,5 +1,5 @@
-//! Room, space and people pictures: each fetched once as a small square, decoded off the main
-//! thread, and drawn into any avatar circle that names it.
+//! Room, space and people pictures: each fetched once as a small square, decoded by the core
+//! off the main thread, and drawn into any avatar circle that names it.
 //!
 //! The [`AvatarCache`] follows the room list, the open timeline and the `@` mention list: it asks for every
 //! [`wanted`] picture it has not seen and lets go of those no longer wanted. A view puts a [`picture_layer`] over
@@ -10,28 +10,27 @@
 use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
-use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
-use elementium_client::{Media, MediaSize};
+use elementium_client::Media;
+use photon_api::media::PictureSize;
 use photon_api::rooms::RoomRow;
 use photon_core::avatars::AvatarBook;
 
 use crate::client_bridge::{BridgeSet, ClientHandle};
 use crate::frontend::ShownRooms;
 use crate::runtime::AsyncBridge;
-use crate::ui::media::{DecodeError, Fetched, MediaState, decode_within};
+use crate::ui::media::{MediaState, Requested, request, settled};
 use crate::ui::mentions::MentionPicker;
 use crate::ui::timeline::TimelineView;
 
 /// The side of the square kept for an avatar: twice the largest circle one is drawn in.
-pub const AVATAR_SIDE: u32 = 96;
+pub const AVATAR_SIDE: u32 = photon_core::media::AVATAR_SIDE;
 
 /// Every listed room's and shown sender's picture, by its `mxc://` URI.
 #[derive(Resource, Default)]
 pub struct AvatarCache {
     book: AvatarBook,
     entries: HashMap<String, MediaState>,
-    fetching: Vec<(String, Fetched)>,
-    decoding: Vec<(String, Task<Result<Image, DecodeError>>)>,
+    requested: HashMap<String, Requested>,
 }
 
 impl AvatarCache {
@@ -107,8 +106,7 @@ impl Plugin for AvatarsPlugin {
             Update,
             (
                 request_listed,
-                take_fetched,
-                finish_decoding.run_if(resource_exists::<Assets<Image>>),
+                finish_loading.run_if(resource_exists::<Assets<Image>>),
                 show_ready,
             )
                 .chain()
@@ -156,88 +154,29 @@ fn request_listed(
     let keys: HashSet<&str> = listed.iter().map(Media::key).collect();
     if cache.entries.keys().any(|key| !keys.contains(key.as_str())) {
         cache.entries.retain(|key, _| keys.contains(key.as_str()));
-        cache
-            .fetching
-            .retain(|(key, _)| keys.contains(key.as_str()));
-        cache
-            .decoding
-            .retain(|(key, _)| keys.contains(key.as_str()));
+        cache.requested.retain(|key, _| keys.contains(key.as_str()));
     }
     for media in cache.book.sync(&listed) {
         let key = media.key().to_owned();
         cache.entries.insert(key.clone(), MediaState::Loading);
-        let fetch = client
-            .port()
-            .fetch_media(media.clone(), MediaSize::Square { side: AVATAR_SIDE });
-        cache.fetching.push((key, bridge.request(fetch)));
+        let requested = request(&client, &bridge, &key, PictureSize::Avatar);
+        cache.requested.insert(key, requested);
     }
 }
 
-/// Start decoding each fetched picture off the UI thread, or mark it failed.
-fn take_fetched(mut cache: ResMut<AvatarCache>) {
-    if cache.fetching.is_empty() {
-        return;
-    }
-    let mut fetched = Vec::new();
-    cache
-        .bypass_change_detection()
-        .fetching
-        .retain_mut(|(key, reply)| match reply.try_take() {
-            Ok(None) => true,
-            Ok(Some(result)) => {
-                fetched.push((key.clone(), result));
-                false
-            }
-            Err(_) => {
-                tracing::warn!(%key, "avatar fetch dropped before it finished");
-                false
-            }
-        });
-    for (key, result) in fetched {
-        if cache.entries.get(&key) != Some(&MediaState::Loading) {
-            continue;
-        }
-        match result {
-            Ok(bytes) => {
-                let task = AsyncComputeTaskPool::get().spawn(async move {
-                    let decoded = decode_within(&bytes, AVATAR_SIDE);
-                    // The UI may be idle; draw a frame so the picture shows now.
-                    elementium_platform::ui_wake::request();
-                    decoded
-                });
-                cache.decoding.push((key, task));
-            }
-            Err(error) => {
-                tracing::warn!(%key, %error, "avatar not fetched");
-                cache.book.settle(&key, false);
-                cache.entries.insert(key, MediaState::Failed);
-            }
-        }
-    }
-}
-
-fn finish_decoding(mut cache: ResMut<AvatarCache>, mut images: ResMut<Assets<Image>>) {
-    if cache.decoding.is_empty() {
-        return;
-    }
-    let mut finished = Vec::new();
-    cache
-        .bypass_change_detection()
-        .decoding
-        .retain_mut(|(key, task)| {
-            check_ready(task).is_none_or(|result| {
-                finished.push((key.clone(), result));
-                false
+/// Turn each picture the core has finished into a texture, or mark it failed.
+fn finish_loading(mut cache: ResMut<AvatarCache>, mut images: ResMut<Assets<Image>>) {
+    let finished: Vec<(String, MediaState)> = {
+        let held = &*cache;
+        held.requested
+            .iter()
+            .filter(|(key, _)| held.entries.get(*key) == Some(&MediaState::Loading))
+            .filter_map(|(key, requested)| {
+                settled(requested, &mut images).map(|state| (key.clone(), state))
             })
-        });
-    for (key, result) in finished {
-        let state = match result {
-            Ok(image) => MediaState::Ready(images.add(image)),
-            Err(error) => {
-                tracing::warn!(%key, %error, "avatar not decoded");
-                MediaState::Failed
-            }
-        };
+            .collect()
+    };
+    for (key, state) in finished {
         cache
             .book
             .settle(&key, matches!(state, MediaState::Ready(_)));

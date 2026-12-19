@@ -2,15 +2,18 @@
 //! with the Bevy one by numbers. It implements `photon_api::Frontend`; every area it has not
 //! built yet is `Unsupported<NotYetBuilt>`.
 
+pub mod alerts;
 pub mod banner;
 pub mod call;
 pub mod cards;
 pub mod composer;
+pub mod dialogs;
 pub mod encryption;
 pub mod events;
 pub mod focusable_button;
 pub mod focusable_controls;
 pub mod frontend;
+pub mod inert;
 pub mod invite;
 pub mod launch;
 pub mod layout;
@@ -24,6 +27,7 @@ pub mod sign_in;
 pub mod test_account;
 pub mod tile;
 pub mod timeline;
+pub mod vault_gate;
 pub mod video;
 
 pub use frontend::IcedFrontend;

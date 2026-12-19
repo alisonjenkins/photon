@@ -29,6 +29,49 @@ impl fmt::Display for TimelineError {
 
 impl std::error::Error for TimelineError {}
 
+/// Why [`TimelineApi::send_file`] did not send, in a form a GUI can match on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendFileFailed {
+    /// No room is open, so there is nowhere to send the file.
+    NoRoomOpen,
+    /// The homeserver or client refused; the cause is in the core's log.
+    Failed,
+}
+
+impl fmt::Display for SendFileFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoRoomOpen => f.write_str("Open a room first."),
+            Self::Failed => f.write_str("Sending a file failed. The log has details."),
+        }
+    }
+}
+
+impl std::error::Error for SendFileFailed {}
+
+/// A file to send: its name, its bytes, and where it goes in the open room.
+#[derive(Clone, PartialEq, Eq)]
+pub struct FileToSend {
+    /// The name the receiver sees. A picture when the name says it is one, a file card
+    /// otherwise.
+    pub filename: String,
+    /// The file's content, moved into the send and not copied.
+    pub bytes: Vec<u8>,
+    /// The root of the open thread to send it in, or `None` for the room itself.
+    pub thread_root: Option<EventId>,
+}
+
+// The file's content stays out of logs.
+impl fmt::Debug for FileToSend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FileToSend")
+            .field("filename", &self.filename)
+            .field("bytes", &self.bytes.len())
+            .field("thread_root", &self.thread_root)
+            .finish()
+    }
+}
+
 /// What [`TimelineApi::mark_read`] decided.
 #[must_use = "a `Send` carries the future that sends the receipt"]
 pub enum MarkRead {
@@ -87,6 +130,14 @@ pub trait TimelineApi: Sized {
     /// open, a request is running, or the start of the room is loaded. Older rows arrive in
     /// [`Self::timeline`].
     fn load_older(&self) -> Option<BoxFuture<()>>;
+
+    /// Send `file` to the open room, or to the open thread named by its `thread_root`. It shows
+    /// up as a local echo, and the future resolves once the file is sent.
+    fn send_file(
+        &self,
+        s: &Session<SignedIn>,
+        file: FileToSend,
+    ) -> BoxFuture<Result<(), SendFileFailed>>;
 
     /// Delete a message the user may delete.
     fn redact(
@@ -247,6 +298,8 @@ pub struct TimelineRow {
     pub event_id: Option<EventId>,
     /// The sender's display name, or their user id when they have none.
     pub sender: Arc<str>,
+    /// Who sent it, so clicking the name or picture can open their card (spec 018).
+    pub sender_id: UserId,
     /// `HH:MM`, UTC.
     pub time: Arc<str>,
     pub body: Arc<str>,
@@ -390,6 +443,7 @@ mod tests {
             id: "item-1".into(),
             event_id: Some(EventId::new("$a:example.org")),
             sender: "Alice".into(),
+            sender_id: UserId::new("@alice:example.org"),
             time: "09:05".into(),
             body: body.into(),
             status: None,
