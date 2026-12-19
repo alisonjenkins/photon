@@ -189,6 +189,8 @@ pub struct Shell<C> {
     joined: Option<Call<Joined>>,
     /// The call view-model version the GUI last showed.
     shown_call: Option<u64>,
+    /// The call settings version the GUI last showed.
+    shown_prefs: Option<u64>,
     /// The session view-model version the GUI last showed; `None` before the first copy.
     shown_session: Option<u64>,
     /// The room list and rooms view-model versions the GUI last showed.
@@ -321,6 +323,7 @@ impl<C: PhotonCore> Shell<C> {
             gui: IcedFrontend::new::<C>(),
             session,
             shown_call: None,
+            shown_prefs: None,
             shown_session: None,
             shown_rooms: None,
             shown_rows: None,
@@ -1191,6 +1194,16 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// Copy the call settings into the call area when they changed.
+    fn show_call_prefs(&mut self) {
+        let prefs = self.core.call_prefs();
+        let version = prefs.version();
+        if self.shown_prefs != Some(version) {
+            self.gui.call().show_prefs(&prefs.snapshot());
+            self.shown_prefs = Some(version);
+        }
+    }
+
     /// Copy each view-model the core changed into the GUI.
     #[tracing::instrument(name = "iced.refresh", skip_all)]
     fn refresh(&mut self) {
@@ -1237,6 +1250,7 @@ impl<C: PhotonCore> Shell<C> {
             self.shown_call = Some(version);
             tracing::debug!(version, "showed call");
         }
+        self.show_call_prefs();
         let settings = self.core.settings();
         let version = settings.version();
         if self.shown_settings != Some(version) {
