@@ -135,6 +135,12 @@ impl SettingsArea {
             .or_else(|| self.pages.first())
     }
 
+    /// Whether the screen is open, as a card over the window.
+    #[must_use]
+    pub const fn is_open(&self) -> bool {
+        self.open
+    }
+
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         if !self.open {
