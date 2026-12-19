@@ -88,4 +88,14 @@ impl ProfilesPort for WebClientPort {
             port.mutual_rooms(user_id)
         })
     }
+
+    fn save_profile_field(
+        &self,
+        key: &'static str,
+        value: Option<serde_json::Value>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Saving your profile", move |port| {
+            port.save_profile_field(key, value)
+        })
+    }
 }

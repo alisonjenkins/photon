@@ -36,4 +36,18 @@ impl ProfilesPort for FakePort {
                 .map_err(|error| map_error("Finding rooms in common", error))
         })
     }
+
+    fn save_profile_field(
+        &self,
+        key: &'static str,
+        value: Option<Value>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .save_own_profile_field(key, value)
+                .await
+                .map_err(|error| map_error("Saving your profile", error))
+        })
+    }
 }
