@@ -51,6 +51,20 @@ pub trait ProfilesPort {
             })
         })
     }
+
+    /// Set the signed-in user's presence; returns what was sent, which is online in place of
+    /// busy on a server without busy presence. Ports that cannot set presence say so.
+    fn set_presence(
+        &self,
+        presence: elementium_client::OwnPresence,
+    ) -> BoxFuture<'static, Result<elementium_client::OwnPresence, ClientPortError>> {
+        let _ = presence;
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Setting your presence",
+            })
+        })
+    }
 }
 
 impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
@@ -74,5 +88,12 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         value: Option<Value>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).save_profile_field(key, value)
+    }
+
+    fn set_presence(
+        &self,
+        presence: elementium_client::OwnPresence,
+    ) -> BoxFuture<'static, Result<elementium_client::OwnPresence, ClientPortError>> {
+        (**self).set_presence(presence)
     }
 }

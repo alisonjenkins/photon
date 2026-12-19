@@ -98,4 +98,13 @@ impl ProfilesPort for WebClientPort {
             port.save_profile_field(key, value)
         })
     }
+
+    fn set_presence(
+        &self,
+        presence: elementium_client::OwnPresence,
+    ) -> BoxFuture<'static, Result<elementium_client::OwnPresence, ClientPortError>> {
+        self.forward("Setting your presence", move |port| {
+            port.set_presence(presence)
+        })
+    }
 }

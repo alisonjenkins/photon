@@ -25,6 +25,7 @@ pub mod obs;
 pub mod passphrase;
 pub mod paths;
 pub mod picture;
+mod presence;
 pub mod present;
 pub mod profile;
 pub mod profile_book;
@@ -72,7 +73,9 @@ use photon_api::drafts::{
 };
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
-use photon_api::profiles::{ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi};
+use photon_api::profiles::{
+    MyPresenceVm, PresenceChoice, ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi,
+};
 use photon_api::sealed::Sealed;
 use photon_api::session::{
     BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionState,
@@ -130,6 +133,7 @@ pub struct Core<P> {
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     profiles: Arc<profiles::ProfilesShared>,
+    presence: Arc<presence::PresenceShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
     calls_page: Arc<CallsPage>,
@@ -169,6 +173,7 @@ impl<P> Core<P> {
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
+            presence: Arc::new(presence::PresenceShared::new()),
             events,
             account,
             calls_page,
@@ -323,6 +328,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
         let shared = Arc::clone(&self.session);
         let rooms = Arc::clone(&self.rooms);
+        self.forget_presence();
         shared.show(SessionState::SigningOut, None);
         let attempt = self.port.sign_out();
         Box::pin(
@@ -342,6 +348,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 tracing::warn!("session ended by the homeserver; signed out");
                 self.session.ended();
                 self.rooms.clear();
+                self.forget_presence();
                 SessionPoll::Ended(Box::pin(
                     async move {
                         cleanup.await;
@@ -720,6 +727,51 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
             }
             .instrument(tracing::info_span!("profile.save.send")),
         )
+    }
+
+    fn my_presence(&self) -> &Observable<MyPresenceVm> {
+        self.presence.vm()
+    }
+
+    #[tracing::instrument(name = "presence.choose", skip_all, fields(?choice))]
+    fn set_presence(&self, _session: &Session<SignedIn>, choice: PresenceChoice) -> BoxFuture<()> {
+        self.events
+            .set_quiet(choice == PresenceChoice::DoNotDisturb);
+        let send = self.presence.choose(choice);
+        self.send_presence(send)
+            .unwrap_or_else(|| Box::pin(async {}))
+    }
+
+    fn notice_idle(&self, _session: &Session<SignedIn>, idle: bool) -> Option<BoxFuture<()>> {
+        let send = self.presence.idle(idle);
+        self.send_presence(send)
+    }
+}
+
+impl<P: ProfilesPort> Core<P> {
+    /// The future that sends `send` and records the answer; `None` when there is nothing to send.
+    fn send_presence(&self, send: Option<presence::Send>) -> Option<BoxFuture<()>> {
+        let send = send?;
+        let request = self.port.set_presence(send.presence);
+        let shared = Arc::clone(&self.presence);
+        Some(Box::pin(
+            async move {
+                let answer = request.await.map_err(|error| error.to_string());
+                if let Err(reason) = &answer {
+                    tracing::warn!(%reason, "presence not set");
+                }
+                shared.answered(send.generation, answer);
+            }
+            .instrument(tracing::info_span!("presence.send")),
+        ))
+    }
+}
+
+impl<P> Core<P> {
+    /// Signed out: presence back to online and Photon no longer silenced.
+    fn forget_presence(&self) {
+        self.presence.reset();
+        self.events.set_quiet(false);
     }
 }
 impl<P> StringsApi for Core<P> {
