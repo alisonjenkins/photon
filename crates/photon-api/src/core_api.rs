@@ -10,6 +10,7 @@ use crate::drafts::DraftsApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::keymap::KeymapApi;
+use crate::links::LinksApi;
 use crate::media::MediaApi;
 use crate::profiles::ProfilesApi;
 use crate::rooms::RoomsApi;
@@ -50,6 +51,7 @@ pub trait PhotonCore:
     + EventsApi
     + ProfilesApi
     + VaultApi
+    + LinksApi
 {
 }
 
@@ -70,6 +72,7 @@ impl<T> PhotonCore for T where
         + EventsApi
         + ProfilesApi
         + VaultApi
+        + LinksApi
 {
 }
 
@@ -119,6 +122,18 @@ mod tests {
             unimplemented!()
         }
         fn poll_session_ended(&self, _: Session<SignedIn>) -> SessionPoll {
+            unimplemented!()
+        }
+    }
+    impl LinksApi for Fake {
+        fn classify_link(&self, _: &str) -> Option<crate::links::LinkGo> {
+            unimplemented!()
+        }
+        fn copy_permalink(
+            &self,
+            _: &RoomId,
+            _: &crate::EventId,
+        ) -> BoxFuture<Result<std::sync::Arc<str>, crate::links::PermalinkFailed>> {
             unimplemented!()
         }
     }

@@ -43,8 +43,6 @@ crates/photon-bevy/src/ui/files.rs
 crates/photon-bevy/src/ui/image_viewer.rs
 crates/photon-bevy/src/ui/keymap.rs
 crates/photon-bevy/src/ui/keymap/shortcuts_help.rs
-crates/photon-bevy/src/ui/links.rs
-crates/photon-bevy/src/ui/links/systems.rs
 crates/photon-bevy/src/ui/media.rs
 crates/photon-bevy/src/ui/passphrase.rs
 crates/photon-bevy/src/ui/paste.rs

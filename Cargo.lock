@@ -9317,6 +9317,7 @@ dependencies = [
  "getrandom 0.4.4",
  "image",
  "photon-api",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

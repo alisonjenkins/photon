@@ -78,6 +78,8 @@ pub struct TimelineRow {
     pub mentions_me: bool,
     /// The first message the user has not read: the "New messages" line goes above it.
     pub first_unread: bool,
+    /// The links in `body`, as the core found them, to underline and open on a press.
+    pub links: Vec<photon_api::links::LinkSpan>,
 }
 
 /// A picture or file in a message.
@@ -305,9 +307,16 @@ impl RowParts for Mirror<'_> {
         self.row.quote = Some(quote.to_owned());
     }
 
-    fn body(&mut self, body: &str, _mentions: &[MentionSpan], mentions_me: bool) {
+    fn body(
+        &mut self,
+        body: &str,
+        _mentions: &[MentionSpan],
+        links: &[photon_api::links::LinkSpan],
+        mentions_me: bool,
+    ) {
         body.clone_into(&mut self.row.body);
         self.row.mentions_me = mentions_me;
+        links.clone_into(&mut self.row.links);
     }
 
     fn attachment(&mut self, attachment: &core::Attachment) {

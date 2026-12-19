@@ -1,6 +1,17 @@
-//! Matrix permalinks, shared by every GUI and by the client port (spec 016 T022).
+//! Links in messages and Matrix permalinks, shared by every GUI and by the client port (spec
+//! 016 T022, spec 017 T017).
+//!
+//! [`link_spans`] finds the links in a message's text when the core formats its row.
+//! [`classify`] says where a link goes: a message or room in Matrix, or a web page. Only
+//! `http`, `https`, `mailto` and `matrix` links are ever found or opened; anything else stays
+//! plain text.
 
 use std::fmt::Write as _;
+use std::sync::LazyLock;
+
+use photon_api::links::{LinkGo, LinkSpan};
+use photon_api::{EventId, RoomId};
+use regex::Regex;
 
 /// The host of the Matrix permalinks every client understands.
 pub const MATRIX_TO: &str = "https://matrix.to/#/";
@@ -43,8 +54,236 @@ pub fn server_of(id: &str) -> Option<&str> {
         .filter(|server| !server.is_empty())
 }
 
+/// The schemes Photon opens. Everything else (`javascript:`, `file:`, `data:`...) is text.
+const SAFE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "matrix"];
+
+/// A link candidate: a safe scheme and the rest up to white space, or a bare `www.` host.
+static CANDIDATE: LazyLock<Regex> = LazyLock::new(|| {
+    #[allow(clippy::expect_used, reason = "a fixed pattern, covered by the tests")]
+    Regex::new(r#"(?i)\b(?:(?:https?://|mailto:|matrix:)|www\.)[^\s<>"]+"#)
+        .expect("the link pattern compiles")
+});
+
+/// The links in `body`, in order: byte ranges and the address each opens. Punctuation that
+/// ends a sentence, and a closing bracket with no opening one in the link, stay outside it.
+#[must_use]
+pub fn link_spans(body: &str) -> Vec<LinkSpan> {
+    CANDIDATE
+        .find_iter(body)
+        .filter_map(|found| {
+            let text = trim_link(found.as_str());
+            let href = href_for(text)?;
+            Some(LinkSpan {
+                start: found.start(),
+                end: found.start().saturating_add(text.len()),
+                href: href.into(),
+            })
+        })
+        .collect()
+}
+
+/// `link` without the punctuation a sentence puts after it.
+fn trim_link(mut link: &str) -> &str {
+    loop {
+        let Some(last) = link.chars().last() else {
+            return link;
+        };
+        let unbalanced = |open: char, close: char| {
+            last == close && link.matches(open).count() < link.matches(close).count()
+        };
+        if matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '*' | '_')
+            || unbalanced('(', ')')
+            || unbalanced('[', ']')
+        {
+            link = link
+                .get(..link.len().saturating_sub(last.len_utf8()))
+                .unwrap_or_default();
+        } else {
+            return link;
+        }
+    }
+}
+
+/// The address a written link opens, or `None` when it is not one Photon opens.
+fn href_for(text: &str) -> Option<String> {
+    let href = if text
+        .get(..4)
+        .is_some_and(|start| start.eq_ignore_ascii_case("www."))
+    {
+        format!("https://{text}")
+    } else {
+        text.to_owned()
+    };
+    is_safe(&href).then_some(href)
+}
+
+/// Whether `href` is a link Photon may open: a safe scheme, something after it, and no
+/// control characters or white space anywhere.
+#[must_use]
+pub fn is_safe(href: &str) -> bool {
+    let Some((scheme, rest)) = href.split_once(':') else {
+        return false;
+    };
+    let rest = rest.trim_start_matches('/');
+    SAFE_SCHEMES
+        .iter()
+        .any(|safe| scheme.eq_ignore_ascii_case(safe))
+        && !rest.is_empty()
+        && !href.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// A room as a link names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RoomRef {
+    /// `!opaque:server`, or `!opaque` in room version 12.
+    Id(String),
+    /// `#name:server`.
+    Alias(String),
+}
+
+/// Where a link goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkTarget {
+    /// One message in a room, with the servers that can route to the room.
+    Message {
+        room: RoomRef,
+        event_id: String,
+        via: Vec<String>,
+    },
+    /// A room.
+    Room { room: RoomRef, via: Vec<String> },
+    /// Anything else safe, for the system browser or mail app.
+    Web(String),
+}
+
+/// Where `href` goes, or `None` when it is not a link Photon opens.
+#[must_use]
+pub fn classify(href: &str) -> Option<LinkTarget> {
+    if !is_safe(href) {
+        return None;
+    }
+    Some(matrix_target(href).unwrap_or_else(|| LinkTarget::Web(href.to_owned())))
+}
+
+/// The room or message a `matrix.to` or `matrix:` link names; `None` for anything else, such
+/// as a link to a person, which the browser shows.
+fn matrix_target(href: &str) -> Option<LinkTarget> {
+    if let Some(rest) = strip_prefix_ignore_case(href, "matrix:") {
+        let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+        return matrix_uri(path, query);
+    }
+    let rest = strip_prefix_ignore_case(href, MATRIX_TO)?;
+    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let mut parts = path.split('/').map(percent_decode);
+    let room = match parts.next()? {
+        id if id.starts_with('!') => RoomRef::Id(id),
+        alias if alias.starts_with('#') => RoomRef::Alias(alias),
+        _ => return None,
+    };
+    let via = via(query);
+    match parts.next().filter(|part| !part.is_empty()) {
+        None => Some(LinkTarget::Room { room, via }),
+        Some(event_id) if event_id.starts_with('$') => Some(LinkTarget::Message {
+            room,
+            event_id,
+            via,
+        }),
+        Some(_) => None,
+    }
+}
+
+/// A `matrix:` URI (spec appendix "Matrix URI scheme"): `roomid/<id>` or `r/<alias>`,
+/// optionally followed by `e/<event>`.
+fn matrix_uri(path: &str, query: &str) -> Option<LinkTarget> {
+    let parts: Vec<String> = path.split('/').map(percent_decode).collect();
+    let room = match (parts.first()?.as_str(), parts.get(1)) {
+        ("roomid", Some(id)) if !id.is_empty() => RoomRef::Id(format!("!{id}")),
+        ("r", Some(alias)) if !alias.is_empty() => RoomRef::Alias(format!("#{alias}")),
+        _ => return None,
+    };
+    let via = via(query);
+    match (parts.get(2).map(String::as_str), parts.get(3)) {
+        (None, _) => Some(LinkTarget::Room { room, via }),
+        (Some("e"), Some(event)) if !event.is_empty() => Some(LinkTarget::Message {
+            room,
+            event_id: format!("${event}"),
+            via,
+        }),
+        _ => None,
+    }
+}
+
+fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = text.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| text.get(prefix.len()..))
+        .flatten()
+}
+
+/// The `via` servers in a link's query string.
+fn via(query: &str) -> Vec<String> {
+    query
+        .split('&')
+        .filter_map(|pair| pair.strip_prefix("via="))
+        .map(percent_decode)
+        .filter(|server| !server.is_empty())
+        .collect()
+}
+
+/// `%XX` escapes decoded. A broken escape, or bytes that are not UTF-8, are kept as written.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while let Some(&byte) = bytes.get(i) {
+        let escaped = (byte == b'%')
+            .then(|| bytes.get(i.saturating_add(1)..i.saturating_add(3)))
+            .flatten()
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        if let Some(decoded) = escaped {
+            out.push(decoded);
+            i = i.saturating_add(3);
+        } else {
+            out.push(byte);
+            i = i.saturating_add(1);
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
+}
+
+/// Where a press on a link to `target`, written `href`, goes.
+///
+/// It opens in Photon when `joined` says this account is in the room the link names by id,
+/// and outside otherwise. The room list does not know aliases, so a link by alias goes
+/// outside, where the browser resolves it.
+#[must_use]
+pub fn go(target: LinkTarget, href: &str, joined: impl Fn(&str) -> bool) -> LinkGo {
+    let (room, event) = match target {
+        LinkTarget::Message {
+            room: RoomRef::Id(room),
+            event_id,
+            ..
+        } => (room, Some(event_id)),
+        LinkTarget::Room {
+            room: RoomRef::Id(room),
+            ..
+        } => (room, None),
+        _ => return LinkGo::Outside(href.into()),
+    };
+    if !joined(&room) {
+        return LinkGo::Outside(href.into());
+    }
+    LinkGo::Room {
+        room: RoomId::new(room),
+        event: event.map(EventId::new),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::indexing_slicing, clippy::expect_used, clippy::string_slice)]
+
     use super::*;
 
     #[test]
@@ -65,5 +304,254 @@ mod tests {
         assert_eq!(server_of("!abc:b.org"), Some("b.org"));
         assert_eq!(server_of("!abcdef"), None);
         assert_eq!(server_of("!abc:"), None);
+    }
+
+    /// One run of a message's text, as a GUI draws it from the spans.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    enum Segment {
+        Text(String),
+        Link { text: String, href: String },
+    }
+
+    /// `body` cut by [`link_spans`] into plain runs and links.
+    fn linkify(body: &str) -> Vec<Segment> {
+        let mut segments = Vec::new();
+        let mut at = 0;
+        for span in link_spans(body) {
+            if let Some(before) = body.get(at..span.start).filter(|t| !t.is_empty()) {
+                segments.push(Segment::Text(before.to_owned()));
+            }
+            segments.push(Segment::Link {
+                text: body[span.start..span.end].to_owned(),
+                href: span.href.to_string(),
+            });
+            at = span.end;
+        }
+        if let Some(after) = body.get(at..).filter(|t| !t.is_empty()) {
+            segments.push(Segment::Text(after.to_owned()));
+        }
+        segments
+    }
+
+    fn text(t: &str) -> Segment {
+        Segment::Text(t.to_owned())
+    }
+
+    fn link(t: &str, href: &str) -> Segment {
+        Segment::Link {
+            text: t.to_owned(),
+            href: href.to_owned(),
+        }
+    }
+
+    #[test]
+    fn plain_text_is_one_run() {
+        assert_eq!(linkify("lunch at noon?"), vec![text("lunch at noon?")]);
+        assert_eq!(linkify(""), Vec::<Segment>::new());
+    }
+
+    #[test]
+    fn a_web_link_is_split_out_of_the_text() {
+        assert_eq!(
+            linkify("see https://example.org/a?b=c#d for more"),
+            vec![
+                text("see "),
+                link("https://example.org/a?b=c#d", "https://example.org/a?b=c#d"),
+                text(" for more"),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_segments_join_back_into_the_body() {
+        let body = "a http://x.org, (b https://y.org/c_(d)) www.z.org. mailto:me@z.org!";
+        let joined: String = linkify(body)
+            .into_iter()
+            .map(|segment| match segment {
+                Segment::Text(t) | Segment::Link { text: t, .. } => t,
+            })
+            .collect();
+        assert_eq!(joined, body);
+    }
+
+    #[test]
+    fn sentence_punctuation_stays_outside_the_link() {
+        assert_eq!(
+            linkify("go to https://example.org."),
+            vec![
+                text("go to "),
+                link("https://example.org", "https://example.org"),
+                text(".")
+            ]
+        );
+        assert_eq!(
+            linkify("(https://example.org)"),
+            vec![
+                text("("),
+                link("https://example.org", "https://example.org"),
+                text(")")
+            ]
+        );
+        assert_eq!(
+            linkify("https://en.wikipedia.org/wiki/Rust_(language)"),
+            vec![link(
+                "https://en.wikipedia.org/wiki/Rust_(language)",
+                "https://en.wikipedia.org/wiki/Rust_(language)"
+            )]
+        );
+    }
+
+    #[test]
+    fn a_bare_www_host_opens_over_https() {
+        assert_eq!(
+            linkify("www.example.org"),
+            vec![link("www.example.org", "https://www.example.org")]
+        );
+    }
+
+    #[test]
+    fn mail_and_matrix_links_are_links() {
+        assert_eq!(
+            linkify("mailto:a@b.org"),
+            vec![link("mailto:a@b.org", "mailto:a@b.org")]
+        );
+        assert_eq!(
+            linkify("matrix:roomid/abc:b.org"),
+            vec![link("matrix:roomid/abc:b.org", "matrix:roomid/abc:b.org")]
+        );
+    }
+
+    #[test]
+    fn unsafe_schemes_stay_text() {
+        for body in [
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "data:text/html,hi",
+            "https://",
+        ] {
+            assert!(
+                linkify(body)
+                    .iter()
+                    .all(|segment| matches!(segment, Segment::Text(_))),
+                "{body} became a link"
+            );
+            assert_eq!(classify(body), None, "{body} classified");
+        }
+    }
+
+    #[test]
+    fn a_web_link_goes_to_the_browser() {
+        assert_eq!(
+            classify("https://example.org"),
+            Some(LinkTarget::Web("https://example.org".to_owned()))
+        );
+        // A link to a person: the browser's matrix.to page offers the clients.
+        assert_eq!(
+            classify("https://matrix.to/#/@a:b.org"),
+            Some(LinkTarget::Web("https://matrix.to/#/@a:b.org".to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_matrix_to_message_link_names_its_room_event_and_servers() {
+        assert_eq!(
+            classify("https://matrix.to/#/!abc:b.org/$ev1?via=b.org&via=c.org"),
+            Some(LinkTarget::Message {
+                room: RoomRef::Id("!abc:b.org".to_owned()),
+                event_id: "$ev1".to_owned(),
+                via: vec!["b.org".to_owned(), "c.org".to_owned()],
+            })
+        );
+        assert_eq!(
+            classify("https://matrix.to/#/%21abc%3Ab.org/%24ev1"),
+            Some(LinkTarget::Message {
+                room: RoomRef::Id("!abc:b.org".to_owned()),
+                event_id: "$ev1".to_owned(),
+                via: vec![],
+            })
+        );
+        assert_eq!(
+            classify("https://matrix.to/#/#lounge:b.org"),
+            Some(LinkTarget::Room {
+                room: RoomRef::Alias("#lounge:b.org".to_owned()),
+                via: vec![],
+            })
+        );
+    }
+
+    #[test]
+    fn a_matrix_uri_names_its_room_and_event() {
+        assert_eq!(
+            classify("matrix:roomid/abc:b.org/e/ev1?via=b.org"),
+            Some(LinkTarget::Message {
+                room: RoomRef::Id("!abc:b.org".to_owned()),
+                event_id: "$ev1".to_owned(),
+                via: vec!["b.org".to_owned()],
+            })
+        );
+        assert_eq!(
+            classify("matrix:r/lounge:b.org"),
+            Some(LinkTarget::Room {
+                room: RoomRef::Alias("#lounge:b.org".to_owned()),
+                via: vec![],
+            })
+        );
+        // A person, or a shape Photon does not know, is a link to the outside.
+        assert_eq!(
+            classify("matrix:u/a:b.org"),
+            Some(LinkTarget::Web("matrix:u/a:b.org".to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_permalink_reads_back_as_the_same_message() {
+        let link = permalink("!abc:b.org", "$ev/1+x", &["b.org".to_owned()]);
+        assert_eq!(link, "https://matrix.to/#/!abc:b.org/$ev%2F1+x?via=b.org");
+        assert_eq!(
+            classify(&link),
+            Some(LinkTarget::Message {
+                room: RoomRef::Id("!abc:b.org".to_owned()),
+                event_id: "$ev/1+x".to_owned(),
+                via: vec!["b.org".to_owned()],
+            })
+        );
+    }
+
+    fn joined_a(room: &str) -> bool {
+        room == "!abc:b.org"
+    }
+
+    #[test]
+    fn a_link_to_a_room_this_account_is_in_opens_in_photon() {
+        let href = "https://matrix.to/#/!abc:b.org/$ev1?via=b.org";
+        let target = classify(href).expect("a safe link");
+        assert_eq!(
+            go(target, href, joined_a),
+            LinkGo::Room {
+                room: RoomId::new("!abc:b.org"),
+                event: Some(EventId::new("$ev1")),
+            }
+        );
+        let href = "matrix:roomid/abc:b.org";
+        let target = classify(href).expect("a safe link");
+        assert_eq!(
+            go(target, href, joined_a),
+            LinkGo::Room {
+                room: RoomId::new("!abc:b.org"),
+                event: None,
+            }
+        );
+    }
+
+    #[test]
+    fn a_link_to_another_room_an_alias_or_the_web_goes_outside() {
+        for href in [
+            "https://matrix.to/#/!other:b.org",
+            "https://matrix.to/#/#lounge:b.org",
+            "https://example.org",
+        ] {
+            let target = classify(href).expect("a safe link");
+            assert_eq!(go(target, href, joined_a), LinkGo::Outside(href.into()), "{href}");
+        }
     }
 }
