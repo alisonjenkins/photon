@@ -351,6 +351,8 @@ impl Frontend for IcedFrontend {
             UserAction::Edit => control("timeline.edit"),
             // Delete in the message's action bar, then the delete card's Delete.
             UserAction::Delete => control("timeline.delete"),
+            // A message's "N replies", which opens its thread.
+            UserAction::OpenThread => control("timeline.thread"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
             UserAction::JoinOrLeaveCall => control("call_bar.join_leave"),
@@ -374,7 +376,6 @@ impl Frontend for IcedFrontend {
             | UserAction::AcceptInvite
             | UserAction::DeclineInvite
             | UserAction::PickMention
-            | UserAction::OpenThread
             | UserAction::AttachFile
             | UserAction::PastePicture
             | UserAction::SaveFile
@@ -420,6 +421,7 @@ mod tests {
                 "Edit",
                 "Delete",
                 "React",
+                "OpenThread",
                 "JoinOrLeaveCall",
                 "ToggleMicrophone",
                 "ToggleCamera",
@@ -434,7 +436,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            IcedFrontend::way_in(UserAction::OpenThread),
+            IcedFrontend::way_in(UserAction::AttachFile),
             WayIn::Declined(NotYetBuilt::WHY)
         );
     }
