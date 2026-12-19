@@ -14,7 +14,7 @@ use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::{EventId, UserId};
 use photon_api::drafts::{self, MentionSpan};
 use photon_api::timeline::{
-    Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow,
+    Attachment, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow,
 };
 
 /// How many replies a thread has, in words.
@@ -436,6 +436,82 @@ pub fn rows_for(items: &[TimelineItem], redact_others: bool) -> Vec<TimelineRow>
     let mut cache = RowCache::default();
     cache.set_redact_others(redact_others);
     rows_reusing(items, &mut cache)
+}
+
+/// A run of this many room notices or more folds into one summary line.
+pub const FOLD_AT: usize = 3;
+
+/// How many lines of a run its summary names before "and N more".
+const SUMMARY_NAMES: usize = 2;
+
+/// The runs of [`FOLD_AT`] or more room notices (membership, profile and room setup changes)
+/// in `rows`, each with its summary. A new day starts a new run, and a call notice ends one.
+#[must_use]
+pub fn folds(rows: &[TimelineRow]) -> Vec<NoticeFold> {
+    let mut folds = Vec::new();
+    let mut at = 0;
+    while at < rows.len() {
+        let rest = rows.get(at..).unwrap_or_default();
+        let length = rest
+            .iter()
+            .enumerate()
+            .take_while(|(index, row)| row.kind.is_state() && (*index == 0 || row.day.is_none()))
+            .count();
+        if length < FOLD_AT {
+            at = at.saturating_add(1);
+            continue;
+        }
+        let run = rest.get(..length).unwrap_or_default();
+        if let Some(first) = run.first() {
+            folds.push(NoticeFold {
+                first: Arc::clone(&first.id),
+                len: length,
+                summary: summary(run).into(),
+            });
+        }
+        at = at.saturating_add(length);
+    }
+    folds
+}
+
+/// "Lace joined, rodji left and 3 more", or "Alison created and configured the room" for a
+/// run that opens with the room's creation and is all one person's doing. A change made
+/// several times in a row is said once, with how many times.
+fn summary(run: &[TimelineRow]) -> String {
+    if let Some(first) = run.first()
+        && first.kind == RowKind::Created
+        && run.iter().all(|row| row.sender == first.sender)
+    {
+        return format!("{} created and configured the room", first.sender);
+    }
+    let mut said: Vec<(&str, usize)> = Vec::new();
+    for row in run {
+        match said.last_mut() {
+            Some((body, times)) if *body == &*row.body => *times = times.saturating_add(1),
+            _ => said.push((&row.body, 1)),
+        }
+    }
+    let named: Vec<String> = said
+        .iter()
+        .take(SUMMARY_NAMES)
+        .map(|(body, times)| {
+            if *times > 1 {
+                format!("{body} ({times} times)")
+            } else {
+                (*body).to_owned()
+            }
+        })
+        .collect();
+    let more: usize = said
+        .iter()
+        .skip(SUMMARY_NAMES)
+        .map(|(_, times)| times)
+        .sum();
+    if more == 0 {
+        named.join(", ")
+    } else {
+        format!("{} and {more} more", named.join(", "))
+    }
 }
 
 /// The rows built for the last update, by item id, each with the event it was built from.
