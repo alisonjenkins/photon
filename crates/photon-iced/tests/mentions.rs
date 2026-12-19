@@ -294,11 +294,13 @@ fn a_member_keeps_their_colour_and_members_differ() {
 fn the_shell_shows_the_cores_list_and_hands_it_the_pick() {
     let members = vec![
         RoomMember {
+            power_level: 0,
             user_id: "@alan:example.org".to_owned(),
             display_name: Some("Alan".to_owned()),
             avatar: None,
         },
         RoomMember {
+            power_level: 0,
             user_id: "@bob:example.org".to_owned(),
             display_name: Some("Bob".to_owned()),
             avatar: None,
