@@ -73,6 +73,20 @@ fn a_browser_file_that_decodes_gets_a_preview() {
 #[test]
 fn a_picture_at_the_limit_is_kept() {
     assert!(from_file("edge.png", vec![0; 10], 10).is_ok());
+    let rgba = [7, 7, 7, 255].repeat(64);
+    let png = from_rgba(8, 8, rgba.clone(), LIMIT).expect("encodes").bytes;
+    let exact = u64::try_from(png.len()).expect("small");
+    assert!(from_rgba(8, 8, rgba, exact).is_ok(), "a PNG of exactly the limit");
+}
+
+#[test]
+fn the_refusal_names_the_limit_in_mebibytes() {
+    let limit = 3 * 1024 * 1024;
+    let refused = from_file("big.bin", vec![0; 3 * 1024 * 1024 + 1], limit);
+    assert!(
+        matches!(refused, Err(ClientPortError::FileTooLarge { limit_mib: 3, .. })),
+        "{refused:?}"
+    );
 }
 
 #[test]

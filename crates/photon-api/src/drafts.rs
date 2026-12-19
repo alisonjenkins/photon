@@ -302,6 +302,31 @@ mod tests {
         }
     }
 
+    fn attachment() -> DraftAttachment {
+        DraftAttachment {
+            filename: Arc::from("cat.png"),
+            bytes: Arc::from(vec![7_u8; 2_400]),
+            preview: None,
+        }
+    }
+
+    #[test]
+    fn an_attachment_label_names_the_file_its_size_and_the_keys() {
+        assert_eq!(
+            attachment().label(),
+            "cat.png \u{b7} 2.4 KB \u{b7} Enter to send, Esc to remove"
+        );
+    }
+
+    #[test]
+    fn an_attachment_logs_its_name_and_length_but_not_its_bytes() {
+        let logged = format!("{:?}", attachment());
+        assert_eq!(
+            logged,
+            "DraftAttachment { filename: \"cat.png\", bytes: 2400, preview: None }"
+        );
+    }
+
     #[test]
     fn a_reply_keeps_the_quoted_message_out_of_logs() {
         let reply = ReplyVm {
