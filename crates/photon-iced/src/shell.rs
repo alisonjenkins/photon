@@ -34,6 +34,7 @@ use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::mentions::MentionMsg;
+use crate::profile::ProfileMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
 use crate::sign_in::Field;
@@ -105,6 +106,8 @@ pub enum Message {
     ProfileFetched,
     /// Close the profile card.
     CloseProfile,
+    /// Something on the profile editor, or a save it started that ended.
+    Profile(ProfileMsg),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
     /// Something on the call stage: a tile or a person's volume menu.
@@ -466,6 +469,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenProfile(user) => self.open_profile(user),
             Message::ProfileFetched => self.profile_changed(false),
             Message::CloseProfile => self.profile_changed(true),
+            Message::Profile(message) => self.edit_profile(message),
             Message::Stage(message) => self.stage(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
@@ -697,6 +701,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.dialogs_area().close();
         } else if self.gui.encryption_area().is_open() {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
+        } else if self.gui.profile_area().is_editing() {
+            let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
         } else if self.gui.profile_area().is_open() {
             return self.profile_changed(true);
         } else if self.gui.settings_area().is_open() {
@@ -1084,6 +1090,33 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.refresh();
         Task::none()
+    }
+
+    /// Hand `message` to the profile editor, and save the edits a Save asks for, one after
+    /// another, stopping at the first the core refuses.
+    fn edit_profile(&mut self, message: ProfileMsg) -> Task<Message> {
+        let edits = self.gui.profile_area_mut().update(message);
+        if edits.is_empty() {
+            return Task::none();
+        }
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("profile edit ignored: nobody is signed in");
+            return Task::none();
+        };
+        tracing::info!(fields = edits.len(), "saving profile");
+        let saves: Vec<_> = edits
+            .into_iter()
+            .map(|edit| self.core.save_profile(session, edit))
+            .collect();
+        Task::perform(
+            async move {
+                for save in saves {
+                    save.await?;
+                }
+                Ok(())
+            },
+            |result| Message::Profile(ProfileMsg::Saved(result)),
+        )
     }
 
     /// Open `user`'s card, from the open room if there is one, and run the fetch that fills it.

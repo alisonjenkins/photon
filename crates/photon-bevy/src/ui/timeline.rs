@@ -11,8 +11,6 @@ mod view;
 
 use photon_api::strings::MessageId;
 use photon_core::strings;
-use std::collections::HashSet;
-use std::hash::BuildHasher;
 
 use bevy::prelude::*;
 use elementium_client::{ItemBody, ItemContent, Media, TimelineItem};
@@ -182,6 +180,8 @@ pub struct TimelineView {
     /// How many messages came in since the user last read the room, from the row marked
     /// [`TimelineRow::first_unread`] on; 0 when there is no "New messages" line.
     pub new_messages: usize,
+    /// The runs of room notices the core folds under a summary; none in a thread.
+    pub folds: Vec<core::NoticeFold>,
 }
 
 /// The panel's heading: the room's name, or "Thread" while a thread is open.
@@ -345,104 +345,6 @@ impl RowParts for Mirror<'_> {
     }
 }
 
-/// A run of this many membership changes or more folds into one summary line.
-pub const FOLD_AT: usize = 3;
-
-/// How many lines of a run its summary names before "and N more".
-const SUMMARY_NAMES: usize = 2;
-
-/// One entry of the drawn timeline once runs of membership changes are folded.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Folded<'a> {
-    Row(&'a TimelineRow),
-    /// The summary of a run of [`FOLD_AT`] or more membership changes, such as "Lace joined,
-    /// rodji left and 3 more". `key` is the run's first row id. When `open`, the run's rows
-    /// follow it.
-    Fold {
-        key: String,
-        summary: String,
-        open: bool,
-    },
-}
-
-/// `rows` with each run of [`FOLD_AT`] or more membership changes folded under a summary,
-/// unless its key is in `open`. A new day starts a new run.
-#[must_use]
-pub fn fold_state_runs<'a, S: BuildHasher>(
-    rows: &'a [TimelineRow],
-    open: &HashSet<String, S>,
-) -> Vec<Folded<'a>> {
-    let mut folded = Vec::with_capacity(rows.len());
-    let mut rest = rows;
-    while let Some(row) = rest.first() {
-        let length = rest
-            .iter()
-            .enumerate()
-            .take_while(|(at, next)| next.kind.is_state() && (*at == 0 || next.day.is_none()))
-            .count();
-        let (run, after) = if length < FOLD_AT {
-            rest.split_at_checked(1).unwrap_or((rest, &[]))
-        } else {
-            rest.split_at_checked(length).unwrap_or((rest, &[]))
-        };
-        rest = after;
-        if length < FOLD_AT {
-            folded.push(Folded::Row(row));
-            continue;
-        }
-        let is_open = open.contains(&row.id);
-        folded.push(Folded::Fold {
-            key: row.id.clone(),
-            summary: summary(run),
-            open: is_open,
-        });
-        if is_open {
-            folded.extend(run.iter().map(Folded::Row));
-        }
-    }
-    folded
-}
-
-/// "Lace joined, rodji left and 3 more", or "Alison created and configured the room" for a
-/// run that opens with the room's creation and is all one person's doing. A change made
-/// several times in a row is said once, with how many times.
-fn summary(run: &[TimelineRow]) -> String {
-    if let Some(first) = run.first()
-        && first.kind == RowKind::Created
-        && run.iter().all(|row| row.sender == first.sender)
-    {
-        return format!("{} created and configured the room", first.sender);
-    }
-    let mut said: Vec<(&str, usize)> = Vec::new();
-    for row in run {
-        match said.last_mut() {
-            Some((body, times)) if *body == row.body => *times = times.saturating_add(1),
-            _ => said.push((row.body.as_str(), 1)),
-        }
-    }
-    let named: Vec<String> = said
-        .iter()
-        .take(SUMMARY_NAMES)
-        .map(|(body, times)| {
-            if *times > 1 {
-                format!("{body} ({times} times)")
-            } else {
-                (*body).to_owned()
-            }
-        })
-        .collect();
-    let more: usize = said
-        .iter()
-        .skip(SUMMARY_NAMES)
-        .map(|(_, times)| times)
-        .sum();
-    if more == 0 {
-        named.join(", ")
-    } else {
-        format!("{} and {more} more", named.join(", "))
-    }
-}
-
 /// What an invited room says in place of its timeline.
 pub const INVITE_NOTICE: &str = strings::text(MessageId::InviteNotice);
 
@@ -512,6 +414,7 @@ pub fn view_model(
         in_thread: false,
         invite: false,
         new_messages: 0,
+        folds: timeline.folds.clone(),
     }
 }
 
@@ -534,6 +437,7 @@ fn thread_view(title: String, thread: &ThreadState, redact_others: bool) -> Time
         in_thread: true,
         invite: false,
         new_messages: 0,
+        folds: Vec::new(),
     }
 }
 

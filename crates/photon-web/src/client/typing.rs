@@ -6,7 +6,7 @@
 )]
 
 use super::*;
-use crate::client_port::TypingPort;
+use photon_core::client_port::TypingPort;
 
 impl TypingPort for WebClientPort {
     fn set_typing(

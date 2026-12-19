@@ -5,11 +5,10 @@
 
 mod support;
 
+use photon_api::keymap::KeymapApi;
 use photon_api::settings::{Control, Row, SettingsApi};
 use photon_core::FakeCore;
-use photon_core::keymap::{
-    Action, CONTEXT_KEYS, Key, KeyChord, Keymap, ModifierStyle, description,
-};
+use photon_core::keymap::{Action, CONTEXT_KEYS, Key, KeyChord, ModifierStyle, description};
 use support::{fake_client, fake_core};
 
 fn shortcut_rows(core: &FakeCore) -> Vec<Row> {
@@ -35,8 +34,7 @@ fn keys_for(core: &FakeCore, action: Action) -> Option<Control> {
 
 #[test]
 fn every_shortcut_has_a_row_with_the_keys_it_is_bound_to() {
-    let core = fake_core(&fake_client());
-    core.show_keymap(&Keymap::with_style(ModifierStyle::Pc));
+    let core = fake_core(&fake_client()).with_modifier_style(ModifierStyle::Pc);
 
     let rows = shortcut_rows(&core);
     let ids: std::collections::HashSet<_> = rows.iter().map(|row| row.id).collect();
@@ -50,13 +48,9 @@ fn every_shortcut_has_a_row_with_the_keys_it_is_bound_to() {
 
 #[test]
 fn a_rebound_shortcut_shows_its_new_keys() {
-    let core = fake_core(&fake_client());
-    let mut keymap = Keymap::with_style(ModifierStyle::Pc);
-    keymap
-        .rebind(Action::QuickSwitcher, Some(KeyChord::ctrl(Key::P)))
+    let core = fake_core(&fake_client()).with_modifier_style(ModifierStyle::Pc);
+    core.rebind(Action::QuickSwitcher, Some(KeyChord::ctrl(Key::P)))
         .expect("Ctrl+P is free");
-
-    core.show_keymap(&keymap);
 
     assert_eq!(
         keys_for(&core, Action::QuickSwitcher),

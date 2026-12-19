@@ -1,7 +1,7 @@
 //! The keyboard shortcuts page: what each shortcut is bound to, to read.
 //!
-//! The keys are written as the frontend's keymap has them, since that keymap is the one it
-//! matches key presses with, so the page shows what really fires.
+//! The keys are written as the core's keymap has them, the one every frontend matches key
+//! presses with, so the page shows what really fires.
 
 use photon_api::settings::{Page, PageInfo, Row};
 
@@ -28,8 +28,8 @@ pub fn page(keymap: &Keymap) -> Page {
 #[must_use]
 pub fn rows(keymap: &Keymap) -> Vec<Row> {
     sections(keymap)
-        .into_iter()
-        .flat_map(|(_, rows)| rows)
-        .map(|row| Row::value(row.description, row.description, row.keys))
+        .iter()
+        .flat_map(|section| section.rows.iter())
+        .map(|row| Row::value(row.description, row.description, row.keys.clone()))
         .collect()
 }
