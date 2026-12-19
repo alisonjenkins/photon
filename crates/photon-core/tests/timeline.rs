@@ -602,9 +602,9 @@ fn a_moderated_room_offers_delete_on_other_peoples_messages_in_a_thread() {
     block_on(core.port().open_room(room.to_owned())).expect("the room opens");
     core.show_room(Some(room));
     core.pump();
-    let root = core.parse_event_id("$root").expect("an event id");
+    let thread_root = core.parse_event_id("$root").expect("an event id");
 
-    block_on(core.open_thread(&session, &root)).expect("the thread opens");
+    block_on(core.open_thread(&session, &thread_root)).expect("the thread opens");
     core.pump();
 
     let rows = core.thread().snapshot().rows.to_vec();
