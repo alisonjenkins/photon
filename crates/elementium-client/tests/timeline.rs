@@ -10,12 +10,14 @@ use std::sync::Arc;
 use common::{event, next_batch, text_item};
 use elementium_client::{
     AccountSession, AuthKind, CallIntent, CorrelationId, Decryption, EventRef, HistoryVisibility,
-    ItemBody, ItemContent, JoinRule, ListDiff, ListDiffError, ListMirror, MemberChange, NameChange,
-    RoomChange, SendQueueWatch, SendState, SessionMeta, SessionSecrets, SignedIn, SyncStatus,
-    TimelineError, TimelineHandle, TimelineItem, Trust, apply_diffs, map_content,
-    map_membership_change, map_profile_change, map_room_change, map_send_state, map_trust,
+    ItemBody, ItemContent, JoinRule, ListDiff, ListDiffError, ListMirror, MemberChange, Mention,
+    MentionTarget, NameChange, RoomChange, SendQueueWatch, SendState, SessionMeta, SessionSecrets,
+    SignedIn, SyncStatus, TimelineError, TimelineHandle, TimelineItem, Trust, apply_diffs,
+    map_content, map_membership_change, map_profile_change, map_room_change, map_send_state,
+    map_trust,
 };
 use matrix_sdk::ThreadingSupport;
+use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::{event_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::{
     MatrixMockServer, RoomMessagesResponseTemplate, RoomRelationsResponseTemplate,
@@ -464,6 +466,62 @@ async fn a_known_sender_profile_gives_the_display_name() {
             .collect();
     }
     assert_eq!(names, vec![Some("Alice Example".to_owned())]);
+}
+
+#[tokio::test]
+async fn a_received_mention_reaches_the_timeline_as_spans_of_the_body() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:example.org");
+    let bob = user_id!("@bob:example.org");
+    let mut mentions = Mentions::with_user_ids([bob.to_owned()]);
+    mentions.room = true;
+    let f = EventFactory::new()
+        .room(room_id)
+        .sender(user_id!("@alice:example.org"));
+    let room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id).add_timeline_event(
+                f.text_html(
+                    "hi Bob and @room",
+                    "hi <a href=\"https://matrix.to/#/@bob:example.org\">Bob</a> and @room",
+                )
+                .mentions(mentions)
+                .event_id(event_id!("$1")),
+            ),
+        )
+        .await;
+    let mut handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let mut items: Vec<TimelineItem> = Vec::new();
+    let mut spans = None;
+    while spans.is_none() {
+        apply_diffs(&mut items, next_batch(&mut handle.updates).await).expect("fits");
+        spans = items.iter().find_map(|item| match &item.body {
+            ItemBody::Event(event) if matches!(event.content, ItemContent::Text { .. }) => {
+                Some(event.mentions.clone())
+            }
+            _ => None,
+        });
+    }
+
+    assert_eq!(
+        spans.expect("the message arrived"),
+        [
+            Mention {
+                target: MentionTarget::User("@bob:example.org".to_owned()),
+                start: 3,
+                end: 6,
+            },
+            Mention {
+                target: MentionTarget::Room,
+                start: 11,
+                end: 16,
+            },
+        ]
+    );
 }
 
 #[tokio::test]

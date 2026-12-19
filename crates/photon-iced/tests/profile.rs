@@ -1,0 +1,66 @@
+//! A person's profile card in the iced window (spec 018), over the real core and its in-memory
+//! back-end: clicking a sender's name opens their card, which fills in from their server.
+#![allow(clippy::panic)]
+
+mod support;
+
+use photon_iced::cards::CardsMsg;
+use photon_iced::shell::Message;
+use serde_json::{Value, json};
+use support::{click, client, message_from_bob, room, send, shell, shows};
+
+const GENERAL: &str = "!general:example.org";
+
+fn signed_in_in_general() -> photon_iced::shell::Shell<photon_core::FakeCore> {
+    let Value::Object(bob) = json!({
+        "displayname": "Bob",
+        "com.alisonjenkins.photon.about": "Likes trains",
+        "m.tz": "Europe/London",
+    }) else {
+        panic!("an object")
+    };
+    let client = client().with_profile("@bob:example.org", bob).with_room(
+        room(GENERAL, "General"),
+        vec![message_from_bob("m1", "hello there")],
+    );
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    shell
+}
+
+#[test]
+fn clicking_a_senders_name_opens_their_filled_in_card() {
+    let mut shell = signed_in_in_general();
+    assert!(!shows(&shell, "Close profile"), "a card is open already");
+
+    click(&mut shell, "Bob");
+
+    for words in [
+        "Close profile",
+        "@bob:example.org",
+        "Likes trains",
+        "Time zone: Europe/London",
+    ] {
+        assert!(shows(&shell, words), "the card does not show {words:?}");
+    }
+    assert!(
+        !shows(&shell, "Loading profile…"),
+        "the card still waits after the server answered"
+    );
+}
+
+#[test]
+fn the_close_button_and_escape_each_close_the_card() {
+    let mut shell = signed_in_in_general();
+
+    click(&mut shell, "Bob");
+    click(&mut shell, "Close profile");
+    assert!(!shows(&shell, "Close profile"), "the button left it open");
+
+    click(&mut shell, "Bob");
+    send(&mut shell, Message::Cards(CardsMsg::Dismiss));
+    assert!(!shows(&shell, "Close profile"), "Escape left it open");
+}

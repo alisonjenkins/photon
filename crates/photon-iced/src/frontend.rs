@@ -21,6 +21,7 @@ use crate::dialogs::DialogsArea;
 use crate::encryption::EncryptionArea;
 use crate::layout::{self, Areas};
 use crate::mentions::MentionPicker;
+use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
@@ -47,7 +48,7 @@ pub struct IcedFrontend {
     dialogs: DialogsArea,
     notifications: NoticesArea,
     keymap: Unbuilt,
-    profile: Unbuilt,
+    profile: ProfileArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     mentions: MentionPicker,
 }
@@ -70,7 +71,7 @@ impl IcedFrontend {
             dialogs: DialogsArea::default(),
             notifications: NoticesArea,
             keymap: Unbuilt::default(),
-            profile: Unbuilt::default(),
+            profile: ProfileArea::default(),
             mentions: MentionPicker::default(),
         }
     }
@@ -159,7 +160,15 @@ impl IcedFrontend {
         if self.encryption.is_open() {
             return Some(self.encryption.view());
         }
-        self.settings.is_open().then(|| self.settings.view())
+        self.profile
+            .view()
+            .or_else(|| self.settings.is_open().then(|| self.settings.view()))
+    }
+
+    /// The profile card, for the shell to close.
+    #[must_use]
+    pub const fn profile_area(&self) -> &ProfileArea {
+        &self.profile
     }
 
     /// The sync-lost banner, for the shell to feed.
@@ -240,7 +249,7 @@ impl Frontend for IcedFrontend {
     type Settings = SettingsArea;
     type Notifications = NoticesArea;
     type Keymap = Unbuilt;
-    type Profile = Unbuilt;
+    type Profile = ProfileArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -305,6 +314,7 @@ impl Frontend for IcedFrontend {
             UserAction::AnswerVerification => control("encryption.verification_step"),
             UserAction::SetUpRecovery => control("encryption.set_up"),
             UserAction::RestoreRecovery => control("encryption.restore"),
+            UserAction::OpenProfile => control("timeline.sender"),
             UserAction::SignOut
             | UserAction::NextRoom
             | UserAction::PreviousRoom
@@ -338,7 +348,6 @@ impl Frontend for IcedFrontend {
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
-            | UserAction::OpenProfile
             | UserAction::SaveDiagnostics
             | UserAction::ShowShortcuts => WayIn::declined::<NotYetBuilt>(),
         }
@@ -368,6 +377,7 @@ mod tests {
                 "EditDraft",
                 "Send",
                 "React",
+                "OpenProfile",
                 "StartVerification",
                 "AnswerVerification",
                 "SetUpRecovery",
