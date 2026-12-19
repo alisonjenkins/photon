@@ -211,3 +211,31 @@ fn without_a_gate_the_restore_goes_straight_through() {
 
     assert!(shows(&shell, "General"));
 }
+
+#[test]
+fn enter_in_the_field_submits_only_when_it_is_the_last_one() {
+    use support::keyboard::{Key, Keyboard};
+    let unlock = restoring(saved_client(), &FakeVault::saved(PASSPHRASE));
+    let mut keys = Keyboard::new();
+    let _ = keys.press(unlock.view(), Key::Tab);
+    assert_eq!(
+        keys.press(unlock.view(), Key::Enter),
+        vec![Message::Gate(GateMsg::Submit)],
+        "Enter in the only field did not unlock"
+    );
+
+    let create = restoring(client(), &FakeVault::default());
+    let mut keys = Keyboard::new();
+    let _ = keys.press(create.view(), Key::Tab);
+    assert_eq!(
+        keys.press(create.view(), Key::Enter),
+        Vec::<Message>::new(),
+        "Enter in the first of two fields submitted"
+    );
+    let _ = keys.press(create.view(), Key::Tab);
+    assert_eq!(
+        keys.press(create.view(), Key::Enter),
+        vec![Message::Gate(GateMsg::Submit)],
+        "Enter in the repeat field did not submit"
+    );
+}

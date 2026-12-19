@@ -10,7 +10,7 @@
 use iced::Element;
 use iced::widget::{Column, Row, column, text, text_input};
 use photon_api::session::Password;
-use photon_api::vault::{PromptFields, Stage, VaultSlot, VaultVm};
+use photon_api::vault::{PromptFields, VaultSlot, VaultVm};
 
 use crate::focusable_button::focusable_button;
 use crate::shell::{Handoff, Message};
@@ -79,15 +79,6 @@ impl GateArea {
             std::mem::replace(&mut self.passphrase, empty()),
             std::mem::replace(&mut self.confirm, empty()),
         )
-    }
-
-    /// Whether the prompt has anything to show: a question, a check, or a store that could
-    /// not be reached. An open gate shows nothing.
-    #[must_use]
-    pub fn is_showing(&self) -> bool {
-        self.vm
-            .as_ref()
-            .is_some_and(|vm| vm.stage != Stage::Open && !vm.prompt.title.is_empty())
     }
 
     #[must_use]

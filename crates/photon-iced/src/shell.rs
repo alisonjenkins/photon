@@ -574,7 +574,8 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(notice) = self.notice {
             lines = lines.push(text(notice));
         }
-        if self.guarded.is_some() && self.gate.is_showing() {
+        // Until the gate opens, the prompt is the whole window.
+        if self.guarded.is_some() {
             return lines.push(self.gate.view()).into();
         }
         lines = lines.push(self.gui.view());
