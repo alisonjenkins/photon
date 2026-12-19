@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-19
 
-**Status**: Draft (one choice open for Alison, see Decisions)
+**Status**: Draft (default format chosen by Alison 2026-12-19, see Decisions)
 
 **Input**: Alison, 2026-12-19: "is it possible to make it so I can stream VR so that other
 people with VR headsets get the proper stereoscopic view?", then "yes write a spec for that
@@ -70,16 +70,17 @@ motion, which makes people sick; it is out of scope.
 
 ## Measured targets
 
-Steam Frame sharer, 720p per eye at 30 fps, four-person call, compared with spec 014's
-flat 720p30 share of the same game:
+Steam Frame sharer, 1080p per eye at 30 fps (the default, frame 3840x1080), four-person
+call, compared with spec 014's flat 1080p30 share of the same game. This is four times the
+pixels of spec 014's 720p default, so these targets are provisional until stage 2 measures them:
 
-- **SC-1:** Photon's added CPU on the sharer is no more than 1.5 times the flat share's
-  (spec 014 SC-1 is under 10% of one core).
-- **SC-2:** the game's frame rate drops by no more than 3%, and its p90 frame time rises by no
-  more than 1.0 ms.
-- **SC-3:** added battery drain on the sharer is under 1.5 W.
-- **SC-4:** upload is under 2.0 times the flat share's at the same per-eye quality (7 Mbit/s
-  target, against 4).
+- **SC-1:** Photon's added CPU on the sharer is no more than 1.5 times the flat 1080p share's.
+- **SC-2:** the game's frame rate drops by no more than 4%, and its p90 frame time rises by no
+  more than 1.5 ms.
+- **SC-3:** added battery drain on the sharer is under 2.5 W. If stage 2 measures more, the
+  share card names the figure next to the setting, and the 720p-per-eye option is one tap away.
+- **SC-4:** upload is under 2.0 times the flat 1080p share's at the same per-eye quality
+  (12 Mbit/s target, against 6).
 - **SC-5:** the two eyes never show different frames: in a test pattern with a frame counter
   in each half, the left and right counters match on every presented frame (stereo
   sync is structural, so this is a regression guard).
@@ -100,10 +101,10 @@ One video track. Each picture holds both eyes side by side, **left eye first**.
 
 | Setting | Default | Option |
 |---|---|---|
-| Packing | **Full SBS**: each eye at full size, frame twice as wide (pending Alison's choice, Decisions 1) | Half SBS: each eye squeezed to half width, frame the size of a flat share |
-| Per-eye size | **1280x720** (frame 2560x720) | 1920x1080 per eye (frame 3840x1080) |
+| Packing | **Full SBS**: each eye at full size, frame twice as wide (Alison, 2026-12-19) | Half SBS: each eye squeezed to half width, frame the size of a flat share |
+| Per-eye size | **1920x1080** (frame 3840x1080) (Alison, 2026-12-19) | 1280x720 per eye (frame 2560x720), the lower-cost option |
 | Frame rate | **30 fps** | 60 fps on desktop sharers only |
-| Bitrate | **7 Mbit/s** (1.75 times flat 720p's 4) | 12 Mbit/s at 1080p per eye |
+| Bitrate | **12 Mbit/s** (twice flat 1080p's 6) | 7 Mbit/s at 720p per eye |
 | Codec | H.264 only (see Fallbacks) | |
 
 Each eye is a centre crop of the eye view to 16:9, so the screen reads like a 3D film and a
@@ -114,8 +115,10 @@ headset's field of view; it is an open question.
 between the eyes (MVC and MV-HEVC can, but no browser or WebRTC stack decodes them), so the
 bitrate for the same per-eye quality is about 1.7 to 2 times a flat share's. Encode time on a
 hardware encoder scales with pixels, so the Frame's iris encoder does about twice its spec 014
-work: about 1.2 ms of GPU per frame, estimated from framecorder's 0.6 ms. Stage 2 measures it.
-The setting's cost line says so next to the choice, as spec 014 does for 1080p.
+work at the same per-eye size, and the 1080p-per-eye default is four times the work of spec
+014's 720p default: about 2.4 ms of GPU per frame, estimated from framecorder's 0.6 ms. Stage 2
+measures it. The setting shows the cost next to each choice, as spec 014 does for 1080p.
+The lower 720p-per-eye option is shown with its saving.
 
 **H.264 levels.** 2560x720 at 30 fps needs level 4.0 and 3840x1080 at 30 fps needs level 5.0.
 Both fit iris and desktop VA-API encoders. 3840 is under the 4096 width limit that common
@@ -257,9 +260,10 @@ All logic is in `photon-core`. Frontends only draw rectangles and submit layers.
 |---|---|
 | The call can't take H.264 (spec 012's codec gate) | The share goes out **flat, left eye** (a GPU crop), and the share card says "3D needs H.264; sharing in 2D". No stereo VP8: VP8 has no SEI, and a software VP8 encode at double width is too costly on the Frame. |
 | Hardware encoder missing on the Frame | spec 014's software fallback, at 720p **flat**, with its cost warning, plus "3D needs the hardware encoder". |
+| Encoder can't do 3840x1080 (level 5.0) | 720p per eye (2560x720, level 4.0), and the share card says so. |
 | Viewer has no headset | Flat viewer (outcome 6). |
 | Viewer's runtime refuses quad layers | Eye-masked quads in Photon's projection pass (costs a render pass), then flat-in-headset if that fails. |
-| Viewer's decoder can't do the frame size (for example a phone at 3840x1080) | The sender doesn't know this per viewer. The viewer reports a decode failure, and the tile says "Too large to show here". Spec 012's simulcast-later work could add a flat layer. |
+| Viewer's decoder can't do the frame size (for example a phone at 3840x1080) | This is more likely with the 1080p-per-eye default. The sender doesn't know this per viewer. The viewer reports a decode failure, and the tile says "Too large to show here". Spec 012's simulcast-later work could add a flat or 720p-per-eye layer. |
 | Hint says 3D, bitstream doesn't | Flat. |
 
 ### Interop with Element and other clients
@@ -310,7 +314,7 @@ Over OTLP: stereo on or off, packing and size, source (toggle, VR view, API laye
 inserted per keyframe, hint versus bitstream mismatches, viewer mode (flat left, both,
 headset, headset flat), whether quad layers or the render-pass fallback were used, the
 viewer's GPU time per frame for the screen, and fallbacks taken with their reason. The
-diagnostics overlay shows "3D SBS 2560x720, iris H.264, zero copy" or names what is missing.
+diagnostics overlay shows "3D SBS 3840x1080, iris H.264, zero copy" or names what is missing.
 
 ## Testing (constitution III: shown failing first)
 
@@ -367,7 +371,8 @@ diagnostics overlay shows "3D SBS 2560x720, iris H.264, zero copy" or names what
   Only needed if the hint moves to participant attributes.
 - **T-verify-4:** whether `bevy_mod_openxr` at the pinned commit can submit extra
   `XrCompositionLayerQuad` layers with `eyeVisibility`, and what upstream offers now.
-- **T-verify-5:** the iris encoder's maximum width and level (needs 2560 at level 4.0).
+- **T-verify-5:** the iris encoder's maximum width and level (needs 3840 at level 5.0 for the
+  default, and 2560 at level 4.0 for the fallback).
 
 ## Out of scope
 
@@ -381,9 +386,10 @@ diagnostics overlay shows "3D SBS 2560x720, iris H.264, zero copy" or names what
 
 ## Decisions
 
-1. **Default packing (open, for Alison):** full SBS at 720p per eye, about 1.75 times the
-   upload (recommended), or half SBS at the bandwidth of a flat share with half the
-   sharpness per eye, or full SBS at 1080p per eye.
+1. **Default format (Alison, 2026-12-19):** full SBS at **1080p per eye** (3840x1080,
+   about 12 Mbit/s), over full SBS at 720p per eye and half SBS. 720p per eye stays as the
+   lower-cost option with its saving shown, and it is the automatic fallback when an encoder
+   can't do level 5.0.
 
 Defaults this spec takes, which Alison can overrule in review: left eye first; 16:9 centre
 crop; 30 fps; flat viewers see the left eye; H.264 only, with a flat fallback; the hint in the
