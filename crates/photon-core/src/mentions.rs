@@ -14,7 +14,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use elementium_client::RoomMember;
-use photon_api::drafts::{MENTION_ROWS, MentionCandidate, MentionQuery, MentionSpan, MentionsVm};
+use photon_api::drafts::{
+    MENTION_ROWS, MentionCandidate, MentionQuery, MentionSpan, MentionTarget, MentionsVm,
+    ROOM_MENTION,
+};
 use photon_api::{DraftId, Observable, RoomId, UserId};
 
 use crate::client_port::ClientPortError;
@@ -40,6 +43,8 @@ struct State {
     picks: HashMap<DraftId, Vec<MentionCandidate>>,
     /// The draft the caret was last reported in, its text then, and the caret.
     caret: Option<(DraftId, Arc<str>, usize)>,
+    /// The user may notify everyone in the room of the draft the caret is in.
+    notify_room: bool,
 }
 
 /// What [`MentionsShared::caret`] found: the room to read members of, if a list just opened.
@@ -64,12 +69,14 @@ impl MentionsShared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The caret is at byte `caret` of `text`, draft `id`'s text. Publishes the list, and says
-    /// whether a list just opened and needs the room's members read.
-    pub fn caret(&self, id: &DraftId, text: Arc<str>, caret: usize) -> Caret {
+    /// The caret is at byte `caret` of `text`, draft `id`'s text, where the user may or may
+    /// not `notify_room`. Publishes the list, and says whether a list just opened and needs the
+    /// room's members read.
+    pub fn caret(&self, id: &DraftId, text: Arc<str>, caret: usize, notify_room: bool) -> Caret {
         let before = self.vm.snapshot();
         let mut state = self.state();
         state.caret = Some((id.clone(), text, caret));
+        state.notify_room = notify_room;
         let next = settle(&state);
         let opened = next.query.as_ref().is_some_and(|query| {
             before.draft.as_ref() != Some(id)
@@ -118,8 +125,12 @@ impl MentionsShared {
         self.publish(next);
     }
 
-    /// `user`, if the open list of draft `id` offers them, and the query a pick replaces.
-    pub fn offered(&self, id: &DraftId, user: &UserId) -> Option<(MentionQuery, MentionCandidate)> {
+    /// `target`, if the open list of draft `id` offers them, and the query a pick replaces.
+    pub fn offered(
+        &self,
+        id: &DraftId,
+        target: &MentionTarget,
+    ) -> Option<(MentionQuery, MentionCandidate)> {
         let vm = self.vm.snapshot();
         if vm.draft.as_ref() != Some(id) {
             return None;
@@ -128,7 +139,7 @@ impl MentionsShared {
         let candidate = vm
             .results
             .iter()
-            .find(|candidate| &candidate.user == user)?
+            .find(|candidate| &candidate.target == target)?
             .clone();
         Some((query, candidate))
     }
@@ -183,10 +194,14 @@ fn settle(state: &State) -> MentionsVm {
         return MentionsVm::default();
     };
     let query = room_of(id).and_then(|_| mention_query(text, *caret));
-    let results = match (&query, room_of(id).and_then(|room| state.members.get(room))) {
+    let mut results = match (&query, room_of(id).and_then(|room| state.members.get(room))) {
         (Some(query), Some(members)) => matching(members, &query.text),
         _ => Vec::new(),
     };
+    if state.notify_room && query.as_ref().is_some_and(|query| offers_room(&query.text)) {
+        results.insert(0, room_candidate());
+        results.truncate(MENTION_ROWS);
+    }
     MentionsVm {
         draft: Some(id.clone()),
         query,
@@ -194,8 +209,23 @@ fn settle(state: &State) -> MentionsVm {
     }
 }
 
+/// Whether `query` asks for `@room`: it starts the word, and is not empty, so a bare `@` and a
+/// quick pick never notify everyone by accident.
+fn offers_room(query: &str) -> bool {
+    let word = ROOM_MENTION.trim_start_matches('@');
+    !query.is_empty() && word.starts_with(&query.to_lowercase())
+}
+
+fn room_candidate() -> MentionCandidate {
+    MentionCandidate {
+        target: MentionTarget::Room,
+        name: ROOM_MENTION.into(),
+        avatar: None,
+    }
+}
+
 /// The room a draft is typed in, if it is a composer's.
-const fn room_of(id: &DraftId) -> Option<&RoomId> {
+pub const fn room_of(id: &DraftId) -> Option<&RoomId> {
     match id {
         DraftId::Composer(room) | DraftId::Thread { room, .. } => Some(room),
         _ => None,
@@ -222,7 +252,7 @@ fn mentions_in(body: &str, picked: &[MentionCandidate]) -> Vec<MentionSpan> {
                 found.push(MentionSpan {
                     start,
                     end,
-                    user: candidate.user.clone(),
+                    target: candidate.target.clone(),
                 });
             }
         }
@@ -276,8 +306,10 @@ fn matching(members: &[MentionCandidate], query: &str) -> Vec<MentionCandidate> 
         .filter_map(|candidate| {
             let name = candidate.name.to_lowercase();
             // The local part only: every id holds its server, which would match everyone.
-            let id = candidate
-                .user
+            let MentionTarget::User(user) = &candidate.target else {
+                return None;
+            };
+            let id = user
                 .as_str()
                 .trim_start_matches('@')
                 .split(':')
@@ -334,7 +366,7 @@ fn candidates(members: &[RoomMember], own: &UserId) -> Vec<MentionCandidate> {
                     == 1
             });
             MentionCandidate {
-                user: UserId::new(member.user_id.as_str()),
+                target: MentionTarget::User(UserId::new(member.user_id.as_str())),
                 name: name.unwrap_or(&member.user_id).into(),
                 avatar: member.avatar.as_deref().map(Into::into),
             }
