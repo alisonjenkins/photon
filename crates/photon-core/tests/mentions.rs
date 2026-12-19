@@ -72,6 +72,10 @@ impl DraftsApi for Fake {
     fn outgoing_mentions(&self, id: &DraftId) -> Vec<MentionSpan> {
         self.core.outgoing_mentions(id)
     }
+
+    fn outgoing(&self, id: &DraftId) -> Option<photon_api::timeline::OutgoingMessage> {
+        self.core.outgoing(id)
+    }
 }
 
 impl MentionsSubject for Fake {

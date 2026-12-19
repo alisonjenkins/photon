@@ -12,15 +12,14 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use iced::keyboard::{Key, key::Named};
 use iced::widget::text_editor::{self, Action, Binding, Content, Edit, KeyPress};
 use iced::widget::{button, column, row, text};
 use iced::{Element, Length};
-use photon_api::drafts::{DraftEdit, DraftVm, MentionPick, MentionSpan};
+use photon_api::drafts::{DraftEdit, DraftVm, MentionPick};
 use photon_api::frontend::ComposerView;
-use photon_api::timeline::{OutgoingMessage, TimelineError};
+use photon_api::timeline::TimelineError;
 use photon_api::{DraftId, EventId};
 
 use crate::focusable_button::focusable_button;
@@ -71,7 +70,6 @@ pub struct ComposerArea {
     sending: bool,
     /// The message each draft answers, if it answers one.
     replies: HashMap<DraftId, Reply>,
-    typing: TypingNotice,
 }
 
 impl fmt::Debug for ComposerArea {
@@ -191,18 +189,6 @@ impl ComposerArea {
         self.notice = result.err().map(|error| error.to_string());
     }
 
-    /// Whether the room should be told this account is typing now, given the editor's text:
-    /// `Some(true)` to start or keep a notice going, `Some(false)` to end it.
-    pub fn typing_due(&mut self, now: Instant) -> Option<bool> {
-        let typing = !self.editor.text().trim().is_empty();
-        self.typing.due(typing, now)
-    }
-
-    /// Forget the typing notice sent, for a newly opened room.
-    pub fn typing_restart(&mut self) {
-        self.typing = TypingNotice::default();
-    }
-
     /// Put `text` in the editor with the caret at byte `caret`.
     fn load(&mut self, text: &str, caret: usize) {
         self.editor = Content::with_text(text);
@@ -262,32 +248,6 @@ pub fn composer_keys(press: KeyPress) -> Option<Binding<Message>> {
         // Tab inserts nothing there, so it reaches the shell, which moves the focus.
         _ => Binding::from_key_press(press),
     }
-}
-
-/// The message to send for draft text `text`: blank space round it removed, with the
-/// mentions that lie inside what is left moved to match. `None` when nothing is left.
-#[must_use]
-pub fn outgoing(text: &str, mentions: Vec<MentionSpan>) -> Option<OutgoingMessage> {
-    let body = text.trim();
-    if body.is_empty() {
-        return None;
-    }
-    let offset = text.len().saturating_sub(text.trim_start().len());
-    let end = offset.saturating_add(body.len());
-    let mentions = mentions
-        .into_iter()
-        .filter(|span| span.start >= offset && span.end <= end)
-        .map(|span| MentionSpan {
-            start: span.start.saturating_sub(offset),
-            end: span.end.saturating_sub(offset),
-            target: span.target,
-        })
-        .collect();
-    Some(OutgoingMessage {
-        body: body.to_owned(),
-        mentions,
-        ..OutgoingMessage::default()
-    })
 }
 
 /// The fewest edits that turn `before` into `after`: what lies between their common start and
@@ -365,41 +325,10 @@ pub fn line_and_column(text: &str, at: usize) -> (usize, usize) {
     last
 }
 
-/// How often a "still typing" notice goes out while typing goes on. The server ends a notice
-/// 4 s after the last one.
-pub const TYPING_RESEND: Duration = Duration::from_secs(3);
-
-/// What the composer last told the room about typing.
-#[derive(Debug, Default, Clone, Copy)]
-struct TypingNotice {
-    typing: bool,
-    at: Option<Instant>,
-}
-
-impl TypingNotice {
-    /// The notice to send now that the field holds text (`typing`) or not.
-    fn due(&mut self, typing: bool, now: Instant) -> Option<bool> {
-        if typing {
-            let fresh = self
-                .at
-                .is_some_and(|at| now.saturating_duration_since(at) < TYPING_RESEND);
-            if self.typing && fresh {
-                return None;
-            }
-            self.at = Some(now);
-        } else if !self.typing {
-            return None;
-        }
-        self.typing = typing;
-        Some(typing)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use iced::keyboard::Modifiers;
     use iced::keyboard::key::Physical;
-    use photon_api::UserId;
 
     use super::*;
 
@@ -481,30 +410,6 @@ mod tests {
         assert_eq!(line_and_column("", 0), (0, 0));
     }
 
-    #[test]
-    fn the_message_sent_is_trimmed_and_its_mentions_move_with_it() {
-        let bob = UserId::new("@bob:example.org");
-        let span = |start, end| MentionSpan {
-            start,
-            end,
-            target: photon_api::drafts::MentionTarget::User(bob.clone()),
-        };
-        assert_eq!(
-            outgoing("  hi Bob \n", vec![span(5, 8), span(0, 1)]),
-            Some(OutgoingMessage {
-                body: "hi Bob".to_owned(),
-                thread_root: None,
-                in_reply_to: None,
-                mentions: vec![span(3, 6)],
-            }),
-            "trimmed, and a span in the blank space is dropped"
-        );
-        assert!(
-            outgoing(" \n ", Vec::new()).is_none(),
-            "blank text sends nothing"
-        );
-    }
-
     fn press(key: Key, modifiers: Modifiers) -> KeyPress {
         KeyPress {
             key: key.clone(),
@@ -537,22 +442,6 @@ mod tests {
             Some(Binding::Enter),
             "only a bare Enter sends"
         );
-    }
-
-    #[test]
-    fn a_typing_notice_starts_is_kept_alive_and_ends() {
-        let start = Instant::now();
-        let mut notice = TypingNotice::default();
-        assert_eq!(
-            notice.due(false, start),
-            None,
-            "an empty field says nothing"
-        );
-        assert_eq!(notice.due(true, start), Some(true));
-        assert_eq!(notice.due(true, start + Duration::from_secs(1)), None);
-        assert_eq!(notice.due(true, start + TYPING_RESEND), Some(true));
-        assert_eq!(notice.due(false, start + TYPING_RESEND), Some(false));
-        assert_eq!(notice.due(false, start + TYPING_RESEND), None);
     }
 
     #[test]
@@ -625,22 +514,6 @@ mod tests {
         assert!(
             !shows(&area, "Open a room first."),
             "a success keeps the old failure"
-        );
-    }
-
-    #[test]
-    fn a_new_room_starts_its_typing_notice_afresh() {
-        let now = Instant::now();
-        let mut area = ComposerArea::default();
-        area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
-        let _ = area.insert_at_caret("hi");
-        assert_eq!(area.typing_due(now), Some(true));
-        assert_eq!(area.typing_due(now), None);
-        area.typing_restart();
-        assert_eq!(
-            area.typing_due(now),
-            Some(true),
-            "the new room was never told"
         );
     }
 

@@ -238,7 +238,7 @@ mod tests {
         fn mark_read(&self, _: crate::Millis) -> MarkRead {
             MarkRead::Nothing
         }
-        fn set_typing(&self, _: bool) -> BoxFuture<()> {
+        fn notice_typing(&self, _: &crate::DraftId, _: crate::Millis) -> Option<BoxFuture<()>> {
             unimplemented!()
         }
         fn focus_changed(&self, _: bool) {}
@@ -277,6 +277,9 @@ mod tests {
             unimplemented!()
         }
         fn outgoing_mentions(&self, _: &crate::DraftId) -> Vec<crate::drafts::MentionSpan> {
+            unimplemented!()
+        }
+        fn outgoing(&self, _: &crate::DraftId) -> Option<crate::timeline::OutgoingMessage> {
             unimplemented!()
         }
     }
