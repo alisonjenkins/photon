@@ -9,6 +9,10 @@
 #                   lives in photon-api): every GUI must fail with E0046 (T043).
 #   status-variant  a new `CallStatus` variant: every GUI must fail with E0004, because a
 #                   GUI draws the status with an exhaustive match (T044).
+#   row-part        a new required method on `RowParts`: every GUI must fail with E0046,
+#                   because each draws timeline rows through it (spec 017 SC-002, T006).
+#   user-action     a new `UserAction`: every GUI must fail with E0004, because each
+#                   `Frontend::way_in` names every action (spec 017 SC-002, T006).
 #
 # Needs no git, so it also runs from the Nix store copy CI builds in.
 #
@@ -27,8 +31,8 @@ gui_args() {
     esac
 }
 
-DEFAULT_CASES=(view-method status-variant)
-ALL_CASES=(view-method status-variant)
+DEFAULT_CASES=(view-method status-variant row-part user-action)
+ALL_CASES=(view-method status-variant row-part user-action)
 api_src=crates/photon-api/src
 
 work="$(mktemp -d)"
@@ -75,6 +79,16 @@ apply_case() {
                 $'    Failed(CallFailure),\n    Leaving,\n}' \
                 $'    Failed(CallFailure),\n    Leaving,\n    ProveViewContract,\n}'
             ;;
+        row-part)
+            edit_once "$api_src/parts.rs" \
+                $'    fn row(&mut self, id: &str, kind: RowKind);\n' \
+                $'    fn row(&mut self, id: &str, kind: RowKind);\n    fn prove_view_contract(&mut self);\n'
+            ;;
+        user-action)
+            edit_once "$api_src/actions.rs" \
+                $'    SignOut,\n    // Rooms.' \
+                $'    SignOut,\n    ProveViewContract,\n    // Rooms.'
+            ;;
         *)
             echo "prove-view-contract: unknown case '$1' (cases: ${ALL_CASES[*]})" >&2
             exit 2
@@ -85,7 +99,8 @@ apply_case() {
 expected_code() {
     case "$1" in
         view-method) echo E0046 ;;
-        status-variant) echo E0004 ;;
+        status-variant | user-action) echo E0004 ;;
+        row-part) echo E0046 ;;
     esac
 }
 

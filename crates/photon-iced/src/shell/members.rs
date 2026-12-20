@@ -30,8 +30,26 @@ impl<C: PhotonCore> Shell<C> {
         tracing::info!(%room, "opening member list");
         let read = self.core.open_members(session, room);
         self.refresh();
-        read.map_or_else(Task::none, |read| {
+        let read = read.map_or_else(Task::none, |read| {
             Task::perform(read, |()| Message::MembersRead)
-        })
+        });
+        Task::batch([read, self.members_presence_refresh()])
+    }
+
+    /// A refresh of the list's presences ended: show it, and start the next.
+    pub(super) fn members_presence_refreshed(&mut self) -> Task<Message> {
+        self.refresh();
+        self.members_presence_refresh()
+    }
+
+    /// Fetch the open list's presences again after a while, so they stay fresh while it is
+    /// open. The core hands out one refresh at a time and none once the list closes, so at
+    /// most one chain runs and it ends with the list.
+    fn members_presence_refresh(&self) -> Task<Message> {
+        self.core
+            .members_presence_refresh()
+            .map_or_else(Task::none, |refresh| {
+                Task::perform(refresh, |()| Message::MembersPresenceRefreshed)
+            })
     }
 }

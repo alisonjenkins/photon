@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use crate::profiles::Presence;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{Observable, RoomId, UserId};
 
@@ -42,6 +43,22 @@ pub struct MemberRow {
     pub avatar: Option<Arc<str>>,
     /// The signed-in user.
     pub is_me: bool,
+    /// Their presence; `None` until their server answers, when it will not say, for oneself,
+    /// and past the first members the list asks about.
+    pub presence: Option<Presence>,
+}
+
+impl MemberRow {
+    /// The row's name as a list shows it, with "(you)" on oneself. A list draws the
+    /// presence, when known, beside it ([`Presence::line`]).
+    #[must_use]
+    pub fn label(&self) -> String {
+        if self.is_me {
+            format!("{} (you)", self.name)
+        } else {
+            self.name.to_string()
+        }
+    }
 }
 
 /// One group of the list, with at least one member.
@@ -91,4 +108,31 @@ pub trait MembersApi: Sized {
 
     /// Close the open list. Answers still on their way for it are dropped.
     fn close_members(&self);
+
+    /// Ask again, after a minute, for the open list's presences. `None` when no list is open
+    /// or a refresh for it is already on its way; a GUI runs each future it gets and asks
+    /// again once it ends, so the presences stay fresh while the list is open and nothing
+    /// runs once it closes.
+    fn members_presence_refresh(&self) -> Option<BoxFuture<()>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(is_me: bool, presence: Option<Presence>) -> MemberRow {
+        MemberRow {
+            user: UserId::new("@bob:example.org"),
+            name: Arc::from("Bob"),
+            avatar: None,
+            is_me,
+            presence,
+        }
+    }
+
+    #[test]
+    fn a_rows_label_is_its_name_and_you_on_oneself() {
+        assert_eq!(row(false, None).label(), "Bob");
+        assert_eq!(row(true, Some(Presence::Online)).label(), "Bob (you)");
+    }
 }
