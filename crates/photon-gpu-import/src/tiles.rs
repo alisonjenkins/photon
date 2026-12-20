@@ -177,5 +177,14 @@ mod tests {
             gpu_refusal(amd, None, true),
             Some(GpuRefusal::NotOnThisPlatform)
         );
+        let other_amd = PciIds {
+            vendor: 0x1002,
+            device: 0x73bf,
+        };
+        assert_eq!(
+            gpu_refusal(amd, Some(other_amd), true),
+            Some(GpuRefusal::NotOnThisPlatform),
+            "two cards from one vendor are still two GPUs"
+        );
     }
 }
