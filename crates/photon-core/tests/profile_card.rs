@@ -162,3 +162,54 @@ fn a_refresh_dropped_before_it_ends_lets_the_next_one_start() {
         "a dropped refresh still holds the card's one refresh"
     );
 }
+
+#[test]
+fn a_card_opened_from_a_room_leads_with_their_name_there() {
+    let Value::Object(bob) = json!({ "displayname": "Bob" }) else {
+        panic!("an object")
+    };
+    let games = "!games:example.org";
+    let client = fake_client()
+        .with_profile(BOB, bob)
+        .with_room(room_summary(games), Vec::new())
+        .with_members(
+            games,
+            vec![
+                member(USER),
+                RoomMember {
+                    display_name: Some("Captain".to_owned()),
+                    ..member(BOB)
+                },
+            ],
+        );
+    let (core, session) = signed_in_core(&client);
+    block_on(core.start_room_list(&session)).unwrap_or_else(|error| panic!("{error:?}"));
+    core.poll_room_list(&session);
+    let bob = core
+        .parse_user_id(BOB)
+        .unwrap_or_else(|| panic!("a user id"));
+    let room = core
+        .room_list()
+        .snapshot()
+        .iter()
+        .find(|row| row.id.as_str() == games)
+        .map_or_else(|| panic!("the room is listed"), |row| row.id.clone());
+
+    let fetch = core.open_profile(&session, bob.clone(), Some(room));
+    block_on(fetch.unwrap_or_else(|| panic!("the core fetches the profile")));
+    let shown = card(&core);
+    assert_eq!(shown.title.as_ref(), "Captain");
+    assert_eq!(shown.also_known_as.as_deref(), Some("Bob"));
+
+    let fetch = core.open_profile(&session, bob, None);
+    if let Some(fetch) = fetch {
+        block_on(fetch);
+    }
+    let shown = card(&core);
+    assert_eq!(
+        shown.title.as_ref(),
+        "Bob",
+        "away from the room, their global name"
+    );
+    assert_eq!(shown.also_known_as, None);
+}

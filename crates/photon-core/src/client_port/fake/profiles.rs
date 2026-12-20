@@ -38,6 +38,20 @@ impl ProfilesPort for FakePort {
         })
     }
 
+    fn room_name_of(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Option<String>, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .room_name_of(&room_id, &user_id)
+                .await
+                .map_err(|error| map_error("Reading a room name", error))
+        })
+    }
+
     fn save_profile_field(
         &self,
         key: &'static str,

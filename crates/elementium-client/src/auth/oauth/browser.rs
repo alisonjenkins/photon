@@ -161,8 +161,8 @@ async fn wait_in_popup(
     if let Some(interval) = interval {
         window.clear_interval_with_handle(interval);
     }
-    let _ = window
-        .remove_event_listener_with_callback("message", on_message.as_ref().unchecked_ref());
+    let _ =
+        window.remove_event_listener_with_callback("message", on_message.as_ref().unchecked_ref());
     // The callback page closes itself; this covers a timeout or an error page.
     let _ = popup.close();
     drop((on_message, on_tick));

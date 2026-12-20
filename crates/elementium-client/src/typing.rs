@@ -84,7 +84,11 @@ mod tests {
         };
         // The hook is process-wide; a no-op one makes `wakes` count the requests that reach it.
         ui_wake::install(|| {});
-        assert_eq!(watch.try_latest(), None, "the UI drains the watch and goes idle");
+        assert_eq!(
+            watch.try_latest(),
+            None,
+            "the UI drains the watch and goes idle"
+        );
         let before = ui_wake::wakes();
         ui_wake::frame_started();
 

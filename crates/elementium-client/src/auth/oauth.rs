@@ -298,7 +298,8 @@ mod native {
             store,
         )
         .await?;
-        let redirect = wait_for_redirect(request, open_browser, listener, &pending.authorization).await;
+        let redirect =
+            wait_for_redirect(request, open_browser, listener, &pending.authorization).await;
         flow::finish(pending, redirect, request.homeserver, secrets, session_id).await
     }
 

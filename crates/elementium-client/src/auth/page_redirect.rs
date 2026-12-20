@@ -101,7 +101,9 @@ mod tests {
     #[test]
     fn a_message_from_another_origin_is_ignored() {
         let data = "https://app.example/photon/sso-callback.html?code=abc&state=s1";
-        assert!(accepted_callback("https://evil.example", ORIGIN, data, &redirect(), "s1").is_none());
+        assert!(
+            accepted_callback("https://evil.example", ORIGIN, data, &redirect(), "s1").is_none()
+        );
     }
 
     #[test]
