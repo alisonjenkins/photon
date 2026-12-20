@@ -1,0 +1,73 @@
+//! [`ShareApi`](photon_api) for [`Core`].
+
+use crate::Core;
+use crate::call::controls::CallControlRequest;
+use crate::calls;
+use photon_api::UserId;
+use photon_api::calls::Call;
+use photon_api::calls::Joined;
+use photon_api::share::ShareApi;
+
+impl<P> ShareApi for Core<P> {
+    #[tracing::instrument(name = "share.start_screen", skip_all)]
+    fn start_screen_share(&self, _call: &Call<Joined>) {
+        self.calls.send(CallControlRequest::StartScreenShare);
+    }
+
+    #[tracing::instrument(name = "share.start_stream", skip_all)]
+    fn start_stream_share(&self, _call: &Call<Joined>) {
+        self.calls.send(CallControlRequest::StartStreamShare);
+    }
+
+    #[tracing::instrument(name = "share.stop", skip_all)]
+    fn stop_share(&self, _call: &Call<Joined>) {
+        self.calls.send(CallControlRequest::StopScreenShare);
+    }
+
+    #[tracing::instrument(name = "share.next_audio", skip_all)]
+    fn next_share_audio(&self, _call: &Call<Joined>) {
+        let (_, detail) = self.calls.detail();
+        let scope = calls::next_share_audio(&detail.controls);
+        tracing::debug!(choice = scope_kind(&scope), "share audio chosen");
+        self.calls.send(CallControlRequest::SetShareAudio(scope));
+    }
+
+    #[tracing::instrument(name = "share.follow_active_tab", skip_all, fields(on = on))]
+    fn set_follow_active_tab(&self, _call: &Call<Joined>, on: bool) {
+        self.calls.send(CallControlRequest::SetFollowActiveTab(on));
+    }
+
+    #[tracing::instrument(name = "share.watch", skip_all, fields(%user, watched = watched))]
+    fn watch_share(&self, _call: &Call<Joined>, user: &UserId, watched: bool) {
+        self.calls.send(CallControlRequest::WatchShare {
+            user_id: user.as_str().to_owned(),
+            watched,
+        });
+    }
+}
+
+/// The kind of audio scope, for the log: an application's name stays out of it.
+const fn scope_kind(scope: &elementium_platform::AudioScope) -> &'static str {
+    match scope {
+        elementium_platform::AudioScope::Application { .. } => "application",
+        elementium_platform::AudioScope::SystemMix => "system_mix",
+        elementium_platform::AudioScope::NoAudio => "none",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scope_kind;
+    use elementium_platform::AudioScope;
+
+    #[test]
+    fn the_log_names_each_audio_scope_kind_and_never_the_application() {
+        let app = AudioScope::Application {
+            name: "example-app".to_owned(),
+            stream: None,
+        };
+        assert_eq!(scope_kind(&app), "application");
+        assert_eq!(scope_kind(&AudioScope::SystemMix), "system_mix");
+        assert_eq!(scope_kind(&AudioScope::NoAudio), "none");
+    }
+}

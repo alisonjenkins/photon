@@ -1,0 +1,67 @@
+//! [`SettingsApi`](photon_api) for [`Core`].
+
+use crate::Core;
+use crate::settings::sections::account as account_page;
+use crate::settings::sections::calls as calls_page;
+use crate::settings::sections::sounds as sounds_page;
+use crate::settings::sections::telemetry as telemetry_page;
+use photon_api::Observable;
+use photon_api::calls::CallPrefs;
+use photon_api::events::Event;
+use photon_api::settings::Edit;
+use photon_api::settings::SettingsApi;
+use photon_api::settings::SettingsEditError;
+use photon_api::settings::SettingsVm;
+
+impl<P> SettingsApi for Core<P> {
+    fn settings(&self) -> &Observable<SettingsVm> {
+        self.settings.vm()
+    }
+
+    fn show_telemetry(&self, endpoint: Option<&str>) {
+        self.settings.show(telemetry_page::page(endpoint));
+    }
+
+    #[tracing::instrument(name = "settings.edit", skip(self, edit))]
+    fn edit_setting(&self, page: &str, row: &str, edit: Edit) -> Result<(), SettingsEditError> {
+        if page == sounds_page::PAGE.id
+            && row == sounds_page::TEST_ROW
+            && edit == Edit::Action(sounds_page::TEST_ACTION)
+        {
+            self.events.play(sounds_page::TEST_SOUND);
+            return Ok(());
+        }
+        if page == telemetry_page::PAGE.id
+            && row == telemetry_page::DIAGNOSTICS_ROW
+            && edit == Edit::Action(telemetry_page::SAVE_ACTION)
+        {
+            self.events.push(Event::SaveDiagnostics);
+            return Ok(());
+        }
+        if page == account_page::PAGE.id
+            && let Edit::Action(action) = edit
+            && let Some(surface) = account_page::surface_of(action)
+        {
+            self.events.push(Event::Open(surface));
+            return Ok(());
+        }
+        if page == calls_page::PAGE.id {
+            if let Some(surface) = self.calls_page.edit(row, &edit)? {
+                self.events.push(Event::Open(surface));
+            }
+            return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        if page == crate::settings::sections::obs::PAGE.id {
+            if let Some(text) = self.obs_page.edit(row, &edit)? {
+                self.events.push(Event::Copy(text));
+            }
+            return Ok(());
+        }
+        self.settings.edit(page, row, &edit)
+    }
+
+    fn call_prefs(&self) -> &Observable<CallPrefs> {
+        self.calls_page.prefs()
+    }
+}
