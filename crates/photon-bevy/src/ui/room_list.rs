@@ -170,6 +170,7 @@ const fn a_card_holds_the_keys(panels: &OpenPanels) -> bool {
         || panels.image_viewer
         || panels.profile
         || panels.members
+        || panels.profile_editor
 }
 
 /// The room list logic: key mapping and navigation. No rendering.

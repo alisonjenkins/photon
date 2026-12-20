@@ -123,6 +123,7 @@ fn open_dialog(
         || panels.image_viewer
         || panels.profile
         || panels.members
+        || panels.profile_editor
         || panels.emoji_picker
     {
         return;

@@ -38,6 +38,7 @@ pub mod participants;
 pub mod passphrase;
 pub mod paste;
 pub mod profile;
+pub mod profile_editor;
 pub mod recovery;
 pub mod reply;
 pub mod room_list;
@@ -91,6 +92,7 @@ use mentions::{MentionsPlugin, MentionsViewPlugin};
 use panel_pointer::PanelPointerPlugin;
 use passphrase::{PassphrasePlugin, PassphraseViewPlugin};
 use profile::{ProfilePlugin, ProfileViewPlugin};
+use profile_editor::{ProfileEditorPlugin, ProfileEditorViewPlugin};
 use recovery::{RecoveryPlugin, RecoveryViewPlugin};
 use reply::ReplyPlugin;
 use room_list::{RoomListPlugin, RoomListViewPlugin};
@@ -161,6 +163,7 @@ impl PluginGroup for ChatLogicFeatures {
             .add(paste::PastePlugin)
             .add(ProfileBridgePlugin)
             .add(ProfilePlugin)
+            .add(ProfileEditorPlugin)
             .add(ReadReceiptBridgePlugin)
             .add(RecoveryPlugin)
             .add(ReplyPlugin)
@@ -219,6 +222,7 @@ impl PluginGroup for ChatViewFeatures {
             .add(PassphraseViewPlugin)
             .add(paste::PasteViewPlugin)
             .add(ProfileViewPlugin)
+            .add(ProfileEditorViewPlugin)
             .add(RecoveryViewPlugin)
             .add(RoomListViewPlugin)
             .add(RoomSwitcherViewPlugin)

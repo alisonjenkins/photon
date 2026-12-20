@@ -1,18 +1,20 @@
 //! Replying to one message in the room.
 //!
-//! A message's Reply button asks for a [`ReplyRequested`]. That sets the [`ReplyDraft`],
-//! which the composer shows as a "Replying to ..." pill and sends with its next message.
-//! The pill's close button, or Escape in the composer, drops the draft. So does moving to
-//! another room or into a thread, where the draft's message is not shown.
+//! A message's Reply button asks for a [`ReplyRequested`]. The core keeps the reply with the
+//! room's draft and words its "Replying to ..." pill; [`ReplyDraft`] mirrors the reply of the
+//! draft the composer shows, which the composer sends with its next message. The pill's close
+//! button, or Escape in the composer, drops the reply. Each room keeps its own: moving to
+//! another room, or into a thread, shows that draft's reply, if it has one.
 
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 
-use crate::client_bridge::{BridgeSet, RoomOpenState, ThreadState};
+use photon_api::EventId;
+use photon_api::drafts::{DraftsApi, ReplyVm};
+
+use crate::client_bridge::{BridgeSet, ClientHandle, RoomOpenState, ThreadState};
 use crate::ui::composer::ComposerInput;
 use crate::ui::focus::{FocusSet, FocusStop, UiFocus};
-use crate::ui::timeline::TimelineView;
-use photon_core::reply_label::reply_label;
 
 /// Ask to start a reply to a message of the open room.
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
@@ -33,7 +35,7 @@ pub struct Reply {
     pub label: String,
 }
 
-/// The reply being written, if any.
+/// The reply of the draft the composer shows, as the core keeps it.
 #[derive(Resource, Debug, Default, PartialEq, Eq)]
 pub struct ReplyDraft(pub Option<Reply>);
 
@@ -50,7 +52,7 @@ impl Plugin for ReplyPlugin {
                 Update,
                 (
                     escape_cancels.run_if(resource_exists::<ButtonInput<KeyCode>>),
-                    (start_reply, cancel_reply, drop_when_out_of_view).chain(),
+                    (start_reply, cancel_reply, mirror_reply).chain(),
                 )
                     .chain()
                     .after(BridgeSet)
@@ -77,15 +79,22 @@ fn escape_cancels(
     }
 }
 
+/// The room whose composer draft can answer a message: the open room, outside a thread.
+fn replying_room<'a>(open: &'a RoomOpenState, thread: &ThreadState) -> Option<&'a str> {
+    match open {
+        RoomOpenState::Open(room) if thread.open.is_none() => Some(&room.room_id),
+        _ => None,
+    }
+}
+
 // Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::needless_pass_by_value)]
 #[tracing::instrument(name = "reply.start", skip_all)]
 fn start_reply(
     mut requests: MessageReader<ReplyRequested>,
+    client: Option<Res<ClientHandle>>,
     open: Res<RoomOpenState>,
     thread: Res<ThreadState>,
-    view: Res<TimelineView>,
-    mut draft: ResMut<ReplyDraft>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
     composers: Query<Entity, With<ComposerInput>>,
@@ -93,49 +102,64 @@ fn start_reply(
     let Some(request) = requests.read().last() else {
         return;
     };
-    let RoomOpenState::Open(room) = &*open else {
+    let (Some(client), Some(room)) = (client, replying_room(&open, &thread)) else {
         return;
     };
-    if thread.open.is_some() {
+    let core = client.core();
+    let draft = core.composer_draft_id(room, None);
+    // The core says when the message is not shown.
+    if core
+        .reply_to(&draft, &EventId::new(request.event_id.as_str()))
+        .is_none()
+    {
         return;
     }
-    let Some(row) = view
-        .rows
-        .iter()
-        .find(|row| row.event_id.as_deref() == Some(request.event_id.as_str()))
-    else {
-        tracing::warn!(event_id = %request.event_id, "reply asked for a message not shown");
-        return;
-    };
-    draft.0 = Some(Reply {
-        room_id: room.room_id.clone(),
-        event_id: request.event_id.clone(),
-        label: reply_label(&row.sender, &row.body),
-    });
     focus.stop = FocusStop::Composer;
     if let Some(composer) = composers.iter().next() {
         input.set(composer, FocusCause::Navigated);
     }
 }
 
-fn cancel_reply(mut cancels: MessageReader<CancelReply>, mut draft: ResMut<ReplyDraft>) {
-    if cancels.read().count() > 0 && draft.0.is_some() {
-        draft.0 = None;
+// Bevy systems take their parameters by value.
+#[allow(clippy::needless_pass_by_value)]
+fn cancel_reply(
+    mut cancels: MessageReader<CancelReply>,
+    client: Option<Res<ClientHandle>>,
+    open: Res<RoomOpenState>,
+    thread: Res<ThreadState>,
+) {
+    if cancels.read().count() == 0 {
+        return;
+    }
+    if let (Some(client), Some(room)) = (client, replying_room(&open, &thread)) {
+        let core = client.core();
+        core.cancel_reply(&core.composer_draft_id(room, None));
     }
 }
 
+/// Keep [`ReplyDraft`] the core's reply of the draft the composer shows.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn drop_when_out_of_view(
+fn mirror_reply(
+    client: Option<Res<ClientHandle>>,
     open: Res<RoomOpenState>,
     thread: Res<ThreadState>,
     mut draft: ResMut<ReplyDraft>,
 ) {
-    let Some(reply) = &draft.0 else {
-        return;
-    };
-    let same_room = matches!(&*open, RoomOpenState::Open(room) if room.room_id == reply.room_id);
-    if !same_room || thread.open.is_some() {
-        draft.0 = None;
+    let shown = client.zip(replying_room(&open, &thread)).and_then(|(client, room)| {
+        let core = client.core();
+        let reply = core.reply(&core.composer_draft_id(room, None))?;
+        Some(mirrored(room, &reply))
+    });
+    if draft.0 != shown {
+        draft.0 = shown;
+    }
+}
+
+fn mirrored(room: &str, reply: &ReplyVm) -> Reply {
+    Reply {
+        room_id: room.to_owned(),
+        event_id: reply.event.as_str().to_owned(),
+        label: reply.label.to_string(),
     }
 }

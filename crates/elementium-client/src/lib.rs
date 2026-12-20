@@ -29,6 +29,7 @@ mod key_backfill;
 mod media;
 mod mentions;
 mod permalink;
+mod presence;
 mod profile;
 pub mod recovery;
 mod rooms;
@@ -62,6 +63,10 @@ pub use mentions::{
     MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,
 };
 pub use permalink::{PermalinkError, event_permalink};
+pub use presence::{
+    BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,
+    presence_to_send, set_own_presence,
+};
 pub use profile::{
     MutualRoomsError, ProfileError, SaveProfileError, fetch_profile, mutual_rooms,
     save_own_profile_field,

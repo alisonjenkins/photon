@@ -37,6 +37,7 @@ mod receipts;
 mod rooms;
 mod session;
 mod start_dm;
+mod sync;
 mod typing;
 
 pub use create_room::{CreateRoomBridgePlugin, CreateRoomRequested};
@@ -50,11 +51,16 @@ pub use history::{HistoryBridgePlugin, HistoryState, LoadOlderRequested};
 pub use invites::{AnswerInviteRequested, InviteBridgePlugin};
 pub use members::{CloseMembersRequested, MembersBridgePlugin, ToggleMembersRequested};
 pub use mentions::follow_caret as follow_mention_caret;
-pub use profile::{CloseProfileRequested, OpenProfileRequested, ProfileBridgePlugin};
+pub use profile::{
+    CloseProfileRequested, OpenProfileRequested, ProfileBridgePlugin, ProfileSaved,
+    SaveProfileRequested,
+};
 pub use receipts::{ReadReceiptBridgePlugin, ReadReceiptState};
 pub use rooms::RoomsMirrored;
 pub use session::SessionControl;
 pub use start_dm::{StartDmBridgePlugin, StartDmRequested};
+pub use sync::SyncState;
+pub(crate) use sync::poll_sync;
 pub use typing::{TypingBridgePlugin, TypingState};
 
 /// The port the app talks to. `Send + Sync` because Bevy stores resources across threads.
@@ -308,6 +314,8 @@ pub struct TimelineState {
     pub new_messages: usize,
     /// The account may delete other people's messages in the room.
     pub redact_others: bool,
+    /// The runs of room notices the core folds under a summary.
+    pub folds: Vec<photon_api::timeline::NoticeFold>,
     /// The version of the core's timeline view-model the items were last copied at.
     pub mirrored: u64,
 }
@@ -599,6 +607,7 @@ fn mirror_rows(core: &AppCore, timeline: &mut TimelineState) {
     let vm = core.timeline().snapshot();
     timeline.new_messages_line = vm.new_messages_line.as_ref().map(ToString::to_string);
     timeline.new_messages = vm.new_messages;
+    timeline.folds = vm.folds.to_vec();
     timeline.error = vm.failure.map(|failure| ClientPortError::Failed {
         operation: "Updating the timeline",
         source: Box::new(failure),

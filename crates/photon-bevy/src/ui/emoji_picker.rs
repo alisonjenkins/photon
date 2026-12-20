@@ -362,6 +362,7 @@ fn open_picker(
         || panels.image_viewer
         || panels.profile
         || panels.members
+        || panels.profile_editor
     {
         return;
     }

@@ -12,8 +12,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_client::fake::FakeClient;
+use bevy::text::EditableText;
+use elementium_client::fake::{FakeClient, Operation};
 use elementium_client::{Membership, RoomMember, RoomSummary, UnreadCounts};
+use photon_api::profiles::ProfileDraftField;
 use photon_api::timeline::TimelineApi;
 use photon_bevy::client_bridge::{
     ClientHandle, CloseProfileRequested, OpenRoomRequested, RoomOpenState, SessionControl,
@@ -24,6 +26,10 @@ use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::focus::{FocusStop, OpenPanels, UiFocus};
 use photon_bevy::ui::profile::ProfileClicked;
+use photon_bevy::ui::profile_editor::{
+    CancelProfileEditor, OpenProfileEditorRequested, ProfileEditor, ProfileEditorField,
+    SubmitProfileEditor,
+};
 use serde_json::json;
 
 const USER: &str = "@tester1:example.org";
@@ -47,6 +53,12 @@ fn fake() -> FakeClient {
     }) else {
         panic!("an object");
     };
+    let serde_json::Value::Object(me) = json!({
+        "displayname": "Tester",
+        "m.tz": "Europe/London",
+    }) else {
+        panic!("an object");
+    };
     FakeClient::new()
         .with_account(USER, PASSWORD)
         .with_room(
@@ -65,6 +77,7 @@ fn fake() -> FakeClient {
         )
         .with_members(ROOM, vec![member(USER), member(BOB)])
         .with_profile(BOB, bob)
+        .with_profile(USER, me)
 }
 
 /// Update until `done` holds, at most five seconds, so a broken test fails instead of hanging.
@@ -164,4 +177,167 @@ fn escape_closes_the_card() {
         run_until(&mut app, card_closed),
         "Escape left the card open"
     );
+}
+
+/// Open one's own card, then the editor over it, with a headless field for each of its fields.
+fn open_editor(app: &mut App) {
+    for field in ProfileDraftField::ALL {
+        app.world_mut()
+            .spawn((EditableText::new(""), ProfileEditorField(field)));
+    }
+    let me = app
+        .world()
+        .resource::<ClientHandle>()
+        .core()
+        .parse_user_id(USER)
+        .expect("a user id");
+    app.world_mut()
+        .write_message(ProfileClicked { user_id: me });
+    assert!(
+        run_until(app, |w| w
+            .resource::<BevyFrontend>()
+            .shown_profile()
+            .is_some_and(|card| card.is_me && !card.loading)),
+        "my card never finished loading"
+    );
+    app.world_mut().write_message(OpenProfileEditorRequested);
+    assert!(
+        run_until(app, |w| w.resource::<OpenPanels>().profile_editor),
+        "the editor never opened"
+    );
+}
+
+fn field_text(app: &mut App, wanted: ProfileDraftField) -> String {
+    app.world_mut()
+        .query::<(&EditableText, &ProfileEditorField)>()
+        .iter(app.world())
+        .find(|(_, field)| field.0 == wanted)
+        .map(|(text, _)| text.value().to_string())
+        .expect("the field")
+}
+
+fn type_into(app: &mut App, wanted: ProfileDraftField, text: &str) {
+    let entity = app
+        .world_mut()
+        .query::<(Entity, &ProfileEditorField)>()
+        .iter(app.world())
+        .find_map(|(entity, field)| (field.0 == wanted).then_some(entity))
+        .expect("the field");
+    app.world_mut()
+        .entity_mut(entity)
+        .insert(EditableText::new(text));
+}
+
+#[test]
+fn the_editor_opens_over_my_card_filled_from_it() {
+    let mut app = signed_in_app(&fake());
+    open_editor(&mut app);
+
+    assert_eq!(
+        app.world().resource::<UiFocus>().stop,
+        FocusStop::ProfileField(ProfileDraftField::Name)
+    );
+    assert_eq!(field_text(&mut app, ProfileDraftField::Name), "Tester");
+    assert_eq!(
+        field_text(&mut app, ProfileDraftField::TimeZone),
+        "Europe/London"
+    );
+    assert_eq!(field_text(&mut app, ProfileDraftField::About), "");
+}
+
+#[test]
+fn the_editor_never_opens_over_someone_elses_card() {
+    let mut app = signed_in_app(&fake());
+    click_bob(&mut app);
+
+    app.world_mut().write_message(OpenProfileEditorRequested);
+    app.update();
+    app.update();
+
+    assert!(!app.world().resource::<OpenPanels>().profile_editor);
+}
+
+#[test]
+fn saving_shows_the_change_on_my_card_and_closes_the_editor() {
+    let mut app = signed_in_app(&fake());
+    open_editor(&mut app);
+
+    type_into(&mut app, ProfileDraftField::About, "Builds Photon");
+    app.world_mut().write_message(SubmitProfileEditor);
+
+    assert!(
+        run_until(&mut app, |w| !w.resource::<OpenPanels>().profile_editor),
+        "the editor stayed open"
+    );
+    assert!(
+        run_until(&mut app, |w| {
+            w.resource::<BevyFrontend>()
+                .shown_profile()
+                .is_some_and(|card| card.about.as_deref() == Some("Builds Photon"))
+        }),
+        "my card never showed the new about text"
+    );
+    assert_eq!(app.world().resource::<UiFocus>().stop, FocusStop::Profile);
+}
+
+#[test]
+fn a_refused_save_keeps_the_editor_and_says_why() {
+    let client = fake();
+    let mut app = signed_in_app(&client);
+    open_editor(&mut app);
+    client.fail_always(Operation::SaveProfile, "the server is down");
+
+    type_into(&mut app, ProfileDraftField::Name, "Someone");
+    app.world_mut().write_message(SubmitProfileEditor);
+
+    assert!(
+        run_until(&mut app, |w| w
+            .resource::<ProfileEditor>()
+            .status_line()
+            .contains("not saved")),
+        "the refusal never showed"
+    );
+    assert!(app.world().resource::<OpenPanels>().profile_editor);
+    assert_eq!(field_text(&mut app, ProfileDraftField::Name), "Someone");
+}
+
+#[test]
+fn escape_closes_the_editor_but_not_the_card() {
+    let mut app = signed_in_app(&fake());
+    open_editor(&mut app);
+
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Escape);
+
+    assert!(
+        run_until(&mut app, |w| !w.resource::<OpenPanels>().profile_editor),
+        "Escape left the editor open"
+    );
+    app.update();
+    assert!(
+        app.world()
+            .resource::<BevyFrontend>()
+            .shown_profile()
+            .is_some()
+    );
+    assert_eq!(app.world().resource::<UiFocus>().stop, FocusStop::Profile);
+}
+
+#[test]
+fn cancel_drops_what_was_typed() {
+    let mut app = signed_in_app(&fake());
+    open_editor(&mut app);
+    type_into(&mut app, ProfileDraftField::Name, "Someone");
+
+    app.world_mut().write_message(CancelProfileEditor);
+    assert!(run_until(&mut app, |w| !w
+        .resource::<OpenPanels>()
+        .profile_editor));
+
+    app.world_mut().write_message(OpenProfileEditorRequested);
+    assert!(run_until(&mut app, |w| w
+        .resource::<OpenPanels>()
+        .profile_editor));
+    assert_eq!(field_text(&mut app, ProfileDraftField::Name), "Tester");
 }

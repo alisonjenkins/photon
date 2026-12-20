@@ -16,6 +16,30 @@ pub struct StatusVm {
     pub text: Option<Arc<str>>,
 }
 
+/// Someone's presence, as their server reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Presence {
+    Online,
+    /// Away, or idle.
+    Away,
+    DoNotDisturb,
+    /// Offline, or invisible.
+    Offline,
+}
+
+impl Presence {
+    /// The presence's name.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Online => "Online",
+            Self::Away => "Away",
+            Self::DoNotDisturb => "Do not disturb",
+            Self::Offline => "Offline",
+        }
+    }
+}
+
 /// A room the viewer and the person have both joined.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MutualRoom {
@@ -39,6 +63,8 @@ pub struct ProfileCardVm {
     /// An `mxc://` URI.
     pub banner: Option<Arc<str>>,
     pub status: Option<StatusVm>,
+    /// Their presence; `None` until their server answers, or when it will not say.
+    pub presence: Option<Presence>,
     pub about: Option<Arc<str>>,
     /// An IANA zone name such as `Europe/London`.
     pub time_zone: Option<Arc<str>>,
@@ -62,6 +88,7 @@ impl ProfileCardVm {
             avatar: None,
             banner: None,
             status: None,
+            presence: None,
             about: None,
             time_zone: None,
             mutual_rooms: Arc::new([]),
@@ -84,6 +111,127 @@ pub enum ProfileEdit {
         emoji: Option<String>,
         text: Option<String>,
     },
+}
+
+/// A field of the profile editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProfileDraftField {
+    Name,
+    StatusEmoji,
+    StatusText,
+    About,
+    TimeZone,
+}
+
+impl ProfileDraftField {
+    /// The fields in the order the editor lists them.
+    pub const ALL: [Self; 5] = [
+        Self::Name,
+        Self::StatusEmoji,
+        Self::StatusText,
+        Self::About,
+        Self::TimeZone,
+    ];
+
+    /// The field's label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Name => "Name",
+            Self::StatusEmoji => "Status emoji",
+            Self::StatusText => "Status",
+            Self::About => "About me",
+            Self::TimeZone => "Time zone",
+        }
+    }
+
+    /// The field's hint while it is empty.
+    #[must_use]
+    pub const fn hint(self) -> &'static str {
+        match self {
+            Self::Name => "Your display name",
+            Self::StatusEmoji => "🌴",
+            Self::StatusText => "What are you up to?",
+            Self::About => "A little about you",
+            Self::TimeZone => "Europe/London",
+        }
+    }
+}
+
+/// The profile editor's text, one string per [`ProfileDraftField`]. A GUI keeps the draft it
+/// opened with and the one being typed, and saves [`ProfileDraft::edits_from`] the first.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProfileDraft {
+    pub name: String,
+    pub status_emoji: String,
+    pub status_text: String,
+    pub about: String,
+    pub time_zone: String,
+}
+
+impl ProfileDraft {
+    /// The draft one's own `card` starts from. The name is the global name: the one a room
+    /// nickname hides when there is one, else the title unless that is only the user id.
+    #[must_use]
+    pub fn of(card: &ProfileCardVm) -> Self {
+        let own = |value: Option<&Arc<str>>| value.map(ToString::to_string).unwrap_or_default();
+        let title = (card.title.as_ref() != card.user.as_str()).then_some(&card.title);
+        let status = card.status.as_ref();
+        Self {
+            name: own(card.also_known_as.as_ref().or(title)),
+            status_emoji: own(status.and_then(|status| status.emoji.as_ref())),
+            status_text: own(status.and_then(|status| status.text.as_ref())),
+            about: own(card.about.as_ref()),
+            time_zone: own(card.time_zone.as_ref()),
+        }
+    }
+
+    /// One field's text.
+    #[must_use]
+    pub fn field(&self, field: ProfileDraftField) -> &str {
+        match field {
+            ProfileDraftField::Name => &self.name,
+            ProfileDraftField::StatusEmoji => &self.status_emoji,
+            ProfileDraftField::StatusText => &self.status_text,
+            ProfileDraftField::About => &self.about,
+            ProfileDraftField::TimeZone => &self.time_zone,
+        }
+    }
+
+    /// One field's text, to change.
+    pub const fn field_mut(&mut self, field: ProfileDraftField) -> &mut String {
+        match field {
+            ProfileDraftField::Name => &mut self.name,
+            ProfileDraftField::StatusEmoji => &mut self.status_emoji,
+            ProfileDraftField::StatusText => &mut self.status_text,
+            ProfileDraftField::About => &mut self.about,
+            ProfileDraftField::TimeZone => &mut self.time_zone,
+        }
+    }
+
+    /// The edits that turn `shown` into this draft, one per changed field, in editor order.
+    /// The status is sent whole when either part changed.
+    #[must_use]
+    pub fn edits_from(&self, shown: &Self) -> Vec<ProfileEdit> {
+        let some = |text: &str| Some(text.to_owned());
+        let mut edits = Vec::new();
+        if self.name != shown.name {
+            edits.push(ProfileEdit::DisplayName(some(&self.name)));
+        }
+        if self.status_emoji != shown.status_emoji || self.status_text != shown.status_text {
+            edits.push(ProfileEdit::Status {
+                emoji: some(&self.status_emoji),
+                text: some(&self.status_text),
+            });
+        }
+        if self.about != shown.about {
+            edits.push(ProfileEdit::About(some(&self.about)));
+        }
+        if self.time_zone != shown.time_zone {
+            edits.push(ProfileEdit::TimeZone(some(&self.time_zone)));
+        }
+        edits
+    }
 }
 
 /// Why a profile edit was not saved. The `Display` text is what the user reads.
@@ -120,6 +268,64 @@ impl std::fmt::Display for ProfileSaveFailure {
 impl std::error::Error for ProfileSaveFailure {}
 
 /// What the core offers for profile cards.
+/// The presence one picks for oneself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PresenceChoice {
+    /// Online, and idle by itself after a while without input or with the window hidden.
+    #[default]
+    Online,
+    /// Away until changed.
+    Away,
+    /// Busy: Photon's sounds and pop-ups are silenced, and others see Do Not Disturb where
+    /// their server and client know it.
+    DoNotDisturb,
+    /// Others see offline.
+    Invisible,
+}
+
+impl PresenceChoice {
+    /// The choices in the order a picker lists them.
+    pub const ALL: [Self; 4] = [
+        Self::Online,
+        Self::Away,
+        Self::DoNotDisturb,
+        Self::Invisible,
+    ];
+
+    /// The choice's name.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Online => "Online",
+            Self::Away => "Away",
+            Self::DoNotDisturb => "Do not disturb",
+            Self::Invisible => "Invisible",
+        }
+    }
+}
+
+/// One's own presence as the core holds it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MyPresenceVm {
+    pub choice: PresenceChoice,
+    /// No input for a while, or the window is hidden; shows as away while online.
+    pub idle: bool,
+    /// The server has no Do Not Disturb, so others see online; Photon is still silenced.
+    pub busy_unsupported: bool,
+    /// A change is on its way to the server.
+    pub saving: bool,
+    /// Why the last change did not reach the server.
+    pub failure: Option<String>,
+}
+
+impl MyPresenceVm {
+    /// Photon's sounds and pop-ups are silenced.
+    #[must_use]
+    pub const fn do_not_disturb(&self) -> bool {
+        matches!(self.choice, PresenceChoice::DoNotDisturb)
+    }
+}
+
 pub trait ProfilesApi: Sized {
     /// The open card; `None` while no card is open.
     fn profile_card(&self) -> &Observable<Option<ProfileCardVm>>;
@@ -144,4 +350,86 @@ pub trait ProfilesApi: Sized {
         session: &Session<SignedIn>,
         edit: ProfileEdit,
     ) -> BoxFuture<Result<(), ProfileSaveFailure>>;
+
+    /// Ask again, after a minute, for the open card's presence. `None` when no card is open
+    /// or a refresh for it is already on its way; a GUI runs each future it gets and asks
+    /// again once it ends, so the card's presence stays fresh while it is open and nothing
+    /// runs once it closes.
+    fn presence_refresh(&self) -> Option<BoxFuture<()>>;
+
+    /// One's own presence.
+    fn my_presence(&self) -> &Observable<MyPresenceVm>;
+
+    /// Pick one's own presence. Do Not Disturb silences Photon at once; the future sends the
+    /// presence to the server and must be run by the GUI.
+    fn set_presence(&self, session: &Session<SignedIn>, choice: PresenceChoice) -> BoxFuture<()>;
+
+    /// The user went idle (no input for a while, or the window hidden), or came back. Only a
+    /// change while online sends anything; the future, when there is one, sends it.
+    fn notice_idle(&self, session: &Session<SignedIn>, idle: bool) -> Option<BoxFuture<()>>;
+}
+
+#[cfg(test)]
+mod draft_tests {
+    use super::*;
+
+    fn me() -> ProfileCardVm {
+        ProfileCardVm {
+            title: "Ali".into(),
+            status: Some(StatusVm {
+                emoji: Some("🌴".into()),
+                text: None,
+            }),
+            time_zone: Some("Europe/London".into()),
+            loading: false,
+            ..ProfileCardVm::opening(UserId::new("@ali:example.org"), None, true)
+        }
+    }
+
+    #[test]
+    fn a_draft_starts_from_the_card() {
+        let draft = ProfileDraft::of(&me());
+        assert_eq!(draft.name, "Ali");
+        assert_eq!(draft.status_emoji, "🌴");
+        assert_eq!(draft.status_text, "");
+        assert_eq!(draft.about, "");
+        assert_eq!(draft.time_zone, "Europe/London");
+    }
+
+    #[test]
+    fn the_name_is_the_global_one_and_never_the_user_id() {
+        let nicknamed = ProfileCardVm {
+            title: "Ali in this room".into(),
+            also_known_as: Some("Ali".into()),
+            ..me()
+        };
+        assert_eq!(ProfileDraft::of(&nicknamed).name, "Ali");
+        let bare = ProfileCardVm {
+            title: "@ali:example.org".into(),
+            ..me()
+        };
+        assert_eq!(ProfileDraft::of(&bare).name, "");
+    }
+
+    #[test]
+    fn only_changed_fields_are_edits_and_the_status_goes_whole() {
+        let shown = ProfileDraft::of(&me());
+        assert_eq!(shown.edits_from(&shown), []);
+        let mut typed = shown.clone();
+        typed
+            .field_mut(ProfileDraftField::StatusText)
+            .push_str("Away");
+        typed.field_mut(ProfileDraftField::TimeZone).clear();
+        assert_eq!(typed.field(ProfileDraftField::StatusText), "Away");
+        assert_eq!(
+            typed.edits_from(&shown),
+            [
+                ProfileEdit::Status {
+                    emoji: Some("🌴".to_owned()),
+                    text: Some("Away".to_owned()),
+                },
+                ProfileEdit::TimeZone(Some(String::new())),
+            ]
+        );
+    }
 }

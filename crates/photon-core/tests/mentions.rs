@@ -76,6 +76,26 @@ impl DraftsApi for Fake {
     fn outgoing(&self, id: &DraftId) -> Option<photon_api::timeline::OutgoingMessage> {
         self.core.outgoing(id)
     }
+
+    fn reply_to(
+        &self,
+        id: &DraftId,
+        event: &photon_api::EventId,
+    ) -> Option<photon_api::drafts::ReplyVm> {
+        self.core.reply_to(id, event)
+    }
+
+    fn reply(&self, id: &DraftId) -> Option<photon_api::drafts::ReplyVm> {
+        self.core.reply(id)
+    }
+
+    fn cancel_reply(&self, id: &DraftId) {
+        self.core.cancel_reply(id);
+    }
+
+    fn reply_sent(&self, id: &DraftId, answered: &photon_api::EventId) {
+        self.core.reply_sent(id, answered);
+    }
 }
 
 impl MentionsSubject for Fake {

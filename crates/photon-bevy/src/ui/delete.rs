@@ -159,6 +159,7 @@ fn open_card(
         || panels.image_viewer
         || panels.profile
         || panels.members
+        || panels.profile_editor
     {
         return;
     }
