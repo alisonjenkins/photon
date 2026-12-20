@@ -1,0 +1,67 @@
+//! Links in messages: open a pressed one, and copy a message's permalink.
+
+use std::sync::Arc;
+
+use iced::Task;
+use photon_api::EventId;
+use photon_api::PhotonCore;
+use photon_api::RoomId;
+use photon_api::links::LinkGo;
+use photon_api::links::PermalinkFailed;
+
+use super::Message;
+use super::Shell;
+
+/// What the shell says when a pressed link is not one Photon opens.
+pub const LINK_REFUSED: &str = "That link can't be opened.";
+/// What the shell says when the system would not open a link.
+pub const LINK_NOT_OPENED: &str = "The link could not be opened. The log has details.";
+/// What the shell says when no permalink could be made.
+pub const PERMALINK_FAILED: &str = "The link to the message could not be made.";
+
+impl<C: PhotonCore> Shell<C> {
+    /// Open a pressed link: a room this account is in opens here, anything else safe outside.
+    pub(super) fn open_link(&mut self, href: &str) -> Task<Message> {
+        match self.core.classify_link(href) {
+            None => {
+                self.notice = Some(LINK_REFUSED);
+                Task::none()
+            }
+            Some(LinkGo::Room { room, .. }) => self.open_room(room),
+            Some(LinkGo::Outside(href)) => {
+                if let Err(error) = (self.open_link)(&href) {
+                    tracing::warn!(%error, "link not opened");
+                    self.notice = Some(LINK_NOT_OPENED);
+                }
+                Task::none()
+            }
+        }
+    }
+
+    /// Ask the core for `event`'s permalink, to put on the clipboard.
+    pub(super) fn copy_permalink(&self, room: &RoomId, event: &EventId) -> Task<Message> {
+        tracing::info!("copying a permalink");
+        Task::perform(
+            self.core.copy_permalink(room, event),
+            Message::PermalinkMade,
+        )
+    }
+
+    /// Put a made permalink on the clipboard, or say why there is none.
+    pub(super) fn permalink_made(
+        &mut self,
+        made: Result<Arc<str>, PermalinkFailed>,
+    ) -> Task<Message> {
+        match made {
+            Ok(link) => {
+                self.notice = None;
+                iced::clipboard::write(link.to_string()).discard()
+            }
+            Err(failure) => {
+                tracing::warn!(?failure, "permalink not made");
+                self.notice = Some(PERMALINK_FAILED);
+                Task::none()
+            }
+        }
+    }
+}

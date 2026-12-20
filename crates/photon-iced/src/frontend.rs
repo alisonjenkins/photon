@@ -514,6 +514,10 @@ impl Frontend for IcedFrontend {
             UserAction::Delete => control("timeline.delete"),
             // A message's "N replies", which opens its thread.
             UserAction::OpenThread => control("timeline.thread"),
+            // Copy link in the message's action bar.
+            UserAction::CopyPermalink => control("timeline.copy_link"),
+            // A link in a message, or its Open button in the message's action bar.
+            UserAction::OpenLink => control("timeline.link"),
             // The button above the timeline: hides or shows the list, or opens the drawer.
             UserAction::ToggleRoomList => control("room_list.toggle"),
             UserAction::OpenSettings => control("settings.open"),
@@ -544,8 +548,6 @@ impl Frontend for IcedFrontend {
             | UserAction::PastePicture
             | UserAction::SaveFile
             | UserAction::ViewPicture
-            | UserAction::CopyPermalink
-            | UserAction::OpenLink
             | UserAction::LoadOlder
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
@@ -591,6 +593,8 @@ mod tests {
                 "Delete",
                 "React",
                 "OpenThread",
+                "CopyPermalink",
+                "OpenLink",
                 "JoinOrLeaveCall",
                 "ToggleMicrophone",
                 "ToggleCamera",

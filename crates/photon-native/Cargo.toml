@@ -44,12 +44,14 @@ tracing-opentelemetry = { version = "0.34", optional = true, default-features = 
 tokio = { workspace = true }
 # Desktop notifications for new messages (notify.rs).
 notify-rust = "4.19"
-# Where saved files go, and the app that opens one (files.rs).
+# Where saved files go (files.rs).
 dirs = "7.0.0"
-open = "5.4"
 # Reads a pasted picture: pure Rust, through the Wayland data-control protocol or X11
 # (clipboard.rs). The same arboard Bevy's clipboard already builds.
 arboard = { version = "3.7", default-features = false, features = ["image-data", "wayland-data-control"] }
+# Opens a link in the system browser or mail app (links.rs), and a saved file in its app
+# (files.rs).
+open = "5.4"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # The page's async Clipboard API, for a pasted picture (clipboard.rs).

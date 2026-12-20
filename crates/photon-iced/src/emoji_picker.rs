@@ -12,8 +12,10 @@
 //! buttons at most, where Bevy instead draws only the rows in view.
 
 use iced::Widget as _;
-use iced::widget::{Column, Row, button, container, row, scrollable, text, text_input};
+use iced::alignment::Horizontal::Center;
+use iced::widget::{Column, Row, Space, Text, button, container, row, scrollable, text, text_input};
 use iced::Element;
+use iced::Fill;
 use photon_api::EventId;
 use photon_api::emoji::{EmojiCell, EmojiRun, EmojiSection, EmojiVm};
 
@@ -32,6 +34,9 @@ pub const CLOSE: &str = "Close";
 pub const NO_MATCHES: &str = "No emoji match.";
 /// Emoji in each row of the grid.
 pub const COLUMNS: usize = 8;
+/// Room above and below a tab's or an emoji's glyph, and none at the sides, so ten tabs or
+/// eight emoji fit across the card.
+const CELL_PADDING: [u16; 2] = [4, 0];
 
 /// Something on the picker card.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -234,27 +239,39 @@ fn tabs<'a>(open: EmojiSection) -> Row<Element<'a, Message>> {
             };
             tabs.push(
                 focusable_button(
-                    text(tab.icon()).size(16),
+                    centred(text(tab.icon()).size(16)),
                     Message::EmojiPicker(EmojiPickerMsg::Tab(tab)),
                 )
+                .padding(CELL_PADDING)
+                .width(Fill)
                 .style(style)
                 .boxed(),
             )
         })
 }
 
-/// One row of the grid: each emoji a button that reacts with it.
+/// One row of the grid: each emoji a button that reacts with it. A short last row keeps the
+/// same cell width by filling the rest with space.
 fn emoji_row<'a>(cells: &[EmojiCell]) -> Row<Element<'a, Message>> {
-    cells.iter().fold(row![].spacing(2), |line, cell| {
+    let line = cells.iter().fold(row![].spacing(2), |line, cell| {
         line.push(
             focusable_button(
-                text(cell.glyph).size(20),
+                centred(text(cell.glyph).size(20)),
                 Message::EmojiPicker(EmojiPickerMsg::Pick(cell.glyph)),
             )
+            .padding(CELL_PADDING)
+            .width(Fill)
             .style(button::text)
             .boxed(),
         )
-    })
+    });
+    (cells.len()..COLUMNS).fold(line, |line, _| line.push(Space::new().width(Fill).boxed()))
+}
+
+/// A glyph centred in its cell. Tabs and emoji share the card's width evenly, so how wide a
+/// glyph draws (which depends on the emoji font installed) cannot push one off the card.
+fn centred(glyph: Text<'_>) -> Text<'_> {
+    glyph.width(Fill).align_x(Center)
 }
 
 #[cfg(test)]
@@ -381,6 +398,29 @@ mod tests {
     }
 
     #[test]
+    fn every_tab_and_a_full_row_of_emoji_fit_inside_the_card() {
+        let row = ["😃", "😄", "😁", "😆", "😅", "🤣", "🙂", "😉"];
+        assert_eq!(row.len(), COLUMNS);
+        let area = opened(&row);
+        let card = area.card().expect("open");
+        let mut ui = simulator(card);
+        let labels = EmojiSection::TABS
+            .iter()
+            .map(|tab| tab.icon())
+            .chain([row[0], row[COLUMNS - 1]]);
+        for label in labels {
+            let found = ui.find(label).expect("drawn");
+            let visible = found.visible_bounds().expect("not clipped away");
+            assert!(
+                visible.width > 0.0 && found.bounds().width - visible.width < 0.5,
+                "{label} is cut off: {:?} of {:?}",
+                visible,
+                found.bounds()
+            );
+        }
+    }
+
+    #[test]
     fn typing_asks_the_core_and_shows_its_matches_without_tabs() {
         let mut area = opened(&[]);
         assert_eq!(
@@ -390,7 +430,10 @@ mod tests {
         area.show(matched(&["💡"]));
         assert!(shows(&area, "💡"));
         assert!(!shows(&area, "Matches"), "matches have no header");
-        assert!(!shows(&area, EmojiSection::Flags.icon()), "no tabs while searching");
+        assert!(
+            !shows(&area, EmojiSection::Flags.icon()),
+            "no tabs while searching"
+        );
     }
 
     #[test]

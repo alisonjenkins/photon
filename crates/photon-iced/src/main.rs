@@ -11,11 +11,14 @@ use photon_iced::alerts::Alerts;
 use photon_iced::launch::{Backend, Launch};
 use photon_iced::shell::{Handoff, Message, Shell};
 
+/// Where this run sends telemetry, set once at start.
+static TELEMETRY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
 fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-        .with_writer(std::io::stderr)
-        .init();
+    // Kept for the whole run: dropping it flushes and stops the telemetry export.
+    let logging = photon_iced::logging::start();
+    // `main` runs once, so this is the only set.
+    let _ = TELEMETRY.set(logging.endpoint().map(str::to_owned));
     let launch = match Launch::parse(std::env::args().skip(1)) {
         Ok(launch) => launch,
         Err(error) => {
@@ -177,6 +180,8 @@ fn run<C>(
 where
     C: PhotonCore + 'static,
 {
+    // The telemetry settings page says where this run sends telemetry, or how to send it.
+    core.show_telemetry(TELEMETRY.get().and_then(Option::as_deref));
     // iced boots the app once; the session goes to that first shell.
     let signed_out = Handoff::new(signed_out);
     let alerts = Handoff::new(alerts);

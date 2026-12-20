@@ -37,6 +37,7 @@ use photon_api::events::Surface;
 use photon_api::frontend::ComposerView;
 use photon_api::frontend::NotYetBuilt;
 use photon_api::frontend::Reason;
+use photon_api::links::PermalinkFailed;
 use photon_api::navigation::RailEntry;
 use photon_api::profiles::PresenceChoice;
 use photon_api::rooms::RoomsFailure;
@@ -88,8 +89,10 @@ use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
+use photon_native::links::OpenExternal;
 
 mod emoji_picker;
+mod links;
 mod members;
 mod pictures;
 mod presence;
@@ -98,6 +101,9 @@ mod shortcuts;
 mod sign_out;
 mod zoom;
 
+pub use links::LINK_NOT_OPENED;
+pub use links::LINK_REFUSED;
+pub use links::PERMALINK_FAILED;
 use refresh::Shown;
 use sign_out::SignOutWait;
 use zoom::zoom_key_pressed;
@@ -166,6 +172,8 @@ pub enum Message {
     OpenRoom(RoomId),
     /// The window's size, the room list's handle, or the rooms drawer.
     Panels(PanelMsg),
+    /// The permalink asked for is made, to go on the clipboard, or it could not be.
+    PermalinkMade(Result<Arc<str>, PermalinkFailed>),
     /// A refresh of the open card's presence ended: show it and start the next.
     PresenceRefreshed,
     /// A key went down that a shortcut may use; the keymap says which, if any.
@@ -312,6 +320,8 @@ pub struct Shell<C> {
     notice: Option<&'static str>,
     /// What the latest save of a file came to, such as "Saved notes.pdf to Downloads."
     file_notice: Option<String>,
+    /// Opens a link outside Photon; tests swap in one that only records.
+    open_link: Arc<OpenExternal>,
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -425,6 +435,7 @@ impl<C: PhotonCore> Shell<C> {
             alerts: Alerts::default(),
             notice: None,
             file_notice: None,
+            open_link: Arc::new(photon_native::links::open_external),
         };
         shell.refresh();
         shell
@@ -444,6 +455,13 @@ impl<C: PhotonCore> Shell<C> {
     /// The GUI, as the shell last filled it.
     pub const fn gui(&mut self) -> &mut IcedFrontend {
         &mut self.gui
+    }
+
+    /// Open links outside Photon through `open`, in place of the system browser.
+    #[must_use]
+    pub fn with_link_opener(mut self, open: Arc<OpenExternal>) -> Self {
+        self.open_link = open;
+        self
     }
 
     /// Show notices and play sounds through the platform's `alerts`.
@@ -492,6 +510,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
             Message::Panels(message) => self.panels(message),
+            Message::PermalinkMade(made) => self.permalink_made(made),
             Message::PresenceRefreshed => self.presence_refreshed(),
             Message::Pressed(pressed) => self.shortcut(pressed),
             Message::Profile(message) => self.edit_profile(message),
@@ -1108,6 +1127,10 @@ impl<C: PhotonCore> Shell<C> {
                 tracing::info!("opening a thread");
                 // How it went shows in the core's thread view-model.
                 return Task::future(self.core.open_thread(session, &root)).discard();
+            }
+            Some(TimelineRequest::OpenLink { href }) => return self.open_link(&href),
+            Some(TimelineRequest::CopyPermalink { room, event }) => {
+                return self.copy_permalink(&room, &event);
             }
             Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
             Some(TimelineRequest::CloseThread) => {

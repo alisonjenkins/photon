@@ -37,7 +37,7 @@ photon-gpu-import = { workspace = true }
 
 [features]
 # The bin with neither back-end; each feature below adds one.
-bin = ["dep:photon-core", "dep:tracing-subscriber"]
+bin = ["dep:photon-core", "dep:tracing-subscriber", "dep:elementium-types", "photon-native/otlp"]
 # The in-memory back-end (`--fake`).
 fake = ["bin", "photon-core/fake", "dep:elementium-client", "elementium-client/fake"]
 # The browser build (`photon-iced-web`, spec 017 T075): the real client over photon-web.
