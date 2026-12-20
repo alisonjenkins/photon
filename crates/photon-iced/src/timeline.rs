@@ -57,6 +57,8 @@ pub enum TimelineMsg {
     CancelDelete,
     /// Open the thread that starts at this message.
     OpenThread(EventId),
+    /// Open the emoji picker to react to this message with any emoji.
+    PickEmoji(EventId),
     /// Go back from the open thread to the room.
     CloseThread,
 }
@@ -93,8 +95,12 @@ pub enum TimelineRequest {
     OpenThread { root: EventId },
     /// Close the open thread, in the core.
     CloseThread,
+    /// Open the emoji picker to react to `event`.
+    PickEmoji { event: EventId },
 }
 
+/// The action bar button that opens the emoji picker, to react with any emoji.
+pub const MORE_REACTIONS: &str = "+";
 /// The label of the button that leaves a thread.
 pub const CLOSE_THREAD: &str = "Back to the room";
 /// What a thread says while its messages are on their way.
@@ -183,6 +189,10 @@ impl TimelineArea {
                 return Some(TimelineRequest::OpenThread { root });
             }
             TimelineMsg::CloseThread => return Some(TimelineRequest::CloseThread),
+            TimelineMsg::PickEmoji(event) => {
+                self.pinned = None;
+                return Some(TimelineRequest::PickEmoji { event });
+            }
         }
         None
     }
@@ -435,6 +445,12 @@ impl RowParts for RowLines<'_> {
                         .boxed(),
                 );
             }
+            let more = Message::Timeline(TimelineMsg::PickEmoji(event.clone()));
+            bar = bar.push(
+                focusable_button(text(MORE_REACTIONS).size(12), more)
+                    .style(button::text)
+                    .boxed(),
+            );
             let reply = Message::Timeline(TimelineMsg::Reply {
                 event: event.clone(),
                 sender: self.sender.clone().unwrap_or_else(|| Arc::from("")),

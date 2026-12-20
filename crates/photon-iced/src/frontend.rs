@@ -13,6 +13,7 @@ use photon_api::frontend::{
 use photon_api::strings::StringsApi;
 use photon_api::{Frontend, RoomId};
 
+use crate::emoji_picker::EmojiPickerArea;
 use crate::alerts::NoticesArea;
 use crate::banner::BannerArea;
 use crate::call::CallArea;
@@ -58,6 +59,8 @@ pub struct IcedFrontend {
     profile: ProfileArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     mentions: MentionPicker,
+    /// The emoji picker card, to react to a message with any emoji.
+    emoji: EmojiPickerArea,
 }
 
 impl IcedFrontend {
@@ -81,6 +84,7 @@ impl IcedFrontend {
             keymap: Unbuilt::default(),
             profile: ProfileArea::default(),
             mentions: MentionPicker::default(),
+            emoji: EmojiPickerArea::default(),
             open_room: None,
         }
     }
@@ -186,6 +190,7 @@ impl IcedFrontend {
             .view()
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
+            .or_else(|| self.emoji.card())
     }
 
     /// The profile card, for the shell to close.
@@ -285,6 +290,11 @@ impl IcedFrontend {
     /// The timeline, for its own messages.
     pub const fn timeline_area(&mut self) -> &mut TimelineArea {
         &mut self.timeline
+    }
+
+    /// The emoji picker card.
+    pub const fn emoji_picker(&mut self) -> &mut EmojiPickerArea {
+        &mut self.emoji
     }
 
     /// The call area, for the stage's own messages.

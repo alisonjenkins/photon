@@ -29,6 +29,7 @@ use crate::IcedFrontend;
 use crate::alerts::Alerts;
 use crate::call_bar::CallBarMsg;
 use crate::cards::{self, CardsMsg};
+use crate::emoji_picker::{self, EmojiPickerMsg, PickerRequest};
 use crate::composer::{self, ComposerMsg, Editing, Reply};
 use crate::device_picker::DevicePickerMsg;
 use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
@@ -81,6 +82,8 @@ pub enum Message {
     Settings(SettingsMsg),
     /// Something on the cards layer.
     Cards(CardsMsg),
+    /// Something on the emoji picker card.
+    EmojiPicker(EmojiPickerMsg),
     /// Something in the create-room or start-chat dialog.
     Dialog(DialogMsg),
     /// The dialog's room or chat was made, or could not be.
@@ -459,6 +462,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Dialog(message) => self.dialog(message),
             Message::DialogDone(result) => self.dialog_done(result),
             Message::Cards(CardsMsg::Dismiss) => self.dismiss_card(),
+            Message::EmojiPicker(message) => self.pick_emoji(message),
             Message::Gate(message) => self.gate_message(message),
             Message::Mention(message) => {
                 self.pick_mention(message);
@@ -708,6 +712,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.profile_changed(true);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
+        } else if self.gui.emoji_picker().is_open() {
+            self.gui.emoji_picker().close();
         } else {
             let _ = self.gui.timeline_area().update(TimelineMsg::CancelDelete);
         }
@@ -933,6 +939,12 @@ impl<C: PhotonCore> Shell<C> {
                 // How it went shows in the core's thread view-model.
                 return Task::future(self.core.open_thread(session, &root)).discard();
             }
+            Some(TimelineRequest::PickEmoji { event }) => {
+                tracing::info!("opening the emoji picker");
+                let listed = self.core.emoji("");
+                self.gui.emoji_picker().open(event, listed);
+                return iced::widget::operation::focus(emoji_picker::SEARCH_ID);
+            }
             Some(TimelineRequest::CloseThread) => {
                 tracing::info!("closing the thread");
                 self.core.close_thread();
@@ -953,6 +965,25 @@ impl<C: PhotonCore> Shell<C> {
                 result,
             }
         })
+    }
+
+    /// Act on the emoji picker card: list what a search finds, or react with the pick.
+    fn pick_emoji(&mut self, message: EmojiPickerMsg) -> Task<Message> {
+        match self.gui.emoji_picker().update(message) {
+            None => Task::none(),
+            Some(PickerRequest::Search(query)) => {
+                let listed = self.core.emoji(&query);
+                self.gui.emoji_picker().show(listed);
+                Task::none()
+            }
+            Some(PickerRequest::React { event, glyph }) => {
+                self.core.emoji_used(glyph);
+                self.timeline_message(TimelineMsg::React {
+                    event,
+                    key: Arc::from(glyph),
+                })
+            }
+        }
     }
 
     /// Hand a stage message to the call area, and play any volume it chose.
@@ -1077,6 +1108,8 @@ impl<C: PhotonCore> Shell<C> {
         };
         // An invite answer's failure belongs to the invite it was about.
         self.core.forget_invite_failure();
+        // A picker open for the last room's message has nothing to react to here.
+        self.gui.emoji_picker().close();
         self.core.show_room(Some(room.as_str()));
         self.gui.show_open_room(room.clone());
         tracing::info!(%room, "opening room");
