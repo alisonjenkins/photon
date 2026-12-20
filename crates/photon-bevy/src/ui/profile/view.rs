@@ -6,6 +6,7 @@ use bevy::ui::UiTargetCamera;
 use bevy::ui_widgets::{Activate, Button};
 use photon_api::profiles::ProfileCardVm;
 
+use super::presence::{PresencePicker, show_picker};
 use crate::client_bridge::CloseProfileRequested;
 use crate::frontend::ShownProfile;
 use crate::ui::fit::FitToView;
@@ -139,8 +140,10 @@ pub struct ProfileViewPlugin;
 
 impl Plugin for ProfileViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_view)
-            .add_systems(Update, (click_away_closes, show_lines, show_when_open));
+        app.add_systems(Startup, spawn_view).add_systems(
+            Update,
+            (click_away_closes, show_lines, show_picker, show_when_open),
+        );
     }
 }
 
@@ -219,6 +222,15 @@ fn spawn_view(
                 ..default()
             },
             ProfileLines,
+        ));
+        root.spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(10),
+                ..default()
+            },
+            PresencePicker,
         ));
         root.spawn(Node {
             column_gap: px(16),

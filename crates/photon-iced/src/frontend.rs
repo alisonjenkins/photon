@@ -40,6 +40,7 @@ use crate::cards;
 use crate::composer::ComposerArea;
 use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
+use crate::emoji_picker::EmojiPickerArea;
 use crate::encryption::EncryptionArea;
 use crate::encryption::Words;
 use crate::image_viewer::ViewerArea;
@@ -75,6 +76,8 @@ pub struct IcedFrontend {
     pub(crate) composer: ComposerArea,
     pub(crate) devices: DevicePickerArea,
     pub(crate) dialogs: DialogsArea,
+    /// The emoji picker card, to react to a message with any emoji.
+    pub(crate) emoji: EmojiPickerArea,
     pub(crate) encryption: EncryptionArea,
     pub(crate) keymap: ShortcutsArea,
     pub(crate) members: MembersArea,
@@ -109,6 +112,7 @@ impl IcedFrontend {
             composer: ComposerArea::default(),
             devices: DevicePickerArea::default(),
             dialogs: DialogsArea::default(),
+            emoji: EmojiPickerArea::default(),
             encryption: EncryptionArea::new(S::text),
             keymap: ShortcutsArea::default(),
             members: MembersArea::default(),
@@ -243,6 +247,7 @@ impl IcedFrontend {
             .or_else(|| self.members.view())
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
+            .or_else(|| self.emoji.card())
     }
 
     /// The picture viewer, for the shell to drive.
@@ -520,6 +525,7 @@ impl Frontend for IcedFrontend {
             UserAction::SetUpRecovery => control("encryption.set_up"),
             UserAction::RestoreRecovery => control("encryption.restore"),
             UserAction::OpenProfile => control("timeline.sender"),
+            UserAction::SetPresence => control("profile.presence"),
             UserAction::SignOut
             | UserAction::NextRoom
             | UserAction::PreviousRoom
@@ -585,6 +591,7 @@ mod tests {
                 "NextShareAudio",
                 "FollowActiveTab",
                 "OpenProfile",
+                "SetPresence",
                 "StartVerification",
                 "AnswerVerification",
                 "SetUpRecovery",

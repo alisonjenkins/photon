@@ -30,10 +30,10 @@ use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::composer::ComposerInput;
 use photon_bevy::ui::focus::{FocusStop, UiFocus};
-use photon_bevy::ui::paste::{
-    ClipboardImages, ImagePasted, PastedImage, PendingAttachment, RemoveAttachment,
-    from_file, from_rgba,
-};
+use photon_api::DraftId;
+use photon_api::drafts::{DraftAttachment, DraftsApi};
+use photon_bevy::ui::composer::ComposerDrafts;
+use photon_bevy::ui::paste::{ClipboardImages, ImagePasted, RemoveAttachment, from_file, from_rgba};
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -100,13 +100,13 @@ fn chatty() -> FakeClient {
 }
 
 /// A 4 by 2 picture, red.
-fn picture() -> PastedImage {
+fn picture() -> DraftAttachment {
     let rgba = [255, 0, 0, 255].repeat(8);
     from_rgba(4, 2, rgba, LIMIT).expect("a small picture encodes")
 }
 
 /// A clipboard stand-in: hands out `content` and counts the reads.
-fn clipboard(content: Option<PastedImage>) -> (ClipboardImages, Arc<AtomicUsize>) {
+fn clipboard(content: Option<DraftAttachment>) -> (ClipboardImages, Arc<AtomicUsize>) {
     let reads = Arc::new(AtomicUsize::new(0));
     let counted = reads.clone();
     let content = Arc::new(Mutex::new(content));
@@ -207,21 +207,22 @@ fn ready(client: &FakeClient, source: ClipboardImages, text: &str) -> App {
     app
 }
 
+/// The room of the draft the field shows, and the name of the picture waiting on it.
+fn pending_in(w: &World) -> Option<(String, String)> {
+    let draft = w.resource::<ComposerDrafts>().shown()?.clone();
+    let (DraftId::Composer(room) | DraftId::Thread { room, .. }) = &draft else {
+        return None;
+    };
+    let attachment = w.resource::<ClientHandle>().core().draft(&draft).attachment?;
+    Some((room.as_str().to_owned(), attachment.filename.to_string()))
+}
+
 fn pending(app: &App) -> Option<(String, String)> {
-    app.world()
-        .resource::<PendingAttachment>()
-        .0
-        .as_ref()
-        .map(|attachment| {
-            (
-                attachment.room_id.clone(),
-                attachment.image.filename.clone(),
-            )
-        })
+    pending_in(app.world())
 }
 
 fn has_pending(w: &World) -> bool {
-    w.resource::<PendingAttachment>().0.is_some()
+    pending_in(w).is_some()
 }
 
 /// What the room's timeline shows after the opening "hello": pictures as "[picture name]".
@@ -422,7 +423,7 @@ fn the_preview_close_button_drops_the_picture() {
 }
 
 #[test]
-fn opening_another_room_drops_the_picture() {
+fn the_picture_stays_with_its_own_rooms_draft() {
     let (source, _) = clipboard(Some(picture()));
     let mut app = ready(&chatty(), source, "");
     tap(&mut app, &[KeyCode::ControlLeft, KeyCode::KeyV]);
@@ -430,7 +431,14 @@ fn opening_another_room_drops_the_picture() {
 
     open(&mut app, "!b:example.org");
     app.update();
+    assert_eq!(pending(&app), None, "another room shows no picture");
 
-    assert_eq!(pending(&app), None);
+    open(&mut app, "!a:example.org");
+    app.update();
+    assert_eq!(
+        pending(&app),
+        Some(("!a:example.org".to_owned(), "image.png".to_owned())),
+        "the picture waits in its own room"
+    );
 }
 
