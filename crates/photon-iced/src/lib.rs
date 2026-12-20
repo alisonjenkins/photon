@@ -21,6 +21,8 @@ pub mod inert;
 pub mod invite;
 pub mod launch;
 pub mod layout;
+#[cfg(all(feature = "bin", not(target_arch = "wasm32")))]
+pub mod logging;
 pub mod members;
 pub mod mentions;
 pub mod panels;
