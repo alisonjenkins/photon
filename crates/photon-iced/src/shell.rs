@@ -59,6 +59,7 @@ use crate::dialogs::DialogMsg;
 use crate::dialogs::NAME_FIELD;
 use crate::dialogs::Request;
 use crate::dialogs::USER_FIELD;
+use crate::emoji_picker::EmojiPickerMsg;
 use crate::encryption::EncryptionMsg;
 use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
@@ -82,6 +83,7 @@ use crate::timeline::TimelineRequest;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 
+mod emoji_picker;
 mod members;
 mod refresh;
 mod shortcuts;
@@ -126,6 +128,8 @@ pub enum Message {
     DialogDone(Result<RoomId, RoomsFailure>),
     /// A task ended with nothing to report.
     Done,
+    /// Something on the emoji picker card.
+    EmojiPicker(EmojiPickerMsg),
     /// Something on the encryption panel, or a core call it made that ended.
     Encryption(EncryptionMsg),
     /// Tab: move keyboard focus to the next text field.
@@ -446,6 +450,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Dialog(message) => self.dialog(message),
             Message::DialogDone(result) => self.dialog_done(result),
             Message::Done => Task::none(),
+            Message::EmojiPicker(message) => self.pick_emoji(message),
             Message::Encryption(message) => self.encryption(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
@@ -822,6 +827,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.members_changed(true);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
+        } else if self.gui.emoji.is_open() {
+            self.gui.emoji.close();
         } else if self.gui.panels().drawer_open() {
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else {
@@ -1060,6 +1067,7 @@ impl<C: PhotonCore> Shell<C> {
                 // How it went shows in the core's thread view-model.
                 return Task::future(self.core.open_thread(session, &root)).discard();
             }
+            Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
             Some(TimelineRequest::CloseThread) => {
                 tracing::info!("closing the thread");
                 self.core.close_thread();
@@ -1205,6 +1213,8 @@ impl<C: PhotonCore> Shell<C> {
         };
         // An invite answer's failure belongs to the invite it was about.
         self.core.forget_invite_failure();
+        // A picker open for the last room's message has nothing to react to here.
+        self.gui.emoji.close();
         self.core.show_room(Some(room.as_str()));
         self.gui.show_open_room(room.clone());
         tracing::info!(%room, "opening room");
