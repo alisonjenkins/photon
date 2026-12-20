@@ -11,6 +11,7 @@ use std::sync::Arc;
 use crate::capabilities::{CanEdit, CanEditRoom, CanModerate, CanRedact};
 use crate::drafts::MentionSpan;
 use crate::ids::{EventId, RoomId, UserId};
+use crate::links::LinkSpan;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
 use crate::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow};
 
@@ -34,8 +35,9 @@ pub trait RowParts {
     /// The sender's name, and who they are so their card can be opened from it.
     fn header(&mut self, sender: &str, sender_id: &UserId, time: &str);
     fn quote(&mut self, quote: &str);
-    /// The text, with the byte ranges of it that `mentions` people or `@room`, to draw as pills.
-    fn body(&mut self, body: &str, mentions: &[MentionSpan], mentions_me: bool);
+    /// The text, with the byte ranges of it that `mentions` people or `@room`, to draw as pills,
+    /// and the ones that are `links`, to underline and open on a press.
+    fn body(&mut self, body: &str, mentions: &[MentionSpan], links: &[LinkSpan], mentions_me: bool);
     fn attachment(&mut self, attachment: &Attachment);
     fn reactions(&mut self, chips: &[ReactionChip]);
     fn thread(&mut self, link: &ThreadLink);
@@ -67,6 +69,7 @@ impl TimelineRow {
             kind,
             mentions_me,
             mentions,
+            links,
         } = self;
         parts.row(id, *kind);
         if let Some(day) = day {
@@ -76,7 +79,7 @@ impl TimelineRow {
         if let Some(quote) = quote {
             parts.quote(quote);
         }
-        parts.body(body, mentions, *mentions_me);
+        parts.body(body, mentions, links, *mentions_me);
         if let Some(attachment) = attachment {
             parts.attachment(attachment);
         }
@@ -241,13 +244,24 @@ mod tests {
         fn quote(&mut self, quote: &str) {
             self.0.push(format!("quote {quote}"));
         }
-        fn body(&mut self, body: &str, mentions: &[MentionSpan], mentions_me: bool) {
-            let pills: Vec<_> = mentions
-                .iter()
-                .map(|m| format!("{}..{}", m.start, m.end))
-                .collect();
+        fn body(
+            &mut self,
+            body: &str,
+            mentions: &[MentionSpan],
+            links: &[LinkSpan],
+            mentions_me: bool,
+        ) {
+            let spans = |spans: Vec<(usize, usize)>| {
+                spans
+                    .iter()
+                    .map(|(start, end)| format!("{start}..{end}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            let pills = spans(mentions.iter().map(|m| (m.start, m.end)).collect());
+            let links = spans(links.iter().map(|l| (l.start, l.end)).collect());
             self.0
-                .push(format!("body {body} [{}] {mentions_me}", pills.join(" ")));
+                .push(format!("body {body} [{pills}] <{links}> {mentions_me}"));
         }
         fn attachment(&mut self, attachment: &Attachment) {
             let name = match attachment {
@@ -297,6 +311,7 @@ mod tests {
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),
+            links: Arc::from([]),
         }
     }
 
@@ -313,7 +328,7 @@ mod tests {
             [
                 "row a Message",
                 "header Alice @alice:example.org 09:30",
-                "body hello [] false",
+                "body hello [] <> false",
                 "actions event=false edit=false redact=false",
             ]
         );
@@ -349,6 +364,11 @@ mod tests {
                 end: 5,
                 target: MentionTarget::Room,
             }]),
+            links: Arc::from([LinkSpan {
+                start: 6,
+                end: 9,
+                href: Arc::from("https://a.b"),
+            }]),
             ..plain()
         };
         assert_eq!(
@@ -358,7 +378,7 @@ mod tests {
                 "day Tuesday",
                 "header Alice @alice:example.org 09:30",
                 "quote Bob: lunch?",
-                "body hello [0..5] true",
+                "body hello [0..5] <6..9> true",
                 "attachment a.txt",
                 "reactions 1",
                 "thread 2 replies",
