@@ -30,6 +30,19 @@ fn the_real_account_runs_calls_on_the_executor() {
 }
 
 #[test]
+fn the_real_account_watches_who_is_in_the_open_rooms_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let executor = Executor::new().unwrap();
+
+    let account = open(&dir, &executor).unwrap();
+
+    assert!(
+        account.core.calls().watches_presence(),
+        "the join button counts who is in the open room's call"
+    );
+}
+
+#[test]
 fn notices_and_sounds_go_to_the_desktop() {
     let dir = tempfile::tempdir().unwrap();
     let executor = Executor::new().unwrap();

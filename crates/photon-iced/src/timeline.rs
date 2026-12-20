@@ -1,19 +1,28 @@
 //! The open room's timeline: each message's sender, time and text, oldest first.
 //!
+//! Room changes (joins, renames, calls) are quiet one-line notices, and a long run of them is
+//! folded into one summary line that opens on a press. A new day starts under a divider, and
+//! a message that mentions this account is lit.
+//!
 //! A message with replies links to its thread. While a thread of the open room is open, the
 //! area shows it instead: its root, then its replies, with a way back to the room.
+
+use std::collections::HashSet;
 
 use iced::Widget as _;
 use std::sync::Arc;
 
-use iced::Element;
-use iced::widget::{Column, button, column, mouse_area, row, scrollable, text};
+use iced::widget::{
+    Column, button, column, container, mouse_area, rich_text, row, rule, scrollable, span, text,
+};
+use iced::{Element, Font, Theme, font};
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionSpan;
 use photon_api::frontend::TimelineView;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::timeline::{
-    Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm, TimelineRow, TimelineVm,
+    Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
+    TimelineRow, TimelineVm, folded,
 };
 use photon_api::{EventId, UserId};
 
@@ -59,6 +68,8 @@ pub enum TimelineMsg {
     OpenThread(EventId),
     /// Go back from the open thread to the room.
     CloseThread,
+    /// Open the fold of notices that starts at the row with this id, or close it.
+    ToggleFold(Arc<str>),
 }
 
 /// The message the delete card asks about.
@@ -112,6 +123,8 @@ pub struct TimelineArea {
     deleting: Option<PendingDelete>,
     /// The open thread, of whichever room it is in.
     thread: ThreadVm,
+    /// The folds the person opened, by the id of each one's first row.
+    open_folds: HashSet<Arc<str>>,
 }
 
 impl TimelineView for TimelineArea {
@@ -183,6 +196,11 @@ impl TimelineArea {
                 return Some(TimelineRequest::OpenThread { root });
             }
             TimelineMsg::CloseThread => return Some(TimelineRequest::CloseThread),
+            TimelineMsg::ToggleFold(first) => {
+                if !self.open_folds.remove(&first) {
+                    self.open_folds.insert(first);
+                }
+            }
         }
         None
     }
@@ -252,7 +270,7 @@ impl TimelineArea {
         } else if vm.older_failed {
             lines = lines.push(text("Older messages could not be loaded.").boxed());
         }
-        lines = self.push_rows(lines, &vm.rows, true);
+        lines = self.push_rows(lines, &vm.rows, &vm.folds, true);
         if !vm.typing.is_empty() {
             lines = lines.push(
                 text(format!("{} typing…", vm.typing.join(", ")))
@@ -283,37 +301,141 @@ impl TimelineArea {
             lines = lines.push(text(LOADING_THREAD).boxed());
         }
         // A thread's messages are read and answered; acting on them is the room's (as in Bevy).
-        lines = self.push_rows(lines, &self.thread.rows, false);
+        lines = self.push_rows(lines, &self.thread.rows, &[], false);
         scrollable(lines).boxed()
     }
 
-    /// Add a line for each of `rows`, with action bars when `acts`.
+    /// Add a line for each of `rows`, with `folds` folded unless opened, and action bars
+    /// when `acts`.
     fn push_rows<'a>(
         &'a self,
         mut lines: iced::widget::Column<Element<'a, Message>>,
         rows: &'a [TimelineRow],
+        folds: &'a [NoticeFold],
         acts: bool,
     ) -> iced::widget::Column<Element<'a, Message>> {
-        for message in rows {
-            let mut parts = RowLines {
-                lines: Vec::new(),
-                id: &message.id,
-                event: message.event_id.as_ref().filter(|_| acts),
-                bar_open: acts && self.bar_open(&message.id),
-                sender: None,
-                body: None,
-            };
-            message.draw(&mut parts);
-            let id = &message.id;
-            lines = lines.push(
-                mouse_area(column(parts.lines).spacing(2))
-                    .on_enter(Message::Timeline(TimelineMsg::Hover(Arc::clone(id))))
-                    .on_exit(Message::Timeline(TimelineMsg::Unhover(Arc::clone(id))))
-                    .boxed(),
-            );
+        let shown = folded(rows, |row| &row.id, folds, |first| {
+            self.open_folds.contains(first)
+        });
+        for entry in shown {
+            match entry {
+                Folded::Row(message) => lines = lines.push(self.row_view(message, acts)),
+                Folded::Fold { fold, open } => {
+                    let first = rows.iter().find(|row| row.id == fold.first);
+                    if let Some(day) = first.and_then(|row| row.day.as_deref()) {
+                        lines = lines.push(day_divider(day));
+                    }
+                    lines = lines.push(fold_line(fold, open));
+                }
+            }
         }
         lines
     }
+
+    /// One row, lit when it mentions this account.
+    fn row_view<'a>(&'a self, message: &'a TimelineRow, acts: bool) -> Element<'a, Message> {
+        let mut parts = RowLines {
+            lines: Vec::new(),
+            id: &message.id,
+            event: message.event_id.as_ref().filter(|_| acts),
+            bar_open: acts && self.bar_open(&message.id),
+            kind: RowKind::Message,
+            time: None,
+            sender: None,
+            body: None,
+        };
+        message.draw(&mut parts);
+        let id = &message.id;
+        let mut drawn = column(parts.lines).spacing(2);
+        if parts.kind != RowKind::Message {
+            drawn = drawn.padding([0, 16]);
+        }
+        let mut lit = container(drawn).width(iced::Length::Fill);
+        if message.mentions_me {
+            lit = lit.style(mention_style).padding([2, 6]);
+        }
+        mouse_area(lit)
+            .on_enter(Message::Timeline(TimelineMsg::Hover(Arc::clone(id))))
+            .on_exit(Message::Timeline(TimelineMsg::Unhover(Arc::clone(id))))
+            .boxed()
+    }
+}
+
+/// The mark in front of a closed fold's summary.
+pub const FOLD_CLOSED: &str = "▸";
+/// The mark in front of an open fold's summary.
+pub const FOLD_OPEN: &str = "▾";
+
+/// A fold's summary, which opens or closes it.
+fn fold_line(fold: &NoticeFold, open: bool) -> Element<'_, Message> {
+    let mark = if open { FOLD_OPEN } else { FOLD_CLOSED };
+    let toggle = Message::Timeline(TimelineMsg::ToggleFold(Arc::clone(&fold.first)));
+    let summary = text(format!("{mark} {}", fold.summary))
+        .size(12)
+        .style(text::secondary);
+    container(focusable_button(summary, toggle).style(button::text))
+        .padding([0, 16])
+        .boxed()
+}
+
+/// The line that starts a new day: its name between two rules.
+fn day_divider<'a>(day: &str) -> Element<'a, Message> {
+    row![
+        rule::horizontal(1),
+        text(day.to_owned()).size(12).style(text::secondary),
+        rule::horizontal(1)
+    ]
+    .spacing(8)
+    .align_y(iced::Alignment::Center)
+    .boxed()
+}
+
+/// The font of a mention in a message's text: bold.
+fn mention_font() -> Font {
+    Font {
+        weight: font::Weight::Bold,
+        ..Font::default()
+    }
+}
+
+/// The tint behind a message that mentions this account.
+fn mention_style(theme: &Theme) -> container::Style {
+    let palette = theme.palette();
+    container::Style {
+        background: Some(palette.primary.weak.color.scale_alpha(0.25).into()),
+        border: iced::Border {
+            color: palette.primary.base.color,
+            width: 1.0,
+            radius: 4.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// `body` cut into runs, each marked when it is a mention. A span that does not lie on the
+/// text, or overlaps the one before, is left as plain text.
+#[must_use]
+pub fn mention_runs<'a>(body: &'a str, spans: &[MentionSpan]) -> Vec<(&'a str, bool)> {
+    let mut runs = Vec::with_capacity(spans.len().saturating_mul(2).saturating_add(1));
+    let mut at = 0;
+    for span in spans {
+        let (Some(before), Some(mention)) =
+            (body.get(at..span.start), body.get(span.start..span.end))
+        else {
+            continue;
+        };
+        if !before.is_empty() {
+            runs.push((before, false));
+        }
+        if !mention.is_empty() {
+            runs.push((mention, true));
+        }
+        at = span.end;
+    }
+    if let Some(rest) = body.get(at..).filter(|rest| !rest.is_empty()) {
+        runs.push((rest, false));
+    }
+    runs
 }
 
 /// One row's pieces as lines, in the order the row hands them over.
@@ -326,6 +448,10 @@ struct RowLines<'a> {
     event: Option<&'a EventId>,
     /// The row's action bar shows.
     bar_open: bool,
+    /// What kind of row this is: a message, or a notice drawn as one quiet line.
+    kind: RowKind,
+    /// A notice's time, which follows its words on the line.
+    time: Option<Arc<str>>,
     /// Who sent the row, once its header is drawn, kept only while the bar shows; a reply
     /// names them.
     sender: Option<Arc<str>>,
@@ -335,13 +461,20 @@ struct RowLines<'a> {
 }
 
 impl RowParts for RowLines<'_> {
-    fn row(&mut self, _id: &str, _kind: RowKind) {}
+    fn row(&mut self, _id: &str, kind: RowKind) {
+        self.kind = kind;
+    }
 
     fn day(&mut self, day: &str) {
-        self.push(text(day.to_owned()).size(12).boxed());
+        self.push(day_divider(day));
     }
 
     fn header(&mut self, sender: &str, sender_id: &UserId, time: &str) {
+        if self.kind != RowKind::Message {
+            // A notice's sentence names who did it; only its time is kept, for after it.
+            self.time = Some(Arc::from(time));
+            return;
+        }
         if self.bar_open {
             self.sender = Some(Arc::from(sender));
         }
@@ -365,14 +498,30 @@ impl RowParts for RowLines<'_> {
     fn body(
         &mut self,
         body: &str,
-        _mentions: &[MentionSpan],
+        mentions: &[MentionSpan],
         _links: &[photon_api::links::LinkSpan],
         _mentions_me: bool,
     ) {
+        if self.kind != RowKind::Message {
+            let time = self.time.as_deref().unwrap_or_default();
+            let size = if self.kind == RowKind::Call { 14 } else { 12 };
+            self.push(text(format!("{body}   {time}")).size(size).style(text::secondary).boxed());
+            return;
+        }
         if self.bar_open {
             self.body = Some(Arc::from(body));
         }
-        self.push(text(body.to_owned()).boxed());
+        if mentions.is_empty() {
+            self.push(text(body.to_owned()).boxed());
+            return;
+        }
+        // Each mention stands out in bold; the row itself is lit when it is this account.
+        let bold = mention_font();
+        let spans: Vec<text::Span<'_, ()>> = mention_runs(body, mentions)
+            .into_iter()
+            .map(|(run, mention)| span(run.to_owned()).font_maybe(mention.then_some(bold)))
+            .collect();
+        self.push(rich_text(spans).boxed());
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
@@ -423,7 +572,10 @@ impl RowParts for RowLines<'_> {
     }
 
     fn actions(&mut self, actions: RowActions<'_>) {
-        // No bar on a local echo, nor in a thread, where `event` is left out.
+        // No bar on a notice or a local echo, nor in a thread, where `event` is left out.
+        if self.kind != RowKind::Message {
+            return;
+        }
         let Some(event) = actions.event_id.filter(|_| self.event.is_some()) else {
             return;
         };
@@ -925,5 +1077,139 @@ mod tests {
             "Opening the thread failed. The log has details."
         ));
         assert!(!shows(&area, LOADING_THREAD));
+    }
+
+    fn notice(id: &str, body: &str) -> TimelineRow {
+        TimelineRow {
+            id: Arc::from(id),
+            event_id: Some(EventId::new(format!("${id}"))),
+            sender: Arc::from("Lace"),
+            body: Arc::from(body),
+            kind: RowKind::State,
+            quote: None,
+            ..row_with("", false)
+        }
+    }
+
+    fn folded_area(open: bool) -> TimelineArea {
+        let mut area = TimelineArea::default();
+        area.show_timeline(&TimelineVm {
+            room: Some(RoomId::new("!room:example.org")),
+            rows: Arc::from([notice("s0", "Lace joined"), notice("s1", "Jana joined")]),
+            folds: Arc::from([NoticeFold {
+                first: Arc::from("s0"),
+                len: 2,
+                summary: Arc::from("Lace joined, Jana joined"),
+            }]),
+            ..TimelineVm::default()
+        });
+        if open {
+            area.update(TimelineMsg::ToggleFold(Arc::from("s0")));
+        }
+        area
+    }
+
+    // expect: both rows are drawn on screen by design, and the test says so if not.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_notice_line_is_set_in_from_the_messages() {
+        let area = area_with(vec![row_with("", false), notice("s0", "Lace joined")]);
+        let mut ui = simulator(area.view());
+        let message = ui.find("hello").expect("the message");
+        let line = ui.find("Lace joined   09:30").expect("the notice");
+        assert!(
+            line.bounds().x > message.bounds().x,
+            "the notice starts where the messages do"
+        );
+    }
+
+    #[test]
+    fn a_message_that_mentions_this_account_is_tinted_and_outlined() {
+        let style = mention_style(&Theme::Light);
+        assert!(style.background.is_some(), "no tint");
+        assert!(style.border.width > 0.0, "no outline");
+    }
+
+    #[test]
+    fn a_mention_is_bold() {
+        assert_eq!(mention_font().weight, font::Weight::Bold);
+    }
+
+    #[test]
+    fn a_notice_is_one_quiet_line_with_its_time_and_no_actions() {
+        let area = area_with(vec![notice("s0", "Lace joined")]);
+        assert!(shows(&area, "Lace joined   09:30"), "the notice line is not shown");
+        assert!(!shows(&area, "Lace"), "a notice names its sender on a header");
+        assert!(!shows(&area, ACTIONS_LABEL), "a notice offers an action bar");
+    }
+
+    #[test]
+    fn a_closed_fold_shows_its_summary_and_pressing_it_opens_the_fold() {
+        let area = folded_area(false);
+        let summary = format!("{FOLD_CLOSED} Lace joined, Jana joined");
+        assert!(shows(&area, &summary), "the summary is not shown");
+        assert!(!shows(&area, "Lace joined   09:30"), "a closed fold shows its rows");
+        assert_eq!(
+            click(&area, &summary),
+            vec![Message::Timeline(TimelineMsg::ToggleFold(Arc::from("s0")))]
+        );
+    }
+
+    #[test]
+    fn an_open_fold_shows_its_rows_under_its_summary_until_closed_again() {
+        let mut area = folded_area(true);
+        assert!(shows(&area, &format!("{FOLD_OPEN} Lace joined, Jana joined")));
+        assert!(shows(&area, "Lace joined   09:30"));
+        assert!(shows(&area, "Jana joined   09:30"));
+        area.update(TimelineMsg::ToggleFold(Arc::from("s0")));
+        assert!(!shows(&area, "Jana joined   09:30"), "the fold did not close");
+    }
+
+    #[test]
+    fn a_new_day_is_named_above_its_first_row_and_above_a_fold() {
+        let mut message = row_with("", false);
+        message.quote = None;
+        message.day = Some(Arc::from("Monday 1 January 2024"));
+        assert!(shows(&area_with(vec![message]), "Monday 1 January 2024"));
+
+        let mut area = folded_area(false);
+        let mut vm = area.timeline.clone();
+        let mut rows = vm.rows.to_vec();
+        if let Some(first) = rows.first_mut() {
+            first.day = Some(Arc::from("Tuesday 2 January 2024"));
+        }
+        vm.rows = rows.into();
+        area.show_timeline(&vm);
+        assert!(shows(&area, "Tuesday 2 January 2024"), "a fold's day is not named");
+    }
+
+    fn mention(start: usize, end: usize) -> MentionSpan {
+        MentionSpan {
+            start,
+            end,
+            target: photon_api::drafts::MentionTarget::Room,
+        }
+    }
+
+    #[test]
+    fn a_body_is_cut_into_plain_text_and_mentions() {
+        assert_eq!(
+            mention_runs("hi @Ali and @room!", &[mention(3, 7), mention(12, 17)]),
+            [
+                ("hi ", false),
+                ("@Ali", true),
+                (" and ", false),
+                ("@room", true),
+                ("!", false)
+            ]
+        );
+        assert_eq!(mention_runs("@Ali", &[mention(0, 4)]), [("@Ali", true)]);
+    }
+
+    #[test]
+    fn a_mention_that_does_not_lie_on_the_text_is_left_plain() {
+        assert_eq!(mention_runs("héllo", &[mention(1, 2)]), [("héllo", false)]);
+        assert_eq!(mention_runs("hi", &[mention(1, 9)]), [("hi", false)]);
+        assert_eq!(mention_runs("", &[]), Vec::<(&str, bool)>::new());
     }
 }
