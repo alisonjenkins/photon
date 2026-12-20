@@ -68,8 +68,8 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 35 | Edited mark | `ui/timeline` | API (`edited`) | – | T034 |
 | 36 | Sender avatars | `ui/avatars` | Helper + Port | – | T014, T034 |
 | 37 | Selectable text, copy | `ui/text_select` | Bevy | – | T037 (research R2) |
-| 38 | Links open; matrix.to links open rooms | `ui/links` | Helper (`links`) | – | T017, T037 |
-| 39 | Copy a message's permalink | `ui/links` | Helper (`links`) | – | T017, T037 |
+| 38 | Links open; matrix.to links open rooms | `ui/links` | API (`links`, `LinksApi::classify_link`) | – | T017, T037 |
+| 39 | Copy a message's permalink | `ui/links` | API (`LinksApi::copy_permalink`) | – | T017, T037 |
 | 40 | Message hover bar (react, reply, thread, more) | `ui/timeline` | Bevy | done | T035 |
 | 41 | Sync failure notice on the timeline | `ui/timeline` | API (`failure`) | – | T034 |
 
@@ -121,7 +121,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 |---|---------|-------------|----------|------|------|
 | 74 | Chat folds while a share is watched | `ui/chat_fold` | Bevy | – | T065 |
 | 75 | New messages as cards over the stream | `ui/chat_cards` | Bevy | – | T065 |
-| 76 | Controls step aside when the mouse rests | `ui/watch_idle` | Helper (`watch_calm`) | – | T025, T065 |
+| 76 | Controls step aside when the mouse rests | `ui/watch_idle` | API (`CallApi::watch_activity`, `WatchVm`, T025) | – | T025, T065 |
 | 77 | Zoom into a share (wheel, keys, zoom bar) | `ui/share_zoom`, `call/zoom` | Bevy | – | T066 |
 | 78 | Pop a screen out into its own window | `ui/share_window`, `call/pop_out` | Bevy | – | T067 |
 | 79 | Full screen a watched screen | `ui/share_window` | Bevy | – | T067 |
