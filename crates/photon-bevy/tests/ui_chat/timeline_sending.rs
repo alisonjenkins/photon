@@ -63,15 +63,15 @@ pub fn open(app: &mut App, room_id: &str) {
         room_id: room_id.to_owned(),
     });
     let wanted = room_id.to_owned();
-    // The timeline can show the room a frame before the room counts as open, and what follows
-    // the open room (its reply pill, say) waits for that, so wait for both.
+    // The timeline can fill a frame before the room shows as open; wait for both, so what
+    // follows the open room (its reply, its draft) is shown in the same frame.
     assert!(run_until(app, move |w| {
         let timeline = w.resource::<TimelineState>();
-        let open = matches!(
+        let shown = matches!(
             w.resource::<RoomOpenState>(),
-            RoomOpenState::Open(room) if room.room_id == wanted
+            RoomOpenState::Open(open) if open.room_id == wanted
         );
-        open && timeline.room_id.as_deref() == Some(wanted.as_str()) && !timeline.items.is_empty()
+        shown && timeline.room_id.as_deref() == Some(wanted.as_str()) && !timeline.items.is_empty()
     }));
 }
 
