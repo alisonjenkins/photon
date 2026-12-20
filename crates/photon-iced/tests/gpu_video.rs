@@ -24,14 +24,15 @@ use elementium_codec::video::VideoEncoder;
 use elementium_platform::call_media::{FrameSlot, SlotFrame};
 use elementium_types::media::I420Frame;
 use iced::advanced::renderer::Scale;
+use iced::mouse;
 use iced::wgpu;
-use iced::widget::shader::{Pipeline, Primitive, Viewport};
+use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::{Rectangle, Size};
 use photon_api::frames::{FrameSink, FrameTarget, GpuRefusal, VideoTrack};
 use photon_api::ids::{DeviceId, UserId};
 use photon_core::call::frames::{Rejected, show_frame};
 use photon_gpu_import::decoder_gpu;
-use photon_iced::tile::{TilePipeline, TilePrimitive};
+use photon_iced::tile::{ConnectPipeline, GpuConnector, TilePipeline, TilePrimitive};
 use photon_iced::video::{PictureFormat, VideoFrames};
 
 const WIDTH: u32 = 320;
@@ -106,6 +107,24 @@ fn camera() -> FrameTarget {
         device: DeviceId::new("DEVICE"),
         track: VideoTrack::Camera,
     }
+}
+
+fn screen() -> FrameTarget {
+    FrameTarget {
+        track: VideoTrack::Screen,
+        ..camera()
+    }
+}
+
+/// Run the call area's one-pixel connector for one frame, as iced does before any tile.
+fn connect_like_the_call_area((device, queue): &(wgpu::Device, wgpu::Queue), frames: &VideoFrames) {
+    let connector = GpuConnector::new(frames.gpu().clone());
+    let bounds = Rectangle::new(iced::Point::ORIGIN, Size::new(1.0, 1.0));
+    let primitive =
+        shader::Program::<()>::draw(&connector, &(), mouse::Cursor::Unavailable, bounds);
+    let mut pipeline = ConnectPipeline::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
+    let viewport = Viewport::with_physical_size(Size::new(1, 1), Scale::default());
+    primitive.prepare(&mut pipeline, device, queue, &bounds, &viewport);
 }
 
 /// Decode the flat stream and hand each lent frame to `show`; `None` if this machine cannot.
@@ -245,8 +264,8 @@ fn an_accepted_gpu_stream_is_never_copied_to_memory_and_draws_in_the_right_colou
         return;
     };
     let mut frames = VideoFrames::default();
-    // What the call area's connector does on the first frame iced renders.
-    frames.gpu().connect(&gpu.0, &gpu.1);
+    connect_like_the_call_area(&gpu, &frames);
+    assert!(frames.gpu().is_connected());
     let slot = FrameSlot::default();
     let ran = decode(FRAMES, |frame| {
         assert!(matches!(frame, SlotFrame::Gpu(_)), "a frame was read back");
@@ -286,6 +305,23 @@ fn an_accepted_gpu_stream_is_never_copied_to_memory_and_draws_in_the_right_colou
         }
     }
 
+    // A second track keeps its own texture beside the camera's.
+    let screen_slot = FrameSlot::default();
+    decode(1, |frame| {
+        show_frame(&mut frames, &screen(), &screen_slot, frame).expect("iced imports the lease");
+    })
+    .expect("the stream decoded above");
+    let camera_texture = frames
+        .gpu()
+        .texture(&camera())
+        .expect("the camera's texture");
+    let screen_texture = frames
+        .gpu()
+        .texture(&screen())
+        .expect("the screen's texture");
+    assert_ne!(camera_texture, screen_texture);
+
     frames.clear(&camera());
     assert!(frames.gpu().texture(&camera()).is_none());
+    assert!(frames.gpu().texture(&screen()).is_some());
 }
