@@ -63,7 +63,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 30 | Who is typing | `ui/typing` | API | – | T034 |
 | 31 | Arrival rise and channel-switch fade | `ui/timeline/arrive` | Bevy | – | look pass T093 (not in parity) |
 | 32 | Mention highlight in messages | `ui/timeline` | API (`mentions_me`) | – | T034 |
-| 33 | Quoted reply line | `ui/reply` | API (`quote`) + Helper (`reply_label`) | – | T016, T035 |
+| 33 | Quoted reply line | `ui/reply` | API (`quote`, `DraftsApi::reply_to`) | – | T016, T035 |
 | 34 | Reaction chips, press to toggle | `ui/timeline` | API | done | T035 |
 | 35 | Edited mark | `ui/timeline` | API (`edited`) | – | T034 |
 | 36 | Sender avatars | `ui/avatars` | Helper + Port | – | T014, T034 |

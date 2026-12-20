@@ -135,6 +135,17 @@ impl SessionApi for Gui {
     fn poll_session_ended(&self, _: Session<SignedIn>) -> SessionPoll {
         unimplemented!()
     }
+    fn sign_out_card(&self) -> &photon_api::Observable<Option<photon_api::session::SignOutVm>> {
+        unimplemented!()
+    }
+    fn ask_sign_out(&self) {}
+    fn keep_session(&self) {}
+    fn confirm_sign_out(&self, _: std::time::Duration) -> photon_api::session::SignOutStep {
+        photon_api::session::SignOutStep::Idle
+    }
+    fn poll_sign_out(&self, _: std::time::Duration) -> photon_api::session::SignOutStep {
+        photon_api::session::SignOutStep::Idle
+    }
 }
 
 impl EncryptionApi for Gui {
@@ -349,6 +360,18 @@ impl DraftsApi for Gui {
         unimplemented!()
     }
     fn outgoing(&self, _: &photon_api::DraftId) -> Option<photon_api::timeline::OutgoingMessage> {
+        unimplemented!()
+    }
+    fn reply_to(&self, _: &photon_api::DraftId, _: &photon_api::EventId) -> Option<photon_api::drafts::ReplyVm> {
+        unimplemented!()
+    }
+    fn reply(&self, _: &photon_api::DraftId) -> Option<photon_api::drafts::ReplyVm> {
+        unimplemented!()
+    }
+    fn cancel_reply(&self, _: &photon_api::DraftId) {
+        unimplemented!()
+    }
+    fn reply_sent(&self, _: &photon_api::DraftId, _: &photon_api::EventId) {
         unimplemented!()
     }
 }
