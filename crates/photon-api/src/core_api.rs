@@ -12,6 +12,7 @@ use crate::events::EventsApi;
 use crate::keymap::KeymapApi;
 use crate::links::LinksApi;
 use crate::media::MediaApi;
+use crate::members::MembersApi;
 use crate::navigation::NavigationApi;
 use crate::profiles::ProfilesApi;
 use crate::rooms::RoomsApi;
@@ -53,6 +54,7 @@ pub trait PhotonCore:
     + MediaApi
     + EventsApi
     + ProfilesApi
+    + MembersApi
     + VaultApi
     + LinksApi
     + SyncApi
@@ -76,6 +78,7 @@ impl<T> PhotonCore for T where
         + MediaApi
         + EventsApi
         + ProfilesApi
+        + MembersApi
         + VaultApi
         + LinksApi
         + SyncApi
@@ -452,6 +455,16 @@ mod tests {
         }
     }
     impl SoundsApi for Fake {}
+    impl MembersApi for Fake {
+        fn members(&self) -> &crate::Observable<Option<crate::members::MembersVm>> {
+            unimplemented!()
+        }
+        fn open_members(&self, _: &Session<SignedIn>, _: RoomId) -> Option<BoxFuture<()>> {
+            None
+        }
+        fn close_members(&self) {}
+    }
+
     impl ProfilesApi for Fake {
         fn profile_card(&self) -> &crate::Observable<Option<crate::profiles::ProfileCardVm>> {
             unimplemented!()
@@ -471,6 +484,9 @@ mod tests {
             _: crate::profiles::ProfileEdit,
         ) -> BoxFuture<Result<(), crate::profiles::ProfileSaveFailure>> {
             Box::pin(async { Ok(()) })
+        }
+        fn presence_refresh(&self) -> Option<BoxFuture<()>> {
+            None
         }
         fn my_presence(&self) -> &crate::Observable<crate::profiles::MyPresenceVm> {
             unimplemented!()

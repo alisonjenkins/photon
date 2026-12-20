@@ -45,8 +45,8 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 17 | Accept or decline an invite | `ui/invite` | API | – | T033 |
 | 18 | Create a room dialog | `ui/create_room` | API | – | T033 |
 | 19 | Start a DM dialog | `ui/start_dm` | API | – | T033 |
-| 20 | Resize panels, hide the room list | `ui/panel_sizes` | Bevy | – | T061 |
-| 21 | Narrow and portrait layouts, rooms drawer | `ui/layout`, `ui/fit` | Bevy | – | T061 |
+| 20 | Resize panels, hide the room list | `ui/panel_sizes` | Bevy | done | T061 |
+| 21 | Narrow and portrait layouts, rooms drawer | `ui/layout`, `ui/fit` | Bevy | done | T061 |
 
 ## Timeline
 
@@ -110,7 +110,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 67 | "X is sharing, Watch" prompt | `share/panel` | API (`SharePromptVm`) | – | T056 |
 | 68 | Share a screen or window (portal) | `share/*` | API + `photon-native` | – | T056 |
 | 69 | Share audio and follow the active tab | `ui/call_bar` | API | – | T056 |
-| 70 | Share from OBS (WHIP) | `obs/*` | API + Helper (`obs`) + Platform | – | T023, T057 |
+| 70 | Share from OBS (WHIP) | `obs/*` | API (`CallVm::obs_endpoint`) + `photon-native::obs` | part (drawn over the fake; the real provider comes with T029's wiring) | T023, T057 |
 | 71 | What's-being-shared indicator | `share/indicator` | API (`ShareVm`) | – | T056 |
 | 72 | Notice for media that cannot be shown | `call/unsupported` | Bevy | – | T024, T053 |
 | 73 | Call presence for the open room | `call/presence` | Helper (`call`) | – | T024, T051 |

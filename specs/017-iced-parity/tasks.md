@@ -99,12 +99,12 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [ ] T054 [P] [US3] Grid and focused (speaker) views (row 65)
 - [ ] T055 [P] [US3] Tile menu: per-person volume, mute for me (row 66)
 - [ ] T056 [US3] Share prompt ("X is sharing, Watch"), start and stop a screen share, share audio and follow tab, what's-being-shared indicator (rows 67, 68, 69, 71)
-- [ ] T057 [P] [US3] Share from OBS (row 70)
+- [X] T057 [P] [US3] Share from OBS (row 70): call-bar button and where-to-point line; a real OBS check waits for ali-desktop
 - [ ] T058 [US2] [US3] **Dogfood parity check**, not a PR: the exploratory checklist's chat and call sections on iced with Alison's account on ali-desktop, a call with Element Call and one with Bevy, and the SC-005 measurements; results posted; this is a checkpoint, not the switch (Alison, 2026-12-18: switch only at full parity)
 
 ## Phase 6: Layout (part of parity)
 
-- [ ] T061 [P] [US2] Resizable panels, hide the room list, narrow and portrait layouts with the rooms drawer (rows 20, 21)
+- [x] T061 [P] [US2] Resizable panels, hide the room list, narrow and portrait layouts with the rooms drawer (rows 20, 21)
 
 ## Phase 7: Watch party (US5)
 
