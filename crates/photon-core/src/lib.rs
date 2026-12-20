@@ -31,6 +31,7 @@ pub mod present;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+mod members;
 pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
@@ -76,6 +77,7 @@ use photon_api::drafts::{
 };
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
+use photon_api::members::{MembersApi, MembersVm};
 use photon_api::profiles::{
     MyPresenceVm, PresenceChoice, ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi,
 };
@@ -139,6 +141,7 @@ pub struct Core<P> {
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     profiles: Arc<profiles::ProfilesShared>,
+    members: Arc<members::MembersShared>,
     presence: Arc<presence::PresenceShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
@@ -196,6 +199,7 @@ impl<P> Core<P> {
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
+            members: Arc::new(members::MembersShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
             events,
             account,
@@ -731,6 +735,36 @@ impl<P> SettingsApi for Core<P> {
     }
 }
 impl<P> SoundsApi for Core<P> {}
+impl<P: RoomsPort> MembersApi for Core<P> {
+    fn members(&self) -> &Observable<Option<MembersVm>> {
+        self.members.vm()
+    }
+
+    #[tracing::instrument(name = "members.open", skip_all)]
+    fn open_members(
+        &self,
+        session: &Session<SignedIn>,
+        room: RoomId,
+    ) -> Option<BoxFuture<()>> {
+        let read = self.port.room_members(room.as_str().to_owned());
+        let generation = self.members.open(room);
+        let own = session.user().user_id.clone();
+        let shared = Arc::clone(&self.members);
+        Some(Box::pin(
+            async move {
+                let answer = read.await;
+                shared.arrived(generation, answer, &own);
+            }
+            .instrument(tracing::info_span!("members.read")),
+        ))
+    }
+
+    #[tracing::instrument(name = "members.close", skip_all)]
+    fn close_members(&self) {
+        self.members.close();
+    }
+}
+
 impl<P: ProfilesPort> ProfilesApi for Core<P> {
     fn profile_card(&self) -> &Observable<Option<ProfileCardVm>> {
         self.profiles.vm()

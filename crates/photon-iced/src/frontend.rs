@@ -7,8 +7,9 @@ use iced::Widget as _;
 use iced::widget::column;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
-    CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView, ProfileView,
-    RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
+    CallView, ComposerView, EncryptionView, KeymapView, MembersView, NotYetBuilt, NotificationView,
+    ProfileView, RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView,
+    Unsupported,
 };
 use photon_api::strings::StringsApi;
 use photon_api::{Frontend, RoomId};
@@ -56,6 +57,7 @@ pub struct IcedFrontend {
     open_room: Option<RoomId>,
     keymap: Unbuilt,
     profile: ProfileArea,
+    members: Unbuilt,
     /// The composer's @mention list; part of the composer, so no area of its own.
     mentions: MentionPicker,
 }
@@ -80,6 +82,7 @@ impl IcedFrontend {
             notifications: NoticesArea,
             keymap: Unbuilt::default(),
             profile: ProfileArea::default(),
+            members: Unbuilt::default(),
             mentions: MentionPicker::default(),
             open_room: None,
         }
@@ -129,6 +132,10 @@ impl IcedFrontend {
             (
                 "Profile",
                 <<Self as Frontend>::Profile as ProfileView>::SUPPORTED,
+            ),
+            (
+                "Members",
+                <<Self as Frontend>::Members as MembersView>::SUPPORTED,
             ),
         ]
         .into_iter()
@@ -310,6 +317,7 @@ impl Frontend for IcedFrontend {
     type Notifications = NoticesArea;
     type Keymap = Unbuilt;
     type Profile = ProfileArea;
+    type Members = Unbuilt;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -353,6 +361,10 @@ impl Frontend for IcedFrontend {
 
     fn profile(&mut self) -> &mut Self::Profile {
         &mut self.profile
+    }
+
+    fn members(&mut self) -> &mut Self::Members {
+        &mut self.members
     }
 
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
