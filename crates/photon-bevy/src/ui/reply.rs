@@ -87,6 +87,15 @@ fn replying_room<'a>(open: &'a RoomOpenState, thread: &ThreadState) -> Option<&'
     }
 }
 
+/// The room whose draft the composer shows, open or still opening, when no thread is open:
+/// its reply shows with the draft's text, before the room has finished opening.
+fn shown_room<'a>(open: &'a RoomOpenState, thread: &ThreadState) -> Option<&'a str> {
+    match open {
+        RoomOpenState::Opening { room_id } if thread.open.is_none() => Some(room_id),
+        _ => replying_room(open, thread),
+    }
+}
+
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 #[tracing::instrument(name = "reply.start", skip_all)]
@@ -146,7 +155,7 @@ fn mirror_reply(
     thread: Res<ThreadState>,
     mut draft: ResMut<ReplyDraft>,
 ) {
-    let shown = client.zip(replying_room(&open, &thread)).and_then(|(client, room)| {
+    let shown = client.zip(shown_room(&open, &thread)).and_then(|(client, room)| {
         let core = client.core();
         let reply = core.reply(&core.composer_draft_id(room, None))?;
         Some(mirrored(room, &reply))

@@ -2,7 +2,7 @@
 //! call at a time, the controls, and leaving.
 
 use super::{Contract, Failures, expect_eq};
-use crate::RoomId;
+use crate::{Millis, RoomId};
 use crate::calls::{CallApi, CallFailure, CallStatus};
 use crate::session::{BoxFuture, Session, SignedIn};
 
@@ -42,6 +42,75 @@ fn suite<C: CallSubject>() -> Contract<C> {
         .check("a_second_join_is_busy", second_join_is_busy)
         .check("the_controls_show_in_the_view_model", controls_show)
         .check("leave_goes_idle_and_allows_a_new_join", leave_goes_idle)
+        .check(
+            "watch_controls_calm_once_the_mouse_rests",
+            watch_calms_after_rest,
+        )
+        .check("input_brings_the_watch_controls_back", watch_input_wakes)
+        .check("out_of_a_watch_party_nothing_calms", watch_off_never_calm)
+}
+
+/// When the watch party in these checks starts.
+const START: Millis = Millis(1_000);
+
+/// `ms` after [`START`].
+const fn after(ms: u64) -> Millis {
+    Millis(START.0.saturating_add(ms))
+}
+
+/// The rest a watch party waits for, as the core answers when it starts.
+fn calm_after<C: CallSubject>(subject: &C) -> Result<Millis, String> {
+    subject
+        .watch_activity(true, false, START)
+        .ok_or_else(|| "a watch party that just started gave no time to hide".to_owned())
+}
+
+fn watch_calms_after_rest<C: CallSubject>(subject: &C) -> Result<(), String> {
+    let wait = calm_after(subject)?;
+    expect_eq("calm at the start", &subject.watch().snapshot().calm, &false)?;
+    let almost = after(wait.0.saturating_sub(1));
+    expect_eq(
+        "time left just before",
+        &subject.watch_activity(true, false, almost),
+        &Some(Millis(1)),
+    )?;
+    expect_eq("calm just before", &subject.watch().snapshot().calm, &false)?;
+    expect_eq(
+        "time left once due",
+        &subject.watch_activity(true, false, after(wait.0)),
+        &None,
+    )?;
+    expect_eq("calm once due", &subject.watch().snapshot().calm, &true)
+}
+
+fn watch_input_wakes<C: CallSubject>(subject: &C) -> Result<(), String> {
+    let wait = calm_after(subject)?;
+    let due = after(wait.0);
+    subject.watch_activity(true, false, due);
+    expect_eq("calm", &subject.watch().snapshot().calm, &true)?;
+    expect_eq(
+        "time left after input",
+        &subject.watch_activity(true, true, due),
+        &Some(wait),
+    )?;
+    expect_eq("calm after input", &subject.watch().snapshot().calm, &false)
+}
+
+fn watch_off_never_calm<C: CallSubject>(subject: &C) -> Result<(), String> {
+    expect_eq(
+        "time left",
+        &subject.watch_activity(false, false, Millis(1_000_000)),
+        &None,
+    )?;
+    expect_eq("calm", &subject.watch().snapshot().calm, &false)?;
+    let wait = calm_after(subject)?;
+    subject.watch_activity(true, false, after(wait.0));
+    subject.watch_activity(false, false, after(wait.0.saturating_add(1)));
+    expect_eq(
+        "calm after the party ended",
+        &subject.watch().snapshot().calm,
+        &false,
+    )
 }
 
 fn starts_idle<C: CallSubject>(subject: &C) -> Result<(), String> {
