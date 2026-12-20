@@ -18,6 +18,7 @@ mod events;
 pub mod file_uri;
 pub mod keymap;
 pub mod links;
+pub mod local_time;
 pub mod media;
 mod members;
 mod mentions;

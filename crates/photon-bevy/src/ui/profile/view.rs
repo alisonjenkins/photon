@@ -106,8 +106,8 @@ pub fn lines(card: &ProfileCardVm) -> Vec<Line> {
         lines.push(line(LineStyle::Heading, "About me"));
         lines.push(line(LineStyle::Body, &**about));
     }
-    if let Some(zone) = &card.time_zone {
-        lines.push(line(LineStyle::Body, format!("Time zone: {zone}")));
+    if let Some(time) = card.time_line() {
+        lines.push(line(LineStyle::Body, time));
     }
     if !card.mutual_rooms.is_empty() {
         lines.push(line(LineStyle::Heading, "Rooms in common"));

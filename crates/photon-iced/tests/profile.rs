@@ -42,7 +42,7 @@ fn clicking_a_senders_name_opens_their_filled_in_card() {
         "Close profile",
         "@bob:example.org",
         "Likes trains",
-        "Time zone: Europe/London",
+        "Local time: 13:34 (Europe/London)",
     ] {
         assert!(shows(&shell, words), "the card does not show {words:?}");
     }
