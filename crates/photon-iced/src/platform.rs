@@ -1,0 +1,133 @@
+//! The core over the user's real account, wired the way every native front end wires it
+//! (spec 017, T029).
+//!
+//! [`photon_native::wire`] makes the real client over the system keyring and the default
+//! store, with the notifier, sound player, network watch and call builder around it. This
+//! module hands those to the iced side: the notifier and sound player go into the shell's
+//! [`Alerts`] (whose click handler the notifier was made with), the call builder runs each call
+//! on the executor, and the network watch restarts sync and reconnects the call after the
+//! host's network changes. Nothing here opens the keyring, the sound output or the
+//! notification service: each starts on first use.
+
+use std::sync::Arc;
+
+use elementium_platform::BoxAny;
+use photon_api::session::{Session, SignedOut};
+use photon_core::Core;
+use photon_core::client_port::RealPort;
+use photon_core::runtime::Executor;
+use photon_core::session_meta::SessionMetaFile;
+use photon_native::wire::{Options, WireError, Wired};
+
+use crate::alerts::Alerts;
+
+/// The core over the real client.
+pub type RealCore = Core<RealPort>;
+
+/// The real account, ready for the first shell.
+pub struct RealAccount {
+    pub core: Arc<RealCore>,
+    /// The session the first shell restores.
+    pub signed_out: Session<SignedOut>,
+    /// The desktop's notifier and sound player, for [`Shell::with_alerts`].
+    ///
+    /// [`Shell::with_alerts`]: crate::shell::Shell::with_alerts
+    pub alerts: Alerts,
+    /// Keeps the network watch running; `None` where the platform refused it.
+    network: Option<BoxAny>,
+}
+
+impl std::fmt::Debug for RealAccount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RealAccount")
+            .field("alerts", &self.alerts)
+            .field("network", &self.network.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl RealAccount {
+    /// Whether the host's network is watched, so a change reconnects at once.
+    #[must_use]
+    pub const fn follows_network(&self) -> bool {
+        self.network.is_some()
+    }
+}
+
+/// The real account over the system keyring and the default store; calls and the network
+/// watch run on `executor`.
+///
+/// # Errors
+/// [`WireError`] when the platform has no data directory or another Photon has the store.
+#[tracing::instrument(name = "iced.real_account", skip_all)]
+pub fn open(executor: &Executor) -> Result<RealAccount, WireError> {
+    let alerts = Alerts::default();
+    let wired = photon_native::wire::wire(options(&alerts, None))?;
+    Ok(assemble(wired, alerts, executor))
+}
+
+/// [`open`] over a private store and session file, with the encrypted secrets file under
+/// `passphrase` instead of the keyring, so a test touches nothing of the user's.
+///
+/// # Errors
+/// [`WireError::Store`] when another Photon has the store.
+pub fn open_at(
+    passphrase: String,
+    store: std::path::PathBuf,
+    session_file: Option<SessionMetaFile>,
+    executor: &Executor,
+) -> Result<RealAccount, WireError> {
+    let alerts = Alerts::default();
+    let wired =
+        photon_native::wire::wire_at(options(&alerts, Some(passphrase)), store, session_file)?;
+    Ok(assemble(wired, alerts, executor))
+}
+
+fn options(alerts: &Alerts, secret_passphrase: Option<String>) -> Options {
+    Options {
+        secret_passphrase,
+        // A click opens the room on the shell's next wake.
+        on_notification_click: alerts.on_click(),
+    }
+}
+
+fn assemble(wired: Wired, alerts: Alerts, executor: &Executor) -> RealAccount {
+    let Wired {
+        port,
+        secrets: _,
+        sounds,
+        notifier,
+        network,
+        calls,
+    } = wired;
+    let alerts = alerts.with_back_ends(Some(notifier), Some(sounds));
+    let (core, signed_out) = Core::new(port);
+    // Save and Open put files in Downloads and open them with the desktop's app.
+    core.use_downloads(
+        photon_native::files::downloads_dir(),
+        Arc::new(photon_native::files::open_with_desktop),
+    );
+    let core = Arc::new(core);
+    let spawner = executor.spawner();
+    core.calls()
+        .wire(Arc::new(calls), Arc::new(move |task| spawner.spawn(task)));
+    let settled_core = Arc::clone(&core);
+    let network = photon_native::network::follow(
+        &*network,
+        Arc::new(move || settled_core.network_settled()),
+    )
+    .map(|following| {
+        executor.spawn(following.task);
+        following.guard
+    });
+    tracing::info!(
+        network = network.is_some(),
+        "the real account is wired; restoring its saved session"
+    );
+    RealAccount {
+        core,
+        signed_out,
+        alerts,
+        network,
+    }
+}

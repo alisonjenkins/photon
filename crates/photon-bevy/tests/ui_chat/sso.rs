@@ -181,7 +181,8 @@ pub fn another_room_does_not_show_the_reply() {
 
     open(&mut app, "!b:example.org");
 
-    assert_eq!(draft(&app), None);
+    // The reply pill follows the open room a frame after the timeline does.
+    assert!(run_until(&mut app, |w| w.resource::<ReplyDraft>().0.is_none()));
 }
 
 #[test]
@@ -193,7 +194,12 @@ pub fn coming_back_to_a_room_shows_its_reply_again() {
 
     open(&mut app, "!a:example.org");
 
-    assert_eq!(draft(&app).map(|reply| reply.event_id), Some("$1".to_owned()));
+    // The reply pill follows the open room a frame after the timeline does.
+    assert!(run_until(&mut app, |w| w
+        .resource::<ReplyDraft>()
+        .0
+        .as_ref()
+        .is_some_and(|reply| reply.event_id == "$1")));
 }
 
 #[test]

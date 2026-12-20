@@ -24,6 +24,8 @@ pub mod media;
 pub mod members;
 pub mod mentions;
 pub mod panels;
+#[cfg(all(feature = "bin", target_os = "linux"))]
+pub mod platform;
 pub mod profile;
 pub mod rail;
 pub mod room_list;

@@ -1,4 +1,5 @@
-//! The iced spike over the real core, on the in-memory back-end or a test account.
+//! Photon on iced over the real core: the user's account by default, or the in-memory back-end
+//! or a test account when asked.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -6,6 +7,7 @@ use std::sync::Arc;
 use iced::{Subscription, Task};
 use photon_api::PhotonCore;
 use photon_api::session::{Session, SignedOut};
+use photon_iced::alerts::Alerts;
 use photon_iced::launch::{Backend, Launch};
 use photon_iced::shell::{Handoff, Message, Shell};
 
@@ -21,8 +23,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    tracing::info!(backend = ?launch.backend, exit_after = ?launch.exit_after, "starting the iced spike");
+    tracing::info!(backend = ?launch.backend, exit_after = ?launch.exit_after, "starting photon-iced");
     match launch.backend {
+        Backend::Real => real(&launch),
         Backend::InMemory => in_memory(&launch),
         Backend::TestAccount => test_account(&launch),
     }
@@ -35,9 +38,50 @@ fn in_memory(launch: &Launch) -> ExitCode {
 
     let (core, signed_out) = Core::new(FakePort::new(FakeClient::new()));
     use_downloads(&core);
-    run(launch, Arc::new(core), signed_out, |core, session| {
-        (Shell::new(core, session), Task::none())
-    })
+    run(
+        launch,
+        Arc::new(core),
+        signed_out,
+        Alerts::default(),
+        |core, session| (Shell::new(core, session), Task::none()),
+    )
+}
+
+/// The user's account: the saved session restored from the keyring, or the sign-in screen.
+#[cfg(target_os = "linux")]
+fn real(launch: &Launch) -> ExitCode {
+    // Runs calls and the network watch; it outlives the window.
+    let executor = match photon_core::runtime::Executor::new() {
+        Ok(executor) => executor,
+        Err(error) => {
+            eprintln!("photon-iced: the async runtime did not start: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match photon_iced::platform::open(&executor) {
+        Ok(account) => {
+            tracing::info!(?account, "opened the real account");
+            let photon_iced::platform::RealAccount {
+                core,
+                signed_out,
+                alerts,
+                ..
+            } = account;
+            run(launch, core, signed_out, alerts, Shell::restoring)
+        }
+        Err(error) => {
+            eprintln!("photon-iced: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn real(_: &Launch) -> ExitCode {
+    eprintln!(
+        "photon-iced: this platform has no native back-end yet; pass --fake for the in-memory one"
+    );
+    ExitCode::from(2)
 }
 
 #[cfg(not(feature = "fake"))]
@@ -51,7 +95,13 @@ fn test_account(launch: &Launch) -> ExitCode {
     match photon_iced::test_account::core() {
         Ok((core, signed_out)) => {
             use_downloads(&core);
-            run(launch, Arc::new(core), signed_out, Shell::restoring)
+            run(
+                launch,
+                Arc::new(core),
+                signed_out,
+                Alerts::default(),
+                Shell::restoring,
+            )
         }
         Err(error) => {
             eprintln!("photon-iced: {error}");
@@ -111,15 +161,17 @@ fn with_saved_panels<C: PhotonCore>(shell: Shell<C>) -> Shell<C> {
     )
 }
 
-/// Open the window over `core`; `first` builds the first shell from the signed-out session.
+/// Open the window over `core`; `first` builds the first shell from the signed-out session,
+/// and it shows notices and plays sounds through `alerts`.
 #[cfg_attr(
-    not(any(feature = "fake", feature = "test-account")),
+    not(any(feature = "fake", feature = "test-account", target_os = "linux")),
     allow(dead_code, reason = "a build with no back-end never opens the window")
 )]
 fn run<C>(
     launch: &Launch,
     core: Arc<C>,
     signed_out: Session<SignedOut>,
+    alerts: Alerts,
     first: FirstShell<C>,
 ) -> ExitCode
 where
@@ -127,6 +179,7 @@ where
 {
     // iced boots the app once; the session goes to that first shell.
     let signed_out = Handoff::new(signed_out);
+    let alerts = Handoff::new(alerts);
     let exit_after = launch.exit_after;
     let result = iced::application(
         move || {
@@ -134,12 +187,16 @@ where
                 || (Shell::without_session(Arc::clone(&core)), Task::none()),
                 |session| first(Arc::clone(&core), session),
             );
-            (with_saved_panels(shell), task)
+            let shell = with_saved_panels(shell);
+            match alerts.take() {
+                Some(alerts) => (shell.with_alerts(alerts), task),
+                None => (shell, task),
+            }
         },
         Shell::update,
         Shell::view,
     )
-    .title("Photon (iced spike)")
+    .title("Photon (iced)")
     .subscription(move |shell| {
         let wakes = shell.subscription();
         match exit_after {

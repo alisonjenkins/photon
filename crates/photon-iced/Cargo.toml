@@ -79,9 +79,17 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 # The Downloads folder the save tests write to.
 tempfile = "3"
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# A private store for the real account's wiring test.
+tempfile = "3"
+
 [[test]]
 name = "action_coverage"
 required-features = ["fake"]
+
+[[test]]
+name = "platform"
+required-features = ["bin"]
 
 [lints]
 workspace = true
