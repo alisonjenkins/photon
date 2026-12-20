@@ -33,7 +33,7 @@ pub mod profile_book;
 mod profiles;
 pub mod rail;
 pub mod recent_emoji;
-pub mod reply_label;
+pub mod replies;
 pub mod room_label;
 pub mod room_panel;
 pub mod room_step;
@@ -72,6 +72,7 @@ use photon_api::calls::{
 };
 use photon_api::drafts::{
     DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionTarget, MentionsVm,
+    ReplyVm,
 };
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
@@ -136,6 +137,7 @@ pub struct Core<P> {
     rooms: Arc<RoomsShared>,
     sync: Arc<sync::SyncShared>,
     drafts: DraftStore,
+    replies: replies::ReplyStore,
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     profiles: Arc<profiles::ProfilesShared>,
@@ -192,6 +194,7 @@ impl<P> Core<P> {
             rooms: Arc::new(RoomsShared::new()),
             sync: Arc::new(sync::SyncShared::new()),
             drafts: DraftStore::default(),
+            replies: replies::ReplyStore::default(),
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
@@ -520,7 +523,32 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
 
     fn outgoing(&self, id: &DraftId) -> Option<OutgoingMessage> {
         let text = self.drafts.get(id).text;
-        drafts::outgoing(id, &text, self.mentions.outgoing(id, &text))
+        let mut message = drafts::outgoing(id, &text, self.mentions.outgoing(id, &text))?;
+        message.in_reply_to = self.replies.get(id).map(|reply| reply.event);
+        Some(message)
+    }
+
+    #[tracing::instrument(name = "drafts.reply_to", skip_all)]
+    fn reply_to(&self, id: &DraftId, event: &EventId) -> Option<ReplyVm> {
+        let Some(reply) = replies::reply_in(&self.timeline.vm().snapshot(), id, event) else {
+            tracing::warn!(%event, "reply asked for a message not shown");
+            return None;
+        };
+        self.replies.set(id, reply.clone());
+        Some(reply)
+    }
+
+    fn reply(&self, id: &DraftId) -> Option<ReplyVm> {
+        self.replies.get(id)
+    }
+
+    #[tracing::instrument(name = "drafts.cancel_reply", skip_all)]
+    fn cancel_reply(&self, id: &DraftId) {
+        self.replies.cancel(id);
+    }
+
+    fn reply_sent(&self, id: &DraftId, answered: &EventId) {
+        self.replies.sent(id, answered);
     }
 }
 impl<P: RoomsPort> LinksApi for Core<P> {

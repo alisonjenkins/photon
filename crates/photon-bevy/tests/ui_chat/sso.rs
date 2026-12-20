@@ -173,7 +173,7 @@ pub fn the_close_button_drops_the_reply_and_a_plain_message_follows() {
 }
 
 #[test]
-pub fn moving_to_another_room_drops_the_reply() {
+pub fn another_room_does_not_show_the_reply() {
     let mut app = signed_in_app(&chatty());
     open(&mut app, "!a:example.org");
     ask_to_reply(&mut app, "$1");
@@ -182,6 +182,18 @@ pub fn moving_to_another_room_drops_the_reply() {
     open(&mut app, "!b:example.org");
 
     assert_eq!(draft(&app), None);
+}
+
+#[test]
+pub fn coming_back_to_a_room_shows_its_reply_again() {
+    let mut app = signed_in_app(&chatty());
+    open(&mut app, "!a:example.org");
+    ask_to_reply(&mut app, "$1");
+    open(&mut app, "!b:example.org");
+
+    open(&mut app, "!a:example.org");
+
+    assert_eq!(draft(&app).map(|reply| reply.event_id), Some("$1".to_owned()));
 }
 
 #[test]
