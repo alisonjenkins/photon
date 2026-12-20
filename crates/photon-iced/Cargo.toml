@@ -72,9 +72,17 @@ elementium-client = { path = "../elementium-client", features = ["fake"] }
 # Builds pictures and GPU leases for the call area's frame sink.
 elementium-types = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# A private store for the real account's wiring test.
+tempfile = "3"
+
 [[test]]
 name = "action_coverage"
 required-features = ["fake"]
+
+[[test]]
+name = "platform"
+required-features = ["bin"]
 
 [lints]
 workspace = true

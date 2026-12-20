@@ -302,6 +302,14 @@ mod through_the_call_service {
         }
     }
 
+    #[test]
+    fn the_service_says_whether_it_has_a_presence_feed() {
+        let shared = Arc::new(CallShared::new());
+        assert!(!shared.watches_presence());
+        shared.watch_presence(Arc::new(ScriptedState::default()));
+        assert!(shared.watches_presence());
+    }
+
     #[tokio::test(start_paused = true)]
     async fn the_open_rooms_count_is_on_the_call_view_model() {
         let feed = ScriptedState::default();

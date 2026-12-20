@@ -4,102 +4,192 @@
 //! when one changes. The shell turns that hook into a [`Message::CoreChanged`], copies every
 //! view-model that moved into the [`IcedFrontend`], and `view()` draws what the frontend holds.
 
-use iced::Widget as _;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::{Duration, Instant};
+// One item per `use` line, not brace groups: rustfmt re-wraps a whole group when one name
+// is added, so two lanes adding imports here used to collide. Add a line in sorted order.
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::sync::PoisonError;
+use std::time::Duration;
+use std::time::Instant;
 
 use elementium_platform::ui_wake;
-use iced::widget::{column, text};
-use iced::{Element, Subscription, Task};
-use photon_api::calls::{Call, Idle, JoinFailed, Joined};
+use iced::Element;
+use iced::Subscription;
+use iced::Task;
+use iced::Widget as _;
+use iced::widget::column;
+use iced::widget::text;
+use photon_api::DraftId;
+use photon_api::EventId;
+use photon_api::Millis;
+use photon_api::PhotonCore;
+use photon_api::RoomId;
+use photon_api::UserId;
+use photon_api::calls::Call;
+use photon_api::calls::Idle;
+use photon_api::calls::JoinFailed;
+use photon_api::calls::Joined;
 use photon_api::capabilities::CanEdit;
-use photon_api::encryption::direct_person;
-use photon_api::events::{Event, EventSink, Surface};
-use photon_api::frontend::{
-    CallView, ComposerView, EncryptionView, KeymapView, MembersView, NotYetBuilt, ProfileView,
-    Reason, RoomListView, SettingsView, SignInView, TimelineView,
-};
-use photon_api::keymap::Action;
-use photon_api::rooms::{RoomOpenState, RoomsFailure};
-use photon_api::session::{
-    Session, SessionSlot, SignInFailed, SignOutStage, SignOutStep, SignedIn, SignedOut,
-    SignedOutAgain,
-};
+use photon_api::events::Event;
+use photon_api::events::EventSink;
+use photon_api::events::Surface;
+use photon_api::frontend::ComposerView;
+use photon_api::frontend::NotYetBuilt;
+use photon_api::frontend::Reason;
+use photon_api::navigation::RailEntry;
+use photon_api::rooms::RoomsFailure;
+use photon_api::session::Session;
+use photon_api::session::SessionSlot;
+use photon_api::session::SignInFailed;
+use photon_api::session::SignedIn;
+use photon_api::session::SignedOut;
+use photon_api::session::SignedOutAgain;
 use photon_api::timeline::TimelineError;
 use photon_api::vault::VaultSlot;
-use photon_api::{DraftId, EventId, Frontend, Millis, PhotonCore, RoomId, UserId};
 
 use crate::IcedFrontend;
 use crate::alerts::Alerts;
 use crate::call_bar::CallBarMsg;
-use crate::cards::{self, CardsMsg};
-use crate::composer::{self, ComposerMsg, Editing, Reply};
+use crate::cards;
+use crate::cards::CardsMsg;
+use crate::composer;
+use crate::composer::ComposerMsg;
+use crate::composer::Editing;
 use crate::device_picker::DevicePickerMsg;
-use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
-use crate::encryption::{EncryptionMsg, EncryptionRequest};
-use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT};
+use crate::dialogs::DialogMsg;
+use crate::dialogs::NAME_FIELD;
+use crate::dialogs::Request;
+use crate::dialogs::USER_FIELD;
+use crate::encryption::EncryptionMsg;
+use crate::encryption::EncryptionRequest;
+use crate::events::Inbox;
+use crate::events::SAVE_DIAGNOSTICS_NOT_BUILT;
 use crate::mentions::MentionMsg;
-use crate::panels::{self, PanelMsg};
+use crate::panels;
+use crate::panels::PanelMsg;
 use crate::profile::ProfileMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
-use crate::shortcuts::{Pressed, ShortcutsMsg};
+use crate::share_zoom::ZoomMsg;
+use crate::share_zoom::zoom_key;
+use crate::shortcuts::Pressed;
+use crate::shortcuts::ShortcutsMsg;
 use crate::sign_in::Field;
 use crate::sign_out::SignOutMsg;
-use crate::stage::{StageMsg, VolumeChange};
-use crate::timeline::{TimelineMsg, TimelineRequest};
-use crate::vault_gate::{GateArea, GateMsg};
+use crate::stage::StageMsg;
+use crate::stage::VolumeChange;
+use crate::timeline::TimelineMsg;
+use crate::timeline::TimelineRequest;
+use crate::vault_gate::GateArea;
+use crate::vault_gate::GateMsg;
+
+mod members;
+mod refresh;
+mod shortcuts;
+mod sign_out;
+mod zoom;
+
+use refresh::Shown;
+use sign_out::SignOutWait;
+use zoom::zoom_key_pressed;
 
 /// What the shell reacts to.
+///
+/// Variants stay in alphabetical order (clippy checks it), so lanes adding messages insert
+/// at different lines instead of all appending at the end.
 // Not `Eq`: the composer's editor actions carry pointer positions.
 #[derive(Debug, Clone, PartialEq)]
+#[deny(clippy::arbitrary_source_item_ordering)]
 pub enum Message {
-    /// The core published something new.
-    CoreChanged,
-    /// Close the window and end the app.
-    Quit,
-    /// Text typed into a sign-in field.
-    SignIn(Field, String),
-    /// Send the sign-in form to the core.
-    SubmitSignIn,
-    /// Sign in through the homeserver's single sign-on, in the user's browser.
-    SubmitSso,
-    /// Stop a single sign-on that waits on the browser.
-    CancelSso,
-    /// A sign-in ended, with the session it hands back.
-    SignInFinished(Handoff<Result<Session<SignedIn>, SignInFailed>>),
-    /// The restore of the saved session ended, signed in or not.
-    Restored(Handoff<SessionSlot>),
-    /// The room list stream opened, or could not.
-    RoomListStarted(Result<(), RoomsFailure>),
-    /// The user picked a room.
-    OpenRoom(RoomId),
-    /// A room finished opening, or could not.
-    RoomOpened(Result<RoomId, RoomsFailure>),
     /// Join (`true`) or turn down the invite to a room.
     AnswerInvite(RoomId, bool),
-    /// An invite answer ended, or could not.
-    InviteAnswered(Result<(), RoomsFailure>),
-    /// Tab: move keyboard focus to the next text field.
-    FocusNext,
-    /// Shift+Tab: move keyboard focus to the previous text field.
-    FocusPrevious,
-    /// Something on the settings screen.
-    Settings(SettingsMsg),
+    /// Something in the call bar.
+    CallBar(CallBarMsg),
+    /// A join ended: the joined call, or the idle one back with the cause.
+    CallJoined(Handoff<Result<Call<Joined>, JoinFailed>>),
+    /// A leave ended, and the idle call is back.
+    CallLeft(Handoff<Call<Idle>>),
+    /// Stop a single sign-on that waits on the browser.
+    CancelSso,
     /// Something on the cards layer.
     Cards(CardsMsg),
+    /// Close the member list.
+    CloseMembers,
+    /// Close the profile card.
+    CloseProfile,
+    /// Something in the composer.
+    Composer(ComposerMsg),
+    /// The core published something new.
+    CoreChanged,
+    /// Something on the device picker.
+    DevicePicker(DevicePickerMsg),
     /// Something in the create-room or start-chat dialog.
     Dialog(DialogMsg),
     /// The dialog's room or chat was made, or could not be.
     DialogDone(Result<RoomId, RoomsFailure>),
-    /// Something on the @mention picker.
-    Mention(MentionMsg),
-    /// Something on the encryption panel, or a core call it made that ended.
-    Encryption(EncryptionMsg),
-    /// Something in the composer.
-    Composer(ComposerMsg),
     /// A task ended with nothing to report.
     Done,
+    /// Something on the encryption panel, or a core call it made that ended.
+    Encryption(EncryptionMsg),
+    /// Tab: move keyboard focus to the next text field.
+    FocusNext,
+    /// Shift+Tab: move keyboard focus to the previous text field.
+    FocusPrevious,
+    /// Something on the passphrase prompt, or a gate step that ended.
+    Gate(GateMsg),
+    /// An invite answer ended, or could not.
+    InviteAnswered(Result<(), RoomsFailure>),
+    /// The member list's read ended; the core has published what it found.
+    MembersRead,
+    /// Something on the @mention picker.
+    Mention(MentionMsg),
+    /// Open the open room's member list.
+    OpenMembers,
+    /// Open a person's profile card: their name was clicked.
+    OpenProfile(UserId),
+    /// The user picked a room.
+    OpenRoom(RoomId),
+    /// The window's size, the room list's handle, or the rooms drawer.
+    Panels(PanelMsg),
+    /// A refresh of the open card's presence ended: show it and start the next.
+    PresenceRefreshed,
+    /// A key went down that a shortcut may use; the keymap says which, if any.
+    Pressed(Pressed),
+    /// Something on the profile editor, or a save it started that ended.
+    Profile(ProfileMsg),
+    /// The open profile card's fetch ended; the core has published what it found.
+    ProfileFetched,
+    /// Close the window and end the app.
+    Quit,
+    /// The restore of the saved session ended, signed in or not.
+    Restored(Handoff<SessionSlot>),
+    /// The room list stream opened, or could not.
+    RoomListStarted(Result<(), RoomsFailure>),
+    /// A room finished opening, or could not.
+    RoomOpened(Result<RoomId, RoomsFailure>),
+    /// Something on the settings screen.
+    Settings(SettingsMsg),
+    /// Something on a share prompt.
+    Share(ShareMsg),
+    /// Something on the shortcuts card.
+    Shortcuts(ShortcutsMsg),
+    /// Show the rooms of a rail entry.
+    ShowRailEntry(RailEntry),
+    /// Text typed into a sign-in field.
+    SignIn(Field, String),
+    /// A sign-in ended, with the session it hands back.
+    SignInFinished(Handoff<Result<Session<SignedIn>, SignInFailed>>),
+    /// Something on the sign-out card, or its deadline.
+    SignOut(SignOutMsg),
+    /// A sign-out ended, and the signed-out session is back.
+    SignedOut(Handoff<SignedOutAgain>),
+    /// Something on the call stage: a tile or a person's volume menu.
+    Stage(StageMsg),
+    /// Send the sign-in form to the core.
+    SubmitSignIn,
+    /// Sign in through the homeserver's single sign-on, in the user's browser.
+    SubmitSso,
     /// Something in the timeline.
     Timeline(TimelineMsg),
     /// A reaction or delete asked for ended, done or not; `failed` is the line to show if
@@ -108,44 +198,10 @@ pub enum Message {
         failed: &'static str,
         result: Result<(), TimelineError>,
     },
-    /// Open a person's profile card: their name was clicked.
-    OpenProfile(UserId),
-    /// The open profile card's fetch ended; the core has published what it found.
-    ProfileFetched,
-    /// Close the profile card.
-    CloseProfile,
-    /// Open the open room's member list.
-    OpenMembers,
-    /// The member list's read ended; the core has published what it found.
-    MembersRead,
-    /// Close the member list.
-    CloseMembers,
-    /// Something on the profile editor, or a save it started that ended.
-    Profile(ProfileMsg),
-    /// Something on the passphrase prompt, or a gate step that ended.
-    Gate(GateMsg),
-    /// Something on the call stage: a tile or a person's volume menu.
-    Stage(StageMsg),
-    /// The window's size, the room list's handle, or the rooms drawer.
-    Panels(PanelMsg),
-    /// Something in the call bar.
-    CallBar(CallBarMsg),
-    /// Something on a share prompt.
-    Share(ShareMsg),
-    /// Something on the device picker.
-    DevicePicker(DevicePickerMsg),
-    /// A join ended: the joined call, or the idle one back with the cause.
-    CallJoined(Handoff<Result<Call<Joined>, JoinFailed>>),
-    /// A leave ended, and the idle call is back.
-    CallLeft(Handoff<Call<Idle>>),
-    /// A key went down that a shortcut may use; the keymap says which, if any.
-    Pressed(Pressed),
-    /// Something on the shortcuts card.
-    Shortcuts(ShortcutsMsg),
-    /// Something on the sign-out card, or its deadline.
-    SignOut(SignOutMsg),
-    /// A sign-out ended, and the signed-out session is back.
-    SignedOut(Handoff<SignedOutAgain>),
+    /// A zoom key (Ctrl+=, Ctrl+−, Ctrl+0), before the shell knows whether a text field has it.
+    ZoomKey(ZoomMsg),
+    /// A zoom key no text field has: zoom the watched screen.
+    ZoomWatched(ZoomMsg),
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -216,39 +272,16 @@ pub struct Shell<C> {
     core: Arc<C>,
     gui: IcedFrontend,
     session: Held,
+    /// What a sign-out waiting on a call to end last heard from the core.
+    sign_out: SignOutWait,
     /// The idle call a join starts from; `None` while a call is joined or a join or leave runs.
     idle: Option<Call<Idle>>,
     /// The call this window is in; `None` while not in one.
     joined: Option<Call<Joined>>,
-    /// The call view-model version the GUI last showed.
-    shown_call: Option<u64>,
-    /// The call settings version the GUI last showed.
-    shown_prefs: Option<u64>,
-    /// The session view-model version the GUI last showed; `None` before the first copy.
-    shown_session: Option<u64>,
-    /// The room list and rooms view-model versions the GUI last showed.
-    shown_rooms: Option<(u64, u64)>,
-    /// How many rows the room list last had, so a change of count is logged once.
-    shown_rows: Option<usize>,
-    /// The timeline view-model version the GUI last showed.
-    shown_timeline: Option<u64>,
-    shown_thread: Option<u64>,
-    shown_settings: Option<u64>,
-    shown_profile: Option<u64>,
-    shown_members: Option<u64>,
-    /// The mention list version the picker last showed.
-    shown_mentions: Option<u64>,
-    shown_encryption: Option<u64>,
-    /// The keymap version the shortcuts last matched against.
-    shown_keymap: Option<u64>,
-    shown_sign_out: Option<u64>,
-    /// The call version the sign-out last asked the core about while leaving the call.
-    sign_out_call: Option<u64>,
-    /// How long the core said to wait for the call to end, while a sign-out waits on it.
-    sign_out_wait: Option<Duration>,
+    /// The view-model versions the GUI last showed.
+    shown: Shown,
     /// The passphrase prompt in front of the restore.
     gate: GateArea,
-    shown_vault: Option<u64>,
     /// The gate's token between steps.
     vault: Option<VaultSlot>,
     /// The signed-out session the gate guards until it opens.
@@ -363,24 +396,9 @@ impl<C: PhotonCore> Shell<C> {
             core,
             gui: IcedFrontend::new::<C>(),
             session,
-            shown_call: None,
-            shown_prefs: None,
-            shown_session: None,
-            shown_rooms: None,
-            shown_rows: None,
-            shown_timeline: None,
-            shown_thread: None,
-            shown_settings: None,
-            shown_profile: None,
-            shown_members: None,
-            shown_mentions: None,
-            shown_encryption: None,
-            shown_keymap: None,
-            shown_sign_out: None,
-            sign_out_call: None,
-            sign_out_wait: None,
+            shown: Shown::default(),
+            sign_out: SignOutWait::default(),
             gate: GateArea::default(),
-            shown_vault: None,
             vault: None,
             guarded: None,
             events,
@@ -420,134 +438,167 @@ impl<C: PhotonCore> Shell<C> {
         &self.core
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one short arm per message, each handing off to the area or a method"
-    )]
+    /// One line per message, in the enum's alphabetical order; a message whose handling
+    /// takes more than one call gets a method, which a new feature puts in its own file
+    /// under `shell/`.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::CoreChanged => self.core_changed(),
-            Message::Quit => {
-                tracing::info!("closing the window");
-                iced::exit()
-            }
-            Message::SignIn(field, value) => {
-                self.gui.sign_in_area().edit(field, value);
-                Task::none()
-            }
-            Message::SubmitSignIn => self.submit_sign_in(),
-            Message::SubmitSso => self.submit_sso(),
-            Message::CancelSso => {
-                tracing::info!("cancelling single sign-on");
-                self.core.cancel_sign_in();
-                Task::none()
-            }
-            Message::SignInFinished(result) => {
-                self.gui.sign_in_area().set_sso_waiting(false);
-                match result.take() {
-                    Some(Ok(session)) => {
-                        tracing::info!("signed in");
-                        return self.signed_in(session);
-                    }
-                    Some(Err(SignInFailed { session, failure })) => {
-                        tracing::info!(%failure, "sign-in failed");
-                        self.session = Held::SignedOut(session);
-                    }
-                    None => tracing::warn!("a sign-in result was delivered twice"),
-                }
-                self.refresh();
-                Task::none()
-            }
-            Message::Restored(slot) => {
-                match slot.take() {
-                    Some(SessionSlot::SignedIn(session)) => {
-                        tracing::info!("restored the saved session");
-                        return self.signed_in(session);
-                    }
-                    Some(SessionSlot::SignedOut(session)) => {
-                        tracing::info!("no session restored; showing the sign-in form");
-                        self.session = Held::SignedOut(session);
-                    }
-                    None => tracing::warn!("a restore result was delivered twice"),
-                }
-                self.refresh();
-                Task::none()
-            }
-            Message::RoomListStarted(result) => {
-                match result {
-                    Ok(()) => tracing::info!("room list opened"),
-                    Err(failure) => tracing::warn!(%failure, "room list not opened"),
-                }
-                self.drain();
-                self.refresh();
-                Task::none()
-            }
-            Message::OpenRoom(room) => {
-                self.gui.panels_update(PanelMsg::RoomPicked);
-                self.open_room(room)
-            }
-            Message::Panels(message) => {
-                self.gui.panels_update(message);
-                Task::none()
-            }
-            Message::Timeline(message) => self.timeline_message(message),
-            Message::TimelineActed { failed, result } => {
-                if let Err(error) = result {
-                    tracing::warn!(%error, failed, "timeline action failed");
-                    self.notice = Some(failed);
-                }
-                Task::none()
-            }
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
-            Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::CallBar(message) => self.call_bar(message),
-            Message::Pressed(pressed) => self.shortcut(pressed),
-            Message::Shortcuts(message) => {
-                self.gui.shortcuts_area().update(message);
-                Task::none()
-            }
-            Message::Share(message) => self.share(message),
-            Message::DevicePicker(message) => self.device_picker(message),
             Message::CallJoined(result) => self.call_joined(&result),
             Message::CallLeft(result) => self.call_left(&result),
-            Message::SignOut(message) => self.sign_out(message),
-            Message::SignedOut(result) => self.signed_out(&result),
-            Message::Settings(message) => {
-                self.notice = None;
-                self.edit_setting(message);
-                self.take_events()
-            }
+            Message::CancelSso => self.cancel_sso(),
+            Message::Cards(CardsMsg::Dismiss) => self.dismiss_card(),
+            Message::CloseMembers => self.members_changed(true),
+            Message::CloseProfile => self.profile_changed(true),
+            Message::Composer(message) => self.compose(message),
+            Message::CoreChanged => self.core_changed(),
+            Message::DevicePicker(message) => self.device_picker(message),
             Message::Dialog(message) => self.dialog(message),
             Message::DialogDone(result) => self.dialog_done(result),
-            Message::Cards(CardsMsg::Dismiss) => self.dismiss_card(),
-            Message::Gate(message) => self.gate_message(message),
-            Message::Mention(message) => {
-                self.pick_mention(message);
-                Task::none()
-            }
-            Message::Encryption(message) => self.encryption(message),
-            Message::Composer(message) => self.compose(message),
             Message::Done => Task::none(),
-            Message::OpenProfile(user) => self.open_profile(user),
-            Message::ProfileFetched => self.profile_changed(false),
-            Message::CloseProfile => self.profile_changed(true),
-            Message::OpenMembers => self.open_members(),
-            Message::MembersRead => self.members_changed(false),
-            Message::CloseMembers => self.members_changed(true),
-            Message::Profile(message) => self.edit_profile(message),
-            Message::Stage(message) => self.stage(message),
+            Message::Encryption(message) => self.encryption(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
-            Message::RoomOpened(result) => {
-                match result {
-                    Ok(room) => tracing::info!(%room, "room opened"),
-                    Err(failure) => tracing::warn!(%failure, "room not opened"),
-                }
-                self.drain();
-                self.refresh();
-                Task::none()
-            }
+            Message::Gate(message) => self.gate_message(message),
+            Message::InviteAnswered(result) => self.invite_answered(&result),
+            Message::MembersRead => self.members_changed(false),
+            Message::Mention(message) => self.pick_mention(message),
+            Message::OpenMembers => self.open_members(),
+            Message::OpenProfile(user) => self.open_profile(user),
+            Message::OpenRoom(room) => self.pick_room(room),
+            Message::Panels(message) => self.panels(message),
+            Message::PresenceRefreshed => self.presence_refreshed(),
+            Message::Pressed(pressed) => self.shortcut(pressed),
+            Message::Profile(message) => self.edit_profile(message),
+            Message::ProfileFetched => self.profile_changed(false),
+            Message::Quit => quit(),
+            Message::Restored(slot) => self.restored(&slot),
+            Message::RoomListStarted(result) => self.room_list_started(&result),
+            Message::RoomOpened(result) => self.room_opened(&result),
+            Message::Settings(message) => self.settings(message),
+            Message::Share(message) => self.share(message),
+            Message::Shortcuts(message) => self.shortcuts(message),
+            Message::ShowRailEntry(entry) => self.show_rail_entry(entry),
+            Message::SignIn(field, value) => self.sign_in_typed(field, value),
+            Message::SignInFinished(result) => self.sign_in_finished(&result),
+            Message::SignOut(message) => self.sign_out(message),
+            Message::SignedOut(result) => self.signed_out(&result),
+            Message::Stage(message) => self.stage(message),
+            Message::SubmitSignIn => self.submit_sign_in(),
+            Message::SubmitSso => self.submit_sso(),
+            Message::Timeline(message) => self.timeline_message(message),
+            Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
+            Message::ZoomKey(step) => zoom_key_pressed(step),
+            Message::ZoomWatched(step) => self.zoom_watched(step),
         }
+    }
+
+    fn presence_refreshed(&mut self) -> Task<Message> {
+        let _ = self.profile_changed(false);
+        self.presence_refresh()
+    }
+
+    fn show_rail_entry(&mut self, entry: RailEntry) -> Task<Message> {
+        self.core.show_rail_entry(entry);
+        self.refresh();
+        Task::none()
+    }
+
+    fn cancel_sso(&self) -> Task<Message> {
+        tracing::info!("cancelling single sign-on");
+        self.core.cancel_sign_in();
+        Task::none()
+    }
+
+    fn sign_in_typed(&mut self, field: Field, value: String) -> Task<Message> {
+        self.gui.sign_in_area().edit(field, value);
+        Task::none()
+    }
+
+    fn sign_in_finished(
+        &mut self,
+        result: &Handoff<Result<Session<SignedIn>, SignInFailed>>,
+    ) -> Task<Message> {
+        self.gui.sign_in_area().set_sso_waiting(false);
+        match result.take() {
+            Some(Ok(session)) => {
+                tracing::info!("signed in");
+                return self.signed_in(session);
+            }
+            Some(Err(SignInFailed { session, failure })) => {
+                tracing::info!(%failure, "sign-in failed");
+                self.session = Held::SignedOut(session);
+            }
+            None => tracing::warn!("a sign-in result was delivered twice"),
+        }
+        self.refresh();
+        Task::none()
+    }
+
+    fn restored(&mut self, slot: &Handoff<SessionSlot>) -> Task<Message> {
+        match slot.take() {
+            Some(SessionSlot::SignedIn(session)) => {
+                tracing::info!("restored the saved session");
+                return self.signed_in(session);
+            }
+            Some(SessionSlot::SignedOut(session)) => {
+                tracing::info!("no session restored; showing the sign-in form");
+                self.session = Held::SignedOut(session);
+            }
+            None => tracing::warn!("a restore result was delivered twice"),
+        }
+        self.refresh();
+        Task::none()
+    }
+
+    fn room_list_started(&mut self, result: &Result<(), RoomsFailure>) -> Task<Message> {
+        match result {
+            Ok(()) => tracing::info!("room list opened"),
+            Err(failure) => tracing::warn!(%failure, "room list not opened"),
+        }
+        self.drain();
+        self.refresh();
+        Task::none()
+    }
+
+    fn room_opened(&mut self, result: &Result<RoomId, RoomsFailure>) -> Task<Message> {
+        match result {
+            Ok(room) => tracing::info!(%room, "room opened"),
+            Err(failure) => tracing::warn!(%failure, "room not opened"),
+        }
+        self.drain();
+        self.refresh();
+        Task::none()
+    }
+
+    /// A room picked in the list: the drawer closes on a narrow window, and the room opens.
+    fn pick_room(&mut self, room: RoomId) -> Task<Message> {
+        self.gui.panels_update(PanelMsg::RoomPicked);
+        self.open_room(room)
+    }
+
+    fn panels(&mut self, message: PanelMsg) -> Task<Message> {
+        self.gui.panels_update(message);
+        Task::none()
+    }
+
+    fn settings(&mut self, message: SettingsMsg) -> Task<Message> {
+        self.notice = None;
+        self.edit_setting(message);
+        self.take_events()
+    }
+
+    fn timeline_acted(
+        &mut self,
+        failed: &'static str,
+        result: &Result<(), TimelineError>,
+    ) -> Task<Message> {
+        if let Err(error) = result {
+            tracing::warn!(%error, failed, "timeline action failed");
+            self.notice = Some(failed);
+        }
+        Task::none()
     }
 
     /// Something on the encryption panel: pass it on, and copy the core in once a call ends.
@@ -770,9 +821,9 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Close the top card, if one is open.
     fn dismiss_card(&mut self) -> Task<Message> {
-        if self.gui.shortcuts_area().is_open() {
-            self.gui.shortcuts_area().update(ShortcutsMsg::Toggle);
-        } else if self.gui.sign_out_area().is_open() {
+        if self.gui.keymap.is_open() {
+            self.gui.keymap.update(ShortcutsMsg::Toggle);
+        } else if self.gui.sign_out.is_open() {
             return self.sign_out(SignOutMsg::Keep);
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
@@ -802,7 +853,11 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Edit(action) => self.edit_composer(action),
             ComposerMsg::Send => self.send_composer(),
             ComposerMsg::CancelReply => {
-                self.gui.composer_area().cancel_reply();
+                if let Some(draft) = self.gui.composer_area().draft().cloned() {
+                    tracing::info!("cancelling the reply");
+                    self.core.cancel_reply(&draft);
+                    self.gui.composer_area().show_reply(None);
+                }
                 Task::none()
             }
             ComposerMsg::EditLast => match self.gui.timeline_area().last_editable() {
@@ -848,7 +903,10 @@ impl<C: PhotonCore> Shell<C> {
                         if *self.core.draft(&draft).text == *text {
                             self.core.clear_draft(&draft);
                         }
-                        self.gui.composer_area().reply_sent(&draft, reply.as_ref());
+                        if let Some(answered) = &reply {
+                            self.core.reply_sent(&draft, answered);
+                            self.show_reply_of(&draft);
+                        }
                     }
                     Err(error) => tracing::warn!(%error, "message not sent"),
                 }
@@ -896,6 +954,10 @@ impl<C: PhotonCore> Shell<C> {
             cap,
             preview: composer::preview(body),
         };
+        // An edit replaces the reply, in the core too.
+        if let Some(draft) = self.gui.composer_area().draft().cloned() {
+            self.core.cancel_reply(&draft);
+        }
         let edits = self.gui.composer_area().start_edit(editing, body);
         self.apply_draft_edits(edits);
         Task::batch([
@@ -944,15 +1006,11 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         let text = self.core.draft(&draft).text;
+        // The core fills in the message the draft answers.
         let Some(mut message) = self.core.outgoing(&draft) else {
             return Task::none();
         };
-        let reply = self
-            .gui
-            .composer_area()
-            .reply()
-            .map(|reply| reply.event.clone());
-        message.in_reply_to.clone_from(&reply);
+        let reply = message.in_reply_to.clone();
         message.thread_root = self.gui.timeline_area().thread_root().cloned();
         tracing::info!(mentions = message.mentions.len(), "sending a message");
         self.gui.composer_area().sending();
@@ -984,9 +1042,13 @@ impl<C: PhotonCore> Shell<C> {
     fn timeline_message(&mut self, message: TimelineMsg) -> Task<Message> {
         let (event, key) = match self.gui.timeline_area().update(message) {
             None => return Task::none(),
-            Some(TimelineRequest::Reply { event, sender }) => {
+            Some(TimelineRequest::Reply { event, .. }) => {
+                let Some(draft) = self.gui.composer_area().draft().cloned() else {
+                    return Task::none();
+                };
                 tracing::info!("replying to a message");
-                self.gui.composer_area().reply_to(Reply { event, sender });
+                let reply = self.core.reply_to(&draft, &event);
+                self.gui.composer_area().show_reply(reply);
                 return iced::widget::operation::focus(composer::FIELD_ID);
             }
             Some(TimelineRequest::Edit { event, body, cap }) => {
@@ -1075,7 +1137,7 @@ impl<C: PhotonCore> Shell<C> {
         };
         let read = self.core.mention_caret(session, &id, caret);
         self.gui.mentions_area().bind(Some(id));
-        self.shown_mentions = None;
+        self.shown.reshow_mentions();
         self.refresh();
         read.map_or_else(Task::none, |read| {
             Task::perform(read, |()| Message::CoreChanged)
@@ -1083,9 +1145,9 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// Hand a picker message to the picker, and any pick it makes to the core.
-    fn pick_mention(&mut self, message: MentionMsg) {
+    fn pick_mention(&mut self, message: MentionMsg) -> Task<Message> {
         let Some((draft, target)) = self.gui.mentions_area().update(message) else {
-            return;
+            return Task::none();
         };
         if let Some(pick) = self.core.pick_mention(&draft, &target) {
             tracing::info!("mention picked");
@@ -1097,6 +1159,7 @@ impl<C: PhotonCore> Shell<C> {
             tracing::warn!("mention pick refused: the list changed under it");
         }
         self.refresh();
+        Task::none()
     }
 
     /// Hold `session`, open the room list and read the encryption status.
@@ -1165,33 +1228,6 @@ impl<C: PhotonCore> Shell<C> {
         Task::perform(self.core.open_room(session, room), Message::RoomOpened)
     }
 
-    /// Show the member list as the core now has it, closing it first when `close` is set.
-    fn members_changed(&mut self, close: bool) -> Task<Message> {
-        if close {
-            self.core.close_members();
-        }
-        self.refresh();
-        Task::none()
-    }
-
-    /// Open the open room's member list and run the read that fills it.
-    fn open_members(&mut self) -> Task<Message> {
-        let Held::SignedIn(session) = &self.session else {
-            tracing::debug!("member list ignored: nobody is signed in");
-            return Task::none();
-        };
-        let Some(room) = self.core.timeline().snapshot().room.clone() else {
-            tracing::debug!("member list ignored: no room is open");
-            return Task::none();
-        };
-        tracing::info!(%room, "opening member list");
-        let read = self.core.open_members(session, room);
-        self.refresh();
-        read.map_or_else(Task::none, |read| {
-            Task::perform(read, |()| Message::MembersRead)
-        })
-    }
-
     /// Show the profile card as the core now has it, closing it first when `close` is set.
     fn profile_changed(&mut self, close: bool) -> Task<Message> {
         if close {
@@ -1238,8 +1274,18 @@ impl<C: PhotonCore> Shell<C> {
         tracing::info!(%user, "opening profile card");
         let fetch = self.core.open_profile(session, user, room);
         self.refresh();
-        fetch.map_or_else(Task::none, |fetch| {
+        let fetch = fetch.map_or_else(Task::none, |fetch| {
             Task::perform(fetch, |()| Message::ProfileFetched)
+        });
+        Task::batch([fetch, self.presence_refresh()])
+    }
+
+    /// Fetch the open card's presence again after a while, so it stays fresh while the card
+    /// is open. The core hands out one refresh at a time and none once the card closes, so
+    /// at most one chain runs and it ends with the card.
+    fn presence_refresh(&self) -> Task<Message> {
+        self.core.presence_refresh().map_or_else(Task::none, |refresh| {
+            Task::perform(refresh, |()| Message::PresenceRefreshed)
         })
     }
 
@@ -1390,9 +1436,10 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(tab_key),
             iced::keyboard::listen().filter_map(cards::escape_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
-            crate::sign_out::deadline(self.sign_out_wait),
+            crate::sign_out::deadline(self.sign_out.wait),
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
+            iced::keyboard::listen().filter_map(zoom_key),
         ])
     }
 
@@ -1405,318 +1452,6 @@ impl<C: PhotonCore> Shell<C> {
             self.core.poll_encryption(session);
             self.core.pump();
         }
-    }
-
-    /// Copy the call settings into the call area when they changed.
-    fn show_call_prefs(&mut self) {
-        let prefs = self.core.call_prefs();
-        let version = prefs.version();
-        if self.shown_prefs != Some(version) {
-            self.gui.call().show_prefs(&prefs.snapshot());
-            self.shown_prefs = Some(version);
-        }
-    }
-
-    /// Copy each view-model the core changed into the GUI.
-    #[tracing::instrument(name = "iced.refresh", skip_all)]
-    fn refresh(&mut self) {
-        let session = self.core.session();
-        let version = session.version();
-        if self.shown_session != Some(version) {
-            self.gui.sign_in().show_session(&session.snapshot());
-            self.shown_session = Some(version);
-            tracing::debug!(version, "showed session");
-        }
-        let (list, rooms) = (self.core.room_list(), self.core.rooms());
-        let versions = (list.version(), rooms.version());
-        if self.shown_rooms != Some(versions) {
-            let rows = list.snapshot();
-            let shown = rooms.snapshot();
-            self.gui.room_list().show_rooms(&rows, &shown);
-            let open = match &shown.open {
-                RoomOpenState::Open { room } => Some(room.as_str()),
-                _ => None,
-            };
-            self.gui
-                .encryption_area()
-                .show_person(direct_person(open, &rows));
-            self.shown_rooms = Some(versions);
-            if self.shown_rows != Some(rows.len()) {
-                self.shown_rows = Some(rows.len());
-                tracing::info!(rows = rows.len(), "room list rows changed");
-            }
-        }
-        let (timeline, thread) = (self.core.timeline(), self.core.thread());
-        let versions = (timeline.version(), thread.version());
-        if (self.shown_timeline, self.shown_thread) != (Some(versions.0), Some(versions.1)) {
-            let shown = timeline.snapshot();
-            self.gui.timeline().show_timeline(&shown);
-            self.gui.timeline_area().show_thread(&thread.snapshot());
-            self.point_composer(shown.room.as_ref());
-            (self.shown_timeline, self.shown_thread) = (Some(versions.0), Some(versions.1));
-            tracing::debug!(?versions, "showed timeline");
-        }
-        let call = self.core.call();
-        let version = call.version();
-        if self.shown_call != Some(version) {
-            self.gui.call().show_call(&call.snapshot());
-            self.shown_call = Some(version);
-            tracing::debug!(version, "showed call");
-        }
-        self.show_call_prefs();
-        self.show_keymap();
-        self.show_sign_out();
-        let settings = self.core.settings();
-        let version = settings.version();
-        if self.shown_settings != Some(version) {
-            self.gui.settings().show_settings(&settings.snapshot());
-            self.shown_settings = Some(version);
-            tracing::debug!(version, "showed settings");
-        }
-        let vault = self.core.vault();
-        let version = vault.version();
-        if self.shown_vault != Some(version) {
-            self.gate.show_vault(&vault.snapshot());
-            self.shown_vault = Some(version);
-            tracing::debug!(version, "showed the passphrase gate");
-        }
-        let mentions = self.core.mentions();
-        let version = mentions.version();
-        if self.shown_mentions != Some(version) {
-            self.gui.mentions_area().show(&mentions.snapshot());
-            self.shown_mentions = Some(version);
-            tracing::debug!(version, "showed mention list");
-        }
-        let encryption = self.core.encryption();
-        let version = encryption.version();
-        if self.shown_encryption != Some(version) {
-            self.gui
-                .encryption()
-                .show_encryption(&encryption.snapshot());
-            self.shown_encryption = Some(version);
-            tracing::debug!(version, "showed encryption");
-        }
-        let card = self.core.profile_card();
-        let version = card.version();
-        if self.shown_profile != Some(version) {
-            self.gui
-                .profile()
-                .show_profile(card.snapshot().as_ref().as_ref());
-            self.shown_profile = Some(version);
-            tracing::debug!(version, "showed profile card");
-        }
-        let members = self.core.members();
-        let version = members.version();
-        if self.shown_members != Some(version) {
-            self.gui
-                .members()
-                .show_members(members.snapshot().as_ref().as_ref());
-            self.shown_members = Some(version);
-            tracing::debug!(version, "showed member list");
-        }
-    }
-}
-
-impl<C: PhotonCore> Shell<C> {
-    /// Copy the core's keymap in when it changed: what key presses are matched against.
-    fn show_keymap(&mut self) {
-        let keymap = self.core.keymap();
-        let version = keymap.version();
-        if self.shown_keymap != Some(version) {
-            self.gui.keymap().show_keymap(&keymap.snapshot());
-            self.shown_keymap = Some(version);
-            tracing::debug!(version, "showed keymap");
-        }
-    }
-
-    /// Do what the shortcut `pressed` is bound to. The shortcuts card opens and closes from
-    /// anywhere; the other shortcuts act only while signed in with no card open, as their
-    /// buttons do.
-    fn shortcut(&mut self, pressed: Pressed) -> Task<Message> {
-        // Enter on the sign-out card says yes, unless a button has focus and took it.
-        if pressed.key == photon_api::keymap::Key::Enter
-            && pressed.modifiers.is_empty()
-            && self.gui.sign_out_area().is_asking()
-            && !self.gui.shortcuts_area().is_open()
-        {
-            return self.sign_out(SignOutMsg::Confirm);
-        }
-        let Some(action) = crate::shortcuts::action(self.gui.shortcuts_area().keymap(), pressed)
-        else {
-            return Task::none();
-        };
-        tracing::debug!(?action, "shortcut");
-        if action == Action::ShortcutsHelp {
-            self.gui.shortcuts_area().update(ShortcutsMsg::Toggle);
-            return Task::none();
-        }
-        if action == Action::SignOut {
-            return self.sign_out(SignOutMsg::Toggle);
-        }
-        if !matches!(self.session, Held::SignedIn(_)) || self.gui.has_card() {
-            return Task::none();
-        }
-        self.shortcut_message(action)
-            .map_or_else(Task::none, |message| self.update(message))
-    }
-
-    /// The message a shortcut sends, the same one its button sends, or `None` for one this
-    /// GUI has no control for yet.
-    // Scoped, not crate-wide: a wildcard here would hide a new shortcut from this GUI.
-    #[deny(clippy::wildcard_enum_match_arm)]
-    const fn shortcut_message(&self, action: Action) -> Option<Message> {
-        Some(match action {
-            Action::OpenSettings => Message::Settings(SettingsMsg::Toggle),
-            Action::CreateRoom => Message::Dialog(DialogMsg::OpenCreateRoom),
-            Action::StartChat => Message::Dialog(DialogMsg::OpenStartDm),
-            Action::JoinOrLeaveCall => Message::CallBar(if self.joined.is_some() {
-                CallBarMsg::Leave
-            } else {
-                CallBarMsg::Join
-            }),
-            Action::ToggleMicrophone => Message::CallBar(CallBarMsg::ToggleMicrophone),
-            Action::ToggleCamera => Message::CallBar(CallBarMsg::ToggleCamera),
-            Action::ToggleScreenShare => Message::CallBar(CallBarMsg::ToggleShare),
-            Action::ToggleShareAudio => Message::CallBar(CallBarMsg::NextShareAudio),
-            Action::FollowActiveTab => Message::CallBar(CallBarMsg::ToggleFollowTab),
-            Action::DevicePicker => Message::DevicePicker(DevicePickerMsg::Open),
-            Action::VerifyDevice | Action::Recovery => Message::Encryption(EncryptionMsg::Toggle),
-            Action::ToggleRoomList => Message::Panels(PanelMsg::ToggleRooms),
-            Action::ShortcutsHelp
-            | Action::QuickSwitcher
-            | Action::PreviousRoom
-            | Action::NextRoom
-            | Action::PreviousUnreadRoom
-            | Action::NextUnreadRoom
-            | Action::Upload
-            | Action::ToggleObsShare
-            | Action::ToggleWatchChat
-            | Action::SaveDiagnostics => return None,
-            Action::SignOut => Message::SignOut(SignOutMsg::Toggle),
-        })
-    }
-}
-
-impl<C: PhotonCore> Shell<C> {
-    /// Copy the core's sign-out card, and the account it names, when the card changed.
-    fn show_sign_out(&mut self) {
-        let card = self.core.sign_out_card();
-        let version = card.version();
-        if self.shown_sign_out != Some(version) {
-            let user = self
-                .core
-                .session()
-                .snapshot()
-                .user
-                .as_ref()
-                .map(|user| user.user_id.to_string());
-            let area = self.gui.sign_out_area();
-            area.show(*card.snapshot());
-            area.show_user(user.as_deref());
-            self.shown_sign_out = Some(version);
-            tracing::debug!(version, "showed the sign-out card");
-        }
-    }
-
-    /// Open, close, confirm or wake the sign-out card.
-    fn sign_out(&mut self, message: SignOutMsg) -> Task<Message> {
-        let task = match message {
-            SignOutMsg::Toggle if self.gui.sign_out_area().is_open() => {
-                return self.sign_out(SignOutMsg::Keep);
-            }
-            SignOutMsg::Toggle => {
-                if matches!(self.session, Held::SignedIn(_)) && !self.gui.has_card() {
-                    tracing::info!("asking before signing out");
-                    self.core.ask_sign_out();
-                }
-                Task::none()
-            }
-            SignOutMsg::Keep => {
-                tracing::info!("keeping the session");
-                self.core.keep_session();
-                Task::none()
-            }
-            SignOutMsg::Confirm => {
-                let step = self.core.confirm_sign_out(elapsed());
-                self.sign_out_step(step)
-            }
-            SignOutMsg::Deadline => {
-                self.sign_out_wait = None;
-                self.poll_sign_out()
-            }
-        };
-        self.refresh();
-        task
-    }
-
-    /// Ask the core what to do next while the call ends, when the call changed since it was
-    /// last asked: the core publishes the call it left, so this needs no tick.
-    fn follow_sign_out(&mut self) -> Task<Message> {
-        if self.gui.sign_out_area().stage() != Some(SignOutStage::LeavingCall)
-            || self.sign_out_call == Some(self.core.call().version())
-        {
-            return Task::none();
-        }
-        let task = self.poll_sign_out();
-        self.refresh();
-        task
-    }
-
-    fn poll_sign_out(&mut self) -> Task<Message> {
-        self.sign_out_call = Some(self.core.call().version());
-        let step = self.core.poll_sign_out(elapsed());
-        self.sign_out_step(step)
-    }
-
-    /// Do what the core's flow says.
-    fn sign_out_step(&mut self, step: SignOutStep) -> Task<Message> {
-        match step {
-            SignOutStep::Idle => {
-                self.sign_out_wait = None;
-                Task::none()
-            }
-            // Leave, then ask again for how long to wait for it.
-            SignOutStep::LeaveCall => {
-                let leave = self.leave_call();
-                Task::batch([leave, self.poll_sign_out()])
-            }
-            // Sign out on time even if the call never answers: the subscription wakes at
-            // the deadline. Keep the first wait, so the timer is not restarted on each look.
-            SignOutStep::Wait(remaining) => {
-                if self.sign_out_wait.is_none() {
-                    self.sign_out_wait = Some(remaining);
-                }
-                Task::none()
-            }
-            SignOutStep::SignOut => {
-                self.sign_out_wait = None;
-                let Held::SignedIn(session) = std::mem::replace(&mut self.session, Held::Lent)
-                else {
-                    tracing::warn!("sign-out ignored: no signed-in session is held");
-                    return Task::none();
-                };
-                tracing::info!("signing out");
-                Task::perform(self.core.sign_out(session), |ended| {
-                    Message::SignedOut(Handoff::new(ended))
-                })
-            }
-        }
-    }
-
-    /// Hold the signed-out session a sign-out ended with.
-    fn signed_out(&mut self, result: &Handoff<SignedOutAgain>) -> Task<Message> {
-        if let Some(SignedOutAgain { session, failure }) = result.take() {
-            if let Some(failure) = failure {
-                tracing::warn!(%failure, "signed out; not everything was cleared");
-            } else {
-                tracing::info!("signed out");
-            }
-            self.session = Held::SignedOut(session);
-        } else {
-            tracing::warn!("a sign-out result was delivered twice");
-        }
-        self.refresh();
-        Task::none()
     }
 }
 
@@ -1742,19 +1477,34 @@ impl<C: PhotonCore> Shell<C> {
         let composer = self.gui.composer_area();
         if composer.draft() != Some(&id) {
             composer.point_at(&id, &self.core.draft(&id));
+            self.show_reply_of(&id);
         }
     }
+
+    /// Show the message draft `id` answers, as the core keeps it, when `id` is shown.
+    fn show_reply_of(&mut self, id: &DraftId) {
+        if self.gui.composer_area().draft() == Some(id) {
+            let reply = self.core.reply(id);
+            self.gui.composer_area().show_reply(reply);
+        }
+    }
+}
+
+/// Close the window and end the app.
+fn quit() -> Task<Message> {
+    tracing::info!("closing the window");
+    iced::exit()
+}
+
+/// A monotonic clock for the core, in milliseconds since the first look.
+fn now() -> Millis {
+    Millis(u64::try_from(elapsed().as_millis()).unwrap_or(u64::MAX))
 }
 
 /// A monotonic clock for the core: the time since the first look.
 fn elapsed() -> Duration {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed()
-}
-
-/// [`elapsed`] in milliseconds.
-fn now() -> Millis {
-    Millis(u64::try_from(elapsed().as_millis()).unwrap_or(u64::MAX))
 }
 
 /// The core's wake requests as messages. The hook is global, so one shell owns it at a time.
@@ -1774,12 +1524,33 @@ fn core_wakes() -> impl iced::futures::Stream<Item = Message> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::Duration;
+    use super::elapsed;
 
     #[test]
     fn the_clock_moves_on() {
         let before = elapsed();
         std::thread::sleep(Duration::from_millis(5));
         assert!(elapsed() > before);
+    }
+
+    /// `update` keeps one arm per message in the enum's alphabetical order (clippy checks the
+    /// enum), so lanes that add messages insert at different lines.
+    #[test]
+    fn update_arms_stay_in_alphabetical_order() {
+        let update = include_str!("shell.rs")
+            .split("pub fn update(")
+            .nth(1)
+            .and_then(|rest| rest.split("\n    }\n").next())
+            .unwrap_or_default();
+        let arms: Vec<&str> = update
+            .lines()
+            .filter_map(|line| line.trim_start().strip_prefix("Message::"))
+            .filter_map(|arm| arm.split(|c: char| !c.is_alphanumeric()).next())
+            .collect();
+        let mut sorted = arms.clone();
+        sorted.sort_unstable();
+        assert!(arms.len() > 10, "{arms:?}");
+        assert_eq!(arms, sorted);
     }
 }

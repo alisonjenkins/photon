@@ -3,6 +3,7 @@
 
 mod support;
 
+use photon_api::navigation::RailEntry;
 use photon_api::rooms::{RoomPrivacy, RoomsApi};
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
@@ -135,6 +136,8 @@ fn starting_a_chat_opens_it_and_closes_the_card() {
         !shows(&shell, "Start a chat"),
         "the card stays after the chat starts"
     );
+    // A new chat is a direct message, so the rail's People lists it.
+    send(&mut shell, Message::ShowRailEntry(RailEntry::People));
     assert!(shows(&shell, FRIEND), "the chat is not listed");
 }
 
@@ -249,8 +252,8 @@ fn tab_reaches_the_room_list_buttons() {
 
     let mut keys = Keyboard::new();
     let mut pressed = Vec::new();
-    // The room list's one room comes first.
-    for _ in 0..2 {
+    // The rail's People and Home, then the room list's one room, come first.
+    for _ in 0..4 {
         let _ = keys.press(shell.view(), Key::Tab);
     }
     pressed.extend(keys.press(shell.view(), Key::Enter));

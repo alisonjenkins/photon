@@ -1,0 +1,254 @@
+//! Copying the core's view-models into the GUI.
+//!
+//! [`Shell::refresh`] calls one `show_*` method per area, in alphabetical order, and each
+//! remembers in [`Shown`] the version it last copied. A new area adds a field to `Shown`, a
+//! line to `refresh` and its own method, each at its sorted place, so lanes that add areas
+//! touch different lines.
+
+use photon_api::Frontend;
+use photon_api::PhotonCore;
+use photon_api::encryption::direct_person;
+use photon_api::frontend::CallView;
+use photon_api::frontend::EncryptionView;
+use photon_api::frontend::KeymapView;
+use photon_api::frontend::MembersView;
+use photon_api::frontend::ProfileView;
+use photon_api::frontend::RoomListView;
+use photon_api::frontend::SettingsView;
+use photon_api::frontend::SignInView;
+use photon_api::frontend::TimelineView;
+use photon_api::rooms::RoomOpenState;
+
+use super::Shell;
+
+/// The view-model versions the GUI last showed, one per area; `None` before the first copy.
+// Fields stay in alphabetical order, like the `show_*` calls in `refresh`.
+#[derive(Debug, Default)]
+#[deny(clippy::arbitrary_source_item_ordering)]
+pub(super) struct Shown {
+    call: Seen,
+    call_prefs: Seen,
+    encryption: Seen,
+    /// The keymap the shortcuts match key presses against.
+    keymap: Seen,
+    members: Seen,
+    mentions: Seen,
+    nav: Seen,
+    profile: Seen,
+    /// How many rows the room list last had, so a change of count is logged once.
+    room_rows: Seen<usize>,
+    /// The room list's and the rooms view-model's versions.
+    rooms: Seen<(u64, u64)>,
+    session: Seen,
+    settings: Seen,
+    sign_out: Seen,
+    /// The timeline's and the open thread's versions.
+    timeline: Seen<(u64, u64)>,
+    vault: Seen,
+}
+
+impl Shown {
+    /// Copy the mention list again at the next refresh: the picker now follows another draft.
+    pub(super) fn reshow_mentions(&mut self) {
+        self.mentions = Seen::default();
+    }
+}
+
+/// The version of one view-model the GUI last showed.
+#[derive(Debug)]
+struct Seen<V = u64>(Option<V>);
+
+impl<V> Default for Seen<V> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<V: PartialEq> Seen<V> {
+    /// Whether `version` is new to the GUI; remembers it as shown.
+    fn moved(&mut self, version: V) -> bool {
+        if self.0.as_ref() == Some(&version) {
+            return false;
+        }
+        self.0 = Some(version);
+        true
+    }
+}
+
+impl<C: PhotonCore> Shell<C> {
+    /// Copy each view-model the core changed into the GUI.
+    #[tracing::instrument(name = "iced.refresh", skip_all)]
+    pub(super) fn refresh(&mut self) {
+        self.show_call();
+        self.show_call_prefs();
+        self.show_encryption();
+        self.show_keymap();
+        self.show_members();
+        self.show_mentions();
+        self.show_nav();
+        self.show_profile();
+        self.show_rooms();
+        self.show_session();
+        self.show_settings();
+        self.show_sign_out();
+        self.show_timeline();
+        self.show_vault();
+    }
+
+    fn show_call(&mut self) {
+        let call = self.core.call();
+        let version = call.version();
+        if self.shown.call.moved(version) {
+            self.gui.call().show_call(&call.snapshot());
+            tracing::debug!(version, "showed call");
+        }
+    }
+
+    /// Copy the call settings into the call area when they changed.
+    fn show_call_prefs(&mut self) {
+        let prefs = self.core.call_prefs();
+        if self.shown.call_prefs.moved(prefs.version()) {
+            self.gui.call().show_prefs(&prefs.snapshot());
+        }
+    }
+
+    fn show_encryption(&mut self) {
+        let encryption = self.core.encryption();
+        let version = encryption.version();
+        if self.shown.encryption.moved(version) {
+            self.gui
+                .encryption()
+                .show_encryption(&encryption.snapshot());
+            tracing::debug!(version, "showed encryption");
+        }
+    }
+
+    fn show_keymap(&mut self) {
+        let keymap = self.core.keymap();
+        let version = keymap.version();
+        if self.shown.keymap.moved(version) {
+            self.gui.keymap().show_keymap(&keymap.snapshot());
+            tracing::debug!(version, "showed keymap");
+        }
+    }
+
+    fn show_members(&mut self) {
+        let members = self.core.members();
+        let version = members.version();
+        if self.shown.members.moved(version) {
+            self.gui
+                .members()
+                .show_members(members.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed member list");
+        }
+    }
+
+    fn show_mentions(&mut self) {
+        let mentions = self.core.mentions();
+        let version = mentions.version();
+        if self.shown.mentions.moved(version) {
+            self.gui.mentions_area().show(&mentions.snapshot());
+            tracing::debug!(version, "showed mention list");
+        }
+    }
+
+    /// The rail, and the slice of the room list its entry picks.
+    fn show_nav(&mut self) {
+        let nav = self.core.navigation();
+        if self.shown.nav.moved(nav.version()) {
+            self.gui.show_nav(&nav.snapshot());
+        }
+    }
+
+    fn show_profile(&mut self) {
+        let card = self.core.profile_card();
+        let version = card.version();
+        if self.shown.profile.moved(version) {
+            self.gui
+                .profile()
+                .show_profile(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed profile card");
+        }
+    }
+
+    /// The room list, and the person a direct chat open on screen is with, whom the
+    /// encryption panel verifies.
+    fn show_rooms(&mut self) {
+        let (list, rooms) = (self.core.room_list(), self.core.rooms());
+        if !self.shown.rooms.moved((list.version(), rooms.version())) {
+            return;
+        }
+        let rows = list.snapshot();
+        let shown = rooms.snapshot();
+        self.gui.room_list().show_rooms(&rows, &shown);
+        let open = match &shown.open {
+            RoomOpenState::Open { room } => Some(room.as_str()),
+            _ => None,
+        };
+        self.gui
+            .encryption_area()
+            .show_person(direct_person(open, &rows));
+        if self.shown.room_rows.moved(rows.len()) {
+            tracing::info!(rows = rows.len(), "room list rows changed");
+        }
+    }
+
+    fn show_session(&mut self) {
+        let session = self.core.session();
+        let version = session.version();
+        if self.shown.session.moved(version) {
+            self.gui.sign_in().show_session(&session.snapshot());
+            tracing::debug!(version, "showed session");
+        }
+    }
+
+    fn show_settings(&mut self) {
+        let settings = self.core.settings();
+        let version = settings.version();
+        if self.shown.settings.moved(version) {
+            self.gui.settings().show_settings(&settings.snapshot());
+            tracing::debug!(version, "showed settings");
+        }
+    }
+
+    /// The sign-out card, and the account it names.
+    fn show_sign_out(&mut self) {
+        let card = self.core.sign_out_card();
+        let version = card.version();
+        if self.shown.sign_out.moved(version) {
+            let user = self
+                .core
+                .session()
+                .snapshot()
+                .user
+                .as_ref()
+                .map(|user| user.user_id.to_string());
+            self.gui.sign_out.show(*card.snapshot());
+            self.gui.sign_out.show_user(user.as_deref());
+            tracing::debug!(version, "showed the sign-out card");
+        }
+    }
+
+    /// The timeline and the open thread, and the composer pointed at the draft they show.
+    fn show_timeline(&mut self) {
+        let (timeline, thread) = (self.core.timeline(), self.core.thread());
+        let versions = (timeline.version(), thread.version());
+        if !self.shown.timeline.moved(versions) {
+            return;
+        }
+        let shown = timeline.snapshot();
+        self.gui.timeline().show_timeline(&shown);
+        self.gui.timeline_area().show_thread(&thread.snapshot());
+        self.point_composer(shown.room.as_ref());
+        tracing::debug!(?versions, "showed timeline");
+    }
+
+    fn show_vault(&mut self) {
+        let vault = self.core.vault();
+        let version = vault.version();
+        if self.shown.vault.moved(version) {
+            self.gate.show_vault(&vault.snapshot());
+            tracing::debug!(version, "showed the passphrase gate");
+        }
+    }
+}

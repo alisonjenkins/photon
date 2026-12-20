@@ -10,9 +10,10 @@ use bevy::input::mouse::MouseScrollUnit;
 use bevy::picking::events::{PointerClick, PointerScroll};
 use bevy::prelude::*;
 
-use crate::call::zoom::{PAN_STEP, ShareZoom, ZOOM_STEP, ZoomedShare};
+use crate::call::zoom::{ShareZoomRes, ZoomedShare, point_of};
 use crate::ui::style::{LINE_2, TEXT, TEXT_2, text_font};
 use crate::ui::watch_idle::WatchCalm;
+use photon_api::share_zoom::ShareZoom;
 
 /// Pixels of a smooth-scrolling wheel that count as one notch.
 const PIXELS_PER_NOTCH: f32 = 40.0;
@@ -20,32 +21,6 @@ const BAR_HEIGHT: f32 = 30.0;
 const TRACK_WIDTH: f32 = 110.0;
 const TRACK_HEIGHT: f32 = 4.0;
 const BAR_TOP: f32 = 14.0;
-
-/// What one wheel move does to a zoom: `at` is the pointer in the picture's tile, 0 to 1.
-#[must_use]
-pub fn wheel(zoom: &ShareZoom, notches: f32, at: Vec2, (ctrl, shift): (bool, bool)) -> ShareZoom {
-    if ctrl {
-        return zoom.zoomed(ZOOM_STEP.powf(notches), at);
-    }
-    if !zoom.is_zoomed() {
-        return *zoom;
-    }
-    // A wheel turned away from the user (positive) moves the view up, as a page scrolls.
-    let by = -notches * PAN_STEP;
-    let pan = if shift {
-        Vec2::new(by, 0.0)
-    } else {
-        Vec2::new(0.0, by)
-    };
-    zoom.panned(pan)
-}
-
-/// The label the bar gives a zoom: its scale as a percentage.
-#[must_use]
-pub fn percent_label(zoom: &ShareZoom) -> String {
-    let percent = (zoom.scale * 100.0).round();
-    format!("{percent:.0}%")
-}
 
 /// Notches in a wheel move, whichever unit it came in.
 pub(crate) fn notches(unit: MouseScrollUnit, y: f32) -> f32 {
@@ -63,17 +38,17 @@ pub(crate) fn notches(unit: MouseScrollUnit, y: f32) -> f32 {
 /// over it zooms or pans the share.
 pub fn zoom_on_wheel(
     rect: Rect,
-) -> impl FnMut(On<PointerScroll>, Res<ButtonInput<KeyCode>>, ResMut<ShareZoom>) {
+) -> impl FnMut(On<PointerScroll>, Res<ButtonInput<KeyCode>>, ResMut<ShareZoomRes>) {
     move |scroll, keys, mut zoom| {
         let at = (scroll.pointer.position - rect.min) / rect.size().max(Vec2::ONE);
         let held = (
             keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]),
             keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
         );
-        let wanted = wheel(&zoom, notches(scroll.unit, scroll.y), at, held);
-        if *zoom != wanted {
+        let wanted = zoom.wheel(notches(scroll.unit, scroll.y), point_of(at), held);
+        if zoom.0 != wanted {
             tracing::debug!(scale = wanted.scale, "share zoom");
-            *zoom = wanted;
+            zoom.0 = wanted;
         }
     }
 }
@@ -84,23 +59,22 @@ pub fn zoom_on_wheel(
 fn zoom_keys(
     keys: Res<ButtonInput<KeyCode>>,
     share: Res<ZoomedShare>,
-    mut zoom: ResMut<ShareZoom>,
+    mut zoom: ResMut<ShareZoomRes>,
 ) {
     if share.0.is_none() || !keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) {
         return;
     }
-    let middle = Vec2::splat(0.5);
     let wanted = if keys.just_pressed(KeyCode::Digit0) || keys.just_pressed(KeyCode::Numpad0) {
         ShareZoom::FIT
     } else if keys.any_just_pressed([KeyCode::Equal, KeyCode::NumpadAdd]) {
-        zoom.zoomed(ZOOM_STEP, middle)
+        zoom.zoomed_in()
     } else if keys.any_just_pressed([KeyCode::Minus, KeyCode::NumpadSubtract]) {
-        zoom.zoomed(ZOOM_STEP.recip(), middle)
+        zoom.zoomed_out()
     } else {
         return;
     };
-    if *zoom != wanted {
-        *zoom = wanted;
+    if zoom.0 != wanted {
+        zoom.0 = wanted;
     }
 }
 
@@ -124,17 +98,16 @@ enum ZoomButton {
     Fit,
 }
 
-fn press(button: ZoomButton) -> impl FnMut(On<PointerClick>, ResMut<ShareZoom>) {
+fn press(button: ZoomButton) -> impl FnMut(On<PointerClick>, ResMut<ShareZoomRes>) {
     move |mut click, mut zoom| {
         click.propagate(false);
-        let middle = Vec2::splat(0.5);
         let wanted = match button {
-            ZoomButton::Out => zoom.zoomed(ZOOM_STEP.recip(), middle),
-            ZoomButton::In => zoom.zoomed(ZOOM_STEP, middle),
+            ZoomButton::Out => zoom.zoomed_out(),
+            ZoomButton::In => zoom.zoomed_in(),
             ZoomButton::Fit => ShareZoom::FIT,
         };
-        if *zoom != wanted {
-            *zoom = wanted;
+        if zoom.0 != wanted {
+            zoom.0 = wanted;
         }
     }
 }
@@ -206,7 +179,7 @@ pub fn spawn_zoom_bar(commands: &mut Commands, ui_camera: Entity) {
     commands.entity(into).observe(press(ZoomButton::In));
     let label = commands
         .spawn((
-            Text::new(percent_label(&ShareZoom::FIT)),
+            Text::new(ShareZoom::FIT.percent_label()),
             text_font(12.0, FontWeight::MEDIUM),
             TextColor(TEXT_2),
             Node {
@@ -263,7 +236,7 @@ fn show_zoom_bar(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_zoom(
-    zoom: Res<ShareZoom>,
+    zoom: Res<ShareZoomRes>,
     mut fills: Query<&mut Node, With<ZoomFill>>,
     mut labels: Query<&mut Text, With<ZoomLabel>>,
 ) {
@@ -276,7 +249,7 @@ fn show_zoom(
             node.width = width;
         }
     }
-    let label = percent_label(&zoom);
+    let label = zoom.percent_label();
     for mut text in &mut labels {
         if text.0 != label {
             text.0.clone_from(&label);
@@ -291,48 +264,9 @@ pub struct ShareZoomPlugin;
 
 impl Plugin for ShareZoomPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ShareZoom>()
+        app.init_resource::<ShareZoomRes>()
             .init_resource::<ZoomedShare>()
             .init_resource::<WatchCalm>()
             .add_systems(Update, (zoom_keys, show_zoom_bar, show_zoom));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ctrl_and_the_wheel_zoom_about_the_pointer() {
-        let at = Vec2::new(0.2, 0.3);
-        let zoomed = wheel(&ShareZoom::FIT, 1.0, at, (true, false));
-        assert!((zoomed.scale - ZOOM_STEP).abs() < 1e-6);
-        let view = zoomed.view();
-        assert!((view.min + at * view.size()).abs_diff_eq(at, 1e-5));
-        let back = wheel(&zoomed, -1.0, at, (true, false));
-        assert!((back.scale - 1.0).abs() < 1e-5);
-    }
-
-    #[test]
-    fn the_plain_wheel_pans_only_while_zoomed_and_shift_turns_it_sideways() {
-        let middle = Vec2::splat(0.5);
-        assert_eq!(
-            wheel(&ShareZoom::FIT, 1.0, middle, (false, false)),
-            ShareZoom::FIT
-        );
-        let zoomed = ShareZoom::FIT.zoomed(4.0, middle);
-        let up = wheel(&zoomed, 1.0, middle, (false, false));
-        assert!(up.view().center().y < zoomed.view().center().y);
-        assert!((up.view().center().x - zoomed.view().center().x).abs() < 1e-6);
-        let left = wheel(&zoomed, 1.0, middle, (false, true));
-        assert!(left.view().center().x < zoomed.view().center().x);
-        assert!((left.view().center().y - zoomed.view().center().y).abs() < 1e-6);
-    }
-
-    #[test]
-    fn the_bar_reads_the_zoom_as_a_percentage() {
-        assert_eq!(percent_label(&ShareZoom::FIT), "100%");
-        let more = ShareZoom::FIT.zoomed(1.5, Vec2::splat(0.5));
-        assert_eq!(percent_label(&more), "150%");
     }
 }

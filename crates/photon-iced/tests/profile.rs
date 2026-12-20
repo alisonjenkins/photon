@@ -53,6 +53,31 @@ fn clicking_a_senders_name_opens_their_filled_in_card() {
 }
 
 #[test]
+fn the_card_shows_their_presence_and_keeps_it_fresh_while_open() {
+    let watcher = client().with_room(
+        room(GENERAL, "General"),
+        vec![message_from_bob("m1", "hello there")],
+    );
+    watcher.set_seen_presence("@bob:example.org", elementium_client::SeenPresence::Busy);
+    let server = watcher.clone();
+    let mut shell = shell(watcher);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+
+    click(&mut shell, "Bob");
+    assert!(shows(&shell, "● Do not disturb"), "the card has no presence");
+
+    server.set_seen_presence("@bob:example.org", elementium_client::SeenPresence::Online);
+    send(&mut shell, Message::PresenceRefreshed);
+    assert!(
+        shows(&shell, "● Online"),
+        "a refresh did not fetch their presence again"
+    );
+}
+
+#[test]
 fn the_close_button_and_escape_each_close_the_card() {
     let mut shell = signed_in_in_general();
 
@@ -87,6 +112,13 @@ fn editing_my_profile_saves_it_and_my_card_shows_it() {
             "Builds Photon".into(),
         )),
     );
+    send(
+        &mut shell,
+        Message::Profile(ProfileMsg::Field(
+            ProfileDraftField::Pronouns,
+            "she/her".into(),
+        )),
+    );
     click(&mut shell, "Save");
 
     assert!(!shows(&shell, "Save"), "the editor stayed open");
@@ -97,5 +129,9 @@ fn editing_my_profile_saves_it_and_my_card_shows_it() {
     assert!(
         shows(&shell, "Builds Photon"),
         "the card does not show the new about"
+    );
+    assert!(
+        shows(&shell, "she/her"),
+        "the card does not show the new pronouns"
     );
 }

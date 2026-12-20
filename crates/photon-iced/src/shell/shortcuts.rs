@@ -1,0 +1,93 @@
+//! Keyboard shortcuts: a key press matched against the core's keymap, and the message the
+//! matched shortcut sends, the same one its button sends.
+
+use iced::Task;
+use photon_api::PhotonCore;
+use photon_api::keymap::Action;
+
+use super::Held;
+use super::Message;
+use super::Shell;
+use crate::call_bar::CallBarMsg;
+use crate::device_picker::DevicePickerMsg;
+use crate::dialogs::DialogMsg;
+use crate::encryption::EncryptionMsg;
+use crate::panels::PanelMsg;
+use crate::settings::SettingsMsg;
+use crate::shortcuts::Pressed;
+use crate::shortcuts::ShortcutsMsg;
+use crate::sign_out::SignOutMsg;
+
+impl<C: PhotonCore> Shell<C> {
+    /// Something on the shortcuts card.
+    pub(super) fn shortcuts(&mut self, message: ShortcutsMsg) -> Task<Message> {
+        self.gui.keymap.update(message);
+        Task::none()
+    }
+
+    /// Do what the shortcut `pressed` is bound to. The shortcuts card opens and closes from
+    /// anywhere; the other shortcuts act only while signed in with no card open, as their
+    /// buttons do.
+    pub(super) fn shortcut(&mut self, pressed: Pressed) -> Task<Message> {
+        // Enter on the sign-out card says yes, unless a button has focus and took it.
+        if pressed.key == photon_api::keymap::Key::Enter
+            && pressed.modifiers.is_empty()
+            && self.gui.sign_out.is_asking()
+            && !self.gui.keymap.is_open()
+        {
+            return self.sign_out(SignOutMsg::Confirm);
+        }
+        let Some(action) = crate::shortcuts::action(self.gui.keymap.keymap(), pressed) else {
+            return Task::none();
+        };
+        tracing::debug!(?action, "shortcut");
+        if action == Action::ShortcutsHelp {
+            self.gui.keymap.update(ShortcutsMsg::Toggle);
+            return Task::none();
+        }
+        if action == Action::SignOut {
+            return self.sign_out(SignOutMsg::Toggle);
+        }
+        if !matches!(self.session, Held::SignedIn(_)) || self.gui.has_card() {
+            return Task::none();
+        }
+        self.shortcut_message(action)
+            .map_or_else(Task::none, |message| self.update(message))
+    }
+
+    /// The message a shortcut sends, the same one its button sends, or `None` for one this
+    /// GUI has no control for yet.
+    // Scoped, not crate-wide: a wildcard here would hide a new shortcut from this GUI.
+    #[deny(clippy::wildcard_enum_match_arm)]
+    const fn shortcut_message(&self, action: Action) -> Option<Message> {
+        Some(match action {
+            Action::OpenSettings => Message::Settings(SettingsMsg::Toggle),
+            Action::CreateRoom => Message::Dialog(DialogMsg::OpenCreateRoom),
+            Action::StartChat => Message::Dialog(DialogMsg::OpenStartDm),
+            Action::JoinOrLeaveCall => Message::CallBar(if self.joined.is_some() {
+                CallBarMsg::Leave
+            } else {
+                CallBarMsg::Join
+            }),
+            Action::ToggleMicrophone => Message::CallBar(CallBarMsg::ToggleMicrophone),
+            Action::ToggleCamera => Message::CallBar(CallBarMsg::ToggleCamera),
+            Action::ToggleScreenShare => Message::CallBar(CallBarMsg::ToggleShare),
+            Action::ToggleShareAudio => Message::CallBar(CallBarMsg::NextShareAudio),
+            Action::FollowActiveTab => Message::CallBar(CallBarMsg::ToggleFollowTab),
+            Action::DevicePicker => Message::DevicePicker(DevicePickerMsg::Open),
+            Action::VerifyDevice | Action::Recovery => Message::Encryption(EncryptionMsg::Toggle),
+            Action::ToggleRoomList => Message::Panels(PanelMsg::ToggleRooms),
+            Action::ShortcutsHelp
+            | Action::QuickSwitcher
+            | Action::PreviousRoom
+            | Action::NextRoom
+            | Action::PreviousUnreadRoom
+            | Action::NextUnreadRoom
+            | Action::Upload
+            | Action::ToggleObsShare
+            | Action::ToggleWatchChat
+            | Action::SaveDiagnostics => return None,
+            Action::SignOut => Message::SignOut(SignOutMsg::Toggle),
+        })
+    }
+}

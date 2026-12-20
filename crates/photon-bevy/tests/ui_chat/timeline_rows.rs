@@ -187,6 +187,7 @@ pub fn messages_in_a_row_from_one_sender_share_one_header() {
         kind: timeline::RowKind::Message,
         mentions_me: false,
         first_unread: false,
+        links: Vec::new(),
     };
     let (ada, ada_again, grace) = (said("Ada"), said("Ada"), said("Grace"));
     assert!(timeline::starts_group(None, &ada));

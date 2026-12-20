@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm};
-use crate::{Observable, RoomId, UserId, Volume};
+use crate::{Millis, Observable, RoomId, UserId, Volume};
 
 /// How a call tile shows that its person is speaking. Chosen on the calls settings page.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -167,6 +167,14 @@ pub struct UnsupportedVm {
     pub track: UnsupportedTrack,
     /// What the GUI shows, such as "Cannot show @bob:example.org's video: …".
     pub notice: Arc<str>,
+}
+
+/// Whether a watch party's controls have stepped aside (row 76): while a screen is watched,
+/// the call bar, the screen's name pill and the pointer hide once the mouse has rested.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WatchVm {
+    /// The controls are hidden. Never true out of a watch party.
+    pub calm: bool,
 }
 
 /// One microphone or camera the call can switch to.
@@ -356,6 +364,16 @@ pub trait CallApi: Sized {
 
     /// Play `user`'s devices at `volume`.
     fn set_participant_volume(&self, call: &Call<Joined>, user: &UserId, volume: Volume);
+
+    /// Whether the watch party's controls are calm; see [`Self::watch_activity`].
+    fn watch(&self) -> &Observable<WatchVm>;
+
+    /// Tell the core, at `now` (time since any fixed start the GUI keeps), whether a screen
+    /// is watched and whether pointer or key input came since the last report. Returns how
+    /// long until the controls are due to hide, so the GUI reports again then even with no
+    /// input; `None` when nothing is due. Starting a watch party counts as input, so its
+    /// controls show for a while first.
+    fn watch_activity(&self, watching: bool, input: bool, now: Millis) -> Option<Millis>;
 }
 
 #[cfg(test)]
