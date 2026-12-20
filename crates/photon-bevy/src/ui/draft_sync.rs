@@ -44,7 +44,7 @@ impl DraftField {
 }
 
 /// Put `text` in the field, caret at the end.
-fn load(input: &mut EditableText, text: &str) {
+pub fn load_text(input: &mut EditableText, text: &str) {
     input.clear();
     if !text.is_empty() {
         input.editor_mut().set_text(text);
@@ -77,7 +77,7 @@ fn sync_field<C: DraftsApi>(core: &C, field: &mut DraftField, input: &mut Editab
             replace_all(core, &want, &typed);
             field.synced = typed;
         } else {
-            load(input, &kept);
+            load_text(input, &kept);
             field.synced = kept;
         }
         field.bound = Some(want);
@@ -86,7 +86,7 @@ fn sync_field<C: DraftsApi>(core: &C, field: &mut DraftField, input: &mut Editab
     if let Some(id) = &field.bound {
         let kept = core.draft(id).text;
         if *kept != *field.synced {
-            load(input, &kept);
+            load_text(input, &kept);
             field.synced = kept.to_string();
         }
     }

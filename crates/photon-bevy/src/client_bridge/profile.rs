@@ -1,17 +1,18 @@
 //! The bridge for a person's profile card: [`OpenProfileRequested`] and
 //! [`CloseProfileRequested`] go to the core's `ProfilesApi`, and [`mirror_profile`] shows each
-//! new card to the Bevy GUI's profile panel.
+//! new card to the Bevy GUI's profile panel. [`SaveProfileRequested`] saves edits to one's own
+//! profile, one after another, and answers with [`ProfileSaved`].
 
 use bevy::prelude::*;
 use photon_api::UserId;
 use photon_api::frontend::{Frontend, ProfileView};
-use photon_api::profiles::ProfilesApi;
+use photon_api::profiles::{ProfileEdit, ProfileSaveFailure, ProfilesApi};
 use photon_api::timeline::TimelineApi;
 
 use super::session::SessionDriver;
 use super::{BridgeSet, ClientHandle};
 use crate::frontend::BevyFrontend;
-use crate::runtime::AsyncBridge;
+use crate::runtime::{AsyncBridge, Reply};
 
 /// Ask to open this person's profile card, seen from the open room.
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
@@ -22,6 +23,20 @@ pub struct OpenProfileRequested {
 /// Ask to close the profile card.
 #[derive(Message, Debug, Clone, Copy, Default)]
 pub struct CloseProfileRequested;
+
+/// Save these edits to one's own profile, in order. A save while one runs is dropped.
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct SaveProfileRequested {
+    pub edits: Vec<ProfileEdit>,
+}
+
+/// A [`SaveProfileRequested`] ended: every edit saved, or the first that was not.
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct ProfileSaved(pub Result<(), ProfileSaveFailure>);
+
+/// The save on its way, if any.
+#[derive(Resource, Default)]
+struct ProfileSaving(Option<Reply<Result<(), ProfileSaveFailure>>>);
 
 /// The version of the core's card that [`mirror_profile`] last copied.
 #[derive(Resource, Debug, Default)]
@@ -35,10 +50,19 @@ impl Plugin for ProfileBridgePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<OpenProfileRequested>()
             .add_message::<CloseProfileRequested>()
+            .add_message::<SaveProfileRequested>()
+            .add_message::<ProfileSaved>()
             .init_resource::<ProfileMirrored>()
+            .init_resource::<ProfileSaving>()
             .add_systems(
                 Update,
-                (handle_open_profile, handle_close_profile, mirror_profile)
+                (
+                    handle_open_profile,
+                    handle_close_profile,
+                    handle_save_profile,
+                    finish_save,
+                    mirror_profile,
+                )
                     .chain()
                     .in_set(BridgeSet),
             );
@@ -77,6 +101,58 @@ fn handle_close_profile(
     if requests.read().count() > 0 {
         client.core().close_profile();
     }
+}
+
+// Bevy systems take their parameters by value.
+#[allow(clippy::needless_pass_by_value)]
+#[tracing::instrument(name = "client_bridge.save_profile", skip_all)]
+fn handle_save_profile(
+    mut requests: MessageReader<SaveProfileRequested>,
+    client: Res<ClientHandle>,
+    driver: Res<SessionDriver>,
+    bridge: Res<AsyncBridge>,
+    mut saving: ResMut<ProfileSaving>,
+    mut saved: MessageWriter<ProfileSaved>,
+) {
+    let Some(request) = requests.read().last().cloned() else {
+        return;
+    };
+    if saving.0.is_some() {
+        tracing::debug!("a profile save is already on its way");
+        return;
+    }
+    let Some(session) = driver.signed_in() else {
+        saved.write(ProfileSaved(Err(ProfileSaveFailure::NotSignedIn)));
+        return;
+    };
+    tracing::info!(fields = request.edits.len(), "saving profile");
+    let core = client.core();
+    let pending: Vec<_> = request
+        .edits
+        .into_iter()
+        .map(|edit| core.save_profile(session, edit))
+        .collect();
+    saving.0 = Some(bridge.request(async move {
+        for save in pending {
+            save.await?;
+        }
+        Ok(())
+    }));
+}
+
+fn finish_save(mut saving: ResMut<ProfileSaving>, mut saved: MessageWriter<ProfileSaved>) {
+    let Some(reply) = saving.0.as_mut() else {
+        return;
+    };
+    let result = match reply.try_take() {
+        Ok(None) => return,
+        Ok(Some(result)) => result,
+        Err(_) => Err(ProfileSaveFailure::Failed {
+            reason: "the save stopped".to_owned(),
+        }),
+    };
+    saving.0 = None;
+    saved.write(ProfileSaved(result));
 }
 
 // Bevy systems take their parameters by value.

@@ -67,7 +67,8 @@ fn the_close_button_and_escape_each_close_the_card() {
 
 #[test]
 fn editing_my_profile_saves_it_and_my_card_shows_it() {
-    use photon_iced::profile::{EditField, ProfileMsg};
+    use photon_api::profiles::ProfileDraftField;
+    use photon_iced::profile::ProfileMsg;
 
     let mut shell = signed_in_in_general();
     send(
@@ -77,11 +78,14 @@ fn editing_my_profile_saves_it_and_my_card_shows_it() {
     click(&mut shell, "Edit profile");
     send(
         &mut shell,
-        Message::Profile(ProfileMsg::Field(EditField::Name, "Alice".into())),
+        Message::Profile(ProfileMsg::Field(ProfileDraftField::Name, "Alice".into())),
     );
     send(
         &mut shell,
-        Message::Profile(ProfileMsg::Field(EditField::About, "Builds Photon".into())),
+        Message::Profile(ProfileMsg::Field(
+            ProfileDraftField::About,
+            "Builds Photon".into(),
+        )),
     );
     click(&mut shell, "Save");
 
