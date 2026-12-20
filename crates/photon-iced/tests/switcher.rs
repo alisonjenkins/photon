@@ -7,10 +7,13 @@ mod support;
 
 use iced::keyboard::Modifiers;
 use photon_api::RoomId;
+use photon_api::calls::{CallStatus, CallVm};
+use photon_api::frontend::CallView;
 use photon_api::keymap::{Action, KeymapApi};
 use photon_api::navigation::RoomStep;
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
+use photon_iced::panels::PanelMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::shortcuts::Pressed;
 use photon_iced::switcher::{Move, SwitcherMsg};
@@ -160,4 +163,25 @@ fn a_step_with_nowhere_to_go_leaves_the_room_open() {
         Some(RoomId::new(GENERAL)),
         "no room has anything unread"
     );
+}
+
+#[test]
+fn a_room_from_the_switcher_closes_the_rooms_drawer_as_a_click_does() {
+    let mut shell = signed_in();
+    send(
+        &mut shell,
+        Message::Panels(PanelMsg::Resized(iced::Size::new(600.0, 900.0))),
+    );
+    send(&mut shell, Message::OpenRoom(RoomId::new(GENERAL)));
+    shell.gui().call_area().show_call(&CallVm {
+        status: CallStatus::Connected,
+        ..CallVm::default()
+    });
+    support::click(&mut shell, "Open rooms");
+    assert!(shows(&shell, "Close rooms"), "the drawer is open");
+
+    send(&mut shell, Message::Switcher(SwitcherMsg::Open));
+    send(&mut shell, Message::Switcher(SwitcherMsg::Enter));
+
+    assert!(shows(&shell, "Open rooms"), "the pick closed the drawer");
 }

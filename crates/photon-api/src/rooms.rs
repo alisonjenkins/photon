@@ -42,6 +42,32 @@ pub enum UnreadBadge {
     Count(u32),
 }
 
+/// The most an unread pill counts to before it shows "99+".
+const BADGE_MAX: u64 = 99;
+
+/// The text of an unread pill, or `None` with nothing unread. Every GUI caps it the same way.
+#[must_use]
+pub fn badge_text(unread: u64) -> Option<String> {
+    match unread {
+        0 => None,
+        n if n > BADGE_MAX => Some(format!("{BADGE_MAX}+")),
+        n => Some(n.to_string()),
+    }
+}
+
+impl UnreadBadge {
+    /// The pill's text for a row with this badge and `mentions`: the notifying messages, or
+    /// the mentions when that is more. `None` when nothing notifies.
+    #[must_use]
+    pub fn pill(self, mentions: u32) -> Option<String> {
+        let notifying = match self {
+            Self::Count(count) => count,
+            Self::None | Self::Dot => 0,
+        };
+        badge_text(u64::from(notifying.max(mentions)))
+    }
+}
+
 /// One row of the room list, ready to draw.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoomRow {
@@ -308,6 +334,23 @@ pub trait RoomsApi: Sized {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_badge_counts_to_99_then_caps() {
+        assert_eq!(badge_text(0), None);
+        assert_eq!(badge_text(1).as_deref(), Some("1"));
+        assert_eq!(badge_text(99).as_deref(), Some("99"));
+        assert_eq!(badge_text(100).as_deref(), Some("99+"));
+    }
+
+    #[test]
+    fn a_pill_shows_the_larger_of_its_counts() {
+        assert_eq!(UnreadBadge::None.pill(0), None);
+        assert_eq!(UnreadBadge::Dot.pill(0), None);
+        assert_eq!(UnreadBadge::Count(3).pill(1).as_deref(), Some("3"));
+        assert_eq!(UnreadBadge::Dot.pill(2).as_deref(), Some("2"));
+        assert_eq!(UnreadBadge::Count(1).pill(4).as_deref(), Some("4"));
+    }
 
     #[test]
     fn a_new_row_is_a_plain_joined_room_with_no_rights() {

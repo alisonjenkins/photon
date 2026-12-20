@@ -11,6 +11,7 @@ use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::keymap::KeymapApi;
 use crate::media::MediaApi;
+use crate::members::MembersApi;
 use crate::navigation::NavigationApi;
 use crate::profiles::ProfilesApi;
 use crate::rooms::RoomsApi;
@@ -52,6 +53,7 @@ pub trait PhotonCore:
     + MediaApi
     + EventsApi
     + ProfilesApi
+    + MembersApi
     + VaultApi
     + SyncApi
 {
@@ -74,6 +76,7 @@ impl<T> PhotonCore for T where
         + MediaApi
         + EventsApi
         + ProfilesApi
+        + MembersApi
         + VaultApi
         + SyncApi
 {
@@ -312,6 +315,18 @@ mod tests {
         fn outgoing(&self, _: &crate::DraftId) -> Option<crate::timeline::OutgoingMessage> {
             unimplemented!()
         }
+        fn reply_to(&self, _: &crate::DraftId, _: &crate::EventId) -> Option<crate::drafts::ReplyVm> {
+            unimplemented!()
+        }
+        fn reply(&self, _: &crate::DraftId) -> Option<crate::drafts::ReplyVm> {
+            unimplemented!()
+        }
+        fn cancel_reply(&self, _: &crate::DraftId) {
+            unimplemented!()
+        }
+        fn reply_sent(&self, _: &crate::DraftId, _: &crate::EventId) {
+            unimplemented!()
+        }
     }
     impl EncryptionApi for Fake {
         fn encryption(&self) -> &crate::Observable<crate::encryption::EncryptionVm> {
@@ -425,6 +440,16 @@ mod tests {
         }
     }
     impl SoundsApi for Fake {}
+    impl MembersApi for Fake {
+        fn members(&self) -> &crate::Observable<Option<crate::members::MembersVm>> {
+            unimplemented!()
+        }
+        fn open_members(&self, _: &Session<SignedIn>, _: RoomId) -> Option<BoxFuture<()>> {
+            None
+        }
+        fn close_members(&self) {}
+    }
+
     impl ProfilesApi for Fake {
         fn profile_card(&self) -> &crate::Observable<Option<crate::profiles::ProfileCardVm>> {
             unimplemented!()
@@ -444,6 +469,9 @@ mod tests {
             _: crate::profiles::ProfileEdit,
         ) -> BoxFuture<Result<(), crate::profiles::ProfileSaveFailure>> {
             Box::pin(async { Ok(()) })
+        }
+        fn presence_refresh(&self) -> Option<BoxFuture<()>> {
+            None
         }
         fn my_presence(&self) -> &crate::Observable<crate::profiles::MyPresenceVm> {
             unimplemented!()
