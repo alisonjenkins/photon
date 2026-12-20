@@ -463,6 +463,25 @@ mod tests {
     }
 
     #[test]
+    fn coming_back_from_a_search_keeps_the_tab_that_was_open() {
+        let mut area = opened(&[]);
+        let _ = area.update(EmojiPickerMsg::Tab(EmojiSection::Flags));
+        let _ = area.update(EmojiPickerMsg::Query("bulb".to_owned()));
+        area.show(matched(&["💡"]));
+        let _ = area.update(EmojiPickerMsg::Query(String::new()));
+        area.show(browsed(&["🎉"]));
+        assert!(shows(&area, "🇬🇧"), "the flags tab was left");
+        assert!(!shows(&area, "Recently used"));
+    }
+
+    #[test]
+    fn the_recent_tab_with_nothing_recent_falls_back_to_the_first_category() {
+        let mut area = opened(&["🎉"]);
+        area.show(browsed(&[]));
+        assert!(shows(&area, "😂"), "an empty recent tab stayed open");
+    }
+
+    #[test]
     fn a_long_category_wraps_into_rows_of_columns() {
         let glyphs = ["🙂", "😁", "😂", "🤣", "😃", "😄", "😅", "😆", "😉"];
         assert_eq!(glyphs.len(), COLUMNS + 1);
