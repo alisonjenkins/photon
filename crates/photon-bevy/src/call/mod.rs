@@ -3,8 +3,6 @@
 pub mod controls;
 pub use photon_core::call::diagnostics;
 pub mod focused;
-#[cfg(target_os = "linux")]
-pub mod gpu_import;
 pub use photon_core::call::keys;
 #[cfg(target_os = "linux")]
 pub use photon_core::call::media_pipeline;
@@ -21,8 +19,6 @@ pub use photon_core::call::session;
 pub mod stage;
 pub use photon_core::call::state;
 pub mod tile_frames;
-#[cfg(target_os = "linux")]
-pub mod tile_gpu;
 pub mod tiles;
 pub mod zoom;
 

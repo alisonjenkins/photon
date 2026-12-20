@@ -18,6 +18,10 @@ impl<P> SettingsApi for Core<P> {
         self.settings.vm()
     }
 
+    fn show_telemetry(&self, endpoint: Option<&str>) {
+        self.settings.show(telemetry_page::page(endpoint));
+    }
+
     #[tracing::instrument(name = "settings.edit", skip(self, edit))]
     fn edit_setting(&self, page: &str, row: &str, edit: Edit) -> Result<(), SettingsEditError> {
         if page == sounds_page::PAGE.id

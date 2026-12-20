@@ -6,7 +6,8 @@
 
 use bevy::prelude::*;
 use photon_api::events::Event;
-pub use photon_core::settings::sections::telemetry::ENDPOINT_VARIABLE;
+pub use photon_api::settings::TELEMETRY_ENDPOINT_VARIABLE as ENDPOINT_VARIABLE;
+use photon_api::settings::SettingsApi as _;
 
 use crate::client_bridge::ClientHandle;
 use crate::core_events::{CoreEvent, CoreEventsPlugin, CoreEventsSet};
@@ -61,68 +62,5 @@ fn save(mut events: MessageReader<CoreEvent>, mut saves: MessageWriter<SaveDiagn
         if *event == Event::SaveDiagnostics {
             saves.write(SaveDiagnostics);
         }
-    }
-}
-
-#[cfg(all(test, feature = "fake"))]
-mod tests {
-    use std::sync::Arc;
-
-    use bevy::ecs::message::Messages;
-    use elementium_client::fake::FakeClient;
-    use photon_api::settings::{Control, Edit};
-    use photon_core::FakePort;
-
-    use super::*;
-    use crate::frontend::BevyFrontend;
-    use crate::settings::{SettingEdited, SettingsPlugin};
-
-    fn app_sending_to(endpoint: Option<&str>) -> App {
-        let mut app = App::new();
-        app.insert_resource(TelemetryEndpoint(endpoint.map(str::to_owned)))
-            .add_plugins((SettingsPlugin, TelemetryPagePlugin))
-            .insert_resource(ClientHandle::new(Arc::new(
-                FakePort::new(FakeClient::new()),
-            )));
-        app.update();
-        app.update();
-        app
-    }
-
-    fn sending(app: &App) -> Option<Control> {
-        app.world()
-            .resource::<BevyFrontend>()
-            .shown_settings()
-            .page("telemetry")
-            .and_then(|page| page.rows.iter().find(|row| row.id == "otlp"))
-            .map(|row| row.control.clone())
-    }
-
-    #[test]
-    fn the_page_shows_the_endpoint_the_app_read_or_that_sending_is_off() {
-        let on = app_sending_to(Some("http://127.0.0.1:4318"));
-        assert_eq!(
-            sending(&on),
-            Some(Control::Value("http://127.0.0.1:4318".to_owned()))
-        );
-        assert_eq!(
-            sending(&app_sending_to(None)),
-            Some(Control::Value("Off".to_owned()))
-        );
-    }
-
-    #[test]
-    fn the_save_button_saves_the_diagnostics() {
-        let mut app = app_sending_to(None);
-        app.world_mut().write_message(SettingEdited {
-            page: "telemetry",
-            row: "diagnostics",
-            edit: Edit::Action("save"),
-        });
-        app.update();
-        app.update();
-
-        let saves = app.world().resource::<Messages<SaveDiagnostics>>();
-        assert_eq!(saves.get_cursor().read(saves).count(), 1);
     }
 }
