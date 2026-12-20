@@ -6,7 +6,7 @@
 
 use iced::Widget as _;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use elementium_platform::ui_wake;
 use iced::widget::{column, text};
@@ -17,12 +17,14 @@ use photon_api::encryption::direct_person;
 use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, ProfileView, Reason,
-    RoomListView,
-    SettingsView, SignInView, TimelineView,
+    RoomListView, SettingsView, SignInView, TimelineView,
 };
 use photon_api::keymap::Action;
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
-use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
+use photon_api::session::{
+    Session, SessionSlot, SignInFailed, SignOutStage, SignOutStep, SignedIn, SignedOut,
+    SignedOutAgain,
+};
 use photon_api::timeline::TimelineError;
 use photon_api::vault::VaultSlot;
 use photon_api::{DraftId, EventId, Frontend, Millis, PhotonCore, RoomId, UserId};
@@ -35,13 +37,14 @@ use crate::composer::{self, ComposerMsg, Editing, Reply};
 use crate::device_picker::DevicePickerMsg;
 use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
-use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
+use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT};
 use crate::mentions::MentionMsg;
 use crate::profile::ProfileMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
 use crate::shortcuts::{Pressed, ShortcutsMsg};
 use crate::sign_in::Field;
+use crate::sign_out::SignOutMsg;
 use crate::stage::{StageMsg, VolumeChange};
 use crate::timeline::{TimelineMsg, TimelineRequest};
 use crate::vault_gate::{GateArea, GateMsg};
@@ -130,6 +133,10 @@ pub enum Message {
     Pressed(Pressed),
     /// Something on the shortcuts card.
     Shortcuts(ShortcutsMsg),
+    /// Something on the sign-out card, or its deadline.
+    SignOut(SignOutMsg),
+    /// A sign-out ended, and the signed-out session is back.
+    SignedOut(Handoff<SignedOutAgain>),
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -224,6 +231,11 @@ pub struct Shell<C> {
     shown_encryption: Option<u64>,
     /// The keymap version the shortcuts last matched against.
     shown_keymap: Option<u64>,
+    shown_sign_out: Option<u64>,
+    /// The call version the sign-out last asked the core about while leaving the call.
+    sign_out_call: Option<u64>,
+    /// How long the core said to wait for the call to end, while a sign-out waits on it.
+    sign_out_wait: Option<Duration>,
     /// The passphrase prompt in front of the restore.
     gate: GateArea,
     shown_vault: Option<u64>,
@@ -353,6 +365,9 @@ impl<C: PhotonCore> Shell<C> {
             shown_mentions: None,
             shown_encryption: None,
             shown_keymap: None,
+            shown_sign_out: None,
+            sign_out_call: None,
+            sign_out_wait: None,
             gate: GateArea::default(),
             shown_vault: None,
             vault: None,
@@ -466,6 +481,8 @@ impl<C: PhotonCore> Shell<C> {
             Message::DevicePicker(message) => self.device_picker(message),
             Message::CallJoined(result) => self.call_joined(&result),
             Message::CallLeft(result) => self.call_left(&result),
+            Message::SignOut(message) => self.sign_out(message),
+            Message::SignedOut(result) => self.signed_out(&result),
             Message::Settings(message) => {
                 self.notice = None;
                 self.edit_setting(message);
@@ -531,6 +548,7 @@ impl<C: PhotonCore> Shell<C> {
             .collect();
         tasks.push(self.take_events());
         tasks.push(self.follow_invite());
+        tasks.push(self.follow_sign_out());
         Task::batch(tasks)
     }
 
@@ -544,7 +562,7 @@ impl<C: PhotonCore> Shell<C> {
             tracing::warn!("a leave result was delivered twice");
         }
         self.refresh();
-        Task::none()
+        self.follow_sign_out()
     }
 
     /// Hold the call a join ended with, joined or handed back idle, and redraw.
@@ -691,9 +709,10 @@ impl<C: PhotonCore> Shell<C> {
                     tracing::info!("opening the device picker");
                     self.open_device_picker();
                 }
-                Event::Open(surface) => {
-                    tracing::info!(?surface, "asked for a surface iced does not draw yet");
-                    self.notice = Some(not_built(surface));
+                Event::Open(Surface::SignOut) => {
+                    tracing::info!("opening the sign-out card");
+                    self.core.ask_sign_out();
+                    self.refresh();
                 }
                 Event::SaveDiagnostics => {
                     tracing::info!("asked to save diagnostics, which iced cannot yet");
@@ -713,6 +732,8 @@ impl<C: PhotonCore> Shell<C> {
     fn dismiss_card(&mut self) -> Task<Message> {
         if self.gui.shortcuts_area().is_open() {
             self.gui.shortcuts_area().update(ShortcutsMsg::Toggle);
+        } else if self.gui.sign_out_area().is_open() {
+            return self.sign_out(SignOutMsg::Keep);
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.dialogs().is_open() {
@@ -1293,6 +1314,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(tab_key),
             iced::keyboard::listen().filter_map(cards::escape_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
+            self.sign_out_deadline(),
         ])
     }
 
@@ -1365,6 +1387,7 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.show_call_prefs();
         self.show_keymap();
+        self.show_sign_out();
         let settings = self.core.settings();
         let version = settings.version();
         if self.shown_settings != Some(version) {
@@ -1423,6 +1446,14 @@ impl<C: PhotonCore> Shell<C> {
     /// anywhere; the other shortcuts act only while signed in with no card open, as their
     /// buttons do.
     fn shortcut(&mut self, pressed: Pressed) -> Task<Message> {
+        // Enter on the sign-out card says yes, unless a button has focus and took it.
+        if pressed.key == photon_api::keymap::Key::Enter
+            && pressed.modifiers.is_empty()
+            && self.gui.sign_out_area().is_asking()
+            && !self.gui.shortcuts_area().is_open()
+        {
+            return self.sign_out(SignOutMsg::Confirm);
+        }
         let Some(action) = crate::shortcuts::action(self.gui.shortcuts_area().keymap(), pressed)
         else {
             return Task::none();
@@ -1431,6 +1462,9 @@ impl<C: PhotonCore> Shell<C> {
         if action == Action::ShortcutsHelp {
             self.gui.shortcuts_area().update(ShortcutsMsg::Toggle);
             return Task::none();
+        }
+        if action == Action::SignOut {
+            return self.sign_out(SignOutMsg::Toggle);
         }
         if !matches!(self.session, Held::SignedIn(_)) || self.gui.has_card() {
             return Task::none();
@@ -1470,8 +1504,139 @@ impl<C: PhotonCore> Shell<C> {
             | Action::ToggleObsShare
             | Action::ToggleRoomList
             | Action::ToggleWatchChat
-            | Action::SignOut
             | Action::SaveDiagnostics => return None,
+            Action::SignOut => Message::SignOut(SignOutMsg::Toggle),
+        })
+    }
+}
+
+impl<C: PhotonCore> Shell<C> {
+    /// Copy the core's sign-out card, and the account it names, when the card changed.
+    fn show_sign_out(&mut self) {
+        let card = self.core.sign_out_card();
+        let version = card.version();
+        if self.shown_sign_out != Some(version) {
+            let user = self
+                .core
+                .session()
+                .snapshot()
+                .user
+                .as_ref()
+                .map(|user| user.user_id.to_string());
+            let area = self.gui.sign_out_area();
+            area.show(*card.snapshot());
+            area.show_user(user.as_deref());
+            self.shown_sign_out = Some(version);
+            tracing::debug!(version, "showed the sign-out card");
+        }
+    }
+
+    /// Open, close, confirm or wake the sign-out card.
+    fn sign_out(&mut self, message: SignOutMsg) -> Task<Message> {
+        let task = match message {
+            SignOutMsg::Toggle if self.gui.sign_out_area().is_open() => {
+                return self.sign_out(SignOutMsg::Keep);
+            }
+            SignOutMsg::Toggle => {
+                if matches!(self.session, Held::SignedIn(_)) && !self.gui.has_card() {
+                    tracing::info!("asking before signing out");
+                    self.core.ask_sign_out();
+                }
+                Task::none()
+            }
+            SignOutMsg::Keep => {
+                tracing::info!("keeping the session");
+                self.core.keep_session();
+                Task::none()
+            }
+            SignOutMsg::Confirm => {
+                let step = self.core.confirm_sign_out(elapsed());
+                self.sign_out_step(step)
+            }
+            SignOutMsg::Deadline => {
+                self.sign_out_wait = None;
+                self.poll_sign_out()
+            }
+        };
+        self.refresh();
+        task
+    }
+
+    /// Ask the core what to do next while the call ends, when the call changed since it was
+    /// last asked: the core publishes the call it left, so this needs no tick.
+    fn follow_sign_out(&mut self) -> Task<Message> {
+        if self.gui.sign_out_area().stage() != Some(SignOutStage::LeavingCall)
+            || self.sign_out_call == Some(self.core.call().version())
+        {
+            return Task::none();
+        }
+        let task = self.poll_sign_out();
+        self.refresh();
+        task
+    }
+
+    fn poll_sign_out(&mut self) -> Task<Message> {
+        self.sign_out_call = Some(self.core.call().version());
+        let step = self.core.poll_sign_out(elapsed());
+        self.sign_out_step(step)
+    }
+
+    /// Do what the core's flow says.
+    fn sign_out_step(&mut self, step: SignOutStep) -> Task<Message> {
+        match step {
+            SignOutStep::Idle => {
+                self.sign_out_wait = None;
+                Task::none()
+            }
+            // Leave, then ask again for how long to wait for it.
+            SignOutStep::LeaveCall => {
+                let leave = self.leave_call();
+                Task::batch([leave, self.poll_sign_out()])
+            }
+            // Sign out on time even if the call never answers: the subscription wakes at
+            // the deadline. Keep the first wait, so the timer is not restarted on each look.
+            SignOutStep::Wait(remaining) => {
+                if self.sign_out_wait.is_none() {
+                    self.sign_out_wait = Some(remaining);
+                }
+                Task::none()
+            }
+            SignOutStep::SignOut => {
+                self.sign_out_wait = None;
+                let Held::SignedIn(session) = std::mem::replace(&mut self.session, Held::Lent)
+                else {
+                    tracing::warn!("sign-out ignored: no signed-in session is held");
+                    return Task::none();
+                };
+                tracing::info!("signing out");
+                Task::perform(self.core.sign_out(session), |ended| {
+                    Message::SignedOut(Handoff::new(ended))
+                })
+            }
+        }
+    }
+
+    /// Hold the signed-out session a sign-out ended with.
+    fn signed_out(&mut self, result: &Handoff<SignedOutAgain>) -> Task<Message> {
+        if let Some(SignedOutAgain { session, failure }) = result.take() {
+            if let Some(failure) = failure {
+                tracing::warn!(%failure, "signed out; not everything was cleared");
+            } else {
+                tracing::info!("signed out");
+            }
+            self.session = Held::SignedOut(session);
+        } else {
+            tracing::warn!("a sign-out result was delivered twice");
+        }
+        self.refresh();
+        Task::none()
+    }
+
+    /// A wake at the deadline the core's last wait gave, only while a sign-out waits on a
+    /// call to end: no standing tick.
+    fn sign_out_deadline(&self) -> Subscription<Message> {
+        self.sign_out_wait.map_or_else(Subscription::none, |wait| {
+            iced::time::every(wait).map(|_| Message::SignOut(SignOutMsg::Deadline))
         })
     }
 }
@@ -1502,11 +1667,15 @@ impl<C: PhotonCore> Shell<C> {
     }
 }
 
-/// A monotonic clock for the core, in milliseconds since the first look.
-fn now() -> Millis {
+/// A monotonic clock for the core: the time since the first look.
+fn elapsed() -> Duration {
     static START: OnceLock<Instant> = OnceLock::new();
-    let elapsed = START.get_or_init(Instant::now).elapsed();
-    Millis(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
+    START.get_or_init(Instant::now).elapsed()
+}
+
+/// [`elapsed`] in milliseconds.
+fn now() -> Millis {
+    Millis(u64::try_from(elapsed().as_millis()).unwrap_or(u64::MAX))
 }
 
 /// The core's wake requests as messages. The hook is global, so one shell owns it at a time.

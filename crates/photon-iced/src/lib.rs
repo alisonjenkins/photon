@@ -27,6 +27,7 @@ pub mod settings;
 pub mod share;
 pub mod shell;
 pub mod shortcuts;
+pub mod sign_out;
 pub mod sign_in;
 pub mod stage;
 #[cfg(feature = "test-account")]

@@ -33,6 +33,7 @@ use crate::share;
 use crate::shell::Message;
 use crate::shortcuts::ShortcutsArea;
 use crate::sign_in::SignInArea;
+use crate::sign_out::SignOutArea;
 use crate::timeline::TimelineArea;
 
 /// An area the iced GUI does not draw yet.
@@ -57,6 +58,7 @@ pub struct IcedFrontend {
     /// The room on screen, whose call presence and Join button the call area shows.
     open_room: Option<RoomId>,
     keymap: ShortcutsArea,
+    sign_out: SignOutArea,
     profile: ProfileArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     mentions: MentionPicker,
@@ -81,6 +83,7 @@ impl IcedFrontend {
             devices: DevicePickerArea::default(),
             notifications: NoticesArea,
             keymap: ShortcutsArea::default(),
+            sign_out: SignOutArea::default(),
             profile: ProfileArea::default(),
             mentions: MentionPicker::default(),
             open_room: None,
@@ -179,6 +182,9 @@ impl IcedFrontend {
         if let Some(card) = self.keymap.card() {
             return Some(card);
         }
+        if let Some(card) = self.sign_out.card() {
+            return Some(card);
+        }
         if let Some(picker) = self.devices.view(self.call.vm()) {
             return Some(picker);
         }
@@ -203,6 +209,11 @@ impl IcedFrontend {
     /// The shortcuts card, and the keymap the shell matches key presses against.
     pub const fn shortcuts_area(&mut self) -> &mut ShortcutsArea {
         &mut self.keymap
+    }
+
+    /// The sign-out card, mirrored from the core.
+    pub const fn sign_out_area(&mut self) -> &mut SignOutArea {
+        &mut self.sign_out
     }
 
     /// The profile card, for the shell to close.
@@ -407,8 +418,7 @@ impl Frontend for IcedFrontend {
             UserAction::SetUpRecovery => control("encryption.set_up"),
             UserAction::RestoreRecovery => control("encryption.restore"),
             UserAction::OpenProfile => control("timeline.sender"),
-            UserAction::SignOut
-            | UserAction::NextRoom
+            UserAction::NextRoom
             | UserAction::PreviousRoom
             | UserAction::NextUnreadRoom
             | UserAction::PreviousUnreadRoom
@@ -431,6 +441,8 @@ impl Frontend for IcedFrontend {
             | UserAction::SetParticipantVolume
             | UserAction::SaveDiagnostics => WayIn::declined::<NotYetBuilt>(),
             UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
+            // Its shortcut, or Sign out on the settings' account page.
+            UserAction::SignOut => WayIn::Shortcut(KeyAction::SignOut),
         }
     }
 }
@@ -454,6 +466,7 @@ mod tests {
                 "SignInPassword",
                 "SignInSso",
                 "CancelSignIn",
+                "SignOut",
                 "OpenRoom",
                 "EditDraft",
                 "Send",
