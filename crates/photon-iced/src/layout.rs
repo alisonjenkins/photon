@@ -5,6 +5,7 @@
 //! This module only places finished views. Each area draws itself in its own module, so
 //! a lane that changes one area does not touch the placing.
 
+use iced::Widget as _;
 use iced::widget::{column, row};
 use iced::{Element, Fill};
 
@@ -35,5 +36,5 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         areas.settings,
     ]
     .spacing(8)
-    .into()
+    .boxed()
 }

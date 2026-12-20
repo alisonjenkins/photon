@@ -9,6 +9,7 @@
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Duration;
 
 use elementium_types::observability::CorrelationId;
 use zeroize::Zeroizing;
@@ -233,6 +234,40 @@ pub enum SessionPoll {
     Ended(BoxFuture<Session<SignedOut>>),
 }
 
+/// Where the sign-out card stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SignOutStage {
+    /// Asking the user; nothing has been decided, and they can still keep the session.
+    #[default]
+    Asking,
+    /// The user said yes; waiting for the call to end first, so the others see them go.
+    LeavingCall,
+    /// The sign-out has been handed to the frontend to send.
+    SigningOut,
+}
+
+/// The sign-out card, while it is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SignOutVm {
+    pub stage: SignOutStage,
+    /// Signing out loses this device's encrypted history: recovery is not set up, or the
+    /// keys are not backed up, or that is not known yet. The card warns about it.
+    pub loses_history: bool,
+}
+
+/// What a frontend does next for a sign-out the user said yes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignOutStep {
+    /// Nothing: no sign-out was asked for, or it was already handed over.
+    Idle,
+    /// Leave the call, then poll until it has ended.
+    LeaveCall,
+    /// The call has not ended; poll again after this much more time.
+    Wait(Duration),
+    /// Sign out now, with [`SessionApi::sign_out`].
+    SignOut,
+}
+
 /// Signing in and out, and the session's life.
 pub trait SessionApi: Sized {
     fn session(&self) -> &Observable<SessionVm>;
@@ -269,6 +304,29 @@ pub trait SessionApi: Sized {
 
     /// Check whether the homeserver has ended the session. Never blocks.
     fn poll_session_ended(&self, session: Session<SignedIn>) -> SessionPoll;
+
+    /// The sign-out card: `None` while it is closed. It closes by itself once the session
+    /// has ended or another sign-in starts.
+    fn sign_out_card(&self) -> &Observable<Option<SignOutVm>>;
+
+    /// Open the sign-out card, asking. Ignored unless signed in, or while it is open.
+    fn ask_sign_out(&self);
+
+    /// Close the card and keep the session. Ignored once the user has said yes, so a
+    /// sign-out under way cannot be taken back half done.
+    fn keep_session(&self);
+
+    /// The user said yes at `now`: leave a held call first, else sign out at once. Ignored
+    /// unless the card is asking, so a second yes starts nothing twice.
+    ///
+    /// `now` is time since any fixed start the frontend picks, the same for every call.
+    fn confirm_sign_out(&self, now: Duration) -> SignOutStep;
+
+    /// What to do at `now` while the call ends: sign out once it has, or once it has had
+    /// long enough to. Only while the card is [`SignOutStage::LeavingCall`]: a frontend asks
+    /// again when the core publishes a new call, or at the deadline the last
+    /// [`SignOutStep::Wait`] gave, never on a standing tick. Idle otherwise.
+    fn poll_sign_out(&self, now: Duration) -> SignOutStep;
 }
 
 #[cfg(test)]
