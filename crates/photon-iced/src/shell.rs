@@ -81,6 +81,7 @@ use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 
 mod members;
+mod receipts;
 mod refresh;
 mod zoom;
 
@@ -153,6 +154,8 @@ pub enum Message {
     ProfileFetched,
     /// Close the window and end the app.
     Quit,
+    /// A failed read receipt may be due to go again.
+    ReceiptDue,
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
     /// The room list stream opened, or could not.
@@ -183,6 +186,8 @@ pub enum Message {
         failed: &'static str,
         result: Result<(), TimelineError>,
     },
+    /// The window gained (`true`) or lost keyboard focus.
+    WindowFocused(bool),
     /// A zoom key (Ctrl+=, Ctrl+−, Ctrl+0), before the shell knows whether a text field has it.
     ZoomKey(ZoomMsg),
     /// A zoom key no text field has: zoom the watched screen.
@@ -271,6 +276,10 @@ pub struct Shell<C> {
     guarded: Option<Session<SignedOut>>,
     /// Where the core pushes its one-shot events.
     events: Arc<Inbox>,
+    /// Whether the window has keyboard focus: read receipts go only while it has.
+    focused: bool,
+    /// When a failed read receipt may go again, on [`now`]'s clock; `None` while none waits.
+    receipt_due: Option<Millis>,
     /// The platform's notifier and sound player.
     alerts: Alerts,
     /// A line telling the user why the last thing they asked for did nothing.
@@ -384,6 +393,8 @@ impl<C: PhotonCore> Shell<C> {
             vault: None,
             guarded: None,
             events,
+            focused: true,
+            receipt_due: None,
             alerts: Alerts::default(),
             notice: None,
         };
@@ -454,6 +465,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Profile(message) => self.edit_profile(message),
             Message::ProfileFetched => self.profile_changed(false),
             Message::Quit => quit(),
+            Message::ReceiptDue => self.mark_read(),
             Message::Restored(slot) => self.restored(&slot),
             Message::RoomListStarted(result) => self.room_list_started(&result),
             Message::RoomOpened(result) => self.room_opened(&result),
@@ -467,6 +479,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SubmitSso => self.submit_sso(),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
+            Message::WindowFocused(focused) => self.window_focused(focused),
             Message::ZoomKey(step) => zoom_key_pressed(step),
             Message::ZoomWatched(step) => self.zoom_watched(step),
         }
@@ -609,6 +622,7 @@ impl<C: PhotonCore> Shell<C> {
             .collect();
         tasks.push(self.take_events());
         tasks.push(self.follow_invite());
+        tasks.push(self.mark_read());
         Task::batch(tasks)
     }
 
@@ -1049,6 +1063,7 @@ impl<C: PhotonCore> Shell<C> {
                 // How it went shows in the core's thread view-model.
                 return Task::future(self.core.open_thread(session, &root)).discard();
             }
+            Some(TimelineRequest::LoadOlder) => return self.load_older(),
             Some(TimelineRequest::CloseThread) => {
                 tracing::info!("closing the thread");
                 self.core.close_thread();
@@ -1411,6 +1426,8 @@ impl<C: PhotonCore> Shell<C> {
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
             iced::keyboard::listen().filter_map(zoom_key),
+            iced::event::listen_with(receipts::window_focus),
+            self.receipt_retry(),
         ])
     }
 

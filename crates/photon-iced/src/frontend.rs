@@ -450,6 +450,8 @@ impl Frontend for IcedFrontend {
             UserAction::Delete => control("timeline.delete"),
             // A message's "N replies", which opens its thread.
             UserAction::OpenThread => control("timeline.thread"),
+            // The button above the rows, or a scroll to the top of the timeline.
+            UserAction::LoadOlder => control("timeline.load_older"),
             // The button above the timeline: hides or shows the list, or opens the drawer.
             UserAction::ToggleRoomList => control("room_list.toggle"),
             UserAction::OpenSettings => control("settings.open"),
@@ -480,7 +482,6 @@ impl Frontend for IcedFrontend {
             | UserAction::ViewPicture
             | UserAction::CopyPermalink
             | UserAction::OpenLink
-            | UserAction::LoadOlder
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
             | UserAction::ToggleMemberList
@@ -523,6 +524,7 @@ mod tests {
                 "Delete",
                 "React",
                 "OpenThread",
+                "LoadOlder",
                 "JoinOrLeaveCall",
                 "ToggleMicrophone",
                 "ToggleCamera",

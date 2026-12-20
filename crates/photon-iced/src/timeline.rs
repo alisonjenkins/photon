@@ -68,6 +68,8 @@ pub enum TimelineMsg {
     OpenThread(EventId),
     /// Go back from the open thread to the room.
     CloseThread,
+    /// Load the room's older history: its button, or the timeline scrolled to its top.
+    LoadOlder,
     /// Open the fold of notices that starts at the row with this id, or close it.
     ToggleFold(Arc<str>),
 }
@@ -104,6 +106,25 @@ pub enum TimelineRequest {
     OpenThread { root: EventId },
     /// Close the open thread, in the core.
     CloseThread,
+    /// Load the open room's older history, in the core.
+    LoadOlder,
+}
+
+/// The label of the button that loads the room's older history.
+pub const LOAD_OLDER: &str = "Load older messages";
+/// The line while older history is on its way.
+pub const LOADING_OLDER: &str = "Loading older messages…";
+/// The line when older history could not be loaded; [`LOAD_OLDER`] tries again.
+pub const OLDER_FAILED: &str = "Older messages could not be loaded.";
+/// The words on the line above the first message not yet read.
+pub const NEW_MESSAGES: &str = "New messages";
+/// How near the top of the timeline, in pixels, a scroll asks for older history.
+const NEAR_TOP: f32 = 1.0;
+
+/// The id of the room's scrolling timeline.
+#[must_use]
+pub const fn scroll_id() -> iced::widget::Id {
+    iced::widget::Id::new("timeline.rows")
 }
 
 /// The label of the button that leaves a thread.
@@ -196,6 +217,11 @@ impl TimelineArea {
                 return Some(TimelineRequest::OpenThread { root });
             }
             TimelineMsg::CloseThread => return Some(TimelineRequest::CloseThread),
+            TimelineMsg::LoadOlder => {
+                let vm = &self.timeline;
+                let more = vm.room.is_some() && !vm.at_start && !vm.loading_older;
+                return more.then_some(TimelineRequest::LoadOlder);
+            }
             TimelineMsg::ToggleFold(first) => {
                 if !self.open_folds.remove(&first) {
                     self.open_folds.insert(first);
@@ -266,9 +292,13 @@ impl TimelineArea {
             .push(focusable_button(text("Members"), Message::OpenMembers).boxed())
             .spacing(6);
         if vm.loading_older {
-            lines = lines.push(text("Loading older messages…").boxed());
-        } else if vm.older_failed {
-            lines = lines.push(text("Older messages could not be loaded.").boxed());
+            lines = lines.push(text(LOADING_OLDER).boxed());
+        } else if !vm.at_start {
+            if vm.older_failed {
+                lines = lines.push(text(OLDER_FAILED).boxed());
+            }
+            let load = Message::Timeline(TimelineMsg::LoadOlder);
+            lines = lines.push(focusable_button(text(LOAD_OLDER).size(12), load).boxed());
         }
         lines = self.push_rows(lines, &vm.rows, &vm.folds, true);
         if !vm.typing.is_empty() {
@@ -281,7 +311,19 @@ impl TimelineArea {
         if let Some(failure) = vm.failure {
             lines = lines.push(text(failure.to_string()).boxed());
         }
-        scrollable(lines).boxed()
+        // Anchored at the bottom: the newest message shows, and older history loaded above
+        // leaves the rows in view where they were.
+        scrollable(lines)
+            .id(scroll_id())
+            .anchor_bottom()
+            .on_scroll(|scroll| {
+                if scroll.viewport.distance_to_end().y < NEAR_TOP {
+                    scrollable::Action::Custom(Message::Timeline(TimelineMsg::LoadOlder))
+                } else {
+                    scrollable::Action::None
+                }
+            })
+            .boxed()
     }
 
     /// The open thread: a way back, then its root and replies.
@@ -319,9 +361,17 @@ impl TimelineArea {
         });
         for entry in shown {
             match entry {
-                Folded::Row(message) => lines = lines.push(self.row_view(message, acts)),
+                Folded::Row(message) => {
+                    if acts && self.starts_new(message) {
+                        lines = lines.push(new_messages_line());
+                    }
+                    lines = lines.push(self.row_view(message, acts));
+                }
                 Folded::Fold { fold, open } => {
                     let first = rows.iter().find(|row| row.id == fold.first);
+                    if acts && first.is_some_and(|row| self.starts_new(row)) {
+                        lines = lines.push(new_messages_line());
+                    }
                     if let Some(day) = first.and_then(|row| row.day.as_deref()) {
                         lines = lines.push(day_divider(day));
                     }
@@ -330,6 +380,11 @@ impl TimelineArea {
             }
         }
         lines
+    }
+
+    /// Whether the "New messages" line goes above `row`.
+    fn starts_new(&self, row: &TimelineRow) -> bool {
+        row.event_id.is_some() && row.event_id == self.timeline.new_messages_line
     }
 
     /// One row, lit when it mentions this account.
@@ -376,6 +431,25 @@ fn fold_line(fold: &NoticeFold, open: bool) -> Element<'_, Message> {
     container(focusable_button(summary, toggle).style(button::text))
         .padding([0, 16])
         .boxed()
+}
+
+/// The line above the first message not yet read: [`NEW_MESSAGES`] after a rule.
+fn new_messages_line<'a>() -> Element<'a, Message> {
+    row![
+        rule::horizontal(1).style(new_messages_rule),
+        text(NEW_MESSAGES).size(12).font(mention_font()).style(text::primary)
+    ]
+    .spacing(8)
+    .align_y(iced::Alignment::Center)
+    .boxed()
+}
+
+/// The accent rule of the "New messages" line.
+fn new_messages_rule(theme: &Theme) -> rule::Style {
+    rule::Style {
+        color: theme.palette().primary.base.color,
+        ..rule::default(theme)
+    }
 }
 
 /// The line that starts a new day: its name between two rules.
@@ -688,6 +762,84 @@ mod tests {
         assert!(shows(&area, "Bob: lunch?"), "the quote is not shown");
         assert!(shows(&area, "(edited)"), "the edit mark is not shown");
         assert!(shows(&area, "hello"), "the body is not shown");
+    }
+
+    fn opened(at_start: bool, loading_older: bool) -> TimelineArea {
+        let mut area = TimelineArea::default();
+        area.show_timeline(&TimelineVm {
+            room: Some(RoomId::new("!room:example.org")),
+            at_start,
+            loading_older,
+            ..TimelineVm::default()
+        });
+        area
+    }
+
+    #[test]
+    fn older_history_is_asked_for_only_while_there_is_more_and_none_is_loading() {
+        let ask = TimelineMsg::LoadOlder;
+        assert_eq!(
+            opened(false, false).update(ask.clone()),
+            Some(TimelineRequest::LoadOlder)
+        );
+        assert_eq!(opened(true, false).update(ask.clone()), None, "past the start");
+        assert_eq!(opened(false, true).update(ask.clone()), None, "asked twice");
+        assert_eq!(TimelineArea::default().update(ask), None, "no room open");
+    }
+
+    #[test]
+    fn the_load_older_button_shows_until_the_start_and_the_wait_while_loading() {
+        assert!(shows(&opened(false, false), LOAD_OLDER));
+        assert!(!shows(&opened(true, false), LOAD_OLDER), "a button past the start");
+        let loading = opened(false, true);
+        assert!(shows(&loading, LOADING_OLDER));
+        assert!(!shows(&loading, LOAD_OLDER), "a button while loading");
+    }
+
+    #[test]
+    fn a_failed_load_says_so_and_offers_it_again() {
+        let mut area = opened(false, false);
+        let mut vm = area.timeline.clone();
+        vm.older_failed = true;
+        area.show_timeline(&vm);
+        assert!(shows(&area, OLDER_FAILED));
+        assert!(shows(&area, LOAD_OLDER), "no way to try again");
+    }
+
+    #[test]
+    fn the_new_messages_line_goes_above_its_message() {
+        let mut first = row_with("", false);
+        first.quote = None;
+        first.event_id = Some(EventId::new("$e1"));
+        let mut second = first.clone();
+        second.id = Arc::from("b");
+        second.event_id = Some(EventId::new("$e2"));
+        let mut area = opened(true, false);
+        let mut vm = area.timeline.clone();
+        vm.rows = Arc::from([first, second]);
+        vm.new_messages_line = Some(EventId::new("$e2"));
+        area.show_timeline(&vm);
+        let starts: Vec<bool> = vm.rows.iter().map(|row| area.starts_new(row)).collect();
+        assert_eq!(starts, [false, true]);
+        assert!(shows(&area, NEW_MESSAGES));
+        vm.new_messages_line = None;
+        area.show_timeline(&vm);
+        assert!(!shows(&area, NEW_MESSAGES), "a line with nothing new");
+    }
+
+    #[test]
+    fn a_local_echo_never_starts_the_new_messages_line() {
+        let mut area = opened(true, false);
+        let mut vm = area.timeline.clone();
+        vm.new_messages_line = None;
+        area.show_timeline(&vm);
+        assert!(!area.starts_new(&row_with("", false)), "no event id, yet the line");
+    }
+
+    #[test]
+    fn the_new_messages_rule_is_the_accent() {
+        let theme = Theme::Light;
+        assert_eq!(new_messages_rule(&theme).color, theme.palette().primary.base.color);
     }
 
     #[test]
