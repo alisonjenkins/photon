@@ -39,6 +39,8 @@ const WIDTH: u32 = 320;
 const HEIGHT: u32 = 240;
 /// One flat colour, so H.264 keeps it to within a step or two.
 const LUMA: u8 = 160;
+/// The colour of a second stream, far enough from the first to tell them apart.
+const OTHER_LUMA: u8 = 60;
 const CB: u8 = 100;
 const CR: u8 = 150;
 const TOLERANCE: u8 = 6;
@@ -46,12 +48,12 @@ const TOLERANCE: u8 = 6;
 const TILE: (u32, u32) = (64, 48);
 const FRAMES: usize = 12;
 
-fn flat() -> I420Frame {
+fn flat(luma: u8) -> I420Frame {
     let (cols, rows) = (WIDTH as usize, HEIGHT as usize);
     I420Frame::from_planes(
         WIDTH,
         HEIGHT,
-        &vec![LUMA; cols * rows],
+        &vec![luma; cols * rows],
         &vec![CB; (cols / 2) * (rows / 2)],
         &vec![CR; (cols / 2) * (rows / 2)],
         0,
@@ -60,9 +62,9 @@ fn flat() -> I420Frame {
 }
 
 /// BT.601 full range to 8-bit sRGB, as the tile shader does it.
-fn expected_rgb() -> [u8; 3] {
+fn expected_rgb(luma: u8) -> [u8; 3] {
     let (y, cb, cr) = (
-        f32::from(LUMA) / 255.0,
+        f32::from(luma) / 255.0,
         f32::from(CB) / 255.0 - 0.5,
         f32::from(CR) / 255.0 - 0.5,
     );
@@ -127,13 +129,14 @@ fn connect_like_the_call_area((device, queue): &(wgpu::Device, wgpu::Queue), fra
     primitive.prepare(&mut pipeline, device, queue, &bounds, &viewport);
 }
 
-/// Decode the flat stream and hand each lent frame to `show`; `None` if this machine cannot.
-fn decode(frames: usize, mut show: impl FnMut(SlotFrame)) -> Option<()> {
+/// Decode a flat stream of `luma` and hand each lent frame to `show`; `None` if this machine
+/// cannot.
+fn decode(luma: u8, frames: usize, mut show: impl FnMut(SlotFrame)) -> Option<()> {
     let mut encoder = H264Encoder::new(WIDTH, HEIGHT, 2_000).ok()?;
     let mut decoder = H264Decoder::new().ok()?;
     let mut shown = 0;
     while shown < frames {
-        for packet in VideoEncoder::encode(&mut encoder, &flat()).expect("encode") {
+        for packet in VideoEncoder::encode(&mut encoder, &flat(luma)).expect("encode") {
             let Some(frame) = decoder
                 .decode_packet_for_slot(packet.data.as_bytes())
                 .expect("decode")
@@ -153,8 +156,19 @@ fn decode(frames: usize, mut show: impl FnMut(SlotFrame)) -> Option<()> {
 
 /// Draw the track's picture in a `TILE` target of `format` and read back its centre pixel.
 fn draw_centre(
+    gpu: &(wgpu::Device, wgpu::Queue),
+    frames: &VideoFrames,
+    format: wgpu::TextureFormat,
+) -> [u8; 4] {
+    let mut pipeline = TilePipeline::new(&gpu.0, &gpu.1, format);
+    draw_centre_with(gpu, frames, &mut pipeline, format)
+}
+
+/// [`draw_centre`] with a pipeline kept between draws, as iced keeps it between frames.
+fn draw_centre_with(
     (device, queue): &(wgpu::Device, wgpu::Queue),
     frames: &VideoFrames,
+    pipeline: &mut TilePipeline,
     format: wgpu::TextureFormat,
 ) -> [u8; 4] {
     let picture = frames.picture(&camera()).expect("a picture is kept");
@@ -174,11 +188,10 @@ fn draw_centre(
         view_formats: &[],
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut pipeline = TilePipeline::new(device, queue, format);
     let primitive = TilePrimitive::new(camera(), Arc::clone(picture), frames.gpu().clone());
     let bounds = Rectangle::new(iced::Point::ORIGIN, Size::new(TILE.0 as f32, TILE.1 as f32));
     let viewport = Viewport::with_physical_size(Size::new(TILE.0, TILE.1), Scale::default());
-    primitive.prepare(&mut pipeline, device, queue, &bounds, &viewport);
+    primitive.prepare(pipeline, device, queue, &bounds, &viewport);
 
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     {
@@ -198,7 +211,7 @@ fn draw_centre(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        assert!(primitive.draw(&pipeline, &mut pass));
+        assert!(primitive.draw(pipeline, &mut pass));
     }
     let row = TILE.0 * 4;
     assert!(row.is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT));
@@ -237,7 +250,7 @@ fn before_iced_connects_its_device_gpu_frames_are_refused_and_handed_back() {
     let mut frames = VideoFrames::default();
     let slot = FrameSlot::default();
     let mut refused = 0;
-    let ran = decode(1, |frame| {
+    let ran = decode(LUMA, 1, |frame| {
         let shown = show_frame(&mut frames, &camera(), &slot, frame);
         assert_eq!(
             shown,
@@ -267,7 +280,7 @@ fn an_accepted_gpu_stream_is_never_copied_to_memory_and_draws_in_the_right_colou
     connect_like_the_call_area(&gpu, &frames);
     assert!(frames.gpu().is_connected());
     let slot = FrameSlot::default();
-    let ran = decode(FRAMES, |frame| {
+    let ran = decode(LUMA, FRAMES, |frame| {
         assert!(matches!(frame, SlotFrame::Gpu(_)), "a frame was read back");
         show_frame(&mut frames, &camera(), &slot, frame).expect("iced imports the lease");
     });
@@ -291,7 +304,7 @@ fn an_accepted_gpu_stream_is_never_copied_to_memory_and_draws_in_the_right_colou
     );
 
     // Both target kinds iced picks between: the shader decodes or encodes to suit.
-    let want = expected_rgb();
+    let want = expected_rgb(LUMA);
     for format in [
         wgpu::TextureFormat::Rgba8Unorm,
         wgpu::TextureFormat::Rgba8UnormSrgb,
@@ -307,7 +320,7 @@ fn an_accepted_gpu_stream_is_never_copied_to_memory_and_draws_in_the_right_colou
 
     // A second track keeps its own texture beside the camera's.
     let screen_slot = FrameSlot::default();
-    decode(1, |frame| {
+    decode(LUMA, 1, |frame| {
         show_frame(&mut frames, &screen(), &screen_slot, frame).expect("iced imports the lease");
     })
     .expect("the stream decoded above");
@@ -321,7 +334,24 @@ fn an_accepted_gpu_stream_is_never_copied_to_memory_and_draws_in_the_right_colou
         .expect("the screen's texture");
     assert_ne!(camera_texture, screen_texture);
 
+    // A camera that restarts gets a new texture of the same size; the tile iced kept from
+    // before must draw the new one.
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut pipeline = TilePipeline::new(&gpu.0, &gpu.1, format);
+    draw_centre_with(&gpu, &frames, &mut pipeline, format);
     frames.clear(&camera());
     assert!(frames.gpu().texture(&camera()).is_none());
     assert!(frames.gpu().texture(&screen()).is_some());
+    let restarted = FrameSlot::default();
+    decode(OTHER_LUMA, 1, |frame| {
+        show_frame(&mut frames, &camera(), &restarted, frame).expect("iced imports the lease");
+    })
+    .expect("the stream decoded above");
+    let drawn = draw_centre_with(&gpu, &frames, &mut pipeline, format);
+    for (channel, &want) in expected_rgb(OTHER_LUMA).iter().enumerate() {
+        assert!(
+            drawn[channel].abs_diff(want) <= TOLERANCE,
+            "channel {channel} drew {drawn:?} after the restart, the new stream gives {want:?}"
+        );
+    }
 }
