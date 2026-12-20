@@ -2,17 +2,31 @@
 //!
 //! Each spike task replaces one area's `Unsupported<NotYetBuilt>` here with the real view.
 
+// One item per `use` line, not brace groups: rustfmt re-wraps a whole group when one name
+// is added, so two lanes adding imports here used to collide. Add a line in sorted order.
 use iced::Element;
 use iced::Widget as _;
 use iced::widget::column;
-use photon_api::actions::{ControlId, UserAction, WayIn};
-use photon_api::frontend::{
-    CallView, ComposerView, EncryptionView, KeymapView, MembersView, NotYetBuilt, NotificationView,
-    ProfileView, RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView,
-    Unsupported,
-};
+use photon_api::Frontend;
+use photon_api::RoomId;
+use photon_api::actions::ControlId;
+use photon_api::actions::UserAction;
+use photon_api::actions::WayIn;
+use photon_api::frontend::CallView;
+use photon_api::frontend::ComposerView;
+use photon_api::frontend::EncryptionView;
+use photon_api::frontend::KeymapView;
+use photon_api::frontend::MembersView;
+use photon_api::frontend::NotYetBuilt;
+use photon_api::frontend::NotificationView;
+use photon_api::frontend::ProfileView;
+use photon_api::frontend::RoomListView;
+use photon_api::frontend::ScreenShareView;
+use photon_api::frontend::SettingsView;
+use photon_api::frontend::SignInView;
+use photon_api::frontend::TimelineView;
+use photon_api::frontend::Unsupported;
 use photon_api::strings::StringsApi;
-use photon_api::{Frontend, RoomId};
 
 use crate::alerts::NoticesArea;
 use crate::banner::BannerArea;
@@ -23,7 +37,8 @@ use crate::composer::ComposerArea;
 use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
 use crate::encryption::EncryptionArea;
-use crate::layout::{self, Areas};
+use crate::layout;
+use crate::layout::Areas;
 use crate::mentions::MentionPicker;
 use crate::panels::PanelsArea;
 use crate::profile::ProfileArea;
@@ -39,29 +54,33 @@ use crate::timeline::TimelineArea;
 type Unbuilt = Unsupported<NotYetBuilt>;
 
 /// The iced GUI: the latest view-model of every area it draws, for `view()` to render.
+///
+/// Fields stay in alphabetical order (clippy checks it), as do their lines in `new`. They are
+/// `pub(crate)` so a new area's shell code reaches its field directly: add no accessor.
 #[derive(Debug)]
+#[deny(clippy::arbitrary_source_item_ordering)]
 pub struct IcedFrontend {
-    banner: BannerArea,
-    sign_in: SignInArea,
-    rail: RailArea,
-    room_list: RoomListArea,
-    timeline: TimelineArea,
-    composer: ComposerArea,
-    encryption: EncryptionArea,
-    call: CallArea,
-    screen_share: Unbuilt,
-    settings: SettingsArea,
-    dialogs: DialogsArea,
-    devices: DevicePickerArea,
-    notifications: NoticesArea,
-    /// The room on screen, whose call presence and Join button the call area shows.
-    open_room: Option<RoomId>,
-    keymap: Unbuilt,
-    profile: ProfileArea,
-    members: Unbuilt,
+    pub(crate) banner: BannerArea,
+    pub(crate) call: CallArea,
+    pub(crate) composer: ComposerArea,
+    pub(crate) devices: DevicePickerArea,
+    pub(crate) dialogs: DialogsArea,
+    pub(crate) encryption: EncryptionArea,
+    pub(crate) keymap: Unbuilt,
+    pub(crate) members: Unbuilt,
     /// The composer's @mention list; part of the composer, so no area of its own.
-    mentions: MentionPicker,
-    panels: PanelsArea,
+    pub(crate) mentions: MentionPicker,
+    pub(crate) notifications: NoticesArea,
+    /// The room on screen, whose call presence and Join button the call area shows.
+    pub(crate) open_room: Option<RoomId>,
+    pub(crate) panels: PanelsArea,
+    pub(crate) profile: ProfileArea,
+    pub(crate) rail: RailArea,
+    pub(crate) room_list: RoomListArea,
+    pub(crate) screen_share: Unbuilt,
+    pub(crate) settings: SettingsArea,
+    pub(crate) sign_in: SignInArea,
+    pub(crate) timeline: TimelineArea,
 }
 
 impl IcedFrontend {
@@ -70,24 +89,24 @@ impl IcedFrontend {
     pub fn new<S: StringsApi>() -> Self {
         Self {
             banner: BannerArea::default(),
-            sign_in: SignInArea::default(),
-            rail: RailArea,
-            room_list: RoomListArea::default(),
-            timeline: TimelineArea::default(),
-            composer: ComposerArea::default(),
-            encryption: EncryptionArea::new(S::text),
             call: CallArea::default(),
-            screen_share: Unbuilt::default(),
-            settings: SettingsArea::default(),
-            dialogs: DialogsArea::default(),
+            composer: ComposerArea::default(),
             devices: DevicePickerArea::default(),
-            notifications: NoticesArea,
+            dialogs: DialogsArea::default(),
+            encryption: EncryptionArea::new(S::text),
             keymap: Unbuilt::default(),
-            profile: ProfileArea::default(),
             members: Unbuilt::default(),
             mentions: MentionPicker::default(),
-            panels: PanelsArea::default(),
+            notifications: NoticesArea,
             open_room: None,
+            panels: PanelsArea::default(),
+            profile: ProfileArea::default(),
+            rail: RailArea,
+            room_list: RoomListArea::default(),
+            screen_share: Unbuilt::default(),
+            settings: SettingsArea::default(),
+            sign_in: SignInArea::default(),
+            timeline: TimelineArea::default(),
         }
     }
 
