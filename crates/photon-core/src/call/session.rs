@@ -438,6 +438,16 @@ where
         self.media.as_ref()?.media_writer()
     }
 
+    /// The tracks that arrived in a form this client cannot show since the last ask, each
+    /// once; empty without a media session.
+    #[must_use]
+    pub fn take_unsupported_media(&self) -> Vec<elementium_platform::call_media::UnsupportedMedia> {
+        self.media
+            .as_ref()
+            .map(elementium_platform::call_media::MediaSession::take_unsupported_media)
+            .unwrap_or_default()
+    }
+
     /// The media transport's counters; empty without a media session.
     #[must_use]
     pub fn transport_stats(&self) -> TransportStats {

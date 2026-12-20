@@ -7,6 +7,7 @@
 
 use crate::calls::CallApi;
 use crate::drafts::DraftsApi;
+use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::keymap::KeymapApi;
@@ -57,6 +58,7 @@ pub trait PhotonCore:
     + MembersApi
     + VaultApi
     + LinksApi
+    + EmojiApi
     + SyncApi
 {
 }
@@ -81,6 +83,7 @@ impl<T> PhotonCore for T where
         + MembersApi
         + VaultApi
         + LinksApi
+        + EmojiApi
         + SyncApi
 {
 }
@@ -156,6 +159,12 @@ mod tests {
         ) -> BoxFuture<Result<std::sync::Arc<str>, crate::links::PermalinkFailed>> {
             unimplemented!()
         }
+    }
+    impl EmojiApi for Fake {
+        fn emoji(&self, _: &str) -> crate::emoji::EmojiVm {
+            unimplemented!()
+        }
+        fn emoji_used(&self, _: &str) {}
     }
     impl RoomsApi for Fake {
         fn room_list(&self) -> &crate::ObservableList<RoomRow> {

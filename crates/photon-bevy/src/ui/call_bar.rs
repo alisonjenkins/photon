@@ -25,7 +25,7 @@
 //! Decided overnight, review: with a room open and no call, the bar slot shows a join hint and
 //! the call shortcut (Ctrl+Shift+H, Slack's huddle key) sends [`CallJoinRequested`] for that room. It is offered only while the call is
 //! `Idle`. The hint also says whether the room already has a call going and how many people are
-//! in it, from [`CallPresence`]. Clicking the hint joins through [`join_request`], the same gate
+//! in it, from the core's `CallVm::presence`. Clicking the hint joins through [`join_request`], the same gate
 //! the shortcut uses.
 //!
 //! While a call is held and another room is open, the call shortcut and the room header's
@@ -49,7 +49,7 @@ use photon_api::calls::{CallStatus, CallVm};
 
 use crate::call::CallJoinRequested;
 use crate::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
-use crate::call::presence::{CallPresence, hint_text};
+use crate::call::presence::hint_text;
 use crate::client_bridge::{OpenRoomRequested, RoomOpenState};
 use crate::frontend::{BevyFrontend, ShownCall};
 use crate::share::indicator::{AudioIndicator, ShareIndicatorState, VideoIndicator};
@@ -361,16 +361,11 @@ pub fn back_to_call_request(call: &CallVm, room: &RoomOpenState) -> Option<OpenR
 }
 
 /// The join hint, shown in place of the bar while [`joinable_room`] has a room. It says whether
-/// that room already has a call going, from `presence`.
+/// that room already has a call going, from the core's reading of it.
 #[must_use]
-pub fn join_hint(
-    call: &CallVm,
-    room: &RoomOpenState,
-    presence: &CallPresence,
-    keymap: &Keymap,
-) -> Option<String> {
+pub fn join_hint(call: &CallVm, room: &RoomOpenState, keymap: &Keymap) -> Option<String> {
     let keys = keymap.label(Shortcut::JoinOrLeaveCall);
-    joinable_room(call, room).map(|room_id| hint_text(presence.people_in(room_id), keys))
+    joinable_room(call, room).map(|room_id| hint_text(call.people_in(room_id), keys))
 }
 
 /// The label of the room header's call button, or `None` when it is hidden.
@@ -378,16 +373,12 @@ pub fn join_hint(
 /// While [`joinable_room`] has a room: "Join call" when that room already has a call going,
 /// else "Start call". While [`call_elsewhere`] has one: "Back to call".
 #[must_use]
-pub fn join_label(
-    call: &CallVm,
-    room: &RoomOpenState,
-    presence: &CallPresence,
-) -> Option<&'static str> {
+pub fn join_label(call: &CallVm, room: &RoomOpenState) -> Option<&'static str> {
     if call_elsewhere(call, room).is_some() {
         return Some(strings::text(MessageId::BackToCall));
     }
     joinable_room(call, room).map(|room_id| {
-        if presence.people_in(room_id) == 0 {
+        if call.people_in(room_id) == 0 {
             strings::text(MessageId::StartCall)
         } else {
             strings::text(MessageId::JoinCall)
@@ -500,7 +491,6 @@ impl Plugin for CallBarPlugin {
             .add_message::<OpenRoomRequested>()
             .init_resource::<RoomOpenState>()
             .init_resource::<BevyFrontend>()
-            .init_resource::<CallPresence>()
             .init_resource::<CallMembersRes>()
             .init_resource::<ControlsStatus>()
             .init_resource::<ShareIndicatorState>()

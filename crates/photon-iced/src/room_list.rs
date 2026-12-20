@@ -3,8 +3,9 @@
 use iced::Widget as _;
 use std::sync::Arc;
 
-use iced::Element;
-use iced::widget::{column, scrollable, text};
+use iced::alignment::Vertical::Center;
+use iced::widget::{Space, column, container, row, scrollable, text};
+use iced::{Background, Border, Color, Element, Fill, Font, Padding, Theme, font};
 use photon_api::capabilities::{CanEditRoom, CanModerate};
 use photon_api::frontend::RoomListView;
 use photon_api::ids::RoomId;
@@ -13,6 +14,7 @@ use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, RoomsVm, Unre
 
 use crate::dialogs::DialogsArea;
 use crate::focusable_button::focusable_button;
+use crate::mentions::{DISC, disc_style, initial};
 use crate::shell::Message;
 
 /// The room list as the iced GUI draws it.
@@ -57,13 +59,9 @@ impl RoomListArea {
             list = list.push(text("Loading rooms…").boxed());
         }
         for row in self.rows.iter() {
-            let mut label = RowLabel::default();
-            row.draw(&mut label);
-            list = list.push(
-                focusable_button(text(label.0), Message::OpenRoom(row.id.clone()))
-                    .width(iced::Fill)
-                    .boxed(),
-            );
+            let mut pieces = RowPieces::default();
+            row.draw(&mut pieces);
+            list = list.push(pieces.view());
         }
         if self.state.loaded {
             list = list.push(DialogsArea::openers());
@@ -72,44 +70,277 @@ impl RoomListArea {
     }
 }
 
-/// One row's pieces as the words on its button.
+/// One row's pieces, gathered to draw it.
 #[derive(Default)]
-struct RowLabel(String);
+struct RowPieces {
+    id: Option<RoomId>,
+    name: String,
+    /// The badge and the mentions, when something is new.
+    unread: Option<(UnreadBadge, u32)>,
+    call: Vec<CallPerson>,
+}
 
-impl RoomRowParts for RowLabel {
-    fn room(&mut self, _id: &RoomId, _kind: &RoomKind, _membership: Membership) {}
-
-    fn name(&mut self, name: &str) {
-        name.clone_into(&mut self.0);
+impl RoomRowParts for RowPieces {
+    fn room(&mut self, id: &RoomId, _kind: &RoomKind, _membership: Membership) {
+        self.id = Some(id.clone());
     }
 
-    // Pictures, badges and who is in a call come with the room list drawing task.
+    fn name(&mut self, name: &str) {
+        name.clone_into(&mut self.name);
+    }
+
+    // Room pictures wait on the iced picture cache (T044); the disc shows the initial.
     fn avatar(&mut self, _uri: &str) {}
 
-    fn unread(&mut self, _badge: UnreadBadge, _mentions: u32) {}
+    fn unread(&mut self, badge: UnreadBadge, mentions: u32) {
+        self.unread = Some((badge, mentions));
+    }
 
-    fn call(&mut self, _people: &[CallPerson]) {}
+    fn call(&mut self, people: &[CallPerson]) {
+        people.clone_into(&mut self.call);
+    }
 
     // Nothing in iced acts on a room's powers from its row yet.
     fn capabilities(&mut self, _moderate: Option<&CanModerate>, _edit_room: Option<&CanEditRoom>) {}
 }
 
+/// The diameter of the dot that marks a call going on in a room.
+const LIVE_DOT: f32 = 7.0;
+
+impl RowPieces {
+    fn mentioned(&self) -> bool {
+        self.unread.is_some_and(|(_, mentions)| mentions > 0)
+    }
+
+    /// The row: the room's disc, its name (bold while anything is new), a live dot while a
+    /// call is going, and the unread pill (lit when the user is mentioned); then who is in
+    /// the call, one line each, so the user sees who they would join.
+    fn view<'a>(self) -> Element<'a, Message> {
+        let Some(id) = self.id.clone() else {
+            return Space::new().boxed();
+        };
+        let mentioned = self.mentioned();
+        let mut name = text(self.name.clone()).width(Fill);
+        if self.unread.is_some() {
+            name = name.font(Font {
+                weight: font::Weight::Bold,
+                ..Font::DEFAULT
+            });
+        }
+        let mut line = row![disc(id.as_str(), &self.name), name]
+            .spacing(8)
+            .align_y(Center);
+        if !self.call.is_empty() {
+            line = line.push(
+                container(Space::new())
+                    .width(LIVE_DOT)
+                    .height(LIVE_DOT)
+                    .style(live_dot)
+                    .boxed(),
+            );
+        }
+        if let Some(pill) = self
+            .unread
+            .and_then(|(badge, mentions)| badge.pill(mentions))
+        {
+            line = line.push(
+                container(text(pill).size(12).color(Color::WHITE))
+                    .padding([1, 6])
+                    .style(move |theme| pill_style(theme, mentioned))
+                    .boxed(),
+            );
+        }
+        let button = focusable_button(line, Message::OpenRoom(id)).width(Fill);
+        if self.call.is_empty() {
+            return button.boxed();
+        }
+        let people = self
+            .call
+            .iter()
+            .fold(column![].spacing(2), |people, person| {
+                people.push(
+                    row![
+                        disc(person.user.as_str(), &person.name),
+                        text(person.name.to_string()).size(13)
+                    ]
+                    .spacing(6)
+                    .align_y(Center),
+                )
+            });
+        column![
+            button,
+            container(people)
+                .padding([2, 0])
+                .padding(Padding::ZERO.left(40))
+        ]
+        .spacing(2)
+        .boxed()
+    }
+}
+
+/// A round disc with `name`'s initial, in the colour `id` picks.
+fn disc<'a>(id: &str, name: &str) -> Element<'a, Message> {
+    let style = disc_style(id);
+    container(text(initial(name)).color(Color::WHITE))
+        .center(DISC)
+        .style(move |_| style)
+        .boxed()
+}
+
+fn live_dot(theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(theme.palette().success.base.color)),
+        border: Border::default().rounded(LIVE_DOT / 2.0),
+        ..container::Style::default()
+    }
+}
+
+/// The unread pill: the theme's danger colour when the user is mentioned, else its primary.
+fn pill_style(theme: &Theme, mentioned: bool) -> container::Style {
+    let palette = theme.palette();
+    let fill = if mentioned {
+        palette.danger.base.color
+    } else {
+        palette.primary.base.color
+    };
+    container::Style {
+        background: Some(Background::Color(fill)),
+        border: Border::default().rounded(8.0),
+        ..container::Style::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use iced_test::simulator;
+    use photon_api::UserId;
 
     use super::*;
 
-    #[test]
-    fn a_room_shows_its_name() {
+    fn shown(rows: &[RoomRow]) -> RoomListArea {
         let mut area = RoomListArea::default();
-        area.show_rooms(
-            &[RoomRow {
-                unread: UnreadBadge::Count(3),
-                ..RoomRow::new(RoomId::new("!a:example.org"), "General")
-            }],
-            &RoomsVm::default(),
+        area.show_rooms(rows, &RoomsVm::default());
+        area
+    }
+
+    fn row(id: &str, name: &str) -> RoomRow {
+        RoomRow::new(RoomId::new(id), name)
+    }
+
+    #[test]
+    fn a_room_shows_its_name_and_its_initial() {
+        let area = shown(&[row("!a:example.org", "general")]);
+        let mut ui = simulator(area.view());
+        assert!(ui.find("general").is_ok());
+        assert!(ui.find("G").is_ok());
+    }
+
+    #[test]
+    fn an_unread_room_shows_its_count() {
+        let area = shown(&[RoomRow {
+            unread: UnreadBadge::Count(3),
+            ..row("!a:example.org", "General")
+        }]);
+        assert!(simulator(area.view()).find("3").is_ok());
+    }
+
+    #[test]
+    fn a_mention_shows_when_it_counts_more() {
+        let area = shown(&[RoomRow {
+            unread: UnreadBadge::Dot,
+            mentions: 2,
+            ..row("!a:example.org", "General")
+        }]);
+        assert!(simulator(area.view()).find("2").is_ok());
+    }
+
+    #[test]
+    fn a_room_with_nothing_that_notifies_shows_no_pill() {
+        let mut pieces = RowPieces::default();
+        RoomRow {
+            unread: UnreadBadge::Dot,
+            ..row("!a:example.org", "General")
+        }
+        .draw(&mut pieces);
+        assert!(pieces.unread.is_some(), "the name is still bold");
+        assert!(!pieces.mentioned());
+        assert_eq!(pieces.unread.and_then(|(badge, n)| badge.pill(n)), None);
+    }
+
+    #[test]
+    fn the_live_dot_is_a_round_success_coloured_mark() {
+        let theme = Theme::Light;
+        let style = live_dot(&theme);
+        assert_eq!(
+            style.background,
+            Some(Background::Color(theme.palette().success.base.color))
         );
-        assert!(simulator(area.view()).find("General").is_ok());
+        assert_eq!(style.border, Border::default().rounded(LIVE_DOT / 2.0));
+    }
+
+    #[test]
+    fn the_pill_is_rounded_and_takes_the_danger_colour_for_a_mention() {
+        let theme = Theme::Light;
+        let palette = theme.palette();
+        let quiet = pill_style(&theme, false);
+        let lit = pill_style(&theme, true);
+        assert_eq!(
+            quiet.background,
+            Some(Background::Color(palette.primary.base.color))
+        );
+        assert_eq!(
+            lit.background,
+            Some(Background::Color(palette.danger.base.color))
+        );
+        assert_eq!(lit.border, Border::default().rounded(8.0));
+    }
+
+    #[test]
+    fn a_mention_lights_the_pill() {
+        let mut pieces = RowPieces::default();
+        RoomRow {
+            unread: UnreadBadge::Count(1),
+            mentions: 1,
+            ..row("!a:example.org", "General")
+        }
+        .draw(&mut pieces);
+        assert!(pieces.mentioned());
+    }
+
+    #[test]
+    fn who_is_in_a_rooms_call_shows_under_it() {
+        let people: Arc<[CallPerson]> = Arc::from([
+            CallPerson {
+                user: UserId::new("@ana:example.org"),
+                name: "Ana".into(),
+                avatar: None,
+            },
+            CallPerson {
+                user: UserId::new("@bo:example.org"),
+                name: "Bo".into(),
+                avatar: None,
+            },
+        ]);
+        let area = shown(&[RoomRow {
+            call: people,
+            ..row("!a:example.org", "Standup")
+        }]);
+        let mut ui = simulator(area.view());
+        assert!(ui.find("Ana").is_ok());
+        assert!(ui.find("Bo").is_ok());
+    }
+
+    #[test]
+    fn a_click_on_the_row_opens_the_room() {
+        let area = shown(&[RoomRow {
+            unread: UnreadBadge::Count(3),
+            ..row("!a:example.org", "General")
+        }]);
+        let mut ui = simulator(area.view());
+        let _ = ui.click("General");
+        let opened = ui.into_messages().any(
+            |message| matches!(&message, Message::OpenRoom(id) if id.as_str() == "!a:example.org"),
+        );
+        assert!(opened);
     }
 }
