@@ -364,7 +364,7 @@ impl Stage {
         let picture: Option<Element<'a, StageMsg>> = match slot {
             Slot::Video(target) if windows.is_popped(target) => Some(popped_out()),
             Slot::Video(target) => frames.picture(target).map(|picture| {
-                let video = VideoTile::new(target.clone(), picture.clone());
+                let video = VideoTile::new(target.clone(), picture.clone(), frames.gpu().clone());
                 if target.track == VideoTrack::Screen {
                     let zoomed = ZoomableTile::new(
                         video,
