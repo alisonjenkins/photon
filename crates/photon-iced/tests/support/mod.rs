@@ -81,14 +81,22 @@ pub fn run(shell: &mut Shell<FakeCore>, task: Task<Message>) {
         let Some(stream) = task::into_stream(task) else {
             continue;
         };
-        let actions: Vec<_> = runtime.block_on(stream.collect());
-        for action in actions {
+        // Anything but a message is dropped as it comes: a widget operation holds the sender
+        // of its own answer, so keeping it would leave its stream open for ever. With no
+        // widgets here, an operation answers nothing.
+        let outputs = stream.filter_map(|action| async move {
             match action {
-                Action::Output(Message::PresenceRefreshed | Message::MembersPresenceRefreshed) => {
+                Action::Output(message) => Some(message),
+                _ => None,
+            }
+        });
+        let messages: Vec<Message> = runtime.block_on(outputs.collect());
+        for message in messages {
+            match message {
+                Message::PresenceRefreshed | Message::MembersPresenceRefreshed => {
                     let _ = shell.update(Message::CoreChanged);
                 }
-                Action::Output(message) => pending.push(shell.update(message)),
-                _ => {}
+                message => pending.push(shell.update(message)),
             }
         }
     }

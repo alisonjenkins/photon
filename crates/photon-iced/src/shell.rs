@@ -736,6 +736,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.follow_sign_out());
         tasks.push(self.mark_read());
         tasks.push(self.load_pictures());
+        tasks.push(self.place_line());
         Task::batch(tasks)
     }
 
@@ -1229,6 +1230,8 @@ impl<C: PhotonCore> Shell<C> {
             }
             Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
             Some(TimelineRequest::LoadOlder) => return self.load_older(),
+            Some(TimelineRequest::PlaceLine) => return self.place_line(),
+            Some(TimelineRequest::JumpToLine) => return receipts::jump_to_line(),
             Some(TimelineRequest::CloseThread) => {
                 tracing::info!("closing the thread");
                 self.core.close_thread();

@@ -526,6 +526,17 @@ pub enum Folded<'a, R> {
     Fold { fold: &'a NoticeFold, open: bool },
 }
 
+/// The words on the pill that jumps up to the "New messages" line, for `count` messages from
+/// the line on; `None` when nothing is new. Every GUI words it the same way.
+#[must_use]
+pub fn new_messages_pill(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("↑  1 new message".to_owned()),
+        n => Some(format!("↑  {n} new messages")),
+    }
+}
+
 /// `rows` laid out with each of `folds` standing for the rows it holds.
 ///
 /// A fold's rows are left out unless `is_open` says the person opened it. `id` reads a row's
@@ -763,5 +774,12 @@ mod tests {
         assert!(shown.contains("rows: 1"), "{shown}");
         assert!(shown.contains("loading: true"), "{shown}");
         assert!(shown.contains("$a:example.org"), "{shown}");
+    }
+
+    #[test]
+    fn the_new_messages_pill_counts_the_new_messages() {
+        assert_eq!(new_messages_pill(0), None);
+        assert_eq!(new_messages_pill(1).as_deref(), Some("↑  1 new message"));
+        assert_eq!(new_messages_pill(7).as_deref(), Some("↑  7 new messages"));
     }
 }
