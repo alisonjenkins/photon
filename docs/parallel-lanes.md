@@ -1,0 +1,40 @@
+# Working in parallel lanes without merge conflicts
+
+Many lanes (threads, people) land PRs on `main` at once through the merge train. A PR that
+conflicts drops out of the train, has to merge `main`, and re-runs full CI, which costs about
+an hour each time. Most conflicts came from a few shared spots that every lane edited, so the
+layout and these rules keep lanes on different lines.
+
+## Rules for every PR
+
+1. **Branch from `main`, never from another open PR.** A stacked PR goes dirty whenever the
+   one below it changes or lands, and cannot board the train until it is retargeted. If work
+   needs something unmerged, land that first, or make the second PR independent of it.
+2. **Keep PRs small and short-lived.** Open it as soon as one task is done; the longer a
+   branch lives, the more it collides.
+3. **Insert in sorted order; never append to the end of a shared list.** Enum variants,
+   match arms, struct fields, `mod` lists, `use` lines and allowlists are alphabetical, so two
+   lanes adding entries touch different lines. Appending puts every lane on the same line.
+4. **One item per `use` line in shared files** (`use a::B;`, not `use a::{B, C};`). rustfmt
+   re-wraps a whole brace group when one name is added.
+5. **Do not tick `specs/*/tasks.md` or `parity-matrix.md` in feature PRs.** Status lives in the
+   PR; one docs PR updates the spec's status in a batch now and then.
+6. **Merge `main` into a queued PR only when it really conflicts.** Each merge restarts CI and
+   the train skips the PR while it runs.
+7. **A new feature goes in new files.** Add a module rather than growing a shared one, and
+   keep the edits to shared files to one-line, sorted inserts.
+
+## photon-iced: adding a feature
+
+- The area: a new `src/<feature>.rs`, with `pub mod <feature>;` in `lib.rs` at its sorted
+  place.
+- `IcedFrontend` (`frontend.rs`): one `pub(crate)` field and one line in `new`, both sorted.
+  Shell code reaches the field directly; add no accessor method.
+- Messages (`shell.rs`): one `Message` variant, sorted (clippy checks it), and one arm in
+  `update`, in the same order (a test checks it). The arm calls a method; put the methods in
+  a new `src/shell/<feature>.rs` holding `impl<C: PhotonCore> Shell<C> { ... }` with
+  `pub(super)` methods, not at the end of `shell.rs`.
+- Copying a new view-model: a field in `Shown`, a `show_<feature>` line in `refresh` and its
+  method, all in `src/shell/refresh.rs` at their sorted places.
+- Cards: `top_card` (`frontend.rs`) and `dismiss_card` (`shell.rs`) are in priority order, the
+  one list that is not sorted; put a new card where it belongs in front-to-back order.
