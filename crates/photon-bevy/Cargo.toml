@@ -323,5 +323,9 @@ name = "ui_profile"
 required-features = ["fake"]
 
 [[test]]
+name = "ui_members"
+required-features = ["fake"]
+
+[[test]]
 name = "action_coverage"
 required-features = ["fake"]

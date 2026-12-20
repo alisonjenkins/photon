@@ -388,6 +388,20 @@ impl DraftsApi for Gui {
     }
 }
 
+impl photon_api::links::LinksApi for Gui {
+    fn classify_link(&self, _: &str) -> Option<photon_api::links::LinkGo> {
+        unimplemented!()
+    }
+    fn copy_permalink(
+        &self,
+        _: &photon_api::RoomId,
+        _: &photon_api::EventId,
+    ) -> photon_api::session::BoxFuture<
+        Result<std::sync::Arc<str>, photon_api::links::PermalinkFailed>,
+    > {
+        unimplemented!()
+    }
+}
 impl photon_api::emoji::EmojiApi for Gui {
     fn emoji(&self, _: &str) -> photon_api::emoji::EmojiVm {
         unimplemented!()
@@ -439,6 +453,17 @@ impl CallApi for Gui {
         _: &photon_api::UserId,
         _: photon_api::Volume,
     ) {
+    }
+    fn watch(&self) -> &photon_api::Observable<photon_api::calls::WatchVm> {
+        unimplemented!()
+    }
+    fn watch_activity(
+        &self,
+        _: bool,
+        _: bool,
+        _: photon_api::Millis,
+    ) -> Option<photon_api::Millis> {
+        unimplemented!()
     }
 }
 

@@ -60,6 +60,10 @@ futures-channel = "0.3"
 # Builds the JPEG the encoder test feeds in, and the PNG the clipboard tests paste.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+# Paused time for the network settle tests (network.rs).
+tokio = { workspace = true, features = ["test-util"] }
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # The in-memory secret store the OBS tests share (obs/mod.rs).
 elementium-platform = { workspace = true, features = ["fake"] }
