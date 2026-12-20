@@ -3,6 +3,7 @@
 //! built yet is `Unsupported<NotYetBuilt>`.
 
 pub mod alerts;
+pub mod attach;
 pub mod banner;
 pub mod call;
 pub mod call_bar;
@@ -17,10 +18,12 @@ pub mod focusable_button;
 pub mod focusable_controls;
 pub mod frontend;
 pub mod gpu;
+pub mod image_viewer;
 pub mod inert;
 pub mod invite;
 pub mod launch;
 pub mod layout;
+pub mod media;
 #[cfg(all(feature = "bin", not(target_arch = "wasm32")))]
 pub mod logging;
 pub mod members;
@@ -33,6 +36,7 @@ pub mod rail;
 pub mod room_list;
 pub mod settings;
 pub mod share;
+pub mod share_window;
 pub mod share_zoom;
 pub mod shell;
 pub mod shortcuts;
@@ -47,5 +51,6 @@ pub mod tile_chrome;
 pub mod timeline;
 pub mod vault_gate;
 pub mod video;
+pub mod windows;
 
 pub use frontend::IcedFrontend;

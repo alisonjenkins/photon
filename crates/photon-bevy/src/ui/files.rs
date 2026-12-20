@@ -5,8 +5,7 @@
 //! that cannot run code are opened; anything else is saved and the notice says why it was not
 //! opened. [`FileNotice`] holds the line the composer shows about the latest save.
 
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -41,12 +40,9 @@ pub struct Downloads {
 
 impl Default for Downloads {
     fn default() -> Self {
-        #[cfg(not(target_arch = "wasm32"))]
-        let dir =
-            dirs::download_dir().or_else(|| dirs::home_dir().map(|home| home.join("Downloads")));
-        #[cfg(target_arch = "wasm32")]
-        let dir = None;
-        Self { dir }
+        Self {
+            dir: photon_native::files::downloads_dir(),
+        }
     }
 }
 
@@ -56,21 +52,8 @@ pub struct FileOpener(pub Arc<OpenFile>);
 
 impl Default for FileOpener {
     fn default() -> Self {
-        Self(Arc::new(open_with_desktop))
+        Self(Arc::new(photon_native::files::open_with_desktop))
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn open_with_desktop(path: &Path) -> io::Result<()> {
-    open::that_detached(path)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn open_with_desktop(_path: &Path) -> io::Result<()> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "opening files is not available in the browser",
-    ))
 }
 
 /// The line the composer shows about the latest save, such as "Saved notes.pdf to

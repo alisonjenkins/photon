@@ -31,6 +31,17 @@ fn quit_asks_iced_to_close_the_window() {
 }
 
 #[test]
+fn closing_the_main_window_ends_the_app() {
+    let mut shell = shell();
+
+    let task = shell.update(photon_iced::shell::Message::CloseRequested(
+        iced::window::Id::unique(),
+    ));
+
+    assert!(task.units() > 0, "the main window's close must exit");
+}
+
+#[test]
 fn a_core_change_needs_no_follow_up_task() {
     let mut shell = shell();
 

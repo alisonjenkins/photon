@@ -81,6 +81,9 @@ pub struct ProfileCardVm {
     pub pronouns: Option<Arc<str>>,
     /// An IANA zone name such as `Europe/London`.
     pub time_zone: Option<Arc<str>>,
+    /// The time where they are, such as `14:32`, when `time_zone` names a zone the core
+    /// knows. Kept to the minute while the card is open.
+    pub local_time: Option<Arc<str>>,
     /// Rooms in common, in room-list order.
     pub mutual_rooms: Arc<[MutualRoom]>,
     /// The card is the signed-in user's own.
@@ -105,10 +108,22 @@ impl ProfileCardVm {
             about: None,
             pronouns: None,
             time_zone: None,
+            local_time: None,
             mutual_rooms: Arc::new([]),
             is_me,
             loading: true,
         }
+    }
+
+    /// The card's line for where they are: `Local time: 14:32 (Europe/London)`, or only the
+    /// zone when its time is not known.
+    #[must_use]
+    pub fn time_line(&self) -> Option<String> {
+        let zone = self.time_zone.as_deref()?;
+        Some(self.local_time.as_deref().map_or_else(
+            || format!("Time zone: {zone}"),
+            |time| format!("Local time: {time} ({zone})"),
+        ))
     }
 }
 
@@ -484,7 +499,10 @@ mod draft_tests {
             .field_mut(ProfileDraftField::Pronouns)
             .push_str(", they/them");
         assert_eq!(typed.field(ProfileDraftField::StatusText), "Away");
-        assert_eq!(typed.field(ProfileDraftField::Pronouns), "she/her, they/them");
+        assert_eq!(
+            typed.field(ProfileDraftField::Pronouns),
+            "she/her, they/them"
+        );
         assert_eq!(
             typed.edits_from(&shown),
             [
@@ -496,6 +514,27 @@ mod draft_tests {
                 ProfileEdit::TimeZone(Some(String::new())),
             ]
         );
+    }
+
+    #[test]
+    fn the_time_line_gives_their_time_and_zone_or_only_the_zone() {
+        let known = ProfileCardVm {
+            local_time: Some("14:32".into()),
+            ..me()
+        };
+        assert_eq!(
+            known.time_line().as_deref(),
+            Some("Local time: 14:32 (Europe/London)")
+        );
+        assert_eq!(
+            me().time_line().as_deref(),
+            Some("Time zone: Europe/London")
+        );
+        let nowhere = ProfileCardVm {
+            time_zone: None,
+            ..me()
+        };
+        assert_eq!(nowhere.time_line(), None);
     }
 }
 

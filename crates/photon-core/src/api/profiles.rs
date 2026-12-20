@@ -34,6 +34,11 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
         room: Option<RoomId>,
     ) -> Option<BoxFuture<()>> {
         let now = web_time::Instant::now();
+        // Read from this device's store, so it comes before the server's answers.
+        let room_name = room.as_ref().map(|room| {
+            self.port
+                .room_name_of(room.as_str().to_owned(), user.as_str().to_owned())
+        });
         let fetch = self
             .profiles
             .open(user.clone(), room, &session.user().user_id, now);
@@ -46,6 +51,9 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
         let rooms = Arc::clone(&self.rooms);
         Some(Box::pin(
             async move {
+                if let Some(room_name) = room_name {
+                    shared.room_name_arrived(fetch.generation, room_name.await);
+                }
                 if let Some(profile) = profile {
                     let answer = profile.await;
                     shared.profile_arrived(
@@ -169,6 +177,12 @@ impl<P> Core<P> {
     pub fn set_presence_refresh(&self, every: std::time::Duration) {
         self.profiles.set_refresh_every(every);
         self.members.set_refresh_every(every);
+    }
+
+    /// Read the wall clock from `clock`, in milliseconds since the Unix epoch, for the time
+    /// shown on a profile card.
+    pub fn set_wall_clock(&self, clock: fn() -> u64) {
+        self.profiles.set_wall_clock(clock);
     }
 
     /// Signed out: presence back to online and Photon no longer silenced.

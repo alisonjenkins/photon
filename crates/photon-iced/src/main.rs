@@ -40,6 +40,7 @@ fn in_memory(launch: &Launch) -> ExitCode {
     use photon_core::{Core, FakePort};
 
     let (core, signed_out) = Core::new(FakePort::new(FakeClient::new()));
+    use_downloads(&core);
     run(
         launch,
         Arc::new(core),
@@ -95,13 +96,16 @@ fn in_memory(_: &Launch) -> ExitCode {
 #[cfg(feature = "test-account")]
 fn test_account(launch: &Launch) -> ExitCode {
     match photon_iced::test_account::core() {
-        Ok((core, signed_out)) => run(
-            launch,
-            Arc::new(core),
-            signed_out,
-            Alerts::default(),
-            Shell::restoring,
-        ),
+        Ok((core, signed_out)) => {
+            use_downloads(&core);
+            run(
+                launch,
+                Arc::new(core),
+                signed_out,
+                Alerts::default(),
+                Shell::restoring,
+            )
+        }
         Err(error) => {
             eprintln!("photon-iced: {error}");
             ExitCode::from(2)
@@ -115,6 +119,18 @@ fn test_account(_: &Launch) -> ExitCode {
         "photon-iced: this build has no test-account back-end; build with --features test-account"
     );
     ExitCode::from(2)
+}
+
+/// Save files to the desktop's Downloads folder, and open them with its default app.
+#[cfg_attr(
+    not(any(feature = "fake", feature = "test-account")),
+    allow(dead_code, reason = "a build with no back-end saves nothing")
+)]
+fn use_downloads<P>(core: &photon_core::Core<P>) {
+    core.use_downloads(
+        photon_native::files::downloads_dir(),
+        Arc::new(photon_native::files::open_with_desktop),
+    );
 }
 
 /// Builds the first shell, and the task it starts with, from the signed-out session.
@@ -174,7 +190,7 @@ where
         photon_native::idle::os_idle_watch().and_then(|watch| photon_native::idle::follow(&*watch)),
     );
     let exit_after = launch.exit_after;
-    let result = iced::application(
+    let result = iced::daemon(
         move || {
             let (shell, task) = signed_out.take().map_or_else(
                 || (Shell::without_session(Arc::clone(&core)), Task::none()),
@@ -184,15 +200,18 @@ where
             if let Some(idle) = idle.take().flatten() {
                 shell = shell.with_idle(move || idle.take());
             }
+            // A daemon opens no window of its own.
+            let open = shell.open_main();
+            let task = Task::batch([task, open]);
             match alerts.take() {
                 Some(alerts) => (shell.with_alerts(alerts), task),
                 None => (shell, task),
             }
         },
         Shell::update,
-        Shell::view,
+        Shell::view_of,
     )
-    .title("Photon (iced)")
+    .title(Shell::title)
     .subscription(move |shell| {
         let wakes = shell.subscription();
         match exit_after {

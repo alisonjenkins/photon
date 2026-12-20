@@ -4,6 +4,9 @@
 //! folded into one summary line that opens on a press. A new day starts under a divider, and
 //! a message that mentions this account is lit.
 //!
+//! A message's picture shows as a thumbnail that opens the viewer; its action bar saves or
+//! opens a message's picture or file.
+//!
 //! A message with replies links to its thread. While a thread of the open room is open, the
 //! area shows it instead: its root, then its replies, with a way back to the room.
 
@@ -13,25 +16,34 @@ use iced::Widget as _;
 use std::sync::Arc;
 
 use iced::widget::{
-    Column, button, column, container, mouse_area, rich_text, row, rule, scrollable, span, text,
+    Column, button, column, container, image, mouse_area, rich_text, row, rule, scrollable, span,
+    text,
 };
-use iced::{Element, Font, Theme, font};
+use iced::{Element, Font, Size, Theme, font};
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionSpan;
 use photon_api::frontend::TimelineView;
+use photon_api::media::{MediaKey, PictureSize};
 use photon_api::links::LinkSpan;
 use photon_api::parts::{RowActions, RowParts};
+use photon_api::strings::MessageId;
 use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, folded,
 };
 use photon_api::{EventId, RoomId, UserId};
 
+use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
+use crate::image_viewer::{ViewerMsg, fit_within};
+use crate::media::{FilesMsg, Pictures, Shown, Wanted};
 use crate::shell::Message;
 
 /// The reactions a message's action bar offers, one press each.
 pub const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
+
+/// The box a message's picture is drawn inside, in logical pixels.
+pub const THUMBNAIL_BOX: Size = Size::new(480.0, 360.0);
 
 /// The label of the button that opens and closes a message's action bar.
 pub const ACTIONS_LABEL: &str = "⋯";
@@ -71,6 +83,8 @@ pub enum TimelineMsg {
     PickEmoji(EventId),
     /// Go back from the open thread to the room.
     CloseThread,
+    /// Load the room's older history: its button, or the timeline scrolled to its top.
+    LoadOlder,
     /// Open the fold of notices that starts at the row with this id, or close it.
     ToggleFold(Arc<str>),
     /// A link in a message was pressed: open it in Photon or outside.
@@ -117,12 +131,33 @@ pub enum TimelineRequest {
     CopyPermalink { room: RoomId, event: EventId },
     /// Open the emoji picker to react to `event`.
     PickEmoji { event: EventId },
+    /// Load the open room's older history, in the core.
+    LoadOlder,
+}
+
+/// The label of the button that loads the room's older history.
+pub const LOAD_OLDER: &str = "Load older messages";
+/// The line while older history is on its way.
+pub const LOADING_OLDER: &str = "Loading older messages…";
+/// The line when older history could not be loaded; [`LOAD_OLDER`] tries again.
+pub const OLDER_FAILED: &str = "Older messages could not be loaded.";
+/// The words on the line above the first message not yet read.
+pub const NEW_MESSAGES: &str = "New messages";
+/// How near the top of the timeline, in pixels, a scroll asks for older history.
+const NEAR_TOP: f32 = 1.0;
+
+/// The id of the room's scrolling timeline.
+#[must_use]
+pub const fn scroll_id() -> iced::widget::Id {
+    iced::widget::Id::new("timeline.rows")
 }
 
 /// The action bar button that opens the emoji picker, to react with any emoji.
 pub const MORE_REACTIONS: &str = "+";
 /// The label of the button that leaves a thread.
 pub const CLOSE_THREAD: &str = "Back to the room";
+/// What a message's picture says while it is on its way.
+pub const LOADING_PICTURE: &str = "Loading the picture…";
 /// What a thread says while its messages are on their way.
 pub const LOADING_THREAD: &str = "Loading the thread…";
 
@@ -215,6 +250,11 @@ impl TimelineArea {
                 self.pinned = None;
                 return Some(TimelineRequest::PickEmoji { event });
             }
+            TimelineMsg::LoadOlder => {
+                let vm = &self.timeline;
+                let more = vm.room.is_some() && !vm.at_start && !vm.loading_older;
+                return more.then_some(TimelineRequest::LoadOlder);
+            }
             TimelineMsg::ToggleFold(first) => {
                 if !self.open_folds.remove(&first) {
                     self.open_folds.insert(first);
@@ -281,24 +321,47 @@ impl TimelineArea {
             .any(|open| open.as_deref() == Some(row))
     }
 
+    /// Each message picture of the open room and its open thread, at thumbnail size.
     #[must_use]
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn wanted_pictures(&self) -> Vec<Wanted> {
+        let thread = self.thread_root().map(|_| self.thread.rows.iter());
+        self.timeline
+            .rows
+            .iter()
+            .chain(thread.into_iter().flatten())
+            .filter_map(|row| match &row.attachment {
+                Some(Attachment::Image { key, .. }) => {
+                    Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The open room, with `pictures` for its message pictures and `say` for its words.
+    #[must_use]
+    pub fn view<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Element<'a, Message> {
         let vm = &self.timeline;
         if vm.room.is_none() {
             return text("Pick a room.").boxed();
         }
+        let look = Look { pictures, say };
         if self.thread_root().is_some() {
-            return self.thread_view();
+            return self.thread_view(look);
         }
         let mut lines = Column::<Element<'_, Message>>::new()
             .push(focusable_button(text("Members"), Message::OpenMembers).boxed())
             .spacing(6);
         if vm.loading_older {
-            lines = lines.push(text("Loading older messages…").boxed());
-        } else if vm.older_failed {
-            lines = lines.push(text("Older messages could not be loaded.").boxed());
+            lines = lines.push(text(LOADING_OLDER).boxed());
+        } else if !vm.at_start {
+            if vm.older_failed {
+                lines = lines.push(text(OLDER_FAILED).boxed());
+            }
+            let load = Message::Timeline(TimelineMsg::LoadOlder);
+            lines = lines.push(focusable_button(text(LOAD_OLDER).size(12), load).boxed());
         }
-        lines = self.push_rows(lines, &vm.rows, &vm.folds, true);
+        lines = self.push_rows(lines, &vm.rows, &vm.folds, true, look);
         if !vm.typing.is_empty() {
             lines = lines.push(
                 text(format!("{} typing…", vm.typing.join(", ")))
@@ -309,11 +372,23 @@ impl TimelineArea {
         if let Some(failure) = vm.failure {
             lines = lines.push(text(failure.to_string()).boxed());
         }
-        scrollable(lines).boxed()
+        // Anchored at the bottom: the newest message shows, and older history loaded above
+        // leaves the rows in view where they were.
+        scrollable(lines)
+            .id(scroll_id())
+            .anchor_bottom()
+            .on_scroll(|scroll| {
+                if near_top(scroll.viewport.distance_to_end().y) {
+                    scrollable::Action::Custom(Message::Timeline(TimelineMsg::LoadOlder))
+                } else {
+                    scrollable::Action::None
+                }
+            })
+            .boxed()
     }
 
     /// The open thread: a way back, then its root and replies.
-    fn thread_view(&self) -> Element<'_, Message> {
+    fn thread_view<'a>(&'a self, look: Look<'a>) -> Element<'a, Message> {
         let back = Message::Timeline(TimelineMsg::CloseThread);
         let mut lines = column![
             row![
@@ -329,7 +404,7 @@ impl TimelineArea {
             lines = lines.push(text(LOADING_THREAD).boxed());
         }
         // A thread's messages are read and answered; acting on them is the room's (as in Bevy).
-        lines = self.push_rows(lines, &self.thread.rows, &[], false);
+        lines = self.push_rows(lines, &self.thread.rows, &[], false, look);
         scrollable(lines).boxed()
     }
 
@@ -341,15 +416,24 @@ impl TimelineArea {
         rows: &'a [TimelineRow],
         folds: &'a [NoticeFold],
         acts: bool,
+        look: Look<'a>,
     ) -> iced::widget::Column<Element<'a, Message>> {
         let shown = folded(rows, |row| &row.id, folds, |first| {
             self.open_folds.contains(first)
         });
         for entry in shown {
             match entry {
-                Folded::Row(message) => lines = lines.push(self.row_view(message, acts)),
+                Folded::Row(message) => {
+                    if acts && self.starts_new(message) {
+                        lines = lines.push(new_messages_line());
+                    }
+                    lines = lines.push(self.row_view(message, acts, look));
+                }
                 Folded::Fold { fold, open } => {
                     let first = rows.iter().find(|row| row.id == fold.first);
+                    if acts && first.is_some_and(|row| self.starts_new(row)) {
+                        lines = lines.push(new_messages_line());
+                    }
                     if let Some(day) = first.and_then(|row| row.day.as_deref()) {
                         lines = lines.push(day_divider(day));
                     }
@@ -360,8 +444,18 @@ impl TimelineArea {
         lines
     }
 
+    /// Whether the "New messages" line goes above `row`.
+    fn starts_new(&self, row: &TimelineRow) -> bool {
+        row.event_id.is_some() && row.event_id == self.timeline.new_messages_line
+    }
+
     /// One row, lit when it mentions this account.
-    fn row_view<'a>(&'a self, message: &'a TimelineRow, acts: bool) -> Element<'a, Message> {
+    fn row_view<'a>(
+        &'a self,
+        message: &'a TimelineRow,
+        acts: bool,
+        look: Look<'a>,
+    ) -> Element<'a, Message> {
         let mut parts = RowLines {
             lines: Vec::new(),
             id: &message.id,
@@ -371,6 +465,8 @@ impl TimelineArea {
             time: None,
             sender: None,
             body: None,
+            file: None,
+            look,
             links: Vec::new(),
         };
         message.draw(&mut parts);
@@ -396,6 +492,12 @@ pub const FOLD_CLOSED: &str = "▸";
 pub const FOLD_OPEN: &str = "▾";
 
 /// A fold's summary, which opens or closes it.
+/// Whether a scroll `from_top` pixels below the top of the history reaches for older
+/// messages.
+fn near_top(from_top: f32) -> bool {
+    from_top < NEAR_TOP
+}
+
 fn fold_line(fold: &NoticeFold, open: bool) -> Element<'_, Message> {
     let mark = if open { FOLD_OPEN } else { FOLD_CLOSED };
     let toggle = Message::Timeline(TimelineMsg::ToggleFold(Arc::clone(&fold.first)));
@@ -405,6 +507,25 @@ fn fold_line(fold: &NoticeFold, open: bool) -> Element<'_, Message> {
     container(focusable_button(summary, toggle).style(button::text))
         .padding([0, 16])
         .boxed()
+}
+
+/// The line above the first message not yet read: [`NEW_MESSAGES`] after a rule.
+fn new_messages_line<'a>() -> Element<'a, Message> {
+    row![
+        rule::horizontal(1).style(new_messages_rule),
+        text(NEW_MESSAGES).size(12).font(mention_font()).style(text::primary)
+    ]
+    .spacing(8)
+    .align_y(iced::Alignment::Center)
+    .boxed()
+}
+
+/// The accent rule of the "New messages" line.
+fn new_messages_rule(theme: &Theme) -> rule::Style {
+    rule::Style {
+        color: theme.palette().primary.base.color,
+        ..rule::default(theme)
+    }
 }
 
 /// The line that starts a new day: its name between two rules.
@@ -518,6 +639,13 @@ pub fn link_label(href: &str) -> String {
     format!("Open {label}")
 }
 
+/// What drawing a row needs from outside the timeline.
+#[derive(Clone, Copy)]
+struct Look<'a> {
+    pictures: &'a Pictures,
+    say: Words,
+}
+
 /// One row's pieces as lines, in the order the row hands them over.
 struct RowLines<'a> {
     lines: Vec<Element<'a, Message>>,
@@ -538,6 +666,10 @@ struct RowLines<'a> {
     /// What the row says, once its body is drawn, kept only while the bar shows; the delete
     /// card shows it.
     body: Option<Arc<str>>,
+    /// The row's picture or file, once drawn, kept only while the bar shows; Save and Open
+    /// act on it.
+    file: Option<(MediaKey, Arc<str>)>,
+    look: Look<'a>,
     /// Where the row's links go, kept only while the bar shows; the bar offers to open them.
     links: Vec<Arc<str>>,
 }
@@ -619,8 +751,43 @@ impl RowParts for RowLines<'_> {
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
-        let (Attachment::Image { name, .. } | Attachment::File { name, .. }) = attachment;
-        self.push(text(name.to_string()).size(12).boxed());
+        let (Attachment::Image { name, key, .. } | Attachment::File { name, key, .. }) =
+            attachment;
+        let media = MediaKey::new(Arc::clone(key));
+        if self.bar_open {
+            self.file = Some((media.clone(), Arc::clone(name)));
+        }
+        if matches!(attachment, Attachment::File { .. }) {
+            self.push(text(name.to_string()).size(12).boxed());
+            return;
+        }
+        let picture: Element<'_, Message> =
+            match self.look.pictures.get(&media, PictureSize::Thumbnail) {
+                Some(Shown::Ready {
+                    handle,
+                    width,
+                    height,
+                }) => {
+                    let drawn = fit_within((*width, *height), THUMBNAIL_BOX);
+                    image(handle.clone())
+                        .width(drawn.width)
+                        .height(drawn.height)
+                        .boxed()
+                }
+                Some(Shown::Failed(_)) => {
+                    text((self.look.say)(MessageId::ImageUnavailable)).boxed()
+                }
+                Some(Shown::Loading) | None => text(LOADING_PICTURE).boxed(),
+            };
+        let open = Message::Viewer(ViewerMsg::Open {
+            key: Arc::clone(key),
+            name: Arc::clone(name),
+        });
+        self.push(
+            focusable_button(column![picture, text(name.to_string()).size(12)], open)
+                .style(button::text)
+                .boxed(),
+        );
     }
 
     fn reactions(&mut self, chips: &[ReactionChip]) {
@@ -743,6 +910,20 @@ impl RowParts for RowLines<'_> {
                         .boxed(),
                 );
             }
+            if let Some((key, name)) = self.file.take() {
+                for (label, open) in [(MessageId::SaveFile, false), (MessageId::OpenFile, true)] {
+                    let save = Message::Files(FilesMsg::Save {
+                        key: key.clone(),
+                        name: Arc::clone(&name),
+                        open,
+                    });
+                    bar = bar.push(
+                        focusable_button(text((self.look.say)(label)).size(12), save)
+                            .style(button::text)
+                            .boxed(),
+                    );
+                }
+            }
         }
         self.push(bar.boxed());
     }
@@ -788,8 +969,14 @@ mod tests {
         }
     }
 
+    /// The words of the tests: each one's name, which is enough to find it.
+    fn say(_: MessageId) -> &'static str {
+        "?"
+    }
+
     fn shows(area: &TimelineArea, text: &str) -> bool {
-        simulator(area.view()).find(text).is_ok()
+        let pictures = Pictures::default();
+        simulator(area.view(&pictures, say)).find(text).is_ok()
     }
 
     #[test]
@@ -803,6 +990,103 @@ mod tests {
         assert!(shows(&area, "Bob: lunch?"), "the quote is not shown");
         assert!(shows(&area, "(edited)"), "the edit mark is not shown");
         assert!(shows(&area, "hello"), "the body is not shown");
+    }
+
+    fn opened(at_start: bool, loading_older: bool) -> TimelineArea {
+        let mut area = TimelineArea::default();
+        area.show_timeline(&TimelineVm {
+            room: Some(RoomId::new("!room:example.org")),
+            at_start,
+            loading_older,
+            ..TimelineVm::default()
+        });
+        area
+    }
+
+    #[test]
+    fn older_history_is_asked_for_only_while_there_is_more_and_none_is_loading() {
+        let ask = TimelineMsg::LoadOlder;
+        assert_eq!(
+            opened(false, false).update(ask.clone()),
+            Some(TimelineRequest::LoadOlder)
+        );
+        assert_eq!(opened(true, false).update(ask.clone()), None, "past the start");
+        assert_eq!(opened(false, true).update(ask.clone()), None, "asked twice");
+        assert_eq!(TimelineArea::default().update(ask), None, "no room open");
+    }
+
+    #[test]
+    fn the_load_older_button_shows_until_the_start_and_the_wait_while_loading() {
+        assert!(shows(&opened(false, false), LOAD_OLDER));
+        assert!(!shows(&opened(true, false), LOAD_OLDER), "a button past the start");
+        let loading = opened(false, true);
+        assert!(shows(&loading, LOADING_OLDER));
+        assert!(!shows(&loading, LOAD_OLDER), "a button while loading");
+    }
+
+    #[test]
+    fn a_failed_load_says_so_and_offers_it_again() {
+        let mut area = opened(false, false);
+        let mut vm = area.timeline.clone();
+        vm.older_failed = true;
+        area.show_timeline(&vm);
+        assert!(shows(&area, OLDER_FAILED));
+        assert!(shows(&area, LOAD_OLDER), "no way to try again");
+    }
+
+    #[test]
+    fn the_new_messages_line_goes_above_its_message() {
+        let mut first = row_with("", false);
+        first.quote = None;
+        first.event_id = Some(EventId::new("$e1"));
+        let mut second = first.clone();
+        second.id = Arc::from("b");
+        second.event_id = Some(EventId::new("$e2"));
+        let mut area = opened(true, false);
+        let mut vm = area.timeline.clone();
+        vm.rows = Arc::from([first, second]);
+        vm.new_messages_line = Some(EventId::new("$e2"));
+        area.show_timeline(&vm);
+        let starts: Vec<bool> = vm.rows.iter().map(|row| area.starts_new(row)).collect();
+        assert_eq!(starts, [false, true]);
+        assert!(shows(&area, NEW_MESSAGES));
+        vm.new_messages_line = None;
+        area.show_timeline(&vm);
+        assert!(!shows(&area, NEW_MESSAGES), "a line with nothing new");
+    }
+
+    #[test]
+    fn a_fold_has_the_new_messages_line_only_when_it_starts_there() {
+        let area = folded_area(false);
+        assert!(!shows(&area, NEW_MESSAGES), "a line above a fold with nothing new");
+        let mut area = folded_area(false);
+        let mut vm = area.timeline.clone();
+        vm.new_messages_line = Some(EventId::new("$s0"));
+        area.show_timeline(&vm);
+        assert!(shows(&area, NEW_MESSAGES), "no line above the fold it starts");
+    }
+
+    #[test]
+    fn only_the_very_top_of_the_history_loads_older_messages() {
+        assert!(near_top(0.0));
+        assert!(near_top(NEAR_TOP / 2.0));
+        assert!(!near_top(NEAR_TOP), "at the threshold");
+        assert!(!near_top(200.0), "well below the top");
+    }
+
+    #[test]
+    fn a_local_echo_never_starts_the_new_messages_line() {
+        let mut area = opened(true, false);
+        let mut vm = area.timeline.clone();
+        vm.new_messages_line = None;
+        area.show_timeline(&vm);
+        assert!(!area.starts_new(&row_with("", false)), "no event id, yet the line");
+    }
+
+    #[test]
+    fn the_new_messages_rule_is_the_accent() {
+        let theme = Theme::Light;
+        assert_eq!(new_messages_rule(&theme).color, theme.palette().primary.base.color);
     }
 
     #[test]
@@ -848,7 +1132,8 @@ mod tests {
 
     /// What clicking `label` sends, leaving out the pointer entering and leaving rows.
     fn click(area: &TimelineArea, label: &str) -> Vec<Message> {
-        let mut ui = simulator(area.view());
+        let pictures = Pictures::default();
+        let mut ui = simulator(area.view(&pictures, say));
         if ui.click(label).is_err() {
             return Vec::new();
         }
@@ -1229,7 +1514,8 @@ mod tests {
     #[allow(clippy::expect_used)]
     fn a_notice_line_is_set_in_from_the_messages() {
         let area = area_with(vec![row_with("", false), notice("s0", "Lace joined")]);
-        let mut ui = simulator(area.view());
+        let pictures = Pictures::default();
+        let mut ui = simulator(area.view(&pictures, say));
         let message = ui.find("hello").expect("the message");
         let line = ui.find("Lace joined   09:30").expect("the notice");
         assert!(
@@ -1431,7 +1717,8 @@ mod tests {
         let open = TimelineMsg::OpenLink(Arc::from("https://a.org"));
         // A link opens on a press over it: move the pointer onto the middle of the text,
         // which is inside the link, then press.
-        let mut ui = simulator(area.view());
+        let pictures = Pictures::default();
+        let mut ui = simulator(area.view(&pictures, say));
         let target = ui.find("see https://a.org").expect("the message's text");
         let middle = iced_test::selector::Bounded::visible_bounds(&target)
             .expect("on screen")

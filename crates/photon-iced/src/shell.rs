@@ -11,15 +11,16 @@ use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::PoisonError;
 use std::time::Duration;
-use std::time::Instant;
 
 use elementium_platform::ui_wake;
 use iced::Element;
 use iced::Subscription;
 use iced::Task;
 use iced::Widget as _;
+use iced::time::Instant;
 use iced::widget::column;
 use iced::widget::text;
+use iced::window;
 use photon_api::DraftId;
 use photon_api::EventId;
 use photon_api::Millis;
@@ -53,8 +54,8 @@ use photon_api::vault::VaultSlot;
 
 use crate::IcedFrontend;
 use crate::alerts::Alerts;
+use crate::attach::Attachments;
 use crate::call_bar::CallBarMsg;
-use crate::cards;
 use crate::cards::CardsMsg;
 use crate::composer;
 use crate::composer::ComposerMsg;
@@ -69,6 +70,9 @@ use crate::encryption::EncryptionMsg;
 use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
 use crate::events::SAVE_DIAGNOSTICS_NOT_BUILT;
+use crate::image_viewer::ViewerMsg;
+use crate::image_viewer::viewer_key;
+use crate::media::FilesMsg;
 use crate::mentions::MentionMsg;
 use crate::panels;
 use crate::panels::PanelMsg;
@@ -90,18 +94,25 @@ use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 use photon_native::links::OpenExternal;
 
+mod attach;
 mod emoji_picker;
+mod fullscreen;
 mod idle;
 use idle::IdleNews;
 mod links;
 mod members;
+mod pictures;
+mod pop_out;
 mod presence;
+mod receipts;
 mod refresh;
 mod shortcuts;
 mod sign_out;
 mod switcher;
 mod zoom;
 
+pub use fullscreen::input_event;
+pub use fullscreen::window_key;
 pub use links::LINK_NOT_OPENED;
 pub use links::LINK_REFUSED;
 pub use links::PERMALINK_FAILED;
@@ -133,6 +144,8 @@ pub enum Message {
     CloseMembers,
     /// Close the profile card.
     CloseProfile,
+    /// The user asked a window to close, with its close button or the window manager.
+    CloseRequested(window::Id),
     /// Something in the composer.
     Composer(ComposerMsg),
     /// The core published something new.
@@ -149,12 +162,20 @@ pub enum Message {
     EmojiPicker(EmojiPickerMsg),
     /// Something on the encryption panel, or a core call it made that ended.
     Encryption(EncryptionMsg),
+    /// Escape in a window: leaves full screen, or else is any other Escape.
+    Escape(window::Id),
+    /// Saving a message's file, or a save that ended.
+    Files(FilesMsg),
     /// Tab: move keyboard focus to the next text field.
     FocusNext,
     /// Shift+Tab: move keyboard focus to the previous text field.
     FocusPrevious,
+    /// F11 in a window: its screen goes full screen, or leaves it.
+    Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
+    /// The mouse or a key moved in a window, at this time: its hidden controls come back.
+    Input(window::Id, Instant),
     /// An invite answer ended, or could not.
     InviteAnswered(Result<(), RoomsFailure>),
     /// A refresh of the member list's presences ended: show it and start the next.
@@ -183,6 +204,8 @@ pub enum Message {
     ProfileFetched,
     /// Close the window and end the app.
     Quit,
+    /// A failed read receipt may be due to go again.
+    ReceiptDue,
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
     /// The room list stream opened, or could not.
@@ -217,6 +240,8 @@ pub enum Message {
     SubmitSso,
     /// The room switcher card.
     Switcher(SwitcherMsg),
+    /// The clock moved on, to find out whether the mouse has rested long enough to hide.
+    Tick(Instant),
     /// Something in the timeline.
     Timeline(TimelineMsg),
     /// A reaction or delete asked for ended, done or not; `failed` is the line to show if
@@ -225,6 +250,12 @@ pub enum Message {
         failed: &'static str,
         result: Result<(), TimelineError>,
     },
+    /// Something on the picture viewer.
+    Viewer(ViewerMsg),
+    /// A window is gone, closed by us or by the window system.
+    WindowClosed(window::Id),
+    /// The window gained (`true`) or lost keyboard focus.
+    WindowFocused(bool),
     /// A zoom key (Ctrl+=, Ctrl+−, Ctrl+0), before the shell knows whether a text field has it.
     ZoomKey(ZoomMsg),
     /// A zoom key no text field has: zoom the watched screen.
@@ -315,14 +346,22 @@ pub struct Shell<C> {
     guarded: Option<Session<SignedOut>>,
     /// Where the core pushes its one-shot events.
     events: Arc<Inbox>,
+    /// Whether the window has keyboard focus: read receipts go only while it has.
+    focused: bool,
+    /// When a failed read receipt may go again, on [`now`]'s clock; `None` while none waits.
+    receipt_due: Option<Millis>,
     /// The platform's notifier and sound player.
     alerts: Alerts,
     /// The desktop's idle news, where the platform has it; see [`Shell::with_idle`].
     desktop_idle: Option<IdleNews>,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
+    /// What the latest save of a file came to, such as "Saved notes.pdf to Downloads."
+    file_notice: Option<String>,
     /// Opens a link outside Photon; tests swap in one that only records.
     open_link: Arc<OpenExternal>,
+    /// Where pasted pictures and chosen files come from.
+    attachments: Attachments,
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -433,10 +472,14 @@ impl<C: PhotonCore> Shell<C> {
             vault: None,
             guarded: None,
             events,
+            focused: true,
+            receipt_due: None,
             alerts: Alerts::default(),
             desktop_idle: None,
             notice: None,
+            file_notice: None,
             open_link: Arc::new(photon_native::links::open_external),
+            attachments: Attachments::default(),
         };
         shell.refresh();
         shell
@@ -462,6 +505,13 @@ impl<C: PhotonCore> Shell<C> {
     #[must_use]
     pub fn with_link_opener(mut self, open: Arc<OpenExternal>) -> Self {
         self.open_link = open;
+        self
+    }
+
+    /// Read pasted pictures and choose files through `attachments`.
+    #[must_use]
+    pub fn with_attachments(mut self, attachments: Attachments) -> Self {
+        self.attachments = attachments;
         self
     }
 
@@ -499,6 +549,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Cards(CardsMsg::Dismiss) => self.dismiss_card(),
             Message::CloseMembers => self.members_changed(true),
             Message::CloseProfile => self.profile_changed(true),
+            Message::CloseRequested(id) => self.close_requested(id),
             Message::Composer(message) => self.compose(message),
             Message::CoreChanged => self.core_changed(),
             Message::DevicePicker(message) => self.device_picker(message),
@@ -507,9 +558,13 @@ impl<C: PhotonCore> Shell<C> {
             Message::Done => Task::none(),
             Message::EmojiPicker(message) => self.pick_emoji(message),
             Message::Encryption(message) => self.encryption(message),
+            Message::Escape(id) => self.escape(id),
+            Message::Files(message) => self.files(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
+            Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
+            Message::Input(id, at) => self.input(id, at),
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
@@ -524,6 +579,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Profile(message) => self.edit_profile(message),
             Message::ProfileFetched => self.profile_changed(false),
             Message::Quit => quit(),
+            Message::ReceiptDue => self.mark_read(),
             Message::Restored(slot) => self.restored(&slot),
             Message::RoomListStarted(result) => self.room_list_started(&result),
             Message::RoomOpened(result) => self.room_opened(&result),
@@ -541,8 +597,12 @@ impl<C: PhotonCore> Shell<C> {
             Message::SubmitSignIn => self.submit_sign_in(),
             Message::SubmitSso => self.submit_sso(),
             Message::Switcher(message) => self.switcher(message),
+            Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
+            Message::Viewer(message) => self.viewer(message),
+            Message::WindowClosed(id) => self.window_closed(id),
+            Message::WindowFocused(focused) => self.window_focused(focused),
             Message::ZoomKey(step) => zoom_key_pressed(step),
             Message::ZoomWatched(step) => self.zoom_watched(step),
         }
@@ -623,7 +683,7 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.drain();
         self.refresh();
-        Task::none()
+        self.load_pictures()
     }
 
     /// A room picked in the list: the drawer closes on a narrow window, and the room opens.
@@ -686,7 +746,10 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.take_events());
         tasks.push(self.follow_idle());
         tasks.push(self.follow_invite());
+        tasks.push(self.gui.call_area().close_dead_windows());
         tasks.push(self.follow_sign_out());
+        tasks.push(self.mark_read());
+        tasks.push(self.load_pictures());
         Task::batch(tasks)
     }
 
@@ -700,7 +763,10 @@ impl<C: PhotonCore> Shell<C> {
             tracing::warn!("a leave result was delivered twice");
         }
         self.refresh();
-        self.follow_sign_out()
+        Task::batch([
+            self.gui.call_area().close_dead_windows(),
+            self.follow_sign_out(),
+        ])
     }
 
     /// Hold the call a join ended with, joined or handed back idle, and redraw.
@@ -886,6 +952,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
+        } else if self.gui.viewer_open() {
+            return self.viewer(ViewerMsg::Close);
         } else if self.gui.encryption_area().is_open() {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
         } else if self.gui.profile_area().is_editing() {
@@ -953,6 +1021,7 @@ impl<C: PhotonCore> Shell<C> {
                 draft,
                 text,
                 reply,
+                attached,
                 result,
             } => {
                 match result {
@@ -962,18 +1031,27 @@ impl<C: PhotonCore> Shell<C> {
                         if *self.core.draft(&draft).text == *text {
                             self.core.clear_draft(&draft);
                         }
+                        if attached {
+                            self.core.discard_attachment(&draft);
+                        }
                         if let Some(answered) = &reply {
                             self.core.reply_sent(&draft, answered);
                             self.show_reply_of(&draft);
                         }
                     }
-                    Err(error) => tracing::warn!(%error, "message not sent"),
+                    Err(ref error) => tracing::warn!(%error, "message not sent"),
                 }
                 let composer = self.gui.composer_area();
                 composer.sent(result);
                 composer.show_draft(&draft, &self.core.draft(&draft));
                 self.typing()
             }
+            ComposerMsg::Attach => self.choose_file(),
+            ComposerMsg::Chosen(chosen) => self.chosen(chosen),
+            ComposerMsg::FileSent(result) => self.file_sent(result),
+            ComposerMsg::Paste => self.paste(),
+            ComposerMsg::Pasted(pasted) => self.pasted(pasted),
+            ComposerMsg::RemoveAttachment => self.remove_attachment(),
         }
     }
 
@@ -1065,21 +1143,43 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         let text = self.core.draft(&draft).text;
-        // The core fills in the message the draft answers. A draft's attachment waits for
-        // the iced Attach button and paste (T043).
-        let Some(mut message) = self.core.outgoing(&draft).and_then(|out| out.message) else {
+        // The core lays out the draft: its picture first, then its text, which names the
+        // message it answers.
+        let Some(outgoing) = self.core.outgoing(&draft) else {
             return Task::none();
         };
-        let reply = message.in_reply_to.clone();
-        message.thread_root = self.gui.timeline_area().thread_root().cloned();
-        tracing::info!(mentions = message.mentions.len(), "sending a message");
+        let thread_root = self.gui.timeline_area().thread_root().cloned();
+        let attached = outgoing.file.is_some();
+        let reply = outgoing
+            .message
+            .as_ref()
+            .and_then(|message| message.in_reply_to.clone());
+        let file = outgoing.file.map(|mut file| {
+            tracing::info!(bytes = file.bytes.len(), "sending the draft's attachment");
+            file.thread_root.clone_from(&thread_root);
+            self.core.send_file(session, file)
+        });
+        let message = outgoing.message.map(|mut message| {
+            message.thread_root = thread_root;
+            tracing::info!(mentions = message.mentions.len(), "sending a message");
+            self.core.send(session, message)
+        });
         self.gui.composer_area().sending();
-        let send = self.core.send(session, message);
+        let send = async move {
+            if let Some(file) = file {
+                file.await.map_err(|failed| failed.to_string())?;
+            }
+            if let Some(message) = message {
+                message.await.map_err(|error| error.to_string())?;
+            }
+            Ok(())
+        };
         Task::perform(send, move |result| {
             Message::Composer(ComposerMsg::Sent {
                 draft: draft.clone(),
                 text: Arc::clone(&text),
                 reply: reply.clone(),
+                attached,
                 result,
             })
         })
@@ -1142,6 +1242,7 @@ impl<C: PhotonCore> Shell<C> {
                 return self.copy_permalink(&room, &event);
             }
             Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
+            Some(TimelineRequest::LoadOlder) => return self.load_older(),
             Some(TimelineRequest::CloseThread) => {
                 tracing::info!("closing the thread");
                 self.core.close_thread();
@@ -1166,6 +1267,12 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Hand a stage message to the call area, and play any volume it chose.
     fn stage(&mut self, message: StageMsg) -> Task<Message> {
+        match message {
+            StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
+            StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
+            StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
+            _ => {}
+        }
         if let Some(change) = self.gui.call_area().stage_update(message) {
             self.apply_volume(&change);
         }
@@ -1479,6 +1586,9 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(notice) = self.notice {
             lines = lines.push(text(notice).boxed());
         }
+        if let Some(notice) = &self.file_notice {
+            lines = lines.push(text(notice.as_str()).boxed());
+        }
         // Until the gate opens, the prompt is the whole window.
         if self.guarded.is_some() {
             return lines.push(self.gate.view()).boxed();
@@ -1500,16 +1610,28 @@ impl<C: PhotonCore> Shell<C> {
         } else {
             Subscription::none()
         };
+        // The picture viewer owns the zoom keys while it is open, so a watched share
+        // behind it keeps its zoom.
+        let zoom = if self.gui.viewer_open() {
+            iced::keyboard::listen().filter_map(viewer_key)
+        } else {
+            iced::keyboard::listen().filter_map(zoom_key)
+        };
         Subscription::batch([
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
-            iced::keyboard::listen().filter_map(cards::escape_key),
+            iced::event::listen_with(window_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             crate::sign_out::deadline(self.sign_out.wait),
             iced::keyboard::listen().filter_map(crate::switcher::key),
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
-            iced::keyboard::listen().filter_map(zoom_key),
+            zoom,
+            window::close_requests().map(Message::CloseRequested),
+            window::close_events().map(Message::WindowClosed),
+            self.calm_subscription(),
+            iced::event::listen_with(receipts::window_focus),
+            self.receipt_retry(),
         ])
     }
 
