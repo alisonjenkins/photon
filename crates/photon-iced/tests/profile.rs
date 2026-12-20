@@ -87,6 +87,13 @@ fn editing_my_profile_saves_it_and_my_card_shows_it() {
             "Builds Photon".into(),
         )),
     );
+    send(
+        &mut shell,
+        Message::Profile(ProfileMsg::Field(
+            ProfileDraftField::Pronouns,
+            "she/her".into(),
+        )),
+    );
     click(&mut shell, "Save");
 
     assert!(!shows(&shell, "Save"), "the editor stayed open");
@@ -97,5 +104,9 @@ fn editing_my_profile_saves_it_and_my_card_shows_it() {
     assert!(
         shows(&shell, "Builds Photon"),
         "the card does not show the new about"
+    );
+    assert!(
+        shows(&shell, "she/her"),
+        "the card does not show the new pronouns"
     );
 }
