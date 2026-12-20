@@ -585,6 +585,7 @@ pub fn real_client(
             handle: crate::client_bridge::ClientHandle::with_settings(
                 std::sync::Arc::new(port),
                 kept_settings(),
+                photon_core::paths::default_recent_emoji_path(),
             ),
         })
     }
@@ -597,6 +598,7 @@ pub fn real_client(
                 handle: crate::client_bridge::ClientHandle::with_settings(
                     std::sync::Arc::new(port),
                     kept_settings(),
+                    photon_core::paths::default_recent_emoji_path(),
                 ),
                 calls,
             }

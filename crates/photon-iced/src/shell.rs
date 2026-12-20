@@ -40,6 +40,7 @@ use crate::panels::{self, PanelMsg};
 use crate::profile::ProfileMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
+use crate::share_zoom::{ZoomMsg, typing_in_a_field, zoom_key};
 use crate::shortcuts::{Pressed, ShortcutsMsg};
 use crate::sign_in::Field;
 use crate::stage::{StageMsg, VolumeChange};
@@ -108,6 +109,8 @@ pub enum Message {
     OpenProfile(UserId),
     /// The open profile card's fetch ended; the core has published what it found.
     ProfileFetched,
+    /// A refresh of the open card's presence ended: show it and start the next.
+    PresenceRefreshed,
     /// Close the profile card.
     CloseProfile,
     /// Open the open room's member list.
@@ -124,6 +127,10 @@ pub enum Message {
     Stage(StageMsg),
     /// The window's size, the room list's handle, or the rooms drawer.
     Panels(PanelMsg),
+    /// A zoom key (Ctrl+=, Ctrl+−, Ctrl+0), before the shell knows whether a text field has it.
+    ZoomKey(ZoomMsg),
+    /// A zoom key no text field has: zoom the watched screen.
+    ZoomWatched(ZoomMsg),
     /// Something in the call bar.
     CallBar(CallBarMsg),
     /// Something on a share prompt.
@@ -512,12 +519,29 @@ impl<C: PhotonCore> Shell<C> {
             Message::Done => Task::none(),
             Message::OpenProfile(user) => self.open_profile(user),
             Message::ProfileFetched => self.profile_changed(false),
+            Message::PresenceRefreshed => {
+                let _ = self.profile_changed(false);
+                self.presence_refresh()
+            }
             Message::CloseProfile => self.profile_changed(true),
             Message::OpenMembers => self.open_members(),
             Message::MembersRead => self.members_changed(false),
             Message::CloseMembers => self.members_changed(true),
             Message::Profile(message) => self.edit_profile(message),
             Message::Stage(message) => self.stage(message),
+            Message::ZoomKey(step) => {
+                iced::advanced::widget::operate(typing_in_a_field()).then(move |typing| {
+                    if typing {
+                        Task::none()
+                    } else {
+                        Task::done(Message::ZoomWatched(step))
+                    }
+                })
+            }
+            Message::ZoomWatched(step) => {
+                self.gui.call_area().zoom_key(step);
+                Task::none()
+            }
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::RoomOpened(result) => {
@@ -1216,8 +1240,18 @@ impl<C: PhotonCore> Shell<C> {
         tracing::info!(%user, "opening profile card");
         let fetch = self.core.open_profile(session, user, room);
         self.refresh();
-        fetch.map_or_else(Task::none, |fetch| {
+        let fetch = fetch.map_or_else(Task::none, |fetch| {
             Task::perform(fetch, |()| Message::ProfileFetched)
+        });
+        Task::batch([fetch, self.presence_refresh()])
+    }
+
+    /// Fetch the open card's presence again after a while, so it stays fresh while the card
+    /// is open. The core hands out one refresh at a time and none once the card closes, so
+    /// at most one chain runs and it ends with the card.
+    fn presence_refresh(&self) -> Task<Message> {
+        self.core.presence_refresh().map_or_else(Task::none, |refresh| {
+            Task::perform(refresh, |()| Message::PresenceRefreshed)
         })
     }
 
@@ -1370,6 +1404,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
+            iced::keyboard::listen().filter_map(zoom_key),
         ])
     }
 

@@ -144,3 +144,21 @@ fn the_card_shows_their_presence_and_a_refresh_keeps_it_fresh_while_open() {
         "nothing refreshes once it closes"
     );
 }
+
+#[test]
+fn a_refresh_dropped_before_it_ends_lets_the_next_one_start() {
+    let client = fake_client();
+    let (core, session) = signed_in_core(&client);
+    let bob = core
+        .parse_user_id(BOB)
+        .unwrap_or_else(|| panic!("a user id"));
+    let fetch = core.open_profile(&session, bob, None);
+    block_on(fetch.unwrap_or_else(|| panic!("the core fetches the profile")));
+
+    drop(core.presence_refresh());
+
+    assert!(
+        core.presence_refresh().is_some(),
+        "a dropped refresh still holds the card's one refresh"
+    );
+}
