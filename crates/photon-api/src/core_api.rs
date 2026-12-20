@@ -312,6 +312,18 @@ mod tests {
         fn outgoing(&self, _: &crate::DraftId) -> Option<crate::timeline::OutgoingMessage> {
             unimplemented!()
         }
+        fn reply_to(&self, _: &crate::DraftId, _: &crate::EventId) -> Option<crate::drafts::ReplyVm> {
+            unimplemented!()
+        }
+        fn reply(&self, _: &crate::DraftId) -> Option<crate::drafts::ReplyVm> {
+            unimplemented!()
+        }
+        fn cancel_reply(&self, _: &crate::DraftId) {
+            unimplemented!()
+        }
+        fn reply_sent(&self, _: &crate::DraftId, _: &crate::EventId) {
+            unimplemented!()
+        }
     }
     impl EncryptionApi for Fake {
         fn encryption(&self) -> &crate::Observable<crate::encryption::EncryptionVm> {

@@ -49,7 +49,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [ ] T013 [P] [US1] Encryption leftovers: `verify_user`, and the browser passphrase gate as a restore typestate (rows 8, 81)
 - [ ] T014 [P] [US1] `MediaApi`: pictures and avatars fetched and decoded in the core, shared as `Arc<[u8]>`; save and open files; replaces Bevy's `fetch_media` and the `picture`, `avatars`, `saved_file`, `download_name` helpers (rows 12, 36, 54, 56, 64)
 - [ ] T015 [P] [US1] Navigation: rail, switcher and room-step observables and actions (rows 14, 15, 16)
-- [ ] T016 [P] [US1] Reply labels inside `TimelineRow::quote` and the composer's reply state; drop the `reply_label` helper (row 33)
+- [x] T016 [P] [US1] Reply labels inside `TimelineRow::quote` and the composer's reply state; drop the `reply_label` helper (row 33)
 - [ ] T017 [P] [US1] Links: `classify_link`, `copy_permalink` (rows 38, 39)
 - [x] T018 [US1] Timeline actions still on the port: `edit` with a `CanEdit` capability, `open_thread` / `close_thread` with `ThreadVm`, `send_file` with moved `Bytes`, each with its own error enum (rows 47, 51, 52, 53)
 - [ ] T019 [P] [US1] `EmojiVm`: sections, search and recent emoji as shared data; picker grid layout stays per GUI (row 49)
