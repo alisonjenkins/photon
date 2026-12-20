@@ -3,6 +3,7 @@
 //! built yet is `Unsupported<NotYetBuilt>`.
 
 pub mod alerts;
+pub mod attach;
 pub mod banner;
 pub mod call;
 pub mod call_bar;
