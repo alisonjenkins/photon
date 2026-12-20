@@ -376,6 +376,13 @@ impl DraftsApi for Gui {
     }
 }
 
+impl photon_api::emoji::EmojiApi for Gui {
+    fn emoji(&self, _: &str) -> photon_api::emoji::EmojiVm {
+        unimplemented!()
+    }
+    fn emoji_used(&self, _: &str) {}
+}
+
 impl CallApi for Gui {
     fn call(&self) -> &photon_api::Observable<photon_api::calls::CallVm> {
         unimplemented!()

@@ -84,7 +84,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 46 | Reply to a message | `ui/reply` | API (`in_reply_to`) | done | T035 |
 | 47 | Edit a message (and Up edits the last one) | `ui/edit` | API (`edit` + `CanEdit`) | done | T018, T040 |
 | 48 | Delete a message, after asking | `ui/delete` | API (`redact` + `CanRedact`) | done | T040 |
-| 49 | Emoji picker with search, sections, recent | `ui/emoji_picker` | Helper (`recent_emoji`) + Bevy (grid) | – | T019, T041 |
+| 49 | Emoji picker with search, sections, recent | `ui/emoji_picker` | API (`EmojiApi`) + Bevy (grid) | – | T019, T041 |
 | 50 | Typing notices sent | `ui/typing` | API | done | T038 |
 | 51 | Threads: open, read, answer | `client_bridge` (thread) | API (`thread`, `open_thread`, `close_thread`) | done | T018, T042 |
 | 52 | Attach a file (file chooser) | `ui/attach` | Port (`send_file`) + Platform (portal) | – | T018, T020, T043 |

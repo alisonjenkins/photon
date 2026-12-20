@@ -52,7 +52,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [x] T016 [P] [US1] Reply labels inside `TimelineRow::quote` and the composer's reply state; drop the `reply_label` helper (row 33)
 - [ ] T017 [P] [US1] Links: `classify_link`, `copy_permalink` (rows 38, 39)
 - [x] T018 [US1] Timeline actions still on the port: `edit` with a `CanEdit` capability, `open_thread` / `close_thread` with `ThreadVm`, `send_file` with moved `Bytes`, each with its own error enum (rows 47, 51, 52, 53)
-- [ ] T019 [P] [US1] `EmojiVm`: sections, search and recent emoji as shared data; picker grid layout stays per GUI (row 49)
+- [x] T019 [P] [US1] `EmojiVm`: sections, search and recent emoji as shared data; picker grid layout stays per GUI (row 49)
 - [ ] T020 [US1] Shared native wiring `photon_native::wire` (plan §5, R7): keyring, store, sound output, notifications, network watch, file chooser, clipboard, OBS endpoint, telemetry, log file, diagnostics export; Bevy and `photon-headless` call it (rows 3, 7, 89 to 92)
 - [x] T021 [P] [US1] Startup error strings into the core's strings; the GPU probe stays per GUI (row 5)
 - [ ] T022 [P] [US1] Audit and finish the device picker's contract: device lists and choice in `CallVm` (row 62)

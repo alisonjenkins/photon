@@ -118,10 +118,6 @@ fn main() -> AppExit {
     app.insert_resource(photon_bevy::ui::panel_sizes::PanelPrefsFile(
         photon_bevy::platform::default_panel_prefs_path(),
     ));
-    // The emoji last reacted with from the picker, offered first next time.
-    app.insert_resource(photon_bevy::ui::emoji_picker::RecentEmojiFile(
-        photon_bevy::platform::default_recent_emoji_path(),
-    ));
     assembly::build(
         &mut app,
         handle,

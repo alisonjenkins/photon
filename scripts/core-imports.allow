@@ -33,7 +33,6 @@ crates/photon-bevy/src/ui/call_bar.rs
 crates/photon-bevy/src/ui/composer.rs
 crates/photon-bevy/src/ui/device_picker.rs
 crates/photon-bevy/src/ui/device_picker/view.rs
-crates/photon-bevy/src/ui/emoji_picker/recent.rs
 crates/photon-bevy/src/ui/files.rs
 crates/photon-bevy/src/ui/image_viewer.rs
 crates/photon-bevy/src/ui/links.rs
