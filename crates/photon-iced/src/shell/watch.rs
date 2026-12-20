@@ -55,7 +55,8 @@ impl<C: PhotonCore> Shell<C> {
                 iced::window::frames().map(|at| Message::Watch(WatchMsg::Frame(at)))
             }
             Some(CardClock::After(wait)) => {
-                iced::time::every(wait).map(|at| Message::Watch(WatchMsg::Frame(at)))
+                // On the web the timer hands its own Instant type, so read the clock afresh.
+                iced::time::every(wait).map(|_| Message::Watch(WatchMsg::Frame(Instant::now())))
             }
             None => Subscription::none(),
         };
