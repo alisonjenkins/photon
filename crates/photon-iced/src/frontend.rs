@@ -490,6 +490,8 @@ impl Frontend for IcedFrontend {
             UserAction::SetUpRecovery => control("encryption.set_up"),
             UserAction::RestoreRecovery => control("encryption.restore"),
             UserAction::OpenProfile => control("timeline.sender"),
+            // The Members button above the timeline, and the list's Close.
+            UserAction::ToggleMemberList => control("timeline.members"),
             UserAction::SetPresence => control("profile.presence"),
             UserAction::NextRoom
             | UserAction::PreviousRoom
@@ -506,7 +508,6 @@ impl Frontend for IcedFrontend {
             | UserAction::LoadOlder
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
-            | UserAction::ToggleMemberList
             | UserAction::SaveDiagnostics => WayIn::declined::<NotYetBuilt>(),
             UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
             // Its shortcut, or Sign out on the settings' account page.
@@ -558,6 +559,7 @@ mod tests {
                 "NextShareAudio",
                 "FollowActiveTab",
                 "OpenProfile",
+                "ToggleMemberList",
                 "SetPresence",
                 "StartVerification",
                 "AnswerVerification",
