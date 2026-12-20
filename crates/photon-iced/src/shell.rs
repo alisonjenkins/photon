@@ -60,6 +60,7 @@ use crate::dialogs::DialogMsg;
 use crate::dialogs::NAME_FIELD;
 use crate::dialogs::Request;
 use crate::dialogs::USER_FIELD;
+use crate::emoji_picker::EmojiPickerMsg;
 use crate::encryption::EncryptionMsg;
 use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
@@ -73,6 +74,8 @@ use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
 use crate::share_zoom::ZoomMsg;
 use crate::share_zoom::zoom_key;
+use crate::shortcuts::Pressed;
+use crate::shortcuts::ShortcutsMsg;
 use crate::sign_in::Field;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
@@ -82,9 +85,11 @@ use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 use photon_native::links::OpenExternal;
 
+mod emoji_picker;
 mod links;
 mod members;
 mod refresh;
+mod shortcuts;
 mod zoom;
 
 pub use links::LINK_NOT_OPENED;
@@ -129,6 +134,8 @@ pub enum Message {
     DialogDone(Result<RoomId, RoomsFailure>),
     /// A task ended with nothing to report.
     Done,
+    /// Something on the emoji picker card.
+    EmojiPicker(EmojiPickerMsg),
     /// Something on the encryption panel, or a core call it made that ended.
     Encryption(EncryptionMsg),
     /// Tab: move keyboard focus to the next text field.
@@ -155,6 +162,8 @@ pub enum Message {
     PermalinkMade(Result<Arc<str>, PermalinkFailed>),
     /// A refresh of the open card's presence ended: show it and start the next.
     PresenceRefreshed,
+    /// A key went down that a shortcut may use; the keymap says which, if any.
+    Pressed(Pressed),
     /// Something on the profile editor, or a save it started that ended.
     Profile(ProfileMsg),
     /// The open profile card's fetch ended; the core has published what it found.
@@ -171,6 +180,8 @@ pub enum Message {
     Settings(SettingsMsg),
     /// Something on a share prompt.
     Share(ShareMsg),
+    /// Something on the shortcuts card.
+    Shortcuts(ShortcutsMsg),
     /// Show the rooms of a rail entry.
     ShowRailEntry(RailEntry),
     /// Text typed into a sign-in field.
@@ -457,6 +468,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Dialog(message) => self.dialog(message),
             Message::DialogDone(result) => self.dialog_done(result),
             Message::Done => Task::none(),
+            Message::EmojiPicker(message) => self.pick_emoji(message),
             Message::Encryption(message) => self.encryption(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
@@ -470,6 +482,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Panels(message) => self.panels(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
             Message::PresenceRefreshed => self.presence_refreshed(),
+            Message::Pressed(pressed) => self.shortcut(pressed),
             Message::Profile(message) => self.edit_profile(message),
             Message::ProfileFetched => self.profile_changed(false),
             Message::Quit => quit(),
@@ -478,6 +491,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
+            Message::Shortcuts(message) => self.shortcuts(message),
             Message::ShowRailEntry(entry) => self.show_rail_entry(entry),
             Message::SignIn(field, value) => self.sign_in_typed(field, value),
             Message::SignInFinished(result) => self.sign_in_finished(&result),
@@ -816,7 +830,9 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Close the top card, if one is open.
     fn dismiss_card(&mut self) -> Task<Message> {
-        if self.gui.device_picker_area().is_open() {
+        if self.gui.keymap.is_open() {
+            self.gui.keymap.update(ShortcutsMsg::Toggle);
+        } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
@@ -830,6 +846,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.members_changed(true);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
+        } else if self.gui.emoji.is_open() {
+            self.gui.emoji.close();
         } else if self.gui.panels().drawer_open() {
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else {
@@ -1072,6 +1090,7 @@ impl<C: PhotonCore> Shell<C> {
             Some(TimelineRequest::CopyPermalink { room, event }) => {
                 return self.copy_permalink(&room, &event);
             }
+            Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
             Some(TimelineRequest::CloseThread) => {
                 tracing::info!("closing the thread");
                 self.core.close_thread();
@@ -1217,6 +1236,8 @@ impl<C: PhotonCore> Shell<C> {
         };
         // An invite answer's failure belongs to the invite it was about.
         self.core.forget_invite_failure();
+        // A picker open for the last room's message has nothing to react to here.
+        self.gui.emoji.close();
         self.core.show_room(Some(room.as_str()));
         self.gui.show_open_room(room.clone());
         tracing::info!(%room, "opening room");
@@ -1430,7 +1451,7 @@ impl<C: PhotonCore> Shell<C> {
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
             iced::keyboard::listen().filter_map(cards::escape_key),
-            iced::keyboard::listen().filter_map(panels::toggle_key),
+            iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
             iced::keyboard::listen().filter_map(zoom_key),

@@ -219,12 +219,6 @@ impl<P> Core<P> {
         self
     }
 
-    /// Shows on the telemetry page that this run sends telemetry to `endpoint`, or, for
-    /// `None`, how to turn sending on. The frontend reads it where logging starts.
-    pub fn show_telemetry(&self, endpoint: Option<&str>) {
-        self.settings.show(telemetry_page::page(endpoint));
-    }
-
     /// The core with its shortcuts written and matched for `style`: the platform's "Ctrl".
     /// What each action is bound to is kept.
     #[must_use]

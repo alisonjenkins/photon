@@ -14,6 +14,7 @@ members = [
     "crates/elementium-matrixrtc",
     "crates/elementium-client",
     "crates/photon-bevy",
+    "crates/photon-gpu-import",
     "crates/elementium-web",
     "crates/photon-api",
     "crates/photon-core",
@@ -79,6 +80,7 @@ elementium-e2ee = { path = "crates/elementium-e2ee" }
 elementium-observability-test = { path = "crates/elementium-observability-test" }
 elementium-matrixrtc = { path = "crates/elementium-matrixrtc" }
 photon-api = { path = "crates/photon-api" }
+photon-gpu-import = { path = "crates/photon-gpu-import" }
 photon-core = { path = "crates/photon-core" }
 photon-native = { path = "crates/photon-native" }
 photon-web = { path = "crates/photon-web" }
