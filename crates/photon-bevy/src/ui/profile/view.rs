@@ -74,6 +74,9 @@ pub fn lines(card: &ProfileCardVm) -> Vec<Line> {
     if card.user.as_str() != &*card.title {
         lines.push(line(LineStyle::Note, card.user.as_str()));
     }
+    if let Some(pronouns) = &card.pronouns {
+        lines.push(line(LineStyle::Note, &**pronouns));
+    }
     if let Some(other) = &card.also_known_as {
         lines.push(line(LineStyle::Note, format!("Also known as {other}")));
     }
@@ -372,6 +375,7 @@ mod tests {
         let card = ProfileCardVm {
             also_known_as: Some("Robert".into()),
             is_me: true,
+            pronouns: Some("he/him".into()),
             status: Some(StatusVm {
                 emoji: Some("🌴".into()),
                 text: Some("Away".into()),
@@ -390,6 +394,7 @@ mod tests {
             [
                 "Bob",
                 "@bob:example.org",
+                "he/him",
                 "Also known as Robert",
                 "This is you",
                 "🌴 Away",

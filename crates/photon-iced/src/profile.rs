@@ -116,6 +116,9 @@ impl ProfileArea {
         if card.title.as_ref() != card.user.as_str() {
             lines = lines.push(text(card.user.as_str()).size(12).boxed());
         }
+        if let Some(pronouns) = &card.pronouns {
+            lines = lines.push(text(pronouns.as_ref()).size(12).boxed());
+        }
         if let Some(name) = &card.also_known_as {
             lines = lines.push(text(format!("Also known as {name}")).size(12).boxed());
         }
@@ -248,6 +251,7 @@ mod tests {
                 text: Some(Arc::from("Gaming")),
             }),
             about: Some(Arc::from("Likes trains")),
+            pronouns: Some(Arc::from("he/him")),
             time_zone: Some(Arc::from("Europe/London")),
             mutual_rooms: Arc::from([MutualRoom {
                 id: RoomId::new("!games:example.org"),
@@ -262,6 +266,7 @@ mod tests {
             "Also known as Bob",
             "🎮 Gaming",
             "Likes trains",
+            "he/him",
             "Time zone: Europe/London",
             "Rooms in common",
             "Games",
