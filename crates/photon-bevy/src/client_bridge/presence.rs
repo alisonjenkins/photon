@@ -1,6 +1,7 @@
 //! The bridge for one's own presence: [`SetPresenceRequested`] goes to the core's
 //! `ProfilesApi::set_presence`, and [`mirror_my_presence`] copies each new presence into
-//! [`MyPresenceShown`] for one's own card's picker.
+//! [`MyPresenceShown`] for one's own card's picker. [`DesktopIdle`] hands the desktop's idle
+//! news to `ProfilesApi::notice_idle`, so the person shows as away while idle.
 
 use bevy::prelude::*;
 use photon_api::profiles::MyPresenceVm;
@@ -32,7 +33,7 @@ impl Plugin for PresenceBridgePlugin {
             .init_resource::<MyPresenceShown>()
             .add_systems(
                 Update,
-                (handle_set_presence, mirror_my_presence)
+                (handle_set_presence, notice_idle, mirror_my_presence)
                     .chain()
                     .in_set(BridgeSet),
             );
@@ -57,6 +58,38 @@ fn handle_set_presence(
     };
     tracing::info!(choice = choice.label(), "setting own presence");
     bridge.run(client.core().set_presence(session, choice));
+}
+
+/// The desktop's idle news: the latest change since it was last asked, `Some(true)` went idle
+/// and `Some(false)` came back. Without it presence stays as the person set it.
+#[derive(Resource)]
+pub struct DesktopIdle(Box<dyn Fn() -> Option<bool> + Send + Sync>);
+
+impl DesktopIdle {
+    #[must_use]
+    pub fn new(take: impl Fn() -> Option<bool> + Send + Sync + 'static) -> Self {
+        Self(Box::new(take))
+    }
+}
+
+/// Hand the desktop's latest idle change to the core, which sends any presence it changes.
+// Bevy systems take their parameters by value.
+#[allow(clippy::needless_pass_by_value)]
+fn notice_idle(
+    idle: Option<Res<DesktopIdle>>,
+    client: Res<ClientHandle>,
+    driver: Res<SessionDriver>,
+    bridge: Res<AsyncBridge>,
+) {
+    let Some(change) = idle.and_then(|idle| (idle.0)()) else {
+        return;
+    };
+    let Some(session) = driver.signed_in() else {
+        return;
+    };
+    if let Some(send) = client.core().notice_idle(session, change) {
+        bridge.run(send);
+    }
 }
 
 // Bevy systems take their parameters by value.

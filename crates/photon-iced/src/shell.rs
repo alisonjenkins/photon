@@ -97,6 +97,8 @@ use photon_native::links::OpenExternal;
 mod attach;
 mod emoji_picker;
 mod fullscreen;
+mod idle;
+use idle::IdleNews;
 mod links;
 mod members;
 mod pictures;
@@ -350,6 +352,8 @@ pub struct Shell<C> {
     receipt_due: Option<Millis>,
     /// The platform's notifier and sound player.
     alerts: Alerts,
+    /// The desktop's idle news, where the platform has it; see [`Shell::with_idle`].
+    desktop_idle: Option<IdleNews>,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
     /// What the latest save of a file came to, such as "Saved notes.pdf to Downloads."
@@ -471,6 +475,7 @@ impl<C: PhotonCore> Shell<C> {
             focused: true,
             receipt_due: None,
             alerts: Alerts::default(),
+            desktop_idle: None,
             notice: None,
             file_notice: None,
             open_link: Arc::new(photon_native::links::open_external),
@@ -514,6 +519,14 @@ impl<C: PhotonCore> Shell<C> {
     #[must_use]
     pub fn with_alerts(mut self, alerts: Alerts) -> Self {
         self.alerts = alerts;
+        self
+    }
+
+    /// Tell the core when the person goes idle or comes back, from `idle`, which gives the
+    /// latest change since it was last asked (the desktop's idle watch).
+    #[must_use]
+    pub fn with_idle(mut self, idle: impl Fn() -> Option<bool> + Send + Sync + 'static) -> Self {
+        self.desktop_idle = Some(Arc::new(idle));
         self
     }
 
@@ -731,6 +744,7 @@ impl<C: PhotonCore> Shell<C> {
             .map(|room| self.open_room(room))
             .collect();
         tasks.push(self.take_events());
+        tasks.push(self.follow_idle());
         tasks.push(self.follow_invite());
         tasks.push(self.gui.call_area().close_dead_windows());
         tasks.push(self.follow_sign_out());

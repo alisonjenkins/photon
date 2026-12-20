@@ -52,7 +52,7 @@ pub use history::{HistoryBridgePlugin, HistoryState, LoadOlderRequested};
 pub use invites::{AnswerInviteRequested, InviteBridgePlugin};
 pub use members::{CloseMembersRequested, MembersBridgePlugin, ToggleMembersRequested};
 pub use mentions::follow_caret as follow_mention_caret;
-pub use presence::{MyPresenceShown, PresenceBridgePlugin, SetPresenceRequested};
+pub use presence::{DesktopIdle, MyPresenceShown, PresenceBridgePlugin, SetPresenceRequested};
 pub use profile::{
     CloseProfileRequested, OpenProfileRequested, ProfileBridgePlugin, ProfileSaved,
     SaveProfileRequested,
