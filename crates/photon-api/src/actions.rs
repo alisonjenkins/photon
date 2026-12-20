@@ -120,6 +120,8 @@ user_actions! {
     // People.
     /// Open a person's profile card from their name or picture.
     OpenProfile,
+    /// Show or close the open room's member list.
+    ToggleMemberList,
     // Encryption.
     /// Start verifying this device or another user.
     StartVerification,
