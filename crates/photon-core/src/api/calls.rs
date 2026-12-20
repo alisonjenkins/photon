@@ -3,6 +3,7 @@
 use crate::Core;
 use crate::call::controls::CallControlRequest;
 use crate::client_port::CallsPort;
+use photon_api::Millis;
 use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::UserId;
@@ -24,6 +25,14 @@ use tracing::Instrument;
 impl<P: CallsPort> CallApi for Core<P> {
     fn call(&self) -> &Observable<CallVm> {
         self.calls.vm()
+    }
+
+    fn watch(&self) -> &Observable<photon_api::calls::WatchVm> {
+        self.watch.vm()
+    }
+
+    fn watch_activity(&self, watching: bool, input: bool, now: Millis) -> Option<Millis> {
+        self.watch.activity(watching, input, now)
     }
 
     fn idle_call(&self) -> Call<Idle> {

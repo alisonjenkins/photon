@@ -50,7 +50,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [ ] T014 [P] [US1] `MediaApi`: pictures and avatars fetched and decoded in the core, shared as `Arc<[u8]>`; save and open files; replaces Bevy's `fetch_media` and the `picture`, `avatars`, `saved_file`, `download_name` helpers (rows 12, 36, 54, 56, 64)
 - [ ] T015 [P] [US1] Navigation: rail, switcher and room-step observables and actions (rows 14, 15, 16)
 - [x] T016 [P] [US1] Reply labels inside `TimelineRow::quote` and the composer's reply state; drop the `reply_label` helper (row 33)
-- [ ] T017 [P] [US1] Links: `classify_link`, `copy_permalink` (rows 38, 39)
+- [x] T017 [P] [US1] Links: `classify_link`, `copy_permalink` (rows 38, 39)
 - [x] T018 [US1] Timeline actions still on the port: `edit` with a `CanEdit` capability, `open_thread` / `close_thread` with `ThreadVm`, `send_file` with moved `Bytes`, each with its own error enum (rows 47, 51, 52, 53)
 - [x] T019 [P] [US1] `EmojiVm`: sections, search and recent emoji as shared data; picker grid layout stays per GUI (row 49)
 - [ ] T020 [US1] Shared native wiring `photon_native::wire` (plan §5, R7): keyring, store, sound output, notifications, network watch, file chooser, clipboard, OBS endpoint, telemetry, log file, diagnostics export; Bevy and `photon-headless` call it (rows 3, 7, 89 to 92)
@@ -58,7 +58,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [ ] T022 [P] [US1] Audit and finish the device picker's contract: device lists and choice in `CallVm` (row 62)
 - [X] T023 [P] [US1] OBS endpoint state on `CallVm::obs_endpoint` (it holds outside a share, so not on `ShareVm`); OBS wiring moved to `photon_native::obs`, so Bevy drops the `obs` helper import (row 70)
 - [x] T024 [P] [US1] Call presence for the open room and unsupported-media notices per tile in `CallVm` (rows 72, 73)
-- [ ] T025 [P] [US1] `WatchVm` (controls calm while the mouse rests), from the `watch_calm` helper (row 76)
+- [x] T025 [P] [US1] `WatchVm` (controls calm while the mouse rests), from the `watch_calm` helper (row 76)
 - [ ] T026 [P] [US1] Settings page buttons as core settings actions (row 85)
 
 **Checkpoint**: `scripts/core-imports.allow` lists only Bevy's 3D-only files, or is empty.
@@ -66,7 +66,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 ## Phase 3: Chat in iced (US2) - dogfood parity, part 1
 
 - [ ] T028 [US2] iced shell (plan §6): the Bevy layout's areas (rail, rooms, timeline, call stage) and a cards layer on a plain iced theme, one module and `Message` sub-enum per area; waits for spec 016's iced settings PR
-- [ ] T029 [US2] iced starts with no flags on the real account through `photon_native::wire`; the test-account and fake back-ends stay as flags (row 3)
+- [x] T029 [US2] iced starts with no flags on the real account through `photon_native::wire`; the test-account and fake back-ends stay as flags (row 3)
 - [ ] T030 [P] [US2] Room list rows through `RoomRowParts`: avatars, badges, lit mentions, call people (rows 11, 12, 13)
 - [ ] T031 [P] [US2] Spaces rail (row 14)
 - [ ] T032 [P] [US2] Room switcher card and next/previous room keys (rows 15, 16)

@@ -9,6 +9,7 @@ mod drafts;
 mod emoji;
 mod events;
 mod keymap;
+mod links;
 mod members;
 mod profiles;
 mod session;
