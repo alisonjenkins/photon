@@ -187,7 +187,7 @@ impl ProfileArea {
             lines = lines.push(text(card.user.as_str()).size(12).boxed());
         }
         if let Some(pronouns) = &card.pronouns {
-            lines = lines.push(text(pronouns.as_ref()).size(12));
+            lines = lines.push(text(pronouns.as_ref()).size(12).boxed());
         }
         if let Some(name) = &card.also_known_as {
             lines = lines.push(text(format!("Also known as {name}")).size(12).boxed());
