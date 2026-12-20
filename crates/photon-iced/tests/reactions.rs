@@ -45,7 +45,7 @@ fn tab_reaches_the_action_bar_and_enter_opens_it() {
     let mut keys = Keyboard::new();
 
     let mut toggled = false;
-    for _ in 0..8 {
+    for _ in 0..12 {
         let _ = keys.press(shell.view(), Key::Tab);
         let pressed = keys.press(shell.view(), Key::Enter);
         if pressed

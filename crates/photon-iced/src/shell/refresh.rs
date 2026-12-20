@@ -30,6 +30,7 @@ pub(super) struct Shown {
     encryption: Seen,
     members: Seen,
     mentions: Seen,
+    nav: Seen,
     profile: Seen,
     /// How many rows the room list last had, so a change of count is logged once.
     room_rows: Seen<usize>,
@@ -79,6 +80,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_encryption();
         self.show_members();
         self.show_mentions();
+        self.show_nav();
         self.show_profile();
         self.show_rooms();
         self.show_session();
@@ -132,6 +134,14 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.mentions.moved(version) {
             self.gui.mentions_area().show(&mentions.snapshot());
             tracing::debug!(version, "showed mention list");
+        }
+    }
+
+    /// The rail, and the slice of the room list its entry picks.
+    fn show_nav(&mut self) {
+        let nav = self.core.navigation();
+        if self.shown.nav.moved(nav.version()) {
+            self.gui.show_nav(&nav.snapshot());
         }
     }
 

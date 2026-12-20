@@ -36,6 +36,7 @@ use photon_api::events::Surface;
 use photon_api::frontend::ComposerView;
 use photon_api::frontend::NotYetBuilt;
 use photon_api::frontend::Reason;
+use photon_api::navigation::RailEntry;
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::Session;
 use photon_api::session::SessionSlot;
@@ -53,7 +54,6 @@ use crate::cards::CardsMsg;
 use crate::composer;
 use crate::composer::ComposerMsg;
 use crate::composer::Editing;
-use crate::composer::Reply;
 use crate::device_picker::DevicePickerMsg;
 use crate::dialogs::DialogMsg;
 use crate::dialogs::NAME_FIELD;
@@ -163,6 +163,8 @@ pub enum Message {
     Settings(SettingsMsg),
     /// Something on a share prompt.
     Share(ShareMsg),
+    /// Show the rooms of a rail entry.
+    ShowRailEntry(RailEntry),
     /// Text typed into a sign-in field.
     SignIn(Field, String),
     /// A sign-in ended, with the session it hands back.
@@ -457,6 +459,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
+            Message::ShowRailEntry(entry) => self.show_rail_entry(entry),
             Message::SignIn(field, value) => self.sign_in_typed(field, value),
             Message::SignInFinished(result) => self.sign_in_finished(&result),
             Message::Stage(message) => self.stage(message),
@@ -472,6 +475,12 @@ impl<C: PhotonCore> Shell<C> {
     fn presence_refreshed(&mut self) -> Task<Message> {
         let _ = self.profile_changed(false);
         self.presence_refresh()
+    }
+
+    fn show_rail_entry(&mut self, entry: RailEntry) -> Task<Message> {
+        self.core.show_rail_entry(entry);
+        self.refresh();
+        Task::none()
     }
 
     fn cancel_sso(&self) -> Task<Message> {
@@ -816,7 +825,11 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Edit(action) => self.edit_composer(action),
             ComposerMsg::Send => self.send_composer(),
             ComposerMsg::CancelReply => {
-                self.gui.composer_area().cancel_reply();
+                if let Some(draft) = self.gui.composer_area().draft().cloned() {
+                    tracing::info!("cancelling the reply");
+                    self.core.cancel_reply(&draft);
+                    self.gui.composer_area().show_reply(None);
+                }
                 Task::none()
             }
             ComposerMsg::EditLast => match self.gui.timeline_area().last_editable() {
@@ -862,7 +875,10 @@ impl<C: PhotonCore> Shell<C> {
                         if *self.core.draft(&draft).text == *text {
                             self.core.clear_draft(&draft);
                         }
-                        self.gui.composer_area().reply_sent(&draft, reply.as_ref());
+                        if let Some(answered) = &reply {
+                            self.core.reply_sent(&draft, answered);
+                            self.show_reply_of(&draft);
+                        }
                     }
                     Err(error) => tracing::warn!(%error, "message not sent"),
                 }
@@ -910,6 +926,10 @@ impl<C: PhotonCore> Shell<C> {
             cap,
             preview: composer::preview(body),
         };
+        // An edit replaces the reply, in the core too.
+        if let Some(draft) = self.gui.composer_area().draft().cloned() {
+            self.core.cancel_reply(&draft);
+        }
         let edits = self.gui.composer_area().start_edit(editing, body);
         self.apply_draft_edits(edits);
         Task::batch([
@@ -958,15 +978,11 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         let text = self.core.draft(&draft).text;
+        // The core fills in the message the draft answers.
         let Some(mut message) = self.core.outgoing(&draft) else {
             return Task::none();
         };
-        let reply = self
-            .gui
-            .composer_area()
-            .reply()
-            .map(|reply| reply.event.clone());
-        message.in_reply_to.clone_from(&reply);
+        let reply = message.in_reply_to.clone();
         message.thread_root = self.gui.timeline_area().thread_root().cloned();
         tracing::info!(mentions = message.mentions.len(), "sending a message");
         self.gui.composer_area().sending();
@@ -998,9 +1014,13 @@ impl<C: PhotonCore> Shell<C> {
     fn timeline_message(&mut self, message: TimelineMsg) -> Task<Message> {
         let (event, key) = match self.gui.timeline_area().update(message) {
             None => return Task::none(),
-            Some(TimelineRequest::Reply { event, sender }) => {
+            Some(TimelineRequest::Reply { event, .. }) => {
+                let Some(draft) = self.gui.composer_area().draft().cloned() else {
+                    return Task::none();
+                };
                 tracing::info!("replying to a message");
-                self.gui.composer_area().reply_to(Reply { event, sender });
+                let reply = self.core.reply_to(&draft, &event);
+                self.gui.composer_area().show_reply(reply);
                 return iced::widget::operation::focus(composer::FIELD_ID);
             }
             Some(TimelineRequest::Edit { event, body, cap }) => {
@@ -1428,6 +1448,15 @@ impl<C: PhotonCore> Shell<C> {
         let composer = self.gui.composer_area();
         if composer.draft() != Some(&id) {
             composer.point_at(&id, &self.core.draft(&id));
+            self.show_reply_of(&id);
+        }
+    }
+
+    /// Show the message draft `id` answers, as the core keeps it, when `id` is shown.
+    fn show_reply_of(&mut self, id: &DraftId) {
+        if self.gui.composer_area().draft() == Some(id) {
+            let reply = self.core.reply(id);
+            self.gui.composer_area().show_reply(reply);
         }
     }
 }
