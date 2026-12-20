@@ -1,0 +1,108 @@
+//! A watched screen filling a whole window: F11 and Escape, and hiding the controls and the
+//! pointer once the mouse rests.
+
+use iced::Subscription;
+use iced::Task;
+use iced::time::Instant;
+use iced::window;
+use photon_api::PhotonCore;
+
+use super::Message;
+use super::Shell;
+use crate::cards;
+use crate::windows::CALM_CHECK;
+
+/// F11 and Escape, from the window they were pressed in, when no widget took them.
+#[must_use]
+pub fn window_key(
+    event: iced::Event,
+    status: iced::event::Status,
+    id: window::Id,
+) -> Option<Message> {
+    use iced::keyboard::{Event, Key, key::Named};
+    let iced::Event::Keyboard(event) = event else {
+        return None;
+    };
+    if status != iced::event::Status::Ignored {
+        return None;
+    }
+    if matches!(
+        event,
+        Event::KeyPressed {
+            key: Key::Named(Named::F11),
+            ..
+        }
+    ) {
+        return Some(Message::Fullscreen(id));
+    }
+    cards::escape_key(event).map(|_| Message::Escape(id))
+}
+
+/// Any pointer or key input in a window, as the time it came.
+#[must_use]
+// listen_with hands the event by value.
+#[allow(clippy::needless_pass_by_value)]
+pub fn input_event(event: iced::Event, _: iced::event::Status, id: window::Id) -> Option<Message> {
+    matches!(
+        event,
+        iced::Event::Mouse(
+            iced::mouse::Event::CursorMoved { .. }
+                | iced::mouse::Event::ButtonPressed(_)
+                | iced::mouse::Event::WheelScrolled { .. }
+        ) | iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { .. })
+    )
+    .then(|| Message::Input(id, Instant::now()))
+}
+
+impl<C: PhotonCore> Shell<C> {
+    /// Opens the main window, and remembers it, so a screen can fill it.
+    pub fn open_main(&mut self) -> Task<Message> {
+        let (id, open) = window::open(window::Settings {
+            // The shell answers the close request: it ends the app.
+            exit_on_close_request: false,
+            ..window::Settings::default()
+        });
+        self.gui.call_area().set_main_window(id);
+        open.map(|_| Message::Done)
+    }
+
+    /// Escape leaves full screen first; otherwise it closes the open card.
+    pub(super) fn escape(&mut self, id: window::Id) -> Task<Message> {
+        self.gui
+            .call_area()
+            .escape(id)
+            .unwrap_or_else(|| self.dismiss_card())
+    }
+
+    pub(super) fn fullscreen_key(&mut self, id: window::Id) -> Task<Message> {
+        self.gui.call_area().fullscreen_key(id)
+    }
+
+    pub(super) fn input(&mut self, id: window::Id, at: Instant) -> Task<Message> {
+        self.gui.call_area().input(id, at);
+        Task::none()
+    }
+
+    pub(super) fn tick(&mut self, at: Instant) -> Task<Message> {
+        self.gui.call_area().tick(at);
+        Task::none()
+    }
+
+    /// Pointer and clock events wake the shell for every move, so they are listened to only
+    /// while a window is full screen and has controls to hide.
+    pub(super) fn calm_subscription(&self) -> Subscription<Message> {
+        let windows = self.gui.call.windows();
+        if !windows.any_fullscreen() {
+            return Subscription::none();
+        }
+        let watch = iced::event::listen_with(input_event);
+        if windows.waiting_for_calm() {
+            Subscription::batch([
+                watch,
+                iced::time::every(CALM_CHECK).map(|_| Message::Tick(Instant::now())),
+            ])
+        } else {
+            watch
+        }
+    }
+}

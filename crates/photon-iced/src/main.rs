@@ -186,22 +186,25 @@ where
     let signed_out = Handoff::new(signed_out);
     let alerts = Handoff::new(alerts);
     let exit_after = launch.exit_after;
-    let result = iced::application(
+    let result = iced::daemon(
         move || {
             let (shell, task) = signed_out.take().map_or_else(
                 || (Shell::without_session(Arc::clone(&core)), Task::none()),
                 |session| first(Arc::clone(&core), session),
             );
-            let shell = with_saved_panels(shell);
+            let mut shell = with_saved_panels(shell);
+            // A daemon opens no window of its own.
+            let open = shell.open_main();
+            let task = Task::batch([task, open]);
             match alerts.take() {
                 Some(alerts) => (shell.with_alerts(alerts), task),
                 None => (shell, task),
             }
         },
         Shell::update,
-        Shell::view,
+        Shell::view_of,
     )
-    .title("Photon (iced)")
+    .title(Shell::title)
     .subscription(move |shell| {
         let wakes = shell.subscription();
         match exit_after {

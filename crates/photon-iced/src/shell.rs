@@ -11,15 +11,16 @@ use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::PoisonError;
 use std::time::Duration;
-use std::time::Instant;
 
 use elementium_platform::ui_wake;
 use iced::Element;
 use iced::Subscription;
 use iced::Task;
 use iced::Widget as _;
+use iced::time::Instant;
 use iced::widget::column;
 use iced::widget::text;
+use iced::window;
 use photon_api::DraftId;
 use photon_api::EventId;
 use photon_api::Millis;
@@ -54,7 +55,6 @@ use photon_api::vault::VaultSlot;
 use crate::IcedFrontend;
 use crate::alerts::Alerts;
 use crate::call_bar::CallBarMsg;
-use crate::cards;
 use crate::cards::CardsMsg;
 use crate::composer;
 use crate::composer::ComposerMsg;
@@ -94,9 +94,11 @@ use crate::vault_gate::GateMsg;
 use photon_native::links::OpenExternal;
 
 mod emoji_picker;
+mod fullscreen;
 mod links;
 mod members;
 mod pictures;
+mod pop_out;
 mod presence;
 mod receipts;
 mod refresh;
@@ -105,6 +107,8 @@ mod sign_out;
 mod switcher;
 mod zoom;
 
+pub use fullscreen::input_event;
+pub use fullscreen::window_key;
 pub use links::LINK_NOT_OPENED;
 pub use links::LINK_REFUSED;
 pub use links::PERMALINK_FAILED;
@@ -136,6 +140,8 @@ pub enum Message {
     CloseMembers,
     /// Close the profile card.
     CloseProfile,
+    /// The user asked a window to close, with its close button or the window manager.
+    CloseRequested(window::Id),
     /// Something in the composer.
     Composer(ComposerMsg),
     /// The core published something new.
@@ -152,14 +158,20 @@ pub enum Message {
     EmojiPicker(EmojiPickerMsg),
     /// Something on the encryption panel, or a core call it made that ended.
     Encryption(EncryptionMsg),
+    /// Escape in a window: leaves full screen, or else is any other Escape.
+    Escape(window::Id),
     /// Saving a message's file, or a save that ended.
     Files(FilesMsg),
     /// Tab: move keyboard focus to the next text field.
     FocusNext,
     /// Shift+Tab: move keyboard focus to the previous text field.
     FocusPrevious,
+    /// F11 in a window: its screen goes full screen, or leaves it.
+    Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
+    /// The mouse or a key moved in a window, at this time: its hidden controls come back.
+    Input(window::Id, Instant),
     /// An invite answer ended, or could not.
     InviteAnswered(Result<(), RoomsFailure>),
     /// A refresh of the member list's presences ended: show it and start the next.
@@ -224,6 +236,8 @@ pub enum Message {
     SubmitSso,
     /// The room switcher card.
     Switcher(SwitcherMsg),
+    /// The clock moved on, to find out whether the mouse has rested long enough to hide.
+    Tick(Instant),
     /// Something in the timeline.
     Timeline(TimelineMsg),
     /// A reaction or delete asked for ended, done or not; `failed` is the line to show if
@@ -234,6 +248,8 @@ pub enum Message {
     },
     /// Something on the picture viewer.
     Viewer(ViewerMsg),
+    /// A window is gone, closed by us or by the window system.
+    WindowClosed(window::Id),
     /// The window gained (`true`) or lost keyboard focus.
     WindowFocused(bool),
     /// A zoom key (Ctrl+=, Ctrl+−, Ctrl+0), before the shell knows whether a text field has it.
@@ -508,6 +524,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Cards(CardsMsg::Dismiss) => self.dismiss_card(),
             Message::CloseMembers => self.members_changed(true),
             Message::CloseProfile => self.profile_changed(true),
+            Message::CloseRequested(id) => self.close_requested(id),
             Message::Composer(message) => self.compose(message),
             Message::CoreChanged => self.core_changed(),
             Message::DevicePicker(message) => self.device_picker(message),
@@ -516,10 +533,13 @@ impl<C: PhotonCore> Shell<C> {
             Message::Done => Task::none(),
             Message::EmojiPicker(message) => self.pick_emoji(message),
             Message::Encryption(message) => self.encryption(message),
+            Message::Escape(id) => self.escape(id),
             Message::Files(message) => self.files(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
+            Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
+            Message::Input(id, at) => self.input(id, at),
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
@@ -552,9 +572,11 @@ impl<C: PhotonCore> Shell<C> {
             Message::SubmitSignIn => self.submit_sign_in(),
             Message::SubmitSso => self.submit_sso(),
             Message::Switcher(message) => self.switcher(message),
+            Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Viewer(message) => self.viewer(message),
+            Message::WindowClosed(id) => self.window_closed(id),
             Message::WindowFocused(focused) => self.window_focused(focused),
             Message::ZoomKey(step) => zoom_key_pressed(step),
             Message::ZoomWatched(step) => self.zoom_watched(step),
@@ -698,6 +720,7 @@ impl<C: PhotonCore> Shell<C> {
             .collect();
         tasks.push(self.take_events());
         tasks.push(self.follow_invite());
+        tasks.push(self.gui.call_area().close_dead_windows());
         tasks.push(self.follow_sign_out());
         tasks.push(self.mark_read());
         tasks.push(self.load_pictures());
@@ -714,7 +737,10 @@ impl<C: PhotonCore> Shell<C> {
             tracing::warn!("a leave result was delivered twice");
         }
         self.refresh();
-        self.follow_sign_out()
+        Task::batch([
+            self.gui.call_area().close_dead_windows(),
+            self.follow_sign_out(),
+        ])
     }
 
     /// Hold the call a join ended with, joined or handed back idle, and redraw.
@@ -1183,6 +1209,12 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Hand a stage message to the call area, and play any volume it chose.
     fn stage(&mut self, message: StageMsg) -> Task<Message> {
+        match message {
+            StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
+            StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
+            StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
+            _ => {}
+        }
         if let Some(change) = self.gui.call_area().stage_update(message) {
             self.apply_volume(&change);
         }
@@ -1368,9 +1400,11 @@ impl<C: PhotonCore> Shell<C> {
     /// is open. The core hands out one refresh at a time and none once the card closes, so
     /// at most one chain runs and it ends with the card.
     fn presence_refresh(&self) -> Task<Message> {
-        self.core.presence_refresh().map_or_else(Task::none, |refresh| {
-            Task::perform(refresh, |()| Message::PresenceRefreshed)
-        })
+        self.core
+            .presence_refresh()
+            .map_or_else(Task::none, |refresh| {
+                Task::perform(refresh, |()| Message::PresenceRefreshed)
+            })
     }
 
     /// Hand `message` to the dialogs, open the one it asks for with its first field focused,
@@ -1528,13 +1562,16 @@ impl<C: PhotonCore> Shell<C> {
         Subscription::batch([
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
-            iced::keyboard::listen().filter_map(cards::escape_key),
+            iced::event::listen_with(window_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             crate::sign_out::deadline(self.sign_out.wait),
             iced::keyboard::listen().filter_map(crate::switcher::key),
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
             zoom,
+            window::close_requests().map(Message::CloseRequested),
+            window::close_events().map(Message::WindowClosed),
+            self.calm_subscription(),
             iced::event::listen_with(receipts::window_focus),
             self.receipt_retry(),
         ])
