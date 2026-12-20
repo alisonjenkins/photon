@@ -10,6 +10,7 @@ use photon_api::DraftId;
 use photon_api::EventId;
 use photon_api::Observable;
 use photon_api::RoomId;
+use photon_api::drafts::DraftAttachment;
 use photon_api::drafts::DraftEdit;
 use photon_api::drafts::DraftError;
 use photon_api::drafts::DraftVm;
@@ -18,10 +19,10 @@ use photon_api::drafts::MentionPick;
 use photon_api::drafts::MentionSpan;
 use photon_api::drafts::MentionTarget;
 use photon_api::drafts::MentionsVm;
+use photon_api::drafts::OutgoingDraft;
 use photon_api::drafts::ReplyVm;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
-use photon_api::timeline::OutgoingMessage;
 use std::sync::Arc;
 use tracing::Instrument;
 
@@ -54,6 +55,16 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
     fn clear_draft(&self, id: &DraftId) {
         self.drafts.clear(id);
         self.mentions.forget(id);
+    }
+
+    #[tracing::instrument(name = "drafts.attach", skip_all, fields(bytes = attachment.bytes.len()))]
+    fn attach(&self, id: &DraftId, attachment: DraftAttachment) -> DraftVm {
+        self.drafts.set_attachment(id, Some(attachment))
+    }
+
+    #[tracing::instrument(name = "drafts.discard_attachment", skip_all)]
+    fn discard_attachment(&self, id: &DraftId) -> DraftVm {
+        self.drafts.set_attachment(id, None)
     }
 
     fn mentions(&self) -> &Observable<MentionsVm> {
@@ -133,11 +144,18 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
         self.mentions.outgoing(id, &self.drafts.get(id).text)
     }
 
-    fn outgoing(&self, id: &DraftId) -> Option<OutgoingMessage> {
-        let text = self.drafts.get(id).text;
-        let mut message = drafts::outgoing(id, &text, self.mentions.outgoing(id, &text))?;
-        message.in_reply_to = self.replies.get(id).map(|reply| reply.event);
-        Some(message)
+    fn outgoing(&self, id: &DraftId) -> Option<OutgoingDraft> {
+        let draft = self.drafts.get(id);
+        let message = drafts::outgoing(id, &draft.text, self.mentions.outgoing(id, &draft.text))
+            .map(|mut message| {
+                message.in_reply_to = self.replies.get(id).map(|reply| reply.event);
+                message
+            });
+        let file = draft
+            .attachment
+            .as_ref()
+            .map(|attachment| drafts::outgoing_file(id, attachment));
+        (file.is_some() || message.is_some()).then_some(OutgoingDraft { file, message })
     }
 
     #[tracing::instrument(name = "drafts.reply_to", skip_all)]

@@ -124,6 +124,8 @@ user_actions! {
     OpenProfile,
     /// Show or close the open room's member list.
     ToggleMemberList,
+    /// Pick one's own presence, Do Not Disturb among them, from one's own card.
+    SetPresence,
     // Encryption.
     /// Start verifying this device or another user.
     StartVerification,
