@@ -428,6 +428,17 @@ impl CallApi for Gui {
         _: photon_api::Volume,
     ) {
     }
+    fn watch(&self) -> &photon_api::Observable<photon_api::calls::WatchVm> {
+        unimplemented!()
+    }
+    fn watch_activity(
+        &self,
+        _: bool,
+        _: bool,
+        _: photon_api::Millis,
+    ) -> Option<photon_api::Millis> {
+        unimplemented!()
+    }
 }
 
 impl photon_api::strings::StringsApi for Gui {

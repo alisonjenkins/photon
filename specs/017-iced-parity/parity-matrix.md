@@ -121,7 +121,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 |---|---------|-------------|----------|------|------|
 | 74 | Chat folds while a share is watched | `ui/chat_fold` | Bevy | – | T065 |
 | 75 | New messages as cards over the stream | `ui/chat_cards` | Bevy | – | T065 |
-| 76 | Controls step aside when the mouse rests | `ui/watch_idle` | Helper (`watch_calm`) | – | T025, T065 |
+| 76 | Controls step aside when the mouse rests | `ui/watch_idle` | API (`CallApi::watch_activity`, `WatchVm`, T025) | – | T025, T065 |
 | 77 | Zoom into a share (wheel, keys, zoom bar) | `ui/share_zoom`, `call/zoom` | Bevy | – | T066 |
 | 78 | Pop a screen out into its own window | `ui/share_window`, `call/pop_out` | Bevy | – | T067 |
 | 79 | Full screen a watched screen | `ui/share_window` | Bevy | – | T067 |

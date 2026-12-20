@@ -415,6 +415,12 @@ mod tests {
             _: crate::Volume,
         ) {
         }
+        fn watch(&self) -> &crate::Observable<crate::calls::WatchVm> {
+            unimplemented!()
+        }
+        fn watch_activity(&self, _: bool, _: bool, _: crate::Millis) -> Option<crate::Millis> {
+            unimplemented!()
+        }
     }
     impl ShareApi for Fake {
         fn start_screen_share(&self, _: &crate::calls::Call<crate::calls::Joined>) {}

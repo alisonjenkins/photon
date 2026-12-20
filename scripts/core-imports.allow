@@ -51,4 +51,3 @@ crates/photon-bevy/src/ui/timeline.rs
 crates/photon-bevy/src/ui/timeline/view.rs
 crates/photon-bevy/src/ui/timeline/view/unread.rs
 crates/photon-bevy/src/ui/verification.rs
-crates/photon-bevy/src/ui/watch_idle.rs

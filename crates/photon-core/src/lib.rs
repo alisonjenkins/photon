@@ -94,7 +94,7 @@ use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
 use photon_api::strings::{MessageId, StringsApi};
 use photon_api::timeline::OutgoingMessage;
-use photon_api::{DraftId, EventId, Observable, RoomId, UserId, Volume};
+use photon_api::{DraftId, EventId, Millis, Observable, RoomId, UserId, Volume};
 use rooms::RoomsShared;
 #[cfg(feature = "fake")]
 pub use rooms::row_of;
@@ -131,6 +131,7 @@ pub struct Core<P> {
     settings: Arc<SettingsService>,
     session: Arc<SessionShared>,
     calls: Arc<CallShared>,
+    watch: watch_calm::WatchShared,
     encryption: Arc<EncryptionShared>,
     vault: Arc<VaultShared>,
     timeline: Arc<timeline::TimelineShared>,
@@ -190,6 +191,7 @@ impl<P> Core<P> {
                 Arc::clone(&account),
                 Arc::clone(&sign_out),
             )),
+            watch: watch_calm::WatchShared::default(),
             sign_out,
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
@@ -584,6 +586,14 @@ impl<P> EmojiApi for Core<P> {
 impl<P: CallsPort> CallApi for Core<P> {
     fn call(&self) -> &Observable<CallVm> {
         self.calls.vm()
+    }
+
+    fn watch(&self) -> &Observable<photon_api::calls::WatchVm> {
+        self.watch.vm()
+    }
+
+    fn watch_activity(&self, watching: bool, input: bool, now: Millis) -> Option<Millis> {
+        self.watch.activity(watching, input, now)
     }
 
     fn idle_call(&self) -> Call<Idle> {
