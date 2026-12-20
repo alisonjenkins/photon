@@ -116,7 +116,10 @@ fn the_reply_goes_out_with_the_drafts_message() {
     type_into(&core, &draft, "yes please");
     let _ = core.reply_to(&draft, &EventId::new("$a"));
 
-    let message = core.outgoing(&draft).expect("there is text to send");
+    let message = core
+        .outgoing(&draft)
+        .and_then(|out| out.message)
+        .expect("there is text to send");
 
     assert_eq!(message.in_reply_to, Some(EventId::new("$a")));
     assert_eq!(message.body, "yes please");
@@ -132,7 +135,10 @@ fn a_cancelled_reply_is_not_sent() {
     core.cancel_reply(&draft);
 
     assert_eq!(core.reply(&draft), None);
-    let message = core.outgoing(&draft).expect("there is text to send");
+    let message = core
+        .outgoing(&draft)
+        .and_then(|out| out.message)
+        .expect("there is text to send");
     assert_eq!(message.in_reply_to, None);
 }
 

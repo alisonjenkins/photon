@@ -2,6 +2,8 @@
 //! [`CloseMembersRequested`] go to the core's `MembersApi`, and [`mirror_members`] shows each
 //! new list to the Bevy GUI's member panel.
 
+use std::sync::Arc;
+
 use bevy::prelude::*;
 use photon_api::frontend::{Frontend, MembersView};
 use photon_api::members::MembersApi;
@@ -71,6 +73,14 @@ fn handle_toggle_members(
     if let Some(read) = core.open_members(session, room) {
         bridge.run(read);
     }
+    // Keep the members' presences fresh while the list is open. The core hands out one
+    // refresh at a time and none once the list closes, so this loop ends with the list.
+    let refresher = Arc::clone(core);
+    bridge.run(async move {
+        while let Some(refresh) = refresher.members_presence_refresh() {
+            refresh.await;
+        }
+    });
 }
 
 // Bevy systems take their parameters by value.

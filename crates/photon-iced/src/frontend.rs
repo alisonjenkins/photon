@@ -55,6 +55,7 @@ use crate::share;
 use crate::shell::Message;
 use crate::shortcuts::ShortcutsArea;
 use crate::sign_in::SignInArea;
+use crate::sign_out::SignOutArea;
 use crate::timeline::TimelineArea;
 use crate::watch::WatchArea;
 
@@ -90,6 +91,7 @@ pub struct IcedFrontend {
     pub(crate) screen_share: Unbuilt,
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
+    pub(crate) sign_out: SignOutArea,
     pub(crate) timeline: TimelineArea,
     pub(crate) watch: WatchArea,
 }
@@ -118,6 +120,7 @@ impl IcedFrontend {
             screen_share: Unbuilt::default(),
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
+            sign_out: SignOutArea::default(),
             timeline: TimelineArea::default(),
             watch: WatchArea::default(),
         }
@@ -225,6 +228,9 @@ impl IcedFrontend {
     fn top_card(&self) -> Option<Element<'_, Message>> {
         // Over every other card: it can open from anywhere.
         if let Some(card) = self.keymap.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.sign_out.card() {
             return Some(card);
         }
         if let Some(picker) = self.devices.view(self.call.vm()) {
@@ -494,10 +500,12 @@ impl Frontend for IcedFrontend {
             UserAction::SetUpRecovery => control("encryption.set_up"),
             UserAction::RestoreRecovery => control("encryption.restore"),
             UserAction::OpenProfile => control("timeline.sender"),
+            // The Members button above the timeline, and the list's Close.
+            UserAction::ToggleMemberList => control("timeline.members"),
+            UserAction::SetPresence => control("profile.presence"),
             // The pill at the top right of a watched screen.
             UserAction::ToggleWatchChat => control("watch.chat_pill"),
-            UserAction::SignOut
-            | UserAction::NextRoom
+            UserAction::NextRoom
             | UserAction::PreviousRoom
             | UserAction::NextUnreadRoom
             | UserAction::PreviousUnreadRoom
@@ -511,9 +519,10 @@ impl Frontend for IcedFrontend {
             | UserAction::OpenLink
             | UserAction::LoadOlder
             | UserAction::SetParticipantVolume
-            | UserAction::ToggleMemberList
             | UserAction::SaveDiagnostics => WayIn::declined::<NotYetBuilt>(),
             UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
+            // Its shortcut, or Sign out on the settings' account page.
+            UserAction::SignOut => WayIn::Shortcut(KeyAction::SignOut),
         }
     }
 }
@@ -537,6 +546,7 @@ mod tests {
                 "SignInPassword",
                 "SignInSso",
                 "CancelSignIn",
+                "SignOut",
                 "OpenRoom",
                 "PickSpace",
                 "ToggleRoomList",
@@ -561,6 +571,8 @@ mod tests {
                 "FollowActiveTab",
                 "ToggleWatchChat",
                 "OpenProfile",
+                "ToggleMemberList",
+                "SetPresence",
                 "StartVerification",
                 "AnswerVerification",
                 "SetUpRecovery",

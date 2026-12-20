@@ -75,7 +75,10 @@ fn a_thread_draft_is_sent_to_its_thread_trimmed() {
     let thread = core.composer_draft_id(GENERAL, Some("$root"));
     type_into(&core, &thread, "  hello there \n");
 
-    let message = core.outgoing(&thread).expect("something to send");
+    let message = core
+        .outgoing(&thread)
+        .and_then(|out| out.message)
+        .expect("something to send");
     assert_eq!(message.body, "hello there");
     assert_eq!(message.thread_root, Some(EventId::new("$root")));
     assert_eq!(message.in_reply_to, None);

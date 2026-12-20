@@ -78,6 +78,69 @@ fn the_card_shows_their_presence_and_keeps_it_fresh_while_open() {
 }
 
 #[test]
+fn my_card_picks_my_presence_and_sends_it() {
+    let server = client()
+        .with_busy_presence(true)
+        .with_room(
+            room(GENERAL, "General"),
+            vec![message_from_bob("m1", "hello there")],
+        );
+    let mut shell = shell(server.clone());
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    send(
+        &mut shell,
+        Message::OpenProfile(photon_api::UserId::new(support::USER)),
+    );
+    assert!(shows(&shell, "✓ Online"), "online is not the starting choice");
+
+    click(&mut shell, "Do not disturb");
+
+    assert!(
+        shows(&shell, "✓ Do not disturb"),
+        "the picker does not mark the new choice"
+    );
+    assert_eq!(
+        server.own_presence(),
+        Some(elementium_client::OwnPresence::Busy),
+        "the choice never reached the server"
+    );
+}
+
+#[test]
+fn a_server_without_do_not_disturb_is_named_on_the_picker() {
+    let server = client().with_busy_presence(false);
+    let mut shell = shell(server.clone());
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    send(
+        &mut shell,
+        Message::OpenProfile(photon_api::UserId::new(support::USER)),
+    );
+
+    click(&mut shell, "Do not disturb");
+
+    assert!(
+        shows(
+            &shell,
+            "Your server has no Do Not Disturb, so others see you online. Photon stays quiet."
+        ),
+        "the picker hides that others still see online"
+    );
+    assert_eq!(
+        server.own_presence(),
+        Some(elementium_client::OwnPresence::Online)
+    );
+}
+
+#[test]
+fn someone_elses_card_has_no_presence_picker() {
+    let mut shell = signed_in_in_general();
+    click(&mut shell, "Bob");
+    assert!(!shows(&shell, "Your presence"), "Bob's card offers my picker");
+}
+
+#[test]
 fn the_close_button_and_escape_each_close_the_card() {
     let mut shell = signed_in_in_general();
 

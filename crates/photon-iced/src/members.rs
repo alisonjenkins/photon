@@ -5,7 +5,7 @@
 
 use iced::Element;
 use iced::Widget as _;
-use iced::widget::{column, scrollable, text};
+use iced::widget::{column, row, scrollable, text};
 use photon_api::frontend::MembersView;
 use photon_api::members::MembersVm;
 
@@ -48,16 +48,17 @@ impl MembersArea {
             ]
             .spacing(2);
             for member in group.members.iter() {
-                let name = if member.is_me {
-                    format!("{} (you)", member.name)
-                } else {
-                    member.name.to_string()
-                };
-                rows = rows.push(
+                let name = member.label();
+                let button =
                     focusable_button(text(name), Message::OpenProfile(member.user.clone()))
-                        .width(iced::Fill)
+                        .width(iced::Fill);
+                rows = rows.push(match member.presence {
+                    Some(presence) => row![button, text(presence.line()).size(11)]
+                        .spacing(6)
+                        .align_y(iced::Center)
                         .boxed(),
-                );
+                    None => button.boxed(),
+                });
             }
             lines = lines.push(rows.boxed());
         }
@@ -88,6 +89,7 @@ mod tests {
             name: Arc::from(name),
             avatar: None,
             is_me,
+            presence: None,
         }
     }
 

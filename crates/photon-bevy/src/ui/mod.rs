@@ -65,8 +65,8 @@ pub mod wheel_scroll;
 
 use crate::client_bridge::{
     ClientBridgePlugin, CreateRoomBridgePlugin, EncryptionBridgePlugin, HistoryBridgePlugin,
-    InviteBridgePlugin, MembersBridgePlugin, ProfileBridgePlugin, ReadReceiptBridgePlugin,
-    StartDmBridgePlugin, TypingBridgePlugin,
+    InviteBridgePlugin, MembersBridgePlugin, PresenceBridgePlugin, ProfileBridgePlugin,
+    ReadReceiptBridgePlugin, StartDmBridgePlugin, TypingBridgePlugin,
 };
 use attach::AttachPlugin;
 use avatars::AvatarsPlugin;
@@ -161,6 +161,7 @@ impl PluginGroup for ChatLogicFeatures {
             .add(MentionsPlugin)
             .add(PassphrasePlugin)
             .add(paste::PastePlugin)
+            .add(PresenceBridgePlugin)
             .add(ProfileBridgePlugin)
             .add(ProfilePlugin)
             .add(ProfileEditorPlugin)

@@ -6,7 +6,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use photon_api::events::{Event, EventSink, Surface};
+use photon_api::events::{Event, EventSink};
 
 /// Events the core pushed that the shell has not taken yet.
 #[derive(Debug, Default)]
@@ -25,16 +25,6 @@ impl EventSink for Inbox {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(event);
-    }
-}
-
-/// What to show when the core asks for a surface iced does not draw yet.
-#[must_use]
-pub const fn not_built(surface: Surface) -> &'static str {
-    match surface {
-        Surface::Recovery => "The recovery key screen is not available in iced yet",
-        Surface::SignOut => "The sign-out card is not available in iced yet",
-        Surface::DevicePicker => "The device picker is not available in iced yet",
     }
 }
 

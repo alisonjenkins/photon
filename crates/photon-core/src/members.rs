@@ -2,17 +2,25 @@
 //!
 //! Opening a list publishes it at once, loading, and the room's members arrive and fill it
 //! in, grouped by role. Each open bumps a generation, so an answer for a list that was closed
-//! or replaced is dropped.
+//! or replaced is dropped. Once the members are in, the first [`PRESENCE_LIMIT`] of them, in
+//! list order, have their presence asked for, and again once a minute while the list is open.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
-use elementium_client::RoomMember;
+use elementium_client::{RoomMember, SeenPresence};
 use photon_api::members::{MemberGroup, MemberGroupVm, MemberRow, MembersVm};
+use photon_api::profiles::Presence;
 use photon_api::{Observable, RoomId, UserId};
 
 use crate::client_port::ClientPortError;
 use crate::profile::{Role, role};
+use crate::profiles::{PRESENCE_REFRESH, presence_of};
 use crate::request_ui_wake;
+
+/// How many members, from the top of the list, have their presence asked for. Each is one
+/// request to the server, so a big room's list does not ask for everyone.
+pub const PRESENCE_LIMIT: usize = 50;
 
 /// The open member list.
 #[derive(Debug)]
@@ -26,6 +34,10 @@ struct State {
     generation: u64,
     open: Option<MembersVm>,
     open_generation: u64,
+    /// The list whose presence refresh is on its way.
+    refreshing: Option<u64>,
+    /// How long a presence refresh waits; a minute unless a test says otherwise.
+    refresh_every: Option<Duration>,
 }
 
 impl Default for MembersShared {
@@ -97,6 +109,108 @@ impl MembersShared {
         self.vm.publish(Some(list));
     }
 
+    /// The members of the open list `generation` whose presence to ask for: the first
+    /// [`PRESENCE_LIMIT`] in list order, leaving out oneself. `None` once it is not open.
+    pub fn presence_targets(&self, generation: u64) -> Option<Vec<UserId>> {
+        let state = self.state();
+        if state.open_generation != generation {
+            return None;
+        }
+        let targets = state.open.as_ref().map(|list| {
+            list.groups
+                .iter()
+                .flat_map(|group| group.members.iter())
+                .filter(|row| !row.is_me)
+                .take(PRESENCE_LIMIT)
+                .map(|row| row.user.clone())
+                .collect()
+        });
+        drop(state);
+        targets
+    }
+
+    /// The presences asked for the list opened as `generation` arrived; one that could not
+    /// be read shows none.
+    pub fn presences_arrived(
+        &self,
+        generation: u64,
+        answers: Vec<(UserId, Result<SeenPresence, ClientPortError>)>,
+    ) {
+        let found: Vec<(UserId, Option<Presence>)> = answers
+            .into_iter()
+            .map(|(user, answer)| (user, answer.ok().map(presence_of)))
+            .collect();
+        let mut state = self.state();
+        if state.open_generation != generation {
+            return;
+        }
+        let Some(list) = state.open.as_mut() else {
+            return;
+        };
+        let mut changed = false;
+        let groups: Vec<MemberGroupVm> = list
+            .groups
+            .iter()
+            .map(|group| MemberGroupVm {
+                group: group.group,
+                members: group
+                    .members
+                    .iter()
+                    .map(|row| {
+                        let mut row = row.clone();
+                        let answer = found.iter().find(|(user, _)| *user == row.user);
+                        if let Some((_, presence)) = answer
+                            && row.presence != *presence
+                        {
+                            row.presence = *presence;
+                            changed = true;
+                        }
+                        row
+                    })
+                    .collect(),
+            })
+            .collect();
+        if !changed {
+            return;
+        }
+        list.groups = groups.into();
+        let list = list.clone();
+        drop(state);
+        self.vm.publish(Some(list));
+    }
+
+    /// Start a presence refresh for the open list, unless one is on its way. Returns the
+    /// list's generation.
+    pub fn start_refresh(&self) -> Option<u64> {
+        let mut state = self.state();
+        state.open.as_ref()?;
+        let generation = state.open_generation;
+        if state.refreshing == Some(generation) {
+            return None;
+        }
+        state.refreshing = Some(generation);
+        drop(state);
+        Some(generation)
+    }
+
+    /// The refresh for `generation` ended.
+    pub fn refresh_ended(&self, generation: u64) {
+        let mut state = self.state();
+        if state.refreshing == Some(generation) {
+            state.refreshing = None;
+        }
+    }
+
+    /// How long a presence refresh waits before it asks.
+    pub fn refresh_every(&self) -> Duration {
+        self.state().refresh_every.unwrap_or(PRESENCE_REFRESH)
+    }
+
+    /// Wait `every` before each presence refresh from now on.
+    pub fn set_refresh_every(&self, every: Duration) {
+        self.state().refresh_every = Some(every);
+    }
+
     /// Close the open list; answers still on their way for it are dropped.
     pub fn close(&self) {
         let mut state = self.state();
@@ -135,6 +249,7 @@ fn group(members: Vec<RoomMember>, own: &UserId) -> Vec<MemberGroupVm> {
                 user,
                 name: Arc::from(name.as_str()),
                 avatar: member.avatar.as_deref().map(Arc::from),
+                presence: None,
             };
             (group_of(member.power_level), name.to_lowercase(), row)
         })
@@ -163,6 +278,25 @@ fn group(members: Vec<RoomMember>, own: &UserId) -> Vec<MemberGroupVm> {
         });
     }
     groups
+}
+
+/// Ends a member list's presence refresh when dropped, so a refresh future dropped before it
+/// ends does not stop the next one from starting.
+pub struct RefreshEnds {
+    shared: Arc<MembersShared>,
+    generation: u64,
+}
+
+impl RefreshEnds {
+    pub const fn new(shared: Arc<MembersShared>, generation: u64) -> Self {
+        Self { shared, generation }
+    }
+}
+
+impl Drop for RefreshEnds {
+    fn drop(&mut self) {
+        self.shared.refresh_ended(self.generation);
+    }
 }
 
 #[cfg(test)]
@@ -242,6 +376,46 @@ mod tests {
             ["@al:example.org", "@me:example.org", "zed"]
         );
         assert!(shown.groups[2].members[1].is_me);
+    }
+
+    #[test]
+    fn presence_is_asked_for_the_top_of_the_list_leaving_out_oneself() {
+        let shared = MembersShared::new();
+        let generation = shared.open(room());
+        let mut members: Vec<RoomMember> = (0..PRESENCE_LIMIT + 5)
+            .map(|n| member(&format!("@user{n:03}:example.org"), None, 0))
+            .collect();
+        members.push(member("@me:example.org", None, 100));
+        shared.arrived(generation, Ok(members), &me());
+
+        let targets = shared
+            .presence_targets(generation)
+            .unwrap_or_else(|| panic!("the list is open"));
+        assert_eq!(targets.len(), PRESENCE_LIMIT);
+        assert!(!targets.contains(&me()), "oneself is asked about");
+        assert_eq!(targets[0].as_str(), "@user000:example.org");
+        assert_eq!(shared.presence_targets(generation + 1), None);
+    }
+
+    #[test]
+    fn presences_for_a_replaced_list_are_dropped_and_a_failed_one_shows_none() {
+        let shared = MembersShared::new();
+        let first = shared.open(room());
+        shared.arrived(first, Ok(vec![member("@a:example.org", None, 0)]), &me());
+        let second = shared.open(room());
+        shared.arrived(second, Ok(vec![member("@a:example.org", None, 0)]), &me());
+        let a = UserId::new("@a:example.org");
+
+        shared.presences_arrived(first, vec![(a.clone(), Ok(SeenPresence::Online))]);
+        assert_eq!(list(&shared).groups[0].members[0].presence, None);
+
+        shared.presences_arrived(second, vec![(a.clone(), Ok(SeenPresence::Online))]);
+        assert_eq!(
+            list(&shared).groups[0].members[0].presence,
+            Some(Presence::Online)
+        );
+        shared.presences_arrived(second, vec![(a, Err(ClientPortError::NotSignedIn))]);
+        assert_eq!(list(&shared).groups[0].members[0].presence, None);
     }
 
     #[test]
