@@ -424,6 +424,7 @@ mod tests {
             event_id: None,
             sender: Arc::from(sender),
             sender_id: UserId::new(format!("@{sender}:example.org")),
+            avatar: None,
             time: Arc::from("09:30"),
             body: Arc::from(body),
             status: None,
