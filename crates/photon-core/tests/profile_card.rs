@@ -32,9 +32,11 @@ fn card(core: &impl ProfilesApi) -> ProfileCardVm {
 
 #[test]
 fn a_card_opens_and_fills_in_from_the_server_and_the_room_list() {
-    let Value::Object(bob) =
-        json!({ "displayname": "Bob", "com.alisonjenkins.photon.about": "hi" })
-    else {
+    let Value::Object(bob) = json!({
+        "displayname": "Bob",
+        "com.alisonjenkins.photon.about": "hi",
+        "com.girlkisserwx.pronouns": { "summary": "he/him" },
+    }) else {
         panic!("an object")
     };
     let client = fake_client()
@@ -58,6 +60,7 @@ fn a_card_opens_and_fills_in_from_the_server_and_the_room_list() {
     let card = card(&core);
     assert_eq!(card.title.as_ref(), "Bob");
     assert_eq!(card.about.as_deref(), Some("hi"));
+    assert_eq!(card.pronouns.as_deref(), Some("he/him"));
     assert_eq!(card.mutual_rooms.len(), 1);
     assert!(!card.loading);
 
@@ -139,5 +142,23 @@ fn the_card_shows_their_presence_and_a_refresh_keeps_it_fresh_while_open() {
     assert!(
         core.presence_refresh().is_none(),
         "nothing refreshes once it closes"
+    );
+}
+
+#[test]
+fn a_refresh_dropped_before_it_ends_lets_the_next_one_start() {
+    let client = fake_client();
+    let (core, session) = signed_in_core(&client);
+    let bob = core
+        .parse_user_id(BOB)
+        .unwrap_or_else(|| panic!("a user id"));
+    let fetch = core.open_profile(&session, bob, None);
+    block_on(fetch.unwrap_or_else(|| panic!("the core fetches the profile")));
+
+    drop(core.presence_refresh());
+
+    assert!(
+        core.presence_refresh().is_some(),
+        "a dropped refresh still holds the card's one refresh"
     );
 }

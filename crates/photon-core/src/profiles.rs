@@ -298,6 +298,7 @@ fn card_of(state: &State) -> Option<ProfileCardVm> {
         card.avatar = profile.avatar.as_deref().map(Into::into);
         card.banner = profile.banner.as_deref().map(Into::into);
         card.about = profile.about.as_deref().map(Into::into);
+        card.pronouns = profile.pronouns.as_deref().map(Into::into);
         card.time_zone = profile.time_zone.as_deref().map(Into::into);
         card.status = profile.status.as_ref().map(|status| StatusVm {
             emoji: status.emoji.as_deref().map(Into::into),
@@ -305,6 +306,26 @@ fn card_of(state: &State) -> Option<ProfileCardVm> {
         });
     }
     Some(card)
+}
+
+
+/// Ends a card's presence refresh when dropped, so a refresh future dropped before it ends
+/// does not stop the next one from starting.
+pub struct RefreshEnds {
+    shared: Arc<ProfilesShared>,
+    generation: u64,
+}
+
+impl RefreshEnds {
+    pub const fn new(shared: Arc<ProfilesShared>, generation: u64) -> Self {
+        Self { shared, generation }
+    }
+}
+
+impl Drop for RefreshEnds {
+    fn drop(&mut self) {
+        self.shared.refresh_ended(self.generation);
+    }
 }
 
 #[cfg(test)]

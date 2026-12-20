@@ -23,11 +23,11 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 |---|---------|-------------|----------|------|------|
 | 1 | Password sign-in | `ui/sign_in` | API | done | – |
 | 2 | SSO sign-in in the browser | `ui/sign_in` | API | done | – |
-| 3 | Restore the saved session on start | `client_bridge/session` | API | part (test account only) | T020 |
+| 3 | Restore the saved session on start | `client_bridge/session` | API | done (real account by default, T029; sign-in check on a real account pending) | T020 |
 | 4 | Sign out, warning when this device holds the only keys | `ui/sign_out` | Helper (`sign_out`) | – | T011, T046 |
 | 5 | Startup error when no GPU is usable | `ui/startup_error` | API (`StringsApi`); the GPU probe stays per GUI | – | T021 |
 | 6 | Sync-lost banner with retry | `ui/sync_banner` | API (`SyncApi`) | – | T012, T036 |
-| 7 | Reconnect when the network changes | `network.rs` | Helper (`network`) + Platform | – | T020 |
+| 7 | Reconnect when the network changes | `network.rs` | Helper (`network`) + Platform | done (`photon_native::network::follow`, T029) | T020 |
 | 8 | Browser passphrase gate for the secret store | `ui/passphrase` | Helper (`passphrase`) | – | T013, T048 |
 | 9 | Signed-out backdrop and logo | `ui/backdrop`, `ui/logo` | Bevy (3D) | – | look pass T092 (not in parity) |
 
@@ -68,8 +68,8 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 35 | Edited mark | `ui/timeline` | API (`edited`) | – | T034 |
 | 36 | Sender avatars | `ui/avatars` | Helper + Port | – | T014, T034 |
 | 37 | Selectable text, copy | `ui/text_select` | Bevy | – | T037 (research R2) |
-| 38 | Links open; matrix.to links open rooms | `ui/links` | Helper (`links`) | – | T017, T037 |
-| 39 | Copy a message's permalink | `ui/links` | Helper (`links`) | – | T017, T037 |
+| 38 | Links open; matrix.to links open rooms | `ui/links` | API (`links`, `LinksApi::classify_link`) | – | T017, T037 |
+| 39 | Copy a message's permalink | `ui/links` | API (`LinksApi::copy_permalink`) | – | T017, T037 |
 | 40 | Message hover bar (react, reply, thread, more) | `ui/timeline` | Bevy | done | T035 |
 | 41 | Sync failure notice on the timeline | `ui/timeline` | API (`failure`) | – | T034 |
 
@@ -84,7 +84,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 46 | Reply to a message | `ui/reply` | API (`in_reply_to`) | done | T035 |
 | 47 | Edit a message (and Up edits the last one) | `ui/edit` | API (`edit` + `CanEdit`) | done | T018, T040 |
 | 48 | Delete a message, after asking | `ui/delete` | API (`redact` + `CanRedact`) | done | T040 |
-| 49 | Emoji picker with search, sections, recent | `ui/emoji_picker` | Helper (`recent_emoji`) + Bevy (grid) | – | T019, T041 |
+| 49 | Emoji picker with search, sections, recent | `ui/emoji_picker` | API (`EmojiApi`) + Bevy (grid) | – | T019, T041 |
 | 50 | Typing notices sent | `ui/typing` | API | done | T038 |
 | 51 | Threads: open, read, answer | `client_bridge` (thread) | API (`thread`, `open_thread`, `close_thread`) | done | T018, T042 |
 | 52 | Attach a file (file chooser) | `ui/attach` | Port (`send_file`) + Platform (portal) | – | T018, T020, T043 |
@@ -112,8 +112,8 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 69 | Share audio and follow the active tab | `ui/call_bar` | API | – | T056 |
 | 70 | Share from OBS (WHIP) | `obs/*` | API (`CallVm::obs_endpoint`) + `photon-native::obs` | part (drawn over the fake; the real provider comes with T029's wiring) | T023, T057 |
 | 71 | What's-being-shared indicator | `share/indicator` | API (`ShareVm`) | – | T056 |
-| 72 | Notice for media that cannot be shown | `call/unsupported` | Bevy | – | T024, T053 |
-| 73 | Call presence for the open room | `call/presence` | Helper (`call`) | – | T024, T051 |
+| 72 | Notice for media that cannot be shown | `call/unsupported` | API (`CallVm::unsupported`, T024) | – | T024, T053 |
+| 73 | Call presence for the open room | `call/presence` | API (`CallVm::presence`, T024) | – | T024, T051 |
 
 ## Watch party
 
@@ -121,7 +121,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 |---|---------|-------------|----------|------|------|
 | 74 | Chat folds while a share is watched | `ui/chat_fold` | Bevy | – | T065 |
 | 75 | New messages as cards over the stream | `ui/chat_cards` | Bevy | – | T065 |
-| 76 | Controls step aside when the mouse rests | `ui/watch_idle` | Helper (`watch_calm`) | – | T025, T065 |
+| 76 | Controls step aside when the mouse rests | `ui/watch_idle` | API (`CallApi::watch_activity`, `WatchVm`, T025) | – | T025, T065 |
 | 77 | Zoom into a share (wheel, keys, zoom bar) | `ui/share_zoom`, `call/zoom` | Bevy | – | T066 |
 | 78 | Pop a screen out into its own window | `ui/share_window`, `call/pop_out` | Bevy | – | T067 |
 | 79 | Full screen a watched screen | `ui/share_window` | Bevy | – | T067 |

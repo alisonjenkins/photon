@@ -11,6 +11,7 @@ mod calls;
 pub mod client_port;
 pub mod download_name;
 mod drafts;
+pub mod emoji;
 mod encryption;
 mod events;
 pub mod file_uri;
@@ -76,11 +77,14 @@ use photon_api::drafts::{
     ReplyVm,
 };
 use photon_api::events::{Event, EventSink, EventsApi};
+use photon_api::emoji::{EmojiApi, EmojiVm};
 use photon_api::keymap::KeymapApi;
+use photon_api::links::{LinkGo, LinksApi, PermalinkFailed};
 use photon_api::members::{MembersApi, MembersVm};
 use photon_api::profiles::{
     MyPresenceVm, PresenceChoice, ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi,
 };
+use photon_api::rooms::Membership;
 use photon_api::sealed::Sealed;
 use photon_api::session::{
     BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionState,
@@ -92,7 +96,7 @@ use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
 use photon_api::strings::{MessageId, StringsApi};
 use photon_api::timeline::OutgoingMessage;
-use photon_api::{DraftId, EventId, Observable, RoomId, UserId, Volume};
+use photon_api::{DraftId, EventId, Millis, Observable, RoomId, UserId, Volume};
 use rooms::RoomsShared;
 #[cfg(feature = "fake")]
 pub use rooms::row_of;
@@ -129,6 +133,7 @@ pub struct Core<P> {
     settings: Arc<SettingsService>,
     session: Arc<SessionShared>,
     calls: Arc<CallShared>,
+    watch: watch_calm::WatchShared,
     encryption: Arc<EncryptionShared>,
     vault: Arc<VaultShared>,
     timeline: Arc<timeline::TimelineShared>,
@@ -137,6 +142,7 @@ pub struct Core<P> {
     rooms: Arc<RoomsShared>,
     sync: Arc<sync::SyncShared>,
     drafts: DraftStore,
+    emoji: emoji::EmojiShared,
     replies: replies::ReplyStore,
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
@@ -187,6 +193,7 @@ impl<P> Core<P> {
                 Arc::clone(&account),
                 Arc::clone(&sign_out),
             )),
+            watch: watch_calm::WatchShared::default(),
             sign_out,
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
@@ -195,6 +202,7 @@ impl<P> Core<P> {
             rooms: Arc::new(RoomsShared::new()),
             sync: Arc::new(sync::SyncShared::new()),
             drafts: DraftStore::default(),
+            emoji: emoji::EmojiShared::default(),
             replies: replies::ReplyStore::default(),
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
@@ -209,6 +217,16 @@ impl<P> Core<P> {
             obs_page,
         };
         (core, Session::signed_out())
+    }
+
+    /// The core with its recent emoji kept in `file` between launches, read from it now,
+    /// instead of only in memory.
+    #[must_use]
+    pub fn with_recent_emoji_file(self, file: std::path::PathBuf) -> Self {
+        Self {
+            emoji: emoji::EmojiShared::in_file(file),
+            ..self
+        }
     }
 
     /// The core with `settings` as its settings service, instead of an in-memory one. The
@@ -364,6 +382,8 @@ impl<P: SessionPort> SessionApi for Core<P> {
         // Signing out ends sync: the banner goes now, and a planned restart does nothing.
         self.sync.reset();
         shared.show(SessionState::SigningOut, None);
+        // No room is open once signed out, so no room's call is watched.
+        self.calls.follow_room(None);
         let attempt = self.port.sign_out();
         Box::pin(
             async move {
@@ -382,6 +402,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 tracing::warn!("session ended by the homeserver; signed out");
                 self.session.ended();
                 self.rooms.clear();
+                self.calls.follow_room(None);
                 self.forget_presence();
                 self.sync.reset();
                 SessionPoll::Ended(Box::pin(
@@ -553,9 +574,66 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
         self.replies.sent(id, answered);
     }
 }
+impl<P: RoomsPort> LinksApi for Core<P> {
+    #[tracing::instrument(name = "links.classify", skip_all)]
+    fn classify_link(&self, href: &str) -> Option<LinkGo> {
+        let Some(target) = links::classify(href) else {
+            tracing::warn!("unsafe link not opened");
+            return None;
+        };
+        let rooms = self.rooms.list().snapshot();
+        let go = links::go(target, href, |room| {
+            rooms
+                .iter()
+                .any(|row| row.id.as_str() == room && row.membership == Membership::Joined)
+        });
+        tracing::info!(in_photon = matches!(go, LinkGo::Room { .. }), "link classified");
+        Some(go)
+    }
+
+    #[tracing::instrument(name = "links.permalink", skip_all)]
+    fn copy_permalink(
+        &self,
+        room: &RoomId,
+        event: &EventId,
+    ) -> photon_api::session::BoxFuture<Result<Arc<str>, PermalinkFailed>> {
+        let link = self
+            .port
+            .event_permalink(room.as_str().to_owned(), event.as_str().to_owned());
+        Box::pin(
+            async move {
+                link.await.map(Arc::from).map_err(|error| {
+                    tracing::warn!(%error, "permalink not made");
+                    PermalinkFailed::Unreachable
+                })
+            }
+            .in_current_span(),
+        )
+    }
+}
+
+impl<P> EmojiApi for Core<P> {
+    fn emoji(&self, query: &str) -> EmojiVm {
+        self.emoji.listed(query)
+    }
+
+    #[tracing::instrument(name = "emoji.used", skip_all)]
+    fn emoji_used(&self, glyph: &str) {
+        self.emoji.used(glyph);
+    }
+}
+
 impl<P: CallsPort> CallApi for Core<P> {
     fn call(&self) -> &Observable<CallVm> {
         self.calls.vm()
+    }
+
+    fn watch(&self) -> &Observable<photon_api::calls::WatchVm> {
+        self.watch.vm()
+    }
+
+    fn watch_activity(&self, watching: bool, input: bool, now: Millis) -> Option<Millis> {
+        self.watch.activity(watching, input, now)
     }
 
     fn idle_call(&self) -> Call<Idle> {
@@ -855,13 +933,15 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
         // Lazy: it asks the server only once awaited, after the wait.
         let ask = self.port.fetch_presence(user.as_str().to_owned());
         let shared = Arc::clone(&self.profiles);
+        // Ends the refresh however the future goes, run to the end or dropped before it.
+        let ended = profiles::RefreshEnds::new(Arc::clone(&shared), generation);
         Some(Box::pin(
             async move {
+                let _ended = ended;
                 runtime::sleep(every).await;
                 if shared.is_open(generation) {
                     shared.presence_arrived(generation, ask.await);
                 }
-                shared.refresh_ended(generation);
             }
             .instrument(tracing::info_span!("profile.presence_refresh")),
         ))

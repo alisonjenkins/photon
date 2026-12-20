@@ -38,6 +38,17 @@ impl Presence {
             Self::Offline => "Offline",
         }
     }
+
+    /// The presence as a card shows it: a dot, then its name.
+    #[must_use]
+    pub const fn line(self) -> &'static str {
+        match self {
+            Self::Online => "● Online",
+            Self::Away => "● Away",
+            Self::DoNotDisturb => "● Do not disturb",
+            Self::Offline => "● Offline",
+        }
+    }
 }
 
 /// A room the viewer and the person have both joined.
@@ -66,6 +77,8 @@ pub struct ProfileCardVm {
     /// Their presence; `None` until their server answers, or when it will not say.
     pub presence: Option<Presence>,
     pub about: Option<Arc<str>>,
+    /// Plain text such as `she/her`.
+    pub pronouns: Option<Arc<str>>,
     /// An IANA zone name such as `Europe/London`.
     pub time_zone: Option<Arc<str>>,
     /// Rooms in common, in room-list order.
@@ -90,6 +103,7 @@ impl ProfileCardVm {
             status: None,
             presence: None,
             about: None,
+            pronouns: None,
             time_zone: None,
             mutual_rooms: Arc::new([]),
             is_me,
@@ -106,6 +120,8 @@ pub enum ProfileEdit {
     /// An IANA zone name such as `Europe/London`.
     TimeZone(Option<String>),
     About(Option<String>),
+    /// Plain text such as `she/her`, at most 40 characters.
+    Pronouns(Option<String>),
     /// Both parts unset removes the status.
     Status {
         emoji: Option<String>,
@@ -117,6 +133,7 @@ pub enum ProfileEdit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProfileDraftField {
     Name,
+    Pronouns,
     StatusEmoji,
     StatusText,
     About,
@@ -125,8 +142,9 @@ pub enum ProfileDraftField {
 
 impl ProfileDraftField {
     /// The fields in the order the editor lists them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Name,
+        Self::Pronouns,
         Self::StatusEmoji,
         Self::StatusText,
         Self::About,
@@ -138,6 +156,7 @@ impl ProfileDraftField {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Name => "Name",
+            Self::Pronouns => "Pronouns",
             Self::StatusEmoji => "Status emoji",
             Self::StatusText => "Status",
             Self::About => "About me",
@@ -150,6 +169,7 @@ impl ProfileDraftField {
     pub const fn hint(self) -> &'static str {
         match self {
             Self::Name => "Your display name",
+            Self::Pronouns => "they/them",
             Self::StatusEmoji => "🌴",
             Self::StatusText => "What are you up to?",
             Self::About => "A little about you",
@@ -163,6 +183,7 @@ impl ProfileDraftField {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProfileDraft {
     pub name: String,
+    pub pronouns: String,
     pub status_emoji: String,
     pub status_text: String,
     pub about: String,
@@ -179,6 +200,7 @@ impl ProfileDraft {
         let status = card.status.as_ref();
         Self {
             name: own(card.also_known_as.as_ref().or(title)),
+            pronouns: own(card.pronouns.as_ref()),
             status_emoji: own(status.and_then(|status| status.emoji.as_ref())),
             status_text: own(status.and_then(|status| status.text.as_ref())),
             about: own(card.about.as_ref()),
@@ -191,6 +213,7 @@ impl ProfileDraft {
     pub fn field(&self, field: ProfileDraftField) -> &str {
         match field {
             ProfileDraftField::Name => &self.name,
+            ProfileDraftField::Pronouns => &self.pronouns,
             ProfileDraftField::StatusEmoji => &self.status_emoji,
             ProfileDraftField::StatusText => &self.status_text,
             ProfileDraftField::About => &self.about,
@@ -202,6 +225,7 @@ impl ProfileDraft {
     pub const fn field_mut(&mut self, field: ProfileDraftField) -> &mut String {
         match field {
             ProfileDraftField::Name => &mut self.name,
+            ProfileDraftField::Pronouns => &mut self.pronouns,
             ProfileDraftField::StatusEmoji => &mut self.status_emoji,
             ProfileDraftField::StatusText => &mut self.status_text,
             ProfileDraftField::About => &mut self.about,
@@ -217,6 +241,9 @@ impl ProfileDraft {
         let mut edits = Vec::new();
         if self.name != shown.name {
             edits.push(ProfileEdit::DisplayName(some(&self.name)));
+        }
+        if self.pronouns != shown.pronouns {
+            edits.push(ProfileEdit::Pronouns(some(&self.pronouns)));
         }
         if self.status_emoji != shown.status_emoji || self.status_text != shown.status_text {
             edits.push(ProfileEdit::Status {
@@ -380,6 +407,7 @@ mod draft_tests {
                 emoji: Some("🌴".into()),
                 text: None,
             }),
+            pronouns: Some("she/her".into()),
             time_zone: Some("Europe/London".into()),
             loading: false,
             ..ProfileCardVm::opening(UserId::new("@ali:example.org"), None, true)
@@ -390,6 +418,7 @@ mod draft_tests {
     fn a_draft_starts_from_the_card() {
         let draft = ProfileDraft::of(&me());
         assert_eq!(draft.name, "Ali");
+        assert_eq!(draft.pronouns, "she/her");
         assert_eq!(draft.status_emoji, "🌴");
         assert_eq!(draft.status_text, "");
         assert_eq!(draft.about, "");
@@ -420,10 +449,15 @@ mod draft_tests {
             .field_mut(ProfileDraftField::StatusText)
             .push_str("Away");
         typed.field_mut(ProfileDraftField::TimeZone).clear();
+        typed
+            .field_mut(ProfileDraftField::Pronouns)
+            .push_str(", they/them");
         assert_eq!(typed.field(ProfileDraftField::StatusText), "Away");
+        assert_eq!(typed.field(ProfileDraftField::Pronouns), "she/her, they/them");
         assert_eq!(
             typed.edits_from(&shown),
             [
+                ProfileEdit::Pronouns(Some("she/her, they/them".to_owned())),
                 ProfileEdit::Status {
                     emoji: Some("🌴".to_owned()),
                     text: Some("Away".to_owned()),
@@ -431,5 +465,23 @@ mod draft_tests {
                 ProfileEdit::TimeZone(Some(String::new())),
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Presence;
+
+    #[test]
+    fn a_presence_line_is_a_dot_then_its_name() {
+        for (presence, line) in [
+            (Presence::Online, "● Online"),
+            (Presence::Away, "● Away"),
+            (Presence::DoNotDisturb, "● Do not disturb"),
+            (Presence::Offline, "● Offline"),
+        ] {
+            assert_eq!(presence.line(), line);
+            assert_eq!(presence.line(), format!("● {}", presence.label()));
+        }
     }
 }

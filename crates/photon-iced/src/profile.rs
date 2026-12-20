@@ -116,6 +116,12 @@ impl ProfileArea {
         if card.title.as_ref() != card.user.as_str() {
             lines = lines.push(text(card.user.as_str()).size(12).boxed());
         }
+        if let Some(pronouns) = &card.pronouns {
+            lines = lines.push(text(pronouns.as_ref()).size(12).boxed());
+        }
+        if let Some(presence) = card.presence {
+            lines = lines.push(text(presence.line()).size(12).boxed());
+        }
         if let Some(name) = &card.also_known_as {
             lines = lines.push(text(format!("Also known as {name}")).size(12).boxed());
         }
@@ -206,7 +212,7 @@ mod tests {
     use std::sync::Arc;
 
     use iced_test::simulator;
-    use photon_api::profiles::MutualRoom;
+    use photon_api::profiles::{MutualRoom, Presence};
     use photon_api::{RoomId, UserId};
 
     use super::*;
@@ -248,6 +254,8 @@ mod tests {
                 text: Some(Arc::from("Gaming")),
             }),
             about: Some(Arc::from("Likes trains")),
+            pronouns: Some(Arc::from("he/him")),
+            presence: Some(Presence::Away),
             time_zone: Some(Arc::from("Europe/London")),
             mutual_rooms: Arc::from([MutualRoom {
                 id: RoomId::new("!games:example.org"),
@@ -262,6 +270,8 @@ mod tests {
             "Also known as Bob",
             "🎮 Gaming",
             "Likes trains",
+            "he/him",
+            "● Away",
             "Time zone: Europe/London",
             "Rooms in common",
             "Games",

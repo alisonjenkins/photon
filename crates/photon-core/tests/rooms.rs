@@ -724,3 +724,41 @@ fn a_created_room_keeps_the_name_it_was_given() {
         .map(|row| row.name.to_string());
     assert_eq!(name.as_deref(), Some("Planning"));
 }
+
+/// Records which rooms' calls the core asked to watch; watches nothing.
+#[derive(Default, Clone)]
+struct WatchedRooms(Arc<Mutex<Vec<String>>>);
+
+impl photon_core::call::presence_feed::PresenceFeed for WatchedRooms {
+    fn watch(
+        &self,
+        room_id: &str,
+    ) -> Result<photon_core::call::presence_feed::RoomParticipants, String> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(room_id.to_owned());
+        Err("recorded only".to_owned())
+    }
+}
+
+#[test]
+fn opening_a_room_watches_who_is_in_its_call_and_an_invite_does_not() {
+    let (core, entry) = core_over(&seeded());
+    core.calls().wire(
+        Arc::new(photon_core::call::owner::fake::FakeCallBuilder),
+        Arc::new(|_task| {}),
+    );
+    let watched = WatchedRooms::default();
+    core.calls().watch_presence(Arc::new(watched.clone()));
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+
+    block_on(core.open_room(&session, id(&core, INVITE))).expect("the invite shows");
+    block_on(core.open_room(&session, id(&core, JOINED))).expect("the room opens");
+
+    assert_eq!(
+        *watched.0.lock().unwrap_or_else(PoisonError::into_inner),
+        vec![JOINED.to_owned()]
+    );
+}

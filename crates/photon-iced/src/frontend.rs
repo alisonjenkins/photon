@@ -2,6 +2,8 @@
 //!
 //! Each spike task replaces one area's `Unsupported<NotYetBuilt>` here with the real view.
 
+use std::sync::Arc;
+
 use iced::Element;
 use iced::Widget as _;
 use iced::widget::column;
@@ -12,6 +14,7 @@ use photon_api::frontend::{
     Unsupported,
 };
 use photon_api::keymap::Action as KeyAction;
+use photon_api::navigation::NavVm;
 use photon_api::strings::StringsApi;
 use photon_api::{Frontend, RoomId};
 
@@ -25,6 +28,7 @@ use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
 use crate::encryption::EncryptionArea;
 use crate::layout::{self, Areas};
+use crate::members::MembersArea;
 use crate::mentions::MentionPicker;
 use crate::panels::PanelsArea;
 use crate::profile::ProfileArea;
@@ -62,7 +66,7 @@ pub struct IcedFrontend {
     keymap: ShortcutsArea,
     switcher: SwitcherArea,
     profile: ProfileArea,
-    members: Unbuilt,
+    members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     mentions: MentionPicker,
     panels: PanelsArea,
@@ -75,8 +79,8 @@ impl IcedFrontend {
         Self {
             banner: BannerArea::default(),
             sign_in: SignInArea::default(),
-            rail: RailArea,
-            room_list: RoomListArea::default(),
+            rail: RailArea::default(),
+            room_list: RoomListArea::new(S::text),
             timeline: TimelineArea::default(),
             composer: ComposerArea::default(),
             encryption: EncryptionArea::new(S::text),
@@ -89,7 +93,7 @@ impl IcedFrontend {
             keymap: ShortcutsArea::default(),
             switcher: SwitcherArea::default(),
             profile: ProfileArea::default(),
-            members: Unbuilt::default(),
+            members: MembersArea::default(),
             mentions: MentionPicker::default(),
             panels: PanelsArea::default(),
             open_room: None,
@@ -207,6 +211,7 @@ impl IcedFrontend {
         }
         self.profile
             .view()
+            .or_else(|| self.members.view())
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
     }
@@ -225,6 +230,12 @@ impl IcedFrontend {
     /// The shortcuts card, and the keymap the shell matches key presses against.
     pub const fn shortcuts_area(&mut self) -> &mut ShortcutsArea {
         &mut self.keymap
+    }
+
+    /// The member list, for the shell to close.
+    #[must_use]
+    pub const fn members_area(&self) -> &MembersArea {
+        &self.members
     }
 
     /// The profile card, for the shell to close.
@@ -288,6 +299,12 @@ impl IcedFrontend {
     #[must_use]
     pub const fn room_list_area(&self) -> &RoomListArea {
         &self.room_list
+    }
+
+    /// Show the rail and the slice of the list it picks, to the rail and the room list.
+    pub fn show_nav(&mut self, nav: &Arc<NavVm>) {
+        self.rail.show_nav(Arc::clone(nav));
+        self.room_list.show_nav(Arc::clone(nav));
     }
 
     /// Show the call presence of `room`, the room now on screen.
@@ -366,7 +383,7 @@ impl Frontend for IcedFrontend {
     type Notifications = NoticesArea;
     type Keymap = ShortcutsArea;
     type Profile = ProfileArea;
-    type Members = Unbuilt;
+    type Members = MembersArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -425,6 +442,11 @@ impl Frontend for IcedFrontend {
             UserAction::SignInSso => control("sign_in.sso"),
             UserAction::CancelSignIn => control("sign_in.cancel"),
             UserAction::OpenRoom => control("room_list.row"),
+            UserAction::PickSpace => control("rail.entry"),
+            UserAction::CreateRoom => control("room_list.new_room"),
+            UserAction::StartDm => control("room_list.start_chat"),
+            UserAction::AcceptInvite => control("invite.accept"),
+            UserAction::DeclineInvite => control("invite.decline"),
             // Typing and Enter, both in the composer's field.
             UserAction::EditDraft | UserAction::Send => control("composer.field"),
             // A reaction chip, or a quick reaction in the message's action bar.
@@ -460,10 +482,6 @@ impl Frontend for IcedFrontend {
             UserAction::PreviousUnreadRoom => WayIn::Shortcut(KeyAction::PreviousUnreadRoom),
             UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
             UserAction::SignOut
-            | UserAction::CreateRoom
-            | UserAction::StartDm
-            | UserAction::AcceptInvite
-            | UserAction::DeclineInvite
             | UserAction::PickMention
             | UserAction::AttachFile
             | UserAction::PastePicture
@@ -474,6 +492,7 @@ impl Frontend for IcedFrontend {
             | UserAction::LoadOlder
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
+            | UserAction::ToggleMemberList
             | UserAction::SaveDiagnostics => WayIn::declined::<NotYetBuilt>(),
             UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
         }
@@ -505,7 +524,12 @@ mod tests {
                 "NextUnreadRoom",
                 "PreviousUnreadRoom",
                 "OpenSwitcher",
+                "PickSpace",
                 "ToggleRoomList",
+                "CreateRoom",
+                "StartDm",
+                "AcceptInvite",
+                "DeclineInvite",
                 "EditDraft",
                 "Send",
                 "Reply",

@@ -589,6 +589,9 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         if invited {
             return Box::pin(std::future::ready(Ok(room)));
         }
+        // Who is in the room's call is wanted while it opens: the call button shows by then.
+        self.calls.follow_room(Some(&room));
+        let calls = Arc::clone(&self.calls);
         let attempt = self.port.open_room(room.to_string());
         let asked_at = web_time::Instant::now();
         Box::pin(
@@ -605,6 +608,9 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
                     Err(failure) => tracing::warn!(%failure, %room, elapsed_ms, "room not opened"),
                 }
                 shared.end_open(seq, &room, &result);
+                if matches!(&result, Err(failure) if *failure != RoomsFailure::Superseded) {
+                    calls.forget_room(&room);
+                }
                 result
             }
             .instrument(span),
