@@ -24,7 +24,7 @@ use iced::widget::text_editor::{self, Action, Binding, Content, Edit, KeyPress};
 use iced::widget::{Column, button, row, text};
 use iced::{Element, Length};
 use photon_api::capabilities::CanEdit;
-use photon_api::drafts::{DraftEdit, DraftVm, MentionPick};
+use photon_api::drafts::{DraftEdit, DraftVm, MentionPick, ReplyVm};
 use photon_api::frontend::ComposerView;
 use photon_api::timeline::{EditFailed, TimelineError};
 use photon_api::{DraftId, EventId};
@@ -62,14 +62,6 @@ pub enum ComposerMsg {
         reply: Option<EventId>,
         result: Result<(), TimelineError>,
     },
-}
-
-/// The message a draft answers.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Reply {
-    pub event: EventId,
-    /// Who sent it, for "Replying to …".
-    pub sender: Arc<str>,
 }
 
 /// The sent message the next send replaces.
@@ -120,8 +112,9 @@ pub struct ComposerArea {
     notice: Option<String>,
     /// Whether a send is on its way.
     sending: bool,
-    /// The message each draft answers, if it answers one.
-    replies: HashMap<DraftId, Reply>,
+    /// The message the shown draft answers, as the core last said; each draft's reply is
+    /// kept by the core.
+    reply: Option<ReplyVm>,
     /// The message being edited, with the draft the edit was started in.
     editing: Option<(DraftId, Editing)>,
 }
@@ -154,6 +147,8 @@ impl ComposerArea {
         }
         self.draft = Some(id.clone());
         self.notice = None;
+        // The shell shows this draft's reply, which the core keeps.
+        self.reply = None;
         // An edit belongs to the room it was started in; the text stays in that draft.
         self.editing = None;
         self.show_draft(id, draft);
@@ -166,35 +161,19 @@ impl ComposerArea {
         self.draft.as_ref()
     }
 
-    /// Make the shown draft answer `reply`, in place of any message it answered.
-    pub fn reply_to(&mut self, reply: Reply) {
-        if let Some(draft) = &self.draft {
-            self.replies.insert(draft.clone(), reply);
-            // A reply leaves the edited message behind; the text stays.
+    /// Show the message the shown draft answers, as the core says: `None` when it answers
+    /// none. Answering one leaves an edit behind; the text stays.
+    pub fn show_reply(&mut self, reply: Option<ReplyVm>) {
+        if reply.is_some() {
             self.editing = None;
         }
+        self.reply = reply;
     }
 
     /// The message the shown draft answers.
     #[must_use]
-    pub fn reply(&self) -> Option<&Reply> {
-        self.draft
-            .as_ref()
-            .and_then(|draft| self.replies.get(draft))
-    }
-
-    /// Stop answering a message in the shown draft.
-    pub fn cancel_reply(&mut self) {
-        if let Some(draft) = &self.draft {
-            self.replies.remove(draft);
-        }
-    }
-
-    /// `draft` was sent answering `sent`: that reply is done, unless another took its place.
-    pub fn reply_sent(&mut self, draft: &DraftId, sent: Option<&EventId>) {
-        if self.replies.get(draft).map(|reply| &reply.event) == sent {
-            self.replies.remove(draft);
-        }
+    pub const fn reply(&self) -> Option<&ReplyVm> {
+        self.reply.as_ref()
     }
 
     /// Start editing a sent message: its text, `body`, goes in the field with the caret at
@@ -203,7 +182,8 @@ impl ComposerArea {
         let Some(draft) = self.draft.clone() else {
             return Vec::new();
         };
-        self.replies.remove(&draft);
+        // An edit replaces the reply; the shell tells the core.
+        self.reply = None;
         self.editing = Some((draft, editing));
         let before = self.editor.text();
         self.load(body, body.len());
@@ -345,7 +325,7 @@ impl ComposerArea {
             let cancel = Message::Composer(ComposerMsg::CancelReply);
             lines = lines.push(
                 row![
-                    text(format!("Replying to {}", reply.sender)).size(12),
+                    text(reply.label.to_string()).size(12),
                     focusable_button(text("Cancel reply").size(12), cancel).style(button::text)
                 ]
                 .spacing(8)
@@ -678,35 +658,26 @@ mod tests {
         assert!(!shown.contains("secret"), "{shown}");
     }
 
-    fn reply(event: &str) -> Reply {
-        Reply {
+    fn reply(event: &str) -> ReplyVm {
+        ReplyVm {
             event: EventId::new(event),
-            sender: Arc::from("Bob"),
+            label: Arc::from("Replying to Bob: hello"),
         }
     }
 
     #[test]
-    fn each_draft_keeps_its_own_reply_until_it_is_sent_or_cancelled() {
+    fn the_reply_shown_is_the_shown_drafts_until_another_draft_is_shown() {
         let (room, other) = (DraftId::SignInHomeserver, DraftId::StartDmUser);
         let mut area = ComposerArea::default();
         area.point_at(&room, &DraftVm::default());
-        area.reply_to(reply("$a"));
+        area.show_reply(Some(reply("$a")));
+        assert_eq!(area.reply(), Some(&reply("$a")));
+        area.point_at(&room, &DraftVm::default());
+        assert_eq!(area.reply(), Some(&reply("$a")), "the same draft dropped it");
         area.point_at(&other, &DraftVm::default());
         assert_eq!(area.reply(), None, "the reply followed to another draft");
-        area.point_at(&room, &DraftVm::default());
-        assert_eq!(area.reply(), Some(&reply("$a")));
-
-        area.reply_sent(&room, Some(&EventId::new("$b")));
-        assert_eq!(
-            area.reply(),
-            Some(&reply("$a")),
-            "another reply's send ended this one"
-        );
-        area.reply_sent(&room, Some(&EventId::new("$a")));
-        assert_eq!(area.reply(), None);
-
-        area.reply_to(reply("$c"));
-        area.cancel_reply();
+        area.show_reply(Some(reply("$c")));
+        area.show_reply(None);
         assert_eq!(area.reply(), None);
     }
 
@@ -714,9 +685,12 @@ mod tests {
     fn the_reply_is_named_above_the_field_with_a_way_to_cancel_it() {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
-        area.reply_to(reply("$a"));
+        area.show_reply(Some(reply("$a")));
         let mut ui = iced_test::simulator(area.view());
-        assert!(ui.find("Replying to Bob").is_ok(), "the reply is not named");
+        assert!(
+            ui.find("Replying to Bob: hello").is_ok(),
+            "the reply is not named"
+        );
         assert!(
             ui.click("Cancel reply").is_ok(),
             "no way to cancel the reply"
@@ -769,7 +743,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&room, &DraftVm::default());
         let _ = area.insert_at_caret("draft");
-        area.reply_to(reply("$b"));
+        area.show_reply(Some(reply("$b")));
 
         let edits = area.start_edit(editing("$a"), "lunch at 12?");
 
@@ -813,7 +787,7 @@ mod tests {
         assert!(area.cancel_edit().is_empty(), "cancelled twice");
 
         let _ = area.start_edit(editing("$a"), "hi");
-        area.reply_to(reply("$b"));
+        area.show_reply(Some(reply("$b")));
         assert_eq!(area.editing(), None, "a reply kept the edit");
         assert_eq!(area.text(), "hi", "a reply dropped the text");
 
