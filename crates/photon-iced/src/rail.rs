@@ -8,11 +8,12 @@ use std::sync::Arc;
 use iced::Widget as _;
 use iced::alignment::Vertical::Top;
 use iced::widget::{button, column, container, row, text};
-use iced::{Background, Border, Color, Element, Shrink, Theme};
+use iced::{Color, Element, Shrink};
 use photon_api::navigation::{NavVm, RailEntry, RailItem};
 
 use crate::focusable_button::focusable_button;
 use crate::mentions::initial;
+use crate::room_list::pill_style;
 use crate::shell::Message;
 
 /// The spaces rail as the iced GUI draws it.
@@ -70,7 +71,7 @@ fn icon(item: &RailItem, shown: bool) -> Element<'_, Message> {
                 .color(Color::WHITE),
         )
         .padding([0, 4])
-        .style(move |theme| pill(theme, unread.mentioned))
+        .style(move |theme| pill_style(theme, unread.mentioned))
         .boxed(),
     };
     row![press, mark].spacing(2).align_y(Top).boxed()
@@ -80,20 +81,6 @@ fn icon(item: &RailItem, shown: bool) -> Element<'_, Message> {
 const ICON: f32 = 36.0;
 /// The room the pill takes, so icons line up when one has none.
 const PILL: f32 = 16.0;
-
-fn pill(theme: &Theme, mentioned: bool) -> container::Style {
-    let palette = theme.palette();
-    let fill = if mentioned {
-        palette.danger.base.color
-    } else {
-        palette.primary.base.color
-    };
-    container::Style {
-        background: Some(Background::Color(fill)),
-        border: Border::default().rounded(8.0),
-        ..container::Style::default()
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -157,6 +144,17 @@ mod tests {
         let mut ui = simulator(area.view());
         assert!(ui.find("99+").is_ok());
         assert!(ui.find("•").is_ok());
+    }
+
+    #[test]
+    fn an_entry_with_nothing_new_has_no_mark() {
+        let mut area = RailArea::default();
+        area.show_nav(Arc::new(NavVm {
+            rail: Arc::from([item(RailEntry::Home, "Home", RailUnread::default())]),
+            ..NavVm::default()
+        }));
+        let mut ui = simulator(area.view());
+        assert!(ui.find("•").is_err());
     }
 
     #[test]

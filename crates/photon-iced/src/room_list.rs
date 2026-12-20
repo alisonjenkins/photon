@@ -225,7 +225,9 @@ fn live_dot(theme: &Theme) -> container::Style {
 }
 
 /// The unread pill: the theme's danger colour when the user is mentioned, else its primary.
-fn pill_style(theme: &Theme, mentioned: bool) -> container::Style {
+/// The rail's pills look the same.
+#[must_use]
+pub fn pill_style(theme: &Theme, mentioned: bool) -> container::Style {
     let palette = theme.palette();
     let fill = if mentioned {
         palette.danger.base.color
