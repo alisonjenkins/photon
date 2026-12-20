@@ -59,7 +59,6 @@ use crate::ui::style::{
     avatar_color, card, initial, radius, rounded, size, text_font,
 };
 use crate::ui::text_select::CopyTextRequested;
-use crate::ui::typing::typing_line;
 use crate::ui::wheel_scroll::{max_scroll, scroll_with_wheel};
 use bevy::text::FontWeight;
 use photon_api::calls::CallVm;
@@ -2045,7 +2044,7 @@ fn show_send_notice(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_typing(typing: Res<TypingState>, mut text: Single<&mut Text, With<TypingText>>) {
-    let wanted = typing_line(&typing.others).unwrap_or_default();
+    let wanted = photon_api::timeline::typing_line(&typing.others).unwrap_or_default();
     if text.0 != wanted {
         text.0 = wanted;
     }

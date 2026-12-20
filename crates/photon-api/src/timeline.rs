@@ -402,6 +402,9 @@ pub struct TimelineRow {
     pub sender: Arc<str>,
     /// Who sent it, so clicking the name or picture can open their card (spec 018).
     pub sender_id: UserId,
+    /// The sender's picture in this room, once their profile has one: a key that
+    /// [`crate::media::MediaApi::picture`] takes.
+    pub avatar: Option<Arc<str>>,
     /// `HH:MM`, UTC.
     pub time: Arc<str>,
     pub body: Arc<str>,
@@ -534,6 +537,31 @@ pub fn new_messages_pill(count: usize) -> Option<String> {
         0 => None,
         1 => Some("↑  1 new message".to_owned()),
         n => Some(format!("↑  {n} new messages")),
+    }
+}
+
+/// Who else is typing, in words; `None` when nobody is. Every GUI words it the same way.
+///
+/// "Alice is typing…", "Alice and Bob are typing…", "Alice, Bob and Carol are typing…" or
+/// "Alice, Bob and 3 others are typing…".
+#[must_use]
+pub fn typing_line<S: AsRef<str>>(names: &[S]) -> Option<String> {
+    match names {
+        [] => None,
+        [one] => Some(format!("{} is typing…", one.as_ref())),
+        [one, two] => Some(format!("{} and {} are typing…", one.as_ref(), two.as_ref())),
+        [one, two, three] => Some(format!(
+            "{}, {} and {} are typing…",
+            one.as_ref(),
+            two.as_ref(),
+            three.as_ref()
+        )),
+        [one, two, rest @ ..] => Some(format!(
+            "{}, {} and {} others are typing…",
+            one.as_ref(),
+            two.as_ref(),
+            rest.len()
+        )),
     }
 }
 
@@ -676,6 +704,7 @@ mod tests {
             event_id: Some(EventId::new("$a:example.org")),
             sender: "Alice".into(),
             sender_id: UserId::new("@alice:example.org"),
+            avatar: None,
             time: "09:05".into(),
             body: body.into(),
             status: None,
@@ -781,5 +810,24 @@ mod tests {
         assert_eq!(new_messages_pill(0), None);
         assert_eq!(new_messages_pill(1).as_deref(), Some("↑  1 new message"));
         assert_eq!(new_messages_pill(7).as_deref(), Some("↑  7 new messages"));
+    }
+
+    #[test]
+    fn typing_names_up_to_three_people_then_counts_the_rest() {
+        let none: [&str; 0] = [];
+        assert_eq!(typing_line(&none), None);
+        assert_eq!(typing_line(&["Alice"]).as_deref(), Some("Alice is typing…"));
+        assert_eq!(
+            typing_line(&["Alice", "Bob"]).as_deref(),
+            Some("Alice and Bob are typing…")
+        );
+        assert_eq!(
+            typing_line(&["Alice", "Bob", "Carol"]).as_deref(),
+            Some("Alice, Bob and Carol are typing…")
+        );
+        assert_eq!(
+            typing_line(&["Alice", "Bob", "Carol", "Dan", "Eve"]).as_deref(),
+            Some("Alice, Bob and 3 others are typing…")
+        );
     }
 }

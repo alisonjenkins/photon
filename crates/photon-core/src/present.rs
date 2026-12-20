@@ -634,6 +634,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool) -> TimelineRow {
             .then(CanRedact::granted),
         attachment: attachment(event),
         sender_id: UserId::new(event.sender.user_id.as_str()),
+        avatar: event.sender.avatar.as_ref().map(|media| media.key().into()),
         day: None,
         kind,
         mentions_me: event.highlighted && event.send_state.is_none(),

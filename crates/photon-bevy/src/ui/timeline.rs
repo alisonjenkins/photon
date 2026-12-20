@@ -246,10 +246,7 @@ fn mirror_row(row: &core::TimelineRow, item: Option<&TimelineItem>) -> TimelineR
     });
     let mut mirror = Mirror {
         event,
-        row: TimelineRow {
-            avatar: event.and_then(|event| event.sender.avatar.clone()),
-            ..TimelineRow::default()
-        },
+        row: TimelineRow::default(),
     };
     row.draw(&mut mirror);
     mirror.row
@@ -270,6 +267,11 @@ impl RowParts for Mirror<'_> {
 
     fn day(&mut self, day: &str) {
         self.row.day = Some(day.to_owned());
+    }
+
+    fn avatar(&mut self, _key: &str) {
+        // The picture's media is the item's, which the cache fetches by.
+        self.row.avatar = self.event.and_then(|event| event.sender.avatar.clone());
     }
 
     fn header(&mut self, sender: &str, sender_id: &UserId, time: &str) {

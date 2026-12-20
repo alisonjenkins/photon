@@ -48,7 +48,6 @@ pub use photon_bevy::ui::sign_in::{
     FormError, SignInField, SignInFormError, SubmitSignIn, SubmitSso,
 };
 pub use photon_bevy::ui::timeline::{self, TimelineView};
-pub use photon_bevy::ui::typing::typing_line;
 
 pub const USER: &str = "@tester1:example.org";
 pub const PASSWORD: &str = "correct horse battery staple";

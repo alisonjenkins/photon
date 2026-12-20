@@ -1,8 +1,8 @@
 //! Typing notices, both ways.
 //!
 //! The composer hands its draft to the core, which tells the open room when this account
-//! starts and stops typing; [`typing_line`] words who else is typing for the line above the
-//! composer.
+//! starts and stops typing; [`photon_api::timeline::typing_line`] words who else is typing
+//! for the line above the composer.
 
 use std::time::Duration;
 
@@ -47,21 +47,5 @@ fn notice_typing(
     };
     if let Some(notice) = client.core().notice_typing(draft, millis(time.elapsed())) {
         bridge.run(notice);
-    }
-}
-
-/// "Alice is typing…", "Alice and Bob are typing…", "Alice, Bob and Carol are typing…" or
-/// "Alice, Bob and 3 others are typing…"; `None` when nobody is.
-#[must_use]
-pub fn typing_line(names: &[String]) -> Option<String> {
-    match names {
-        [] => None,
-        [one] => Some(format!("{one} is typing…")),
-        [one, two] => Some(format!("{one} and {two} are typing…")),
-        [one, two, three] => Some(format!("{one}, {two} and {three} are typing…")),
-        [one, two, rest @ ..] => Some(format!(
-            "{one}, {two} and {} others are typing…",
-            rest.len()
-        )),
     }
 }
