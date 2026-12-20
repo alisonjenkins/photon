@@ -78,6 +78,7 @@ fn profiles_need_a_signed_in_session() {
 
 fn member(user_id: &str) -> RoomMember {
     RoomMember {
+        power_level: 0,
         user_id: user_id.to_owned(),
         display_name: None,
         avatar: None,

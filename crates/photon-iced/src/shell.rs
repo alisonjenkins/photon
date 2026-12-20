@@ -16,8 +16,8 @@ use photon_api::capabilities::CanEdit;
 use photon_api::encryption::direct_person;
 use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
-    CallView, ComposerView, EncryptionView, NotYetBuilt, ProfileView, Reason, RoomListView,
-    SettingsView, SignInView, TimelineView,
+    CallView, ComposerView, EncryptionView, MembersView, NotYetBuilt, ProfileView, Reason,
+    RoomListView, SettingsView, SignInView, TimelineView,
 };
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
@@ -35,6 +35,7 @@ use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::mentions::MentionMsg;
+use crate::panels::{self, PanelMsg};
 use crate::profile::ProfileMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
@@ -107,12 +108,20 @@ pub enum Message {
     ProfileFetched,
     /// Close the profile card.
     CloseProfile,
+    /// Open the open room's member list.
+    OpenMembers,
+    /// The member list's read ended; the core has published what it found.
+    MembersRead,
+    /// Close the member list.
+    CloseMembers,
     /// Something on the profile editor, or a save it started that ended.
     Profile(ProfileMsg),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
+    /// The window's size, the room list's handle, or the rooms drawer.
+    Panels(PanelMsg),
     /// Something in the call bar.
     CallBar(CallBarMsg),
     /// Something on a share prompt.
@@ -212,6 +221,7 @@ pub struct Shell<C> {
     shown_thread: Option<u64>,
     shown_settings: Option<u64>,
     shown_profile: Option<u64>,
+    shown_members: Option<u64>,
     /// The mention list version the picker last showed.
     shown_mentions: Option<u64>,
     shown_encryption: Option<u64>,
@@ -341,6 +351,7 @@ impl<C: PhotonCore> Shell<C> {
             shown_thread: None,
             shown_settings: None,
             shown_profile: None,
+            shown_members: None,
             shown_mentions: None,
             shown_encryption: None,
             gate: GateArea::default(),
@@ -353,6 +364,17 @@ impl<C: PhotonCore> Shell<C> {
         };
         shell.refresh();
         shell
+    }
+
+    /// Start the panels from `prefs`, and call `saver` when they change.
+    #[must_use]
+    pub fn with_panel_prefs(
+        mut self,
+        prefs: panels::PanelPrefs,
+        saver: panels::PrefsSaver,
+    ) -> Self {
+        self.gui.panels_area().with_prefs(prefs, Some(saver));
+        self
     }
 
     /// The GUI, as the shell last filled it.
@@ -435,7 +457,14 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 Task::none()
             }
-            Message::OpenRoom(room) => self.open_room(room),
+            Message::OpenRoom(room) => {
+                self.gui.panels_update(PanelMsg::RoomPicked);
+                self.open_room(room)
+            }
+            Message::Panels(message) => {
+                self.gui.panels_update(message);
+                Task::none()
+            }
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => {
                 if let Err(error) = result {
@@ -470,6 +499,9 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenProfile(user) => self.open_profile(user),
             Message::ProfileFetched => self.profile_changed(false),
             Message::CloseProfile => self.profile_changed(true),
+            Message::OpenMembers => self.open_members(),
+            Message::MembersRead => self.members_changed(false),
+            Message::CloseMembers => self.members_changed(true),
             Message::Profile(message) => self.edit_profile(message),
             Message::Stage(message) => self.stage(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
@@ -559,7 +591,8 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
             | CallBarMsg::NextShareAudio
-            | CallBarMsg::ToggleFollowTab => {}
+            | CallBarMsg::ToggleFollowTab
+            | CallBarMsg::ToggleObsShare => {}
         }
         let Some(call) = &self.joined else {
             tracing::debug!(?message, "call control ignored: no call is up");
@@ -586,6 +619,13 @@ impl<C: PhotonCore> Shell<C> {
                     .as_ref()
                     .is_some_and(|share| share.follow_active_tab);
                 self.core.set_follow_active_tab(call, !on);
+            }
+            CallBarMsg::ToggleObsShare => {
+                if crate::call_bar::sharing_stream(&vm) {
+                    self.core.stop_share(call);
+                } else {
+                    self.core.start_stream_share(call);
+                }
             }
             CallBarMsg::Join | CallBarMsg::Leave => {}
         }
@@ -706,8 +746,12 @@ impl<C: PhotonCore> Shell<C> {
             let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
         } else if self.gui.profile_area().is_open() {
             return self.profile_changed(true);
+        } else if self.gui.members_area().is_open() {
+            return self.members_changed(true);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
+        } else if self.gui.panels().drawer_open() {
+            self.gui.panels_update(PanelMsg::CloseDrawer);
         } else {
             let _ = self.gui.timeline_area().update(TimelineMsg::CancelDelete);
         }
@@ -1083,6 +1127,33 @@ impl<C: PhotonCore> Shell<C> {
         Task::perform(self.core.open_room(session, room), Message::RoomOpened)
     }
 
+    /// Show the member list as the core now has it, closing it first when `close` is set.
+    fn members_changed(&mut self, close: bool) -> Task<Message> {
+        if close {
+            self.core.close_members();
+        }
+        self.refresh();
+        Task::none()
+    }
+
+    /// Open the open room's member list and run the read that fills it.
+    fn open_members(&mut self) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("member list ignored: nobody is signed in");
+            return Task::none();
+        };
+        let Some(room) = self.core.timeline().snapshot().room.clone() else {
+            tracing::debug!("member list ignored: no room is open");
+            return Task::none();
+        };
+        tracing::info!(%room, "opening member list");
+        let read = self.core.open_members(session, room);
+        self.refresh();
+        read.map_or_else(Task::none, |read| {
+            Task::perform(read, |()| Message::MembersRead)
+        })
+    }
+
     /// Show the profile card as the core now has it, closing it first when `close` is set.
     fn profile_changed(&mut self, close: bool) -> Task<Message> {
         if close {
@@ -1271,10 +1342,18 @@ impl<C: PhotonCore> Shell<C> {
     pub fn subscription(&self) -> Subscription<Message> {
         // A focused text field keeps the keys it uses; Tab reaches the shell only when
         // no widget took it, which is when focus should move.
+        let drag = if self.gui.panels().dragging() {
+            iced::event::listen_with(panels::drag_event)
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
             iced::keyboard::listen().filter_map(cards::escape_key),
+            iced::keyboard::listen().filter_map(panels::toggle_key),
+            iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
+            drag,
         ])
     }
 
@@ -1384,6 +1463,15 @@ impl<C: PhotonCore> Shell<C> {
                 .show_profile(card.snapshot().as_ref().as_ref());
             self.shown_profile = Some(version);
             tracing::debug!(version, "showed profile card");
+        }
+        let members = self.core.members();
+        let version = members.version();
+        if self.shown_members != Some(version) {
+            self.gui
+                .members()
+                .show_members(members.snapshot().as_ref().as_ref());
+            self.shown_members = Some(version);
+            tracing::debug!(version, "showed member list");
         }
     }
 }

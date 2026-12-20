@@ -25,7 +25,14 @@ pub mod keys {
     pub const ABOUT: &str = "com.alisonjenkins.photon.about";
     /// No proposal yet: spec 018 research R1. An `mxc://` URI.
     pub const BANNER: &str = "com.alisonjenkins.photon.banner";
+    /// MSC4592 pronouns, `{ "summary": "she/her" }`, under the proposal's unstable key.
+    pub const PRONOUNS: &str = "com.girlkisserwx.pronouns";
+    /// MSC4592's stable key, read when another client already writes it.
+    pub const PRONOUNS_STABLE: &str = "m.pronouns";
 }
+
+/// MSC4592 limits pronouns to 40 characters, set and shown.
+pub const PRONOUNS_MAX_CHARS: usize = 40;
 
 /// MSC4426 limits status text to 256 bytes.
 pub const STATUS_TEXT_MAX_BYTES: usize = 256;
@@ -57,6 +64,8 @@ pub struct Profile {
     pub about: Option<String>,
     /// An `mxc://` URI.
     pub banner: Option<String>,
+    /// Plain text such as `she/her`.
+    pub pronouns: Option<String>,
 }
 
 impl Profile {
@@ -72,6 +81,10 @@ impl Profile {
             status: fields.get(keys::STATUS).and_then(status),
             about: text(fields.get(keys::ABOUT)).map(|about| cut_chars(&about, ABOUT_MAX_CHARS)),
             banner: mxc(fields.get(keys::BANNER)),
+            pronouns: [keys::PRONOUNS_STABLE, keys::PRONOUNS]
+                .into_iter()
+                .find_map(|key| text(fields.get(key)?.get("summary")))
+                .map(|pronouns| cut_chars(&pronouns, PRONOUNS_MAX_CHARS)),
         }
     }
 }
@@ -144,6 +157,13 @@ pub fn field_for(edit: ProfileEdit) -> Result<(&'static str, Option<Value>), Pro
                 })
             });
             Ok((keys::STATUS, value))
+        }
+        ProfileEdit::Pronouns(pronouns) => {
+            let pronouns = within_chars(pronouns, "Pronouns", PRONOUNS_MAX_CHARS)?;
+            Ok((
+                keys::PRONOUNS,
+                pronouns.map(|summary| json!({ "summary": summary })),
+            ))
         }
     }
 }
@@ -267,6 +287,7 @@ mod tests {
             "org.matrix.msc4426.status": { "text": "gaming", "emoji": "🎮" },
             "com.alisonjenkins.photon.about": "hi",
             "com.alisonjenkins.photon.banner": "mxc://example.org/banner",
+            "com.girlkisserwx.pronouns": { "summary": "she/her" },
         }));
         assert_eq!(
             read,
@@ -280,8 +301,40 @@ mod tests {
                 }),
                 about: Some("hi".into()),
                 banner: Some("mxc://example.org/banner".into()),
+                pronouns: Some("she/her".into()),
             }
         );
+    }
+
+    #[test]
+    fn stable_pronouns_win_and_long_ones_are_cut_to_forty_characters() {
+        let both = profile(json!({
+            "m.pronouns": { "summary": "they/them" },
+            "com.girlkisserwx.pronouns": { "summary": "she/her" },
+        }));
+        assert_eq!(both.pronouns.as_deref(), Some("they/them"));
+        let long = profile(json!({
+            "com.girlkisserwx.pronouns": { "summary": "x".repeat(50) },
+        }));
+        assert_eq!(
+            long.pronouns.map(|p| p.chars().count()),
+            Some(PRONOUNS_MAX_CHARS)
+        );
+        let flat = profile(json!({ "com.girlkisserwx.pronouns": "she/her" }));
+        assert_eq!(flat.pronouns, None, "only the summary object is read");
+    }
+
+    #[test]
+    fn pronouns_are_saved_under_the_unstable_key_as_a_summary() {
+        assert_eq!(
+            field_for(ProfileEdit::Pronouns(Some(" she/her ".into()))),
+            Ok((keys::PRONOUNS, Some(json!({ "summary": "she/her" }))))
+        );
+        assert_eq!(
+            field_for(ProfileEdit::Pronouns(Some("  ".into()))),
+            Ok((keys::PRONOUNS, None))
+        );
+        assert!(field_for(ProfileEdit::Pronouns(Some("x".repeat(41)))).is_err());
     }
 
     #[test]

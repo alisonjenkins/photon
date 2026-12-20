@@ -14,14 +14,12 @@ pub use photon_core::call::participants;
 pub mod picture;
 pub mod pop_out;
 pub mod presence;
-pub mod presence_feed;
 pub mod remote;
 pub use photon_core::call::session;
 pub mod stage;
 pub use photon_core::call::state;
 pub mod tile_frames;
 pub mod tiles;
-pub mod unsupported;
 pub mod zoom;
 
 use bevy::prelude::*;

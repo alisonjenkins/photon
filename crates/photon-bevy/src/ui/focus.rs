@@ -10,6 +10,7 @@
 
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
+use photon_api::profiles::ProfileDraftField;
 
 use crate::client_bridge::{BridgeSet, RoomOpenState, SessionShown};
 use crate::ui::composer::ComposerInput;
@@ -17,6 +18,7 @@ use crate::ui::create_room::CreateRoomField;
 use crate::ui::emoji_picker::EmojiSearchField;
 use crate::ui::keymap::{Keymap, Shortcut};
 use crate::ui::passphrase::PassphraseField;
+use crate::ui::profile_editor::ProfileEditorField;
 use crate::ui::recovery::RecoveryInput;
 use crate::ui::save_diagnostics::SaveDiagnostics;
 use crate::ui::sign_in::SignInField;
@@ -86,6 +88,11 @@ pub enum FocusStop {
     Settings,
     /// A person's profile card, while it is open: Escape closes it.
     Profile,
+    /// A field of the profile editor, while it is open.
+    ProfileField(ProfileDraftField),
+    /// The profile editor's "Save" button.
+    ProfileSave,
+    ProfileCancel,
 }
 
 impl FocusStop {
@@ -179,7 +186,10 @@ impl FocusStop {
             | Self::FollowTab
             | Self::ImageViewer
             | Self::Settings
-            | Self::Profile => None,
+            | Self::Profile
+            | Self::ProfileField(_)
+            | Self::ProfileSave
+            | Self::ProfileCancel => None,
         }
     }
 
@@ -264,6 +274,9 @@ pub struct OpenPanels {
     pub settings: bool,
     /// A person's profile card. While it is open it is the only thing that takes keys.
     pub profile: bool,
+    /// The profile editor, over one's own card. While it is open it is the only thing that
+    /// takes keys.
+    pub profile_editor: bool,
     /// A call has taken the room list's side of the screen, so Tab and Escape pass it by.
     pub room_list_hidden: bool,
     /// The call bar shows its "Follow tab" button.
@@ -348,6 +361,14 @@ pub fn stops_with(signed_in: bool, room_open: bool, panels: OpenPanels) -> Vec<F
     }
     if signed_in && panels.settings {
         return vec![FocusStop::Settings];
+    }
+    if signed_in && panels.profile_editor {
+        let mut stops: Vec<_> = ProfileDraftField::ALL
+            .into_iter()
+            .map(FocusStop::ProfileField)
+            .collect();
+        stops.extend([FocusStop::ProfileSave, FocusStop::ProfileCancel]);
+        return stops;
     }
     if signed_in && panels.profile {
         return vec![FocusStop::Profile];
@@ -456,6 +477,27 @@ fn shift(keys: &ButtonInput<KeyCode>) -> bool {
     keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight)
 }
 
+/// The profile editor's stop for a clicked `entity`, if it is one of the editor's fields.
+fn profile_stop(
+    fields: &Query<(Entity, &ProfileEditorField)>,
+    entity: Entity,
+) -> Option<FocusStop> {
+    fields
+        .get(entity)
+        .ok()
+        .map(|(_, field)| FocusStop::ProfileField(field.0))
+}
+
+/// The profile editor's field for `wanted`.
+fn profile_field(
+    fields: &Query<(Entity, &ProfileEditorField)>,
+    wanted: ProfileDraftField,
+) -> Option<Entity> {
+    fields
+        .iter()
+        .find_map(|(entity, field)| (field.0 == wanted).then_some(entity))
+}
+
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn update_focus(
@@ -472,6 +514,7 @@ fn update_focus(
     create_room_fields: Query<(Entity, &CreateRoomField)>,
     start_dm_fields: Query<Entity, With<StartDmField>>,
     emoji_fields: Query<Entity, With<EmojiSearchField>>,
+    profile_fields: Query<(Entity, &ProfileEditorField)>,
 ) {
     let signed_in = shown.is_signed_in();
     let room_open = matches!(*open, RoomOpenState::Open(_));
@@ -510,6 +553,7 @@ fn update_focus(
                         .contains(entity)
                         .then_some(FocusStop::EmojiPicker)
                 })
+                .or_else(|| profile_stop(&profile_fields, entity))
                 .or_else(|| composers.contains(entity).then_some(FocusStop::Composer))
                 .or_else(|| {
                     recovery_inputs
@@ -550,6 +594,7 @@ fn update_focus(
         FocusStop::Recovery => recovery_inputs.iter().next(),
         FocusStop::StartDmUserId => start_dm_fields.iter().next(),
         FocusStop::EmojiPicker => emoji_fields.iter().next(),
+        FocusStop::ProfileField(wanted) => profile_field(&profile_fields, wanted),
         FocusStop::Passphrase | FocusStop::PassphraseConfirm => {
             passphrase_inputs.iter().find_map(|(entity, field)| {
                 (FocusStop::of_passphrase_field(*field) == stop).then_some(entity)
