@@ -10,6 +10,7 @@ use photon_api::PhotonCore;
 use photon_api::encryption::direct_person;
 use photon_api::frontend::CallView;
 use photon_api::frontend::EncryptionView;
+use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
 use photon_api::frontend::ProfileView;
 use photon_api::frontend::RoomListView;
@@ -28,6 +29,8 @@ pub(super) struct Shown {
     call: Seen,
     call_prefs: Seen,
     encryption: Seen,
+    /// The keymap the shortcuts match key presses against.
+    keymap: Seen,
     members: Seen,
     mentions: Seen,
     nav: Seen,
@@ -78,6 +81,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call();
         self.show_call_prefs();
         self.show_encryption();
+        self.show_keymap();
         self.show_members();
         self.show_mentions();
         self.show_nav();
@@ -115,6 +119,15 @@ impl<C: PhotonCore> Shell<C> {
                 .encryption()
                 .show_encryption(&encryption.snapshot());
             tracing::debug!(version, "showed encryption");
+        }
+    }
+
+    fn show_keymap(&mut self) {
+        let keymap = self.core.keymap();
+        let version = keymap.version();
+        if self.shown.keymap.moved(version) {
+            self.gui.keymap().show_keymap(&keymap.snapshot());
+            tracing::debug!(version, "showed keymap");
         }
     }
 

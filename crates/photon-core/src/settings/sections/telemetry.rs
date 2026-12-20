@@ -15,7 +15,7 @@ pub const PAGE: PageInfo = PageInfo {
 };
 
 /// The variable that turns sending on, read at start-up.
-pub const ENDPOINT_VARIABLE: &str = "OTEL_EXPORTER_OTLP_ENDPOINT";
+pub use photon_api::settings::TELEMETRY_ENDPOINT_VARIABLE as ENDPOINT_VARIABLE;
 
 /// The row of the "Save diagnostics" button.
 pub const DIAGNOSTICS_ROW: &str = "diagnostics";
