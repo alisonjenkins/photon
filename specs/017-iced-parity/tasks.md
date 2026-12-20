@@ -37,7 +37,7 @@ and removes the files it no longer needs from `scripts/core-imports.allow`.
 - [ ] T003 [P] [US1] `RoomRowParts` and `TileParts` the same way; Bevy's room list and tile chrome move onto them; iced's room list and tiles use them
 - [ ] T004 [US1] `UserAction`, `WayIn`, `ControlId` in `photon-api/src/actions.rs` and `Frontend::way_in` (plan §3), listing every action the feature traits offer today; Bevy maps every one; iced maps what it has and declines the rest with `NotYetBuilt`; deny `clippy::wildcard_enum_match_arm` in both GUI crates
 - [ ] T005 [US1] Action-coverage suite in `photon-api/src/contract/actions.rs`, generic over a `GuiHarness`; Bevy harness over its headless app; iced harness over `iced_test`; `FakePort` logs requests for the check (FR-005)
-- [x] T006 [P] [US1] `just parity`: prints each GUI's declined views, parts and actions with their reasons; a test branch that adds a row part and an action shows both GUIs fail to build (SC-002, recorded in the PR)
+- [ ] T006 [P] [US1] `just parity`: prints each GUI's declined views, parts and actions with their reasons; a test branch that adds a row part and an action shows both GUIs fail to build (SC-002, recorded in the PR)
 
 ## Phase 2: Close the contract (US1)
 
