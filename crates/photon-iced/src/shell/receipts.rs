@@ -88,3 +88,27 @@ impl<C: PhotonCore> Shell<C> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use iced::window;
+
+    use super::*;
+
+    fn focus_of(event: window::Event) -> Option<Message> {
+        window_focus(Event::Window(event), Status::Ignored, window::Id::unique())
+    }
+
+    #[test]
+    fn gaining_and_losing_focus_are_told_and_other_window_events_are_not() {
+        assert!(matches!(
+            focus_of(window::Event::Focused),
+            Some(Message::WindowFocused(true))
+        ));
+        assert!(matches!(
+            focus_of(window::Event::Unfocused),
+            Some(Message::WindowFocused(false))
+        ));
+        assert!(focus_of(window::Event::Closed).is_none());
+    }
+}

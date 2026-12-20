@@ -327,7 +327,7 @@ impl TimelineArea {
             .id(scroll_id())
             .anchor_bottom()
             .on_scroll(|scroll| {
-                if scroll.viewport.distance_to_end().y < NEAR_TOP {
+                if near_top(scroll.viewport.distance_to_end().y) {
                     scrollable::Action::Custom(Message::Timeline(TimelineMsg::LoadOlder))
                 } else {
                     scrollable::Action::None
@@ -432,6 +432,12 @@ pub const FOLD_CLOSED: &str = "▸";
 pub const FOLD_OPEN: &str = "▾";
 
 /// A fold's summary, which opens or closes it.
+/// Whether a scroll `from_top` pixels below the top of the history reaches for older
+/// messages.
+fn near_top(from_top: f32) -> bool {
+    from_top < NEAR_TOP
+}
+
 fn fold_line(fold: &NoticeFold, open: bool) -> Element<'_, Message> {
     let mark = if open { FOLD_OPEN } else { FOLD_CLOSED };
     let toggle = Message::Timeline(TimelineMsg::ToggleFold(Arc::clone(&fold.first)));
@@ -841,6 +847,25 @@ mod tests {
         vm.new_messages_line = None;
         area.show_timeline(&vm);
         assert!(!shows(&area, NEW_MESSAGES), "a line with nothing new");
+    }
+
+    #[test]
+    fn a_fold_has_the_new_messages_line_only_when_it_starts_there() {
+        let area = folded_area(false);
+        assert!(!shows(&area, NEW_MESSAGES), "a line above a fold with nothing new");
+        let mut area = folded_area(false);
+        let mut vm = area.timeline.clone();
+        vm.new_messages_line = Some(EventId::new("$s0"));
+        area.show_timeline(&vm);
+        assert!(shows(&area, NEW_MESSAGES), "no line above the fold it starts");
+    }
+
+    #[test]
+    fn only_the_very_top_of_the_history_loads_older_messages() {
+        assert!(near_top(0.0));
+        assert!(near_top(NEAR_TOP / 2.0));
+        assert!(!near_top(NEAR_TOP), "at the threshold");
+        assert!(!near_top(200.0), "well below the top");
     }
 
     #[test]
