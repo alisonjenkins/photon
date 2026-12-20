@@ -1,0 +1,18 @@
+//! The core's implementation of each `photon-api` feature trait, one file per trait.
+//!
+//! A PR that adds methods to one trait edits that trait's file here, not `lib.rs`, so lanes
+//! working on different features stay out of each other's way. A new trait gets a new file,
+//! listed below in alphabetical order.
+
+mod calls;
+mod drafts;
+mod emoji;
+mod events;
+mod keymap;
+mod members;
+mod profiles;
+mod session;
+mod settings;
+mod share;
+mod sounds;
+mod strings;

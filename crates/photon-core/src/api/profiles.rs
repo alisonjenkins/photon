@@ -1,0 +1,175 @@
+//! [`ProfilesApi`](photon_api) for [`Core`].
+
+use crate::Core;
+use crate::client_port::ClientPortError;
+use crate::client_port::ProfilesPort;
+use crate::presence;
+use crate::profile;
+use crate::runtime;
+use photon_api::Observable;
+use photon_api::RoomId;
+use photon_api::UserId;
+use photon_api::profiles::MyPresenceVm;
+use photon_api::profiles::PresenceChoice;
+use photon_api::profiles::ProfileCardVm;
+use photon_api::profiles::ProfileEdit;
+use photon_api::profiles::ProfileSaveFailure;
+use photon_api::profiles::ProfilesApi;
+use photon_api::session::BoxFuture;
+use photon_api::session::Session;
+use photon_api::session::SignedIn;
+use std::sync::Arc;
+use tracing::Instrument;
+
+impl<P: ProfilesPort> ProfilesApi for Core<P> {
+    fn profile_card(&self) -> &Observable<Option<ProfileCardVm>> {
+        self.profiles.vm()
+    }
+
+    #[tracing::instrument(name = "profile.open", skip_all)]
+    fn open_profile(
+        &self,
+        session: &Session<SignedIn>,
+        user: UserId,
+        room: Option<RoomId>,
+    ) -> Option<BoxFuture<()>> {
+        let now = web_time::Instant::now();
+        let fetch = self
+            .profiles
+            .open(user.clone(), room, &session.user().user_id, now);
+        let profile = fetch
+            .profile
+            .then(|| self.port.fetch_profile(user.as_str().to_owned()));
+        let mutual = self.port.mutual_rooms(user.as_str().to_owned());
+        let presence = self.port.fetch_presence(user.as_str().to_owned());
+        let shared = Arc::clone(&self.profiles);
+        let rooms = Arc::clone(&self.rooms);
+        Some(Box::pin(
+            async move {
+                if let Some(profile) = profile {
+                    let answer = profile.await;
+                    shared.profile_arrived(
+                        fetch.generation,
+                        &user,
+                        answer,
+                        web_time::Instant::now(),
+                    );
+                }
+                let answer = mutual.await;
+                shared.mutual_arrived(fetch.generation, answer, &rooms.list().snapshot());
+                shared.presence_arrived(fetch.generation, presence.await);
+            }
+            .instrument(tracing::info_span!("profile.fetch")),
+        ))
+    }
+
+    #[tracing::instrument(name = "profile.close", skip_all)]
+    fn close_profile(&self) {
+        self.profiles.close();
+    }
+
+    #[tracing::instrument(name = "profile.save", skip_all)]
+    fn save_profile(
+        &self,
+        session: &Session<SignedIn>,
+        edit: ProfileEdit,
+    ) -> BoxFuture<Result<(), ProfileSaveFailure>> {
+        let (key, value) = match profile::field_for(edit) {
+            Ok(field) => field,
+            Err(failure) => return Box::pin(async move { Err(failure) }),
+        };
+        let own = session.user().user_id.clone();
+        let save = self.port.save_profile_field(key, value);
+        // Lazy: it asks the server only if awaited, once the save is through.
+        let reload = self.port.fetch_profile(own.as_str().to_owned());
+        let shared = Arc::clone(&self.profiles);
+        Box::pin(
+            async move {
+                save.await.map_err(|error| match error {
+                    ClientPortError::Unsupported { .. } => ProfileSaveFailure::Unsupported,
+                    ClientPortError::NotSignedIn | ClientPortError::SessionEnded => {
+                        ProfileSaveFailure::NotSignedIn
+                    }
+                    other => ProfileSaveFailure::Failed {
+                        reason: other.to_string(),
+                    },
+                })?;
+                tracing::info!(key, "profile field saved");
+                if let Some(generation) = shared.own_changed(&own) {
+                    let answer = reload.await;
+                    shared.profile_arrived(generation, &own, answer, web_time::Instant::now());
+                }
+                Ok(())
+            }
+            .instrument(tracing::info_span!("profile.save.send")),
+        )
+    }
+
+    fn presence_refresh(&self) -> Option<BoxFuture<()>> {
+        let (user, generation) = self.profiles.start_refresh()?;
+        let every = self.profiles.refresh_every();
+        // Lazy: it asks the server only once awaited, after the wait.
+        let ask = self.port.fetch_presence(user.as_str().to_owned());
+        let shared = Arc::clone(&self.profiles);
+        Some(Box::pin(
+            async move {
+                runtime::sleep(every).await;
+                if shared.is_open(generation) {
+                    shared.presence_arrived(generation, ask.await);
+                }
+                shared.refresh_ended(generation);
+            }
+            .instrument(tracing::info_span!("profile.presence_refresh")),
+        ))
+    }
+
+    fn my_presence(&self) -> &Observable<MyPresenceVm> {
+        self.presence.vm()
+    }
+
+    #[tracing::instrument(name = "presence.choose", skip_all, fields(?choice))]
+    fn set_presence(&self, _session: &Session<SignedIn>, choice: PresenceChoice) -> BoxFuture<()> {
+        self.events
+            .set_quiet(choice == PresenceChoice::DoNotDisturb);
+        let send = self.presence.choose(choice);
+        self.send_presence(send)
+            .unwrap_or_else(|| Box::pin(async {}))
+    }
+
+    fn notice_idle(&self, _session: &Session<SignedIn>, idle: bool) -> Option<BoxFuture<()>> {
+        let send = self.presence.idle(idle);
+        self.send_presence(send)
+    }
+}
+
+impl<P: ProfilesPort> Core<P> {
+    /// The future that sends `send` and records the answer; `None` when there is nothing to send.
+    fn send_presence(&self, send: Option<presence::Send>) -> Option<BoxFuture<()>> {
+        let send = send?;
+        let request = self.port.set_presence(send.presence);
+        let shared = Arc::clone(&self.presence);
+        Some(Box::pin(
+            async move {
+                let answer = request.await.map_err(|error| error.to_string());
+                if let Err(reason) = &answer {
+                    tracing::warn!(%reason, "presence not set");
+                }
+                shared.answered(send.generation, answer);
+            }
+            .instrument(tracing::info_span!("presence.send")),
+        ))
+    }
+}
+
+impl<P> Core<P> {
+    /// Wait `every`, not a minute, before each presence refresh of an open card.
+    pub fn set_presence_refresh(&self, every: std::time::Duration) {
+        self.profiles.set_refresh_every(every);
+    }
+
+    /// Signed out: presence back to online and Photon no longer silenced.
+    pub(crate) fn forget_presence(&self) {
+        self.presence.reset();
+        self.events.set_quiet(false);
+    }
+}

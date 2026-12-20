@@ -1,0 +1,110 @@
+//! [`CallApi`](photon_api) for [`Core`].
+
+use crate::Core;
+use crate::call::controls::CallControlRequest;
+use crate::client_port::CallsPort;
+use photon_api::Observable;
+use photon_api::RoomId;
+use photon_api::UserId;
+use photon_api::Volume;
+use photon_api::calls::Call;
+use photon_api::calls::CallApi;
+use photon_api::calls::CallFailure;
+use photon_api::calls::CallVm;
+use photon_api::calls::DeviceKind;
+use photon_api::calls::Idle;
+use photon_api::calls::JoinFailed;
+use photon_api::calls::Joined;
+use photon_api::session::BoxFuture;
+use photon_api::session::Session;
+use photon_api::session::SignedIn;
+use std::sync::Arc;
+use tracing::Instrument;
+
+impl<P: CallsPort> CallApi for Core<P> {
+    fn call(&self) -> &Observable<CallVm> {
+        self.calls.vm()
+    }
+
+    fn idle_call(&self) -> Call<Idle> {
+        Call::idle()
+    }
+
+    fn join(
+        &self,
+        _session: &Session<SignedIn>,
+        call: Call<Idle>,
+        room: RoomId,
+    ) -> BoxFuture<Result<Call<Joined>, JoinFailed>> {
+        let span = tracing::info_span!("call.join", %room);
+        if !self.calls.can_start() {
+            tracing::warn!(parent: &span, "join refused: a call is already running");
+            return Box::pin(async move {
+                Err(JoinFailed {
+                    call,
+                    failure: CallFailure::Busy,
+                })
+            });
+        }
+        let shared = Arc::clone(&self.calls);
+        Box::pin(
+            async move {
+                let joining = call.begin();
+                match shared.join(room.as_str().to_owned()).await {
+                    Ok(()) => Ok(joining.connected(room)),
+                    Err(failure) => {
+                        tracing::warn!(%failure, "call join failed");
+                        Err(JoinFailed {
+                            call: joining.failed(),
+                            failure,
+                        })
+                    }
+                }
+            }
+            .instrument(span),
+        )
+    }
+
+    fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>> {
+        let left = self.calls.leave();
+        Box::pin(
+            async move {
+                left.await;
+                call.left()
+            }
+            .instrument(tracing::info_span!("call.leave")),
+        )
+    }
+
+    #[tracing::instrument(name = "call.set_microphone_muted", skip_all, fields(muted = muted))]
+    fn set_microphone_muted(&self, _call: &Call<Joined>, muted: bool) {
+        self.calls.send(CallControlRequest::SetMuted(muted));
+    }
+
+    #[tracing::instrument(name = "call.set_camera_on", skip_all, fields(on = on))]
+    fn set_camera_on(&self, _call: &Call<Joined>, on: bool) {
+        self.calls.send(CallControlRequest::SetCameraOn(on));
+    }
+
+    #[tracing::instrument(name = "call.list_devices", skip_all)]
+    fn list_devices(&self, _call: &Call<Joined>) {
+        self.calls.send(CallControlRequest::ListDevices);
+    }
+
+    #[tracing::instrument(name = "call.choose_device", skip_all, fields(?kind))]
+    fn choose_device(&self, _call: &Call<Joined>, kind: DeviceKind, device: Option<Arc<str>>) {
+        let device = device.map(|id| id.to_string());
+        self.calls.send(match kind {
+            DeviceKind::Microphone => CallControlRequest::ChangeMicrophone(device),
+            DeviceKind::Camera => CallControlRequest::ChangeCamera(device),
+        });
+    }
+
+    #[tracing::instrument(name = "call.set_participant_volume", skip_all, fields(%user, percent = volume.percent()))]
+    fn set_participant_volume(&self, _call: &Call<Joined>, user: &UserId, volume: Volume) {
+        self.calls.send(CallControlRequest::SetVolume {
+            user_id: user.as_str().to_owned(),
+            percent: u16::from(volume.percent()),
+        });
+    }
+}
