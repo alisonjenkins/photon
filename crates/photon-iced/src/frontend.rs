@@ -33,6 +33,7 @@ use crate::share;
 use crate::shell::Message;
 use crate::shortcuts::ShortcutsArea;
 use crate::sign_in::SignInArea;
+use crate::switcher::SwitcherArea;
 use crate::timeline::TimelineArea;
 
 /// An area the iced GUI does not draw yet.
@@ -57,6 +58,7 @@ pub struct IcedFrontend {
     /// The room on screen, whose call presence and Join button the call area shows.
     open_room: Option<RoomId>,
     keymap: ShortcutsArea,
+    switcher: SwitcherArea,
     profile: ProfileArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     mentions: MentionPicker,
@@ -81,6 +83,7 @@ impl IcedFrontend {
             devices: DevicePickerArea::default(),
             notifications: NoticesArea,
             keymap: ShortcutsArea::default(),
+            switcher: SwitcherArea::default(),
             profile: ProfileArea::default(),
             mentions: MentionPicker::default(),
             open_room: None,
@@ -179,6 +182,9 @@ impl IcedFrontend {
         if let Some(card) = self.keymap.card() {
             return Some(card);
         }
+        if let Some(card) = self.switcher.card() {
+            return Some(card);
+        }
         if let Some(picker) = self.devices.view(self.call.vm()) {
             return Some(picker);
         }
@@ -198,6 +204,11 @@ impl IcedFrontend {
     #[must_use]
     pub fn has_card(&self) -> bool {
         self.top_card().is_some()
+    }
+
+    /// The room switcher card.
+    pub const fn switcher_area(&mut self) -> &mut SwitcherArea {
+        &mut self.switcher
     }
 
     /// The shortcuts card, and the keymap the shell matches key presses against.
@@ -407,12 +418,12 @@ impl Frontend for IcedFrontend {
             UserAction::SetUpRecovery => control("encryption.set_up"),
             UserAction::RestoreRecovery => control("encryption.restore"),
             UserAction::OpenProfile => control("timeline.sender"),
+            UserAction::NextRoom => WayIn::Shortcut(KeyAction::NextRoom),
+            UserAction::PreviousRoom => WayIn::Shortcut(KeyAction::PreviousRoom),
+            UserAction::NextUnreadRoom => WayIn::Shortcut(KeyAction::NextUnreadRoom),
+            UserAction::PreviousUnreadRoom => WayIn::Shortcut(KeyAction::PreviousUnreadRoom),
+            UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
             UserAction::SignOut
-            | UserAction::NextRoom
-            | UserAction::PreviousRoom
-            | UserAction::NextUnreadRoom
-            | UserAction::PreviousUnreadRoom
-            | UserAction::OpenSwitcher
             | UserAction::ToggleRoomList
             | UserAction::CreateRoom
             | UserAction::StartDm
@@ -455,6 +466,11 @@ mod tests {
                 "SignInSso",
                 "CancelSignIn",
                 "OpenRoom",
+                "NextRoom",
+                "PreviousRoom",
+                "NextUnreadRoom",
+                "PreviousUnreadRoom",
+                "OpenSwitcher",
                 "EditDraft",
                 "Send",
                 "Reply",

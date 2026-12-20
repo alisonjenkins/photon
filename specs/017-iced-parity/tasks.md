@@ -69,7 +69,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [ ] T029 [US2] iced starts with no flags on the real account through `photon_native::wire`; the test-account and fake back-ends stay as flags (row 3)
 - [ ] T030 [P] [US2] Room list rows through `RoomRowParts`: avatars, badges, lit mentions, call people (rows 11, 12, 13)
 - [ ] T031 [P] [US2] Spaces rail (row 14)
-- [ ] T032 [P] [US2] Room switcher card and next/previous room keys (rows 15, 16)
+- [x] T032 [P] [US2] Room switcher card and next/previous room keys (rows 15, 16)
 - [ ] T033 [P] [US2] Invite card, create-room and start-DM dialogs, reusing spec 016 T069's focusable checkbox and radio (rows 17, 18, 19)
 - [ ] T034 [US2] Timeline rows through `RowParts`: day dividers, folded notices, call rows with Join, send status, "New messages" line, read marking, older history keeping place, typing, edited mark, mention highlight, sender avatars, failure notice (rows 23 to 30, 32, 35, 36, 41)
 - [x] T035 [US2] Message hover bar, reaction chips, reply (rows 33, 34, 40, 46)

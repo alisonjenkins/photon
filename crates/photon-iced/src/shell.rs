@@ -21,6 +21,7 @@ use photon_api::frontend::{
     SettingsView, SignInView, TimelineView,
 };
 use photon_api::keymap::Action;
+use photon_api::navigation::RoomStep;
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
 use photon_api::timeline::TimelineError;
@@ -43,6 +44,7 @@ use crate::share::ShareMsg;
 use crate::shortcuts::{Pressed, ShortcutsMsg};
 use crate::sign_in::Field;
 use crate::stage::{StageMsg, VolumeChange};
+use crate::switcher::SwitcherMsg;
 use crate::timeline::{TimelineMsg, TimelineRequest};
 use crate::vault_gate::{GateArea, GateMsg};
 
@@ -128,6 +130,10 @@ pub enum Message {
     CallLeft(Handoff<Call<Idle>>),
     /// A key went down that a shortcut may use; the keymap says which, if any.
     Pressed(Pressed),
+    /// The room switcher card.
+    Switcher(SwitcherMsg),
+    /// Open the room a step away from the open one, among the rooms the rail shows.
+    StepRoom(RoomStep),
     /// Something on the shortcuts card.
     Shortcuts(ShortcutsMsg),
 }
@@ -458,6 +464,11 @@ impl<C: PhotonCore> Shell<C> {
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::CallBar(message) => self.call_bar(message),
             Message::Pressed(pressed) => self.shortcut(pressed),
+            Message::Switcher(message) => self.switcher(message),
+            Message::StepRoom(step) => self
+                .core
+                .step_room(step)
+                .map_or_else(Task::none, |room| self.open_room(room)),
             Message::Shortcuts(message) => {
                 self.gui.shortcuts_area().update(message);
                 Task::none()
@@ -709,10 +720,30 @@ impl<C: PhotonCore> Shell<C> {
         Task::batch(tasks)
     }
 
+    /// Open the switcher on the core's rows, or move in it, or open the room it picks.
+    fn switcher(&mut self, message: SwitcherMsg) -> Task<Message> {
+        if message == SwitcherMsg::Open {
+            if !self.gui.switcher_area().is_open() {
+                let listed = self.core.switcher();
+                self.gui.switcher_area().open(listed);
+            }
+            return Task::none();
+        }
+        self.gui
+            .switcher_area()
+            .update(message)
+            .map_or_else(Task::none, |room| {
+                tracing::info!("room switched");
+                self.open_room(room)
+            })
+    }
+
     /// Close the top card, if one is open.
     fn dismiss_card(&mut self) -> Task<Message> {
         if self.gui.shortcuts_area().is_open() {
             self.gui.shortcuts_area().update(ShortcutsMsg::Toggle);
+        } else if self.gui.switcher_area().is_open() {
+            self.gui.switcher_area().close();
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.dialogs().is_open() {
@@ -1293,6 +1324,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(tab_key),
             iced::keyboard::listen().filter_map(cards::escape_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
+            iced::keyboard::listen().filter_map(crate::switcher::key),
         ])
     }
 
@@ -1320,6 +1352,10 @@ impl<C: PhotonCore> Shell<C> {
     /// Copy each view-model the core changed into the GUI.
     #[tracing::instrument(name = "iced.refresh", skip_all)]
     fn refresh(&mut self) {
+        if self.gui.switcher_area().is_open() {
+            let listed = self.core.switcher();
+            self.gui.switcher_area().refresh(listed);
+        }
         let session = self.core.session();
         let version = session.version();
         if self.shown_session != Some(version) {
@@ -1460,12 +1496,12 @@ impl<C: PhotonCore> Shell<C> {
             Action::FollowActiveTab => Message::CallBar(CallBarMsg::ToggleFollowTab),
             Action::DevicePicker => Message::DevicePicker(DevicePickerMsg::Open),
             Action::VerifyDevice | Action::Recovery => Message::Encryption(EncryptionMsg::Toggle),
+            Action::QuickSwitcher => Message::Switcher(SwitcherMsg::Open),
+            Action::PreviousRoom => Message::StepRoom(RoomStep::Previous),
+            Action::NextRoom => Message::StepRoom(RoomStep::Next),
+            Action::PreviousUnreadRoom => Message::StepRoom(RoomStep::PreviousUnread),
+            Action::NextUnreadRoom => Message::StepRoom(RoomStep::NextUnread),
             Action::ShortcutsHelp
-            | Action::QuickSwitcher
-            | Action::PreviousRoom
-            | Action::NextRoom
-            | Action::PreviousUnreadRoom
-            | Action::NextUnreadRoom
             | Action::Upload
             | Action::ToggleObsShare
             | Action::ToggleRoomList
