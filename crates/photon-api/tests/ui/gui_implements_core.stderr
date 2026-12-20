@@ -1,106 +1,13 @@
 error[E0432]: unresolved import `photon_api::sealed`
-  --> tests/ui/gui_implements_core.rs:13:17
-   |
-13 | use photon_api::sealed::Sealed;
-   |                 ^^^^^^ could not find `sealed` in `photon_api`
-   |
+ --> tests/ui/gui_implements_core.rs:8:17
+  |
+8 | use photon_api::sealed::Sealed;
+  |                 ^^^^^^ could not find `sealed` in `photon_api`
+  |
 note: found an item that was configured out
-  --> src/lib.rs
-   |
-   | #[cfg(feature = "implementor")]
-   |       ----------------------- the item is gated behind the `implementor` feature
-   | pub mod sealed {
-   |         ^^^^^^
-
-error[E0046]: not all trait items implemented, missing: `start_screen_share`, `start_stream_share`, `stop_share`, `next_share_audio`, `set_follow_active_tab`, `watch_share`
-  --> tests/ui/gui_implements_core.rs:30:1
-   |
-30 | impl ShareApi for Gui {}
-   | ^^^^^^^^^^^^^^^^^^^^^ missing `start_screen_share`, `start_stream_share`, `stop_share`, `next_share_audio`, `set_follow_active_tab`, `watch_share` in implementation
-   |
-   = help: implement the missing item: `fn start_screen_share(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) { todo!() }`
-   = help: implement the missing item: `fn start_stream_share(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) { todo!() }`
-   = help: implement the missing item: `fn stop_share(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) { todo!() }`
-   = help: implement the missing item: `fn next_share_audio(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>) { todo!() }`
-   = help: implement the missing item: `fn set_follow_active_tab(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>, _: bool) { todo!() }`
-   = help: implement the missing item: `fn watch_share(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>, _: &UserId, _: bool) { todo!() }`
-
-error[E0277]: the trait bound `Gui: MembersApi` is not satisfied
-  --> tests/ui/gui_implements_core.rs:86:21
-   |
-86 | impl PhotonCore for Gui {}
-   |                     ^^^ unsatisfied trait bound
-   |
-help: the trait `MembersApi` is not implemented for `Gui`
-  --> tests/ui/gui_implements_core.rs:25:1
-   |
-25 | struct Gui;
-   | ^^^^^^^^^^
-note: required by a bound in `PhotonCore`
-  --> src/core_api.rs
-   |
-   | pub trait PhotonCore:
-   |           ---------- required by a bound in this trait
-...
-   |     + MembersApi
-   |       ^^^^^^^^^^ required by this bound in `PhotonCore`
-
-error[E0277]: the trait bound `Gui: ProfilesApi` is not satisfied
-  --> tests/ui/gui_implements_core.rs:86:21
-   |
-86 | impl PhotonCore for Gui {}
-   |                     ^^^ unsatisfied trait bound
-   |
-help: the trait `ProfilesApi` is not implemented for `Gui`
-  --> tests/ui/gui_implements_core.rs:25:1
-   |
-25 | struct Gui;
-   | ^^^^^^^^^^
-note: required by a bound in `PhotonCore`
-  --> src/core_api.rs
-   |
-   | pub trait PhotonCore:
-   |           ---------- required by a bound in this trait
-...
-   |     + ProfilesApi
-   |       ^^^^^^^^^^^ required by this bound in `PhotonCore`
-
-error[E0277]: the trait bound `Gui: NavigationApi` is not satisfied
-  --> tests/ui/gui_implements_core.rs:86:21
-   |
-86 | impl PhotonCore for Gui {}
-   |                     ^^^ unsatisfied trait bound
-   |
-help: the trait `NavigationApi` is not implemented for `Gui`
-  --> tests/ui/gui_implements_core.rs:25:1
-   |
-25 | struct Gui;
-   | ^^^^^^^^^^
-note: required by a bound in `PhotonCore`
-  --> src/core_api.rs
-   |
-   | pub trait PhotonCore:
-   |           ---------- required by a bound in this trait
-...
-   |     + NavigationApi
-   |       ^^^^^^^^^^^^^ required by this bound in `PhotonCore`
-
-error[E0277]: the trait bound `Gui: photon_api::core_api::private::Sealed` is not satisfied
-  --> tests/ui/gui_implements_core.rs:86:21
-   |
-86 | impl PhotonCore for Gui {}
-   |                     ^^^ unsatisfied trait bound
-   |
-help: the trait `photon_api::core_api::private::Sealed` is not implemented for `Gui`
-  --> tests/ui/gui_implements_core.rs:25:1
-   |
-25 | struct Gui;
-   | ^^^^^^^^^^
-note: required by a bound in `PhotonCore`
-  --> src/core_api.rs
-   |
-   | pub trait PhotonCore:
-   |           ---------- required by a bound in this trait
-   |     private::Sealed
-   |     ^^^^^^^^^^^^^^^ required by this bound in `PhotonCore`
-   = note: `PhotonCore` is a "sealed trait", because to implement it you also need to implement `photon_api::core_api::private::Sealed`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+ --> src/lib.rs
+  |
+  | #[cfg(feature = "implementor")]
+  |       ----------------------- the item is gated behind the `implementor` feature
+  | pub mod sealed {
+  |         ^^^^^^
