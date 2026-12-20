@@ -169,6 +169,10 @@ where
     // iced boots the app once; the session goes to that first shell.
     let signed_out = Handoff::new(signed_out);
     let alerts = Handoff::new(alerts);
+    // The desktop says when the person goes idle; the first shell tells the core.
+    let idle = Handoff::new(
+        photon_native::idle::os_idle_watch().and_then(|watch| photon_native::idle::follow(&*watch)),
+    );
     let exit_after = launch.exit_after;
     let result = iced::application(
         move || {
@@ -176,7 +180,10 @@ where
                 || (Shell::without_session(Arc::clone(&core)), Task::none()),
                 |session| first(Arc::clone(&core), session),
             );
-            let shell = with_saved_panels(shell);
+            let mut shell = with_saved_panels(shell);
+            if let Some(idle) = idle.take().flatten() {
+                shell = shell.with_idle(move || idle.take());
+            }
             match alerts.take() {
                 Some(alerts) => (shell.with_alerts(alerts), task),
                 None => (shell, task),

@@ -91,6 +91,8 @@ use crate::vault_gate::GateMsg;
 use photon_native::links::OpenExternal;
 
 mod emoji_picker;
+mod idle;
+use idle::IdleNews;
 mod links;
 mod members;
 mod presence;
@@ -315,6 +317,8 @@ pub struct Shell<C> {
     events: Arc<Inbox>,
     /// The platform's notifier and sound player.
     alerts: Alerts,
+    /// The desktop's idle news, where the platform has it; see [`Shell::with_idle`].
+    desktop_idle: Option<IdleNews>,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
     /// Opens a link outside Photon; tests swap in one that only records.
@@ -430,6 +434,7 @@ impl<C: PhotonCore> Shell<C> {
             guarded: None,
             events,
             alerts: Alerts::default(),
+            desktop_idle: None,
             notice: None,
             open_link: Arc::new(photon_native::links::open_external),
         };
@@ -464,6 +469,14 @@ impl<C: PhotonCore> Shell<C> {
     #[must_use]
     pub fn with_alerts(mut self, alerts: Alerts) -> Self {
         self.alerts = alerts;
+        self
+    }
+
+    /// Tell the core when the person goes idle or comes back, from `idle`, which gives the
+    /// latest change since it was last asked (the desktop's idle watch).
+    #[must_use]
+    pub fn with_idle(mut self, idle: impl Fn() -> Option<bool> + Send + Sync + 'static) -> Self {
+        self.desktop_idle = Some(Arc::new(idle));
         self
     }
 
@@ -671,6 +684,7 @@ impl<C: PhotonCore> Shell<C> {
             .map(|room| self.open_room(room))
             .collect();
         tasks.push(self.take_events());
+        tasks.push(self.follow_idle());
         tasks.push(self.follow_invite());
         tasks.push(self.follow_sign_out());
         Task::batch(tasks)
@@ -1337,9 +1351,11 @@ impl<C: PhotonCore> Shell<C> {
     /// is open. The core hands out one refresh at a time and none once the card closes, so
     /// at most one chain runs and it ends with the card.
     fn presence_refresh(&self) -> Task<Message> {
-        self.core.presence_refresh().map_or_else(Task::none, |refresh| {
-            Task::perform(refresh, |()| Message::PresenceRefreshed)
-        })
+        self.core
+            .presence_refresh()
+            .map_or_else(Task::none, |refresh| {
+                Task::perform(refresh, |()| Message::PresenceRefreshed)
+            })
     }
 
     /// Hand `message` to the dialogs, open the one it asks for with its first field focused,

@@ -1081,3 +1081,74 @@ impl crate::NetworkWatch for FakeNetworkWatch {
         Ok(Box::new(guard))
     }
 }
+
+/// An idle watch a test drives.
+///
+/// [`FakeIdleWatch::set_idle`] reports going idle or coming back to every live watch, and
+/// [`FakeIdleWatch::refuse`] makes the next `watch` fail as a desktop without idle events
+/// would.
+#[derive(Default, Clone)]
+pub struct FakeIdleWatch {
+    sinks: Arc<Mutex<Vec<std::sync::Weak<crate::IdleSink>>>>,
+    after: Arc<Mutex<Option<std::time::Duration>>>,
+    refuse: Arc<AtomicBool>,
+}
+
+impl std::fmt::Debug for FakeIdleWatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FakeIdleWatch")
+            .field("watching", &self.watching())
+            .finish_non_exhaustive()
+    }
+}
+
+impl FakeIdleWatch {
+    /// Reports going idle (`true`) or coming back (`false`) to every live watch.
+    pub fn set_idle(&self, idle: bool) {
+        let sinks: Vec<_> = lock(&self.sinks)
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .collect();
+        for sink in sinks {
+            sink(idle);
+        }
+    }
+
+    /// How many watches are live (their guards not dropped).
+    #[must_use]
+    pub fn watching(&self) -> usize {
+        lock(&self.sinks)
+            .iter()
+            .filter(|sink| sink.strong_count() > 0)
+            .count()
+    }
+
+    /// The wait the last watch was started with.
+    #[must_use]
+    pub fn after(&self) -> Option<std::time::Duration> {
+        *lock(&self.after)
+    }
+
+    /// The next `watch` fails with [`crate::IdleWatchError::Unavailable`].
+    pub fn refuse(&self) {
+        self.refuse.store(true, Ordering::Release);
+    }
+}
+
+impl crate::IdleWatch for FakeIdleWatch {
+    fn watch(
+        &self,
+        after: std::time::Duration,
+        on_change: crate::IdleSink,
+    ) -> Result<crate::BoxAny, crate::IdleWatchError> {
+        if self.refuse.swap(false, Ordering::AcqRel) {
+            return Err(crate::IdleWatchError::Unavailable(
+                "scripted refusal".into(),
+            ));
+        }
+        *lock(&self.after) = Some(after);
+        let guard = Arc::new(on_change);
+        lock(&self.sinks).push(Arc::downgrade(&guard));
+        Ok(Box::new(guard))
+    }
+}

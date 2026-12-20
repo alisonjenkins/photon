@@ -58,6 +58,10 @@ web-sys = { version = "0.3.107", features = ["Blob", "Clipboard", "ClipboardItem
 js-sys = "0.3.107"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The compositor's idle events, for showing the person as away (idle/wayland.rs). Pure Rust,
+# and already in the lock through winit.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 elementium-client = { path = "../elementium-client" }
 elementium-keyring = { workspace = true }
 elementium-network = { workspace = true }
