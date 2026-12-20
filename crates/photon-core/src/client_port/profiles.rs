@@ -37,6 +37,17 @@ pub trait ProfilesPort {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    /// The name `user_id` goes by in `room_id`, from this device's store, or `None` when they
+    /// set none there. Ports that cannot tell return none.
+    fn room_name_of(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Option<String>, ClientPortError>> {
+        let _ = (room_id, user_id);
+        Box::pin(async { Ok(None) })
+    }
+
     /// Set the signed-in user's own profile field `key` to `value`, or remove it for `None`.
     /// The core checks the value first. Ports that cannot save profiles say so.
     fn save_profile_field(
@@ -93,6 +104,14 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         user_id: String,
     ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
         (**self).mutual_rooms(user_id)
+    }
+
+    fn room_name_of(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Option<String>, ClientPortError>> {
+        (**self).room_name_of(room_id, user_id)
     }
 
     fn save_profile_field(

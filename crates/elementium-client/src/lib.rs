@@ -68,8 +68,8 @@ pub use presence::{
     presence_to_send, set_own_presence,
 };
 pub use profile::{
-    MutualRoomsError, ProfileError, SaveProfileError, fetch_profile, mutual_rooms,
-    save_own_profile_field,
+    MutualRoomsError, ProfileError, RoomNameError, SaveProfileError, fetch_profile, mutual_rooms,
+    room_name_of, save_own_profile_field,
 };
 pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
