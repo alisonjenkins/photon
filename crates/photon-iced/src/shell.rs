@@ -142,6 +142,8 @@ pub enum Message {
     Gate(GateMsg),
     /// An invite answer ended, or could not.
     InviteAnswered(Result<(), RoomsFailure>),
+    /// A refresh of the member list's presences ended: show it and start the next.
+    MembersPresenceRefreshed,
     /// The member list's read ended; the core has published what it found.
     MembersRead,
     /// Something on the @mention picker.
@@ -460,6 +462,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::Gate(message) => self.gate_message(message),
             Message::InviteAnswered(result) => self.invite_answered(&result),
+            Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
             Message::OpenMembers => self.open_members(),

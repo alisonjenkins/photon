@@ -274,7 +274,7 @@ impl ProfilesShared {
 }
 
 /// A presence as the card shows it.
-const fn presence_of(seen: SeenPresence) -> Presence {
+pub const fn presence_of(seen: SeenPresence) -> Presence {
     match seen {
         SeenPresence::Online => Presence::Online,
         SeenPresence::Unavailable => Presence::Away,

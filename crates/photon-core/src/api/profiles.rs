@@ -164,9 +164,11 @@ impl<P: ProfilesPort> Core<P> {
 }
 
 impl<P> Core<P> {
-    /// Wait `every`, not a minute, before each presence refresh of an open card.
+    /// Wait `every`, not a minute, before each presence refresh of an open card or member
+    /// list.
     pub fn set_presence_refresh(&self, every: std::time::Duration) {
         self.profiles.set_refresh_every(every);
+        self.members.set_refresh_every(every);
     }
 
     /// Signed out: presence back to online and Photon no longer silenced.
