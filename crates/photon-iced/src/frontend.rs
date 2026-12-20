@@ -55,6 +55,7 @@ use crate::share;
 use crate::shell::Message;
 use crate::shortcuts::ShortcutsArea;
 use crate::sign_in::SignInArea;
+use crate::sign_out::SignOutArea;
 use crate::timeline::TimelineArea;
 
 /// An area the iced GUI does not draw yet.
@@ -89,6 +90,7 @@ pub struct IcedFrontend {
     pub(crate) screen_share: Unbuilt,
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
+    pub(crate) sign_out: SignOutArea,
     pub(crate) timeline: TimelineArea,
 }
 
@@ -116,6 +118,7 @@ impl IcedFrontend {
             screen_share: Unbuilt::default(),
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
+            sign_out: SignOutArea::default(),
             timeline: TimelineArea::default(),
         }
     }
@@ -215,6 +218,9 @@ impl IcedFrontend {
     fn top_card(&self) -> Option<Element<'_, Message>> {
         // Over every other card: it can open from anywhere.
         if let Some(card) = self.keymap.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.sign_out.card() {
             return Some(card);
         }
         if let Some(picker) = self.devices.view(self.call.vm()) {
@@ -485,8 +491,7 @@ impl Frontend for IcedFrontend {
             UserAction::RestoreRecovery => control("encryption.restore"),
             UserAction::OpenProfile => control("timeline.sender"),
             UserAction::SetPresence => control("profile.presence"),
-            UserAction::SignOut
-            | UserAction::NextRoom
+            UserAction::NextRoom
             | UserAction::PreviousRoom
             | UserAction::NextUnreadRoom
             | UserAction::PreviousUnreadRoom
@@ -504,6 +509,8 @@ impl Frontend for IcedFrontend {
             | UserAction::ToggleMemberList
             | UserAction::SaveDiagnostics => WayIn::declined::<NotYetBuilt>(),
             UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
+            // Its shortcut, or Sign out on the settings' account page.
+            UserAction::SignOut => WayIn::Shortcut(KeyAction::SignOut),
         }
     }
 }
@@ -527,6 +534,7 @@ mod tests {
                 "SignInPassword",
                 "SignInSso",
                 "CancelSignIn",
+                "SignOut",
                 "OpenRoom",
                 "PickSpace",
                 "ToggleRoomList",

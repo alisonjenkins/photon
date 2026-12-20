@@ -42,6 +42,7 @@ pub(super) struct Shown {
     rooms: Seen<(u64, u64)>,
     session: Seen,
     settings: Seen,
+    sign_out: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
@@ -91,6 +92,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_rooms();
         self.show_session();
         self.show_settings();
+        self.show_sign_out();
         self.show_timeline();
         self.show_vault();
     }
@@ -216,6 +218,24 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.settings.moved(version) {
             self.gui.settings().show_settings(&settings.snapshot());
             tracing::debug!(version, "showed settings");
+        }
+    }
+
+    /// The sign-out card, and the account it names.
+    fn show_sign_out(&mut self) {
+        let card = self.core.sign_out_card();
+        let version = card.version();
+        if self.shown.sign_out.moved(version) {
+            let user = self
+                .core
+                .session()
+                .snapshot()
+                .user
+                .as_ref()
+                .map(|user| user.user_id.to_string());
+            self.gui.sign_out.show(*card.snapshot());
+            self.gui.sign_out.show_user(user.as_deref());
+            tracing::debug!(version, "showed the sign-out card");
         }
     }
 

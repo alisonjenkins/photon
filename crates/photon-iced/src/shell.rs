@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::PoisonError;
+use std::time::Duration;
 use std::time::Instant;
 
 use elementium_platform::ui_wake;
@@ -44,6 +45,7 @@ use photon_api::session::SessionSlot;
 use photon_api::session::SignInFailed;
 use photon_api::session::SignedIn;
 use photon_api::session::SignedOut;
+use photon_api::session::SignedOutAgain;
 use photon_api::timeline::TimelineError;
 use photon_api::vault::VaultSlot;
 
@@ -65,7 +67,6 @@ use crate::encryption::EncryptionMsg;
 use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
 use crate::events::SAVE_DIAGNOSTICS_NOT_BUILT;
-use crate::events::not_built;
 use crate::mentions::MentionMsg;
 use crate::panels;
 use crate::panels::PanelMsg;
@@ -77,6 +78,7 @@ use crate::share_zoom::zoom_key;
 use crate::shortcuts::Pressed;
 use crate::shortcuts::ShortcutsMsg;
 use crate::sign_in::Field;
+use crate::sign_out::SignOutMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
 use crate::timeline::TimelineMsg;
@@ -89,9 +91,11 @@ mod members;
 mod presence;
 mod refresh;
 mod shortcuts;
+mod sign_out;
 mod zoom;
 
 use refresh::Shown;
+use sign_out::SignOutWait;
 use zoom::zoom_key_pressed;
 
 /// What the shell reacts to.
@@ -186,6 +190,10 @@ pub enum Message {
     SignIn(Field, String),
     /// A sign-in ended, with the session it hands back.
     SignInFinished(Handoff<Result<Session<SignedIn>, SignInFailed>>),
+    /// Something on the sign-out card, or its deadline.
+    SignOut(SignOutMsg),
+    /// A sign-out ended, and the signed-out session is back.
+    SignedOut(Handoff<SignedOutAgain>),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
     /// Send the sign-in form to the core.
@@ -274,6 +282,8 @@ pub struct Shell<C> {
     core: Arc<C>,
     gui: IcedFrontend,
     session: Held,
+    /// What a sign-out waiting on a call to end last heard from the core.
+    sign_out: SignOutWait,
     /// The idle call a join starts from; `None` while a call is joined or a join or leave runs.
     idle: Option<Call<Idle>>,
     /// The call this window is in; `None` while not in one.
@@ -397,6 +407,7 @@ impl<C: PhotonCore> Shell<C> {
             gui: IcedFrontend::new::<C>(),
             session,
             shown: Shown::default(),
+            sign_out: SignOutWait::default(),
             gate: GateArea::default(),
             vault: None,
             guarded: None,
@@ -484,6 +495,8 @@ impl<C: PhotonCore> Shell<C> {
             Message::ShowRailEntry(entry) => self.show_rail_entry(entry),
             Message::SignIn(field, value) => self.sign_in_typed(field, value),
             Message::SignInFinished(result) => self.sign_in_finished(&result),
+            Message::SignOut(message) => self.sign_out(message),
+            Message::SignedOut(result) => self.signed_out(&result),
             Message::Stage(message) => self.stage(message),
             Message::SubmitSignIn => self.submit_sign_in(),
             Message::SubmitSso => self.submit_sso(),
@@ -631,6 +644,7 @@ impl<C: PhotonCore> Shell<C> {
             .collect();
         tasks.push(self.take_events());
         tasks.push(self.follow_invite());
+        tasks.push(self.follow_sign_out());
         Task::batch(tasks)
     }
 
@@ -644,7 +658,7 @@ impl<C: PhotonCore> Shell<C> {
             tracing::warn!("a leave result was delivered twice");
         }
         self.refresh();
-        Task::none()
+        self.follow_sign_out()
     }
 
     /// Hold the call a join ended with, joined or handed back idle, and redraw.
@@ -799,9 +813,10 @@ impl<C: PhotonCore> Shell<C> {
                     tracing::info!("opening the device picker");
                     self.open_device_picker();
                 }
-                Event::Open(surface) => {
-                    tracing::info!(?surface, "asked for a surface iced does not draw yet");
-                    self.notice = Some(not_built(surface));
+                Event::Open(Surface::SignOut) => {
+                    tracing::info!("opening the sign-out card");
+                    self.core.ask_sign_out();
+                    self.refresh();
                 }
                 Event::SaveDiagnostics => {
                     tracing::info!("asked to save diagnostics, which iced cannot yet");
@@ -821,6 +836,8 @@ impl<C: PhotonCore> Shell<C> {
     fn dismiss_card(&mut self) -> Task<Message> {
         if self.gui.keymap.is_open() {
             self.gui.keymap.update(ShortcutsMsg::Toggle);
+        } else if self.gui.sign_out.is_open() {
+            return self.sign_out(SignOutMsg::Keep);
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.dialogs().is_open() {
@@ -1438,6 +1455,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(tab_key),
             iced::keyboard::listen().filter_map(cards::escape_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
+            crate::sign_out::deadline(self.sign_out.wait),
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
             iced::keyboard::listen().filter_map(zoom_key),
@@ -1499,9 +1517,13 @@ fn quit() -> Task<Message> {
 
 /// A monotonic clock for the core, in milliseconds since the first look.
 fn now() -> Millis {
+    Millis(u64::try_from(elapsed().as_millis()).unwrap_or(u64::MAX))
+}
+
+/// A monotonic clock for the core: the time since the first look.
+fn elapsed() -> Duration {
     static START: OnceLock<Instant> = OnceLock::new();
-    let elapsed = START.get_or_init(Instant::now).elapsed();
-    Millis(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
+    START.get_or_init(Instant::now).elapsed()
 }
 
 /// The core's wake requests as messages. The hook is global, so one shell owns it at a time.
@@ -1521,6 +1543,16 @@ fn core_wakes() -> impl iced::futures::Stream<Item = Message> {
 
 #[cfg(test)]
 mod tests {
+    use super::Duration;
+    use super::elapsed;
+
+    #[test]
+    fn the_clock_moves_on() {
+        let before = elapsed();
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(elapsed() > before);
+    }
+
     /// `update` keeps one arm per message in the enum's alphabetical order (clippy checks the
     /// enum), so lanes that add messages insert at different lines.
     #[test]
