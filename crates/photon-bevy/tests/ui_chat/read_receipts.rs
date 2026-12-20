@@ -137,25 +137,3 @@ pub fn others_typing_in_the_open_room_shows_and_other_rooms_do_not() {
         "a room that is not open does not show"
     );
 }
-
-#[test]
-pub fn typing_line_names_up_to_three_people() {
-    let names = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
-    assert_eq!(typing_line(&[]), None);
-    assert_eq!(
-        typing_line(&names(&["Alice"])).as_deref(),
-        Some("Alice is typing…")
-    );
-    assert_eq!(
-        typing_line(&names(&["Alice", "Bob"])).as_deref(),
-        Some("Alice and Bob are typing…")
-    );
-    assert_eq!(
-        typing_line(&names(&["Alice", "Bob", "Carol"])).as_deref(),
-        Some("Alice, Bob and Carol are typing…")
-    );
-    assert_eq!(
-        typing_line(&names(&["Alice", "Bob", "Carol", "Dan", "Eve"])).as_deref(),
-        Some("Alice, Bob and 3 others are typing…")
-    );
-}

@@ -32,7 +32,7 @@ use photon_api::parts::{RowActions, RowParts};
 use photon_api::strings::MessageId;
 use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
-    TimelineRow, TimelineVm, folded, new_messages_pill,
+    TimelineRow, TimelineVm, folded, new_messages_pill, typing_line,
 };
 use photon_api::{EventId, RoomId, UserId};
 
@@ -40,6 +40,7 @@ use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::media::{FilesMsg, Pictures, Shown, Wanted};
+use crate::mentions::{DISC, disc_style, initial};
 use crate::shell::Message;
 
 /// The reactions a message's action bar offers, one press each.
@@ -366,20 +367,31 @@ impl TimelineArea {
             .any(|open| open.as_deref() == Some(row))
     }
 
-    /// Each message picture of the open room and its open thread, at thumbnail size.
+    /// Each message picture of the open room and its open thread, at thumbnail size, and each
+    /// sender's picture once, at avatar size.
     #[must_use]
     pub fn wanted_pictures(&self) -> Vec<Wanted> {
+        let mut seen = HashSet::new();
         let thread = self.thread_root().map(|_| self.thread.rows.iter());
         self.timeline
             .rows
             .iter()
             .chain(thread.into_iter().flatten())
-            .filter_map(|row| match &row.attachment {
-                Some(Attachment::Image { key, .. }) => {
-                    Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
-                }
-                _ => None,
+            .flat_map(|row| {
+                let picture = match &row.attachment {
+                    Some(Attachment::Image { key, .. }) => {
+                        Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
+                    }
+                    _ => None,
+                };
+                let avatar = row
+                    .avatar
+                    .as_ref()
+                    .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
+                picture.into_iter().chain(avatar)
             })
+            // A sender's picture is wanted once, however many of their messages show.
+            .filter(|wanted| seen.insert(wanted.clone()))
             .collect()
     }
 
@@ -409,7 +421,7 @@ impl TimelineArea {
         lines = self.push_rows(lines, &vm.rows, &vm.folds, true, look);
         if !vm.typing.is_empty() {
             lines = lines.push(
-                text(format!("{} typing…", vm.typing.join(", ")))
+                text(typing_line(&vm.typing).unwrap_or_default())
                     .size(12)
                     .boxed(),
             );
@@ -517,6 +529,7 @@ impl TimelineArea {
             sender: None,
             body: None,
             file: None,
+            avatar: None,
             look,
             links: Vec::new(),
         };
@@ -572,6 +585,27 @@ fn new_messages_line<'a>() -> Element<'a, Message> {
     )
     .id(line_id())
     .boxed()
+}
+
+/// The sender's disc: their picture once it has loaded, else their initial on their colour.
+fn sender_avatar<'a>(
+    sender: &str,
+    sender_id: &UserId,
+    picture: Option<&Shown>,
+) -> Element<'a, Message> {
+    if let Some(Shown::Ready { handle, .. }) = picture {
+        return image(handle.clone())
+            .width(DISC)
+            .height(DISC)
+            .content_fit(iced::ContentFit::Cover)
+            .border_radius(DISC / 2.0)
+            .boxed();
+    }
+    let style = disc_style(sender_id.as_str());
+    container(text(initial(sender)).size(12).color(iced::Color::WHITE))
+        .center(DISC)
+        .style(move |_| style)
+        .boxed()
 }
 
 /// The pill over the top of the rows, saying `words`: pressed, it jumps up to the line.
@@ -798,6 +832,8 @@ struct RowLines<'a> {
     /// The row's picture or file, once drawn, kept only while the bar shows; Save and Open
     /// act on it.
     file: Option<(MediaKey, Arc<str>)>,
+    /// The sender's picture, which the header draws.
+    avatar: Option<MediaKey>,
     look: Look<'a>,
     /// Where the row's links go, kept only while the bar shows; the bar offers to open them.
     links: Vec<Arc<str>>,
@@ -812,6 +848,10 @@ impl RowParts for RowLines<'_> {
         self.push(day_divider(day));
     }
 
+    fn avatar(&mut self, key: &str) {
+        self.avatar = Some(MediaKey::new(Arc::from(key)));
+    }
+
     fn header(&mut self, sender: &str, sender_id: &UserId, time: &str) {
         if self.kind != RowKind::Message {
             // A notice's sentence names who did it; only its time is kept, for after it.
@@ -821,8 +861,13 @@ impl RowParts for RowLines<'_> {
         if self.bar_open {
             self.sender = Some(Arc::from(sender));
         }
+        let picture = self
+            .avatar
+            .as_ref()
+            .and_then(|key| self.look.pictures.get(key, PictureSize::Avatar));
         self.push(
             row![
+                sender_avatar(sender, sender_id, picture),
                 focusable_button(
                     text(sender.to_owned()).size(14),
                     Message::OpenProfile(sender_id.clone())
@@ -830,6 +875,7 @@ impl RowParts for RowLines<'_> {
                 text(time.to_owned()).size(12)
             ]
             .spacing(8)
+            .align_y(iced::Alignment::Center)
             .boxed(),
         );
     }
@@ -1080,6 +1126,7 @@ mod tests {
             event_id: None,
             sender: Arc::from("Alice"),
             sender_id: photon_api::UserId::new("@alice:example.org"),
+            avatar: None,
             time: Arc::from("09:30"),
             body: Arc::from("hello"),
             status: None,
@@ -1331,6 +1378,38 @@ mod tests {
             ..ThreadVm::default()
         });
         assert_eq!(area.pill(), None);
+    }
+
+    #[test]
+    fn a_sender_without_a_loaded_picture_shows_their_initial() {
+        let area = area_with(vec![row_with("", false)]);
+        assert!(shows(&area, "A"), "no initial for Alice");
+    }
+
+    #[test]
+    fn each_senders_picture_is_wanted_once_at_avatar_size() {
+        let pictured = |id: &str| TimelineRow {
+            id: Arc::from(id),
+            avatar: Some(Arc::from("mxc://example.org/alice")),
+            ..row_with("", false)
+        };
+        let area = area_with(vec![pictured("a"), pictured("b")]);
+        assert_eq!(
+            area.wanted_pictures(),
+            [(
+                MediaKey::new(Arc::from("mxc://example.org/alice")),
+                PictureSize::Avatar
+            )]
+        );
+    }
+
+    #[test]
+    fn who_is_typing_is_worded_as_in_every_gui() {
+        let mut area = area_with(vec![row_with("", false)]);
+        let mut vm = area.timeline.clone();
+        vm.typing = Arc::from([Arc::from("Bob"), Arc::from("Carol")]);
+        area.show_timeline(&vm);
+        assert!(shows(&area, "Bob and Carol are typing…"));
     }
 
     #[test]

@@ -32,6 +32,9 @@ pub trait RowParts {
     fn row(&mut self, id: &str, kind: RowKind);
     /// The day this row opens, when it follows a date divider.
     fn day(&mut self, day: &str);
+    /// The sender's picture, before the header, when their profile has one: a key that
+    /// [`crate::media::MediaApi::picture`] takes.
+    fn avatar(&mut self, key: &str);
     /// The sender's name, and who they are so their card can be opened from it.
     fn header(&mut self, sender: &str, sender_id: &UserId, time: &str);
     fn quote(&mut self, quote: &str);
@@ -55,6 +58,7 @@ impl TimelineRow {
             event_id,
             sender,
             sender_id,
+            avatar,
             time,
             body,
             status,
@@ -74,6 +78,9 @@ impl TimelineRow {
         parts.row(id, *kind);
         if let Some(day) = day {
             parts.day(day);
+        }
+        if let Some(avatar) = avatar {
+            parts.avatar(avatar);
         }
         parts.header(sender, sender_id, time);
         if let Some(quote) = quote {
@@ -238,6 +245,9 @@ mod tests {
         fn day(&mut self, day: &str) {
             self.0.push(format!("day {day}"));
         }
+        fn avatar(&mut self, key: &str) {
+            self.0.push(format!("avatar {key}"));
+        }
         fn header(&mut self, sender: &str, sender_id: &UserId, time: &str) {
             self.0.push(format!("header {sender} {sender_id} {time}"));
         }
@@ -297,6 +307,7 @@ mod tests {
             event_id: None,
             sender: Arc::from("Alice"),
             sender_id: UserId::new("@alice:example.org"),
+            avatar: None,
             time: Arc::from("09:30"),
             body: Arc::from("hello"),
             status: None,
@@ -338,6 +349,7 @@ mod tests {
     fn a_full_row_draws_every_part() {
         let row = TimelineRow {
             event_id: Some(EventId::new("$e:example.org")),
+            avatar: Some(Arc::from("mxc://example.org/alice")),
             status: Some(SendStatus::Sending),
             day: Some(Arc::from("Tuesday")),
             thread: Some(ThreadLink {
@@ -376,6 +388,7 @@ mod tests {
             [
                 "row a Message",
                 "day Tuesday",
+                "avatar mxc://example.org/alice",
                 "header Alice @alice:example.org 09:30",
                 "quote Bob: lunch?",
                 "body hello [0..5] <6..9> true",
