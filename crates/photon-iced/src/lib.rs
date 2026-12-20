@@ -22,6 +22,7 @@ pub mod launch;
 pub mod layout;
 pub mod media;
 pub mod mentions;
+pub mod panels;
 pub mod profile;
 pub mod rail;
 pub mod room_list;

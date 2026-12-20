@@ -5,7 +5,7 @@
 mod support;
 
 use elementium_client::RoomMember;
-use photon_api::profiles::{ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi};
+use photon_api::profiles::{Presence, ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi};
 use photon_api::rooms::RoomsApi;
 use photon_api::timeline::TimelineApi;
 use serde_json::{Value, json};
@@ -15,6 +15,7 @@ const BOB: &str = "@bob:example.org";
 
 fn member(user_id: &str) -> RoomMember {
     RoomMember {
+        power_level: 0,
         user_id: user_id.to_owned(),
         display_name: None,
         avatar: None,
@@ -31,9 +32,11 @@ fn card(core: &impl ProfilesApi) -> ProfileCardVm {
 
 #[test]
 fn a_card_opens_and_fills_in_from_the_server_and_the_room_list() {
-    let Value::Object(bob) =
-        json!({ "displayname": "Bob", "com.alisonjenkins.photon.about": "hi" })
-    else {
+    let Value::Object(bob) = json!({
+        "displayname": "Bob",
+        "com.alisonjenkins.photon.about": "hi",
+        "com.girlkisserwx.pronouns": { "summary": "he/him" },
+    }) else {
         panic!("an object")
     };
     let client = fake_client()
@@ -57,6 +60,7 @@ fn a_card_opens_and_fills_in_from_the_server_and_the_room_list() {
     let card = card(&core);
     assert_eq!(card.title.as_ref(), "Bob");
     assert_eq!(card.about.as_deref(), Some("hi"));
+    assert_eq!(card.pronouns.as_deref(), Some("he/him"));
     assert_eq!(card.mutual_rooms.len(), 1);
     assert!(!card.loading);
 
@@ -103,4 +107,40 @@ fn a_bad_time_zone_is_refused_without_asking_the_server() {
     let refused =
         block_on(core.save_profile(&session, ProfileEdit::TimeZone(Some("not a zone".into()))));
     assert_eq!(refused, Err(ProfileSaveFailure::NotATimeZone));
+}
+
+#[test]
+fn the_card_shows_their_presence_and_a_refresh_keeps_it_fresh_while_open() {
+    let client = fake_client();
+    client.set_seen_presence(BOB, elementium_client::SeenPresence::Busy);
+    let (core, session) = signed_in_core(&client);
+    let bob = core
+        .parse_user_id(BOB)
+        .unwrap_or_else(|| panic!("a user id"));
+
+    let fetch = core.open_profile(&session, bob, None);
+    block_on(fetch.unwrap_or_else(|| panic!("the core fetches the profile")));
+    assert_eq!(card(&core).presence, Some(Presence::DoNotDisturb));
+
+    client.set_seen_presence(BOB, elementium_client::SeenPresence::Online);
+    core.set_presence_refresh(std::time::Duration::from_millis(1));
+    let refresh = core
+        .presence_refresh()
+        .unwrap_or_else(|| panic!("an open card refreshes"));
+    assert!(
+        core.presence_refresh().is_none(),
+        "one refresh at a time for a card"
+    );
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap_or_else(|error| panic!("{error}"));
+    runtime.block_on(refresh);
+    assert_eq!(card(&core).presence, Some(Presence::Online));
+
+    core.close_profile();
+    assert!(
+        core.presence_refresh().is_none(),
+        "nothing refreshes once it closes"
+    );
 }

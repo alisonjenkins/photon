@@ -19,6 +19,9 @@ iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2
 # Lends the core's picture pixels to an iced image without copying them (media.rs).
 bytes = "1.12"
 thiserror = { workspace = true }
+# The saved panel sizes (src/panels.rs).
+serde = { workspace = true }
+serde_json = { workspace = true }
 tracing = { workspace = true }
 # For the spike bin only: the real core over one of the back-ends below.
 photon-core = { workspace = true, optional = true }
@@ -51,8 +54,6 @@ photon-core = { workspace = true, features = ["fake"] }
 elementium-client = { path = "../elementium-client", features = ["fake"] }
 # Builds pictures and GPU leases for the call area's frame sink.
 elementium-types = { workspace = true }
-# Profile fields for the fake client, as a server returns them.
-serde_json = { workspace = true }
 # Builds the pictures the fake client serves.
 image = { version = "0.25", default-features = false, features = ["png"] }
 # The Downloads folder the save tests write to.

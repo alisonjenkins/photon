@@ -7,8 +7,9 @@ use iced::Widget as _;
 use iced::widget::column;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
-    CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView, ProfileView,
-    RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
+    CallView, ComposerView, EncryptionView, KeymapView, MembersView, NotYetBuilt, NotificationView,
+    ProfileView, RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView,
+    Unsupported,
 };
 use photon_api::strings::StringsApi;
 use photon_api::{Frontend, RoomId};
@@ -26,6 +27,7 @@ use crate::image_viewer::ViewerArea;
 use crate::layout::{self, Areas};
 use crate::media::{Pictures, Wanted};
 use crate::mentions::MentionPicker;
+use crate::panels::PanelsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
@@ -58,6 +60,7 @@ pub struct IcedFrontend {
     open_room: Option<RoomId>,
     keymap: Unbuilt,
     profile: ProfileArea,
+    members: Unbuilt,
     /// The composer's @mention list; part of the composer, so no area of its own.
     mentions: MentionPicker,
     /// The picture viewer card; part of the timeline, so no area of its own.
@@ -66,6 +69,7 @@ pub struct IcedFrontend {
     pictures: Pictures,
     /// The core's on-screen text.
     say: Words,
+    panels: PanelsArea,
 }
 
 impl IcedFrontend {
@@ -88,10 +92,12 @@ impl IcedFrontend {
             notifications: NoticesArea,
             keymap: Unbuilt::default(),
             profile: ProfileArea::default(),
+            members: Unbuilt::default(),
             mentions: MentionPicker::default(),
             viewer: ViewerArea::new(S::text),
             pictures: Pictures::default(),
             say: S::text,
+            panels: PanelsArea::default(),
             open_room: None,
         }
     }
@@ -141,6 +147,10 @@ impl IcedFrontend {
                 "Profile",
                 <<Self as Frontend>::Profile as ProfileView>::SUPPORTED,
             ),
+            (
+                "Members",
+                <<Self as Frontend>::Members as MembersView>::SUPPORTED,
+            ),
         ]
         .into_iter()
         .filter(|(_, built)| !built)
@@ -173,6 +183,7 @@ impl IcedFrontend {
             ]
             .spacing(8)
             .boxed(),
+            placed: self.panels.place(self.call.held()),
             settings: if card.is_some() {
                 iced::widget::Space::new().boxed()
             } else {
@@ -331,6 +342,23 @@ impl IcedFrontend {
         &mut self.call
     }
 
+    /// The panel sizes and the rooms drawer, for their own messages.
+    pub const fn panels_area(&mut self) -> &mut PanelsArea {
+        &mut self.panels
+    }
+
+    /// The panel sizes and the rooms drawer.
+    #[must_use]
+    pub const fn panels(&self) -> &PanelsArea {
+        &self.panels
+    }
+
+    /// Apply a panels message, with the call as it stands.
+    pub fn panels_update(&mut self, message: crate::panels::PanelMsg) {
+        let held = self.call.held();
+        self.panels.update(message, held);
+    }
+
     /// The sign-in area, for the form's own messages.
     pub const fn sign_in_area(&mut self) -> &mut SignInArea {
         &mut self.sign_in
@@ -349,6 +377,7 @@ impl Frontend for IcedFrontend {
     type Notifications = NoticesArea;
     type Keymap = Unbuilt;
     type Profile = ProfileArea;
+    type Members = Unbuilt;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -394,6 +423,10 @@ impl Frontend for IcedFrontend {
         &mut self.profile
     }
 
+    fn members(&mut self) -> &mut Self::Members {
+        &mut self.members
+    }
+
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
     #[deny(clippy::wildcard_enum_match_arm)]
     fn way_in(action: UserAction) -> WayIn {
@@ -415,6 +448,8 @@ impl Frontend for IcedFrontend {
             UserAction::Delete => control("timeline.delete"),
             // A message's "N replies", which opens its thread.
             UserAction::OpenThread => control("timeline.thread"),
+            // The button above the timeline: hides or shows the list, or opens the drawer.
+            UserAction::ToggleRoomList => control("room_list.toggle"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
             UserAction::JoinOrLeaveCall => control("call_bar.join_leave"),
@@ -422,6 +457,7 @@ impl Frontend for IcedFrontend {
             UserAction::ToggleCamera => control("call_bar.camera"),
             UserAction::PickDevice => control("call_bar.devices"),
             UserAction::ToggleScreenShare => control("call_bar.screen_share"),
+            UserAction::ToggleObsShare => control("call_bar.obs_share"),
             UserAction::NextShareAudio => control("call_bar.share_audio"),
             UserAction::FollowActiveTab => control("call_bar.follow_tab"),
             UserAction::StartVerification => control("encryption.start_verification"),
@@ -435,7 +471,6 @@ impl Frontend for IcedFrontend {
             | UserAction::NextUnreadRoom
             | UserAction::PreviousUnreadRoom
             | UserAction::OpenSwitcher
-            | UserAction::ToggleRoomList
             | UserAction::CreateRoom
             | UserAction::StartDm
             | UserAction::AcceptInvite
@@ -448,7 +483,6 @@ impl Frontend for IcedFrontend {
             | UserAction::CopyPermalink
             | UserAction::OpenLink
             | UserAction::LoadOlder
-            | UserAction::ToggleObsShare
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
             | UserAction::SaveDiagnostics
@@ -477,6 +511,7 @@ mod tests {
                 "SignInSso",
                 "CancelSignIn",
                 "OpenRoom",
+                "ToggleRoomList",
                 "EditDraft",
                 "Send",
                 "Reply",
@@ -489,6 +524,7 @@ mod tests {
                 "ToggleCamera",
                 "PickDevice",
                 "ToggleScreenShare",
+                "ToggleObsShare",
                 "NextShareAudio",
                 "FollowActiveTab",
                 "OpenProfile",

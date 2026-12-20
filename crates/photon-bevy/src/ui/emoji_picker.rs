@@ -2,7 +2,7 @@
 //!
 //! The "+" on a message's hover bar asks for an [`OpenEmojiPickerRequested`]. The picker holds
 //! the keyboard ([`FocusStop::EmojiPicker`]) with its search field focused. With nothing typed
-//! the grid lists the recently used emoji ([`RecentEmoji`]) and then every emoji by category,
+//! the grid lists the recently used emoji (which the core keeps) and then every emoji by category,
 //! each under its header; the wheel scrolls it, and the category tabs (or Tab and Shift+Tab)
 //! jump between categories. Typing narrows the grid by name or shortcode, the arrows and Page
 //! Up/Down move the highlight, Enter or a click reacts with the highlighted emoji and closes,
@@ -13,22 +13,20 @@
 //! view fills its few row entities from [`EmojiPicker::top_row`] down.
 
 pub mod grid;
-pub mod recent;
 mod view;
 
 use bevy::input::mouse::MouseScrollUnit;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use emojis::Emoji;
+use photon_api::emoji::{EmojiApi, EmojiCell, EmojiVm};
 
 use crate::client_bridge::{
-    BridgeSet, RoomOpenState, SessionShown, ThreadState, ToggleReactionRequested,
+    BridgeSet, ClientHandle, RoomOpenState, SessionShown, ThreadState, ToggleReactionRequested,
 };
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 
 pub use grid::{COLUMNS, Grid, Section};
-pub use recent::{RecentEmoji, RecentEmojiFile};
 pub use view::EmojiPickerViewPlugin;
 
 /// Rows of emoji a wheel notch scrolls.
@@ -71,7 +69,10 @@ pub struct EmojiPicker {
     pub query: String,
     /// What the search matches, best first; with no search, the recent emoji and then every
     /// emoji by category.
-    pub results: Vec<&'static Emoji>,
+    pub results: Vec<EmojiCell>,
+    /// How many recent emoji the core offered when the picker last listed them; their tab
+    /// shows only when there are some.
+    pub recent: usize,
     /// The results laid out in rows, under their sections' headers.
     pub grid: Grid,
     /// The highlighted result.
@@ -85,7 +86,7 @@ pub struct EmojiPicker {
 impl EmojiPicker {
     /// The highlighted emoji, if the search matched anything.
     #[must_use]
-    pub fn highlighted(&self) -> Option<&'static Emoji> {
+    pub fn highlighted(&self) -> Option<EmojiCell> {
         self.results.get(self.selected).copied()
     }
 
@@ -96,22 +97,22 @@ impl EmojiPicker {
         self.grid.spans.get(span).map(|span| span.section)
     }
 
-    /// Lists what `query` finds, or with no query the `recent` emoji and then every emoji by
-    /// category, from the top.
-    pub fn show(&mut self, query: &str, recent: &[&'static Emoji]) {
+    /// Lists `listed`, what the core found for `query`, from the top.
+    pub fn show(&mut self, query: &str, listed: &EmojiVm) {
         query.clone_into(&mut self.query);
-        let spans = if query.trim().is_empty() {
-            let (results, spans) = grid::browse(recent);
-            self.results = results;
-            spans
-        } else {
-            self.results = search(query);
-            vec![grid::Span {
-                section: Section::Matches,
-                start: 0,
-                len: self.results.len(),
-            }]
-        };
+        self.results = listed.results.to_vec();
+        let spans: Vec<grid::Span> = listed
+            .runs
+            .iter()
+            .map(|run| grid::Span {
+                section: run.section,
+                start: run.start,
+                len: run.len,
+            })
+            .collect();
+        if let Some(recent) = spans.iter().find(|span| span.section == Section::Recent) {
+            self.recent = recent.len;
+        }
         self.grid = Grid::new(spans);
         self.selected = 0;
         self.top_row = 0;
@@ -195,46 +196,6 @@ impl EmojiPicker {
     }
 }
 
-/// Every emoji whose name or shortcodes hold each word of `query`, best first.
-///
-/// Those with a word that starts with the query's first word come first, both halves in
-/// Unicode's order. An empty query is every emoji; an emoji typed as the query is that emoji.
-/// Skin-tone variants are left out.
-#[must_use]
-pub fn search(query: &str) -> Vec<&'static Emoji> {
-    if let Some(emoji) = emojis::get(query.trim()) {
-        return vec![emoji];
-    }
-    let terms: Vec<String> = query
-        .split_whitespace()
-        .map(|term| term.trim_matches(':').to_lowercase())
-        .filter(|term| !term.is_empty())
-        .collect();
-    let Some(first) = terms.first() else {
-        return emojis::iter().collect();
-    };
-    let mut found: Vec<(bool, &'static Emoji)> = emojis::iter()
-        .filter_map(|emoji| {
-            let name = emoji.name().to_lowercase();
-            let words = || {
-                name.split(|c: char| !c.is_alphanumeric())
-                    .chain(emoji.shortcodes())
-                    .filter(|word| !word.is_empty())
-            };
-            let holds = |term: &String| {
-                name.contains(term.as_str())
-                    || emoji.shortcodes().any(|code| code.contains(term.as_str()))
-            };
-            terms.iter().all(holds).then(|| {
-                let starts = words().any(|word| word.starts_with(first.as_str()));
-                (starts, emoji)
-            })
-        })
-        .collect();
-    found.sort_by_key(|(starts, _)| !starts);
-    found.into_iter().map(|(_, emoji)| emoji).collect()
-}
-
 /// The picker's logic. No rendering.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct EmojiPickerPlugin;
@@ -246,9 +207,6 @@ impl Plugin for EmojiPickerPlugin {
             .add_message::<PickEmoji>()
             .add_message::<JumpToSection>()
             .init_resource::<EmojiPicker>()
-            .init_resource::<RecentEmoji>()
-            .init_resource::<RecentEmojiFile>()
-            .add_systems(Startup, recent::load_recent)
             .add_systems(
                 Update,
                 (
@@ -256,7 +214,7 @@ impl Plugin for EmojiPickerPlugin {
                         .chain()
                         .after(BridgeSet)
                         .before(FocusSet),
-                    (follow_search, handle_keys, jump, pick, recent::save_recent)
+                    (follow_search, handle_keys, jump, pick)
                         .chain()
                         .after(FocusSet),
                 ),
@@ -343,12 +301,12 @@ fn open_picker(
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
     mut fields: Query<(Entity, &mut EditableText), With<EmojiSearchField>>,
-    recent: Res<RecentEmoji>,
+    client: Option<Res<ClientHandle>>,
 ) {
     let Some(request) = requests.read().last() else {
         return;
     };
-    let RoomOpenState::Open(room) = &*open else {
+    let (RoomOpenState::Open(room), Some(client)) = (&*open, client) else {
         return;
     };
     if thread.open.is_some()
@@ -361,6 +319,7 @@ fn open_picker(
         || panels.delete_confirm
         || panels.image_viewer
         || panels.profile
+        || panels.profile_editor
     {
         return;
     }
@@ -368,7 +327,7 @@ fn open_picker(
         room_id: room.room_id.clone(),
         event_id: request.event_id.clone(),
     });
-    picker.show("", &recent.emoji());
+    picker.show("", &client.core().emoji(""));
     panels.emoji_picker = true;
     focus.stop = FocusStop::EmojiPicker;
     let mut field = None;
@@ -388,19 +347,19 @@ fn open_picker(
 #[allow(clippy::needless_pass_by_value)]
 fn follow_search(
     panels: Res<OpenPanels>,
-    recent: Res<RecentEmoji>,
+    client: Option<Res<ClientHandle>>,
     mut picker: ResMut<EmojiPicker>,
     fields: Query<&EditableText, With<EmojiSearchField>>,
 ) {
-    if !panels.emoji_picker {
+    let (true, Some(client)) = (panels.emoji_picker, client) else {
         return;
-    }
+    };
     let Some(field) = fields.iter().next() else {
         return;
     };
     let typed = field.value().to_string();
     if typed != picker.query {
-        picker.show(&typed, &recent.emoji());
+        picker.show(&typed, &client.core().emoji(&typed));
     }
 }
 
@@ -456,21 +415,21 @@ fn handle_keys(
 fn jump(
     mut jumps: MessageReader<JumpToSection>,
     panels: Res<OpenPanels>,
-    recent: Res<RecentEmoji>,
+    client: Option<Res<ClientHandle>>,
     mut picker: ResMut<EmojiPicker>,
     mut fields: Query<&mut EditableText, With<EmojiSearchField>>,
 ) {
     let Some(JumpToSection(section)) = jumps.read().last().copied() else {
         return;
     };
-    if !panels.emoji_picker {
+    let (true, Some(client)) = (panels.emoji_picker, client) else {
         return;
-    }
+    };
     if !picker.query.is_empty() {
         for mut field in &mut fields {
             field.clear();
         }
-        picker.show("", &recent.emoji());
+        picker.show("", &client.core().emoji(""));
     }
     if !picker.jump_to(section) {
         tracing::debug!(?section, "no such section in the picker");
@@ -488,7 +447,7 @@ fn pick(
     mut input: ResMut<InputFocus>,
     mut fields: Query<&mut EditableText, With<EmojiSearchField>>,
     mut toggles: MessageWriter<ToggleReactionRequested>,
-    mut recent: ResMut<RecentEmoji>,
+    client: Option<Res<ClientHandle>>,
 ) {
     let Some(PickEmoji(index)) = picks.read().last().copied() else {
         return;
@@ -498,12 +457,14 @@ fn pick(
         tracing::warn!(index, "emoji pick with no message or no such result");
         return;
     };
-    tracing::info!(event_id = %target.event_id, emoji = emoji.name(), "reacting from the picker");
-    recent.remember(emoji.as_str());
+    tracing::info!(event_id = %target.event_id, emoji = emoji.name, "reacting from the picker");
+    if let Some(client) = client {
+        client.core().emoji_used(emoji.glyph);
+    }
     toggles.write(ToggleReactionRequested {
         room_id: target.room_id,
         event_id: target.event_id,
-        key: emoji.as_str().to_owned(),
+        key: emoji.glyph.to_owned(),
     });
     close(
         &mut picker,
@@ -516,59 +477,60 @@ fn pick(
 
 #[cfg(test)]
 mod tests {
+    use photon_api::emoji::EmojiRun;
+
     use super::*;
 
-    fn glyphs(query: &str) -> Vec<&'static str> {
-        search(query).into_iter().map(Emoji::as_str).collect()
+    fn cell(glyph: &'static str, category: Section) -> EmojiCell {
+        EmojiCell {
+            glyph,
+            name: "x",
+            shortcode: None,
+            category,
+        }
     }
 
-    #[test]
-    fn an_empty_search_is_every_emoji_without_skin_tones() {
-        let all = search("  ");
-        assert_eq!(all.len(), emojis::iter().count());
-        assert!(all.len() > 1500, "only {} emoji", all.len());
-        assert_eq!(all.first().map(|emoji| emoji.as_str()), Some("😀"));
+    /// A list shaped like the core's: `recent` rockets, then 30 emoji in each category (200
+    /// flags). The
+    /// emoji themselves are the core's to test.
+    fn browsed(recent: usize) -> EmojiVm {
+        let mut results = vec![cell("🚀", Section::Travel); recent];
+        let mut runs = vec![EmojiRun {
+            section: Section::Recent,
+            start: 0,
+            len: recent,
+        }];
+        for section in Section::TABS.into_iter().skip(1) {
+            // Flags is long, as Unicode's is, so its jump can put it on top.
+            let len = if section == Section::Flags { 200 } else { 30 };
+            runs.push(EmojiRun {
+                section,
+                start: results.len(),
+                len,
+            });
+            results.extend(std::iter::repeat_n(cell("🙂", section), len));
+        }
+        EmojiVm {
+            results: results.into(),
+            runs: runs.into(),
+        }
     }
 
-    #[test]
-    fn a_search_matches_names_and_shortcodes_with_word_starts_first() {
-        let hearts = glyphs("heart");
-        assert!(hearts.contains(&"❤️"), "{hearts:?}");
-        assert!(hearts.contains(&"💔"), "{hearts:?}");
-        assert!(glyphs(":thumbsup:").contains(&"👍"));
-        assert!(glyphs("THUMBS up").contains(&"👍"));
-        let faces = glyphs("smil");
-        assert!(faces.contains(&"😀") || faces.contains(&"😊"), "{faces:?}");
-        let cat = search("cat");
-        let first_late = cat
-            .iter()
-            .position(|emoji| {
-                !emoji
-                    .name()
-                    .split(|c: char| !c.is_alphanumeric())
-                    .chain(emoji.shortcodes())
-                    .any(|word| word.to_lowercase().starts_with("cat"))
-            })
-            .unwrap_or(cat.len());
-        assert!(
-            cat.iter().skip(first_late).all(|emoji| !emoji
-                .name()
-                .split(|c: char| !c.is_alphanumeric())
-                .chain(emoji.shortcodes())
-                .any(|word| word.to_lowercase().starts_with("cat"))),
-            "word-start matches come first"
-        );
-        assert!(glyphs("no such emoji anywhere").is_empty());
-    }
-
-    #[test]
-    fn an_emoji_typed_as_the_search_is_that_emoji() {
-        assert_eq!(glyphs("🎉"), ["🎉"]);
+    fn matched() -> EmojiVm {
+        EmojiVm {
+            results: [cell("🚀", Section::Travel)].into(),
+            runs: [EmojiRun {
+                section: Section::Matches,
+                start: 0,
+                len: 1,
+            }]
+            .into(),
+        }
     }
 
     fn browsing() -> EmojiPicker {
         let mut picker = EmojiPicker::default();
-        picker.show("", &[]);
+        picker.show("", &browsed(0));
         picker
     }
 
@@ -587,31 +549,29 @@ mod tests {
     #[test]
     fn browsing_shows_every_category_under_a_header() {
         let picker = browsing();
-        assert_eq!(picker.results.len(), emojis::iter().count());
+        assert_eq!(picker.results.len(), 8 * 30 + 200);
         assert_eq!(
             picker.grid.spans.len(),
             9,
             "no recent section when there are none"
         );
+        assert_eq!(picker.recent, 0);
         assert_eq!(picker.grid.rows.first(), Some(&grid::Row::Header(0)));
-        assert_eq!(
-            picker.current_section(),
-            Some(Section::Category(emojis::Group::SmileysAndEmotion))
-        );
+        assert_eq!(picker.current_section(), Some(Section::Smileys));
     }
 
     #[test]
     fn recent_emoji_come_first_and_a_search_leaves_them_out() {
-        let rocket = emojis::get("🚀");
-        assert!(rocket.is_some());
-        let Some(rocket) = rocket else { return };
         let mut picker = EmojiPicker::default();
-        picker.show("", &[rocket]);
+        picker.show("", &browsed(1));
         assert_eq!(picker.current_section(), Some(Section::Recent));
-        assert_eq!(picker.highlighted(), Some(rocket));
-        picker.show("rocket", &[rocket]);
-        assert_eq!(picker.results, [rocket]);
+        assert_eq!(picker.recent, 1);
+        assert_eq!(picker.highlighted().map(|cell| cell.glyph), Some("🚀"));
+        picker.show("rocket", &matched());
+        let found: Vec<_> = picker.results.iter().map(|cell| cell.glyph).collect();
+        assert_eq!(found, ["🚀"]);
         assert_eq!(picker.current_section(), Some(Section::Matches));
+        assert_eq!(picker.recent, 1, "a search keeps the recent tab");
     }
 
     #[test]
@@ -633,25 +593,17 @@ mod tests {
     #[test]
     fn a_jump_puts_the_section_on_top_and_highlights_its_first_emoji() {
         let mut picker = browsing();
-        let food = Section::Category(emojis::Group::FoodAndDrink);
-        assert!(picker.jump_to(food));
-        assert_eq!(picker.current_section(), Some(food));
+        assert!(picker.jump_to(Section::Food));
+        assert_eq!(picker.current_section(), Some(Section::Food));
         assert_eq!(
-            picker.highlighted().map(Emoji::group),
-            Some(emojis::Group::FoodAndDrink)
+            picker.highlighted().map(|cell| cell.category),
+            Some(Section::Food)
         );
-        assert_eq!(
-            picker.section_beside(1),
-            Some(Section::Category(emojis::Group::TravelAndPlaces))
-        );
+        assert_eq!(picker.section_beside(1), Some(Section::Travel));
         assert!(!picker.jump_to(Section::Recent), "none yet");
-        let flags = Section::Category(emojis::Group::Flags);
-        assert!(picker.jump_to(flags));
-        assert_eq!(picker.current_section(), Some(flags));
+        assert!(picker.jump_to(Section::Flags));
+        assert_eq!(picker.current_section(), Some(Section::Flags));
         assert_eq!(picker.section_beside(1), None);
-        assert_eq!(
-            picker.section_beside(-1),
-            Some(Section::Category(emojis::Group::Symbols))
-        );
+        assert_eq!(picker.section_beside(-1), Some(Section::Symbols));
     }
 }

@@ -36,17 +36,17 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | # | Feature | Bevy module | Contract | iced | Task |
 |---|---------|-------------|----------|------|------|
 | 10 | Room list with names, order and unread badges | `ui/room_list` | API | done | – |
-| 11 | Mention counts and lit mentions | `ui/room_list` | API | part (no lit style) | T030 |
-| 12 | Room avatars | `ui/avatars` | Helper (`avatars`) + Port (media) | – | T014, T030 |
-| 13 | Who is in a room's call, on its row | `ui/room_list` | API (`RoomRow::call`) | – | T030 |
+| 11 | Mention counts and lit mentions | `ui/room_list` | API | done | T030 |
+| 12 | Room avatars | `ui/avatars` | Helper (`avatars`) + Port (media) | part (initial disc; pictures after T044) | T014, T030 |
+| 13 | Who is in a room's call, on its row | `ui/room_list` | API (`RoomRow::call`) | done | T030 |
 | 14 | Spaces rail with badges | `ui/room_list` | API (`NavigationApi`) | – | T015, T031 |
 | 15 | Room switcher card (Ctrl+K) | `ui/room_switcher` | API (`NavigationApi::switcher`) | – | T015, T032 |
 | 16 | Next and previous room keys | `ui/keymap` | API (`NavigationApi::step_room`) | – | T015, T032 |
 | 17 | Accept or decline an invite | `ui/invite` | API | – | T033 |
 | 18 | Create a room dialog | `ui/create_room` | API | – | T033 |
 | 19 | Start a DM dialog | `ui/start_dm` | API | – | T033 |
-| 20 | Resize panels, hide the room list | `ui/panel_sizes` | Bevy | – | T061 |
-| 21 | Narrow and portrait layouts, rooms drawer | `ui/layout`, `ui/fit` | Bevy | – | T061 |
+| 20 | Resize panels, hide the room list | `ui/panel_sizes` | Bevy | done | T061 |
+| 21 | Narrow and portrait layouts, rooms drawer | `ui/layout`, `ui/fit` | Bevy | done | T061 |
 
 ## Timeline
 
@@ -63,7 +63,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 30 | Who is typing | `ui/typing` | API | – | T034 |
 | 31 | Arrival rise and channel-switch fade | `ui/timeline/arrive` | Bevy | – | look pass T093 (not in parity) |
 | 32 | Mention highlight in messages | `ui/timeline` | API (`mentions_me`) | – | T034 |
-| 33 | Quoted reply line | `ui/reply` | API (`quote`) + Helper (`reply_label`) | – | T016, T035 |
+| 33 | Quoted reply line | `ui/reply` | API (`quote`, `DraftsApi::reply_to`) | – | T016, T035 |
 | 34 | Reaction chips, press to toggle | `ui/timeline` | API | done | T035 |
 | 35 | Edited mark | `ui/timeline` | API (`edited`) | – | T034 |
 | 36 | Sender avatars | `ui/avatars` | Helper + Port | – | T014, T034 |
@@ -84,7 +84,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 46 | Reply to a message | `ui/reply` | API (`in_reply_to`) | done | T035 |
 | 47 | Edit a message (and Up edits the last one) | `ui/edit` | API (`edit` + `CanEdit`) | done | T018, T040 |
 | 48 | Delete a message, after asking | `ui/delete` | API (`redact` + `CanRedact`) | done | T040 |
-| 49 | Emoji picker with search, sections, recent | `ui/emoji_picker` | Helper (`recent_emoji`) + Bevy (grid) | – | T019, T041 |
+| 49 | Emoji picker with search, sections, recent | `ui/emoji_picker` | API (`EmojiApi`) + Bevy (grid) | – | T019, T041 |
 | 50 | Typing notices sent | `ui/typing` | API | done | T038 |
 | 51 | Threads: open, read, answer | `client_bridge` (thread) | API (`thread`, `open_thread`, `close_thread`) | done | T018, T042 |
 | 52 | Attach a file (file chooser) | `ui/attach` | Port (`send_file`) + Platform (portal) | – | T018, T020, T043 |
@@ -110,10 +110,10 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 67 | "X is sharing, Watch" prompt | `share/panel` | API (`SharePromptVm`) | – | T056 |
 | 68 | Share a screen or window (portal) | `share/*` | API + `photon-native` | – | T056 |
 | 69 | Share audio and follow the active tab | `ui/call_bar` | API | – | T056 |
-| 70 | Share from OBS (WHIP) | `obs/*` | API + Helper (`obs`) + Platform | – | T023, T057 |
+| 70 | Share from OBS (WHIP) | `obs/*` | API (`CallVm::obs_endpoint`) + `photon-native::obs` | part (drawn over the fake; the real provider comes with T029's wiring) | T023, T057 |
 | 71 | What's-being-shared indicator | `share/indicator` | API (`ShareVm`) | – | T056 |
-| 72 | Notice for media that cannot be shown | `call/unsupported` | Bevy | – | T024, T053 |
-| 73 | Call presence for the open room | `call/presence` | Helper (`call`) | – | T024, T051 |
+| 72 | Notice for media that cannot be shown | `call/unsupported` | API (`CallVm::unsupported`, T024) | – | T024, T053 |
+| 73 | Call presence for the open room | `call/presence` | API (`CallVm::presence`, T024) | – | T024, T051 |
 
 ## Watch party
 
