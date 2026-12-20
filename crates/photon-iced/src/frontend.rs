@@ -25,6 +25,7 @@ use crate::dialogs::DialogsArea;
 use crate::encryption::EncryptionArea;
 use crate::layout::{self, Areas};
 use crate::mentions::MentionPicker;
+use crate::panels::PanelsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
@@ -60,6 +61,7 @@ pub struct IcedFrontend {
     members: Unbuilt,
     /// The composer's @mention list; part of the composer, so no area of its own.
     mentions: MentionPicker,
+    panels: PanelsArea,
 }
 
 impl IcedFrontend {
@@ -84,6 +86,7 @@ impl IcedFrontend {
             profile: ProfileArea::default(),
             members: Unbuilt::default(),
             mentions: MentionPicker::default(),
+            panels: PanelsArea::default(),
             open_room: None,
         }
     }
@@ -169,6 +172,7 @@ impl IcedFrontend {
             ]
             .spacing(8)
             .boxed(),
+            placed: self.panels.place(self.call.held()),
             settings: if card.is_some() {
                 iced::widget::Space::new().boxed()
             } else {
@@ -299,6 +303,23 @@ impl IcedFrontend {
         &mut self.call
     }
 
+    /// The panel sizes and the rooms drawer, for their own messages.
+    pub const fn panels_area(&mut self) -> &mut PanelsArea {
+        &mut self.panels
+    }
+
+    /// The panel sizes and the rooms drawer.
+    #[must_use]
+    pub const fn panels(&self) -> &PanelsArea {
+        &self.panels
+    }
+
+    /// Apply a panels message, with the call as it stands.
+    pub fn panels_update(&mut self, message: crate::panels::PanelMsg) {
+        let held = self.call.held();
+        self.panels.update(message, held);
+    }
+
     /// The sign-in area, for the form's own messages.
     pub const fn sign_in_area(&mut self) -> &mut SignInArea {
         &mut self.sign_in
@@ -388,6 +409,8 @@ impl Frontend for IcedFrontend {
             UserAction::Delete => control("timeline.delete"),
             // A message's "N replies", which opens its thread.
             UserAction::OpenThread => control("timeline.thread"),
+            // The button above the timeline: hides or shows the list, or opens the drawer.
+            UserAction::ToggleRoomList => control("room_list.toggle"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
             UserAction::JoinOrLeaveCall => control("call_bar.join_leave"),
@@ -408,7 +431,6 @@ impl Frontend for IcedFrontend {
             | UserAction::NextUnreadRoom
             | UserAction::PreviousUnreadRoom
             | UserAction::OpenSwitcher
-            | UserAction::ToggleRoomList
             | UserAction::CreateRoom
             | UserAction::StartDm
             | UserAction::AcceptInvite
@@ -450,6 +472,7 @@ mod tests {
                 "SignInSso",
                 "CancelSignIn",
                 "OpenRoom",
+                "ToggleRoomList",
                 "EditDraft",
                 "Send",
                 "Reply",
