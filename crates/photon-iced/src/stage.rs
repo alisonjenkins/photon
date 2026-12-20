@@ -14,9 +14,11 @@ use iced::{Element, Length};
 use photon_api::calls::{ParticipantRow, SpeakingLook};
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::parts::{TileKind, TileVm};
+use photon_api::share_zoom::ShareZoom;
 use photon_api::{UserId, Volume};
 
 use crate::focusable_button::focusable_button;
+use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
 use crate::tile::VideoTile;
 use crate::tile_chrome::{TILE_HEIGHT, TileChrome, fallback_name};
 use crate::video::VideoFrames;
@@ -46,7 +48,8 @@ impl Slot {
 }
 
 /// What the stage reacts to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+// Not `Eq`: a wheel move carries a pointer position.
+#[derive(Debug, Clone, PartialEq)]
 pub enum StageMsg {
     /// A tile was clicked: show it large, or back in the grid when it already is.
     Focus(Slot),
@@ -56,6 +59,8 @@ pub enum StageMsg {
     SetVolume(UserId, u8),
     /// Silence this person for the user alone, or play them again.
     ToggleMute(UserId),
+    /// Zoom into, pan or fit this screen's picture.
+    Zoom(FrameTarget, ZoomMsg),
 }
 
 /// A volume for the core to apply to one person.
@@ -88,6 +93,8 @@ pub struct Stage {
     menu: Option<UserId>,
     levels: HashMap<UserId, Level>,
     look: SpeakingLook,
+    /// How far each zoomed screen is zoomed; a screen not here shows all of its picture.
+    zooms: HashMap<FrameTarget, ShareZoom>,
     /// Behind a cell because drawing remembers who spoke last.
     last_speaker: RefCell<Option<Slot>>,
 }
@@ -124,7 +131,37 @@ impl Stage {
                 level.muted = !level.muted;
                 Some(change(user, *level))
             }
+            StageMsg::Zoom(target, step) => {
+                let zoomed = step.apply(&self.zoom_of(&target));
+                if zoomed == ShareZoom::FIT {
+                    self.zooms.remove(&target);
+                } else {
+                    tracing::debug!(scale = zoomed.scale, "share zoom");
+                    self.zooms.insert(target, zoomed);
+                }
+                None
+            }
         }
+    }
+
+    /// How far `target`'s picture is zoomed.
+    #[must_use]
+    pub fn zoom_of(&self, target: &FrameTarget) -> ShareZoom {
+        self.zooms.get(target).copied().unwrap_or(ShareZoom::FIT)
+    }
+
+    /// The screen the keys and the zoom bar act on: the focused one, or else the only one.
+    #[must_use]
+    pub fn zoomable(&self, slots: &[Slot], people: &[ParticipantRow]) -> Option<FrameTarget> {
+        let screen = |slot: &Slot| match slot {
+            Slot::Video(target) if target.track == VideoTrack::Screen => Some(target.clone()),
+            _ => None,
+        };
+        if let Some(focus) = self.shown_focus(slots, people) {
+            return screen(&focus);
+        }
+        let mut screens = slots.iter().filter_map(screen);
+        screens.next().filter(|_| screens.next().is_none())
     }
 
     /// How loud `user` plays for this user, and whether muted for them.
@@ -267,7 +304,8 @@ impl Stage {
             return Space::new().boxed();
         }
         let focus = self.shown_focus(&slots, people);
-        let tile = |slot: &Slot| self.tile(slot, people, frames);
+        let zoomable = self.zoomable(&slots, people);
+        let tile = |slot: &Slot| self.tile(slot, people, frames, zoomable.as_ref());
         if let Some(focus) = focus {
             let strip = column(slots.iter().filter(|slot| **slot != focus).map(tile))
                 .spacing(8)
@@ -291,21 +329,40 @@ impl Stage {
         slot: &Slot,
         people: &[ParticipantRow],
         frames: &'a VideoFrames,
+        zoomable: Option<&FrameTarget>,
     ) -> Element<'a, StageMsg> {
         let tile = tile_vm(slot, people);
         let picture: Option<Element<'a, StageMsg>> = match slot {
             Slot::Video(target) => frames.picture(target).map(|picture| {
-                shader(VideoTile::new(target.clone(), picture.clone()))
-                    .width(Length::Fill)
-                    .height(TILE_HEIGHT)
-                    .boxed()
+                let video = VideoTile::new(target.clone(), picture.clone());
+                if target.track == VideoTrack::Screen {
+                    let zoomed = ZoomableTile::new(
+                        video,
+                        target.clone(),
+                        self.zoom_of(target),
+                        (picture.width, picture.height),
+                    );
+                    shader(zoomed)
+                        .width(Length::Fill)
+                        .height(TILE_HEIGHT)
+                        .boxed()
+                } else {
+                    shader(video)
+                        .width(Length::Fill)
+                        .height(TILE_HEIGHT)
+                        .boxed()
+                }
             }),
             Slot::Person(_) => None,
         };
         let face = TileChrome::of(&tile).into_view(self.look, picture);
-        let mut cell = column![focusable_button(face, StageMsg::Focus(slot.clone()))]
-            .spacing(4)
-            .width(Length::Fill);
+        let mut cell = column![].spacing(4).width(Length::Fill);
+        if let Some(target) =
+            zoomable.filter(|target| matches!(slot, Slot::Video(t) if &t == target))
+        {
+            cell = cell.push(share_zoom::bar(target, &self.zoom_of(target)));
+        }
+        cell = cell.push(focusable_button(face, StageMsg::Focus(slot.clone())).boxed());
         let user = slot.user();
         // Only other people have a volume; the local preview is not in the call's list.
         if people.iter().any(|person| &person.user == user) {

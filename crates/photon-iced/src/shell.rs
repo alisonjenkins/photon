@@ -70,6 +70,8 @@ use crate::panels::PanelMsg;
 use crate::profile::ProfileMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
+use crate::share_zoom::ZoomMsg;
+use crate::share_zoom::zoom_key;
 use crate::sign_in::Field;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
@@ -80,8 +82,10 @@ use crate::vault_gate::GateMsg;
 
 mod members;
 mod refresh;
+mod zoom;
 
 use refresh::Shown;
+use zoom::zoom_key_pressed;
 
 /// What the shell reacts to.
 ///
@@ -177,6 +181,10 @@ pub enum Message {
         failed: &'static str,
         result: Result<(), TimelineError>,
     },
+    /// A zoom key (Ctrl+=, Ctrl+−, Ctrl+0), before the shell knows whether a text field has it.
+    ZoomKey(ZoomMsg),
+    /// A zoom key no text field has: zoom the watched screen.
+    ZoomWatched(ZoomMsg),
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -456,6 +464,8 @@ impl<C: PhotonCore> Shell<C> {
             Message::SubmitSso => self.submit_sso(),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
+            Message::ZoomKey(step) => zoom_key_pressed(step),
+            Message::ZoomWatched(step) => self.zoom_watched(step),
         }
     }
 
@@ -1380,6 +1390,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(panels::toggle_key),
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
+            iced::keyboard::listen().filter_map(zoom_key),
         ])
     }
 
