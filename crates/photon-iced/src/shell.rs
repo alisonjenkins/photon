@@ -30,7 +30,7 @@ use crate::IcedFrontend;
 use crate::alerts::Alerts;
 use crate::call_bar::CallBarMsg;
 use crate::cards::{self, CardsMsg};
-use crate::composer::{self, ComposerMsg, Editing, Reply};
+use crate::composer::{self, ComposerMsg, Editing};
 use crate::device_picker::DevicePickerMsg;
 use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
@@ -798,7 +798,11 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Edit(action) => self.edit_composer(action),
             ComposerMsg::Send => self.send_composer(),
             ComposerMsg::CancelReply => {
-                self.gui.composer_area().cancel_reply();
+                if let Some(draft) = self.gui.composer_area().draft().cloned() {
+                    tracing::info!("cancelling the reply");
+                    self.core.cancel_reply(&draft);
+                    self.gui.composer_area().show_reply(None);
+                }
                 Task::none()
             }
             ComposerMsg::EditLast => match self.gui.timeline_area().last_editable() {
@@ -844,7 +848,10 @@ impl<C: PhotonCore> Shell<C> {
                         if *self.core.draft(&draft).text == *text {
                             self.core.clear_draft(&draft);
                         }
-                        self.gui.composer_area().reply_sent(&draft, reply.as_ref());
+                        if let Some(answered) = &reply {
+                            self.core.reply_sent(&draft, answered);
+                            self.show_reply_of(&draft);
+                        }
                     }
                     Err(error) => tracing::warn!(%error, "message not sent"),
                 }
@@ -892,6 +899,10 @@ impl<C: PhotonCore> Shell<C> {
             cap,
             preview: composer::preview(body),
         };
+        // An edit replaces the reply, in the core too.
+        if let Some(draft) = self.gui.composer_area().draft().cloned() {
+            self.core.cancel_reply(&draft);
+        }
         let edits = self.gui.composer_area().start_edit(editing, body);
         self.apply_draft_edits(edits);
         Task::batch([
@@ -940,15 +951,11 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         let text = self.core.draft(&draft).text;
+        // The core fills in the message the draft answers.
         let Some(mut message) = self.core.outgoing(&draft) else {
             return Task::none();
         };
-        let reply = self
-            .gui
-            .composer_area()
-            .reply()
-            .map(|reply| reply.event.clone());
-        message.in_reply_to.clone_from(&reply);
+        let reply = message.in_reply_to.clone();
         message.thread_root = self.gui.timeline_area().thread_root().cloned();
         tracing::info!(mentions = message.mentions.len(), "sending a message");
         self.gui.composer_area().sending();
@@ -980,9 +987,13 @@ impl<C: PhotonCore> Shell<C> {
     fn timeline_message(&mut self, message: TimelineMsg) -> Task<Message> {
         let (event, key) = match self.gui.timeline_area().update(message) {
             None => return Task::none(),
-            Some(TimelineRequest::Reply { event, sender }) => {
+            Some(TimelineRequest::Reply { event, .. }) => {
+                let Some(draft) = self.gui.composer_area().draft().cloned() else {
+                    return Task::none();
+                };
                 tracing::info!("replying to a message");
-                self.gui.composer_area().reply_to(Reply { event, sender });
+                let reply = self.core.reply_to(&draft, &event);
+                self.gui.composer_area().show_reply(reply);
                 return iced::widget::operation::focus(composer::FIELD_ID);
             }
             Some(TimelineRequest::Edit { event, body, cap }) => {
@@ -1548,6 +1559,15 @@ impl<C: PhotonCore> Shell<C> {
         let composer = self.gui.composer_area();
         if composer.draft() != Some(&id) {
             composer.point_at(&id, &self.core.draft(&id));
+            self.show_reply_of(&id);
+        }
+    }
+
+    /// Show the message draft `id` answers, as the core keeps it, when `id` is shown.
+    fn show_reply_of(&mut self, id: &DraftId) {
+        if self.gui.composer_area().draft() == Some(id) {
+            let reply = self.core.reply(id);
+            self.gui.composer_area().show_reply(reply);
         }
     }
 }
