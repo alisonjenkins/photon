@@ -342,6 +342,34 @@ mod tests {
     }
 
     #[test]
+    fn the_live_dot_is_a_round_success_coloured_mark() {
+        let theme = Theme::Light;
+        let style = live_dot(&theme);
+        assert_eq!(
+            style.background,
+            Some(Background::Color(theme.palette().success.base.color))
+        );
+        assert_eq!(style.border, Border::default().rounded(LIVE_DOT / 2.0));
+    }
+
+    #[test]
+    fn the_pill_is_rounded_and_takes_the_danger_colour_for_a_mention() {
+        let theme = Theme::Light;
+        let palette = theme.palette();
+        let quiet = pill_style(&theme, false);
+        let lit = pill_style(&theme, true);
+        assert_eq!(
+            quiet.background,
+            Some(Background::Color(palette.primary.base.color))
+        );
+        assert_eq!(
+            lit.background,
+            Some(Background::Color(palette.danger.base.color))
+        );
+        assert_eq!(lit.border, Border::default().rounded(8.0));
+    }
+
+    #[test]
     fn a_mention_lights_the_pill() {
         let mut pieces = RowPieces::default();
         RoomRow {
