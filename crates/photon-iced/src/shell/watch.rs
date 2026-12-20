@@ -2,11 +2,13 @@
 
 use iced::Subscription;
 use iced::Task;
+use iced::time::Instant;
 use photon_api::PhotonCore;
 
 use super::Message;
 use super::Shell;
 use crate::watch;
+use crate::watch::CardClock;
 use crate::watch::WatchMsg;
 
 impl<C: PhotonCore> Shell<C> {
@@ -30,6 +32,15 @@ impl<C: PhotonCore> Shell<C> {
         if !self.gui.watch.watching() {
             return Subscription::none();
         }
-        iced::keyboard::listen().filter_map(watch::fold_key)
+        let clock = match self.gui.watch.card_clock(Instant::now()) {
+            Some(CardClock::Frames) => {
+                iced::window::frames().map(|at| Message::Watch(WatchMsg::Frame(at)))
+            }
+            Some(CardClock::After(wait)) => {
+                iced::time::every(wait).map(|at| Message::Watch(WatchMsg::Frame(at)))
+            }
+            None => Subscription::none(),
+        };
+        Subscription::batch([iced::keyboard::listen().filter_map(watch::fold_key), clock])
     }
 }

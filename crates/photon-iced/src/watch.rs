@@ -2,30 +2,96 @@
 //!
 //! As Bevy's `chat_fold` has it, while a screen fills the stage the chat folds away, and a pill
 //! at the stage's top right (or Ctrl+.) shows it again. The choice holds across watch parties
-//! until the app closes.
+//! until the app closes. While it is folded each new message from someone else shows as a card
+//! at the stage's bottom left for a few seconds, as Bevy's `chat_cards`; pressing a card shows
+//! the chat.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
 
 use iced::Widget as _;
-use iced::widget::{container, stack, text};
-use iced::{Element, Fill};
+use iced::time::Instant;
+use iced::widget::{button, column, container, stack, text};
+use iced::{Color, Element, Fill};
+use photon_api::RoomId;
+use photon_api::UserId;
+use photon_api::timeline::{RowKind, TimelineRow, TimelineVm};
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
 
 /// How far the pill sits in from the stage's edges, as Bevy's `PILL_INSET`.
 const PILL_INSET: f32 = 16.0;
+/// The most cards shown at once.
+const MAX_CARDS: usize = 3;
+/// How long a card shows, fade included.
+const CARD_FOR: Duration = Duration::from_secs(8);
+/// How long the fade at the end takes.
+const FADE_FOR: Duration = Duration::from_millis(600);
+/// How long after it arrives a card starts to fade.
+const FADE_STARTS: Duration = CARD_FOR.saturating_sub(FADE_FOR);
+/// The longest body a card shows before it is cut short.
+const BODY_CHARS: usize = 140;
+const CARD_WIDTH: f32 = 300.0;
+const CARD_INSET: f32 = 16.0;
+/// How opaque a card's fill is before it fades.
+const CARD_ALPHA: f32 = 0.62;
 
 /// What the watch party reacts to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WatchMsg {
+    /// A frame or a clock tick while cards show: drop the cards that faded out.
+    Frame(Instant),
+    /// A card was pressed: show the chat.
+    ShowChat,
     /// The pill or Ctrl+.: fold the chat away, or show it.
     ToggleChat,
+}
+
+/// One new message on a card.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MessageCard {
+    id: Arc<str>,
+    sender: Arc<str>,
+    body: String,
+}
+
+// By hand: message text stays out of logs.
+impl std::fmt::Debug for MessageCard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MessageCard")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The messages already seen in the open room, so only new ones make cards.
+#[derive(Debug, Default)]
+struct Seen {
+    room: Option<RoomId>,
+    ids: HashSet<Arc<str>>,
+}
+
+/// What the cards need from the clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardClock {
+    /// A card is fading: every frame.
+    Frames,
+    /// The next fade starts after this long.
+    After(Duration),
 }
 
 /// The watch party's state: whether a screen is watched and whether the user folded the chat.
 #[derive(Debug)]
 pub struct WatchArea {
+    /// The cards shown now, oldest first, with when each arrived.
+    cards: Vec<(MessageCard, Instant)>,
     /// The user's choice; it only takes effect while [`Self::watching`].
     folded: bool,
+    /// The time the cards were last drawn for.
+    now: Instant,
+    seen: Seen,
     watching: bool,
 }
 
@@ -33,7 +99,10 @@ impl Default for WatchArea {
     /// A watch party starts with the chat folded, as in Bevy.
     fn default() -> Self {
         Self {
+            cards: Vec::new(),
             folded: true,
+            now: Instant::now(),
+            seen: Seen::default(),
             watching: false,
         }
     }
@@ -53,21 +122,88 @@ impl WatchArea {
     }
 
     /// Note whether a screen fills the stage; whether that changed.
-    pub const fn set_watching(&mut self, watching: bool) -> bool {
+    pub fn set_watching(&mut self, watching: bool) -> bool {
         let changed = self.watching != watching;
         self.watching = watching;
+        if !self.chat_folded() {
+            self.cards.clear();
+        }
         changed
     }
 
     /// Apply `message`. Outside a watch party there is no chat to fold.
     pub fn update(&mut self, message: WatchMsg) {
         match message {
-            WatchMsg::ToggleChat if self.watching => {
-                self.folded = !self.folded;
-                tracing::debug!(folded = self.folded, "watch party chat");
-            }
+            WatchMsg::Frame(now) => self.expire(now),
+            WatchMsg::ShowChat => self.folded = false,
+            WatchMsg::ToggleChat if self.watching => self.folded = !self.folded,
             WatchMsg::ToggleChat => {}
         }
+        if !self.chat_folded() {
+            self.cards.clear();
+        }
+        tracing::debug!(
+            folded = self.folded,
+            cards = self.cards.len(),
+            "watch party"
+        );
+    }
+
+    /// Note the rows of `timeline` not seen before, and while the chat is folded show the
+    /// messages among them from others than `me` as cards. A room seen for the first time is
+    /// history: it makes no cards.
+    pub fn arrived(&mut self, timeline: &TimelineVm, me: Option<&UserId>, now: Instant) {
+        let fresh_room = self.seen.room != timeline.room;
+        if fresh_room {
+            self.seen.room.clone_from(&timeline.room);
+            self.seen.ids.clear();
+        }
+        let folded = self.chat_folded();
+        let new: Vec<MessageCard> = timeline
+            .rows
+            .iter()
+            .filter(|row| self.seen.ids.insert(row.id.clone()))
+            .filter(|row| folded && !fresh_room && row.kind == RowKind::Message && !own(row, me))
+            .map(|row| MessageCard {
+                id: row.id.clone(),
+                sender: row.sender.clone(),
+                body: short(&row.body),
+            })
+            .collect();
+        if new.is_empty() {
+            return;
+        }
+        self.now = now;
+        self.cards.extend(new.into_iter().map(|card| (card, now)));
+        let over = self.cards.len().saturating_sub(MAX_CARDS);
+        self.cards.drain(..over);
+        tracing::debug!(cards = self.cards.len(), "watch party message cards");
+    }
+
+    /// Drop the cards that faded out by `now`.
+    fn expire(&mut self, now: Instant) {
+        self.now = now;
+        self.cards
+            .retain(|(_, arrived)| now.saturating_duration_since(*arrived) < CARD_FOR);
+    }
+
+    /// What the cards need from the clock at `now`; `None` with no cards.
+    #[must_use]
+    pub fn card_clock(&self, now: Instant) -> Option<CardClock> {
+        let soonest = self
+            .cards
+            .iter()
+            .map(|(_, arrived)| {
+                arrived
+                    .checked_add(FADE_STARTS)
+                    .map_or(Duration::ZERO, |fade| fade.saturating_duration_since(now))
+            })
+            .min()?;
+        Some(if soonest.is_zero() {
+            CardClock::Frames
+        } else {
+            CardClock::After(soonest)
+        })
     }
 
     /// `stage` with the watch party's controls over it while a screen is watched.
@@ -86,8 +222,65 @@ impl WatchArea {
             .height(Fill)
             .align_right(Fill)
             .align_top(Fill);
-        stack![stage, corner].boxed()
+        let cards = column(self.cards.iter().map(|(card, arrived)| {
+            card_view(card, opacity(self.now.saturating_duration_since(*arrived)))
+        }))
+        .spacing(8)
+        .width(CARD_WIDTH);
+        let bottom_left = container(cards)
+            .padding(CARD_INSET)
+            .width(Fill)
+            .height(Fill)
+            .align_left(Fill)
+            .align_bottom(Fill);
+        stack![stage, bottom_left, corner].boxed()
     }
+}
+
+/// One card, `alpha` of the way to whole.
+fn card_view(card: &MessageCard, alpha: f32) -> Element<'_, Message> {
+    let ink = Color {
+        a: alpha,
+        ..Color::WHITE
+    };
+    let body = column![
+        text(&*card.sender).size(12).color(ink),
+        text(&card.body).color(ink),
+    ]
+    .spacing(2);
+    focusable_button(body, Message::Watch(WatchMsg::ShowChat))
+        .width(Fill)
+        .style(move |_, _| button::Style {
+            background: Some(Color::from_rgba(0.0, 0.0, 0.0, CARD_ALPHA * alpha).into()),
+            text_color: ink,
+            border: iced::border::rounded(8),
+            ..button::Style::default()
+        })
+        .boxed()
+}
+
+/// Whether `row` is the user's own: sent by `me`, or still sending.
+fn own(row: &TimelineRow, me: Option<&UserId>) -> bool {
+    row.status.is_some() || me == Some(&row.sender_id)
+}
+
+/// `body` on one line, cut to [`BODY_CHARS`] with an ellipsis.
+#[must_use]
+pub fn short(body: &str) -> String {
+    let line = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= BODY_CHARS {
+        return line;
+    }
+    let mut cut: String = line.chars().take(BODY_CHARS).collect();
+    cut.push('\u{2026}');
+    cut
+}
+
+/// How opaque a card is `age` after it arrived: whole until its fade, then down to nothing.
+#[must_use]
+pub fn opacity(age: Duration) -> f32 {
+    let left = CARD_FOR.saturating_sub(age);
+    (left.as_secs_f32() / FADE_FOR.as_secs_f32()).clamp(0.0, 1.0)
 }
 
 /// The pill's words: what pressing it does.
@@ -146,6 +339,156 @@ mod tests {
         area.update(WatchMsg::ToggleChat);
         area.set_watching(true);
         assert!(area.chat_folded());
+    }
+
+    const HALF_FADE: Duration = Duration::from_millis(300);
+
+    fn after(start: Instant, wait: Duration) -> Instant {
+        start.checked_add(wait).unwrap_or(start)
+    }
+
+    fn row(id: &str, sender: &str, body: &str) -> TimelineRow {
+        TimelineRow {
+            id: Arc::from(id),
+            event_id: None,
+            sender: Arc::from(sender),
+            sender_id: UserId::new(format!("@{sender}:example.org")),
+            time: Arc::from("09:30"),
+            body: Arc::from(body),
+            status: None,
+            day: None,
+            thread: None,
+            quote: None,
+            reactions: Arc::from([]),
+            edited: false,
+            edit: None,
+            redact: None,
+            attachment: None,
+            kind: RowKind::Message,
+            mentions_me: false,
+            mentions: Arc::from([]),
+            links: Arc::from([]),
+        }
+    }
+
+    fn timeline(rows: Vec<TimelineRow>) -> TimelineVm {
+        TimelineVm {
+            room: Some(RoomId::new("!room:example.org")),
+            rows: Arc::from(rows),
+            ..TimelineVm::default()
+        }
+    }
+
+    fn watching() -> WatchArea {
+        let mut area = WatchArea::default();
+        area.set_watching(true);
+        area
+    }
+
+    fn senders(area: &WatchArea) -> Vec<&str> {
+        area.cards.iter().map(|(card, _)| &*card.sender).collect()
+    }
+
+    #[test]
+    fn only_new_messages_from_others_make_cards_and_history_makes_none() {
+        let me = UserId::new("@alice:example.org");
+        let now = Instant::now();
+        let mut area = watching();
+        area.arrived(&timeline(vec![row("1", "bob", "old")]), Some(&me), now);
+        assert!(area.cards.is_empty(), "history made a card");
+        let mut sending = row("4", "carol", "mine, sending");
+        sending.status = Some(photon_api::timeline::SendStatus::Sending);
+        let mut joined = row("5", "dave", "joined");
+        joined.kind = RowKind::State;
+        let rows = vec![
+            row("1", "bob", "old"),
+            row("2", "bob", "new"),
+            row("3", "alice", "mine"),
+            sending,
+            joined,
+        ];
+        area.arrived(&timeline(rows), Some(&me), now);
+        assert_eq!(senders(&area), ["bob"]);
+    }
+
+    #[test]
+    fn at_most_three_cards_show_and_the_oldest_goes_first() {
+        let now = Instant::now();
+        let mut area = watching();
+        area.arrived(&timeline(vec![]), None, now);
+        let rows = ["a", "b", "c", "d"].map(|name| row(name, name, "hi"));
+        area.arrived(&timeline(rows.to_vec()), None, now);
+        assert_eq!(senders(&area), ["b", "c", "d"]);
+    }
+
+    #[test]
+    fn no_cards_while_the_chat_shows_and_showing_it_clears_them() {
+        let now = Instant::now();
+        let mut area = watching();
+        area.arrived(&timeline(vec![]), None, now);
+        area.update(WatchMsg::ToggleChat);
+        area.arrived(&timeline(vec![row("1", "bob", "hi")]), None, now);
+        assert!(area.cards.is_empty(), "a card showed beside the chat");
+        area.update(WatchMsg::ToggleChat);
+        area.arrived(&timeline(vec![row("2", "bob", "hi")]), None, now);
+        assert_eq!(senders(&area), ["bob"]);
+        area.update(WatchMsg::ShowChat);
+        assert!(area.cards.is_empty());
+        assert!(!area.chat_folded());
+    }
+
+    #[test]
+    fn a_card_fades_at_the_end_and_goes_once_faded() {
+        let start = Instant::now();
+        let mut area = watching();
+        area.arrived(&timeline(vec![]), None, start);
+        area.arrived(&timeline(vec![row("1", "bob", "hi")]), None, start);
+        assert_eq!(area.card_clock(start), Some(CardClock::After(FADE_STARTS)));
+        let fading = after(start, FADE_STARTS + HALF_FADE);
+        assert_eq!(area.card_clock(fading), Some(CardClock::Frames));
+        area.update(WatchMsg::Frame(fading));
+        assert_eq!(area.cards.len(), 1);
+        area.update(WatchMsg::Frame(after(start, CARD_FOR)));
+        assert!(area.cards.is_empty());
+        assert_eq!(area.card_clock(after(start, CARD_FOR)), None);
+    }
+
+    #[test]
+    fn opacity_holds_then_falls_to_nothing() {
+        assert!((opacity(Duration::ZERO) - 1.0).abs() < f32::EPSILON);
+        let half = opacity(FADE_STARTS + HALF_FADE);
+        assert!((half - 0.5).abs() < 0.01, "{half}");
+        assert!(opacity(CARD_FOR).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_long_body_is_cut_to_one_short_line() {
+        assert_eq!(short("two\n  lines"), "two lines");
+        let cut = short(&"x".repeat(BODY_CHARS + 10));
+        assert_eq!(cut.chars().count(), BODY_CHARS + 1);
+        assert!(cut.ends_with('\u{2026}'));
+    }
+
+    #[test]
+    fn the_stage_shows_the_pill_and_each_card() {
+        let now = Instant::now();
+        let mut area = watching();
+        area.arrived(&timeline(vec![]), None, now);
+        area.arrived(&timeline(vec![row("1", "bob", "look at that")]), None, now);
+        let mut ui = iced_test::simulator(area.over_stage(iced::widget::Space::new().boxed()));
+        assert!(ui.find("Show chat").is_ok(), "no pill");
+        assert!(ui.find("bob").is_ok(), "no sender on the card");
+        assert!(ui.find("look at that").is_ok(), "no body on the card");
+    }
+
+    #[test]
+    fn a_card_never_prints_its_message() {
+        let card = MessageCard {
+            id: Arc::from("1"),
+            sender: Arc::from("bob"),
+            body: "secret plans".to_owned(),
+        };
+        assert!(!format!("{card:?}").contains("secret"));
     }
 
     #[test]

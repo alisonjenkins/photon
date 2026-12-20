@@ -5,6 +5,7 @@
 //! line to `refresh` and its own method, each at its sorted place, so lanes that add areas
 //! touch different lines.
 
+use iced::time::Instant;
 use photon_api::Frontend;
 use photon_api::PhotonCore;
 use photon_api::encryption::direct_person;
@@ -18,6 +19,7 @@ use photon_api::frontend::SignInView;
 use photon_api::frontend::TimelineView;
 use photon_api::rooms::RoomOpenState;
 
+use super::Held;
 use super::Shell;
 
 /// The view-model versions the GUI last showed, one per area; `None` before the first copy.
@@ -41,6 +43,8 @@ pub(super) struct Shown {
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
+    /// The timeline's version, for the watch party's message cards.
+    watch: Seen,
 }
 
 impl Shown {
@@ -220,8 +224,19 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    /// Whether a screen fills the stage, which follows the call and its pictures.
+    /// Whether a screen fills the stage, which follows the call and its pictures, and the new
+    /// messages it shows as cards while the chat is folded.
     fn show_watch(&mut self) {
         self.sync_watching();
+        let timeline = self.core.timeline();
+        if self.shown.watch.moved(timeline.version()) {
+            let me = match &self.session {
+                Held::SignedIn(session) => Some(&session.user().user_id),
+                Held::SignedOut(_) | Held::Lent => None,
+            };
+            self.gui
+                .watch
+                .arrived(&timeline.snapshot(), me, Instant::now());
+        }
     }
 }
