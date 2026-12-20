@@ -90,7 +90,7 @@ violations="$(
 # The source ratchet. Paths are relative to the workspace root, as scripts/core-imports.allow
 # lists them. A missing allowlist is an empty one.
 ratchet_crates=(photon-bevy photon-iced)
-wiring_files='main.rs assembly.rs platform.rs launch.rs test_account.rs runtime.rs'
+wiring_files='main.rs assembly.rs platform.rs launch.rs test_account.rs runtime.rs web.rs'
 names_core='photon_core|\bclient_port\b|\bClientPort(Error)?\b'
 allowlist="$root_dir/scripts/core-imports.allow"
 listed=""

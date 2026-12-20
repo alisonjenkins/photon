@@ -21,6 +21,7 @@ pub mod invite;
 pub mod launch;
 pub mod layout;
 pub mod media;
+pub mod members;
 pub mod mentions;
 pub mod panels;
 pub mod profile;

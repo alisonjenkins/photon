@@ -9280,12 +9280,14 @@ dependencies = [
  "elementium-keyring",
  "elementium-platform",
  "elementium-types",
+ "elementium-web",
  "iced",
  "iced_test",
  "image",
  "photon-api",
  "photon-core",
  "photon-native",
+ "photon-web",
  "serde",
  "serde_json",
  "tempfile",
@@ -9293,6 +9295,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "web-sys",
 ]
 
 [[package]]
