@@ -39,6 +39,7 @@ use crate::panels::{self, PanelMsg};
 use crate::profile::ProfileMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
+use crate::share_zoom::{ZoomMsg, typing_in_a_field, zoom_key};
 use crate::sign_in::Field;
 use crate::stage::{StageMsg, VolumeChange};
 use crate::timeline::{TimelineMsg, TimelineRequest};
@@ -124,6 +125,10 @@ pub enum Message {
     Stage(StageMsg),
     /// The window's size, the room list's handle, or the rooms drawer.
     Panels(PanelMsg),
+    /// A zoom key (Ctrl+=, Ctrl+−, Ctrl+0), before the shell knows whether a text field has it.
+    ZoomKey(ZoomMsg),
+    /// A zoom key no text field has: zoom the watched screen.
+    ZoomWatched(ZoomMsg),
     /// Something in the call bar.
     CallBar(CallBarMsg),
     /// Something on a share prompt.
@@ -510,6 +515,19 @@ impl<C: PhotonCore> Shell<C> {
             Message::CloseMembers => self.members_changed(true),
             Message::Profile(message) => self.edit_profile(message),
             Message::Stage(message) => self.stage(message),
+            Message::ZoomKey(step) => {
+                iced::advanced::widget::operate(typing_in_a_field()).then(move |typing| {
+                    if typing {
+                        Task::none()
+                    } else {
+                        Task::done(Message::ZoomWatched(step))
+                    }
+                })
+            }
+            Message::ZoomWatched(step) => {
+                self.gui.call_area().zoom_key(step);
+                Task::none()
+            }
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::RoomOpened(result) => {
@@ -1370,6 +1388,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(panels::toggle_key),
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
+            iced::keyboard::listen().filter_map(zoom_key),
         ])
     }
 
