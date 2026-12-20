@@ -312,14 +312,19 @@ mod tests {
             text: None,
             repeat: false,
         };
-        assert_eq!(
-            key(press(Named::ArrowDown, Modifiers::empty())),
-            Some(Message::Switcher(SwitcherMsg::Move(Move::Down)))
-        );
-        assert_eq!(
-            key(press(Named::Enter, Modifiers::empty())),
-            Some(Message::Switcher(SwitcherMsg::Enter))
-        );
+        for (named, message) in [
+            (Named::ArrowUp, SwitcherMsg::Move(Move::Up)),
+            (Named::ArrowDown, SwitcherMsg::Move(Move::Down)),
+            (Named::Home, SwitcherMsg::Move(Move::First)),
+            (Named::End, SwitcherMsg::Move(Move::Last)),
+            (Named::Enter, SwitcherMsg::Enter),
+        ] {
+            assert_eq!(
+                key(press(named, Modifiers::empty())),
+                Some(Message::Switcher(message)),
+                "{named:?}"
+            );
+        }
         assert_eq!(key(press(Named::ArrowDown, Modifiers::ALT)), None);
         assert_eq!(key(press(Named::Tab, Modifiers::empty())), None);
     }
