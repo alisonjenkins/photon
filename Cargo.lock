@@ -9250,17 +9250,20 @@ dependencies = [
  "elementium-keyring",
  "elementium-platform",
  "elementium-types",
+ "elementium-web",
  "iced",
  "iced_test",
  "photon-api",
  "photon-core",
  "photon-native",
+ "photon-web",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "web-sys",
 ]
 
 [[package]]
