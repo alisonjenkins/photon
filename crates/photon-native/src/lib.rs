@@ -13,6 +13,8 @@ pub mod files;
 
 #[cfg(target_os = "linux")]
 pub mod native_encoders;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod network;
 pub mod notify;
 #[cfg(target_os = "linux")]
 pub mod obs;

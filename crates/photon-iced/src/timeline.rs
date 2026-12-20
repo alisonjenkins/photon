@@ -262,7 +262,9 @@ impl TimelineArea {
         if self.thread_root().is_some() {
             return self.thread_view();
         }
-        let mut lines = Column::<Element<'_, Message>>::new().spacing(6);
+        let mut lines = Column::<Element<'_, Message>>::new()
+            .push(focusable_button(text("Members"), Message::OpenMembers).boxed())
+            .spacing(6);
         if vm.loading_older {
             lines = lines.push(text("Loading older messages…").boxed());
         } else if vm.older_failed {
@@ -493,7 +495,13 @@ impl RowParts for RowLines<'_> {
         self.push(text(quote.to_owned()).size(12).boxed());
     }
 
-    fn body(&mut self, body: &str, mentions: &[MentionSpan], _mentions_me: bool) {
+    fn body(
+        &mut self,
+        body: &str,
+        mentions: &[MentionSpan],
+        _links: &[photon_api::links::LinkSpan],
+        _mentions_me: bool,
+    ) {
         if self.kind != RowKind::Message {
             let time = self.time.as_deref().unwrap_or_default();
             let size = if self.kind == RowKind::Call { 14 } else { 12 };
@@ -661,6 +669,7 @@ mod tests {
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),
+            links: Arc::from([]),
         }
     }
 

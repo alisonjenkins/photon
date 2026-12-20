@@ -7,9 +7,11 @@
 
 use crate::calls::CallApi;
 use crate::drafts::DraftsApi;
+use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::keymap::KeymapApi;
+use crate::links::LinksApi;
 use crate::media::MediaApi;
 use crate::members::MembersApi;
 use crate::navigation::NavigationApi;
@@ -55,6 +57,8 @@ pub trait PhotonCore:
     + ProfilesApi
     + MembersApi
     + VaultApi
+    + LinksApi
+    + EmojiApi
     + SyncApi
 {
 }
@@ -78,6 +82,8 @@ impl<T> PhotonCore for T where
         + ProfilesApi
         + MembersApi
         + VaultApi
+        + LinksApi
+        + EmojiApi
         + SyncApi
 {
 }
@@ -141,6 +147,24 @@ mod tests {
         fn poll_sign_out(&self, _: std::time::Duration) -> crate::session::SignOutStep {
             crate::session::SignOutStep::Idle
         }
+    }
+    impl LinksApi for Fake {
+        fn classify_link(&self, _: &str) -> Option<crate::links::LinkGo> {
+            unimplemented!()
+        }
+        fn copy_permalink(
+            &self,
+            _: &RoomId,
+            _: &crate::EventId,
+        ) -> BoxFuture<Result<std::sync::Arc<str>, crate::links::PermalinkFailed>> {
+            unimplemented!()
+        }
+    }
+    impl EmojiApi for Fake {
+        fn emoji(&self, _: &str) -> crate::emoji::EmojiVm {
+            unimplemented!()
+        }
+        fn emoji_used(&self, _: &str) {}
     }
     impl RoomsApi for Fake {
         fn room_list(&self) -> &crate::ObservableList<RoomRow> {
@@ -405,6 +429,12 @@ mod tests {
             _: &crate::UserId,
             _: crate::Volume,
         ) {
+        }
+        fn watch(&self) -> &crate::Observable<crate::calls::WatchVm> {
+            unimplemented!()
+        }
+        fn watch_activity(&self, _: bool, _: bool, _: crate::Millis) -> Option<crate::Millis> {
+            unimplemented!()
         }
     }
     impl ShareApi for Fake {

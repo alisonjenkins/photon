@@ -7,8 +7,6 @@ crates/photon-bevy/src/call/mic_muted.rs
 crates/photon-bevy/src/call/mod.rs
 crates/photon-bevy/src/call/owner.rs
 crates/photon-bevy/src/call/picture.rs
-crates/photon-bevy/src/call/presence.rs
-crates/photon-bevy/src/call/presence_feed.rs
 crates/photon-bevy/src/call/remote.rs
 crates/photon-bevy/src/call/stage.rs
 crates/photon-bevy/src/call/tile_frames.rs
@@ -35,11 +33,8 @@ crates/photon-bevy/src/ui/call_bar.rs
 crates/photon-bevy/src/ui/composer.rs
 crates/photon-bevy/src/ui/device_picker.rs
 crates/photon-bevy/src/ui/device_picker/view.rs
-crates/photon-bevy/src/ui/emoji_picker/recent.rs
 crates/photon-bevy/src/ui/files.rs
 crates/photon-bevy/src/ui/image_viewer.rs
-crates/photon-bevy/src/ui/links.rs
-crates/photon-bevy/src/ui/links/systems.rs
 crates/photon-bevy/src/ui/media.rs
 crates/photon-bevy/src/ui/passphrase.rs
 crates/photon-bevy/src/ui/paste.rs
@@ -54,4 +49,3 @@ crates/photon-bevy/src/ui/timeline.rs
 crates/photon-bevy/src/ui/timeline/view.rs
 crates/photon-bevy/src/ui/timeline/view/unread.rs
 crates/photon-bevy/src/ui/verification.rs
-crates/photon-bevy/src/ui/watch_idle.rs

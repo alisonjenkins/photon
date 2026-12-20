@@ -9,7 +9,9 @@ use bevy::ui::{UiGlobalTransform, UiSystems};
 use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
 
 use super::{BODY_FONT, KeepFromBottom, MESSAGE_TEXT, TimelineRows, font, wrap_anywhere};
-use crate::ui::links::{CopyLinkRequested, JumpTarget, OpenLinkRequested, Segment, linkify};
+use photon_api::links::LinkSpan;
+
+use crate::ui::links::{CopyLinkRequested, JumpTarget, OpenLinkRequested};
 use crate::ui::text_select::SelectableText;
 use crate::ui::wheel_scroll::max_scroll;
 
@@ -52,9 +54,46 @@ impl Plugin for LinkViewPlugin {
     }
 }
 
-/// A message's text: one text block whose runs are the plain text and its links, in order, so
-/// the runs joined are the message's text exactly. Each link is underlined and pressable.
-pub(super) fn spawn_text_body(parent: &mut ChildSpawnerCommands, body: &str) -> Entity {
+/// One run of a message's text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Segment {
+    Text(String),
+    /// A link: the text as written, and the address it opens.
+    Link { text: String, href: String },
+}
+
+/// `body` cut at `links` into plain runs and links, in order, so the runs joined are `body`
+/// exactly. A span that does not lie on the text is left as plain text.
+fn segments(body: &str, links: &[LinkSpan]) -> Vec<Segment> {
+    let mut segments = Vec::new();
+    let mut at = 0;
+    for link in links {
+        let (Some(before), Some(text)) = (body.get(at..link.start), body.get(link.start..link.end))
+        else {
+            continue;
+        };
+        if !before.is_empty() {
+            segments.push(Segment::Text(before.to_owned()));
+        }
+        segments.push(Segment::Link {
+            text: text.to_owned(),
+            href: link.href.to_string(),
+        });
+        at = link.end;
+    }
+    if let Some(after) = body.get(at..).filter(|after| !after.is_empty()) {
+        segments.push(Segment::Text(after.to_owned()));
+    }
+    segments
+}
+
+/// A message's text: one text block whose runs are the plain text and its `links`, in order,
+/// so the runs joined are the message's text exactly. Each link is underlined and pressable.
+pub(super) fn spawn_text_body(
+    parent: &mut ChildSpawnerCommands,
+    body: &str,
+    links: &[LinkSpan],
+) -> Entity {
     let mut text = parent.spawn((
         Text::new(""),
         font(BODY_FONT),
@@ -63,7 +102,7 @@ pub(super) fn spawn_text_body(parent: &mut ChildSpawnerCommands, body: &str) -> 
         SelectableText,
     ));
     text.with_children(|runs| {
-        for segment in linkify(body) {
+        for segment in segments(body, links) {
             match segment {
                 Segment::Text(plain) => {
                     runs.spawn((
@@ -220,5 +259,43 @@ fn fade_highlight(
         }
         let alpha = HIGHLIGHT.alpha() * (highlight.left / HIGHLIGHT_SECONDS).min(1.0);
         fill.0 = HIGHLIGHT.with_alpha(alpha);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn span(start: usize, end: usize) -> LinkSpan {
+        LinkSpan {
+            start,
+            end,
+            href: "https://a.org".into(),
+        }
+    }
+
+    #[test]
+    fn the_runs_join_back_into_the_body() {
+        let body = "see a.org now";
+        assert_eq!(
+            segments(body, &[span(4, 9)]),
+            [
+                Segment::Text("see ".to_owned()),
+                Segment::Link {
+                    text: "a.org".to_owned(),
+                    href: "https://a.org".to_owned()
+                },
+                Segment::Text(" now".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_span_off_the_text_is_left_as_text() {
+        assert_eq!(
+            segments("héllo", &[span(1, 2), span(3, 40)]),
+            [Segment::Text("héllo".to_owned())]
+        );
+        assert_eq!(segments("", &[]), []);
     }
 }

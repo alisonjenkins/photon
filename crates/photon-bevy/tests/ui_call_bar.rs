@@ -8,13 +8,12 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use elementium_platform::AudioScope;
 use elementium_types::CorrelationId;
-use photon_api::calls::{CallStatus, CallVm};
+use photon_api::calls::{CallPresenceVm, CallStatus, CallVm};
 use photon_api::frontend::CallView;
 use photon_api::session::{SessionState, SessionVm, UserSummary};
 use photon_api::{Frontend, RoomId, UserId};
 use photon_bevy::call::CallJoinRequested;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
-use photon_bevy::call::presence::CallPresence;
 use photon_bevy::client_bridge::{RoomOpenState, SessionShown};
 use photon_bevy::client_port::OpenedRoom;
 use photon_bevy::frontend::BevyFrontend;
@@ -391,16 +390,23 @@ fn hint(app: &App) -> Option<String> {
     join_hint(
         shown_call(app),
         app.world().resource::<RoomOpenState>(),
-        app.world().resource::<CallPresence>(),
         &Keymap::with_style(ModifierStyle::Pc),
     )
 }
 
+/// The core's reading of who is in `room_id`'s call, on the call it last showed.
 fn set_presence(app: &mut App, room_id: &str, people: usize) {
-    *app.world_mut().resource_mut::<CallPresence>() = CallPresence {
-        room_id: Some(room_id.to_owned()),
-        people,
+    let call = CallVm {
+        presence: Some(CallPresenceVm {
+            room: RoomId::new(room_id),
+            people,
+        }),
+        ..shown_call(app).clone()
     };
+    app.world_mut()
+        .resource_mut::<BevyFrontend>()
+        .call()
+        .show_call(&call);
 }
 
 #[test]
@@ -485,7 +491,6 @@ fn label(app: &App) -> Option<&'static str> {
     join_label(
         shown_call(app),
         app.world().resource::<RoomOpenState>(),
-        app.world().resource::<CallPresence>(),
     )
 }
 

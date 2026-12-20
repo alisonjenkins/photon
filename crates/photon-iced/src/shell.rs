@@ -16,8 +16,8 @@ use photon_api::capabilities::CanEdit;
 use photon_api::encryption::direct_person;
 use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
-    CallView, ComposerView, EncryptionView, NotYetBuilt, ProfileView, Reason, RoomListView,
-    SettingsView, SignInView, TimelineView,
+    CallView, ComposerView, EncryptionView, MembersView, NotYetBuilt, ProfileView, Reason,
+    RoomListView, SettingsView, SignInView, TimelineView,
 };
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
@@ -106,8 +106,16 @@ pub enum Message {
     OpenProfile(UserId),
     /// The open profile card's fetch ended; the core has published what it found.
     ProfileFetched,
+    /// A refresh of the open card's presence ended: show it and start the next.
+    PresenceRefreshed,
     /// Close the profile card.
     CloseProfile,
+    /// Open the open room's member list.
+    OpenMembers,
+    /// The member list's read ended; the core has published what it found.
+    MembersRead,
+    /// Close the member list.
+    CloseMembers,
     /// Something on the profile editor, or a save it started that ended.
     Profile(ProfileMsg),
     /// Something on the passphrase prompt, or a gate step that ended.
@@ -215,6 +223,7 @@ pub struct Shell<C> {
     shown_thread: Option<u64>,
     shown_settings: Option<u64>,
     shown_profile: Option<u64>,
+    shown_members: Option<u64>,
     /// The mention list version the picker last showed.
     shown_mentions: Option<u64>,
     shown_encryption: Option<u64>,
@@ -344,6 +353,7 @@ impl<C: PhotonCore> Shell<C> {
             shown_thread: None,
             shown_settings: None,
             shown_profile: None,
+            shown_members: None,
             shown_mentions: None,
             shown_encryption: None,
             gate: GateArea::default(),
@@ -490,7 +500,14 @@ impl<C: PhotonCore> Shell<C> {
             Message::Done => Task::none(),
             Message::OpenProfile(user) => self.open_profile(user),
             Message::ProfileFetched => self.profile_changed(false),
+            Message::PresenceRefreshed => {
+                let _ = self.profile_changed(false);
+                self.presence_refresh()
+            }
             Message::CloseProfile => self.profile_changed(true),
+            Message::OpenMembers => self.open_members(),
+            Message::MembersRead => self.members_changed(false),
+            Message::CloseMembers => self.members_changed(true),
             Message::Profile(message) => self.edit_profile(message),
             Message::Stage(message) => self.stage(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
@@ -735,6 +752,8 @@ impl<C: PhotonCore> Shell<C> {
             let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
         } else if self.gui.profile_area().is_open() {
             return self.profile_changed(true);
+        } else if self.gui.members_area().is_open() {
+            return self.members_changed(true);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
         } else if self.gui.panels().drawer_open() {
@@ -1114,6 +1133,33 @@ impl<C: PhotonCore> Shell<C> {
         Task::perform(self.core.open_room(session, room), Message::RoomOpened)
     }
 
+    /// Show the member list as the core now has it, closing it first when `close` is set.
+    fn members_changed(&mut self, close: bool) -> Task<Message> {
+        if close {
+            self.core.close_members();
+        }
+        self.refresh();
+        Task::none()
+    }
+
+    /// Open the open room's member list and run the read that fills it.
+    fn open_members(&mut self) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("member list ignored: nobody is signed in");
+            return Task::none();
+        };
+        let Some(room) = self.core.timeline().snapshot().room.clone() else {
+            tracing::debug!("member list ignored: no room is open");
+            return Task::none();
+        };
+        tracing::info!(%room, "opening member list");
+        let read = self.core.open_members(session, room);
+        self.refresh();
+        read.map_or_else(Task::none, |read| {
+            Task::perform(read, |()| Message::MembersRead)
+        })
+    }
+
     /// Show the profile card as the core now has it, closing it first when `close` is set.
     fn profile_changed(&mut self, close: bool) -> Task<Message> {
         if close {
@@ -1160,8 +1206,18 @@ impl<C: PhotonCore> Shell<C> {
         tracing::info!(%user, "opening profile card");
         let fetch = self.core.open_profile(session, user, room);
         self.refresh();
-        fetch.map_or_else(Task::none, |fetch| {
+        let fetch = fetch.map_or_else(Task::none, |fetch| {
             Task::perform(fetch, |()| Message::ProfileFetched)
+        });
+        Task::batch([fetch, self.presence_refresh()])
+    }
+
+    /// Fetch the open card's presence again after a while, so it stays fresh while the card
+    /// is open. The core hands out one refresh at a time and none once the card closes, so
+    /// at most one chain runs and it ends with the card.
+    fn presence_refresh(&self) -> Task<Message> {
+        self.core.presence_refresh().map_or_else(Task::none, |refresh| {
+            Task::perform(refresh, |()| Message::PresenceRefreshed)
         })
     }
 
@@ -1423,6 +1479,15 @@ impl<C: PhotonCore> Shell<C> {
                 .show_profile(card.snapshot().as_ref().as_ref());
             self.shown_profile = Some(version);
             tracing::debug!(version, "showed profile card");
+        }
+        let members = self.core.members();
+        let version = members.version();
+        if self.shown_members != Some(version) {
+            self.gui
+                .members()
+                .show_members(members.snapshot().as_ref().as_ref());
+            self.shown_members = Some(version);
+            tracing::debug!(version, "showed member list");
         }
     }
 }

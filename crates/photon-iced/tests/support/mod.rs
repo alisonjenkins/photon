@@ -43,6 +43,8 @@ pub fn shell_core_port(client: FakeClient) -> (Shell<FakeCore>, Arc<FakeCore>, F
     let (core, signed_out) = Core::new(port.clone());
     core.calls()
         .wire(Arc::new(port.call_builder()), call_spawn());
+    // A card's presence refresh waits a minute in the app; a test does not wait.
+    core.set_presence_refresh(std::time::Duration::ZERO);
     let core = Arc::new(core);
     (Shell::new(Arc::clone(&core), signed_out), core, port)
 }
@@ -61,7 +63,9 @@ fn call_spawn() -> CallSpawn {
 }
 
 /// Run what `update` handed back to iced, feeding each message it yields back in, as the
-/// iced runtime would.
+/// iced runtime would. A card's presence refresh starts the next one for as long as the card
+/// is open, so here each refresh's end only redraws, and no next one starts: a test sends
+/// [`Message::PresenceRefreshed`] itself to refresh again.
 pub fn run(shell: &mut Shell<FakeCore>, task: Task<Message>) {
     let runtime = tokio::runtime::Runtime::new().expect("a tokio runtime");
     let mut pending = vec![task];
@@ -71,8 +75,12 @@ pub fn run(shell: &mut Shell<FakeCore>, task: Task<Message>) {
         };
         let actions: Vec<_> = runtime.block_on(stream.collect());
         for action in actions {
-            if let Action::Output(message) = action {
-                pending.push(shell.update(message));
+            match action {
+                Action::Output(Message::PresenceRefreshed) => {
+                    let _ = shell.update(Message::CoreChanged);
+                }
+                Action::Output(message) => pending.push(shell.update(message)),
+                _ => {}
             }
         }
     }

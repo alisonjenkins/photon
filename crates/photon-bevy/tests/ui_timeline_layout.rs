@@ -14,7 +14,6 @@ use bevy::prelude::*;
 use bevy::text::TextPlugin;
 use bevy::ui::UiPlugin;
 use photon_bevy::call::controls::ControlsStatus;
-use photon_bevy::call::presence::CallPresence;
 use photon_bevy::client_bridge::ClientHandle;
 use photon_bevy::client_port::FakePort;
 use photon_bevy::runtime::RuntimePlugin;
@@ -48,7 +47,6 @@ fn app() -> App {
     .init_asset::<SkinnedMeshInverseBindposes>()
     .init_asset::<StandardMaterial>()
     .init_resource::<ControlsStatus>()
-    .init_resource::<CallPresence>()
     .init_resource::<MediaCache>()
     .init_resource::<PlacedChat>()
     .init_resource::<SaveDiagnosticsStatus>()
