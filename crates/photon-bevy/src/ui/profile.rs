@@ -6,6 +6,7 @@
 //! keyboard ([`FocusStop::Profile`]). Escape, the card's Close button or a press outside it
 //! ask the core to close it ([`CloseProfileRequested`]).
 
+mod pictures;
 mod presence;
 mod view;
 
@@ -19,6 +20,7 @@ use crate::client_bridge::{BridgeSet, CloseProfileRequested, OpenProfileRequeste
 use crate::frontend::BevyFrontend;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 
+pub use pictures::{CardAvatar, CardBanner, CardPictures, CardPicturesPlugin};
 pub use presence::{PresenceButton, PresencePicker};
 pub use view::{CLOSE_LABEL, EDIT_LABEL, Line, LineStyle, ProfileViewPlugin, lines};
 
@@ -67,13 +69,15 @@ pub struct ProfilePlugin;
 
 impl Plugin for ProfilePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<ProfileClicked>().add_systems(
-            Update,
-            (escape_closes, follow_card, ask_to_open)
-                .chain()
-                .after(BridgeSet)
-                .before(FocusSet),
-        );
+        app.add_plugins(CardPicturesPlugin)
+            .add_message::<ProfileClicked>()
+            .add_systems(
+                Update,
+                (escape_closes, follow_card, ask_to_open)
+                    .chain()
+                    .after(BridgeSet)
+                    .before(FocusSet),
+            );
     }
 }
 
