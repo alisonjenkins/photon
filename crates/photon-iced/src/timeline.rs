@@ -1250,14 +1250,18 @@ mod tests {
         spot.expect("the finder answers")
     }
 
+    // expect: the line is drawn in this room by design, and the test says so if not.
     #[test]
+    #[allow(clippy::expect_used)]
     fn the_line_is_found_above_the_view_when_many_new_messages_push_it_up() {
         let spot = spot_in(&with_line(40, 2, 38), 300.0).expect("the line is drawn");
         assert!(spot.above, "the line is in view");
         assert!(spot.jump > 0.0, "the jump stays at the bottom");
     }
 
+    // expect: the line is drawn in this room by design, and the test says so if not.
     #[test]
+    #[allow(clippy::expect_used)]
     fn the_line_is_in_view_when_it_sits_near_the_bottom() {
         let spot = spot_in(&with_line(40, 39, 1), 300.0).expect("the line is drawn");
         assert!(!spot.above, "the line is in view, yet above");
