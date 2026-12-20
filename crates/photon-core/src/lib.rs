@@ -9,79 +9,86 @@ pub mod avatars;
 pub mod call;
 mod calls;
 pub mod client_port;
-mod drafts;
 pub mod download_name;
-pub mod file_uri;
+mod drafts;
 mod encryption;
 mod events;
+pub mod file_uri;
 pub mod keymap;
 pub mod links;
 pub mod media;
 mod mentions;
+mod navigation;
 pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
 pub mod passphrase;
-pub mod picture;
 pub mod paths;
+pub mod picture;
+mod presence;
 pub mod present;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
 pub mod rail;
+pub mod recent_emoji;
+pub mod reply_label;
 pub mod room_label;
 pub mod room_panel;
 pub mod room_step;
 pub mod room_switcher;
 mod rooms;
-pub mod recent_emoji;
-pub mod reply_label;
 pub mod runtime;
 pub mod saved_file;
 mod session;
-pub mod sign_out;
 pub mod session_meta;
 pub mod settings;
+pub mod sign_out;
 pub mod sounds;
 pub mod store_lock;
-pub mod sync_retry;
 pub mod strings;
+pub mod sync;
 pub mod thread;
 pub mod timeline;
 mod typing;
-pub mod verify_user;
 mod unread;
 mod vault;
+pub mod verify_user;
 pub mod watch_calm;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::call::controls::CallControlRequest;
 pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
-use vault::VaultShared;
 use events::Events;
 use futures_util::future::{AbortHandle, Abortable};
 use mentions::{Caret, MentionsShared};
-use photon_api::calls::{Call, CallApi, CallFailure, CallPrefs, CallVm, Idle, JoinFailed, Joined};
+use photon_api::calls::{
+    Call, CallApi, CallFailure, CallPrefs, CallVm, DeviceKind, Idle, JoinFailed, Joined,
+};
 use photon_api::drafts::{
     DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionTarget, MentionsVm,
 };
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
-use photon_api::profiles::{ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi};
+use photon_api::profiles::{
+    MyPresenceVm, PresenceChoice, ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi,
+};
 use photon_api::sealed::Sealed;
 use photon_api::session::{
     BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionState,
-    SessionVm, SignInFailed, SignedIn, SignedOut, SignedOutAgain, SsoSignIn,
+    SessionVm, SignInFailed, SignOutStep, SignOutVm, SignedIn, SignedOut, SignedOutAgain,
+    SsoSignIn,
 };
 use photon_api::settings::{Edit, SettingsApi, SettingsEditError, SettingsVm};
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
-use photon_api::timeline::OutgoingMessage;
 use photon_api::strings::{MessageId, StringsApi};
+use photon_api::timeline::OutgoingMessage;
 use photon_api::{DraftId, EventId, Observable, RoomId, UserId, Volume};
 use rooms::RoomsShared;
 #[cfg(feature = "fake")]
@@ -95,6 +102,7 @@ use settings::sections::calls::CallsPage;
 use settings::sections::sounds as sounds_page;
 use settings::sections::telemetry as telemetry_page;
 use tracing::Instrument;
+use vault::VaultShared;
 
 use crate::client_port::{CallsPort, ClientPortError, ProfilesPort, RoomsPort, SessionPort};
 
@@ -124,13 +132,17 @@ pub struct Core<P> {
     thread: Arc<thread::ThreadShared>,
     media: media::MediaShared,
     rooms: Arc<RoomsShared>,
+    sync: Arc<sync::SyncShared>,
     drafts: DraftStore,
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     profiles: Arc<profiles::ProfilesShared>,
+    presence: Arc<presence::PresenceShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
     calls_page: Arc<CallsPage>,
+    sign_out: Arc<sign_out::SignOutShared>,
+    keymap: Arc<keymap::KeymapShared>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
 }
@@ -144,32 +156,48 @@ impl<P> Core<P> {
         let events = Arc::new(Events::new(Arc::clone(&settings)));
         let account = Arc::new(AccountPage::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
+        let sign_out = Arc::new(sign_out::SignOutShared::new());
+        let keymap = Arc::new(keymap::KeymapShared::new(
+            keymap::platform_style(),
+            Arc::clone(&settings),
+        ));
         #[cfg(target_os = "linux")]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
+        let calls = Arc::new(CallShared::with_events(
+            Arc::clone(&events),
+            Some(Arc::clone(&calls_page)),
+        ));
+        #[cfg(target_os = "linux")]
+        obs_page.use_calls(Arc::clone(&calls));
         let core = Self {
             port,
             settings,
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
                 Arc::clone(&account),
+                Arc::clone(&sign_out),
             )),
-            calls: Arc::new(CallShared::with_events(
-                Arc::clone(&events),
-                Some(Arc::clone(&calls_page)),
+            calls,
+            encryption: Arc::new(EncryptionShared::new(
+                Arc::clone(&account),
+                Arc::clone(&sign_out),
             )),
-            encryption: Arc::new(EncryptionShared::new(Arc::clone(&account))),
+            sign_out,
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
             media: media::MediaShared::default(),
             rooms: Arc::new(RoomsShared::new()),
+            sync: Arc::new(sync::SyncShared::new()),
             drafts: DraftStore::default(),
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
+            presence: Arc::new(presence::PresenceShared::new()),
             events,
             account,
             calls_page,
+            keymap,
             #[cfg(target_os = "linux")]
             obs_page,
         };
@@ -185,6 +213,7 @@ impl<P> Core<P> {
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));
+        self.keymap.use_settings(Arc::clone(&settings));
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
         Self { settings, ..self }
@@ -204,16 +233,19 @@ impl<P> Core<P> {
         self.settings.show(telemetry_page::page(endpoint));
     }
 
-    /// Shows on the shortcuts page what `keymap` binds. The frontend passes the keymap it
-    /// matches key presses with, so the page shows the keys that really fire.
-    pub fn show_keymap(&self, keymap: &keymap::Keymap) {
-        self.settings
-            .show(settings::sections::shortcuts::page(keymap));
+    /// The core with its shortcuts written and matched for `style`: the platform's "Ctrl".
+    /// What each action is bound to is kept.
+    #[must_use]
+    pub fn with_modifier_style(self, style: keymap::ModifierStyle) -> Self {
+        self.keymap.use_style(style);
+        self
     }
 
-    /// The core timing the sounds' repeat gap by `clock`, in place of the platform's.
+    /// The core timing the sounds' repeat gap and the waits between restarts of a failed sync
+    /// by `clock`, in place of the platform's.
     #[must_use]
     pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {
+        self.sync.use_clock(Arc::clone(&clock));
         self.events.use_clock(clock);
         self
     }
@@ -321,6 +353,9 @@ impl<P: SessionPort> SessionApi for Core<P> {
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
         let shared = Arc::clone(&self.session);
         let rooms = Arc::clone(&self.rooms);
+        self.forget_presence();
+        // Signing out ends sync: the banner goes now, and a planned restart does nothing.
+        self.sync.reset();
         shared.show(SessionState::SigningOut, None);
         let attempt = self.port.sign_out();
         Box::pin(
@@ -340,6 +375,8 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 tracing::warn!("session ended by the homeserver; signed out");
                 self.session.ended();
                 self.rooms.clear();
+                self.forget_presence();
+                self.sync.reset();
                 SessionPoll::Ended(Box::pin(
                     async move {
                         cleanup.await;
@@ -349,6 +386,26 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 ))
             }
         }
+    }
+
+    fn sign_out_card(&self) -> &Observable<Option<SignOutVm>> {
+        self.sign_out.vm()
+    }
+
+    fn ask_sign_out(&self) {
+        self.sign_out.open();
+    }
+
+    fn keep_session(&self) {
+        self.sign_out.keep();
+    }
+
+    fn confirm_sign_out(&self, now: Duration) -> SignOutStep {
+        self.sign_out.confirm(now, &self.calls.vm().snapshot())
+    }
+
+    fn poll_sign_out(&self, now: Duration) -> SignOutStep {
+        self.sign_out.poll(now, &self.calls.vm().snapshot())
     }
 }
 impl<P: RoomsPort> DraftsApi for Core<P> {
@@ -529,6 +586,20 @@ impl<P: CallsPort> CallApi for Core<P> {
         self.calls.send(CallControlRequest::SetCameraOn(on));
     }
 
+    #[tracing::instrument(name = "call.list_devices", skip_all)]
+    fn list_devices(&self, _call: &Call<Joined>) {
+        self.calls.send(CallControlRequest::ListDevices);
+    }
+
+    #[tracing::instrument(name = "call.choose_device", skip_all, fields(?kind))]
+    fn choose_device(&self, _call: &Call<Joined>, kind: DeviceKind, device: Option<Arc<str>>) {
+        let device = device.map(|id| id.to_string());
+        self.calls.send(match kind {
+            DeviceKind::Microphone => CallControlRequest::ChangeMicrophone(device),
+            DeviceKind::Camera => CallControlRequest::ChangeCamera(device),
+        });
+    }
+
     #[tracing::instrument(name = "call.set_participant_volume", skip_all, fields(%user, percent = volume.percent()))]
     fn set_participant_volume(&self, _call: &Call<Joined>, user: &UserId, volume: Volume) {
         self.calls.send(CallControlRequest::SetVolume {
@@ -564,6 +635,14 @@ impl<P> ShareApi for Core<P> {
     #[tracing::instrument(name = "share.follow_active_tab", skip_all, fields(on = on))]
     fn set_follow_active_tab(&self, _call: &Call<Joined>, on: bool) {
         self.calls.send(CallControlRequest::SetFollowActiveTab(on));
+    }
+
+    #[tracing::instrument(name = "share.watch", skip_all, fields(%user, watched = watched))]
+    fn watch_share(&self, _call: &Call<Joined>, user: &UserId, watched: bool) {
+        self.calls.send(CallControlRequest::WatchShare {
+            user_id: user.as_str().to_owned(),
+            watched,
+        });
     }
 }
 
@@ -650,7 +729,12 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
             async move {
                 if let Some(profile) = profile {
                     let answer = profile.await;
-                    shared.profile_arrived(fetch.generation, &user, answer, web_time::Instant::now());
+                    shared.profile_arrived(
+                        fetch.generation,
+                        &user,
+                        answer,
+                        web_time::Instant::now(),
+                    );
                 }
                 let answer = mutual.await;
                 shared.mutual_arrived(fetch.generation, answer, &rooms.list().snapshot());
@@ -700,13 +784,71 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
             .instrument(tracing::info_span!("profile.save.send")),
         )
     }
+
+    fn my_presence(&self) -> &Observable<MyPresenceVm> {
+        self.presence.vm()
+    }
+
+    #[tracing::instrument(name = "presence.choose", skip_all, fields(?choice))]
+    fn set_presence(&self, _session: &Session<SignedIn>, choice: PresenceChoice) -> BoxFuture<()> {
+        self.events
+            .set_quiet(choice == PresenceChoice::DoNotDisturb);
+        let send = self.presence.choose(choice);
+        self.send_presence(send)
+            .unwrap_or_else(|| Box::pin(async {}))
+    }
+
+    fn notice_idle(&self, _session: &Session<SignedIn>, idle: bool) -> Option<BoxFuture<()>> {
+        let send = self.presence.idle(idle);
+        self.send_presence(send)
+    }
+}
+
+impl<P: ProfilesPort> Core<P> {
+    /// The future that sends `send` and records the answer; `None` when there is nothing to send.
+    fn send_presence(&self, send: Option<presence::Send>) -> Option<BoxFuture<()>> {
+        let send = send?;
+        let request = self.port.set_presence(send.presence);
+        let shared = Arc::clone(&self.presence);
+        Some(Box::pin(
+            async move {
+                let answer = request.await.map_err(|error| error.to_string());
+                if let Err(reason) = &answer {
+                    tracing::warn!(%reason, "presence not set");
+                }
+                shared.answered(send.generation, answer);
+            }
+            .instrument(tracing::info_span!("presence.send")),
+        ))
+    }
+}
+
+impl<P> Core<P> {
+    /// Signed out: presence back to online and Photon no longer silenced.
+    fn forget_presence(&self) {
+        self.presence.reset();
+        self.events.set_quiet(false);
+    }
 }
 impl<P> StringsApi for Core<P> {
     fn text(id: MessageId) -> &'static str {
         strings::text(id)
     }
 }
-impl<P> KeymapApi for Core<P> {}
+impl<P> KeymapApi for Core<P> {
+    fn keymap(&self) -> &Observable<keymap::KeymapVm> {
+        self.keymap.vm()
+    }
+
+    #[tracing::instrument(name = "keymap.rebind", skip(self))]
+    fn rebind(
+        &self,
+        action: keymap::Action,
+        chord: Option<keymap::KeyChord>,
+    ) -> Result<(), keymap::Conflict> {
+        self.keymap.rebind(action, chord)
+    }
+}
 impl<P> EventsApi for Core<P> {
     #[tracing::instrument(name = "events.attach", skip_all)]
     fn attach_events(&self, sink: Arc<dyn EventSink>) {
@@ -721,7 +863,10 @@ impl<P> EventsApi for Core<P> {
 
 /// The in-memory back-end for tests: it has no network, no disk and no devices.
 #[cfg(feature = "fake")]
-pub use client_port::{FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand, FakePort, OpenGate};
+pub use client_port::{
+    FAKE_CAMERAS, FAKE_MICROPHONES, FAKE_SHARE_AUDIO, FakeCallBuilder, FakeCallCommand, FakePort,
+    OpenGate,
+};
 
 /// The real core over fakes. There is no second implementation of the contracts (FR-024).
 #[cfg(feature = "fake")]

@@ -16,6 +16,7 @@ use crate::client_port::{AccountInfo, ClientPortError};
 use crate::events::Events;
 use crate::request_ui_wake;
 use crate::settings::sections::account::AccountPage;
+use crate::sign_out::SignOutShared;
 
 /// What the session service shares with the futures it hands out.
 #[derive(Debug)]
@@ -30,10 +31,15 @@ pub struct SessionShared {
     replacing: AtomicBool,
     events: Arc<Events>,
     account: Arc<AccountPage>,
+    sign_out: Arc<SignOutShared>,
 }
 
 impl SessionShared {
-    pub fn new(events: Arc<Events>, account: Arc<AccountPage>) -> Self {
+    pub fn new(
+        events: Arc<Events>,
+        account: Arc<AccountPage>,
+        sign_out: Arc<SignOutShared>,
+    ) -> Self {
         Self {
             vm: Observable::new(SessionVm::default(), request_ui_wake),
             sso: Mutex::new(None),
@@ -41,6 +47,7 @@ impl SessionShared {
             replacing: AtomicBool::new(false),
             events,
             account,
+            sign_out,
         }
     }
 
@@ -50,6 +57,7 @@ impl SessionShared {
 
     pub fn show(&self, state: SessionState, user: Option<UserSummary>) {
         self.account.user(user.as_ref());
+        self.sign_out.session(&state);
         self.vm.publish(SessionVm { state, user });
     }
 
@@ -188,6 +196,7 @@ fn failure_of(error: &ClientPortError, operation: &'static str) -> SessionFailur
         ClientPortError::SsoUnavailable => SessionFailure::SsoUnavailable,
         ClientPortError::BrowserNotOpened => SessionFailure::BrowserNotOpened,
         ClientPortError::SsoTimedOut => SessionFailure::SsoTimedOut,
+        ClientPortError::SsoCancelled => SessionFailure::Cancelled,
         ClientPortError::NoSavedSession => SessionFailure::NoSavedSession,
         ClientPortError::SecretStore { .. } => SessionFailure::SecretStore,
         ClientPortError::SessionEnded => SessionFailure::SessionEnded,

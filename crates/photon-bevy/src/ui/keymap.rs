@@ -1,23 +1,28 @@
 //! The app's keyboard shortcuts.
 //!
-//! The table itself (every action's default chord, what the help card calls it, the
-//! rebinding rules and how a chord is written) lives in [`photon_core::keymap`]. This module
+//! The keymap itself (every action's chord, how it is written, the shortcuts card's lines and
+//! the rebinding rules) is the core's, behind [`photon_api::keymap::KeymapApi`]. This module
 //! keeps what needs Bevy: the [`Keymap`] resource the systems ask whether a shortcut was
-//! pressed ([`Keymap::just_pressed`]), and the mapping from photon-api's keys to Bevy's key
-//! codes ([`key_code`]).
+//! pressed ([`Keymap::just_pressed`]), kept in step with the core's, and the mapping from
+//! photon-api's keys to Bevy's key codes ([`key_code`]).
 //!
 //! "Ctrl" is the platform's command key: Control on Linux, Windows and the BSDs, Command on
-//! macOS ([`ModifierStyle`], chosen in [`crate::platform::modifier_style`]). A chord matches
-//! only with exactly its modifiers held, so Ctrl+K is not also Ctrl+Shift+K.
+//! macOS ([`ModifierStyle`], chosen by the core). A chord matches only with exactly its
+//! modifiers held, so Ctrl+K is not also Ctrl+Shift+K.
 
 pub mod panel;
 pub mod shortcuts_help;
 
+use std::sync::Arc;
+
 use bevy::prelude::*;
-pub use photon_core::keymap::{
-    Action as Shortcut, ActionGroup as ShortcutGroup, CONTEXT_KEYS, Conflict, Key,
-    KeyChord as Chord, ModifierStyle, description, group, group_title,
+use photon_api::keymap::KeymapApi;
+pub use photon_api::keymap::{
+    Action as Shortcut, ActionGroup as ShortcutGroup, HelpRow, HelpSection, Key, KeyChord as Chord,
+    KeymapVm, ModifierStyle,
 };
+
+use crate::client_bridge::ClientHandle;
 
 /// The keys that count as a chord's "Ctrl".
 #[must_use]
@@ -104,14 +109,15 @@ pub fn pressed(chord: Chord, keys: &ButtonInput<KeyCode>, style: ModifierStyle) 
         && keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) == chord.shift
 }
 
-/// The chords in force: the core's keymap as a resource. Read it to test a shortcut; the
-/// settings screen changes it.
-#[derive(Resource, Debug, Clone, PartialEq, Eq, Deref, DerefMut)]
-pub struct Keymap(photon_core::keymap::Keymap);
+/// The chords in force: the core's keymap as a resource, replaced whole when the core
+/// publishes a new one. Read it to test a shortcut.
+#[derive(Resource, Debug, Clone, PartialEq, Eq, Deref)]
+pub struct Keymap(Arc<KeymapVm>);
 
 impl Default for Keymap {
+    /// The core's default keymap, for an app (or a test) that has no core yet.
     fn default() -> Self {
-        Self::with_style(crate::platform::modifier_style())
+        Self(Arc::new(crate::platform::default_keymap(None)))
     }
 }
 
@@ -119,7 +125,7 @@ impl Keymap {
     /// The default chords, written and matched for `style`.
     #[must_use]
     pub fn with_style(style: ModifierStyle) -> Self {
-        Self(photon_core::keymap::Keymap::with_style(style))
+        Self(Arc::new(crate::platform::default_keymap(Some(style))))
     }
 
     /// Whether `shortcut`'s chord went down this frame.
@@ -128,17 +134,56 @@ impl Keymap {
         self.chord(shortcut)
             .is_some_and(|chord| pressed(chord, keys, self.style))
     }
+
+    /// This keymap with `shortcut` unbound, as the core publishes it after an unbind.
+    #[cfg(test)]
+    #[must_use]
+    pub fn without(&self, shortcut: Shortcut) -> Self {
+        let mut vm = KeymapVm::clone(&self.0);
+        vm.bindings = vm
+            .bindings
+            .iter()
+            .filter(|binding| binding.action != shortcut)
+            .cloned()
+            .collect();
+        Self(Arc::new(vm))
+    }
 }
 
-/// Adds the [`Keymap`] and the help card's logic. Panels that read the keymap also
-/// `init_resource` it, so each works on its own in a test.
+/// Adds the [`Keymap`], kept in step with the core's, and the help card's logic. Panels that
+/// read the keymap also `init_resource` it, so each works on its own in a test.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct KeymapPlugin;
 
 impl Plugin for KeymapPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Keymap>()
+            .add_systems(
+                PreUpdate,
+                follow_core
+                    .run_if(resource_exists::<ClientHandle>)
+                    .before(shortcuts_help::ShortcutsHelpSet),
+            )
             .add_plugins(shortcuts_help::ShortcutsHelpPlugin);
+    }
+}
+
+/// Takes the core's keymap whenever it publishes a new one.
+// Bevy systems take their parameters by value.
+#[allow(clippy::needless_pass_by_value)]
+fn follow_core(
+    client: Res<ClientHandle>,
+    mut keymap: ResMut<Keymap>,
+    mut seen: Local<Option<u64>>,
+) {
+    let published = client.core().keymap();
+    let version = published.version();
+    if *seen != Some(version) {
+        *seen = Some(version);
+        let latest = published.snapshot();
+        if keymap.0 != latest {
+            keymap.0 = latest;
+        }
     }
 }
 
@@ -234,9 +279,10 @@ mod tests {
 
     #[test]
     fn an_unbound_shortcut_never_fires() {
-        let mut keymap = Keymap::with_style(ModifierStyle::Pc);
-        let chord = photon_core::keymap::default_chord(Shortcut::SignOut);
-        assert_eq!(keymap.rebind(Shortcut::SignOut, None), Ok(()));
+        let bound = Keymap::with_style(ModifierStyle::Pc);
+        let chord = Chord::ctrl(Key::O).with_alt().with_shift();
+        assert_eq!(bound.chord(Shortcut::SignOut), Some(chord));
+        let keymap = bound.without(Shortcut::SignOut);
         let mut keys = held(&[KeyCode::ControlLeft, KeyCode::AltLeft, KeyCode::ShiftLeft]);
         keys.press(key_code(chord.key));
         assert!(!keymap.just_pressed(Shortcut::SignOut, &keys));
@@ -296,8 +342,8 @@ mod tests {
         let pc = Keymap::with_style(ModifierStyle::Pc);
         let mac = Keymap::with_style(ModifierStyle::Mac);
         for (shortcut, on_pc, on_mac) in expected {
-            assert_eq!(pc.label(shortcut).as_deref(), Some(on_pc), "{shortcut:?}");
-            assert_eq!(mac.label(shortcut).as_deref(), Some(on_mac), "{shortcut:?}");
+            assert_eq!(pc.label(shortcut), Some(on_pc), "{shortcut:?}");
+            assert_eq!(mac.label(shortcut), Some(on_mac), "{shortcut:?}");
         }
         let listed: std::collections::HashSet<Shortcut> =
             expected.iter().map(|&(shortcut, _, _)| shortcut).collect();
@@ -306,18 +352,11 @@ mod tests {
 
     /// The name of every key a chord can use today, reached through the key code the app
     /// matches it as, so the mapping and the names are both pinned.
+    /// Each photon-api key arrives as the Bevy key code of the same key.
     #[test]
-    fn every_key_name_is_pinned() {
+    fn every_key_arrives_as_its_own_bevy_key() {
         use KeyCode as K;
-        let key_name = |code: KeyCode| {
-            Key::ALL
-                .into_iter()
-                .find(|&key| key_code(key) == code)
-                .map_or_else(String::new, |key| {
-                    photon_core::keymap::key_name(key).to_owned()
-                })
-        };
-        let letters = [
+        let expected = [
             K::KeyA,
             K::KeyB,
             K::KeyC,
@@ -344,11 +383,6 @@ mod tests {
             K::KeyX,
             K::KeyY,
             K::KeyZ,
-        ];
-        for (key, name) in letters.into_iter().zip('A'..='Z') {
-            assert_eq!(key_name(key), name.to_string());
-        }
-        let digits = [
             K::Digit0,
             K::Digit1,
             K::Digit2,
@@ -359,27 +393,22 @@ mod tests {
             K::Digit7,
             K::Digit8,
             K::Digit9,
+            K::ArrowUp,
+            K::ArrowDown,
+            K::ArrowLeft,
+            K::ArrowRight,
+            K::Slash,
+            K::Period,
+            K::Comma,
+            K::Equal,
+            K::Minus,
+            K::Escape,
+            K::Enter,
+            K::Space,
+            K::Tab,
+            K::F11,
         ];
-        for (key, name) in digits.into_iter().zip('0'..='9') {
-            assert_eq!(key_name(key), name.to_string());
-        }
-        for (key, name) in [
-            (K::ArrowUp, "\u{2191}"),
-            (K::ArrowDown, "\u{2193}"),
-            (K::ArrowLeft, "\u{2190}"),
-            (K::ArrowRight, "\u{2192}"),
-            (K::Slash, "/"),
-            (K::Period, "."),
-            (K::Comma, ","),
-            (K::Equal, "="),
-            (K::Minus, "-"),
-            (K::Escape, "Esc"),
-            (K::Enter, "Enter"),
-            (K::Space, "Space"),
-            (K::Tab, "Tab"),
-            (K::F11, "F11"),
-        ] {
-            assert_eq!(key_name(key), name, "{key:?}");
-        }
+        let codes: Vec<KeyCode> = Key::ALL.into_iter().map(key_code).collect();
+        assert_eq!(codes, expected);
     }
 }

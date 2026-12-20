@@ -1,5 +1,6 @@
 //! The room list: one button per room, in the order the core gives.
 
+use iced::Widget as _;
 use std::sync::Arc;
 
 use iced::Element;
@@ -41,26 +42,33 @@ impl RoomListArea {
         &self.state
     }
 
+    /// The row of `room`, if the list has it.
+    #[must_use]
+    pub fn row(&self, room: &RoomId) -> Option<&RoomRow> {
+        self.rows.iter().find(|row| row.id == *room)
+    }
+
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         let mut list = column![text("Rooms").size(18)].spacing(4).width(220);
         if let Some(failure) = &self.state.list_failure {
-            list = list.push(text(failure.to_string()));
+            list = list.push(text(failure.to_string()).boxed());
         } else if !self.state.loaded {
-            list = list.push(text("Loading rooms…"));
+            list = list.push(text("Loading rooms…").boxed());
         }
         for row in self.rows.iter() {
             let mut label = RowLabel::default();
             row.draw(&mut label);
             list = list.push(
                 focusable_button(text(label.0), Message::OpenRoom(row.id.clone()))
-                    .width(iced::Fill),
+                    .width(iced::Fill)
+                    .boxed(),
             );
         }
         if self.state.loaded {
             list = list.push(DialogsArea::openers());
         }
-        scrollable(list).into()
+        scrollable(list).boxed()
     }
 }
 

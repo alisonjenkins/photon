@@ -1,8 +1,8 @@
 //! The keyboard shortcuts card: Ctrl+/ opens it and closes it again, as do Escape and its
 //! Close button.
 //!
-//! It lists what the [`Keymap`] really binds, so a rebound chord shows as
-//! rebound, with the keys that only act in one place ([`super::CONTEXT_KEYS`]) beside them.
+//! It lists the lines the core publishes with the [`Keymap`] ([`super::KeymapVm::help`]), so
+//! a rebound chord shows as rebound, with the keys that only act in one place beside them.
 //!
 //! It reads keys in `PreUpdate`, straight after input, and swallows the Escape that closes
 //! it, so the panel behind does not also close.
@@ -13,8 +13,6 @@ use bevy::prelude::*;
 
 use super::{Keymap, Shortcut};
 
-pub use photon_core::keymap::{HelpRow, sections};
-
 pub use view::ShortcutsHelpViewPlugin;
 
 /// Whether the card is showing.
@@ -24,6 +22,10 @@ pub struct ShortcutsHelpOpen(pub bool);
 /// Ask for the card to open, or close when it is open.
 #[derive(Message, Debug, Clone, Copy, Default)]
 pub struct ToggleShortcutsHelp;
+
+/// Where the card reads keys, so the keymap can be brought up to date before it.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ShortcutsHelpSet;
 
 /// The card's logic. No rendering.
 #[derive(Debug, Default, Clone, Copy)]
@@ -37,6 +39,7 @@ impl Plugin for ShortcutsHelpPlugin {
                 PreUpdate,
                 (keys.run_if(resource_exists::<ButtonInput<KeyCode>>), toggle)
                     .chain()
+                    .in_set(ShortcutsHelpSet)
                     .after(bevy::input::InputSystems),
             );
     }
@@ -62,53 +65,5 @@ fn toggle(mut toggles: MessageReader<ToggleShortcutsHelp>, mut open: ResMut<Shor
     if toggles.read().count() > 0 {
         open.0 = !open.0;
         tracing::debug!(open = open.0, "shortcuts help");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ui::keymap::{CONTEXT_KEYS, Chord, Key, ModifierStyle, ShortcutGroup};
-
-    #[test]
-    fn the_card_lists_each_group_with_its_chords_then_its_context_keys() {
-        let keymap = Keymap::with_style(ModifierStyle::Pc);
-        let sections = sections(&keymap);
-        let groups: Vec<ShortcutGroup> = sections.iter().map(|(group, _)| *group).collect();
-        assert_eq!(groups, ShortcutGroup::ALL.to_vec());
-        let navigation = sections.first().map(|(_, rows)| rows.as_slice());
-        assert_eq!(
-            navigation.and_then(<[HelpRow]>::first),
-            Some(&HelpRow {
-                keys: "Ctrl+K".to_owned(),
-                description: "Find a room"
-            })
-        );
-        assert_eq!(
-            navigation
-                .and_then(<[HelpRow]>::last)
-                .map(|row| row.description),
-            Some("Close a card")
-        );
-        let listed: usize = sections.iter().map(|(_, rows)| rows.len()).sum();
-        assert_eq!(listed, Shortcut::ALL.len() + CONTEXT_KEYS.len());
-    }
-
-    #[test]
-    fn a_rebound_shortcut_shows_its_new_chord_and_an_unbound_one_is_left_out() {
-        let mut keymap = Keymap::with_style(ModifierStyle::Pc);
-        keymap
-            .rebind(Shortcut::QuickSwitcher, Some(Chord::ctrl(Key::P)))
-            .ok();
-        keymap.rebind(Shortcut::SignOut, None).ok();
-        let rows: Vec<HelpRow> = sections(&keymap)
-            .into_iter()
-            .flat_map(|(_, rows)| rows)
-            .collect();
-        assert!(rows.contains(&HelpRow {
-            keys: "Ctrl+P".to_owned(),
-            description: "Find a room"
-        }));
-        assert!(!rows.iter().any(|row| row.description == "Sign out"));
     }
 }

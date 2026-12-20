@@ -4,21 +4,22 @@
 //! Ctrl+Alt+Shift+O opens or closes it. While it is open it holds the keyboard
 //! ([`FocusStop::SignOut`]): Enter signs out and Escape keeps the session. In a call, the call is
 //! left first so the others see this account go.
+//!
+//! The card itself is the core's ([`photon_api::session::SessionApi::sign_out_card`]): it
+//! decides when the call must end first, when to stop waiting for it, and whether to warn.
+//! The app mirrors it in [`SignOutCard`], and does what each step says.
 
 mod view;
 
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
-use photon_api::session::SessionState;
-use photon_core::sign_out::{SignOutFlow, SignOutStep};
+use photon_api::session::{SessionApi, SignOutStage, SignOutStep, SignOutVm};
 
 use crate::call::controls::{CallControlMsg, CallControlRequest};
-use crate::client_bridge::{SessionShown, SignOutRequested};
-use crate::frontend::{BevyFrontend, ShownCall};
+use crate::client_bridge::{ClientHandle, SessionShown, SignOutRequested};
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
 
-pub use photon_core::sign_out::{LEAVE_CALL_TIMEOUT, loses_history};
 pub use view::SignOutViewPlugin;
 
 /// Ask for the card to open. Ignored while signed out, while the passphrase prompt is up, or
@@ -34,9 +35,24 @@ pub struct CloseSignOut;
 #[derive(Message, Debug, Clone, Copy, Default)]
 pub struct ConfirmSignOut;
 
-/// Where the card stands: the core's sign-out flow, held for the systems and the view.
+/// The core's sign-out card as it was last published: `None` while it is closed.
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct SignOutCard(pub SignOutFlow);
+pub struct SignOutCard(pub Option<SignOutVm>);
+
+impl SignOutCard {
+    /// Whether the card is open and the user can still change their mind.
+    #[must_use]
+    pub fn is_asking(&self) -> bool {
+        self.0
+            .is_some_and(|card| card.stage == SignOutStage::Asking)
+    }
+
+    /// Where the card stands, as the core published it, or asking while it is closed.
+    #[must_use]
+    pub fn stage(&self) -> SignOutStage {
+        self.0.map_or(SignOutStage::Asking, |card| card.stage)
+    }
+}
 
 /// The card's logic. No rendering.
 #[derive(Debug, Default, Clone, Copy)]
@@ -51,11 +67,10 @@ impl Plugin for SignOutPlugin {
             .add_message::<CallControlMsg>()
             .init_resource::<Keymap>()
             .init_resource::<SignOutCard>()
-            .init_resource::<BevyFrontend>()
             .add_systems(
                 Update,
                 (
-                    (shortcut_and_escape, close_card, open_card)
+                    (follow_core, shortcut_and_escape, close_card, open_card)
                         .chain()
                         .before(FocusSet),
                     (handle_keys, confirm, finish_leaving_call)
@@ -63,6 +78,28 @@ impl Plugin for SignOutPlugin {
                         .after(FocusSet),
                 ),
             );
+    }
+}
+
+/// Takes the core's card whenever it publishes a new one.
+// Bevy systems take their parameters by value.
+#[allow(clippy::needless_pass_by_value)]
+fn follow_core(
+    client: Option<Res<ClientHandle>>,
+    mut card: ResMut<SignOutCard>,
+    mut seen: Local<Option<u64>>,
+) {
+    let Some(client) = client else {
+        return;
+    };
+    let published = client.core().sign_out_card();
+    let version = published.version();
+    if *seen != Some(version) {
+        *seen = Some(version);
+        let latest = SignOutCard(*published.snapshot());
+        if *card != latest {
+            *card = latest;
+        }
     }
 }
 
@@ -92,7 +129,7 @@ fn shortcut_and_escape(
     };
     let toggle = keymap.just_pressed(Shortcut::SignOut, &keys);
     if panels.sign_out {
-        if card.0.is_asking() && (toggle || keys.just_pressed(KeyCode::Escape)) {
+        if card.is_asking() && (toggle || keys.just_pressed(KeyCode::Escape)) {
             cancel.write(CloseSignOut);
         }
     } else if toggle {
@@ -100,20 +137,26 @@ fn shortcut_and_escape(
     }
 }
 
-/// A close request while asking, or the session ending under the card, closes it.
+/// A close request while asking keeps the session; the panel closes once the core's card has,
+/// which it also does when the session ends under it.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn close_card(
     mut closes: MessageReader<CloseSignOut>,
-    shown: Res<SessionShown>,
-    card: Res<SignOutCard>,
+    client: Option<Res<ClientHandle>>,
+    mut card: ResMut<SignOutCard>,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
 ) {
-    let asked = closes.read().count() > 0 && card.0.is_asking();
-    let ended = shown.is_signed_out() || matches!(shown.vm().state, SessionState::SigningIn);
-    if panels.sign_out && (asked || ended) {
+    if closes.read().count() > 0
+        && card.is_asking()
+        && let Some(client) = client
+    {
+        client.core().keep_session();
+        card.0 = *client.core().sign_out_card().snapshot();
+    }
+    if panels.sign_out && card.0.is_none() {
         close(&mut panels, &mut focus, &mut input);
     }
 }
@@ -127,10 +170,14 @@ fn open_card(
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
     mut card: ResMut<SignOutCard>,
+    client: Option<Res<ClientHandle>>,
 ) {
     if requests.read().count() == 0 || panels.sign_out {
         return;
     }
+    let Some(client) = client else {
+        return;
+    };
     if !shown.is_signed_in()
         || panels.gate != GateStops::Open
         || panels.create_room
@@ -145,8 +192,12 @@ fn open_card(
     {
         return;
     }
+    client.core().ask_sign_out();
+    card.0 = *client.core().sign_out_card().snapshot();
+    if card.0.is_none() {
+        return;
+    }
     panels.sign_out = true;
-    *card = SignOutCard::default();
     focus.stop = FocusStop::SignOut;
     input.clear();
 }
@@ -172,7 +223,7 @@ fn handle_keys(
 fn confirm(
     mut confirms: MessageReader<ConfirmSignOut>,
     panels: Res<OpenPanels>,
-    call: ShownCall,
+    client: Option<Res<ClientHandle>>,
     time: Res<Time>,
     mut card: ResMut<SignOutCard>,
     mut leaves: MessageWriter<CallControlMsg>,
@@ -181,22 +232,35 @@ fn confirm(
     if confirms.read().count() == 0 || !panels.sign_out {
         return;
     }
-    let step = card.0.confirm(time.elapsed(), call.vm());
+    let Some(client) = client else {
+        return;
+    };
+    let step = client.core().confirm_sign_out(time.elapsed());
+    card.0 = *client.core().sign_out_card().snapshot();
     act(step, &mut leaves, &mut sign_outs, None);
 }
 
-/// Sign out once the call has ended, or once it has had [`LEAVE_CALL_TIMEOUT`] to.
+/// Sign out once the call has ended, or once the core stops waiting for it. Asks the core only
+/// while it is leaving the call, on the frame a new call state wakes, or at the deadline its
+/// last [`SignOutStep::Wait`] gave ([`crate::redraw::NextFrame::within`]): no standing tick.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn finish_leaving_call(
-    call: ShownCall,
+    client: Option<Res<ClientHandle>>,
     time: Res<Time>,
     mut card: ResMut<SignOutCard>,
     mut leaves: MessageWriter<CallControlMsg>,
     mut sign_outs: MessageWriter<SignOutRequested>,
     next: Option<ResMut<crate::redraw::NextFrame>>,
 ) {
-    let step = card.0.poll(time.elapsed(), call.vm());
+    let (Some(client), SignOutStage::LeavingCall) = (client, card.stage()) else {
+        return;
+    };
+    let step = client.core().poll_sign_out(time.elapsed());
+    let latest = *client.core().sign_out_card().snapshot();
+    if card.0 != latest {
+        card.0 = latest;
+    }
     act(step, &mut leaves, &mut sign_outs, next);
 }
 

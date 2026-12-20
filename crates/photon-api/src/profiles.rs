@@ -241,6 +241,64 @@ impl std::fmt::Display for ProfileSaveFailure {
 impl std::error::Error for ProfileSaveFailure {}
 
 /// What the core offers for profile cards.
+/// The presence one picks for oneself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PresenceChoice {
+    /// Online, and idle by itself after a while without input or with the window hidden.
+    #[default]
+    Online,
+    /// Away until changed.
+    Away,
+    /// Busy: Photon's sounds and pop-ups are silenced, and others see Do Not Disturb where
+    /// their server and client know it.
+    DoNotDisturb,
+    /// Others see offline.
+    Invisible,
+}
+
+impl PresenceChoice {
+    /// The choices in the order a picker lists them.
+    pub const ALL: [Self; 4] = [
+        Self::Online,
+        Self::Away,
+        Self::DoNotDisturb,
+        Self::Invisible,
+    ];
+
+    /// The choice's name.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Online => "Online",
+            Self::Away => "Away",
+            Self::DoNotDisturb => "Do not disturb",
+            Self::Invisible => "Invisible",
+        }
+    }
+}
+
+/// One's own presence as the core holds it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MyPresenceVm {
+    pub choice: PresenceChoice,
+    /// No input for a while, or the window is hidden; shows as away while online.
+    pub idle: bool,
+    /// The server has no Do Not Disturb, so others see online; Photon is still silenced.
+    pub busy_unsupported: bool,
+    /// A change is on its way to the server.
+    pub saving: bool,
+    /// Why the last change did not reach the server.
+    pub failure: Option<String>,
+}
+
+impl MyPresenceVm {
+    /// Photon's sounds and pop-ups are silenced.
+    #[must_use]
+    pub const fn do_not_disturb(&self) -> bool {
+        matches!(self.choice, PresenceChoice::DoNotDisturb)
+    }
+}
+
 pub trait ProfilesApi: Sized {
     /// The open card; `None` while no card is open.
     fn profile_card(&self) -> &Observable<Option<ProfileCardVm>>;
@@ -265,6 +323,17 @@ pub trait ProfilesApi: Sized {
         session: &Session<SignedIn>,
         edit: ProfileEdit,
     ) -> BoxFuture<Result<(), ProfileSaveFailure>>;
+
+    /// One's own presence.
+    fn my_presence(&self) -> &Observable<MyPresenceVm>;
+
+    /// Pick one's own presence. Do Not Disturb silences Photon at once; the future sends the
+    /// presence to the server and must be run by the GUI.
+    fn set_presence(&self, session: &Session<SignedIn>, choice: PresenceChoice) -> BoxFuture<()>;
+
+    /// The user went idle (no input for a while, or the window hidden), or came back. Only a
+    /// change while online sends anything; the future, when there is one, sends it.
+    fn notice_idle(&self, session: &Session<SignedIn>, idle: bool) -> Option<BoxFuture<()>>;
 }
 
 #[cfg(test)]
