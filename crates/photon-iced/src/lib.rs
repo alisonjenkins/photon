@@ -15,6 +15,7 @@ pub mod events;
 pub mod focusable_button;
 pub mod focusable_controls;
 pub mod frontend;
+pub mod gpu;
 pub mod image_viewer;
 pub mod inert;
 pub mod invite;

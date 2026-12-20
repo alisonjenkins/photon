@@ -14,6 +14,7 @@ use std::sync::Arc;
 use elementium_platform::BoxAny;
 use photon_api::session::{Session, SignedOut};
 use photon_core::Core;
+use photon_core::call::presence_feed::ClientPresence;
 use photon_core::client_port::RealPort;
 use photon_core::runtime::Executor;
 use photon_core::session_meta::SessionMetaFile;
@@ -101,6 +102,7 @@ fn assemble(wired: Wired, alerts: Alerts, executor: &Executor) -> RealAccount {
         calls,
     } = wired;
     let alerts = alerts.with_back_ends(Some(notifier), Some(sounds));
+    let presence = ClientPresence::new(Arc::new(port.clone()));
     let (core, signed_out) = Core::new(port);
     // Save and Open put files in Downloads and open them with the desktop's app.
     core.use_downloads(
@@ -111,6 +113,8 @@ fn assemble(wired: Wired, alerts: Alerts, executor: &Executor) -> RealAccount {
     let spawner = executor.spawner();
     core.calls()
         .wire(Arc::new(calls), Arc::new(move |task| spawner.spawn(task)));
+    // Who is in the open room's call, for its join button.
+    core.calls().watch_presence(Arc::new(presence));
     let settled_core = Arc::clone(&core);
     let network = photon_native::network::follow(
         &*network,

@@ -5,6 +5,8 @@
 // size, converted here with BT.601 full range: the same coefficients as Bevy's tile shader
 // and `elementium_codec::i420_to_rgba`. Textures hold sRGB-encoded values; when the target
 // is an sRGB format the result is decoded to linear, so the blend unit encodes it back.
+// GPU pictures (`mode == 2`) are one Rgba8UnormSrgb texture at binding 1, converted from
+// NV12 on the GPU; sampling decodes it to linear, so a non-sRGB target encodes it again.
 
 struct Tile {
     // The picture's size inside the tile, from 0 to 1 on each side.
@@ -52,9 +54,22 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(high, low, c <= vec3<f32>(0.04045));
 }
 
+fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
+    let low = c * 12.92;
+    let high = 1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);
+    return select(high, low, c <= vec3<f32>(0.0031308));
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var rgb: vec3<f32>;
+    if tile.mode == 2u {
+        rgb = textureSample(plane0, pixels, in.uv).rgb;
+        if tile.srgb_target == 0u {
+            rgb = linear_to_srgb(rgb);
+        }
+        return vec4<f32>(rgb, 1.0);
+    }
     if tile.mode == 0u {
         rgb = textureSample(plane0, pixels, in.uv).rgb;
     } else {

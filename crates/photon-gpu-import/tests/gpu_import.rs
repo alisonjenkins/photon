@@ -16,12 +16,11 @@
     clippy::cast_sign_loss
 )]
 
-use photon_bevy::call::gpu_import::{GpuImporter, NV12, Nv12, Plane, TARGET_FORMAT};
-use photon_bevy::call::tile_gpu::decoder_gpu;
 use elementium_codec::vaapi::H264Encoder;
 use elementium_codec::vaapi::h264_decode::H264Decoder;
 use elementium_codec::video::VideoEncoder;
 use elementium_types::media::I420Frame;
+use photon_gpu_import::{GpuImporter, NV12, Nv12, Plane, TARGET_FORMAT, decoder_gpu};
 
 const WIDTH: u32 = 320;
 /// Not a whole number of macroblocks, so the decoder's surface is taller than the picture
@@ -62,7 +61,7 @@ fn vulkan_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = wgpu::Backends::VULKAN;
     let instance = wgpu::Instance::new(desc);
-    let adapters = bevy::tasks::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
+    let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
     let adapter = adapters.into_iter().find(|adapter| {
         let info = adapter.get_info();
         info.vendor == gpu.vendor && info.device == gpu.device
@@ -72,7 +71,7 @@ fn vulkan_device() -> Option<(wgpu::Device, wgpu::Queue)> {
         eprintln!("skipping: the decoder's GPU cannot import DMA-BUFs in Vulkan");
         return None;
     }
-    let (device, queue) = bevy::tasks::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("gpu_import test"),
         required_features: import,
         ..Default::default()
