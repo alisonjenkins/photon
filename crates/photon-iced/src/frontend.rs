@@ -494,6 +494,8 @@ impl Frontend for IcedFrontend {
             UserAction::SetUpRecovery => control("encryption.set_up"),
             UserAction::RestoreRecovery => control("encryption.restore"),
             UserAction::OpenProfile => control("timeline.sender"),
+            // The pill at the top right of a watched screen.
+            UserAction::ToggleWatchChat => control("watch.chat_pill"),
             UserAction::SignOut
             | UserAction::NextRoom
             | UserAction::PreviousRoom
@@ -508,7 +510,6 @@ impl Frontend for IcedFrontend {
             | UserAction::CopyPermalink
             | UserAction::OpenLink
             | UserAction::LoadOlder
-            | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
             | UserAction::ToggleMemberList
             | UserAction::SaveDiagnostics => WayIn::declined::<NotYetBuilt>(),
@@ -558,6 +559,7 @@ mod tests {
                 "ToggleObsShare",
                 "NextShareAudio",
                 "FollowActiveTab",
+                "ToggleWatchChat",
                 "OpenProfile",
                 "StartVerification",
                 "AnswerVerification",

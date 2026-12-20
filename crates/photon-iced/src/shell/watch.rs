@@ -67,11 +67,6 @@ impl<C: PhotonCore> Shell<C> {
             .map_or_else(Subscription::none, |wait| {
                 iced::time::every(wait).map(|_| Message::Watch(WatchMsg::Due))
             });
-        Subscription::batch([
-            iced::keyboard::listen().filter_map(watch::fold_key),
-            iced::event::listen_with(watch::input_event),
-            clock,
-            due,
-        ])
+        Subscription::batch([iced::event::listen_with(watch::input_event), clock, due])
     }
 }

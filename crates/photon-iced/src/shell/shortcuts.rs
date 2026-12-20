@@ -16,6 +16,7 @@ use crate::panels::PanelMsg;
 use crate::settings::SettingsMsg;
 use crate::shortcuts::Pressed;
 use crate::shortcuts::ShortcutsMsg;
+use crate::watch::WatchMsg;
 
 impl<C: PhotonCore> Shell<C> {
     /// Something on the shortcuts card.
@@ -65,6 +66,7 @@ impl<C: PhotonCore> Shell<C> {
             Action::DevicePicker => Message::DevicePicker(DevicePickerMsg::Open),
             Action::VerifyDevice | Action::Recovery => Message::Encryption(EncryptionMsg::Toggle),
             Action::ToggleRoomList => Message::Panels(PanelMsg::ToggleRooms),
+            Action::ToggleWatchChat => Message::Watch(WatchMsg::ToggleChat),
             Action::ShortcutsHelp
             | Action::QuickSwitcher
             | Action::PreviousRoom
@@ -73,7 +75,6 @@ impl<C: PhotonCore> Shell<C> {
             | Action::NextUnreadRoom
             | Action::Upload
             | Action::ToggleObsShare
-            | Action::ToggleWatchChat
             | Action::SignOut
             | Action::SaveDiagnostics => return None,
         })

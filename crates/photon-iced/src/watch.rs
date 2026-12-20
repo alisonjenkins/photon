@@ -378,24 +378,6 @@ pub const fn pill_label(folded: bool) -> &'static str {
     if folded { "Show chat" } else { "Hide chat" }
 }
 
-/// Ctrl+. (Cmd+. on a Mac) folds or shows the chat, as the core's default keymap has it.
-#[must_use]
-// Subscription::filter_map hands the event by value.
-#[allow(clippy::needless_pass_by_value)]
-pub fn fold_key(event: iced::keyboard::Event) -> Option<Message> {
-    use iced::keyboard::{Event, Key};
-    match event {
-        Event::KeyPressed {
-            key: Key::Character(c),
-            modifiers,
-            ..
-        } if c == "." && modifiers.command() && !modifiers.shift() => {
-            Some(Message::Watch(WatchMsg::ToggleChat))
-        }
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -630,27 +612,5 @@ mod tests {
     fn the_pill_says_what_it_does() {
         assert_eq!(pill_label(true), "Show chat");
         assert_eq!(pill_label(false), "Hide chat");
-    }
-
-    #[test]
-    fn ctrl_period_toggles_the_chat() {
-        use iced::keyboard::{Event, Key, Location, Modifiers};
-        let press = |key: &str, modifiers| Event::KeyPressed {
-            key: Key::Character(key.into()),
-            modified_key: Key::Character(key.into()),
-            physical_key: iced::keyboard::key::Physical::Unidentified(
-                iced::keyboard::key::NativeCode::Unidentified,
-            ),
-            location: Location::Standard,
-            modifiers,
-            text: None,
-            repeat: false,
-        };
-        assert_eq!(
-            fold_key(press(".", Modifiers::COMMAND)),
-            Some(Message::Watch(WatchMsg::ToggleChat))
-        );
-        assert_eq!(fold_key(press(".", Modifiers::empty())), None);
-        assert_eq!(fold_key(press(",", Modifiers::COMMAND)), None);
     }
 }
