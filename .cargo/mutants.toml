@@ -42,6 +42,12 @@ exclude_re = [
     # The cfg(not(target_os = "linux")) GpuSlot, which refuses every GPU frame: compiled out on
     # Linux, so its mutants change code the test build never contains. Anchored to its lines.
     "photon-iced/src/gpu\\.rs:(189|200|212):13: ",
+    # ConnectPrimitive draws nothing; returning false makes iced call the default `render`,
+    # which also does nothing, so the mutant is the same program.
+    "photon-iced/src/tile\\.rs:132:9: replace <impl Primitive for ConnectPrimitive>::draw -> bool with false",
+    # Textures::holds -> false rebuilds the tile's textures every frame: slower, and the same
+    # picture. The size-change and restarted-camera tests kill the `true` and operator mutants.
+    "photon-iced/src/tile\\.rs:467:9: replace Textures::holds -> bool with false",
 
     # elementium-keyring
     # `owned_by_current_user` has a cfg(not(unix)) body that is compiled out on Linux, so the
