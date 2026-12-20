@@ -26,6 +26,7 @@ struct Desk {
     clipboard: Mutex<Option<Result<Option<DraftAttachment>, String>>>,
     chooser: Mutex<Option<Result<Option<ChosenFile>, String>>>,
     reads: Mutex<usize>,
+    chooses: Mutex<usize>,
 }
 
 impl Desk {
@@ -41,6 +42,9 @@ impl Desk {
                 Box::pin(async move { next.unwrap_or(Ok(None)) })
             },
             move || {
+                let mut chooses = choose.chooses.lock().expect("chooses");
+                *chooses = chooses.saturating_add(1);
+                drop(chooses);
                 let next = choose.chooser.lock().expect("chooser").clone();
                 Box::pin(async move { next.unwrap_or(Ok(None)) })
             },
@@ -230,4 +234,24 @@ fn a_clipboard_with_no_picture_attaches_nothing_and_a_failure_says_why() {
         shows(&shell, "image.png is over 100 MiB"),
         "the paste's failure is not shown"
     );
+}
+
+#[test]
+fn attach_does_nothing_until_a_room_is_open() {
+    let desk = Arc::new(Desk::default());
+    let client = client().with_room(room(GENERAL, "General"), Vec::new());
+    let mut shell = shell(client).with_attachments(desk.attachments());
+    send(&mut shell, Message::Composer(ComposerMsg::Attach));
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    send(&mut shell, Message::Composer(ComposerMsg::Attach));
+    assert_eq!(
+        *desk.chooses.lock().expect("chooses"),
+        0,
+        "the chooser opened with no room to send to"
+    );
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    send(&mut shell, Message::Composer(ComposerMsg::Attach));
+    assert_eq!(*desk.chooses.lock().expect("chooses"), 1, "the open room's chooser");
 }

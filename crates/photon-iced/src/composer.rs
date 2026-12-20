@@ -671,6 +671,17 @@ mod tests {
             composer_keys(press(Key::Character("v".into()), command), KeyState::default()),
             "Ctrl+Shift+V looked for a picture"
         );
+        for (modifiers, without) in [
+            (Modifiers::empty(), "both"),
+            (command, "Shift"),
+            (Modifiers::SHIFT, "Ctrl"),
+        ] {
+            assert_ne!(
+                composer_keys(press(Key::Character("u".into()), modifiers), KeyState::default()),
+                custom(ComposerMsg::Attach),
+                "U without {without} opened the file chooser"
+            );
+        }
     }
 
     #[test]

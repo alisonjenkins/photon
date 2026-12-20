@@ -109,3 +109,30 @@ impl Attachments {
         self.choosing = false;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn idle() -> Attachments {
+        Attachments::new(
+            || Box::pin(async { Ok(None) }),
+            || Box::pin(async { Ok(None) }),
+        )
+    }
+
+    #[test]
+    fn its_log_line_says_whether_a_read_or_the_chooser_is_under_way() {
+        let mut attachments = idle();
+        assert_eq!(
+            format!("{attachments:?}"),
+            "Attachments { reading: false, choosing: false, .. }"
+        );
+        let _read = attachments.read();
+        let _choose = attachments.choose();
+        assert_eq!(
+            format!("{attachments:?}"),
+            "Attachments { reading: true, choosing: true, .. }"
+        );
+    }
+}
