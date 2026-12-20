@@ -36,9 +36,9 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | # | Feature | Bevy module | Contract | iced | Task |
 |---|---------|-------------|----------|------|------|
 | 10 | Room list with names, order and unread badges | `ui/room_list` | API | done | – |
-| 11 | Mention counts and lit mentions | `ui/room_list` | API | part (no lit style) | T030 |
-| 12 | Room avatars | `ui/avatars` | Helper (`avatars`) + Port (media) | – | T014, T030 |
-| 13 | Who is in a room's call, on its row | `ui/room_list` | API (`RoomRow::call`) | – | T030 |
+| 11 | Mention counts and lit mentions | `ui/room_list` | API | done | T030 |
+| 12 | Room avatars | `ui/avatars` | Helper (`avatars`) + Port (media) | part (initial disc; pictures after T044) | T014, T030 |
+| 13 | Who is in a room's call, on its row | `ui/room_list` | API (`RoomRow::call`) | done | T030 |
 | 14 | Spaces rail with badges | `ui/room_list` | API (`NavigationApi`) | – | T015, T031 |
 | 15 | Room switcher card (Ctrl+K) | `ui/room_switcher` | API (`NavigationApi::switcher`) | – | T015, T032 |
 | 16 | Next and previous room keys | `ui/keymap` | API (`NavigationApi::step_room`) | – | T015, T032 |
