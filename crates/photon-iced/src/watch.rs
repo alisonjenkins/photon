@@ -11,9 +11,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iced::Widget as _;
+use iced::mouse::Interaction;
 use iced::time::Instant;
-use iced::widget::{button, column, container, stack, text};
+use iced::widget::{button, column, container, mouse_area, stack, text};
 use iced::{Color, Element, Fill};
+use photon_api::Millis;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::timeline::{RowKind, TimelineRow, TimelineVm};
@@ -37,12 +39,19 @@ const CARD_WIDTH: f32 = 300.0;
 const CARD_INSET: f32 = 16.0;
 /// How opaque a card's fill is before it fades.
 const CARD_ALPHA: f32 = 0.62;
+/// How often a moving mouse is told to the core while the controls show: often enough that
+/// the wait for calm starts at most this late, rarely enough not to wake it for every move.
+const INPUT_EVERY: Duration = Duration::from_millis(500);
 
 /// What the watch party reacts to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WatchMsg {
+    /// The core asked to be told again by now whether the controls should step aside.
+    Due,
     /// A frame or a clock tick while cards show: drop the cards that faded out.
     Frame(Instant),
+    /// Pointer or key input while a screen is watched: the controls come back.
+    Input(Instant),
     /// A card was pressed: show the chat.
     ShowChat,
     /// The pill or Ctrl+.: fold the chat away, or show it.
@@ -85,10 +94,18 @@ pub enum CardClock {
 /// The watch party's state: whether a screen is watched and whether the user folded the chat.
 #[derive(Debug)]
 pub struct WatchArea {
+    /// The controls stepped aside, as the core said.
+    calm: bool,
     /// The cards shown now, oldest first, with when each arrived.
     cards: Vec<(MessageCard, Instant)>,
+    /// How long until the core wants to hear again, from its last answer.
+    due: Option<Duration>,
+    /// The fixed start the core's clock counts from.
+    epoch: Instant,
     /// The user's choice; it only takes effect while [`Self::watching`].
     folded: bool,
+    /// When input was last told to the core, so a moving mouse is told only now and then.
+    input_told: Option<Instant>,
     /// The time the cards were last drawn for.
     now: Instant,
     seen: Seen,
@@ -98,10 +115,15 @@ pub struct WatchArea {
 impl Default for WatchArea {
     /// A watch party starts with the chat folded, as in Bevy.
     fn default() -> Self {
+        let now = Instant::now();
         Self {
+            calm: false,
             cards: Vec::new(),
+            due: None,
+            epoch: now,
             folded: true,
-            now: Instant::now(),
+            input_told: None,
+            now,
             seen: Seen::default(),
             watching: false,
         }
@@ -131,13 +153,14 @@ impl WatchArea {
         changed
     }
 
-    /// Apply `message`. Outside a watch party there is no chat to fold.
+    /// Apply `message`. Outside a watch party there is no chat to fold. The shell tells the
+    /// core of input and due times; they change nothing here.
     pub fn update(&mut self, message: WatchMsg) {
         match message {
             WatchMsg::Frame(now) => self.expire(now),
             WatchMsg::ShowChat => self.folded = false,
             WatchMsg::ToggleChat if self.watching => self.folded = !self.folded,
-            WatchMsg::ToggleChat => {}
+            WatchMsg::Due | WatchMsg::Input(_) | WatchMsg::ToggleChat => {}
         }
         if !self.chat_folded() {
             self.cards.clear();
@@ -187,6 +210,48 @@ impl WatchArea {
             .retain(|(_, arrived)| now.saturating_duration_since(*arrived) < CARD_FOR);
     }
 
+    /// Whether the controls stepped aside.
+    #[must_use]
+    pub const fn calm(&self) -> bool {
+        self.calm
+    }
+
+    /// How long until the core wants to hear again; `None` when nothing is due.
+    #[must_use]
+    pub const fn due(&self) -> Option<Duration> {
+        self.due
+    }
+
+    /// `at` on the core's clock: time since this area's fixed start.
+    #[must_use]
+    pub fn millis(&self, at: Instant) -> Millis {
+        let since = at.saturating_duration_since(self.epoch).as_millis();
+        Millis(u64::try_from(since).unwrap_or(u64::MAX))
+    }
+
+    /// Whether input at `at` should be told to the core: always while calm, so the controls
+    /// come back at once, and otherwise at most every [`INPUT_EVERY`]. Remembers it as told.
+    pub fn tell_input(&mut self, at: Instant) -> bool {
+        let tell = self.calm
+            || self
+                .input_told
+                .is_none_or(|told| at.saturating_duration_since(told) >= INPUT_EVERY);
+        if tell {
+            self.input_told = Some(at);
+        }
+        tell
+    }
+
+    /// The core's answer: whether the controls are calm, and how long until it wants to hear
+    /// again.
+    pub fn show_calm(&mut self, calm: bool, due: Option<Millis>) {
+        if self.calm != calm {
+            tracing::debug!(calm, "watch party controls");
+        }
+        self.calm = calm;
+        self.due = due.map(|wait| Duration::from_millis(wait.0));
+    }
+
     /// What the cards need from the clock at `now`; `None` with no cards.
     #[must_use]
     pub fn card_clock(&self, now: Instant) -> Option<CardClock> {
@@ -212,16 +277,6 @@ impl WatchArea {
         if !self.watching {
             return stage;
         }
-        let pill = focusable_button(
-            text(pill_label(self.folded)),
-            Message::Watch(WatchMsg::ToggleChat),
-        );
-        let corner = container(pill)
-            .padding(PILL_INSET)
-            .width(Fill)
-            .height(Fill)
-            .align_right(Fill)
-            .align_top(Fill);
         let cards = column(self.cards.iter().map(|(card, arrived)| {
             card_view(card, opacity(self.now.saturating_duration_since(*arrived)))
         }))
@@ -233,6 +288,20 @@ impl WatchArea {
             .height(Fill)
             .align_left(Fill)
             .align_bottom(Fill);
+        if self.calm {
+            let hidden = mouse_area(stage).interaction(Interaction::Hidden);
+            return stack![hidden, bottom_left].boxed();
+        }
+        let pill = focusable_button(
+            text(pill_label(self.folded)),
+            Message::Watch(WatchMsg::ToggleChat),
+        );
+        let corner = container(pill)
+            .padding(PILL_INSET)
+            .width(Fill)
+            .height(Fill)
+            .align_right(Fill)
+            .align_top(Fill);
         stack![stage, bottom_left, corner].boxed()
     }
 }
@@ -257,6 +326,26 @@ fn card_view(card: &MessageCard, alpha: f32) -> Element<'_, Message> {
             ..button::Style::default()
         })
         .boxed()
+}
+
+/// Any pointer or key input, as a report that the user is there.
+#[must_use]
+// listen_with hands the event by value.
+#[allow(clippy::needless_pass_by_value)]
+pub fn input_event(
+    event: iced::Event,
+    _: iced::event::Status,
+    _: iced::window::Id,
+) -> Option<Message> {
+    matches!(
+        event,
+        iced::Event::Mouse(
+            iced::mouse::Event::CursorMoved { .. }
+                | iced::mouse::Event::ButtonPressed(_)
+                | iced::mouse::Event::WheelScrolled { .. }
+        ) | iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { .. })
+    )
+    .then(|| Message::Watch(WatchMsg::Input(Instant::now())))
 }
 
 /// Whether `row` is the user's own: sent by `me`, or still sending.
@@ -479,6 +568,52 @@ mod tests {
         assert!(ui.find("Show chat").is_ok(), "no pill");
         assert!(ui.find("bob").is_ok(), "no sender on the card");
         assert!(ui.find("look at that").is_ok(), "no body on the card");
+    }
+
+    #[test]
+    fn calm_hides_the_pill_but_keeps_the_cards() {
+        let now = Instant::now();
+        let mut area = watching();
+        area.arrived(&timeline(vec![]), None, now);
+        area.arrived(&timeline(vec![row("1", "bob", "still here")]), None, now);
+        area.show_calm(true, None);
+        let mut ui = iced_test::simulator(area.over_stage(iced::widget::Space::new().boxed()));
+        assert!(ui.find("Show chat").is_err(), "the pill stayed while calm");
+        assert!(ui.find("still here").is_ok(), "the card went while calm");
+    }
+
+    #[test]
+    fn a_moving_mouse_is_told_now_and_then_but_always_while_calm() {
+        let start = Instant::now();
+        let mut area = watching();
+        assert!(area.tell_input(start));
+        assert!(!area.tell_input(after(start, INPUT_EVERY / 2)));
+        assert!(area.tell_input(after(start, INPUT_EVERY)));
+        area.show_calm(true, None);
+        assert!(
+            area.tell_input(after(start, INPUT_EVERY)),
+            "calm input was held back"
+        );
+    }
+
+    #[test]
+    fn the_cores_answer_sets_calm_and_when_to_ask_again() {
+        let mut area = watching();
+        area.show_calm(false, Some(Millis(2_500)));
+        assert!(!area.calm());
+        assert_eq!(area.due(), Some(Duration::from_millis(2_500)));
+        area.show_calm(true, None);
+        assert!(area.calm());
+        assert_eq!(area.due(), None);
+    }
+
+    #[test]
+    fn the_cores_clock_counts_from_the_areas_start() {
+        let area = WatchArea::default();
+        assert_eq!(
+            area.millis(after(area.epoch, Duration::from_millis(1_234))),
+            Millis(1_234)
+        );
     }
 
     #[test]

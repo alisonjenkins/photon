@@ -191,15 +191,17 @@ impl IcedFrontend {
                 )
                 .boxed(),
             composer: self.composer_unless_invited(),
-            stage: self.watch.over_stage(
+            stage: self.watch.over_stage(if self.watch.calm() {
+                self.call.view()
+            } else {
                 column![
                     share::view(self.call.vm()),
                     self.call.view(),
                     call_bar::view(self.call.vm(), self.call_room()),
                 ]
                 .spacing(8)
-                .boxed(),
-            ),
+                .boxed()
+            }),
             placed: self
                 .panels
                 .place(self.call.held())
