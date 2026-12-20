@@ -55,7 +55,10 @@ fn a_key_press_is_read_by_its_physical_key() {
         None,
         "a held key fires once"
     );
-    assert_eq!(key_press(pressed(Code::CapsLock, Modifiers::empty(), false)), None);
+    assert_eq!(
+        key_press(pressed(Code::CapsLock, Modifiers::empty(), false)),
+        None
+    );
     let unidentified = Event::KeyPressed {
         key: IcedKey::Unidentified,
         modified_key: IcedKey::Unidentified,
@@ -125,7 +128,10 @@ fn a_chord_needs_exactly_its_modifiers_and_ctrl_is_command_on_a_mac() {
         key: Key::K,
         modifiers: Modifiers::CTRL,
     };
-    assert_eq!(chord(ctrl_k, ModifierStyle::Pc), Some(KeyChord::ctrl(Key::K)));
+    assert_eq!(
+        chord(ctrl_k, ModifierStyle::Pc),
+        Some(KeyChord::ctrl(Key::K))
+    );
     assert_eq!(
         chord(ctrl_k, ModifierStyle::Mac),
         None,
@@ -135,7 +141,10 @@ fn a_chord_needs_exactly_its_modifiers_and_ctrl_is_command_on_a_mac() {
         key: Key::K,
         modifiers: Modifiers::LOGO,
     };
-    assert_eq!(chord(command_k, ModifierStyle::Mac), Some(KeyChord::ctrl(Key::K)));
+    assert_eq!(
+        chord(command_k, ModifierStyle::Mac),
+        Some(KeyChord::ctrl(Key::K))
+    );
     assert_eq!(chord(command_k, ModifierStyle::Pc), None);
     let all = Pressed {
         key: Key::O,
@@ -182,14 +191,23 @@ fn ctrl_slash_opens_the_card_with_every_section_and_escape_closes_it() {
     assert!(shows(&shell, "Keyboard shortcuts"), "the card is open");
     let keymap = shell.core().keymap().snapshot();
     for section in keymap.help.iter() {
-        assert!(shows(&shell, section.title), "no {:?} section", section.title);
+        assert!(
+            shows(&shell, section.title),
+            "no {:?} section",
+            section.title
+        );
     }
-    let settings = keymap.label(Action::OpenSettings).expect("settings is bound");
+    let settings = keymap
+        .label(Action::OpenSettings)
+        .expect("settings is bound");
     assert!(shows(&shell, settings), "the card lists {settings}");
     assert!(shows(&shell, "Find a room"));
 
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
-    assert!(!shows(&shell, "Keyboard shortcuts"), "Escape closes the card");
+    assert!(
+        !shows(&shell, "Keyboard shortcuts"),
+        "Escape closes the card"
+    );
 }
 
 #[test]
@@ -241,14 +259,55 @@ fn shortcuts_wait_while_a_card_is_open_or_nobody_is_signed_in() {
     let mut shell = shell(client());
     let primary = primary(&shell);
     send(&mut shell, press(Key::Comma, primary));
-    assert!(!shows(&shell, "Close settings"), "signed out: nothing to set");
+    assert!(
+        !shows(&shell, "Close settings"),
+        "signed out: nothing to set"
+    );
 
     let mut shell = signed_in();
-    send(&mut shell, Message::Dialog(photon_iced::dialogs::DialogMsg::OpenStartDm));
+    send(
+        &mut shell,
+        Message::Dialog(photon_iced::dialogs::DialogMsg::OpenStartDm),
+    );
     send(&mut shell, press(Key::Comma, primary));
+    // The dialog is on top either way; once it closes, nothing opened behind it.
+    send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert!(
         !shows(&shell, "Close settings"),
         "settings does not open over another card"
+    );
+}
+
+/// What the shell's subscriptions send for `event`, the window's own key press. The core's
+/// wake stream never ends, so each stream is read only while it answers at once.
+fn subscribed(shell: &Shell<FakeCore>, event: Event) -> Vec<Message> {
+    use iced::advanced::subscription::{self, into_recipes};
+    use iced::futures::{FutureExt as _, StreamExt as _, stream};
+    let interaction = subscription::Event::Interaction {
+        window: iced::window::Id::unique(),
+        event: iced::Event::Keyboard(event),
+        status: iced::event::Status::Ignored,
+    };
+    let mut messages = Vec::new();
+    for recipe in into_recipes(shell.subscription()) {
+        let mut output = recipe.stream(stream::iter([interaction.clone()]).boxed());
+        while let Some(Some(message)) = output.next().now_or_never() {
+            messages.push(message);
+        }
+    }
+    messages
+}
+
+#[test]
+fn the_window_listens_for_shortcut_keys() {
+    let shell = signed_in();
+    let primary = primary(&shell);
+
+    let messages = subscribed(&shell, pressed(Code::Slash, primary, false));
+
+    assert!(
+        messages.contains(&press(Key::Slash, primary)),
+        "the key press never reached the shell: {messages:?}"
     );
 }
 
@@ -263,7 +322,10 @@ fn a_rebind_in_the_core_moves_the_shortcut() {
     send(&mut shell, Message::CoreChanged);
 
     send(&mut shell, press(Key::Slash, primary));
-    assert!(!shows(&shell, "Keyboard shortcuts"), "the old chord is gone");
+    assert!(
+        !shows(&shell, "Keyboard shortcuts"),
+        "the old chord is gone"
+    );
     send(&mut shell, press(Key::H, primary));
     assert!(shows(&shell, "Keyboard shortcuts"));
 }
