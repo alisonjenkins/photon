@@ -6,6 +6,8 @@
 use std::sync::Arc;
 
 use elementium_types::{VideoFrame, VideoPicture};
+use iced::advanced::widget::Operation;
+use iced::advanced::widget::operation::{Focusable, Outcome, TextInput};
 use iced::widget::shader::Program;
 use iced::{Event, Rectangle, Size, keyboard, mouse};
 use iced_test::simulator;
@@ -16,7 +18,7 @@ use photon_api::ids::{DeviceId, UserId};
 use photon_api::share_zoom::{Point, ShareZoom};
 use photon_core::call::frames::show;
 use photon_iced::call::CallArea;
-use photon_iced::share_zoom::{ZoomMsg, ZoomableTile, bar, zoom_key};
+use photon_iced::share_zoom::{ZoomMsg, ZoomableTile, bar, typing_in_a_field, zoom_key};
 use photon_iced::shell::Message;
 use photon_iced::stage::{Slot, Stage, StageMsg};
 use photon_iced::tile::VideoTile;
@@ -72,6 +74,105 @@ fn the_keys_do_nothing_without_ctrl_so_typing_is_left_alone() {
         assert_eq!(step_of(key(typed, none)), None, "{typed:?} typed");
     }
     assert_eq!(step_of(key("a", keyboard::Modifiers::CTRL)), None);
+}
+
+/// A widget's focus, as the zoom keys' field check sees it.
+struct Focus(bool);
+
+impl Focusable for Focus {
+    fn is_focused(&self) -> bool {
+        self.0
+    }
+    fn focus(&mut self) {
+        self.0 = true;
+    }
+    fn unfocus(&mut self) {
+        self.0 = false;
+    }
+}
+
+/// A one-line text field's text, as the field check sees it.
+struct Line;
+
+impl TextInput for Line {
+    fn text(&self) -> iced::advanced::text::Fragment<'_> {
+        "".into()
+    }
+    fn move_cursor_to_front(&mut self) {}
+    fn move_cursor_to_end(&mut self) {}
+    fn move_cursor_to(&mut self, _position: iced::advanced::text::Position) {}
+    fn select_all(&mut self) {}
+    fn select_range(
+        &mut self,
+        _start: iced::advanced::text::Position,
+        _end: iced::advanced::text::Position,
+    ) {
+    }
+}
+
+/// One widget in a tree the field check walks.
+enum Widget {
+    /// A text editor, like the composer: it reports its focus, then its text.
+    Editor { focused: bool },
+    /// A one-line field: it reports its text, then its focus.
+    Field { focused: bool },
+    /// One of the app's buttons: it reports focus with no id.
+    Button { focused: bool },
+}
+
+fn typing_in(widgets: &[Widget]) -> bool {
+    let mut check = typing_in_a_field();
+    for (row, widget) in (0_u16..).zip(widgets) {
+        let top = 30.0 * f32::from(row);
+        let bounds = Rectangle::new(iced::Point::new(0.0, top), Size::new(200.0, 24.0));
+        match *widget {
+            Widget::Editor { focused } => {
+                check.focusable(None, bounds, &mut Focus(focused));
+                check.text_input(None, bounds, &mut Line);
+            }
+            Widget::Field { focused } => {
+                check.text_input(None, bounds, &mut Line);
+                check.focusable(None, bounds, &mut Focus(focused));
+            }
+            Widget::Button { focused } => check.focusable(None, bounds, &mut Focus(focused)),
+        }
+    }
+    match check.finish() {
+        Outcome::Some(typing) => Some(typing),
+        _ => None,
+    }
+    .expect("the field check always answers")
+}
+
+#[test]
+fn a_zoom_key_belongs_to_a_focused_composer_or_text_field() {
+    assert!(
+        typing_in(&[
+            Widget::Button { focused: false },
+            Widget::Editor { focused: true }
+        ]),
+        "Ctrl+= in the focused composer is typing, not a zoom"
+    );
+    assert!(
+        typing_in(&[
+            Widget::Field { focused: true },
+            Widget::Button { focused: false }
+        ]),
+        "Ctrl+= in a focused one-line field is typing, not a zoom"
+    );
+}
+
+#[test]
+fn a_zoom_key_zooms_when_no_text_field_has_focus() {
+    assert!(!typing_in(&[]), "nothing on screen: the key zooms");
+    assert!(
+        !typing_in(&[
+            Widget::Editor { focused: false },
+            Widget::Field { focused: false },
+            Widget::Button { focused: true },
+        ]),
+        "a focused button, such as the zoom bar's own +, leaves the key to zoom"
+    );
 }
 
 fn tile(zoom: ShareZoom) -> ZoomableTile {

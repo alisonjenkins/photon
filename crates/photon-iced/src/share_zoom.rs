@@ -7,6 +7,8 @@
 //! down and Shift+wheel pans sideways; while fitted, the wheel is left for whatever is under
 //! it. The keys and the bar act on the watched screen: the focused one, or the only one.
 
+use iced::advanced::widget::operation::{Focusable, Outcome, TextInput};
+use iced::advanced::widget::{Id, Operation};
 use iced::widget::shader::{self, Action};
 use iced::widget::{progress_bar, row, text};
 use iced::{Element, Event, Rectangle, Size, Widget as _, alignment, keyboard, mouse};
@@ -60,8 +62,8 @@ impl ZoomMsg {
     }
 }
 
-/// The zoom a key press asks for: Ctrl+= or Ctrl++ zooms in, Ctrl+− out and Ctrl+0 fits. Like
-/// the Bevy keys, they need no particular focus: a chord with Ctrl types nothing.
+/// The zoom a key press asks for: Ctrl+= or Ctrl++ zooms in, Ctrl+− out and Ctrl+0 fits. The
+/// shell applies it only while no text field has focus (see [`typing_in_a_field`]).
 #[must_use]
 // Subscription::filter_map hands the event by value.
 #[allow(clippy::needless_pass_by_value)]
@@ -82,6 +84,47 @@ pub fn zoom_key(event: keyboard::Event) -> Option<Message> {
         _ => return None,
     };
     Some(Message::ZoomKey(step))
+}
+
+/// Whether a text field has focus, so a zoom key is the field's to type rather than a zoom.
+///
+/// A focused field takes Ctrl+= as text on most layouts, but not every layout gives the key
+/// text, and then the key would reach the shell; this asks the widgets instead. A field reports
+/// itself both as focusable and as a text input, over the same bounds; a button only as
+/// focusable, so a focused zoom-bar button leaves the keys to zoom.
+#[must_use]
+pub fn typing_in_a_field() -> impl Operation<bool> {
+    TypingInAField::default()
+}
+
+#[derive(Default)]
+struct TypingInAField {
+    fields: Vec<Rectangle>,
+    focused: Vec<Rectangle>,
+}
+
+impl Operation<bool> for TypingInAField {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<bool>)) {
+        operate(self);
+    }
+
+    fn text_input(&mut self, _id: Option<&Id>, bounds: Rectangle, _state: &mut dyn TextInput) {
+        self.fields.push(bounds);
+    }
+
+    fn focusable(&mut self, _id: Option<&Id>, bounds: Rectangle, state: &mut dyn Focusable) {
+        if state.is_focused() {
+            self.focused.push(bounds);
+        }
+    }
+
+    fn finish(&self) -> Outcome<bool> {
+        Outcome::Some(
+            self.focused
+                .iter()
+                .any(|bounds| self.fields.contains(bounds)),
+        )
+    }
 }
 
 /// Notches in a wheel move, whichever unit it came in.
