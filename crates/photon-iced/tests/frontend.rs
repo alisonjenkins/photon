@@ -3,7 +3,7 @@
 
 use photon_api::Frontend;
 use photon_api::frontend::{
-    CallView, ComposerView, EncryptionView, KeymapView, NotificationView, ProfileView,
+    CallView, ComposerView, EncryptionView, KeymapView, MembersView, NotificationView, ProfileView,
     RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView,
 };
 use photon_iced::IcedFrontend;
@@ -54,6 +54,10 @@ fn only_the_built_areas_say_so() {
             "profile",
             <<Gui as Frontend>::Profile as ProfileView>::SUPPORTED,
         ),
+        (
+            "members",
+            <<Gui as Frontend>::Members as MembersView>::SUPPORTED,
+        ),
     ];
     let built: Vec<_> = built
         .iter()
@@ -72,7 +76,8 @@ fn only_the_built_areas_say_so() {
             "settings",
             "notifications",
             "keymap",
-            "profile"
+            "profile",
+            "members"
         ],
         "the built areas changed"
     );

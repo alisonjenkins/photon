@@ -362,8 +362,7 @@ mod drawn {
     use bevy::text::TextPlugin;
     use bevy::ui::UiPlugin;
     use photon_bevy::call::controls::ControlsStatus;
-    use photon_bevy::call::presence::CallPresence;
-    use photon_bevy::ui::fit::PlacedChat;
+        use photon_bevy::ui::fit::PlacedChat;
     use photon_bevy::ui::media::MediaCache;
     use photon_bevy::ui::save_diagnostics::SaveDiagnosticsStatus;
     use photon_bevy::ui::timeline::{MessageLink, MessageRow, TimelineViewPlugin};
@@ -394,7 +393,6 @@ mod drawn {
             .init_asset::<SkinnedMeshInverseBindposes>()
             .init_asset::<StandardMaterial>()
             .init_resource::<ControlsStatus>()
-            .init_resource::<CallPresence>()
             .init_resource::<MediaCache>()
             .init_resource::<PlacedChat>()
             .init_resource::<SaveDiagnosticsStatus>()

@@ -1,31 +1,7 @@
-//! Whether the open room already has a call going, and who is in it.
+//! What the join hint says about the open room's call.
 //!
-//! [`CallPresence`] is the UI's copy of that answer. It is written by the feed in
-//! [`super::presence_feed`] and read by the join hint. This file has no I/O so it builds on every
-//! target; a target without a feed keeps the default, which says nobody is in a call.
-
-use bevy::prelude::*;
-pub use photon_core::call::presence_feed::people;
-
-/// The people in the call of `room_id`, other than this device.
-#[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
-pub struct CallPresence {
-    pub room_id: Option<String>,
-    pub people: usize,
-}
-
-impl CallPresence {
-    /// How many people are in a call in `room_id`. Zero for any other room, so a reading that
-    /// arrives after the user switched rooms is never shown against the wrong one.
-    #[must_use]
-    pub fn people_in(&self, room_id: &str) -> usize {
-        if self.room_id.as_deref() == Some(room_id) {
-            self.people
-        } else {
-            0
-        }
-    }
-}
+//! Who is in that call is the core's reading, `CallVm::presence` (spec 017, T024): the core
+//! watches the call of the room it opens, and `CallVm::people_in` gives the count for a room.
 
 /// What the join hint says for a room with `people` in its call, naming the chord `keys` that
 /// joins; with no chord bound it says only whether a call is going.

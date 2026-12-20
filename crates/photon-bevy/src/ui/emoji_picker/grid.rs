@@ -4,7 +4,7 @@
 //! fresh row, and the card shows only the rows that fit from [`super::EmojiPicker::top_row`]
 //! down.
 
-use emojis::{Emoji, Group};
+pub use photon_api::emoji::EmojiSection as Section;
 
 /// Emoji on one row of the grid.
 pub const COLUMNS: usize = 10;
@@ -16,77 +16,6 @@ pub const HEADER_HEIGHT: f32 = 44.0;
 pub const VIEW_HEIGHT: f32 = 6.0 * CELL_ROW_HEIGHT;
 /// The most rows the window can show at once, the last cut off: every one a header.
 pub const MAX_VISIBLE_ROWS: usize = 13;
-
-/// What a run of results is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Section {
-    /// The emoji reacted with most recently, newest first.
-    Recent,
-    /// One of Unicode's categories, in Unicode's order.
-    Category(Group),
-    /// What a search matched, best first. It has no header.
-    Matches,
-}
-
-impl Section {
-    /// Every section a tab jumps to, in the order the grid shows them.
-    pub const TABS: [Self; 10] = [
-        Self::Recent,
-        Self::Category(Group::SmileysAndEmotion),
-        Self::Category(Group::PeopleAndBody),
-        Self::Category(Group::AnimalsAndNature),
-        Self::Category(Group::FoodAndDrink),
-        Self::Category(Group::TravelAndPlaces),
-        Self::Category(Group::Activities),
-        Self::Category(Group::Objects),
-        Self::Category(Group::Symbols),
-        Self::Category(Group::Flags),
-    ];
-
-    /// The header over the section.
-    #[must_use]
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::Recent => "Recently used",
-            Self::Matches => "Matches",
-            Self::Category(group) => match group {
-                Group::SmileysAndEmotion => "Smileys & emotion",
-                Group::PeopleAndBody => "People & body",
-                Group::AnimalsAndNature => "Animals & nature",
-                Group::FoodAndDrink => "Food & drink",
-                Group::TravelAndPlaces => "Travel & places",
-                Group::Activities => "Activities",
-                Group::Objects => "Objects",
-                Group::Symbols => "Symbols",
-                Group::Flags => "Flags",
-            },
-        }
-    }
-
-    /// The glyph on the section's tab.
-    #[must_use]
-    pub const fn icon(self) -> &'static str {
-        match self {
-            Self::Recent => "🕘",
-            Self::Matches => "🔍",
-            Self::Category(group) => match group {
-                Group::SmileysAndEmotion => "😀",
-                Group::PeopleAndBody => "👋",
-                Group::AnimalsAndNature => "🐶",
-                Group::FoodAndDrink => "🍔",
-                Group::TravelAndPlaces => "✈️",
-                Group::Activities => "⚽",
-                Group::Objects => "💡",
-                Group::Symbols => "🔣",
-                Group::Flags => "🏁",
-            },
-        }
-    }
-
-    const fn has_header(self) -> bool {
-        !matches!(self, Self::Matches)
-    }
-}
 
 /// A run of results that make up one section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -268,27 +197,6 @@ impl Grid {
     }
 }
 
-/// The sections of an unsearched picker: `recent` first, then every emoji by category.
-#[must_use]
-pub fn browse(recent: &[&'static Emoji]) -> (Vec<&'static Emoji>, Vec<Span>) {
-    let mut results: Vec<&'static Emoji> = recent.to_vec();
-    let mut spans = vec![Span {
-        section: Section::Recent,
-        start: 0,
-        len: recent.len(),
-    }];
-    for group in Group::iter() {
-        let start = results.len();
-        results.extend(group.emojis());
-        spans.push(Span {
-            section: Section::Category(group),
-            start,
-            len: results.len().saturating_sub(start),
-        });
-    }
-    (results, spans)
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing)]
@@ -307,8 +215,8 @@ mod tests {
     fn small() -> Grid {
         Grid::new([
             span(Section::Recent, 0, 3),
-            span(Section::Category(Group::SmileysAndEmotion), 3, 25),
-            span(Section::Category(Group::PeopleAndBody), 28, 4),
+            span(Section::Smileys, 3, 25),
+            span(Section::People, 28, 4),
         ])
     }
 
@@ -387,32 +295,6 @@ mod tests {
     }
 
     #[test]
-    fn browsing_lists_recent_then_every_category_in_order() {
-        let rocket = emojis::get("🚀");
-        assert!(rocket.is_some());
-        let Some(rocket) = rocket else { return };
-        let (results, spans) = browse(&[rocket]);
-        assert_eq!(results.len(), emojis::iter().count() + 1);
-        assert_eq!(results[0].as_str(), "🚀");
-        assert_eq!(results[1].as_str(), "😀");
-        assert_eq!(spans.len(), 10);
-        assert_eq!(spans[0], span(Section::Recent, 0, 1));
-        let flags = spans[9];
-        assert_eq!(flags.section, Section::Category(Group::Flags));
-        assert_eq!(flags.start + flags.len, results.len());
-        assert!(
-            results[flags.start..]
-                .iter()
-                .all(|emoji| emoji.group() == Group::Flags)
-        );
-        assert!(
-            spans
-                .windows(2)
-                .all(|pair| pair[0].start + pair[0].len == pair[1].start)
-        );
-    }
-
-    #[test]
     fn the_row_entities_cover_a_window_of_headers() {
         let headers = Grid::new((0..20).map(|n| span(Section::Recent, n, 0)));
         assert!(headers.rows.is_empty());
@@ -420,13 +302,5 @@ mod tests {
         let shown: f32 = rows.iter().map(|row| row.height()).sum();
         let one_fewer = shown - HEADER_HEIGHT;
         assert!(one_fewer >= VIEW_HEIGHT, "{one_fewer} < {VIEW_HEIGHT}");
-    }
-
-    #[test]
-    fn every_tab_has_a_title_and_an_emoji_icon() {
-        for section in Section::TABS {
-            assert!(!section.title().is_empty());
-            assert!(emojis::get(section.icon()).is_some(), "{section:?}");
-        }
     }
 }

@@ -33,6 +33,15 @@ elementium-types = { workspace = true, optional = true }
 bin = ["dep:photon-core", "dep:tracing-subscriber"]
 # The in-memory back-end (`--fake`).
 fake = ["bin", "photon-core/fake", "dep:elementium-client", "elementium-client/fake"]
+# The browser build (`photon-iced-web`, spec 017 T075): the real client over photon-web.
+web = [
+    "dep:photon-core",
+    "dep:photon-web",
+    "dep:elementium-web",
+    "dep:web-sys",
+    # The browser has no system fonts to fall back to.
+    "iced/fira-sans",
+]
 # A test account's real Matrix connection (`--test-account`), for the measuring harness only.
 # It leaves `fake` out, so a measured build carries no in-memory homeserver.
 test-account = ["bin", "dep:elementium-keyring", "dep:elementium-types"]
@@ -40,6 +49,17 @@ test-account = ["bin", "dep:elementium-keyring", "dep:elementium-types"]
 [[bin]]
 name = "photon-iced"
 required-features = ["bin"]
+
+[[bin]]
+name = "photon-iced-web"
+path = "src/web.rs"
+required-features = ["web"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The browser's client, secret store and vault (photon-web), its console log (elementium-web).
+photon-web = { workspace = true, optional = true }
+elementium-web = { path = "../elementium-web", optional = true }
+web-sys = { version = "0.3.107", optional = true, features = ["console"] }
 
 [dev-dependencies]
 tokio = { workspace = true }
