@@ -16,6 +16,7 @@ use crate::panels::PanelMsg;
 use crate::settings::SettingsMsg;
 use crate::shortcuts::Pressed;
 use crate::shortcuts::ShortcutsMsg;
+use crate::sign_out::SignOutMsg;
 
 impl<C: PhotonCore> Shell<C> {
     /// Something on the shortcuts card.
@@ -28,6 +29,14 @@ impl<C: PhotonCore> Shell<C> {
     /// anywhere; the other shortcuts act only while signed in with no card open, as their
     /// buttons do.
     pub(super) fn shortcut(&mut self, pressed: Pressed) -> Task<Message> {
+        // Enter on the sign-out card says yes, unless a button has focus and took it.
+        if pressed.key == photon_api::keymap::Key::Enter
+            && pressed.modifiers.is_empty()
+            && self.gui.sign_out.is_asking()
+            && !self.gui.keymap.is_open()
+        {
+            return self.sign_out(SignOutMsg::Confirm);
+        }
         let Some(action) = crate::shortcuts::action(self.gui.keymap.keymap(), pressed) else {
             return Task::none();
         };
@@ -35,6 +44,9 @@ impl<C: PhotonCore> Shell<C> {
         if action == Action::ShortcutsHelp {
             self.gui.keymap.update(ShortcutsMsg::Toggle);
             return Task::none();
+        }
+        if action == Action::SignOut {
+            return self.sign_out(SignOutMsg::Toggle);
         }
         if !matches!(self.session, Held::SignedIn(_)) || self.gui.has_card() {
             return Task::none();
@@ -74,8 +86,8 @@ impl<C: PhotonCore> Shell<C> {
             | Action::Upload
             | Action::ToggleObsShare
             | Action::ToggleWatchChat
-            | Action::SignOut
             | Action::SaveDiagnostics => return None,
+            Action::SignOut => Message::SignOut(SignOutMsg::Toggle),
         })
     }
 }

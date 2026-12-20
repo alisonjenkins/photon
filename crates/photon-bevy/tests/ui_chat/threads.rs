@@ -310,13 +310,15 @@ pub fn a_picture_sent_from_the_composer_in_a_thread_goes_to_the_thread() {
     spawn_composer(&mut app, "");
     let image =
         photon_bevy::ui::paste::from_file("shot.png", vec![1, 2, 3], 1024).expect("small enough");
-    app.insert_resource(photon_bevy::ui::paste::PendingAttachment(Some(
-        photon_bevy::ui::paste::Attachment {
-            room_id: "!a:example.org".to_owned(),
-            image,
-            sending: false,
-        },
-    )));
+    {
+        use photon_api::drafts::DraftsApi;
+        let core = app
+            .world()
+            .resource::<photon_bevy::client_bridge::ClientHandle>()
+            .core();
+        let draft = core.composer_draft_id("!a:example.org", Some("$1"));
+        let _ = core.attach(&draft, image);
+    }
 
     app.world_mut()
         .write_message(photon_bevy::ui::composer::SubmitComposer);

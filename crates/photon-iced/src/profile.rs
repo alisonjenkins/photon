@@ -8,6 +8,8 @@ use iced::Element;
 use iced::Widget as _;
 use iced::widget::{column, row, scrollable, text, text_input};
 use photon_api::frontend::ProfileView;
+use photon_api::profiles::MyPresenceVm;
+use photon_api::profiles::PresenceChoice;
 use photon_api::profiles::{
     ProfileCardVm, ProfileDraft, ProfileDraftField, ProfileEdit, ProfileSaveFailure, StatusVm,
 };
@@ -20,6 +22,8 @@ use crate::shell::Message;
 pub struct ProfileArea {
     card: Option<ProfileCardVm>,
     draft: Option<Draft>,
+    /// One's own presence, which one's own card offers to change.
+    mine: MyPresenceVm,
 }
 
 /// Something on the profile editor, or a save it started that ended.
@@ -51,6 +55,11 @@ impl ProfileView for ProfileArea {
 }
 
 impl ProfileArea {
+    /// Show one's own presence, as one's own card's picker offers it.
+    pub fn show_my_presence(&mut self, mine: &MyPresenceVm) {
+        self.mine = mine.clone();
+    }
+
     /// A card is open.
     #[must_use]
     pub const fn is_open(&self) -> bool {
@@ -151,6 +160,9 @@ impl ProfileArea {
         if card.loading {
             lines = lines.push(text("Loading profile…").size(12).boxed());
         }
+        if card.is_me {
+            lines = lines.push(presence_picker(&self.mine));
+        }
         let close = focusable_button(text("Close profile"), Message::CloseProfile);
         let buttons = if card.is_me {
             row![
@@ -196,6 +208,22 @@ fn editor(draft: &Draft) -> Element<'_, Message> {
         form = form.push(text(failure.as_str()).size(12).boxed());
     }
     scrollable(form.padding(16).width(360)).boxed()
+}
+
+/// One's own card's presence picker: a button per choice, the chosen one marked, and the
+/// picker's note when it has one.
+fn presence_picker(mine: &MyPresenceVm) -> Element<'_, Message> {
+    let buttons = PresenceChoice::ALL.into_iter().fold(row![].spacing(6), |buttons, choice| {
+        buttons.push(focusable_button(
+            text(choice.picker_label(choice == mine.choice)).size(12),
+            Message::SetPresence(choice),
+        ))
+    });
+    let mut picker = column![text("Your presence").size(14), buttons.wrap()].spacing(4);
+    if let Some(note) = mine.note() {
+        picker = picker.push(text(note).size(12).boxed());
+    }
+    picker.boxed()
 }
 
 /// A status as one line: its emoji, then its text, whichever are set.

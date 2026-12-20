@@ -33,6 +33,7 @@ pub(super) struct Shown {
     keymap: Seen,
     members: Seen,
     mentions: Seen,
+    my_presence: Seen,
     nav: Seen,
     profile: Seen,
     /// How many rows the room list last had, so a change of count is logged once.
@@ -41,6 +42,7 @@ pub(super) struct Shown {
     rooms: Seen<(u64, u64)>,
     session: Seen,
     settings: Seen,
+    sign_out: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
@@ -84,11 +86,13 @@ impl<C: PhotonCore> Shell<C> {
         self.show_keymap();
         self.show_members();
         self.show_mentions();
+        self.show_my_presence();
         self.show_nav();
         self.show_profile();
         self.show_rooms();
         self.show_session();
         self.show_settings();
+        self.show_sign_out();
         self.show_timeline();
         self.show_vault();
     }
@@ -158,6 +162,14 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// One's own presence, for one's own card's picker.
+    fn show_my_presence(&mut self) {
+        let mine = self.core.my_presence();
+        if self.shown.my_presence.moved(mine.version()) {
+            self.gui.profile.show_my_presence(&mine.snapshot());
+        }
+    }
+
     fn show_profile(&mut self) {
         let card = self.core.profile_card();
         let version = card.version();
@@ -206,6 +218,24 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.settings.moved(version) {
             self.gui.settings().show_settings(&settings.snapshot());
             tracing::debug!(version, "showed settings");
+        }
+    }
+
+    /// The sign-out card, and the account it names.
+    fn show_sign_out(&mut self) {
+        let card = self.core.sign_out_card();
+        let version = card.version();
+        if self.shown.sign_out.moved(version) {
+            let user = self
+                .core
+                .session()
+                .snapshot()
+                .user
+                .as_ref()
+                .map(|user| user.user_id.to_string());
+            self.gui.sign_out.show(*card.snapshot());
+            self.gui.sign_out.show_user(user.as_deref());
+            tracing::debug!(version, "showed the sign-out card");
         }
     }
 

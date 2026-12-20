@@ -22,6 +22,7 @@ pub mod media;
 pub mod members;
 pub mod navigation;
 pub mod observable;
+pub mod parity;
 pub mod parts;
 pub mod profiles;
 pub mod rooms;

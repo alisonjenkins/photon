@@ -347,6 +347,7 @@ impl Frontend for BevyFrontend {
             ),
             UserAction::OpenProfile => control("timeline.sender"),
             UserAction::ToggleMemberList => control("timeline.members"),
+            UserAction::SetPresence => control("profile.presence"),
             UserAction::StartVerification => WayIn::Shortcut(Chord::VerifyDevice),
             UserAction::AnswerVerification => control("verification.answer"),
             UserAction::SetUpRecovery => WayIn::Shortcut(Chord::Recovery),
@@ -552,7 +553,7 @@ mod tests {
         let mut gui = BevyFrontend::new();
         let draft = DraftVm {
             text: "half a thought".into(),
-            mentions: [].into(),
+            ..DraftVm::default()
         };
         gui.composer().show_draft(&DraftId::SearchQuery, &draft);
         assert_eq!(gui.composer().shown(&DraftId::SearchQuery), Some(&draft));

@@ -67,3 +67,43 @@ fn a_members_name_opens_their_card_and_closing_returns_to_the_list() {
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert!(!shows(&shell, "Close members"), "the list stayed open");
 }
+
+#[test]
+fn the_list_shows_presence_beside_names_and_a_refresh_keeps_it_fresh() {
+    let watcher = client()
+        .with_room(room(GENERAL, "General"), Vec::new())
+        .with_members(
+            GENERAL,
+            vec![
+                member(USER, "Alice", 100),
+                member("@bob:example.org", "Bob", 0),
+            ],
+        );
+    watcher.set_seen_presence("@bob:example.org", elementium_client::SeenPresence::Busy);
+    let server = watcher.clone();
+    let mut shell = shell(watcher);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+
+    click(&mut shell, "Members");
+    send(&mut shell, Message::CoreChanged);
+    assert!(
+        shows(&shell, "● Do not disturb"),
+        "the list has no presence"
+    );
+
+    server.set_seen_presence("@bob:example.org", elementium_client::SeenPresence::Online);
+    send(&mut shell, Message::MembersPresenceRefreshed);
+    assert!(
+        shows(&shell, "● Online"),
+        "a refresh did not fetch it again"
+    );
+
+    click(&mut shell, "Bob");
+    assert!(
+        shows(&shell, "Close profile"),
+        "the name no longer opens the card"
+    );
+}

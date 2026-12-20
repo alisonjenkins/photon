@@ -65,7 +65,8 @@ fn call_spawn() -> CallSpawn {
 /// Run what `update` handed back to iced, feeding each message it yields back in, as the
 /// iced runtime would. A card's presence refresh starts the next one for as long as the card
 /// is open, so here each refresh's end only redraws, and no next one starts: a test sends
-/// [`Message::PresenceRefreshed`] itself to refresh again.
+/// [`Message::PresenceRefreshed`] or [`Message::MembersPresenceRefreshed`] itself to refresh
+/// again.
 pub fn run(shell: &mut Shell<FakeCore>, task: Task<Message>) {
     let runtime = tokio::runtime::Runtime::new().expect("a tokio runtime");
     let mut pending = vec![task];
@@ -76,7 +77,7 @@ pub fn run(shell: &mut Shell<FakeCore>, task: Task<Message>) {
         let actions: Vec<_> = runtime.block_on(stream.collect());
         for action in actions {
             match action {
-                Action::Output(Message::PresenceRefreshed) => {
+                Action::Output(Message::PresenceRefreshed | Message::MembersPresenceRefreshed) => {
                     let _ = shell.update(Message::CoreChanged);
                 }
                 Action::Output(message) => pending.push(shell.update(message)),
