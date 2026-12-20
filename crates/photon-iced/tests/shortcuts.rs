@@ -73,10 +73,43 @@ fn a_key_press_is_read_by_its_physical_key() {
 
 #[test]
 fn every_key_of_the_keymap_has_a_physical_key() {
+    // In the order of Key::ALL, one physical key each.
     let codes = [
         Code::KeyA,
+        Code::KeyB,
+        Code::KeyC,
+        Code::KeyD,
+        Code::KeyE,
+        Code::KeyF,
+        Code::KeyG,
+        Code::KeyH,
+        Code::KeyI,
+        Code::KeyJ,
+        Code::KeyK,
+        Code::KeyL,
+        Code::KeyM,
+        Code::KeyN,
+        Code::KeyO,
+        Code::KeyP,
+        Code::KeyQ,
+        Code::KeyR,
+        Code::KeyS,
+        Code::KeyT,
+        Code::KeyU,
+        Code::KeyV,
+        Code::KeyW,
+        Code::KeyX,
+        Code::KeyY,
         Code::KeyZ,
         Code::Digit0,
+        Code::Digit1,
+        Code::Digit2,
+        Code::Digit3,
+        Code::Digit4,
+        Code::Digit5,
+        Code::Digit6,
+        Code::Digit7,
+        Code::Digit8,
         Code::Digit9,
         Code::ArrowUp,
         Code::ArrowDown,
@@ -95,31 +128,10 @@ fn every_key_of_the_keymap_has_a_physical_key() {
     ];
     let keys: Vec<_> = codes
         .into_iter()
-        .filter_map(photon_iced::shortcuts::key_of)
+        .map(photon_iced::shortcuts::key_of)
         .collect();
-    assert_eq!(
-        keys,
-        [
-            Key::A,
-            Key::Z,
-            Key::Digit0,
-            Key::Digit9,
-            Key::ArrowUp,
-            Key::ArrowDown,
-            Key::ArrowLeft,
-            Key::ArrowRight,
-            Key::Slash,
-            Key::Period,
-            Key::Comma,
-            Key::Equal,
-            Key::Minus,
-            Key::Escape,
-            Key::Enter,
-            Key::Space,
-            Key::Tab,
-            Key::F11
-        ]
-    );
+    let expected: Vec<_> = Key::ALL.into_iter().map(Some).collect();
+    assert_eq!(keys, expected);
 }
 
 #[test]
