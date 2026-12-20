@@ -18,6 +18,7 @@ use photon_api::ids::{DeviceId, UserId};
 use photon_api::share_zoom::{Point, ShareZoom};
 use photon_core::call::frames::show;
 use photon_iced::call::CallArea;
+use photon_iced::gpu::GpuSlot;
 use photon_iced::share_zoom::{ZoomMsg, ZoomableTile, bar, typing_in_a_field, zoom_key};
 use photon_iced::shell::Message;
 use photon_iced::stage::{Slot, Stage, StageMsg};
@@ -184,7 +185,7 @@ fn tile(zoom: ShareZoom) -> ZoomableTile {
         generation: 1,
     };
     ZoomableTile::new(
-        VideoTile::new(screen(), Arc::new(picture)),
+        VideoTile::new(screen(), Arc::new(picture), GpuSlot::default()),
         screen(),
         zoom,
         (160, 90),

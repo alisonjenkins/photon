@@ -16,8 +16,6 @@
     clippy::cast_sign_loss
 )]
 
-use photon_bevy::call::tile_frames::{Staged, TileFrames};
-use photon_bevy::call::tile_gpu::decoder_gpu;
 use elementium_codec::vaapi::H264Encoder;
 use elementium_codec::vaapi::h264_decode::{H264Decoder, MAX_LEASES};
 use elementium_codec::video::VideoEncoder;
@@ -25,7 +23,9 @@ use elementium_platform::call_media::{FrameSlot, SlotFrame};
 use elementium_types::media::I420Frame;
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::ids::{DeviceId, UserId};
+use photon_bevy::call::tile_frames::{Staged, TileFrames};
 use photon_core::call::frames::show_frame;
+use photon_gpu_import::decoder_gpu;
 
 /// One flat colour, so H.264 keeps it to within a step or two.
 const LUMA: u8 = 160;
@@ -158,7 +158,7 @@ fn show_stream(
                 panic!("picture {step} staged nothing on the GPU");
             };
             assert_eq!(
-                (picture.extent.x, picture.extent.y),
+                (picture.width, picture.height),
                 (width, height),
                 "the converted picture is the decoded size"
             );

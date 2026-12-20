@@ -8,7 +8,7 @@ Each item says what is known, what is not, and the task that settles it. Items m
 **Known**: `photon-iced` is on iced 0.14, which renders through wgpu 27. Spec 016 T061
 found wgpu 27's Vulkan back-end cannot import a DMA-BUF with a DRM format modifier, so
 `show_gpu_frame` refuses with `NotOnThisPlatform` and the core falls back to lent pictures.
-Bevy is on wgpu 30 and imports (`photon-bevy/src/call/gpu_import.rs`).
+Bevy is on wgpu 30 and imports (now `crates/photon-gpu-import`, shared with iced since T071).
 
 **Unknown**: whether iced's development branch or next release moves to a wgpu that can, and
 when.
