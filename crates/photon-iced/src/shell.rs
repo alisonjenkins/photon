@@ -106,6 +106,8 @@ pub enum Message {
     OpenProfile(UserId),
     /// The open profile card's fetch ended; the core has published what it found.
     ProfileFetched,
+    /// A refresh of the open card's presence ended: show it and start the next.
+    PresenceRefreshed,
     /// Close the profile card.
     CloseProfile,
     /// Something on the profile editor, or a save it started that ended.
@@ -490,6 +492,10 @@ impl<C: PhotonCore> Shell<C> {
             Message::Done => Task::none(),
             Message::OpenProfile(user) => self.open_profile(user),
             Message::ProfileFetched => self.profile_changed(false),
+            Message::PresenceRefreshed => {
+                let _ = self.profile_changed(false);
+                self.presence_refresh()
+            }
             Message::CloseProfile => self.profile_changed(true),
             Message::Profile(message) => self.edit_profile(message),
             Message::Stage(message) => self.stage(message),
@@ -1160,8 +1166,18 @@ impl<C: PhotonCore> Shell<C> {
         tracing::info!(%user, "opening profile card");
         let fetch = self.core.open_profile(session, user, room);
         self.refresh();
-        fetch.map_or_else(Task::none, |fetch| {
+        let fetch = fetch.map_or_else(Task::none, |fetch| {
             Task::perform(fetch, |()| Message::ProfileFetched)
+        });
+        Task::batch([fetch, self.presence_refresh()])
+    }
+
+    /// Fetch the open card's presence again after a while, so it stays fresh while the card
+    /// is open. The core hands out one refresh at a time and none once the card closes, so
+    /// at most one chain runs and it ends with the card.
+    fn presence_refresh(&self) -> Task<Message> {
+        self.core.presence_refresh().map_or_else(Task::none, |refresh| {
+            Task::perform(refresh, |()| Message::PresenceRefreshed)
         })
     }
 

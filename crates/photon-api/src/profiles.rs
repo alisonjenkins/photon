@@ -38,6 +38,17 @@ impl Presence {
             Self::Offline => "Offline",
         }
     }
+
+    /// The presence as a card shows it: a dot, then its name.
+    #[must_use]
+    pub const fn line(self) -> &'static str {
+        match self {
+            Self::Online => "● Online",
+            Self::Away => "● Away",
+            Self::DoNotDisturb => "● Do not disturb",
+            Self::Offline => "● Offline",
+        }
+    }
 }
 
 /// A room the viewer and the person have both joined.
@@ -436,5 +447,23 @@ mod draft_tests {
                 ProfileEdit::TimeZone(Some(String::new())),
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Presence;
+
+    #[test]
+    fn a_presence_line_is_a_dot_then_its_name() {
+        for (presence, line) in [
+            (Presence::Online, "● Online"),
+            (Presence::Away, "● Away"),
+            (Presence::DoNotDisturb, "● Do not disturb"),
+            (Presence::Offline, "● Offline"),
+        ] {
+            assert_eq!(presence.line(), line);
+            assert_eq!(presence.line(), format!("● {}", presence.label()));
+        }
     }
 }
