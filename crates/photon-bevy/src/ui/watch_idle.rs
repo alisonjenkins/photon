@@ -1,47 +1,46 @@
 //! While a screen is watched, the controls step aside when the mouse rests.
 //!
-//! After [`CALM_AFTER`] with no pointer or key input, [`WatchCalm`] turns on: the call bar, the
-//! watched screen's name pill and the pointer hide, leaving the picture, the faces over it and
-//! nothing else. Any input brings them back. Out of a watch party it is always off.
+//! When to step aside is the core's (`CallApi::watch_activity`, spec 017 T025): this system
+//! reports each frame's input and whether a screen is watched, and copies the core's
+//! `WatchVm::calm` into [`WatchCalm`]. Once on, the call bar, the watched screen's name pill
+//! and the pointer hide, leaving the picture, the faces over it and nothing else. Any input
+//! brings them back. Out of a watch party it is always off.
 //!
-//! No frame runs to time the rest: the system asks [`NextFrame`] for one at the moment the
-//! controls are due to hide, and input wakes the app on its own.
+//! No frame runs to time the rest: the core says when the controls are due to hide, the
+//! system asks [`NextFrame`] for a frame then, and input wakes the app on its own.
+
+use std::time::Duration;
 
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::{MouseButtonInput, MouseWheel};
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use bevy::window::{CursorOptions, PrimaryWindow};
+use photon_api::Millis;
+use photon_api::calls::CallApi as _;
 
 use crate::call::stage::ShownFocus;
+use crate::client_bridge::ClientHandle;
 use crate::redraw::NextFrame;
-
-pub use photon_core::watch_calm::{CALM_AFTER, calm};
 
 /// Whether the watch party's controls are hidden, because the mouse is resting.
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct WatchCalm(pub bool);
 
-/// When the last input came, and whether a watch party was on then.
+/// The start the reports to the core are timed from.
 ///
 /// Read from the wall clock, not `Time<Real>`: after the app has slept, the first frame's
 /// `Time` still says when the frame before it began, which would count the whole sleep as rest.
 #[derive(Debug)]
-struct LastInput {
-    at: Instant,
-    watching: bool,
-}
+struct Started(Instant);
 
-impl Default for LastInput {
+impl Default for Started {
     fn default() -> Self {
-        Self {
-            at: Instant::now(),
-            watching: false,
-        }
+        Self(Instant::now())
     }
 }
 
-/// Keeps [`WatchCalm`] current from the input and the stage.
+/// Keeps [`WatchCalm`] current from the input, the stage and the core.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn settle(
@@ -52,7 +51,8 @@ fn settle(
         MessageReader<KeyboardInput>,
     ),
     view: Res<ShownFocus>,
-    mut last: Local<LastInput>,
+    client: Option<Res<ClientHandle>>,
+    started: Local<Started>,
     mut next: Option<ResMut<NextFrame>>,
     mut shown: ResMut<WatchCalm>,
 ) {
@@ -65,20 +65,16 @@ fn settle(
     ]
     .iter()
     .any(|count| *count > 0);
-    let now = Instant::now();
-    // A watch party that has just started shows its controls for a while first.
-    if input || view.watch != last.watching {
-        *last = LastInput {
-            at: now,
-            watching: view.watch,
-        };
+    let Some(client) = client else { return };
+    let since = started.0.elapsed();
+    let now = Millis(u64::try_from(since.as_millis()).unwrap_or(u64::MAX));
+    let core = client.core();
+    if let (Some(wait), Some(next)) = (core.watch_activity(view.watch, input, now), next.as_mut())
+    {
+        next.within(Duration::from_millis(wait.0));
     }
-    let (wanted, wait) = calm(view.watch, now.saturating_duration_since(last.at));
-    if let (Some(wait), Some(next)) = (wait, next.as_mut()) {
-        next.within(wait);
-    }
+    let wanted = core.watch().snapshot().calm;
     if shown.0 != wanted {
-        tracing::debug!(calm = wanted, "watch party controls");
         shown.0 = wanted;
     }
 }

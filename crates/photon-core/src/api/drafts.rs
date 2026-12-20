@@ -1,0 +1,165 @@
+//! [`DraftsApi`](photon_api) for [`Core`].
+
+use crate::Core;
+use crate::client_port::RoomsPort;
+use crate::drafts;
+use crate::mentions;
+use crate::mentions::Caret;
+use crate::replies;
+use photon_api::DraftId;
+use photon_api::EventId;
+use photon_api::Observable;
+use photon_api::RoomId;
+use photon_api::drafts::DraftEdit;
+use photon_api::drafts::DraftError;
+use photon_api::drafts::DraftVm;
+use photon_api::drafts::DraftsApi;
+use photon_api::drafts::MentionPick;
+use photon_api::drafts::MentionSpan;
+use photon_api::drafts::MentionTarget;
+use photon_api::drafts::MentionsVm;
+use photon_api::drafts::ReplyVm;
+use photon_api::session::Session;
+use photon_api::session::SignedIn;
+use photon_api::timeline::OutgoingMessage;
+use std::sync::Arc;
+use tracing::Instrument;
+
+impl<P: RoomsPort> DraftsApi for Core<P> {
+    fn composer_draft_id(&self, room: &str, thread_root: Option<&str>) -> DraftId {
+        let room = RoomId::new(room);
+        match thread_root {
+            Some(event) => DraftId::Thread {
+                room,
+                root: EventId::new(event),
+            },
+            None => DraftId::Composer(room),
+        }
+    }
+
+    fn draft(&self, id: &DraftId) -> DraftVm {
+        self.drafts.get(id)
+    }
+
+    #[tracing::instrument(name = "drafts.edit", skip_all)]
+    fn edit_draft(&self, id: &DraftId, edit: DraftEdit) -> Result<DraftVm, DraftError> {
+        let draft = self.drafts.edit(id, edit)?;
+        if draft.text.is_empty() {
+            self.mentions.forget_picks(id);
+        }
+        Ok(draft)
+    }
+
+    #[tracing::instrument(name = "drafts.clear", skip_all)]
+    fn clear_draft(&self, id: &DraftId) {
+        self.drafts.clear(id);
+        self.mentions.forget(id);
+    }
+
+    fn mentions(&self) -> &Observable<MentionsVm> {
+        self.mentions.vm()
+    }
+
+    #[tracing::instrument(name = "mentions.caret", skip_all)]
+    fn mention_caret(
+        &self,
+        s: &Session<SignedIn>,
+        id: &DraftId,
+        caret: usize,
+    ) -> Option<photon_api::session::BoxFuture<()>> {
+        let text = self.drafts.get(id).text;
+        let notify_room =
+            mentions::room_of(id).is_some_and(|room| self.rooms.notify_room_in(room.as_str()));
+        let Caret::ReadMembers(room) = self.mentions.caret(id, text, caret, notify_room) else {
+            return None;
+        };
+        let read = self.port.room_members(room.as_str().to_owned());
+        let shared = Arc::clone(&self.mentions);
+        let own = s.user().user_id.clone();
+        Some(Box::pin(
+            async move {
+                let result = read.await;
+                shared.members_read(&room, &own, result);
+            }
+            .instrument(tracing::info_span!("mentions.members")),
+        ))
+    }
+
+    #[tracing::instrument(name = "mentions.pick", skip_all)]
+    fn pick_mention(&self, id: &DraftId, target: &MentionTarget) -> Option<MentionPick> {
+        let (query, candidate) = self.mentions.offered(id, target)?;
+        let typed = format!("@{}", query.text);
+        if self.drafts.get(id).text.get(query.start..query.end) != Some(typed.as_str()) {
+            tracing::warn!("the draft changed under the mention list; pick dropped");
+            return None;
+        }
+        let text = format!("{} ", candidate.name);
+        let replaced = self
+            .drafts
+            .edit(
+                id,
+                DraftEdit::DeleteRange {
+                    start: query.start,
+                    end: query.end,
+                },
+            )
+            .and_then(|_| {
+                self.drafts.edit(
+                    id,
+                    DraftEdit::Insert {
+                        at: query.start,
+                        text: text.clone(),
+                    },
+                )
+            });
+        let draft = match replaced {
+            Ok(draft) => draft,
+            Err(error) => {
+                tracing::warn!(%error, "mention not put into the draft");
+                return None;
+            }
+        };
+        let caret = query.start.saturating_add(text.len());
+        self.mentions.picked(id, candidate, draft.text, caret);
+        tracing::info!(query_len = query.text.len(), "mention picked");
+        Some(MentionPick {
+            start: query.start,
+            end: query.end,
+            text,
+        })
+    }
+
+    fn outgoing_mentions(&self, id: &DraftId) -> Vec<MentionSpan> {
+        self.mentions.outgoing(id, &self.drafts.get(id).text)
+    }
+
+    fn outgoing(&self, id: &DraftId) -> Option<OutgoingMessage> {
+        let text = self.drafts.get(id).text;
+        let mut message = drafts::outgoing(id, &text, self.mentions.outgoing(id, &text))?;
+        message.in_reply_to = self.replies.get(id).map(|reply| reply.event);
+        Some(message)
+    }
+
+    #[tracing::instrument(name = "drafts.reply_to", skip_all)]
+    fn reply_to(&self, id: &DraftId, event: &EventId) -> Option<ReplyVm> {
+        let Some(reply) = replies::reply_in(&self.timeline.vm().snapshot(), id, event) else {
+            tracing::warn!(%event, "reply asked for a message not shown");
+            return None;
+        };
+        self.replies.set(id, reply.clone());
+        Some(reply)
+    }
+
+    fn reply(&self, id: &DraftId) -> Option<ReplyVm> {
+        self.replies.get(id)
+    }
+
+    #[tracing::instrument(name = "drafts.cancel_reply", skip_all)]
+    fn cancel_reply(&self, id: &DraftId) {
+        self.replies.cancel(id);
+    }
+
+    fn reply_sent(&self, id: &DraftId, answered: &EventId) {
+        self.replies.sent(id, answered);
+    }
+}

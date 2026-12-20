@@ -705,3 +705,16 @@ fn a_cache_remembers_whether_others_messages_may_be_deleted() {
     cache.set_redact_others(true);
     assert!(cache.redact_others());
 }
+
+#[test]
+fn only_what_people_wrote_holds_links() {
+    let topic = RoomChange::Topic(Some("see https://a.org".to_owned()));
+    let rows = rows(&[
+        item("a", text("a", "alice", "see https://a.org")),
+        item("b", event("b", "alice", ItemContent::Room { change: topic })),
+    ]);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].links.len(), 1, "a message's link is found");
+    assert!(rows[1].links.is_empty(), "a notice's text is not linked");
+    assert!(rows[1].body.contains("https://a.org"), "the topic is quoted");
+}

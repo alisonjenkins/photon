@@ -77,6 +77,9 @@ pub fn lines(card: &ProfileCardVm) -> Vec<Line> {
     if let Some(pronouns) = &card.pronouns {
         lines.push(line(LineStyle::Note, &**pronouns));
     }
+    if let Some(presence) = card.presence {
+        lines.push(line(LineStyle::Note, presence.line()));
+    }
     if let Some(other) = &card.also_known_as {
         lines.push(line(LineStyle::Note, format!("Also known as {other}")));
     }
@@ -339,7 +342,7 @@ mod tests {
 
     use bevy::asset::uuid::Uuid;
     use bevy::camera::NormalizedRenderTarget;
-    use photon_api::profiles::{MutualRoom, StatusVm};
+    use photon_api::profiles::{MutualRoom, Presence, StatusVm};
     use photon_api::{RoomId, UserId};
 
     use super::*;
@@ -376,6 +379,7 @@ mod tests {
             also_known_as: Some("Robert".into()),
             is_me: true,
             pronouns: Some("he/him".into()),
+            presence: Some(Presence::DoNotDisturb),
             status: Some(StatusVm {
                 emoji: Some("🌴".into()),
                 text: Some("Away".into()),
@@ -395,6 +399,7 @@ mod tests {
                 "Bob",
                 "@bob:example.org",
                 "he/him",
+                "● Do not disturb",
                 "Also known as Robert",
                 "This is you",
                 "🌴 Away",

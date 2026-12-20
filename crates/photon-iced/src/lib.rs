@@ -20,13 +20,17 @@ pub mod inert;
 pub mod invite;
 pub mod launch;
 pub mod layout;
+pub mod members;
 pub mod mentions;
 pub mod panels;
+#[cfg(all(feature = "bin", target_os = "linux"))]
+pub mod platform;
 pub mod profile;
 pub mod rail;
 pub mod room_list;
 pub mod settings;
 pub mod share;
+pub mod share_zoom;
 pub mod shell;
 pub mod sign_in;
 pub mod stage;

@@ -5,21 +5,22 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Local, Res, Resource};
+use photon_api::Frontend;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::calls::CallVm;
-use photon_api::frontend::NotYetBuilt;
 use photon_api::keymap::Action as Chord;
+use photon_api::members::MembersVm;
 use photon_api::navigation::NavVm;
 use photon_api::profiles::ProfileCardVm;
 use photon_api::rooms::{RoomRow, RoomsVm};
 use photon_api::settings::Page;
-use photon_api::{Frontend, Unsupported};
 
 use crate::call::panel::CallPanel;
 use crate::notifications::NotificationsPanel;
 use crate::share::panel::ScreenSharePanel;
 use crate::ui::composer::ComposerPanel;
 use crate::ui::keymap::panel::KeymapPanel;
+use crate::ui::members::MembersPanel;
 use crate::ui::profile::ProfilePanel;
 use crate::ui::recovery::EncryptionPanel;
 use crate::ui::room_list::RoomListPanel;
@@ -41,8 +42,7 @@ pub struct BevyFrontend {
     notifications: NotificationsPanel,
     keymap: KeymapPanel,
     profile: ProfilePanel,
-    /// The member list is drawn in a later step of spec 018.
-    members: Unsupported<NotYetBuilt>,
+    members: MembersPanel,
 }
 
 impl BevyFrontend {
@@ -60,7 +60,7 @@ impl BevyFrontend {
             notifications: NotificationsPanel,
             keymap: KeymapPanel::new(),
             profile: ProfilePanel::new(),
-            members: Unsupported::new(),
+            members: MembersPanel::new(),
         }
     }
 
@@ -86,6 +86,34 @@ impl BevyFrontend {
     #[must_use]
     pub const fn shown_profile(&self) -> Option<&ProfileCardVm> {
         self.profile.card()
+    }
+
+    /// The member list as the core last showed it; `None` while none is open.
+    #[must_use]
+    pub const fn shown_members(&self) -> Option<&MembersVm> {
+        self.members.list()
+    }
+}
+
+/// The member list as the core last showed it, for a system that draws from it.
+#[derive(SystemParam)]
+pub struct ShownMembers<'w, 's> {
+    gui: Res<'w, BevyFrontend>,
+    seen: Local<'s, Option<u64>>,
+}
+
+impl ShownMembers<'_, '_> {
+    #[must_use]
+    pub fn list(&self) -> Option<&MembersVm> {
+        self.gui.members.list()
+    }
+
+    /// Whether the list changed since this system last asked; true on its first ask.
+    pub fn changed(&mut self) -> bool {
+        let now = Some(self.gui.members.generation());
+        let changed = *self.seen != now;
+        *self.seen = now;
+        changed
     }
 }
 
@@ -218,7 +246,7 @@ impl Frontend for BevyFrontend {
     type Notifications = NotificationsPanel;
     type Keymap = KeymapPanel;
     type Profile = ProfilePanel;
-    type Members = Unsupported<NotYetBuilt>;
+    type Members = MembersPanel;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -283,6 +311,7 @@ impl Frontend for BevyFrontend {
             UserAction::NextUnreadRoom => WayIn::Shortcut(Chord::NextUnreadRoom),
             UserAction::PreviousUnreadRoom => WayIn::Shortcut(Chord::PreviousUnreadRoom),
             UserAction::OpenSwitcher => WayIn::Shortcut(Chord::QuickSwitcher),
+            UserAction::PickSpace => control("room_list.rail"),
             UserAction::ToggleRoomList => WayIn::Shortcut(Chord::ToggleRoomList),
             UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
@@ -317,6 +346,7 @@ impl Frontend for BevyFrontend {
                 ControlId::new("call.tile_menu.volume"),
             ),
             UserAction::OpenProfile => control("timeline.sender"),
+            UserAction::ToggleMemberList => control("timeline.members"),
             UserAction::StartVerification => WayIn::Shortcut(Chord::VerifyDevice),
             UserAction::AnswerVerification => control("verification.answer"),
             UserAction::SetUpRecovery => WayIn::Shortcut(Chord::Recovery),
@@ -367,8 +397,8 @@ mod way_in_tests {
 #[cfg(test)]
 mod tests {
     use photon_api::frontend::{
-        CallView, ComposerView, EncryptionView, KeymapView, NotificationView, ProfileView,
-        RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView,
+        CallView, ComposerView, EncryptionView, KeymapView, MembersView, NotificationView,
+        ProfileView, RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView,
     };
 
     use super::*;
@@ -393,6 +423,7 @@ mod tests {
             ),
             ("keymap", <F::Keymap as KeymapView>::SUPPORTED),
             ("profile", <F::Profile as ProfileView>::SUPPORTED),
+            ("members", <F::Members as MembersView>::SUPPORTED),
         ]
         .into_iter()
         .filter_map(|(area, supported)| supported.then_some(area))
@@ -415,6 +446,7 @@ mod tests {
                 "notifications",
                 "keymap",
                 "profile",
+                "members",
             ]
         );
     }

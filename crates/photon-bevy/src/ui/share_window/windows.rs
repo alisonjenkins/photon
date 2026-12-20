@@ -20,7 +20,7 @@ use crate::call::tiles::VideoTile;
 use crate::frontend::BevyFrontend;
 use crate::redraw::NextFrame;
 use crate::ui::stage_chrome::{call_names, display_name};
-use crate::ui::watch_idle::calm;
+use photon_core::watch_calm::calm;
 
 /// The first render layer a pop-out takes; each takes the next free one. Layer 0 is the main
 /// scene's, and the few after it are left for the app's own use.

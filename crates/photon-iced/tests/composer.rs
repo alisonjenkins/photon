@@ -130,7 +130,7 @@ fn reply_sends_an_answer_that_quotes_the_message() {
 
     click(&mut shell, ACTIONS_LABEL);
     click(&mut shell, "Reply");
-    assert!(shows(&shell, "Replying to Bob"), "the reply is not named");
+    assert!(shows(&shell, "Replying to Bob: hello there"), "the reply is not named");
     type_text(&mut shell, "yes please");
     send(&mut shell, Message::Composer(ComposerMsg::Send));
     send(&mut shell, Message::CoreChanged);
@@ -141,8 +141,46 @@ fn reply_sends_an_answer_that_quotes_the_message() {
         "the answer does not quote Bob"
     );
     assert!(
-        !shows(&shell, "Replying to Bob"),
+        !shows(&shell, "Replying to Bob: hello there"),
         "the reply outlived its send"
+    );
+}
+
+#[test]
+fn a_reply_stays_with_its_room_and_cancel_drops_it() {
+    use photon_iced::timeline::ACTIONS_LABEL;
+
+    let client = client()
+        .with_room(
+            room(GENERAL, "General"),
+            vec![support::message_from_bob("m1", "hello there")],
+        )
+        .with_room(room("!random:example.org", "Random"), Vec::new());
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    open(&mut shell, "General");
+    click(&mut shell, ACTIONS_LABEL);
+    click(&mut shell, "Reply");
+
+    open(&mut shell, "Random");
+    assert!(
+        !shows(&shell, "Replying to Bob: hello there"),
+        "the reply followed to another room"
+    );
+    open(&mut shell, "General");
+    assert!(
+        shows(&shell, "Replying to Bob: hello there"),
+        "the reply did not come back with its room"
+    );
+
+    click(&mut shell, "Cancel reply");
+    assert!(!shows(&shell, "Replying to Bob: hello there"), "cancel kept it");
+    open(&mut shell, "Random");
+    open(&mut shell, "General");
+    assert!(
+        !shows(&shell, "Replying to Bob: hello there"),
+        "the cancelled reply came back"
     );
 }
 

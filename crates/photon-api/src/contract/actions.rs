@@ -74,6 +74,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
         | UserAction::OpenSwitcher
+        | UserAction::PickSpace
         | UserAction::ShowShortcuts => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom
@@ -109,6 +110,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::ToggleWatchChat
         | UserAction::SetParticipantVolume
         | UserAction::OpenProfile
+        | UserAction::ToggleMemberList
         | UserAction::StartVerification
         | UserAction::AnswerVerification
         | UserAction::SetUpRecovery
