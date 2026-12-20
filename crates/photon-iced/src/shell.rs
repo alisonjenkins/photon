@@ -1314,7 +1314,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(tab_key),
             iced::keyboard::listen().filter_map(cards::escape_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
-            self.sign_out_deadline(),
+            crate::sign_out::deadline(self.sign_out_wait),
         ])
     }
 
@@ -1631,14 +1631,6 @@ impl<C: PhotonCore> Shell<C> {
         self.refresh();
         Task::none()
     }
-
-    /// A wake at the deadline the core's last wait gave, only while a sign-out waits on a
-    /// call to end: no standing tick.
-    fn sign_out_deadline(&self) -> Subscription<Message> {
-        self.sign_out_wait.map_or_else(Subscription::none, |wait| {
-            iced::time::every(wait).map(|_| Message::SignOut(SignOutMsg::Deadline))
-        })
-    }
 }
 
 /// A gate step's result as a message.
@@ -1691,4 +1683,16 @@ fn core_wakes() -> impl iced::futures::Stream<Item = Message> {
         });
         std::future::pending::<()>().await;
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_clock_moves_on() {
+        let before = elapsed();
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(elapsed() > before);
+    }
 }

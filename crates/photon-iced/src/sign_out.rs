@@ -6,8 +6,10 @@
 //! area only mirrors it and draws it; the shell does what each
 //! [`SignOutStep`](photon_api::session::SignOutStep) says.
 
+use std::time::Duration;
+
 use iced::widget::{column, container, row, text};
-use iced::{Element, Fit, Widget as _};
+use iced::{Element, Fit, Subscription, Widget as _};
 use photon_api::session::{SignOutStage, SignOutVm};
 
 use crate::focusable_button::focusable_button;
@@ -47,6 +49,14 @@ pub const fn status_line(stage: SignOutStage) -> &'static str {
         SignOutStage::LeavingCall => "Leaving the call…",
         SignOutStage::SigningOut => "Signing out…",
     }
+}
+
+/// A wake at `wait`, the deadline the core's last wait gave, only while a sign-out waits on a
+/// call to end: no standing tick.
+pub fn deadline(wait: Option<Duration>) -> Subscription<Message> {
+    wait.map_or_else(Subscription::none, |wait| {
+        iced::time::every(wait).map(|_| Message::SignOut(SignOutMsg::Deadline))
+    })
 }
 
 /// The core's sign-out card as it was last published, and the account it signs out of.
@@ -120,6 +130,16 @@ impl SignOutArea {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_deadline_timer_runs_only_while_waiting() {
+        use iced::advanced::subscription::into_recipes;
+        assert_eq!(into_recipes(deadline(None)).len(), 0);
+        assert_eq!(
+            into_recipes(deadline(Some(Duration::from_secs(5)))).len(),
+            1
+        );
+    }
 
     #[test]
     fn the_title_names_the_account_when_it_is_known() {

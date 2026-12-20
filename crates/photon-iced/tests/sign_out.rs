@@ -170,8 +170,8 @@ fn tab_reaches_both_buttons_and_enter_on_cancel_keeps_the_session() {
     assert!(shows(&shell, "General"), "Enter on Cancel signed out");
 }
 
-#[test]
-fn in_a_call_the_call_is_left_before_signing_out() {
+/// A shell signed in and joined to the call in General, and the port the call task reports to.
+fn in_a_call() -> (Shell<FakeCore>, photon_core::FakePort) {
     let busy = elementium_client::RoomSummary {
         call: vec![CallMember {
             user_id: "@bob:example.org".to_owned(),
@@ -187,6 +187,12 @@ fn in_a_call_the_call_is_left_before_signing_out() {
     click(&mut shell, "Join call");
     send(&mut shell, Message::CoreChanged);
     assert!(shows(&shell, "In the call."));
+    (shell, port)
+}
+
+#[test]
+fn in_a_call_the_call_is_left_before_signing_out() {
+    let (mut shell, port) = in_a_call();
 
     send(&mut shell, sign_out_shortcut());
     click(&mut shell, "Sign out");
@@ -211,5 +217,33 @@ fn the_card_closes_once_the_account_is_gone() {
     assert_eq!(
         *SessionApi::sign_out_card(shell.core().as_ref()).snapshot(),
         None
+    );
+}
+
+#[test]
+fn only_a_bare_enter_says_yes() {
+    let mut shell = signed_in();
+    send(&mut shell, sign_out_shortcut());
+
+    send(&mut shell, press(Key::A, Modifiers::empty()));
+    send(&mut shell, press(Key::Enter, Modifiers::SHIFT));
+
+    assert!(shows(&shell, TITLE), "another key moved the card on");
+    assert!(!shows(&shell, "Sign in"));
+}
+
+#[test]
+fn enter_under_the_shortcuts_card_signs_nobody_out() {
+    let mut shell = signed_in();
+    send(&mut shell, sign_out_shortcut());
+    send(&mut shell, press(Key::Slash, Modifiers::CTRL));
+    assert!(shows(&shell, "Keyboard shortcuts"));
+
+    send(&mut shell, press(Key::Enter, Modifiers::empty()));
+    send(&mut shell, Message::Cards(CardsMsg::Dismiss));
+
+    assert!(
+        shows(&shell, TITLE),
+        "Enter reached the card under the shortcuts"
     );
 }
