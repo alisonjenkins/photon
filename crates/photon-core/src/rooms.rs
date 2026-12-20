@@ -8,7 +8,9 @@ use elementium_client::{
     CallMember, ListDiff, Membership as PortMembership, RoomKind as PortKind,
     RoomPrivacy as PortPrivacy, RoomSummary, UnreadCounts, apply_diffs,
 };
+use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
+use photon_api::navigation::{NavVm, RailEntry, RoomStep, SwitcherVm};
 use photon_api::rooms::{
     Activity, CallPerson, Membership, NewRoom, RoomKind, RoomOpenState, RoomRow, RoomsFailure,
     RoomsVm, UnreadBadge,
@@ -22,6 +24,7 @@ use photon_api::session::{BoxFuture, Session, SignedIn};
 use tracing::Instrument;
 
 use crate::client_port::{ClientPortError, RoomsPort};
+use crate::navigation;
 use crate::notifications::NotificationWatch;
 use crate::{Core, request_ui_wake};
 
@@ -35,6 +38,8 @@ struct State {
     /// Which `open_room` request is the newest. Only its answer may write `vm.open`; it
     /// survives [`RoomsShared::clear`], so a request from before a sign-out stays stale.
     open_seq: u64,
+    /// The rail entry whose rooms the list shows.
+    shown: RailEntry,
 }
 
 impl State {
@@ -59,6 +64,7 @@ impl State {
 pub struct RoomsShared {
     list: ObservableList<RoomRow>,
     vm: Observable<RoomsVm>,
+    nav: Observable<NavVm>,
     state: Mutex<State>,
 }
 
@@ -67,6 +73,7 @@ impl RoomsShared {
         Self {
             list: ObservableList::new(Vec::new(), request_ui_wake),
             vm: Observable::new(RoomsVm::default(), request_ui_wake),
+            nav: Observable::new(NavVm::default(), request_ui_wake),
             state: Mutex::new(State::default()),
         }
     }
@@ -77,6 +84,59 @@ impl RoomsShared {
 
     pub const fn vm(&self) -> &Observable<RoomsVm> {
         &self.vm
+    }
+
+    pub const fn nav(&self) -> &Observable<NavVm> {
+        &self.nav
+    }
+
+    /// Show `entry`'s rooms, when it is on the rail.
+    pub fn show_rail_entry(&self, entry: RailEntry) {
+        let mut state = self.lock();
+        let rows = self.list.snapshot();
+        if navigation::on_rail(&rows, &entry) && state.shown != entry {
+            state.shown = entry;
+            self.publish_nav(&rows, &mut state);
+        }
+        drop(state);
+    }
+
+    /// Show the rail entry below (`down`) or above the shown one.
+    pub fn move_rail(&self, down: bool) {
+        let mut state = self.lock();
+        let rows = self.list.snapshot();
+        let next = navigation::moved(&rows, &state.shown, down);
+        if state.shown != next {
+            state.shown = next;
+            self.publish_nav(&rows, &mut state);
+        }
+        drop(state);
+    }
+
+    /// The room `step` leads to from the open one, among the shown entry's rooms.
+    pub fn step_room(&self, step: RoomStep) -> Option<RoomId> {
+        let state = self.lock();
+        let rows = self.list.snapshot();
+        navigation::stepped(
+            &rows,
+            &state.shown,
+            navigation::open_room(&state.vm.open),
+            step,
+        )
+    }
+
+    /// The switcher's rows, marked where `call` is.
+    pub fn switcher(&self, call: &CallVm) -> SwitcherVm {
+        let state = self.lock();
+        let rows = self.list.snapshot();
+        navigation::switcher_of(&rows, navigation::open_room(&state.vm.open), call)
+    }
+
+    fn publish_nav(&self, rows: &[RoomRow], state: &mut State) {
+        let nav = navigation::nav_of(rows, &mut state.shown, state.vm.loaded);
+        if *self.nav.snapshot() != nav {
+            self.nav.publish(nav);
+        }
     }
 
     /// How many messages the list counts unread in `room`; 0 when the room is not listed.
@@ -122,12 +182,15 @@ impl RoomsShared {
     fn edit_rooms(&self, change: impl FnOnce(&mut Vec<RoomSummary>) -> bool) {
         let mut state = self.lock();
         if change(&mut state.rooms) {
-            self.publish_rooms(&state.rooms);
+            self.publish_rooms(&mut state);
         }
     }
 
-    fn publish_rooms(&self, rooms: &[RoomSummary]) {
-        self.list.reconcile(rows_of(rooms));
+    /// Show the list as `state` holds it, and the rail over it.
+    fn publish_rooms(&self, state: &mut State) {
+        let rows = rows_of(&state.rooms);
+        self.publish_nav(&rows, state);
+        self.list.reconcile(rows);
     }
 
     /// Forget every room and result, so the next account starts clean.
@@ -137,7 +200,7 @@ impl RoomsShared {
             open_seq: state.open_seq.saturating_add(1),
             ..State::default()
         };
-        self.publish_rooms(&state.rooms);
+        self.publish_rooms(&mut state);
         self.vm.publish(state.vm.clone());
     }
 
@@ -170,7 +233,7 @@ impl RoomsShared {
             }
         }
         if changed {
-            self.publish_rooms(&state.rooms);
+            self.publish_rooms(&mut state);
             state.forget_gone_invite();
         }
         if changed || failure.is_some() {

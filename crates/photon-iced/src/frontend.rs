@@ -3,6 +3,7 @@
 //! Each spike task replaces one area's `Unsupported<NotYetBuilt>` here with the real view.
 
 use iced::Element;
+use iced::Widget as _;
 use iced::widget::column;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::frontend::{
@@ -158,8 +159,12 @@ impl IcedFrontend {
             rooms: self.room_list.view(),
             // The mention list sits between the timeline and the composer it fills.
             timeline: column![self.open_room()]
-                .push(self.mentions.view().map(|list| list.map(Message::Mention)))
-                .into(),
+                .extend(
+                    self.mentions
+                        .view()
+                        .map(|list| list.map(Message::Mention).boxed()),
+                )
+                .boxed(),
             composer: self.composer_unless_invited(),
             stage: column![
                 share::view(self.call.vm()),
@@ -167,9 +172,9 @@ impl IcedFrontend {
                 call_bar::view(self.call.vm(), self.call_room()),
             ]
             .spacing(8)
-            .into(),
+            .boxed(),
             settings: if card.is_some() {
-                iced::widget::Space::new().into()
+                iced::widget::Space::new().boxed()
             } else {
                 self.settings.view()
             },
@@ -228,6 +233,11 @@ impl IcedFrontend {
         &self.profile
     }
 
+    /// The profile card, for the editor's own messages.
+    pub const fn profile_area_mut(&mut self) -> &mut ProfileArea {
+        &mut self.profile
+    }
+
     /// The sync-lost banner, for the shell to feed.
     pub const fn banner_area(&mut self) -> &mut BannerArea {
         &mut self.banner
@@ -253,7 +263,7 @@ impl IcedFrontend {
 
     fn composer_unless_invited(&self) -> Element<'_, Message> {
         if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
-            return iced::widget::Space::new().into();
+            return iced::widget::Space::new().boxed();
         }
         self.composer.view()
     }

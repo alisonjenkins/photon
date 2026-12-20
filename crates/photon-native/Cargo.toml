@@ -13,6 +13,10 @@ test-control = []
 
 [dependencies]
 photon-core = { workspace = true }
+# The preview a pasted picture carries is the contract's `Picture` (clipboard.rs).
+photon-api = { workspace = true }
+# Encodes clipboard pixels as the PNG to upload, and shrinks the preview (clipboard.rs).
+image = { version = "0.25", default-features = false, features = ["png"] }
 elementium-platform = { workspace = true }
 elementium-types = { workspace = true }
 tracing = { workspace = true }
@@ -30,6 +34,16 @@ notify-rust = "4.19"
 # Where saved files go, and the app that opens one (files.rs).
 dirs = "7.0.0"
 open = "5.4"
+# Reads a pasted picture: pure Rust, through the Wayland data-control protocol or X11
+# (clipboard.rs). The same arboard Bevy's clipboard already builds.
+arboard = { version = "3.7", default-features = false, features = ["image-data", "wayland-data-control"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The page's async Clipboard API, for a pasted picture (clipboard.rs).
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3.107", features = ["Blob", "Clipboard", "ClipboardItem", "Navigator", "Window"] }
+js-sys = "0.3.107"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 elementium-client = { path = "../elementium-client" }
@@ -41,12 +55,17 @@ ashpd = { version = "0.14", default-features = false, features = ["async-io", "f
 elementium-codec = { workspace = true }
 elementium-media = { workspace = true }
 elementium-screen = { workspace = true }
-elementium-webrtc = { workspace = true }
+# The WHIP endpoint OBS streams to (obs/provider.rs).
+elementium-webrtc = { workspace = true, features = ["whip-ingest"] }
 futures-channel = "0.3"
 
+[dev-dependencies]
+# Builds the JPEG the encoder test feeds in, and the PNG the clipboard tests paste.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-# Builds the JPEG the encoder test feeds in.
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# The in-memory secret store the OBS tests share (obs/mod.rs).
+elementium-platform = { workspace = true, features = ["fake"] }
 tempfile = "3"
 
 [lints]

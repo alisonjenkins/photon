@@ -17,9 +17,6 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use elementium_client::fake::FakeClient;
 use elementium_client::{Membership, RoomSummary, UnreadCounts};
-use photon_api::Frontend;
-use photon_api::calls::{CallStatus, CallVm};
-use photon_api::frontend::CallView;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
 use photon_bevy::client_bridge::{
     ClientHandle, OpenRoomRequested, RoomOpenState, SessionControl, SessionShown, SignInError,
@@ -30,8 +27,10 @@ use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::focus::{FocusStop, OpenPanels, UiFocus};
-use photon_bevy::ui::sign_out::{LEAVE_CALL_TIMEOUT, SignOutCard};
-use photon_core::sign_out::SignOutStage;
+use photon_bevy::ui::sign_out::SignOutCard;
+use photon_core::call::state::CallState;
+use photon_core::call::status::{CallDetail, CallStatus as Running};
+use photon_core::sign_out::{LEAVE_CALL_TIMEOUT, SignOutStage};
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -225,7 +224,7 @@ fn card_open(app: &App) -> bool {
 }
 
 fn in_a_call(app: &mut App) {
-    show_call(app, CallStatus::Connected);
+    show_call(app, true);
     app.update();
 }
 
@@ -293,7 +292,7 @@ fn in_a_call_the_call_is_left_before_signing_out() {
         "Escape cannot take back a sign-out under way"
     );
 
-    show_call(&mut app, CallStatus::Idle);
+    show_call(&app, false);
     assert!(run_until(&mut app, signed_out));
 }
 
@@ -304,8 +303,8 @@ fn a_call_that_will_not_end_does_not_hold_up_signing_out() {
     open_sign_out_shortcut(&mut app);
     tap(&mut app, &[KeyCode::Enter]);
     assert!(matches!(
-        app.world().resource::<SignOutCard>().0.stage(),
-        SignOutStage::LeavingCall { .. }
+        app.world().resource::<SignOutCard>().stage(),
+        SignOutStage::LeavingCall
     ));
 
     app.insert_resource(TimeUpdateStrategy::ManualDuration(LEAVE_CALL_TIMEOUT));
@@ -315,14 +314,24 @@ fn a_call_that_will_not_end_does_not_hold_up_signing_out() {
     assert!(run_until(&mut app, signed_out));
 }
 
-/// Shows the GUI the call in `ROOM`, as the core does when it publishes one.
-fn show_call(app: &mut App, status: CallStatus) {
-    app.world_mut()
-        .resource_mut::<BevyFrontend>()
-        .call()
-        .show_call(&CallVm {
-            status,
-            room: Some(photon_api::RoomId::new(ROOM)),
-            ..CallVm::default()
-        });
+/// Has the core's call task report a call held in `ROOM`, or none: the core decides from its
+/// own call whether one must end before signing out.
+fn show_call(app: &App, held: bool) {
+    let detail = if held {
+        CallDetail {
+            call: Running {
+                room_id: Some(ROOM.to_owned()),
+                state: CallState::Connected,
+                participants: 0,
+            },
+            ..CallDetail::default()
+        }
+    } else {
+        CallDetail::default()
+    };
+    app.world()
+        .resource::<ClientHandle>()
+        .core()
+        .calls()
+        .publish_detail(detail);
 }

@@ -10,19 +10,18 @@ use std::sync::{Arc, Mutex};
 
 use elementium_client::fake::FakeClient;
 use elementium_client::{ItemBody, ItemContent, Media, TimelineItem};
-use iced::futures::executor::block_on;
 use iced::keyboard::{Event, Key, Location, Modifiers, key::Named};
 use photon_api::media::{MediaKey, PictureSize};
-use photon_core::FakeCore;
+use photon_core::{FakeCore, FakePort};
 use photon_iced::cards::CardsMsg;
 use photon_iced::image_viewer::{
     CLOSE, FIT, NEXT, PREVIOUS, Step, ViewerMsg, ZOOM_IN, ZOOM_OUT, viewer_key,
 };
 use photon_iced::media::Shown;
 use photon_iced::shell::{Message, Shell};
-use photon_iced::timeline::TimelineMsg;
+use photon_iced::timeline::{DELETE_TITLE, TimelineMsg};
 use support::keyboard::{self, Keyboard};
-use support::{click, client, message_from_bob, room, send, shell, shows};
+use support::{click, client, message_from_bob, room, send, shows};
 
 const GENERAL: &str = "!general:example.org";
 const RANDOM: &str = "!random:example.org";
@@ -86,6 +85,12 @@ fn opened() -> Shell<FakeCore> {
 
 /// [`opened`], and the client behind it.
 fn opened_with() -> (Shell<FakeCore>, FakeClient) {
+    let (shell, client, _port) = opened_with_port();
+    (shell, client)
+}
+
+/// [`opened`], with the client and the port behind it, so a test can deliver new messages.
+fn opened_with_port() -> (Shell<FakeCore>, FakeClient, FakePort) {
     let client = client()
         .with_room(
             room(GENERAL, "General"),
@@ -98,12 +103,12 @@ fn opened_with() -> (Shell<FakeCore>, FakeClient) {
         .with_room(room(RANDOM, "Random"), vec![picture("r1", "cat.png", CAT)]);
     client.set_media(CAT, png(32, 16));
     client.set_media(NOTES, b"one".to_vec());
-    let mut shell = shell(client.clone());
+    let (mut shell, port) = support::shell_with_port(client.clone());
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
     click(&mut shell, "General");
     send(&mut shell, Message::CoreChanged);
-    (shell, client)
+    (shell, client, port)
 }
 
 fn shown(shell: &mut Shell<FakeCore>, key: &str, size: PictureSize) -> Option<Shown> {
@@ -242,18 +247,34 @@ fn the_viewer_closes_with_its_button_and_on_another_room() {
 
 #[test]
 fn the_viewer_stays_open_as_messages_arrive_and_closes_when_its_picture_goes() {
-    let (mut shell, client) = opened_with();
+    let (mut shell, _client, port) = opened_with_port();
     click(&mut shell, "dog.png");
     assert!(
         !shows(&shell, photon_iced::image_viewer::LOADING),
         "a picture that failed still says it is loading"
     );
-    block_on(client.send_message(GENERAL, "nice dog")).expect("sent");
+    port.deliver(GENERAL, message_from_bob("m9", "nice dog"));
     send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, "nice dog"), "the new message did not arrive");
     assert!(shows(&shell, "2 of 2"), "a new message closed the viewer");
+    // The card covers the timeline, so look at the message behind it once it is shut.
+    send(&mut shell, Message::Cards(CardsMsg::Dismiss));
+    assert!(shows(&shell, "nice dog"), "the new message did not arrive");
 
-    block_on(client.redact(GENERAL, "$p2")).expect("deleted");
+    // Ask to delete the dog, then look at it again while the delete goes through.
+    send(
+        &mut shell,
+        Message::Timeline(TimelineMsg::ToggleActions(Arc::from("p2"))),
+    );
+    click(&mut shell, "Delete");
+    assert!(shows(&shell, DELETE_TITLE), "no delete card");
+    send(
+        &mut shell,
+        Message::Viewer(ViewerMsg::Open {
+            key: Arc::from(DOG),
+            name: Arc::from("dog.png"),
+        }),
+    );
+    send(&mut shell, Message::Timeline(TimelineMsg::ConfirmDelete));
     send(&mut shell, Message::CoreChanged);
     assert!(
         !shows(&shell, "2 of 2") && !shows(&shell, "1 of 1"),

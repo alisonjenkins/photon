@@ -6,6 +6,7 @@
 //! file, and Escape or a click outside closes it. Moving to another room, or the picture
 //! leaving the timeline, closes it too.
 
+use iced::Widget as _;
 use std::sync::Arc;
 
 use iced::widget::{button, column, container, image, responsive, row, scrollable, text};
@@ -198,20 +199,23 @@ impl ViewerArea {
             if self.neighbour(step).is_some() {
                 bar = bar.push(
                     focusable_button(text(label), say(ViewerMsg::Step(step)))
-                        .style(button::secondary),
+                        .style(button::secondary)
+                        .boxed(),
                 );
             }
         }
+        let control = |label: &str, message: ViewerMsg| {
+            focusable_button(text(label.to_owned()), say(message))
+                .style(button::secondary)
+                .boxed()
+        };
         bar = bar
-            .push(focusable_button(text(ZOOM_OUT), say(ViewerMsg::ZoomOut)).style(button::secondary))
-            .push(text(percent_label(self.scale)).size(12))
-            .push(focusable_button(text(ZOOM_IN), say(ViewerMsg::ZoomIn)).style(button::secondary))
-            .push(focusable_button(text(FIT), say(ViewerMsg::Fit)).style(button::secondary))
-            .push(
-                focusable_button(text((self.say)(MessageId::SaveFile)), say(ViewerMsg::Save))
-                    .style(button::secondary),
-            )
-            .push(focusable_button(text(CLOSE), say(ViewerMsg::Close)).style(button::secondary));
+            .push(control(ZOOM_OUT, ViewerMsg::ZoomOut))
+            .push(text(percent_label(self.scale)).size(12).boxed())
+            .push(control(ZOOM_IN, ViewerMsg::ZoomIn))
+            .push(control(FIT, ViewerMsg::Fit))
+            .push(control((self.say)(MessageId::SaveFile), ViewerMsg::Save))
+            .push(control(CLOSE, ViewerMsg::Close));
         let full = pictures.get(&viewed.key, PictureSize::Full);
         let thumbnail = pictures.get(&viewed.key, PictureSize::Thumbnail);
         let body = match (full, thumbnail) {
@@ -219,8 +223,8 @@ impl ViewerArea {
             | (_, Some(Shown::Ready { handle, width, height })) => {
                 zoomed(handle, (*width, *height), self.scale)
             }
-            (Some(Shown::Failed(_)), _) => text((self.say)(MessageId::ImageUnavailable)).into(),
-            _ => text(LOADING).into(),
+            (Some(Shown::Failed(_)), _) => text((self.say)(MessageId::ImageUnavailable)).boxed(),
+            _ => text(LOADING).boxed(),
         };
         Some(
             container(column![bar, body].spacing(12))
@@ -228,7 +232,7 @@ impl ViewerArea {
                 .width(Fill)
                 .height(Fill)
                 .style(container::rounded_box)
-                .into(),
+                .boxed(),
         )
     }
 }
@@ -308,9 +312,9 @@ fn zoomed<'a>(
             })
             .width(Fill)
             .height(Fill)
-            .into()
+            .boxed()
     })
-    .into()
+    .boxed()
 }
 
 #[cfg(test)]

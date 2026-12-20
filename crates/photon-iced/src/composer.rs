@@ -13,13 +13,15 @@
 //! empty field edits this account's last message, as in Discord, Slack and Element; Escape,
 //! or the pill's Cancel edit, drops the edit and empties the field.
 
+use iced::Widget as _;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
+use iced::advanced::text::Position;
 use iced::keyboard::{Key, key::Named};
 use iced::widget::text_editor::{self, Action, Binding, Content, Edit, KeyPress};
-use iced::widget::{button, column, row, text};
+use iced::widget::{Column, button, row, text};
 use iced::{Element, Length};
 use photon_api::capabilities::CanEdit;
 use photon_api::drafts::{DraftEdit, DraftVm, MentionPick};
@@ -260,7 +262,7 @@ impl ComposerArea {
     #[must_use]
     pub fn caret(&self) -> usize {
         let position = self.editor.cursor().position;
-        byte_at(&self.editor.text(), position.line, position.column)
+        byte_at(&self.editor.text(), position.line, position.index)
     }
 
     /// Apply `action` to the editor and return the edits that bring the draft to the new text.
@@ -305,7 +307,10 @@ impl ComposerArea {
         self.editor = Content::with_text(text);
         let (line, column) = line_and_column(text, caret);
         self.editor.move_to(text_editor::Cursor {
-            position: text_editor::Position { line, column },
+            position: Position {
+                line,
+                index: column,
+            },
             selection: None,
         });
     }
@@ -313,7 +318,7 @@ impl ComposerArea {
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         if self.draft.is_none() {
-            return column![].into();
+            return Column::<Element<'_, Message>>::new().boxed();
         }
         let editor = iced::widget::text_editor(&self.editor)
             .placeholder("Write a message")
@@ -324,7 +329,7 @@ impl ComposerArea {
             })
             .id(FIELD_ID)
             .height(Length::Shrink);
-        let mut lines = column![].spacing(4);
+        let mut lines = Column::<Element<'_, Message>>::new().spacing(4);
         if let Some(editing) = self.editing() {
             let cancel = Message::Composer(ComposerMsg::CancelEdit);
             lines = lines.push(
@@ -332,7 +337,8 @@ impl ComposerArea {
                     text(format!("Editing: {}", editing.preview)).size(12),
                     focusable_button(text("Cancel edit").size(12), cancel).style(button::text)
                 ]
-                .spacing(8),
+                .spacing(8)
+                .boxed(),
             );
         }
         if let Some(reply) = self.reply() {
@@ -342,16 +348,17 @@ impl ComposerArea {
                     text(format!("Replying to {}", reply.sender)).size(12),
                     focusable_button(text("Cancel reply").size(12), cancel).style(button::text)
                 ]
-                .spacing(8),
+                .spacing(8)
+                .boxed(),
             );
         }
-        let mut lines = lines.push(editor);
+        let mut lines = lines.push(editor.boxed());
         if self.sending {
-            lines = lines.push(text("Sending…").size(12));
+            lines = lines.push(text("Sending…").size(12).boxed());
         } else if let Some(notice) = &self.notice {
-            lines = lines.push(text(notice.clone()).size(12));
+            lines = lines.push(text(notice.clone()).size(12).boxed());
         }
-        lines.into()
+        lines.boxed()
     }
 }
 
@@ -364,7 +371,7 @@ impl ComposerArea {
 // text_editor::key_binding hands the key press by value.
 #[allow(clippy::needless_pass_by_value)]
 pub fn composer_keys(press: KeyPress, state: KeyState) -> Option<Binding<Message>> {
-    if !matches!(press.status, text_editor::Status::Focused { .. }) {
+    if !press.is_focused {
         return None;
     }
     let bare = press.modifiers.is_empty();
@@ -551,7 +558,7 @@ mod tests {
             physical_key: Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified),
             modifiers,
             text: None,
-            status: text_editor::Status::Focused { is_hovered: false },
+            is_focused: true,
         }
     }
 
@@ -727,7 +734,7 @@ mod tests {
         area.point_at(&id, &DraftVm::default());
         let _ = area.insert_at_caret("abc");
         area.editor.move_to(text_editor::Cursor {
-            position: text_editor::Position { line: 0, column: 1 },
+            position: Position { line: 0, index: 1 },
             selection: None,
         });
         let same = DraftVm {

@@ -10,18 +10,15 @@ mod view;
 
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
-use photon_api::rooms::RoomRow;
+use photon_api::navigation::{NavigationApi, SwitcherVm};
 
-use crate::client_bridge::{OpenRoomRequested, RoomOpenState, SessionShown};
+use crate::client_bridge::{ClientHandle, OpenRoomRequested, SessionShown};
 use crate::frontend::ShownRooms;
 use crate::frontend::{BevyFrontend, ShownCall};
-use crate::ui::call_bar::{held_call_room, open_room_id};
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
-use crate::ui::room_list::{RoomNav, moved_to};
-use photon_api::calls::CallVm;
+use crate::ui::room_list::{RoomNav, moved_index};
 
-pub use photon_core::room_switcher::switcher_label;
 pub use view::{RoomSwitcherViewPlugin, window_start};
 
 /// Ask for the switcher to open. Ignored while signed out, while the passphrase prompt is up,
@@ -33,22 +30,23 @@ pub struct OpenRoomSwitcherRequested;
 #[derive(Message, Debug, Clone, Copy, Default)]
 pub struct CloseRoomSwitcher;
 
-/// The room the switcher has highlighted.
+/// The rooms the switcher lists, as the core gave them, and the one it has highlighted.
 #[derive(Resource, Debug, Default, PartialEq, Eq)]
 pub struct RoomSwitcher {
     pub selected: Option<String>,
+    pub listed: SwitcherVm,
 }
 
-/// What the switcher highlights when it opens: the open room, else the call's room, else the
-/// first room.
-#[must_use]
-pub fn first_selection(rooms: &[RoomRow], open: &RoomOpenState, call: &CallVm) -> Option<String> {
-    let listed = |id: &str| rooms.iter().any(|room| room.id.as_str() == id);
-    open_room_id(open)
-        .filter(|id| listed(id))
-        .or_else(|| held_call_room(call).filter(|id| listed(id)))
-        .map(str::to_owned)
-        .or_else(|| rooms.first().map(|room| room.id.to_string()))
+impl RoomSwitcher {
+    /// Where the highlight is among the listed rows.
+    #[must_use]
+    pub fn selected_index(&self) -> Option<usize> {
+        let selected = self.selected.as_deref()?;
+        self.listed
+            .rows
+            .iter()
+            .position(|row| row.room.as_str() == selected)
+    }
 }
 
 /// The switcher's logic. No rendering.
@@ -123,13 +121,11 @@ fn close_switcher(
 }
 
 // Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::needless_pass_by_value)]
 fn open_switcher(
     mut requests: MessageReader<OpenRoomSwitcherRequested>,
     shown: Res<SessionShown>,
-    rooms: ShownRooms,
-    open: Res<RoomOpenState>,
-    call: ShownCall,
+    client: Option<Res<ClientHandle>>,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
@@ -138,6 +134,9 @@ fn open_switcher(
     if requests.read().count() == 0 || panels.room_switcher {
         return;
     }
+    let Some(client) = client else {
+        return;
+    };
     if !shown.is_signed_in()
         || panels.gate != GateStops::Open
         || panels.create_room
@@ -152,7 +151,9 @@ fn open_switcher(
         return;
     }
     panels.room_switcher = true;
-    switcher.selected = first_selection(rooms.rows(), &open, call.vm());
+    let listed = client.core().switcher();
+    switcher.selected = listed.first.as_ref().map(ToString::to_string);
+    switcher.listed = listed;
     focus.stop = FocusStop::RoomSwitcher;
     input.clear();
 }
@@ -160,9 +161,11 @@ fn open_switcher(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 #[tracing::instrument(name = "room_switcher.keys", skip_all)]
+#[allow(clippy::too_many_arguments)]
 fn handle_keys(
     keys: Option<Res<ButtonInput<KeyCode>>>,
-    rooms: ShownRooms,
+    (mut rooms, mut call): (ShownRooms, ShownCall),
+    client: Option<Res<ClientHandle>>,
     mut panels: ResMut<OpenPanels>,
     mut focus: ResMut<UiFocus>,
     mut input: ResMut<InputFocus>,
@@ -172,8 +175,18 @@ fn handle_keys(
     let Some(keys) = keys else {
         return;
     };
+    // Both asked every frame, so neither misses a change while the card is shut.
+    let (rooms_changed, call_changed) = (rooms.changed(), call.changed());
     if !panels.room_switcher || focus.stop != FocusStop::RoomSwitcher {
         return;
+    }
+    if let Some(client) = client
+        && (rooms_changed || call_changed)
+    {
+        let listed = client.core().switcher();
+        if switcher.listed != listed {
+            switcher.listed = listed;
+        }
     }
     if keys.just_pressed(KeyCode::Enter) {
         if let Some(room_id) = switcher.selected.clone() {
@@ -190,58 +203,12 @@ fn handle_keys(
         (KeyCode::End, RoomNav::Last),
     ] {
         if keys.just_pressed(key)
-            && let Some(room) = moved_to(rooms.rows(), switcher.selected.as_deref(), nav)
-            && switcher.selected.as_deref() != Some(room.id.as_str())
+            && let Some(at) =
+                moved_index(switcher.listed.rows.len(), switcher.selected_index(), nav)
+            && let Some(row) = switcher.listed.rows.get(at)
+            && switcher.selected.as_deref() != Some(row.room.as_str())
         {
-            switcher.selected = Some(room.id.to_string());
+            switcher.selected = Some(row.room.to_string());
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ui::room_list::test_row;
-    use photon_api::RoomId;
-    use photon_api::calls::CallStatus;
-
-    fn room(id: &str) -> RoomRow {
-        test_row(id, id.trim_start_matches('!'))
-    }
-
-    fn in_call(room_id: &str) -> CallVm {
-        CallVm {
-            status: CallStatus::Connected,
-            room: Some(RoomId::new(room_id)),
-            ..CallVm::default()
-        }
-    }
-
-    #[test]
-    fn the_first_highlight_is_the_open_room_then_the_call_then_the_top() {
-        let rooms = [room("!a"), room("!b"), room("!c")];
-        assert_eq!(
-            first_selection(
-                &rooms,
-                &RoomOpenState::Invited {
-                    room_id: "!c".into()
-                },
-                &in_call("!b")
-            )
-            .as_deref(),
-            Some("!c")
-        );
-        assert_eq!(
-            first_selection(&rooms, &RoomOpenState::Idle, &in_call("!b")).as_deref(),
-            Some("!b")
-        );
-        assert_eq!(
-            first_selection(&rooms, &RoomOpenState::Idle, &CallVm::default()).as_deref(),
-            Some("!a")
-        );
-        assert_eq!(
-            first_selection(&[], &RoomOpenState::Idle, &CallVm::default()),
-            None
-        );
     }
 }

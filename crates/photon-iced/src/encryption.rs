@@ -10,8 +10,9 @@
 //! The open panel is a card. It opens from Settings → Account, by itself once per sign-in
 //! when this device lacks the keys its recovery holds, and whenever someone asks to verify.
 
-use iced::Element;
+use iced::Widget as _;
 use iced::widget::{Column, Row, column, text, text_input};
+use iced::{Element, Fit};
 use photon_api::encryption::{
     BackupStatus, DirectPerson, EncryptionStatus, EncryptionVm, OlderHistory, RecoveryBusy,
     RecoveryKey, RecoveryStatus, VerificationCommand, VerificationSession, VerificationState,
@@ -220,18 +221,20 @@ impl EncryptionArea {
             self.recovery(),
         ]
         .spacing(12)
-        .max_width(520)
-        .into()
+        .width(Fit.max(520))
+        .boxed()
     }
 
     fn verification(&self) -> Element<'_, Message> {
         let (lines, actions) = verification_view(&self.vm, self.person.as_ref());
-        let mut panel = Column::new().spacing(6).push(text("Verification").size(18));
+        let mut panel = Column::new()
+            .spacing(6)
+            .push(text("Verification").size(18).boxed());
         for line in lines {
-            panel = panel.push(text(line));
+            panel = panel.push(text(line).boxed());
         }
         if let Some(error) = &self.vm.verification.error {
-            panel = panel.push(text(error.to_string()));
+            panel = panel.push(text(error.to_string()).boxed());
         }
         let buttons = actions
             .into_iter()
@@ -241,21 +244,23 @@ impl EncryptionArea {
                     encryption(action.message()),
                 ))
             });
-        panel.push(buttons).into()
+        panel.push(buttons.boxed()).boxed()
     }
 
     fn recovery(&self) -> Element<'_, Message> {
         let say = self.say;
         let view = recovery_view(say, &self.vm, self.new_key.is_some());
-        let mut panel = Column::new().spacing(6).push(text(view.headline).size(18));
+        let mut panel = Column::new()
+            .spacing(6)
+            .push(text(view.headline).size(18).boxed());
         for line in view.lines {
-            panel = panel.push(text(line));
+            panel = panel.push(text(line).boxed());
         }
         if let Some(key) = &self.new_key {
-            panel = panel.push(text(key.expose()).size(18));
+            panel = panel.push(text(key.expose()).size(18).boxed());
         }
         if let Some(error) = &self.vm.recovery.error {
-            panel = panel.push(text(error.to_string()));
+            panel = panel.push(text(error.to_string()).boxed());
         }
         if view.input {
             let placeholder = if view.actions.contains(&RecoveryAction::Restore) {
@@ -269,7 +274,7 @@ impl EncryptionArea {
             if view.actions.contains(&RecoveryAction::Restore) {
                 field = field.on_submit(encryption(EncryptionMsg::Restore));
             }
-            panel = panel.push(field);
+            panel = panel.push(field.boxed());
         }
         let buttons = view
             .actions
@@ -280,7 +285,7 @@ impl EncryptionArea {
                     encryption(action.message()),
                 ))
             });
-        panel.push(buttons).into()
+        panel.push(buttons.boxed()).boxed()
     }
 }
 

@@ -4,6 +4,7 @@
 //! when one changes. The shell turns that hook into a [`Message::CoreChanged`], copies every
 //! view-model that moved into the [`IcedFrontend`], and `view()` draws what the frontend holds.
 
+use iced::Widget as _;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
@@ -36,6 +37,7 @@ use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::image_viewer::{ViewerMsg, ViewerRequest, viewer_key};
 use crate::media::FilesMsg;
 use crate::mentions::MentionMsg;
+use crate::profile::ProfileMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
 use crate::sign_in::Field;
@@ -107,6 +109,8 @@ pub enum Message {
     ProfileFetched,
     /// Close the profile card.
     CloseProfile,
+    /// Something on the profile editor, or a save it started that ended.
+    Profile(ProfileMsg),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
     /// Something on the call stage: a tile or a person's volume menu.
@@ -475,6 +479,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenProfile(user) => self.open_profile(user),
             Message::ProfileFetched => self.profile_changed(false),
             Message::CloseProfile => self.profile_changed(true),
+            Message::Profile(message) => self.edit_profile(message),
             Message::Stage(message) => self.stage(message),
             Message::Viewer(message) => self.viewer(message),
             Message::Files(message) => self.files(message),
@@ -727,7 +732,7 @@ impl<C: PhotonCore> Shell<C> {
             match event {
                 Event::Copy(text) => {
                     tracing::info!(bytes = text.expose().len(), "copying to the clipboard");
-                    tasks.push(iced::clipboard::write(text.expose().to_owned()));
+                    tasks.push(iced::clipboard::write(text.expose().to_owned()).discard());
                 }
                 Event::Open(Surface::Recovery) => {
                     tracing::info!("opening the encryption panel for the recovery key");
@@ -766,6 +771,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.viewer(ViewerMsg::Close);
         } else if self.gui.encryption_area().is_open() {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
+        } else if self.gui.profile_area().is_editing() {
+            let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
         } else if self.gui.profile_area().is_open() {
             return self.profile_changed(true);
         } else if self.gui.settings_area().is_open() {
@@ -1154,6 +1161,33 @@ impl<C: PhotonCore> Shell<C> {
         Task::none()
     }
 
+    /// Hand `message` to the profile editor, and save the edits a Save asks for, one after
+    /// another, stopping at the first the core refuses.
+    fn edit_profile(&mut self, message: ProfileMsg) -> Task<Message> {
+        let edits = self.gui.profile_area_mut().update(message);
+        if edits.is_empty() {
+            return Task::none();
+        }
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("profile edit ignored: nobody is signed in");
+            return Task::none();
+        };
+        tracing::info!(fields = edits.len(), "saving profile");
+        let saves: Vec<_> = edits
+            .into_iter()
+            .map(|edit| self.core.save_profile(session, edit))
+            .collect();
+        Task::perform(
+            async move {
+                for save in saves {
+                    save.await?;
+                }
+                Ok(())
+            },
+            |result| Message::Profile(ProfileMsg::Saved(result)),
+        )
+    }
+
     /// Open `user`'s card, from the open room if there is one, and run the fetch that fills it.
     fn open_profile(&mut self, user: UserId) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {
@@ -1288,20 +1322,20 @@ impl<C: PhotonCore> Shell<C> {
     pub fn view(&self) -> Element<'_, Message> {
         let mut lines = column![text("Photon").size(24)].spacing(8).padding(16);
         if let Some(notice) = self.notice {
-            lines = lines.push(text(notice));
+            lines = lines.push(text(notice).boxed());
         }
         if let Some(notice) = &self.file_notice {
-            lines = lines.push(text(notice.as_str()));
+            lines = lines.push(text(notice.as_str()).boxed());
         }
         // Until the gate opens, the prompt is the whole window.
         if self.guarded.is_some() {
-            return lines.push(self.gate.view()).into();
+            return lines.push(self.gate.view()).boxed();
         }
         lines = lines.push(self.gui.view());
         for area in self.gui.unbuilt() {
-            lines = lines.push(text(format!("{area}: {}", NotYetBuilt::WHY)));
+            lines = lines.push(text(format!("{area}: {}", NotYetBuilt::WHY)).boxed());
         }
-        lines.into()
+        lines.boxed()
     }
 
     /// A message each time the core asks the UI to wake, and one for each Tab press. The room list and timeline need no
