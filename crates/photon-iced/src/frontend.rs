@@ -56,6 +56,7 @@ use crate::shell::Message;
 use crate::shortcuts::ShortcutsArea;
 use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
+use crate::switcher::SwitcherArea;
 use crate::timeline::TimelineArea;
 
 /// An area the iced GUI does not draw yet.
@@ -91,6 +92,7 @@ pub struct IcedFrontend {
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
+    pub(crate) switcher: SwitcherArea,
     pub(crate) timeline: TimelineArea,
 }
 
@@ -119,6 +121,7 @@ impl IcedFrontend {
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
+            switcher: SwitcherArea::default(),
             timeline: TimelineArea::default(),
         }
     }
@@ -221,6 +224,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.sign_out.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.switcher.card() {
             return Some(card);
         }
         if let Some(picker) = self.devices.view(self.call.vm()) {
@@ -383,6 +389,11 @@ impl IcedFrontend {
     pub const fn sign_in_area(&mut self) -> &mut SignInArea {
         &mut self.sign_in
     }
+
+    /// The room switcher card.
+    pub const fn switcher_area(&mut self) -> &mut SwitcherArea {
+        &mut self.switcher
+    }
 }
 
 impl Frontend for IcedFrontend {
@@ -456,6 +467,11 @@ impl Frontend for IcedFrontend {
             UserAction::SignInSso => control("sign_in.sso"),
             UserAction::CancelSignIn => control("sign_in.cancel"),
             UserAction::OpenRoom => control("room_list.row"),
+            UserAction::NextRoom => WayIn::Shortcut(KeyAction::NextRoom),
+            UserAction::PreviousRoom => WayIn::Shortcut(KeyAction::PreviousRoom),
+            UserAction::NextUnreadRoom => WayIn::Shortcut(KeyAction::NextUnreadRoom),
+            UserAction::PreviousUnreadRoom => WayIn::Shortcut(KeyAction::PreviousUnreadRoom),
+            UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
             UserAction::PickSpace => control("rail.entry"),
             UserAction::CreateRoom => control("room_list.new_room"),
             UserAction::StartDm => control("room_list.start_chat"),
@@ -497,11 +513,6 @@ impl Frontend for IcedFrontend {
             // The Members button above the timeline, and the list's Close.
             UserAction::ToggleMemberList => control("timeline.members"),
             UserAction::SetPresence => control("profile.presence"),
-            UserAction::NextRoom
-            | UserAction::PreviousRoom
-            | UserAction::NextUnreadRoom
-            | UserAction::PreviousUnreadRoom
-            | UserAction::OpenSwitcher
             | UserAction::PickMention
             | UserAction::AttachFile
             | UserAction::PastePicture
@@ -539,6 +550,11 @@ mod tests {
                 "CancelSignIn",
                 "SignOut",
                 "OpenRoom",
+                "NextRoom",
+                "PreviousRoom",
+                "NextUnreadRoom",
+                "PreviousUnreadRoom",
+                "OpenSwitcher",
                 "PickSpace",
                 "ToggleRoomList",
                 "CreateRoom",

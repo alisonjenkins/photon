@@ -93,6 +93,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_session();
         self.show_settings();
         self.show_sign_out();
+        self.show_switcher();
         self.show_timeline();
         self.show_vault();
     }

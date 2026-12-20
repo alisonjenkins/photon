@@ -39,6 +39,7 @@ pub mod shortcuts;
 pub mod sign_out;
 pub mod sign_in;
 pub mod stage;
+pub mod switcher;
 #[cfg(feature = "test-account")]
 pub mod test_account;
 pub mod tile;

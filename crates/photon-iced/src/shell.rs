@@ -39,6 +39,7 @@ use photon_api::frontend::NotYetBuilt;
 use photon_api::frontend::Reason;
 use photon_api::links::PermalinkFailed;
 use photon_api::navigation::RailEntry;
+use photon_api::navigation::RoomStep;
 use photon_api::profiles::PresenceChoice;
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::Session;
@@ -82,6 +83,7 @@ use crate::sign_in::Field;
 use crate::sign_out::SignOutMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
+use crate::switcher::SwitcherMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::vault_gate::GateArea;
@@ -95,6 +97,7 @@ mod presence;
 mod refresh;
 mod shortcuts;
 mod sign_out;
+mod switcher;
 mod zoom;
 
 pub use links::LINK_NOT_OPENED;
@@ -204,10 +207,14 @@ pub enum Message {
     SignedOut(Handoff<SignedOutAgain>),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
+    /// Open the room a step away from the open one, among the rooms the rail shows.
+    StepRoom(RoomStep),
     /// Send the sign-in form to the core.
     SubmitSignIn,
     /// Sign in through the homeserver's single sign-on, in the user's browser.
     SubmitSso,
+    /// The room switcher card.
+    Switcher(SwitcherMsg),
     /// Something in the timeline.
     Timeline(TimelineMsg),
     /// A reaction or delete asked for ended, done or not; `failed` is the line to show if
@@ -517,8 +524,10 @@ impl<C: PhotonCore> Shell<C> {
             Message::SignOut(message) => self.sign_out(message),
             Message::SignedOut(result) => self.signed_out(&result),
             Message::Stage(message) => self.stage(message),
+            Message::StepRoom(step) => self.step_room(step),
             Message::SubmitSignIn => self.submit_sign_in(),
             Message::SubmitSso => self.submit_sso(),
+            Message::Switcher(message) => self.switcher(message),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::ZoomKey(step) => zoom_key_pressed(step),
@@ -857,6 +866,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.keymap.update(ShortcutsMsg::Toggle);
         } else if self.gui.sign_out.is_open() {
             return self.sign_out(SignOutMsg::Keep);
+        } else if self.gui.switcher.is_open() {
+            self.gui.switcher.close();
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.dialogs().is_open() {
@@ -1479,6 +1490,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(cards::escape_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             crate::sign_out::deadline(self.sign_out.wait),
+            iced::keyboard::listen().filter_map(crate::switcher::key),
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
             iced::keyboard::listen().filter_map(zoom_key),
