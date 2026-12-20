@@ -37,8 +37,7 @@ pub use photon_bevy::ui::composer::{ComposerInput, compose, composer_notice, pla
 pub use photon_bevy::ui::delete::{CancelDelete, Delete, DeleteRequested, PendingDelete};
 pub use photon_bevy::ui::edit::{CancelEdit, Edit, EditDraft, EditRequested};
 pub use photon_bevy::ui::emoji_picker::{
-    EmojiPicker, EmojiSearchField, JumpToSection, OpenEmojiPickerRequested, PickEmoji, RecentEmoji,
-    Section,
+    EmojiPicker, EmojiSearchField, JumpToSection, OpenEmojiPickerRequested, PickEmoji, Section,
 };
 pub use photon_bevy::ui::focus::{FocusStop, OpenPanels, UiFocus};
 pub use photon_bevy::ui::focus_ring::{FocusRingViewPlugin, ring};

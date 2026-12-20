@@ -44,6 +44,12 @@ pub fn default_session_meta_path() -> Option<PathBuf> {
     }
 }
 
+/// Where the emoji last reacted with from the picker are kept, beside the session file.
+#[must_use]
+pub fn default_recent_emoji_path() -> Option<PathBuf> {
+    default_session_meta_path().map(|path| path.with_file_name("recent_emoji.json"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,6 +67,11 @@ mod tests {
         assert!(
             meta.ends_with(Path::new(DATA_DIR_NAME).join("session.json")),
             "the session file is in the product folder: {meta:?}"
+        );
+        let recent = default_recent_emoji_path().expect("a data folder on this host");
+        assert!(
+            recent.ends_with(Path::new(DATA_DIR_NAME).join("recent_emoji.json")),
+            "the recent emoji file is in the product folder: {recent:?}"
         );
     }
 

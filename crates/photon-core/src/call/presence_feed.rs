@@ -68,8 +68,17 @@ pub struct PresenceReading {
 
 pub type PresenceSlot = Arc<Mutex<Option<PresenceReading>>>;
 
-/// Writes each change in `room_id`'s call to `slot`, until it is aborted.
-pub async fn watch(participants: RoomParticipants, room_id: String, slot: PresenceSlot) {
+/// Hears each new reading, from the watch task, after it was written to the slot.
+pub type OnReading = Arc<dyn Fn(PresenceReading) + Send + Sync>;
+
+/// Writes each change in `room_id`'s call to `slot`, and hands it to `on_reading`, until it
+/// is aborted.
+pub async fn watch(
+    participants: RoomParticipants,
+    room_id: String,
+    slot: PresenceSlot,
+    on_reading: OnReading,
+) {
     let mut known = participants.next(None).await;
     loop {
         let reading = PresenceReading {
@@ -81,12 +90,12 @@ pub async fn watch(participants: RoomParticipants, room_id: String, slot: Presen
             let mut held = slot.lock().unwrap_or_else(PoisonError::into_inner);
             let changed = held.as_ref() != Some(&reading);
             if changed {
-                *held = Some(reading);
+                *held = Some(reading.clone());
             }
             changed
         };
         if changed {
-            elementium_platform::ui_wake::request();
+            on_reading(reading);
         }
         known = participants.next(Some(&known)).await;
     }
@@ -120,15 +129,27 @@ pub struct PresenceWatcher {
     feed: Arc<dyn PresenceFeed>,
     slot: PresenceSlot,
     active: Option<Active>,
+    on_reading: OnReading,
 }
 
 impl PresenceWatcher {
+    /// A watcher whose readings only wake the UI to read [`Self::reading`].
     #[must_use]
     pub fn new(feed: Arc<dyn PresenceFeed>) -> Self {
+        Self::with_on_reading(
+            feed,
+            Arc::new(|_| elementium_platform::ui_wake::request()),
+        )
+    }
+
+    /// A watcher that hands each new reading to `on_reading`.
+    #[must_use]
+    pub fn with_on_reading(feed: Arc<dyn PresenceFeed>, on_reading: OnReading) -> Self {
         Self {
             feed,
             slot: PresenceSlot::default(),
             active: None,
+            on_reading,
         }
     }
 
@@ -168,6 +189,7 @@ impl PresenceWatcher {
             participants,
             room_id.to_owned(),
             Arc::clone(&self.slot),
+            Arc::clone(&self.on_reading),
         ));
         spawn(Box::pin(async move {
             let _ = task.await;

@@ -11,6 +11,7 @@ mod calls;
 pub mod client_port;
 pub mod download_name;
 mod drafts;
+pub mod emoji;
 mod encryption;
 mod events;
 pub mod file_uri;
@@ -31,6 +32,7 @@ pub mod present;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+mod members;
 pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
@@ -75,7 +77,9 @@ use photon_api::drafts::{
     MentionTarget, MentionsVm, OutgoingDraft, ReplyVm,
 };
 use photon_api::events::{Event, EventSink, EventsApi};
+use photon_api::emoji::{EmojiApi, EmojiVm};
 use photon_api::keymap::KeymapApi;
+use photon_api::members::{MembersApi, MembersVm};
 use photon_api::profiles::{
     MyPresenceVm, PresenceChoice, ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi,
 };
@@ -134,10 +138,12 @@ pub struct Core<P> {
     rooms: Arc<RoomsShared>,
     sync: Arc<sync::SyncShared>,
     drafts: DraftStore,
+    emoji: emoji::EmojiShared,
     replies: replies::ReplyStore,
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     profiles: Arc<profiles::ProfilesShared>,
+    members: Arc<members::MembersShared>,
     presence: Arc<presence::PresenceShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
@@ -191,10 +197,12 @@ impl<P> Core<P> {
             rooms: Arc::new(RoomsShared::new()),
             sync: Arc::new(sync::SyncShared::new()),
             drafts: DraftStore::default(),
+            emoji: emoji::EmojiShared::default(),
             replies: replies::ReplyStore::default(),
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
+            members: Arc::new(members::MembersShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
             events,
             account,
@@ -204,6 +212,16 @@ impl<P> Core<P> {
             obs_page,
         };
         (core, Session::signed_out())
+    }
+
+    /// The core with its recent emoji kept in `file` between launches, read from it now,
+    /// instead of only in memory.
+    #[must_use]
+    pub fn with_recent_emoji_file(self, file: std::path::PathBuf) -> Self {
+        Self {
+            emoji: emoji::EmojiShared::in_file(file),
+            ..self
+        }
     }
 
     /// The core with `settings` as its settings service, instead of an in-memory one. The
@@ -359,6 +377,8 @@ impl<P: SessionPort> SessionApi for Core<P> {
         // Signing out ends sync: the banner goes now, and a planned restart does nothing.
         self.sync.reset();
         shared.show(SessionState::SigningOut, None);
+        // No room is open once signed out, so no room's call is watched.
+        self.calls.follow_room(None);
         let attempt = self.port.sign_out();
         Box::pin(
             async move {
@@ -377,6 +397,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 tracing::warn!("session ended by the homeserver; signed out");
                 self.session.ended();
                 self.rooms.clear();
+                self.calls.follow_room(None);
                 self.forget_presence();
                 self.sync.reset();
                 SessionPoll::Ended(Box::pin(
@@ -565,6 +586,17 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
         self.replies.sent(id, answered);
     }
 }
+impl<P> EmojiApi for Core<P> {
+    fn emoji(&self, query: &str) -> EmojiVm {
+        self.emoji.listed(query)
+    }
+
+    #[tracing::instrument(name = "emoji.used", skip_all)]
+    fn emoji_used(&self, glyph: &str) {
+        self.emoji.used(glyph);
+    }
+}
+
 impl<P: CallsPort> CallApi for Core<P> {
     fn call(&self) -> &Observable<CallVm> {
         self.calls.vm()
@@ -747,6 +779,36 @@ impl<P> SettingsApi for Core<P> {
     }
 }
 impl<P> SoundsApi for Core<P> {}
+impl<P: RoomsPort> MembersApi for Core<P> {
+    fn members(&self) -> &Observable<Option<MembersVm>> {
+        self.members.vm()
+    }
+
+    #[tracing::instrument(name = "members.open", skip_all)]
+    fn open_members(
+        &self,
+        session: &Session<SignedIn>,
+        room: RoomId,
+    ) -> Option<BoxFuture<()>> {
+        let read = self.port.room_members(room.as_str().to_owned());
+        let generation = self.members.open(room);
+        let own = session.user().user_id.clone();
+        let shared = Arc::clone(&self.members);
+        Some(Box::pin(
+            async move {
+                let answer = read.await;
+                shared.arrived(generation, answer, &own);
+            }
+            .instrument(tracing::info_span!("members.read")),
+        ))
+    }
+
+    #[tracing::instrument(name = "members.close", skip_all)]
+    fn close_members(&self) {
+        self.members.close();
+    }
+}
+
 impl<P: ProfilesPort> ProfilesApi for Core<P> {
     fn profile_card(&self) -> &Observable<Option<ProfileCardVm>> {
         self.profiles.vm()
@@ -767,6 +829,7 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
             .profile
             .then(|| self.port.fetch_profile(user.as_str().to_owned()));
         let mutual = self.port.mutual_rooms(user.as_str().to_owned());
+        let presence = self.port.fetch_presence(user.as_str().to_owned());
         let shared = Arc::clone(&self.profiles);
         let rooms = Arc::clone(&self.rooms);
         Some(Box::pin(
@@ -782,6 +845,7 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
                 }
                 let answer = mutual.await;
                 shared.mutual_arrived(fetch.generation, answer, &rooms.list().snapshot());
+                shared.presence_arrived(fetch.generation, presence.await);
             }
             .instrument(tracing::info_span!("profile.fetch")),
         ))
@@ -829,6 +893,24 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
         )
     }
 
+    fn presence_refresh(&self) -> Option<BoxFuture<()>> {
+        let (user, generation) = self.profiles.start_refresh()?;
+        let every = self.profiles.refresh_every();
+        // Lazy: it asks the server only once awaited, after the wait.
+        let ask = self.port.fetch_presence(user.as_str().to_owned());
+        let shared = Arc::clone(&self.profiles);
+        Some(Box::pin(
+            async move {
+                runtime::sleep(every).await;
+                if shared.is_open(generation) {
+                    shared.presence_arrived(generation, ask.await);
+                }
+                shared.refresh_ended(generation);
+            }
+            .instrument(tracing::info_span!("profile.presence_refresh")),
+        ))
+    }
+
     fn my_presence(&self) -> &Observable<MyPresenceVm> {
         self.presence.vm()
     }
@@ -868,6 +950,11 @@ impl<P: ProfilesPort> Core<P> {
 }
 
 impl<P> Core<P> {
+    /// Wait `every`, not a minute, before each presence refresh of an open card.
+    pub fn set_presence_refresh(&self, every: std::time::Duration) {
+        self.profiles.set_refresh_every(every);
+    }
+
     /// Signed out: presence back to online and Photon no longer silenced.
     fn forget_presence(&self) {
         self.presence.reset();
