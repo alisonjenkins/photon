@@ -552,7 +552,7 @@ mod tests {
         let mut gui = BevyFrontend::new();
         let draft = DraftVm {
             text: "half a thought".into(),
-            mentions: [].into(),
+            ..DraftVm::default()
         };
         gui.composer().show_draft(&DraftId::SearchQuery, &draft);
         assert_eq!(gui.composer().shown(&DraftId::SearchQuery), Some(&draft));

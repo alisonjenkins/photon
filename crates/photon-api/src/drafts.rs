@@ -3,13 +3,17 @@
 //!
 //! A GUI keeps its own widget for the caret and the selection. It sends every change as a
 //! [`DraftEdit`] and reads the text back as a [`DraftVm`]. Passwords never become drafts.
+//!
+//! A picture or file can wait on a draft too ([`DraftAttachment`]), such as a pasted
+//! screenshot: [`DraftsApi::outgoing`] hands it over to send first, then the text.
 
 use std::fmt;
 use std::sync::Arc;
 
+use crate::media::{Picture, format_size};
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
-use crate::timeline::OutgoingMessage;
+use crate::timeline::{FileToSend, OutgoingMessage};
 use crate::{DraftId, EventId, UserId};
 
 /// Whom a mention means: one person, or everyone in the room (`@room`).
@@ -27,12 +31,49 @@ pub struct MentionSpan {
     pub target: MentionTarget,
 }
 
-/// One field's text and the mentions in it. Spans are sorted, never overlap, and lie on
-/// character boundaries of `text`.
+/// A picture or file waiting on a draft, to be sent before its text.
+#[derive(Clone, PartialEq, Eq)]
+pub struct DraftAttachment {
+    /// The name the receiver sees. A picture when the name says it is one.
+    pub filename: Arc<str>,
+    /// The file, shared rather than copied while it waits.
+    pub bytes: Arc<[u8]>,
+    /// A small copy of a picture to show above the field; `None` for a file, or a picture
+    /// that does not decode.
+    pub preview: Option<Picture>,
+}
+
+impl DraftAttachment {
+    /// The line above the field: its name, its size, and the keys that act on it.
+    #[must_use]
+    pub fn label(&self) -> String {
+        let size = u64::try_from(self.bytes.len()).unwrap_or(u64::MAX);
+        format!(
+            "{} \u{b7} {} \u{b7} Enter to send, Esc to remove",
+            self.filename,
+            format_size(size)
+        )
+    }
+}
+
+// The bytes stay out of logs.
+impl fmt::Debug for DraftAttachment {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DraftAttachment")
+            .field("filename", &self.filename)
+            .field("bytes", &self.bytes.len())
+            .field("preview", &self.preview)
+            .finish()
+    }
+}
+
+/// One field's text and the mentions in it, and what waits to be sent before it. Spans are
+/// sorted, never overlap, and lie on character boundaries of `text`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraftVm {
     pub text: Arc<str>,
     pub mentions: Arc<[MentionSpan]>,
+    pub attachment: Option<DraftAttachment>,
 }
 
 impl Default for DraftVm {
@@ -40,8 +81,19 @@ impl Default for DraftVm {
         Self {
             text: Arc::from(""),
             mentions: Arc::from([]),
+            attachment: None,
         }
     }
+}
+
+/// What sending a draft sends, in order: its attachment, then its text.
+///
+/// A GUI sends `file` first and, once it is sent, calls [`DraftsApi::discard_attachment`] and sends `message`; a
+/// failed file keeps both, to try again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutgoingDraft {
+    pub file: Option<FileToSend>,
+    pub message: Option<OutgoingMessage>,
 }
 
 /// One change to a draft. Offsets are bytes and must lie on character boundaries.
@@ -160,8 +212,15 @@ pub trait DraftsApi: Sized {
     fn edit_draft(&self, id: &DraftId, edit: DraftEdit) -> Result<DraftVm, DraftError>;
 
     /// Forget the draft for `id`: after it is sent, or when its form closes. Its picked
-    /// mentions go with it.
+    /// mentions and its attachment go with it.
     fn clear_draft(&self, id: &DraftId);
+
+    /// Put `attachment` on the draft for `id`, in place of any it had, and return the draft.
+    fn attach(&self, id: &DraftId, attachment: DraftAttachment) -> DraftVm;
+
+    /// Take the attachment off the draft for `id`, keeping its text: the user removed it, or
+    /// it was sent. Returns the draft.
+    fn discard_attachment(&self, id: &DraftId) -> DraftVm;
 
     /// The mention list, for the draft the caret was last reported in.
     fn mentions(&self) -> &Observable<MentionsVm>;
@@ -186,11 +245,12 @@ pub trait DraftsApi: Sized {
     /// picked into it still appears, longer names first, not overlapping, in text order.
     fn outgoing_mentions(&self, id: &DraftId) -> Vec<MentionSpan>;
 
-    /// The message to send from draft `id`: its text with the blank space round it removed,
-    /// [`Self::outgoing_mentions`] moved to match (those in the blank space dropped), the
-    /// thread root of a thread's draft, and the message it answers ([`Self::reply`]). `None`
-    /// when nothing is left to send.
-    fn outgoing(&self, id: &DraftId) -> Option<OutgoingMessage>;
+    /// What to send from draft `id`, in order. `file` is its attachment, to the draft's
+    /// thread if it is a thread's. `message` is its text with the blank space round it
+    /// removed, [`Self::outgoing_mentions`] moved to match (those in the blank space dropped),
+    /// the thread root of a thread's draft, and the message it answers ([`Self::reply`]).
+    /// `None` when there is neither.
+    fn outgoing(&self, id: &DraftId) -> Option<OutgoingDraft>;
 
     /// Make draft `id`, a room's composer, answer `event`, a message the open room's timeline
     /// shows, in place of any message it answered. `None`, and nothing changes, for any other
@@ -240,6 +300,31 @@ mod tests {
             let text = error.to_string();
             assert!(text.contains(cause), "{error:?}: {text}");
         }
+    }
+
+    fn attachment() -> DraftAttachment {
+        DraftAttachment {
+            filename: Arc::from("cat.png"),
+            bytes: Arc::from(vec![7_u8; 2_400]),
+            preview: None,
+        }
+    }
+
+    #[test]
+    fn an_attachment_label_names_the_file_its_size_and_the_keys() {
+        assert_eq!(
+            attachment().label(),
+            "cat.png \u{b7} 2.4 KB \u{b7} Enter to send, Esc to remove"
+        );
+    }
+
+    #[test]
+    fn an_attachment_logs_its_name_and_length_but_not_its_bytes() {
+        let logged = format!("{:?}", attachment());
+        assert_eq!(
+            logged,
+            "DraftAttachment { filename: \"cat.png\", bytes: 2400, preview: None }"
+        );
     }
 
     #[test]
