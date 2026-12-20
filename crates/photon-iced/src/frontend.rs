@@ -21,8 +21,10 @@ use crate::cards;
 use crate::composer::ComposerArea;
 use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
-use crate::encryption::EncryptionArea;
+use crate::encryption::{EncryptionArea, Words};
+use crate::image_viewer::ViewerArea;
 use crate::layout::{self, Areas};
+use crate::media::{Pictures, Wanted};
 use crate::mentions::MentionPicker;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
@@ -58,6 +60,12 @@ pub struct IcedFrontend {
     profile: ProfileArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     mentions: MentionPicker,
+    /// The picture viewer card; part of the timeline, so no area of its own.
+    viewer: ViewerArea,
+    /// The pictures the timeline and the viewer show.
+    pictures: Pictures,
+    /// The core's on-screen text.
+    say: Words,
 }
 
 impl IcedFrontend {
@@ -81,6 +89,9 @@ impl IcedFrontend {
             keymap: Unbuilt::default(),
             profile: ProfileArea::default(),
             mentions: MentionPicker::default(),
+            viewer: ViewerArea::new(S::text),
+            pictures: Pictures::default(),
+            say: S::text,
             open_room: None,
         }
     }
@@ -179,6 +190,9 @@ impl IcedFrontend {
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state());
         }
+        if let Some(viewer) = self.viewer.card(&self.pictures) {
+            return Some(viewer);
+        }
         if self.encryption.is_open() {
             return Some(self.encryption.view());
         }
@@ -186,6 +200,31 @@ impl IcedFrontend {
             .view()
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
+    }
+
+    /// The picture viewer, for the shell to drive.
+    pub const fn viewer_area(&mut self) -> &mut ViewerArea {
+        &mut self.viewer
+    }
+
+    /// Whether the picture viewer is open.
+    #[must_use]
+    pub const fn viewer_open(&self) -> bool {
+        self.viewer.is_open()
+    }
+
+    /// The pictures the window holds, for the shell to load.
+    pub const fn pictures(&mut self) -> &mut Pictures {
+        &mut self.pictures
+    }
+
+    /// The pictures the open room and the viewer show: each message picture's thumbnail,
+    /// and the viewer's full-size one.
+    #[must_use]
+    pub fn wanted_pictures(&self) -> Vec<Wanted> {
+        let mut wanted = self.timeline.wanted_pictures();
+        wanted.extend(self.viewer.wanted());
+        wanted
     }
 
     /// The profile card, for the shell to close.
@@ -207,7 +246,7 @@ impl IcedFrontend {
     /// The open room: its invite card while it is an unanswered invite, else its timeline.
     fn open_room(&self) -> Element<'_, Message> {
         crate::invite::card(self.room_list.rows(), self.room_list.state())
-            .unwrap_or_else(|| self.timeline.view())
+            .unwrap_or_else(|| self.timeline.view(&self.pictures, self.say))
     }
 
     /// The composer, except while the open room is an invitation, which has nothing to write.

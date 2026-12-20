@@ -1,27 +1,36 @@
 //! The open room's timeline: each message's sender, time and text, oldest first.
 //!
-//! A message with replies links to its thread. While a thread of the open room is open, the
+//! A message's picture shows as a thumbnail that opens the viewer; its action bar saves or
+//! opens a message's picture or file. A message with replies links to its thread. While a thread of the open room is open, the
 //! area shows it instead: its root, then its replies, with a way back to the room.
 
 use iced::Widget as _;
 use std::sync::Arc;
 
-use iced::Element;
-use iced::widget::{Column, button, column, mouse_area, row, scrollable, text};
+use iced::widget::{Column, button, column, image, mouse_area, row, scrollable, text};
+use iced::{Element, Size};
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionSpan;
 use photon_api::frontend::TimelineView;
+use photon_api::media::{MediaKey, PictureSize};
 use photon_api::parts::{RowActions, RowParts};
+use photon_api::strings::MessageId;
 use photon_api::timeline::{
     Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm, TimelineRow, TimelineVm,
 };
 use photon_api::{EventId, UserId};
 
+use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
+use crate::image_viewer::{ViewerMsg, fit_within};
+use crate::media::{FilesMsg, Pictures, Shown, Wanted};
 use crate::shell::Message;
 
 /// The reactions a message's action bar offers, one press each.
 pub const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
+
+/// The box a message's picture is drawn inside, in logical pixels.
+pub const THUMBNAIL_BOX: Size = Size::new(480.0, 360.0);
 
 /// The label of the button that opens and closes a message's action bar.
 pub const ACTIONS_LABEL: &str = "⋯";
@@ -97,6 +106,8 @@ pub enum TimelineRequest {
 
 /// The label of the button that leaves a thread.
 pub const CLOSE_THREAD: &str = "Back to the room";
+/// What a message's picture says while it is on its way.
+pub const LOADING_PICTURE: &str = "Loading the picture…";
 /// What a thread says while its messages are on their way.
 pub const LOADING_THREAD: &str = "Loading the thread…";
 
@@ -235,14 +246,33 @@ impl TimelineArea {
             .any(|open| open.as_deref() == Some(row))
     }
 
+    /// Each message picture of the open room and its open thread, at thumbnail size.
     #[must_use]
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn wanted_pictures(&self) -> Vec<Wanted> {
+        let thread = self.thread_root().map(|_| self.thread.rows.iter());
+        self.timeline
+            .rows
+            .iter()
+            .chain(thread.into_iter().flatten())
+            .filter_map(|row| match &row.attachment {
+                Some(Attachment::Image { key, .. }) => {
+                    Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The open room, with `pictures` for its message pictures and `say` for its words.
+    #[must_use]
+    pub fn view<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Element<'a, Message> {
         let vm = &self.timeline;
         if vm.room.is_none() {
             return text("Pick a room.").boxed();
         }
+        let look = Look { pictures, say };
         if self.thread_root().is_some() {
-            return self.thread_view();
+            return self.thread_view(look);
         }
         let mut lines = Column::<Element<'_, Message>>::new().spacing(6);
         if vm.loading_older {
@@ -250,7 +280,7 @@ impl TimelineArea {
         } else if vm.older_failed {
             lines = lines.push(text("Older messages could not be loaded.").boxed());
         }
-        lines = self.push_rows(lines, &vm.rows, true);
+        lines = self.push_rows(lines, &vm.rows, true, look);
         if !vm.typing.is_empty() {
             lines = lines.push(
                 text(format!("{} typing…", vm.typing.join(", ")))
@@ -265,7 +295,7 @@ impl TimelineArea {
     }
 
     /// The open thread: a way back, then its root and replies.
-    fn thread_view(&self) -> Element<'_, Message> {
+    fn thread_view<'a>(&'a self, look: Look<'a>) -> Element<'a, Message> {
         let back = Message::Timeline(TimelineMsg::CloseThread);
         let mut lines = column![
             row![
@@ -281,7 +311,7 @@ impl TimelineArea {
             lines = lines.push(text(LOADING_THREAD).boxed());
         }
         // A thread's messages are read and answered; acting on them is the room's (as in Bevy).
-        lines = self.push_rows(lines, &self.thread.rows, false);
+        lines = self.push_rows(lines, &self.thread.rows, false, look);
         scrollable(lines).boxed()
     }
 
@@ -291,6 +321,7 @@ impl TimelineArea {
         mut lines: iced::widget::Column<Element<'a, Message>>,
         rows: &'a [TimelineRow],
         acts: bool,
+        look: Look<'a>,
     ) -> iced::widget::Column<Element<'a, Message>> {
         for message in rows {
             let mut parts = RowLines {
@@ -300,6 +331,8 @@ impl TimelineArea {
                 bar_open: acts && self.bar_open(&message.id),
                 sender: None,
                 body: None,
+                file: None,
+                look,
             };
             message.draw(&mut parts);
             let id = &message.id;
@@ -312,6 +345,13 @@ impl TimelineArea {
         }
         lines
     }
+}
+
+/// What drawing a row needs from outside the timeline.
+#[derive(Clone, Copy)]
+struct Look<'a> {
+    pictures: &'a Pictures,
+    say: Words,
 }
 
 /// One row's pieces as lines, in the order the row hands them over.
@@ -330,6 +370,10 @@ struct RowLines<'a> {
     /// What the row says, once its body is drawn, kept only while the bar shows; the delete
     /// card shows it.
     body: Option<Arc<str>>,
+    /// The row's picture or file, once drawn, kept only while the bar shows; Save and Open
+    /// act on it.
+    file: Option<(MediaKey, Arc<str>)>,
+    look: Look<'a>,
 }
 
 impl RowParts for RowLines<'_> {
@@ -368,8 +412,43 @@ impl RowParts for RowLines<'_> {
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
-        let (Attachment::Image { name, .. } | Attachment::File { name, .. }) = attachment;
-        self.push(text(name.to_string()).size(12).boxed());
+        let (Attachment::Image { name, key, .. } | Attachment::File { name, key, .. }) =
+            attachment;
+        let media = MediaKey::new(Arc::clone(key));
+        if self.bar_open {
+            self.file = Some((media.clone(), Arc::clone(name)));
+        }
+        if matches!(attachment, Attachment::File { .. }) {
+            self.push(text(name.to_string()).size(12).boxed());
+            return;
+        }
+        let picture: Element<'_, Message> =
+            match self.look.pictures.get(&media, PictureSize::Thumbnail) {
+                Some(Shown::Ready {
+                    handle,
+                    width,
+                    height,
+                }) => {
+                    let drawn = fit_within((*width, *height), THUMBNAIL_BOX);
+                    image(handle.clone())
+                        .width(drawn.width)
+                        .height(drawn.height)
+                        .boxed()
+                }
+                Some(Shown::Failed(_)) => {
+                    text((self.look.say)(MessageId::ImageUnavailable)).boxed()
+                }
+                Some(Shown::Loading) | None => text(LOADING_PICTURE).boxed(),
+            };
+        let open = Message::Viewer(ViewerMsg::Open {
+            key: Arc::clone(key),
+            name: Arc::clone(name),
+        });
+        self.push(
+            focusable_button(column![picture, text(name.to_string()).size(12)], open)
+                .style(button::text)
+                .boxed(),
+        );
     }
 
     fn reactions(&mut self, chips: &[ReactionChip]) {
@@ -468,6 +547,20 @@ impl RowParts for RowLines<'_> {
                         .boxed(),
                 );
             }
+            if let Some((key, name)) = self.file.take() {
+                for (label, open) in [(MessageId::SaveFile, false), (MessageId::OpenFile, true)] {
+                    let save = Message::Files(FilesMsg::Save {
+                        key: key.clone(),
+                        name: Arc::clone(&name),
+                        open,
+                    });
+                    bar = bar.push(
+                        focusable_button(text((self.look.say)(label)).size(12), save)
+                            .style(button::text)
+                            .boxed(),
+                    );
+                }
+            }
         }
         self.push(bar.boxed());
     }
@@ -512,8 +605,14 @@ mod tests {
         }
     }
 
+    /// The words of the tests: each one's name, which is enough to find it.
+    fn say(_: MessageId) -> &'static str {
+        "?"
+    }
+
     fn shows(area: &TimelineArea, text: &str) -> bool {
-        simulator(area.view()).find(text).is_ok()
+        let pictures = Pictures::default();
+        simulator(area.view(&pictures, say)).find(text).is_ok()
     }
 
     #[test]
@@ -572,7 +671,8 @@ mod tests {
 
     /// What clicking `label` sends, leaving out the pointer entering and leaving rows.
     fn click(area: &TimelineArea, label: &str) -> Vec<Message> {
-        let mut ui = simulator(area.view());
+        let pictures = Pictures::default();
+        let mut ui = simulator(area.view(&pictures, say));
         if ui.click(label).is_err() {
             return Vec::new();
         }

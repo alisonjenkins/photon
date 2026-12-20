@@ -31,6 +31,9 @@ futures-lite = "2"
 tokio = { workspace = true }
 # Desktop notifications for new messages (notify.rs).
 notify-rust = "4.19"
+# Where saved files go, and the app that opens one (files.rs).
+dirs = "7.0.0"
+open = "5.4"
 # Reads a pasted picture: pure Rust, through the Wayland data-control protocol or X11
 # (clipboard.rs). The same arboard Bevy's clipboard already builds.
 arboard = { version = "3.7", default-features = false, features = ["image-data", "wayland-data-control"] }

@@ -1,0 +1,134 @@
+//! The pictures the window shows (message pictures and the viewer's full-size one), and
+//! saving a message's file.
+//!
+//! [`Pictures`] holds the core's request for each picture the window wants, and turns a
+//! decoded picture into an iced image without copying its pixels: the handle shares the
+//! core's `Arc<[u8]>`. A picture the window stops wanting is dropped, which lets the core
+//! forget it and stop any fetch still in flight.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use bytes::Bytes;
+use iced::widget::image::Handle;
+use photon_api::Observable;
+use photon_api::media::{MediaApi, MediaFailed, MediaKey, PictureSize, PictureState, SavedFile};
+use photon_api::session::BoxFuture;
+
+/// Saving a message's file to the Downloads folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FilesMsg {
+    /// Save the file `key` as `name`, and open it once saved when `open`.
+    Save {
+        key: MediaKey,
+        name: Arc<str>,
+        open: bool,
+    },
+    /// A save ended.
+    Saved {
+        result: Result<SavedFile, MediaFailed>,
+        open: bool,
+    },
+}
+
+/// One picture as the window draws it.
+#[derive(Debug, Clone)]
+pub enum Shown {
+    /// Being fetched or decoded.
+    Loading,
+    /// Ready: the image, and its size in pixels.
+    Ready {
+        handle: Handle,
+        width: u32,
+        height: u32,
+    },
+    /// Could not be fetched or decoded; the line says why.
+    Failed(Arc<str>),
+}
+
+/// The core's request for one picture, and what was last made of it.
+#[derive(Debug)]
+struct Held {
+    state: Arc<Observable<PictureState>>,
+    /// The state version `shown` was made from.
+    version: u64,
+    shown: Shown,
+}
+
+/// Names one picture the window wants.
+pub type Wanted = (MediaKey, PictureSize);
+
+/// The pictures the window holds.
+#[derive(Debug, Default)]
+pub struct Pictures {
+    held: HashMap<Wanted, Held>,
+}
+
+impl Pictures {
+    /// Hold exactly the pictures in `wanted`: ask the core for each new one, and drop each
+    /// one no longer wanted. Hands back the work that loads the new ones.
+    pub fn want<C: MediaApi>(
+        &mut self,
+        core: &C,
+        wanted: impl IntoIterator<Item = Wanted>,
+    ) -> Vec<BoxFuture<()>> {
+        let wanted: Vec<Wanted> = wanted.into_iter().collect();
+        self.held.retain(|id, _| wanted.contains(id));
+        let mut loads = Vec::new();
+        for id in wanted {
+            if self.held.contains_key(&id) {
+                continue;
+            }
+            let request = core.picture(&id.0, id.1);
+            let version = request.state.version();
+            let shown = shown(&request.state.snapshot());
+            loads.extend(request.load);
+            self.held.insert(
+                id,
+                Held {
+                    state: request.state,
+                    version,
+                    shown,
+                },
+            );
+        }
+        loads
+    }
+
+    /// Catch up with every picture the core has moved on since the last call.
+    pub fn settle(&mut self) {
+        for held in self.held.values_mut() {
+            let version = held.state.version();
+            if version != held.version {
+                held.shown = shown(&held.state.snapshot());
+                held.version = version;
+            }
+        }
+    }
+
+    /// The picture `key` at `size`, or `None` when the window does not hold it.
+    #[must_use]
+    pub fn get(&self, key: &MediaKey, size: PictureSize) -> Option<&Shown> {
+        self.held
+            .get(&(key.clone(), size))
+            .map(|held| &held.shown)
+    }
+}
+
+/// The window's view of a picture's state.
+fn shown(state: &PictureState) -> Shown {
+    match state {
+        PictureState::Loading => Shown::Loading,
+        PictureState::Ready(picture) => Shown::Ready {
+            // Shares the core's pixels: no copy.
+            handle: Handle::from_rgba(
+                picture.width,
+                picture.height,
+                Bytes::from_owner(Arc::clone(&picture.rgba)),
+            ),
+            width: picture.width,
+            height: picture.height,
+        },
+        PictureState::Failed(failed) => Shown::Failed(failed.to_string().into()),
+    }
+}

@@ -14,7 +14,10 @@ elementium-platform = { workspace = true }
 # import a DMA-BUF with a DRM format modifier (0.14 is on wgpu 27, which cannot). 0.15 has no
 # release date (spec 017, research R1). Move to the 0.15 release when it ships. Its
 # `iced_wgpu` is patched in vendor/ (see vendor/README.md).
-iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734", features = ["tokio", "advanced"] }
+iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734", features = ["tokio", "advanced", "image-without-codecs"] }
+# `image-without-codecs`: the core decodes pictures, so iced only draws the RGBA it hands over.
+# Lends the core's picture pixels to an iced image without copying them (media.rs).
+bytes = "1.12"
 thiserror = { workspace = true }
 tracing = { workspace = true }
 # For the spike bin only: the real core over one of the back-ends below.
@@ -50,6 +53,10 @@ elementium-client = { path = "../elementium-client", features = ["fake"] }
 elementium-types = { workspace = true }
 # Profile fields for the fake client, as a server returns them.
 serde_json = { workspace = true }
+# Builds the pictures the fake client serves.
+image = { version = "0.25", default-features = false, features = ["png"] }
+# The Downloads folder the save tests write to.
+tempfile = "3"
 
 [[test]]
 name = "action_coverage"
