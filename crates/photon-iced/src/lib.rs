@@ -17,10 +17,12 @@ pub mod focusable_button;
 pub mod focusable_controls;
 pub mod frontend;
 pub mod gpu;
+pub mod image_viewer;
 pub mod inert;
 pub mod invite;
 pub mod launch;
 pub mod layout;
+pub mod media;
 #[cfg(all(feature = "bin", not(target_arch = "wasm32")))]
 pub mod logging;
 pub mod members;

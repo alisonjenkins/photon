@@ -213,3 +213,48 @@ fn a_card_opened_from_a_room_leads_with_their_name_there() {
     );
     assert_eq!(shown.also_known_as, None);
 }
+
+/// The wall clock the next test reads: 2026-07-01 12:34:56 UTC, then a minute on.
+static NOW_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1_782_909_296_000);
+
+fn test_clock() -> u64 {
+    NOW_MS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[test]
+fn the_card_shows_the_time_where_they_are_and_keeps_it_to_the_minute() {
+    let Value::Object(bob) = json!({ "displayname": "Bob", "m.tz": "Europe/London" }) else {
+        panic!("an object")
+    };
+    let client = fake_client().with_profile(BOB, bob);
+    let (core, session) = signed_in_core(&client);
+    core.set_wall_clock(test_clock);
+    let bob = core
+        .parse_user_id(BOB)
+        .unwrap_or_else(|| panic!("a user id"));
+
+    let fetch = core.open_profile(&session, bob, None);
+    block_on(fetch.unwrap_or_else(|| panic!("the core fetches the profile")));
+    let shown = card(&core);
+    assert_eq!(shown.local_time.as_deref(), Some("13:34"), "summer time");
+    assert_eq!(
+        shown.time_line().as_deref(),
+        Some("Local time: 13:34 (Europe/London)")
+    );
+
+    NOW_MS.fetch_add(60_000, std::sync::atomic::Ordering::Relaxed);
+    core.set_presence_refresh(std::time::Duration::from_millis(1));
+    let refresh = core
+        .presence_refresh()
+        .unwrap_or_else(|| panic!("an open card refreshes"));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap_or_else(|error| panic!("{error}"));
+    runtime.block_on(refresh);
+    assert_eq!(
+        card(&core).local_time.as_deref(),
+        Some("13:35"),
+        "a refresh moves the clock on though their presence is unchanged"
+    );
+}
