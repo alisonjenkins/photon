@@ -11,6 +11,9 @@ use photon_api::frontend::{
     ProfileView, RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView,
     Unsupported,
 };
+use std::sync::Arc;
+
+use photon_api::navigation::NavVm;
 use photon_api::strings::StringsApi;
 use photon_api::{Frontend, RoomId};
 
@@ -72,8 +75,8 @@ impl IcedFrontend {
         Self {
             banner: BannerArea::default(),
             sign_in: SignInArea::default(),
-            rail: RailArea,
-            room_list: RoomListArea::default(),
+            rail: RailArea::default(),
+            room_list: RoomListArea::new(S::text),
             timeline: TimelineArea::default(),
             composer: ComposerArea::default(),
             encryption: EncryptionArea::new(S::text),
@@ -270,6 +273,12 @@ impl IcedFrontend {
         &self.room_list
     }
 
+    /// Show the rail and the slice of the list it picks, to the rail and the room list.
+    pub fn show_nav(&mut self, nav: &Arc<NavVm>) {
+        self.rail.show_nav(Arc::clone(nav));
+        self.room_list.show_nav(Arc::clone(nav));
+    }
+
     /// Show the call presence of `room`, the room now on screen.
     pub fn show_open_room(&mut self, room: RoomId) {
         self.open_room = Some(room);
@@ -405,6 +414,11 @@ impl Frontend for IcedFrontend {
             UserAction::SignInSso => control("sign_in.sso"),
             UserAction::CancelSignIn => control("sign_in.cancel"),
             UserAction::OpenRoom => control("room_list.row"),
+            UserAction::PickSpace => control("rail.entry"),
+            UserAction::CreateRoom => control("room_list.new_room"),
+            UserAction::StartDm => control("room_list.start_chat"),
+            UserAction::AcceptInvite => control("invite.accept"),
+            UserAction::DeclineInvite => control("invite.decline"),
             // Typing and Enter, both in the composer's field.
             UserAction::EditDraft | UserAction::Send => control("composer.field"),
             // A reaction chip, or a quick reaction in the message's action bar.
@@ -440,10 +454,6 @@ impl Frontend for IcedFrontend {
             | UserAction::NextUnreadRoom
             | UserAction::PreviousUnreadRoom
             | UserAction::OpenSwitcher
-            | UserAction::CreateRoom
-            | UserAction::StartDm
-            | UserAction::AcceptInvite
-            | UserAction::DeclineInvite
             | UserAction::PickMention
             | UserAction::AttachFile
             | UserAction::PastePicture
@@ -481,7 +491,12 @@ mod tests {
                 "SignInSso",
                 "CancelSignIn",
                 "OpenRoom",
+                "PickSpace",
                 "ToggleRoomList",
+                "CreateRoom",
+                "StartDm",
+                "AcceptInvite",
+                "DeclineInvite",
                 "EditDraft",
                 "Send",
                 "Reply",

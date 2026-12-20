@@ -19,6 +19,7 @@ use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, MembersView, NotYetBuilt, ProfileView, Reason,
     RoomListView, SettingsView, SignInView, TimelineView,
 };
+use photon_api::navigation::RailEntry;
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
 use photon_api::timeline::TimelineError;
@@ -29,7 +30,7 @@ use crate::IcedFrontend;
 use crate::alerts::Alerts;
 use crate::call_bar::CallBarMsg;
 use crate::cards::{self, CardsMsg};
-use crate::composer::{self, ComposerMsg, Editing, Reply};
+use crate::composer::{self, ComposerMsg, Editing};
 use crate::device_picker::DevicePickerMsg;
 use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
@@ -39,6 +40,7 @@ use crate::panels::{self, PanelMsg};
 use crate::profile::ProfileMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
+use crate::share_zoom::{ZoomMsg, typing_in_a_field, zoom_key};
 use crate::sign_in::Field;
 use crate::stage::{StageMsg, VolumeChange};
 use crate::timeline::{TimelineMsg, TimelineRequest};
@@ -68,6 +70,8 @@ pub enum Message {
     RoomListStarted(Result<(), RoomsFailure>),
     /// The user picked a room.
     OpenRoom(RoomId),
+    /// Show the rooms of a rail entry.
+    ShowRailEntry(RailEntry),
     /// A room finished opening, or could not.
     RoomOpened(Result<RoomId, RoomsFailure>),
     /// Join (`true`) or turn down the invite to a room.
@@ -124,6 +128,10 @@ pub enum Message {
     Stage(StageMsg),
     /// The window's size, the room list's handle, or the rooms drawer.
     Panels(PanelMsg),
+    /// A zoom key (Ctrl+=, Ctrl+−, Ctrl+0), before the shell knows whether a text field has it.
+    ZoomKey(ZoomMsg),
+    /// A zoom key no text field has: zoom the watched screen.
+    ZoomWatched(ZoomMsg),
     /// Something in the call bar.
     CallBar(CallBarMsg),
     /// Something on a share prompt.
@@ -216,6 +224,7 @@ pub struct Shell<C> {
     shown_session: Option<u64>,
     /// The room list and rooms view-model versions the GUI last showed.
     shown_rooms: Option<(u64, u64)>,
+    shown_nav: Option<u64>,
     /// How many rows the room list last had, so a change of count is logged once.
     shown_rows: Option<usize>,
     /// The timeline view-model version the GUI last showed.
@@ -348,6 +357,7 @@ impl<C: PhotonCore> Shell<C> {
             shown_prefs: None,
             shown_session: None,
             shown_rooms: None,
+            shown_nav: None,
             shown_rows: None,
             shown_timeline: None,
             shown_thread: None,
@@ -463,6 +473,11 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.panels_update(PanelMsg::RoomPicked);
                 self.open_room(room)
             }
+            Message::ShowRailEntry(entry) => {
+                self.core.show_rail_entry(entry);
+                self.refresh();
+                Task::none()
+            }
             Message::Panels(message) => {
                 self.gui.panels_update(message);
                 Task::none()
@@ -510,6 +525,19 @@ impl<C: PhotonCore> Shell<C> {
             Message::CloseMembers => self.members_changed(true),
             Message::Profile(message) => self.edit_profile(message),
             Message::Stage(message) => self.stage(message),
+            Message::ZoomKey(step) => {
+                iced::advanced::widget::operate(typing_in_a_field()).then(move |typing| {
+                    if typing {
+                        Task::none()
+                    } else {
+                        Task::done(Message::ZoomWatched(step))
+                    }
+                })
+            }
+            Message::ZoomWatched(step) => {
+                self.gui.call_area().zoom_key(step);
+                Task::none()
+            }
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::RoomOpened(result) => {
@@ -770,7 +798,11 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Edit(action) => self.edit_composer(action),
             ComposerMsg::Send => self.send_composer(),
             ComposerMsg::CancelReply => {
-                self.gui.composer_area().cancel_reply();
+                if let Some(draft) = self.gui.composer_area().draft().cloned() {
+                    tracing::info!("cancelling the reply");
+                    self.core.cancel_reply(&draft);
+                    self.gui.composer_area().show_reply(None);
+                }
                 Task::none()
             }
             ComposerMsg::EditLast => match self.gui.timeline_area().last_editable() {
@@ -816,7 +848,10 @@ impl<C: PhotonCore> Shell<C> {
                         if *self.core.draft(&draft).text == *text {
                             self.core.clear_draft(&draft);
                         }
-                        self.gui.composer_area().reply_sent(&draft, reply.as_ref());
+                        if let Some(answered) = &reply {
+                            self.core.reply_sent(&draft, answered);
+                            self.show_reply_of(&draft);
+                        }
                     }
                     Err(error) => tracing::warn!(%error, "message not sent"),
                 }
@@ -864,6 +899,10 @@ impl<C: PhotonCore> Shell<C> {
             cap,
             preview: composer::preview(body),
         };
+        // An edit replaces the reply, in the core too.
+        if let Some(draft) = self.gui.composer_area().draft().cloned() {
+            self.core.cancel_reply(&draft);
+        }
         let edits = self.gui.composer_area().start_edit(editing, body);
         self.apply_draft_edits(edits);
         Task::batch([
@@ -912,15 +951,11 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         let text = self.core.draft(&draft).text;
+        // The core fills in the message the draft answers.
         let Some(mut message) = self.core.outgoing(&draft) else {
             return Task::none();
         };
-        let reply = self
-            .gui
-            .composer_area()
-            .reply()
-            .map(|reply| reply.event.clone());
-        message.in_reply_to.clone_from(&reply);
+        let reply = message.in_reply_to.clone();
         message.thread_root = self.gui.timeline_area().thread_root().cloned();
         tracing::info!(mentions = message.mentions.len(), "sending a message");
         self.gui.composer_area().sending();
@@ -952,9 +987,13 @@ impl<C: PhotonCore> Shell<C> {
     fn timeline_message(&mut self, message: TimelineMsg) -> Task<Message> {
         let (event, key) = match self.gui.timeline_area().update(message) {
             None => return Task::none(),
-            Some(TimelineRequest::Reply { event, sender }) => {
+            Some(TimelineRequest::Reply { event, .. }) => {
+                let Some(draft) = self.gui.composer_area().draft().cloned() else {
+                    return Task::none();
+                };
                 tracing::info!("replying to a message");
-                self.gui.composer_area().reply_to(Reply { event, sender });
+                let reply = self.core.reply_to(&draft, &event);
+                self.gui.composer_area().show_reply(reply);
                 return iced::widget::operation::focus(composer::FIELD_ID);
             }
             Some(TimelineRequest::Edit { event, body, cap }) => {
@@ -1370,6 +1409,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(panels::toggle_key),
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
+            iced::keyboard::listen().filter_map(zoom_key),
         ])
     }
 
@@ -1403,6 +1443,11 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.sign_in().show_session(&session.snapshot());
             self.shown_session = Some(version);
             tracing::debug!(version, "showed session");
+        }
+        let nav = self.core.navigation();
+        if self.shown_nav != Some(nav.version()) {
+            self.shown_nav = Some(nav.version());
+            self.gui.show_nav(&nav.snapshot());
         }
         let (list, rooms) = (self.core.room_list(), self.core.rooms());
         let versions = (list.version(), rooms.version());
@@ -1514,6 +1559,15 @@ impl<C: PhotonCore> Shell<C> {
         let composer = self.gui.composer_area();
         if composer.draft() != Some(&id) {
             composer.point_at(&id, &self.core.draft(&id));
+            self.show_reply_of(&id);
+        }
+    }
+
+    /// Show the message draft `id` answers, as the core keeps it, when `id` is shown.
+    fn show_reply_of(&mut self, id: &DraftId) {
+        if self.gui.composer_area().draft() == Some(id) {
+            let reply = self.core.reply(id);
+            self.gui.composer_area().show_reply(reply);
         }
     }
 }

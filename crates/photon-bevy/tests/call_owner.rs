@@ -57,22 +57,26 @@ fn the_controls_status_keeps_step_with_the_call_over_many_joins() {
     let mut app = app();
     for round in 0..30 {
         join(&mut app);
-        assert!(run_until(&mut app, |w| w
-            .resource::<CallOwner>()
-            .call()
-            .state
-            == CallState::Connected));
+        assert!(
+            run_until(&mut app, |w| w.resource::<CallOwner>().call().state
+                == CallState::Connected),
+            "round {round}: the join never connected"
+        );
         assert!(
             app.world().resource::<ControlsStatus>().microphone_live,
             "round {round}: connected but the microphone shows off"
         );
         app.world_mut()
             .write_message(CallControlMsg::from(CallControlRequest::Leave));
-        assert!(run_until(&mut app, |w| w
-            .resource::<CallOwner>()
-            .call()
-            .state
-            == CallState::Idle));
+        // The call task reports Idle before it returns and frees the call slot; a join sent
+        // in between is refused as busy, so the next round waits for the slot too.
+        assert!(
+            run_until(&mut app, |w| {
+                let owner = w.resource::<CallOwner>();
+                owner.call().state == CallState::Idle && owner.shared().can_start()
+            }),
+            "round {round}: the call never ended"
+        );
         assert!(
             !app.world().resource::<ControlsStatus>().microphone_live,
             "round {round}: left but the microphone still shows live"

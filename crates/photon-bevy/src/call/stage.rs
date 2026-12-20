@@ -17,9 +17,10 @@ use super::members::{CallMembers, Speaking};
 use super::picture::{PictureLayout, TileMaterial, TilePicture, WHOLE_PICTURE, view_of};
 use super::pop_out::{PoppedShares, stage_screens};
 use super::tiles::{TileRoster, TileTrack, VideoTile};
-use super::zoom::{ShareZoom, ZoomedShare};
+use super::zoom::{ShareZoomRes, ZoomedShare, rect_of};
 use crate::ui::fit::PlacedChat;
 use crate::ui::layout;
+use photon_api::share_zoom::ShareZoom;
 
 /// Space left between two tiles, in world units.
 pub(super) const GAP: f32 = 0.02;
@@ -815,7 +816,7 @@ pub fn zoomable(view: &ShownFocus) -> Option<TrackId> {
 fn follow_watched_share(
     view: Res<ShownFocus>,
     mut share: ResMut<ZoomedShare>,
-    mut zoom: ResMut<ShareZoom>,
+    mut zoom: ResMut<ShareZoomRes>,
 ) {
     if !view.is_changed() {
         return;
@@ -823,7 +824,7 @@ fn follow_watched_share(
     let wanted = zoomable(&view);
     if share.0 != wanted {
         share.0 = wanted;
-        *zoom = ShareZoom::FIT;
+        zoom.0 = ShareZoom::FIT;
     }
 }
 
@@ -831,7 +832,7 @@ fn follow_watched_share(
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn apply_zoom(
-    (zoom, share): (Res<ShareZoom>, Res<ZoomedShare>),
+    (zoom, share): (Res<ShareZoomRes>, Res<ZoomedShare>),
     added: Query<(), Added<MeshMaterial3d<TileMaterial>>>,
     tiles: Query<(&VideoTile, &MeshMaterial3d<TileMaterial>)>,
     mut materials: ResMut<Assets<TileMaterial>>,
@@ -841,7 +842,7 @@ fn apply_zoom(
     }
     for (tile, material) in &tiles {
         let wanted = if share.0.as_ref() == Some(&tile.track_id) {
-            view_of(zoom.view())
+            view_of(rect_of(zoom.view()))
         } else {
             WHOLE_PICTURE
         };
@@ -868,7 +869,7 @@ impl Plugin for StagePlugin {
             .init_resource::<StageFocus>()
             .init_resource::<ShownFocus>()
             .init_resource::<SpeakingRes>()
-            .init_resource::<ShareZoom>()
+            .init_resource::<ShareZoomRes>()
             .init_resource::<ZoomedShare>()
             .init_resource::<PoppedShares>()
             .add_systems(

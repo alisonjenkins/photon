@@ -15,6 +15,7 @@ use iced::widget::shader::{Pipeline, Primitive, Viewport};
 use iced::{Rectangle, Size};
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::ids::{DeviceId, UserId};
+use photon_api::share_zoom::{Point, View};
 use photon_iced::tile::{SHADER, TilePipeline, TilePrimitive, fit};
 use photon_iced::video::{Picture, PictureFormat};
 
@@ -93,6 +94,36 @@ fn an_i420_picture_is_converted_with_bt601_full_range() {
     }
 }
 
+#[test]
+fn a_zoomed_tile_draws_only_the_part_of_the_picture_in_view() {
+    let Some(gpu) = Gpu::new() else { return };
+    let corners = [
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [0, 0, 255, 255],
+        [9, 99, 199, 255],
+    ];
+    let picture = Picture {
+        format: PictureFormat::Rgba,
+        width: 2,
+        height: 2,
+        planes: vec![corners.concat()],
+        generation: 1,
+    };
+    let bottom_right = View {
+        min: Point::MIDDLE,
+        max: Point::ONE,
+    };
+
+    let drawn = gpu.draw_view(&picture, bottom_right);
+
+    assert_eq!(
+        drawn,
+        [9, 99, 199, 255],
+        "centre of the bottom right quarter"
+    );
+}
+
 fn assert_fits(got: [f32; 2], want: [f32; 2]) {
     let close = got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-6);
     assert!(close, "fitted {got:?}, expected {want:?}");
@@ -142,6 +173,11 @@ impl Gpu {
 
     /// Draw `picture` in an `SIDE` x `SIDE` tile and read back its centre pixel.
     fn draw(&self, picture: &Picture) -> [u8; 4] {
+        self.draw_view(picture, View::WHOLE)
+    }
+
+    /// Like [`Self::draw`], showing only `part` of the picture.
+    fn draw_view(&self, picture: &Picture, part: View) -> [u8; 4] {
         let size = wgpu::Extent3d {
             width: SIDE,
             height: SIDE,
@@ -159,7 +195,7 @@ impl Gpu {
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut pipeline = TilePipeline::new(&self.device, &self.queue, TARGET_FORMAT);
-        let primitive = TilePrimitive::new(camera(), Arc::new(picture.clone()));
+        let primitive = TilePrimitive::new(camera(), Arc::new(picture.clone())).with_view(part);
         let edge = f32::from(u8::try_from(SIDE).expect("small tile"));
         let bounds = Rectangle::new(iced::Point::ORIGIN, Size::new(edge, edge));
         let viewport = Viewport::with_physical_size(Size::new(SIDE, SIDE), Scale::default());

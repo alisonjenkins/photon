@@ -12,8 +12,9 @@ use photon_iced::shell::{Message, Shell};
 use support::{click, client, message_from_bob, room, send, shell, shows};
 
 const GENERAL: &str = "!general:example.org";
-/// The room list's heading, drawn only while the list is.
-const LIST: &str = "Rooms";
+/// The room list's heading, drawn only while the list is: the title of the rail entry it
+/// shows, Home to start with.
+const LIST: &str = "Home";
 
 fn signed_in_with_room() -> Shell<FakeCore> {
     let client = client().with_room(

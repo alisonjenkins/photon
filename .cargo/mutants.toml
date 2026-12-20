@@ -132,6 +132,12 @@ exclude_re = [
     "photon-core/src/picture\\.rs:48:28: replace > with >= in decode_bounded",
     "photon-core/src/picture\\.rs:48:59: replace > with >= in decode_bounded",
 
+    # photon-iced shell.rs
+    # iced runs a subscription only inside a window's runtime; iced_test's simulator drives the
+    # view and update, never the subscription. The keys it listens for are tested through the
+    # filters it batches (tab_key, cards::escape_key, share_zoom::zoom_key).
+    "photon-iced/src/shell\\.rs:\\d+:\\d+: replace Shell<C>::subscription -> Subscription<Message> with Subscription::from\\(Default::default\\(\\)\\)",
+
     # elementium-media
     # device_names reads the cpal host. For VideoInput it returns an empty list without touching
     # the host, so this mutant (also an empty list) is equivalent there. For the audio kinds, an
