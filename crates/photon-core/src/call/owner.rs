@@ -40,6 +40,7 @@ use super::diagnostics::DiagnosticsReporter;
 use super::keys::{KeyExchange, KeyState};
 use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
+use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::{RemoteMedia, visible_tiles};
 use super::session::{CallSession, CallSessionError, MembershipPort};
@@ -113,6 +114,8 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
     keys.tag(session.call_id().clone());
     // The camera senders the last report drew tiles for, so a tick spots a change since then.
     let shown_cameras = Mutex::new(None);
+    // The others' tracks that cannot be shown, gathered from the media on each tick.
+    let unsupported = Mutex::new(UnsupportedNotices::default());
     let report = |session: &CallSession<M, G, S>, controls: &CallControls<A, C, X>| {
         *shown_cameras.lock().unwrap_or_else(PoisonError::into_inner) = camera_senders(session);
         let (controls, members) = (controls.status(), members_of(session, &own));
@@ -133,6 +136,10 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
             speaking: Speaking::new(session.active_speakers()),
             mic_muted,
             remote: RemoteMedia::new(others_sharing(session, &own), session.playback()),
+            unsupported: unsupported
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
         });
     };
     status.publish_detail(joining(&room_id));
@@ -182,6 +189,10 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
                         &now_joined,
                     );
                     joined = now_joined;
+                    unsupported
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .retain_present(&now_in_call);
                     session.set_participant_identities(participants.identities().await);
                     // Media before keys: the key sends are one homeserver request per device,
                     // and a slow one must not hold back the newcomers' tiles.
@@ -220,6 +231,10 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
                     changed |= controls.follow_share_audio(keys.now()).await;
                     changed |= sharers_changed(&mut session, &own, &mut sharing);
                     changed |= cameras_changed(&session, &shown_cameras);
+                    changed |= unsupported
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .record_all(&session.take_unsupported_media());
                     if changed {
                         report(&session, &controls);
                     }
@@ -551,6 +566,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         speaking: Speaking::default(),
         mic_muted: MicMuted::default(),
         remote: RemoteMedia::default(),
+        unsupported: UnsupportedNotices::default(),
     }
 }
 
@@ -829,6 +845,7 @@ pub async fn fail_until_left(
         speaking: Speaking::default(),
         mic_muted: MicMuted::default(),
         remote: RemoteMedia::default(),
+        unsupported: UnsupportedNotices::default(),
     });
     while let Some(request) = requests.next().await {
         if request == CallControlRequest::Leave {
@@ -846,5 +863,6 @@ pub async fn fail_until_left(
         speaking: Speaking::default(),
         mic_muted: MicMuted::default(),
         remote: RemoteMedia::default(),
+        unsupported: UnsupportedNotices::default(),
     });
 }

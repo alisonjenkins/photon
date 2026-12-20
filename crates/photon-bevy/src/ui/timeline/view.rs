@@ -21,7 +21,6 @@ use super::{
     format_size, heading, image_box, note, starts_group,
 };
 use crate::call::CallJoinRequested;
-use crate::call::presence::CallPresence;
 use crate::client_bridge::{
     AnswerInviteRequested, CloseThreadRequested, HistoryState, LoadOlderRequested,
     OpenRoomRequested, OpenThreadRequested, OutgoingState, RoomOpenState, SessionShown,
@@ -512,11 +511,10 @@ fn title_bar(rooms_icon: Handle<Image>) -> impl Bundle {
 fn show_header_call_button(
     call: ShownCall,
     room: Res<RoomOpenState>,
-    presence: Res<CallPresence>,
     mut buttons: Query<&mut Node, With<HeaderCallButton>>,
     mut labels: Query<&mut Text, With<HeaderCallLabel>>,
 ) {
-    let label = join_label(call.vm(), &room, &presence);
+    let label = join_label(call.vm(), &room);
     let display = if label.is_some() {
         Display::Flex
     } else {
@@ -1603,8 +1601,8 @@ struct CallNoticeDot;
 
 /// Whether the open room has a call this device can join now: someone is in it and this
 /// device is not in a call.
-fn call_joinable(call: &CallVm, room: &RoomOpenState, presence: &CallPresence) -> bool {
-    joinable_room(call, room).is_some_and(|room_id| presence.people_in(room_id) > 0)
+fn call_joinable(call: &CallVm, room: &RoomOpenState) -> bool {
+    joinable_room(call, room).is_some_and(|room_id| call.people_in(room_id) > 0)
 }
 
 /// Shows the newest call notice's Join pill, and lights its dot, while the call can be
@@ -1615,15 +1613,14 @@ fn call_joinable(call: &CallVm, room: &RoomOpenState, presence: &CallPresence) -
 fn show_call_notice_join(
     mut call: ShownCall,
     room: Res<RoomOpenState>,
-    presence: Res<CallPresence>,
     added: Query<(), Added<CallNoticeJoin>>,
     mut pills: Query<&mut Node, With<CallNoticeJoin>>,
     mut dots: Query<&mut BackgroundColor, With<CallNoticeDot>>,
 ) {
-    if !(call.changed() || room.is_changed() || presence.is_changed() || !added.is_empty()) {
+    if !(call.changed() || room.is_changed() || !added.is_empty()) {
         return;
     }
-    let live = call_joinable(call.vm(), &room, &presence);
+    let live = call_joinable(call.vm(), &room);
     let display = if live { Display::Flex } else { Display::None };
     for mut node in &mut pills {
         if node.display != display {

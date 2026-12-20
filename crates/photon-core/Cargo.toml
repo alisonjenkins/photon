@@ -35,6 +35,9 @@ zeroize = "1"
 web-time = "1"
 # Finds links in message text (links.rs).
 regex = "1"
+# The emoji table the picker searches and lists (emoji.rs). Already in the lock through
+# matrix-sdk-ui.
+emojis = "0.9.1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The executor: one tokio runtime natively; wasm uses the page's event loop.

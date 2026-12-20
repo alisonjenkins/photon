@@ -6,6 +6,7 @@
 
 use bevy::prelude::*;
 use bevy::text::FontWeight;
+pub use photon_api::rooms::badge_text;
 
 /// Main text.
 pub const TEXT: Color = Color::srgb(0.906, 0.922, 0.953);
@@ -96,9 +97,6 @@ const AVATAR_COLORS: [Color; 6] = [
     Color::srgb(0.82, 0.58, 0.18),
 ];
 
-/// The most an unread pill counts to before it shows "99+".
-const BADGE_MAX: u64 = 99;
-
 /// Round a card's corners and edge it, for a root node filling a glass panel.
 ///
 /// The card may be smaller than what it holds. A root node is otherwise at least as large as
@@ -155,16 +153,6 @@ pub fn initial(name: &str) -> String {
         .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect())
 }
 
-/// The text of an unread pill, or `None` with nothing unread.
-#[must_use]
-pub fn badge_text(unread: u64) -> Option<String> {
-    match unread {
-        0 => None,
-        n if n > BADGE_MAX => Some(format!("{BADGE_MAX}+")),
-        n => Some(n.to_string()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,14 +178,6 @@ mod tests {
         assert_eq!(initial("7 wonders"), "7");
         assert_eq!(initial("élan"), "É");
         assert_eq!(initial("  #"), "?");
-    }
-
-    #[test]
-    fn the_badge_counts_to_99_then_caps() {
-        assert_eq!(badge_text(0), None);
-        assert_eq!(badge_text(1).as_deref(), Some("1"));
-        assert_eq!(badge_text(99).as_deref(), Some("99"));
-        assert_eq!(badge_text(100).as_deref(), Some("99+"));
     }
 
     #[test]

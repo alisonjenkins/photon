@@ -10,7 +10,7 @@ use std::sync::Arc;
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::timeline::OutgoingMessage;
-use crate::{DraftId, UserId};
+use crate::{DraftId, EventId, UserId};
 
 /// Whom a mention means: one person, or everyone in the room (`@room`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -187,10 +187,42 @@ pub trait DraftsApi: Sized {
     fn outgoing_mentions(&self, id: &DraftId) -> Vec<MentionSpan>;
 
     /// The message to send from draft `id`: its text with the blank space round it removed,
-    /// [`Self::outgoing_mentions`] moved to match (those in the blank space dropped), and the
-    /// thread root of a thread's draft. What it answers is left for the caller to set. `None`
+    /// [`Self::outgoing_mentions`] moved to match (those in the blank space dropped), the
+    /// thread root of a thread's draft, and the message it answers ([`Self::reply`]). `None`
     /// when nothing is left to send.
     fn outgoing(&self, id: &DraftId) -> Option<OutgoingMessage>;
+
+    /// Make draft `id`, a room's composer, answer `event`, a message the open room's timeline
+    /// shows, in place of any message it answered. `None`, and nothing changes, for any other
+    /// draft or a message not shown.
+    fn reply_to(&self, id: &DraftId, event: &EventId) -> Option<ReplyVm>;
+
+    /// The message draft `id` answers, if it answers one. Each room keeps its own.
+    fn reply(&self, id: &DraftId) -> Option<ReplyVm>;
+
+    /// Stop answering a message in draft `id`.
+    fn cancel_reply(&self, id: &DraftId);
+
+    /// Draft `id` was sent answering `answered`: that reply is done, unless another message
+    /// took its place while the send was on its way.
+    fn reply_sent(&self, id: &DraftId, answered: &EventId);
+}
+
+/// The message a draft answers, and what its "Replying to …" pill says.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ReplyVm {
+    pub event: EventId,
+    /// Such as "Replying to Alice: lunch?".
+    pub label: Arc<str>,
+}
+
+// The label quotes the answered message, which is not for logs.
+impl fmt::Debug for ReplyVm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReplyVm")
+            .field("event", &self.event)
+            .finish_non_exhaustive()
+    }
 }
 
 #[cfg(test)]
@@ -208,5 +240,16 @@ mod tests {
             let text = error.to_string();
             assert!(text.contains(cause), "{error:?}: {text}");
         }
+    }
+
+    #[test]
+    fn a_reply_keeps_the_quoted_message_out_of_logs() {
+        let reply = ReplyVm {
+            event: EventId::new("$a"),
+            label: Arc::from("Replying to Alice: secret plans"),
+        };
+        let logged = format!("{reply:?}");
+        assert!(logged.contains("$a"), "{logged}");
+        assert!(!logged.contains("secret"), "{logged}");
     }
 }

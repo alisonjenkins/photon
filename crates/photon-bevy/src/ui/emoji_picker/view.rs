@@ -12,7 +12,7 @@ use bevy::ui_widgets::TextInput;
 
 use super::grid::{CELL_ROW_HEIGHT, COLUMNS, HEADER_HEIGHT, MAX_VISIBLE_ROWS, Row, VIEW_HEIGHT};
 use super::{
-    CloseEmojiPicker, EmojiPicker, EmojiSearchField, JumpToSection, PickEmoji, RecentEmoji, Section,
+    CloseEmojiPicker, EmojiPicker, EmojiSearchField, JumpToSection, PickEmoji, Section,
 };
 use crate::ui::fit::FitToView;
 use crate::ui::focus::OpenPanels;
@@ -356,9 +356,9 @@ fn describe(picker: &EmojiPicker) -> String {
     picker.highlighted().map_or_else(
         || NO_MATCH.to_owned(),
         |emoji| {
-            emoji.shortcode().map_or_else(
-                || emoji.name().to_owned(),
-                |code| format!("{}  :{code}:", emoji.name()),
+            emoji.shortcode.map_or_else(
+                || emoji.name.to_owned(),
+                |code| format!("{}  :{code}:", emoji.name),
             )
         },
     )
@@ -438,7 +438,7 @@ fn show_grid(
         let index = shown(&picker, slot);
         let glyph = index
             .and_then(|index| picker.results.get(index))
-            .map_or("", |emoji| emoji.as_str());
+            .map_or("", |emoji| emoji.glyph);
         for child in children.iter() {
             if glyphs.contains(child)
                 && let Ok(mut text) = texts.get_mut(child)
@@ -471,15 +471,14 @@ fn show_grid(
 #[allow(clippy::needless_pass_by_value)]
 fn show_tabs(
     picker: Res<EmojiPicker>,
-    recent: Res<RecentEmoji>,
     mut tabs: Query<(&Tab, &mut Node, &mut BackgroundColor, &mut BorderColor)>,
 ) {
-    if !picker.is_changed() && !recent.is_changed() {
+    if !picker.is_changed() {
         return;
     }
     let current = picker.current_section();
     for (&Tab(section), mut node, mut background, mut border) in &mut tabs {
-        let hidden = section == Section::Recent && recent.0.is_empty();
+        let hidden = section == Section::Recent && picker.recent == 0;
         set_display(
             &mut node,
             if hidden { Display::None } else { Display::Flex },

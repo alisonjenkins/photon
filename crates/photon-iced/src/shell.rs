@@ -36,6 +36,7 @@ use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::mentions::MentionMsg;
+use crate::panels::{self, PanelMsg};
 use crate::profile::ProfileMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
@@ -124,6 +125,8 @@ pub enum Message {
     Gate(GateMsg),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
+    /// The window's size, the room list's handle, or the rooms drawer.
+    Panels(PanelMsg),
     /// Something in the call bar.
     CallBar(CallBarMsg),
     /// Something on a share prompt.
@@ -369,6 +372,17 @@ impl<C: PhotonCore> Shell<C> {
         shell
     }
 
+    /// Start the panels from `prefs`, and call `saver` when they change.
+    #[must_use]
+    pub fn with_panel_prefs(
+        mut self,
+        prefs: panels::PanelPrefs,
+        saver: panels::PrefsSaver,
+    ) -> Self {
+        self.gui.panels_area().with_prefs(prefs, Some(saver));
+        self
+    }
+
     /// The GUI, as the shell last filled it.
     pub const fn gui(&mut self) -> &mut IcedFrontend {
         &mut self.gui
@@ -456,7 +470,14 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 Task::none()
             }
-            Message::OpenRoom(room) => self.open_room(room),
+            Message::OpenRoom(room) => {
+                self.gui.panels_update(PanelMsg::RoomPicked);
+                self.open_room(room)
+            }
+            Message::Panels(message) => {
+                self.gui.panels_update(message);
+                Task::none()
+            }
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => {
                 if let Err(error) = result {
@@ -581,7 +602,8 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
             | CallBarMsg::NextShareAudio
-            | CallBarMsg::ToggleFollowTab => {}
+            | CallBarMsg::ToggleFollowTab
+            | CallBarMsg::ToggleObsShare => {}
         }
         let Some(call) = &self.joined else {
             tracing::debug!(?message, "call control ignored: no call is up");
@@ -608,6 +630,13 @@ impl<C: PhotonCore> Shell<C> {
                     .as_ref()
                     .is_some_and(|share| share.follow_active_tab);
                 self.core.set_follow_active_tab(call, !on);
+            }
+            CallBarMsg::ToggleObsShare => {
+                if crate::call_bar::sharing_stream(&vm) {
+                    self.core.stop_share(call);
+                } else {
+                    self.core.start_stream_share(call);
+                }
             }
             CallBarMsg::Join | CallBarMsg::Leave => {}
         }
@@ -730,6 +759,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.profile_changed(true);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
+        } else if self.gui.panels().drawer_open() {
+            self.gui.panels_update(PanelMsg::CloseDrawer);
         } else {
             let _ = self.gui.timeline_area().update(TimelineMsg::CancelDelete);
         }
@@ -1333,10 +1364,18 @@ impl<C: PhotonCore> Shell<C> {
     pub fn subscription(&self) -> Subscription<Message> {
         // A focused text field keeps the keys it uses; Tab reaches the shell only when
         // no widget took it, which is when focus should move.
+        let drag = if self.gui.panels().dragging() {
+            iced::event::listen_with(panels::drag_event)
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
             iced::keyboard::listen().filter_map(cards::escape_key),
+            iced::keyboard::listen().filter_map(panels::toggle_key),
+            iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
+            drag,
         ])
     }
 
