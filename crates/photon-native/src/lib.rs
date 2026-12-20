@@ -10,6 +10,8 @@ pub mod clipboard;
 #[cfg(target_os = "linux")]
 pub mod devices;
 pub mod files;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod idle;
 pub mod links;
 pub mod logging;
 

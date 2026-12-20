@@ -149,6 +149,8 @@ pub enum Stage {
     Beside { chat_width: f32 },
     /// Above the chat, in a narrow window.
     Above,
+    /// Alone, filling the window: the chat folded away for a watch party.
+    Alone,
 }
 
 /// Where everything goes in one window.
@@ -173,8 +175,22 @@ impl Placed {
     #[must_use]
     pub const fn chat_handle(&self) -> Option<f32> {
         match (self.stage, self.rooms) {
-            (_, Rooms::Drawer) | (None | Some(Stage::Above), _) => None,
+            (_, Rooms::Drawer) | (None | Some(Stage::Above | Stage::Alone), _) => None,
             (Some(Stage::Beside { chat_width }), _) => Some(chat_width),
+        }
+    }
+
+    /// This placing with the chat and the room list folded away while `folded`, so a held
+    /// call's stage fills the window, as Bevy's `chat_fold` has it.
+    #[must_use]
+    pub const fn with_chat_folded(self, folded: bool) -> Self {
+        match (folded, self.stage) {
+            (true, Some(_)) => Self {
+                rooms: Rooms::Away,
+                stage: Some(Stage::Alone),
+                rooms_fit: false,
+            },
+            _ => self,
         }
     }
 }
@@ -850,5 +866,16 @@ mod tests {
         area.update(PanelMsg::Released, true);
         assert_eq!(area.prefs().call_chat_width, Some(450.0));
         assert_eq!(area.place(true).chat_handle(), Some(450.0));
+    }
+
+    #[test]
+    fn a_folded_chat_leaves_the_stage_alone_in_a_call_only() {
+        let area = PanelsArea::default();
+        let folded = area.place(true).with_chat_folded(true);
+        assert_eq!(folded.stage, Some(Stage::Alone));
+        assert_eq!(folded.rooms, Rooms::Away);
+        assert_eq!(folded.chat_handle(), None);
+        assert_eq!(area.place(true).with_chat_folded(false), area.place(true));
+        assert_eq!(area.place(false).with_chat_folded(true), area.place(false));
     }
 }

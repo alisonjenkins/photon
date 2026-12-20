@@ -19,8 +19,8 @@ use photon_api::profiles::PresenceChoice;
 use photon_api::profiles::ProfileDraftField;
 use photon_api::timeline::TimelineApi;
 use photon_bevy::client_bridge::{
-    ClientHandle, CloseProfileRequested, MyPresenceShown, OpenRoomRequested, RoomOpenState,
-    SessionControl, SetPresenceRequested,
+    ClientHandle, CloseProfileRequested, DesktopIdle, MyPresenceShown, OpenRoomRequested,
+    RoomOpenState, SessionControl, SetPresenceRequested,
 };
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
@@ -367,5 +367,32 @@ fn picking_a_presence_sends_it_and_shows_it_as_mine() {
         run_until(&mut app, |_| client.own_presence()
             == Some(elementium_client::OwnPresence::Busy)),
         "the choice never reached the server"
+    );
+}
+
+#[test]
+fn the_desktop_going_idle_shows_away_and_coming_back_shows_online() {
+    let client = fake();
+    let mut app = signed_in_app(&client);
+    let news: Arc<std::sync::Mutex<Option<bool>>> = Arc::new(std::sync::Mutex::new(None));
+    let taken = Arc::clone(&news);
+    app.insert_resource(DesktopIdle::new(move || {
+        taken
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }));
+
+    *news.lock().unwrap() = Some(true);
+    assert!(
+        run_until(&mut app, |_| client.own_presence()
+            == Some(elementium_client::OwnPresence::Unavailable)),
+        "going idle never showed as away"
+    );
+    *news.lock().unwrap() = Some(false);
+    assert!(
+        run_until(&mut app, |_| client.own_presence()
+            == Some(elementium_client::OwnPresence::Online)),
+        "coming back never showed as online"
     );
 }

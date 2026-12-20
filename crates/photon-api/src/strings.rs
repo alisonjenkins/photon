@@ -171,6 +171,18 @@ pub enum MessageId {
     CameraOn,
     /// "Camera off"
     CameraOff,
+    /// "Photon is not allowed to use your camera."
+    CameraNotAllowed,
+    /// "Your camera was not found. Check that it is plugged in."
+    CameraNotFound,
+    /// "Your camera is in use by another app."
+    CameraInUse,
+    /// "Photon cannot use cameras on this system."
+    CameraUnsupported,
+    /// "Your camera did not start. Check that it is plugged in and switched on."
+    CameraDidNotStart,
+    /// "Your camera could not be sent to the call."
+    CameraNotSent,
     /// "Sharing"
     Sharing,
     /// "Share screen"
@@ -209,7 +221,7 @@ pub enum MessageId {
 
 impl MessageId {
     /// Every id, in declaration order.
-    pub const ALL: [Self; 92] = [
+    pub const ALL: [Self; 98] = [
         Self::SignInTitle,
         Self::SignInServer,
         Self::SignInUserName,
@@ -286,6 +298,12 @@ impl MessageId {
         Self::MicOff,
         Self::CameraOn,
         Self::CameraOff,
+        Self::CameraNotAllowed,
+        Self::CameraNotFound,
+        Self::CameraInUse,
+        Self::CameraUnsupported,
+        Self::CameraDidNotStart,
+        Self::CameraNotSent,
         Self::Sharing,
         Self::ShareScreen,
         Self::WaitingForObs,

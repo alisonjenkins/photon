@@ -16,6 +16,7 @@ pub mod devices;
 pub mod encoded_share;
 #[cfg(feature = "fake")]
 pub mod fake;
+pub mod idle;
 pub mod local_actor;
 pub mod maybe_send;
 pub mod network;
@@ -47,6 +48,7 @@ pub use devices::{
     AudioDeviceError, AudioDevices, AudioDevicesCaps, AudioPlayback, CameraBackend, CameraCaps,
     CameraError,
 };
+pub use idle::{IdleSink, IdleWatch, IdleWatchError};
 pub use maybe_send::{BoxAny, BoxFnOnce, BoxFuture, MaybeSend, MaybeSync, Sink};
 pub use network::{NetworkChangeSink, NetworkWatch, NetworkWatchError};
 pub use screen::{

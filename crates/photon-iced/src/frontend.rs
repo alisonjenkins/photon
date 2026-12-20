@@ -62,6 +62,7 @@ use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
 use crate::switcher::SwitcherArea;
 use crate::timeline::TimelineArea;
+use crate::watch::WatchArea;
 
 /// An area the iced GUI does not draw yet.
 type Unbuilt = Unsupported<NotYetBuilt>;
@@ -104,6 +105,7 @@ pub struct IcedFrontend {
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
     pub(crate) viewer: ViewerArea,
+    pub(crate) watch: WatchArea,
 }
 
 impl IcedFrontend {
@@ -136,6 +138,7 @@ impl IcedFrontend {
             switcher: SwitcherArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
+            watch: WatchArea::default(),
         }
     }
 
@@ -213,14 +216,21 @@ impl IcedFrontend {
                 )
                 .boxed(),
             composer: self.composer_unless_invited(),
-            stage: column![
-                share::view(self.call.vm()),
-                self.call.view(),
-                call_bar::view(self.call.vm(), self.call_room()),
-            ]
-            .spacing(8)
-            .boxed(),
-            placed: self.panels.place(self.call.held()),
+            stage: self.watch.over_stage(if self.watch.calm() {
+                self.call.view()
+            } else {
+                column![
+                    share::view(self.call.vm()),
+                    self.call.view(),
+                    call_bar::view(self.call.vm(), self.call_room()),
+                ]
+                .spacing(8)
+                .boxed()
+            }),
+            placed: self
+                .panels
+                .place(self.call.held())
+                .with_chat_folded(self.watch.chat_folded()),
             settings: if card.is_some() {
                 iced::widget::Space::new().boxed()
             } else {
@@ -556,12 +566,13 @@ impl Frontend for IcedFrontend {
             // The Members button above the timeline, and the list's Close.
             UserAction::ToggleMemberList => control("timeline.members"),
             UserAction::SetPresence => control("profile.presence"),
-            | UserAction::PickMention
+            // The pill at the top right of a watched screen.
+            UserAction::ToggleWatchChat => control("watch.chat_pill"),
+            UserAction::PickMention
             | UserAction::AttachFile
             | UserAction::PastePicture
             | UserAction::SaveFile
             | UserAction::ViewPicture
-            | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
             | UserAction::SaveDiagnostics => WayIn::declined::<NotYetBuilt>(),
             UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
@@ -621,6 +632,7 @@ mod tests {
                 "ToggleObsShare",
                 "NextShareAudio",
                 "FollowActiveTab",
+                "ToggleWatchChat",
                 "OpenProfile",
                 "ToggleMemberList",
                 "SetPresence",

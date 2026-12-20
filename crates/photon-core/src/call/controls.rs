@@ -18,6 +18,7 @@ use elementium_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink
 use elementium_platform::devices::{AudioDeviceError, AudioDevices, CameraBackend, CameraError};
 use elementium_platform::{AudioScope, MaybeSend};
 use elementium_types::MediaDevice;
+use photon_api::strings::MessageId;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
@@ -79,6 +80,8 @@ pub struct ControlsStatus {
     /// Microphone is capturing and published.
     pub microphone_live: bool,
     pub camera_live: bool,
+    /// Why the camera last failed to start or change, until it next starts or is turned off.
+    pub camera_failure: Option<CameraFailure>,
     /// A screen share is capturing and published.
     pub screen_live: bool,
     /// What the live share carries, as the user is told; `None` while nothing is shared.
@@ -103,6 +106,15 @@ pub struct ControlsStatus {
     pub microphones: Vec<MediaDevice>,
     /// The cameras found by the last [`CallControlRequest::ListDevices`].
     pub cameras: Vec<MediaDevice>,
+}
+
+/// A camera that did not start or change, for the person to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CameraFailure {
+    /// What to tell the person; the causes behind it are only logged.
+    pub message: MessageId,
+    /// Which failure of the call this is, so the same one twice can be shown twice.
+    pub number: u32,
 }
 
 /// Why a control failed. One variant per failure site; `E` is what the share seam reports.
@@ -239,6 +251,23 @@ pub fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
     text
 }
 
+/// What to tell the person about a camera that did not start.
+const fn camera_failure_message<E>(error: &ControlsError<E>) -> MessageId
+where
+    E: std::error::Error + 'static,
+{
+    let ControlsError::Camera { source, .. } = error else {
+        return MessageId::CameraNotSent;
+    };
+    match source {
+        CameraError::PermissionDenied => MessageId::CameraNotAllowed,
+        CameraError::NotFound { .. } => MessageId::CameraNotFound,
+        CameraError::Busy { .. } => MessageId::CameraInUse,
+        CameraError::Unsupported => MessageId::CameraUnsupported,
+        CameraError::Backend { .. } => MessageId::CameraDidNotStart,
+    }
+}
+
 /// What the call's media pipeline takes from the controls' owner: where encoded frames go,
 /// and a way to read what the pipeline has done for the diagnostics line.
 pub trait MediaTap: elementium_platform::MaybeSend + elementium_platform::MaybeSync {
@@ -274,6 +303,8 @@ pub struct CallControls<A, C, X> {
     video_sink: VideoFrameSink,
     microphone: Source,
     camera_source: Source,
+    camera_failure: Option<CameraFailure>,
+    camera_failures: u32,
     media: Option<Arc<dyn MediaTap>>,
     microphones: Vec<MediaDevice>,
     cameras: Vec<MediaDevice>,
@@ -310,6 +341,8 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             video_sink,
             microphone: Source::default(),
             camera_source: Source::default(),
+            camera_failure: None,
+            camera_failures: 0,
             media: None,
             microphones: Vec::new(),
             cameras: Vec::new(),
@@ -363,6 +396,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         let mut status = ControlsStatus {
             microphone_live: self.microphone.live(),
             camera_live: self.camera_source.live(),
+            camera_failure: self.camera_failure.clone(),
             microphone_device: self.microphone.device.clone(),
             camera_device: self.camera_source.device.clone(),
             microphones: self.microphones.clone(),
@@ -502,7 +536,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             first = Some(error);
             first = first.or(cleanup);
         }
-        if want_camera && let Err(error) = self.start_camera(session).await {
+        if want_camera && let Err(error) = self.set_camera_on(session, true).await {
             let cleanup = unpublish(session, TrackKind::Camera).await.err();
             first = first.or(Some(error)).or(cleanup);
         }
@@ -545,11 +579,13 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         G: SfuGrantProvider,
         S: MembershipPort,
     {
-        if on {
-            self.start_camera(session).await
-        } else {
-            self.stop_camera(session).await
+        if !on {
+            self.camera_failure = None;
+            return self.stop_camera(session).await;
         }
+        let started = self.start_camera(session).await;
+        self.note_camera(&started);
+        started
     }
 
     /// Switches the microphone to `device`. While muted this only remembers the choice for
@@ -596,6 +632,21 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         G: SfuGrantProvider,
         S: MembershipPort,
     {
+        let changed = self.switch_camera(session, device).await;
+        self.note_camera(&changed);
+        changed
+    }
+
+    async fn switch_camera<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        device: Option<String>,
+    ) -> Result<(), ControlsError<X::Error>>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
         if !self.camera_source.live() {
             self.camera_source.device = device;
             return Ok(());
@@ -607,6 +658,17 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             capture: Some(capture),
         };
         self.publish_or_stop_camera(session).await
+    }
+
+    /// Keeps why the camera failed for [`ControlsStatus::camera_failure`], or forgets it.
+    fn note_camera(&mut self, outcome: &Result<(), ControlsError<X::Error>>) {
+        self.camera_failure = outcome.as_ref().err().map(|error| {
+            self.camera_failures = self.camera_failures.wrapping_add(1);
+            CameraFailure {
+                message: camera_failure_message(error),
+                number: self.camera_failures,
+            }
+        });
     }
 
     /// Stops both captures, then leaves through [`CallSession::leave`].
@@ -627,6 +689,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
     {
         self.microphone.capture = None;
         self.camera_source.capture = None;
+        self.camera_failure = None;
         self.share.leave(session).await;
         self.share_ended();
         session.leave(now).await.map_err(ControlsError::Leave)

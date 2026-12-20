@@ -80,6 +80,7 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         .spacing(GAP)
         .height(Fill)
         .boxed(),
+        (Some(Stage::Alone), _, _) => container(stage()).width(Fill).height(Fill).boxed(),
         (Some(Stage::Above), _, _) => column![
             container(stage()).height(FillPortion(STAGE_ABOVE_SHARE)),
             container(chat).height(FillPortion(100 - STAGE_ABOVE_SHARE)),

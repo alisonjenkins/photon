@@ -62,12 +62,20 @@ fn main() -> AppExit {
     app.add_plugins(platform::default_plugins(&logging));
     // The sign-in form offers the last server signed in to, which outlives a sign-out.
     app.insert_resource(photon_bevy::ui::sign_in::RememberedServer(
-        platform::default_session_meta_path()
-            .map(photon_bevy::session_meta::SessionMetaFile::new),
+        platform::default_session_meta_path().map(photon_bevy::session_meta::SessionMetaFile::new),
     ));
     assembly::add_call_plugins(&mut app);
     app.add_plugins(photon_bevy::xr::XrPlugin);
     photon_bevy::network::NetworkPlugin::install(&mut app, platform::network_watch());
+    // The desktop says when the person goes idle, so they show as away (spec 018).
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(idle) =
+        photon_native::idle::os_idle_watch().and_then(|watch| photon_native::idle::follow(&*watch))
+    {
+        app.insert_resource(photon_bevy::client_bridge::DesktopIdle::new(move || {
+            idle.take()
+        }));
+    }
     // Decided overnight, review: only a `fake` build runs calls over the fakes. A real Linux
     // build joins over the signed-in client, and so does the browser, on the client's own
     // thread; other targets have no media back-end yet and keep the builder that fails the call
@@ -89,9 +97,7 @@ fn main() -> AppExit {
         photon_native::real::RealCallBuilder::new(handle.port()).with_stream_provider(obs),
     ));
     #[cfg(all(not(feature = "fake"), target_arch = "wasm32"))]
-    app.add_plugins(photon_bevy::call::owner::CallOwnerPlugin::new(
-        client.calls,
-    ));
+    app.add_plugins(photon_bevy::call::owner::CallOwnerPlugin::new(client.calls));
     #[cfg(all(
         not(feature = "fake"),
         not(target_os = "linux"),

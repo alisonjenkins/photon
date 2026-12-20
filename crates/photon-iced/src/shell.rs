@@ -92,11 +92,14 @@ use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
+use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
 mod attach;
 mod emoji_picker;
 mod fullscreen;
+mod idle;
+use idle::IdleNews;
 mod links;
 mod members;
 mod pictures;
@@ -107,6 +110,7 @@ mod refresh;
 mod shortcuts;
 mod sign_out;
 mod switcher;
+mod watch;
 mod zoom;
 
 pub use fullscreen::input_event;
@@ -250,6 +254,8 @@ pub enum Message {
     },
     /// Something on the picture viewer.
     Viewer(ViewerMsg),
+    /// Something in the watch party around a watched screen.
+    Watch(WatchMsg),
     /// A window is gone, closed by us or by the window system.
     WindowClosed(window::Id),
     /// The window gained (`true`) or lost keyboard focus.
@@ -350,6 +356,8 @@ pub struct Shell<C> {
     receipt_due: Option<Millis>,
     /// The platform's notifier and sound player.
     alerts: Alerts,
+    /// The desktop's idle news, where the platform has it; see [`Shell::with_idle`].
+    desktop_idle: Option<IdleNews>,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
     /// What the latest save of a file came to, such as "Saved notes.pdf to Downloads."
@@ -471,6 +479,7 @@ impl<C: PhotonCore> Shell<C> {
             focused: true,
             receipt_due: None,
             alerts: Alerts::default(),
+            desktop_idle: None,
             notice: None,
             file_notice: None,
             open_link: Arc::new(photon_native::links::open_external),
@@ -514,6 +523,14 @@ impl<C: PhotonCore> Shell<C> {
     #[must_use]
     pub fn with_alerts(mut self, alerts: Alerts) -> Self {
         self.alerts = alerts;
+        self
+    }
+
+    /// Tell the core when the person goes idle or comes back, from `idle`, which gives the
+    /// latest change since it was last asked (the desktop's idle watch).
+    #[must_use]
+    pub fn with_idle(mut self, idle: impl Fn() -> Option<bool> + Send + Sync + 'static) -> Self {
+        self.desktop_idle = Some(Arc::new(idle));
         self
     }
 
@@ -588,6 +605,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Viewer(message) => self.viewer(message),
+            Message::Watch(message) => self.watch(message),
             Message::WindowClosed(id) => self.window_closed(id),
             Message::WindowFocused(focused) => self.window_focused(focused),
             Message::ZoomKey(step) => zoom_key_pressed(step),
@@ -731,6 +749,7 @@ impl<C: PhotonCore> Shell<C> {
             .map(|room| self.open_room(room))
             .collect();
         tasks.push(self.take_events());
+        tasks.push(self.follow_idle());
         tasks.push(self.follow_invite());
         tasks.push(self.gui.call_area().close_dead_windows());
         tasks.push(self.follow_sign_out());
@@ -1265,6 +1284,7 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(change) = self.gui.call_area().stage_update(message) {
             self.apply_volume(&change);
         }
+        self.sync_watching();
         Task::none()
     }
 
@@ -1606,6 +1626,7 @@ impl<C: PhotonCore> Shell<C> {
         } else {
             iced::keyboard::listen().filter_map(zoom_key)
         };
+        let watch = self.watch_subscription();
         Subscription::batch([
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
@@ -1616,6 +1637,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
             zoom,
+            watch,
             window::close_requests().map(Message::CloseRequested),
             window::close_events().map(Message::WindowClosed),
             self.calm_subscription(),
