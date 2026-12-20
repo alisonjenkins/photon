@@ -92,6 +92,7 @@ use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
+use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
 mod attach;
@@ -109,6 +110,7 @@ mod refresh;
 mod shortcuts;
 mod sign_out;
 mod switcher;
+mod watch;
 mod zoom;
 
 pub use fullscreen::input_event;
@@ -252,6 +254,8 @@ pub enum Message {
     },
     /// Something on the picture viewer.
     Viewer(ViewerMsg),
+    /// Something in the watch party around a watched screen.
+    Watch(WatchMsg),
     /// A window is gone, closed by us or by the window system.
     WindowClosed(window::Id),
     /// The window gained (`true`) or lost keyboard focus.
@@ -601,6 +605,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Viewer(message) => self.viewer(message),
+            Message::Watch(message) => self.watch(message),
             Message::WindowClosed(id) => self.window_closed(id),
             Message::WindowFocused(focused) => self.window_focused(focused),
             Message::ZoomKey(step) => zoom_key_pressed(step),
@@ -1279,6 +1284,7 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(change) = self.gui.call_area().stage_update(message) {
             self.apply_volume(&change);
         }
+        self.sync_watching();
         Task::none()
     }
 
@@ -1620,6 +1626,7 @@ impl<C: PhotonCore> Shell<C> {
         } else {
             iced::keyboard::listen().filter_map(zoom_key)
         };
+        let watch = self.watch_subscription();
         Subscription::batch([
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
@@ -1630,6 +1637,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
             zoom,
+            watch,
             window::close_requests().map(Message::CloseRequested),
             window::close_events().map(Message::WindowClosed),
             self.calm_subscription(),

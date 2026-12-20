@@ -210,6 +210,17 @@ impl Stage {
         })
     }
 
+    /// Whether a watch party is on, as Bevy's `ShownFocus::watch` has it: the user's pick is a
+    /// screen while it is still on the stage, or with no pick some screen is.
+    #[must_use]
+    pub fn watching(&self, slots: &[Slot]) -> bool {
+        let screen = |slot: &Slot| matches!(slot, Slot::Video(t) if t.track == VideoTrack::Screen);
+        self.pinned
+            .as_ref()
+            .filter(|pin| slots.contains(pin))
+            .map_or_else(|| slots.iter().any(screen), screen)
+    }
+
     /// The cell shown large, if any: the user's pick while it is still on the stage, else the
     /// speaker once there are [`SPEAKER_VIEW_FROM`] videos.
     pub fn shown_focus(&self, slots: &[Slot], people: &[ParticipantRow]) -> Option<Slot> {
@@ -511,6 +522,26 @@ mod tests {
         assert_eq!(stage.shown_focus(&cells, &people), Some(cells[0].clone()));
         stage.update(StageMsg::Focus(cells[0].clone()));
         assert_eq!(stage.shown_focus(&cells, &people), None);
+    }
+
+    #[test]
+    fn a_screen_on_the_stage_is_a_watch_party_unless_another_tile_is_picked() {
+        let screen = Slot::Video(video("bob", VideoTrack::Screen));
+        let camera = Slot::Video(video("alice", VideoTrack::Camera));
+        let cells = [camera.clone(), screen.clone()];
+        let mut stage = Stage::default();
+        assert!(stage.watching(&cells));
+        stage.update(StageMsg::Focus(camera));
+        assert!(!stage.watching(&cells));
+        stage.update(StageMsg::Focus(screen));
+        assert!(stage.watching(&cells));
+    }
+
+    #[test]
+    fn cameras_alone_are_no_watch_party() {
+        let cells = [Slot::Video(video("alice", VideoTrack::Camera))];
+        assert!(!Stage::default().watching(&cells));
+        assert!(!Stage::default().watching(&[]));
     }
 
     #[test]
