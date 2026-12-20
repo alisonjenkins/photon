@@ -37,6 +37,7 @@ use photon_api::frontend::ComposerView;
 use photon_api::frontend::NotYetBuilt;
 use photon_api::frontend::Reason;
 use photon_api::navigation::RailEntry;
+use photon_api::profiles::PresenceChoice;
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::Session;
 use photon_api::session::SessionSlot;
@@ -85,6 +86,7 @@ use crate::vault_gate::GateMsg;
 
 mod emoji_picker;
 mod members;
+mod presence;
 mod receipts;
 mod refresh;
 mod shortcuts;
@@ -171,6 +173,8 @@ pub enum Message {
     RoomListStarted(Result<(), RoomsFailure>),
     /// A room finished opening, or could not.
     RoomOpened(Result<RoomId, RoomsFailure>),
+    /// Pick one's own presence from one's own card.
+    SetPresence(PresenceChoice),
     /// Something on the settings screen.
     Settings(SettingsMsg),
     /// Something on a share prompt.
@@ -482,6 +486,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Restored(slot) => self.restored(&slot),
             Message::RoomListStarted(result) => self.room_list_started(&result),
             Message::RoomOpened(result) => self.room_opened(&result),
+            Message::SetPresence(choice) => self.set_presence(choice),
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
             Message::Shortcuts(message) => self.shortcuts(message),
@@ -1010,8 +1015,9 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         let text = self.core.draft(&draft).text;
-        // The core fills in the message the draft answers.
-        let Some(mut message) = self.core.outgoing(&draft) else {
+        // The core fills in the message the draft answers. A draft's attachment waits for
+        // the iced Attach button and paste (T043).
+        let Some(mut message) = self.core.outgoing(&draft).and_then(|out| out.message) else {
             return Task::none();
         };
         let reply = message.in_reply_to.clone();

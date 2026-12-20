@@ -486,6 +486,7 @@ impl Frontend for IcedFrontend {
             UserAction::SetUpRecovery => control("encryption.set_up"),
             UserAction::RestoreRecovery => control("encryption.restore"),
             UserAction::OpenProfile => control("timeline.sender"),
+            UserAction::SetPresence => control("profile.presence"),
             UserAction::SignOut
             | UserAction::NextRoom
             | UserAction::PreviousRoom
@@ -551,6 +552,7 @@ mod tests {
                 "NextShareAudio",
                 "FollowActiveTab",
                 "OpenProfile",
+                "SetPresence",
                 "StartVerification",
                 "AnswerVerification",
                 "SetUpRecovery",

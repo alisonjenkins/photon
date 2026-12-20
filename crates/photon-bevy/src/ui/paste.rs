@@ -2,9 +2,10 @@
 //!
 //! Ctrl+V (Cmd+V, or Shift+Insert) in the composer reads the clipboard through
 //! [`ClipboardImages`]. When it holds a picture, such as a screenshot, the picture becomes the
-//! [`PendingAttachment`]: a preview above the field, with its name and size. Enter sends it
-//! through the same upload as the Attach button, then sends whatever was typed as its own
-//! message. Escape, or the preview's close button, drops it, and so does opening another room.
+//! shown draft's attachment, which the core keeps (`DraftsApi::attach`): a preview above the
+//! field, with its name and size. Enter sends it through the same upload as the Attach
+//! button, then sends whatever was typed as its own message. Escape, or the preview's close
+//! button, drops it. It stays with its room's draft, so it is there again on coming back.
 //! A clipboard holding only text attaches nothing, and the field pastes the text as usual.
 //!
 //! Reading the clipboard is `photon_native::clipboard`'s, shared with every GUI.
@@ -13,61 +14,54 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use elementium_platform::BoxFuture;
+use photon_api::DraftId;
+use photon_api::drafts::{DraftAttachment, DraftsApi};
+pub use photon_native::clipboard::{PREVIEW_SIDE, from_file, from_rgba};
 
-use crate::client_bridge::{BridgeSet, OutgoingState, RoomOpenState};
+use crate::client_bridge::{BridgeSet, ClientHandle, OutgoingState, RoomOpenState};
 use crate::client_port::ClientPortError;
 use crate::runtime::{AsyncBridge, Reply};
 use crate::ui::attach::MAX_ATTACH_BYTES;
-use crate::ui::composer::{ComposerInput, SubmitComposer, compose};
+use crate::ui::composer::{ComposerDrafts, ComposerInput, SubmitComposer, compose};
 use crate::ui::edit::EditDraft;
 use crate::ui::focus::{FocusSet, FocusStop, UiFocus};
-use crate::ui::reply::ReplyDraft;
 use crate::ui::media::texture_of;
+use crate::ui::reply::ReplyDraft;
 
-pub use photon_native::clipboard::{PREVIEW_SIDE, PastedImage, attachment_label, from_file, from_rgba};
-
-/// A pasted picture waiting above the composer for Enter.
-#[derive(Debug, Clone)]
-pub struct Attachment {
-    /// The room it was pasted in; it goes nowhere else.
-    pub room_id: String,
-    pub image: PastedImage,
-    /// Handed to the client and not yet accepted or refused.
-    pub sending: bool,
-}
-
-/// The picture the composer's next send carries, if any.
+/// The draft whose attachment the client is sending, until it answers. A picture being sent
+/// stays put: a paste, Escape or the close button leaves it alone meanwhile.
 #[derive(Resource, Debug, Default)]
-pub struct PendingAttachment(pub Option<Attachment>);
+pub struct AttachmentSending(pub Option<DraftId>);
+
+/// The attachment of the draft the field shows, as the preview last drew it.
+#[derive(Resource, Debug, Default)]
+pub struct ShownAttachment(pub Option<DraftAttachment>);
 
 /// A paste that found a picture, or why the picture cannot be attached.
 #[derive(Message, Debug)]
-pub struct ImagePasted(pub Result<PastedImage, ClientPortError>);
+pub struct ImagePasted(pub Result<DraftAttachment, ClientPortError>);
 
 /// Ask to drop the pasted picture: the preview's close button.
 #[derive(Message, Debug, Clone, Copy, Default)]
 pub struct RemoveAttachment;
 
+/// What a clipboard read hands back.
+type Read = Result<Option<DraftAttachment>, ClientPortError>;
+
 /// Reads a picture off the clipboard: `Ok(None)` when it holds none. Tests swap in a
 /// stand-in.
-type ReadClipboard =
-    dyn Fn() -> BoxFuture<'static, Result<Option<PastedImage>, ClientPortError>> + Send + Sync;
+type ReadClipboard = dyn Fn() -> BoxFuture<'static, Read> + Send + Sync;
 
 /// Where pasted pictures come from: the system clipboard unless a test says otherwise.
 #[derive(Resource, Clone)]
 pub struct ClipboardImages(Arc<ReadClipboard>);
 
 impl ClipboardImages {
-    pub fn new(
-        read: impl Fn() -> BoxFuture<'static, Result<Option<PastedImage>, ClientPortError>>
-        + Send
-        + Sync
-        + 'static,
-    ) -> Self {
+    pub fn new(read: impl Fn() -> BoxFuture<'static, Read> + Send + Sync + 'static) -> Self {
         Self(Arc::new(read))
     }
 
-    fn read(&self) -> BoxFuture<'static, Result<Option<PastedImage>, ClientPortError>> {
+    fn read(&self) -> BoxFuture<'static, Read> {
         (self.0)()
     }
 }
@@ -80,9 +74,9 @@ impl Default for ClipboardImages {
 
 /// The clipboard read under way, if any; a second Ctrl+V meanwhile is ignored.
 #[derive(Resource, Debug, Default)]
-struct Reading(Option<Reply<Result<Option<PastedImage>, ClientPortError>>>);
+struct Reading(Option<Reply<Read>>);
 
-/// Reading pasted pictures and carrying them to the send. No rendering.
+/// Reading pasted pictures onto the shown draft and carrying them to the send. No rendering.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct PastePlugin;
 
@@ -91,7 +85,8 @@ impl Plugin for PastePlugin {
         app.add_message::<ImagePasted>()
             .add_message::<RemoveAttachment>()
             .add_message::<SubmitComposer>()
-            .init_resource::<PendingAttachment>()
+            .init_resource::<AttachmentSending>()
+            .init_resource::<ShownAttachment>()
             .init_resource::<ClipboardImages>()
             .init_resource::<Reading>()
             .add_systems(
@@ -102,8 +97,8 @@ impl Plugin for PastePlugin {
                     take_pasted,
                     escape_removes.run_if(resource_exists::<ButtonInput<KeyCode>>),
                     remove_requested,
-                    drop_in_another_room,
                     follow_the_send,
+                    mirror_attachment,
                 )
                     .chain()
                     .after(BridgeSet)
@@ -178,35 +173,31 @@ fn take_clipboard(mut reading: ResMut<Reading>, mut pasted: MessageWriter<ImageP
     }
 }
 
+/// The shown draft, unless its attachment is on its way: nothing may change it then.
+fn changeable<'a>(drafts: &'a ComposerDrafts, sending: &AttachmentSending) -> Option<&'a DraftId> {
+    drafts
+        .shown()
+        .filter(|shown| sending.0.as_ref() != Some(*shown))
+}
+
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn take_pasted(
     mut pasted: MessageReader<ImagePasted>,
-    room: Res<RoomOpenState>,
-    mut pending: ResMut<PendingAttachment>,
+    client: Option<Res<ClientHandle>>,
+    drafts: Res<ComposerDrafts>,
+    sending: Res<AttachmentSending>,
     mut outgoing: ResMut<OutgoingState>,
 ) {
     for ImagePasted(result) in pasted.read() {
-        let RoomOpenState::Open(room) = &*room else {
+        let (Some(client), Some(draft)) = (&client, changeable(&drafts, &sending)) else {
             continue;
         };
-        // A picture being sent stays until the server answers.
-        if pending
-            .0
-            .as_ref()
-            .is_some_and(|attachment| attachment.sending)
-        {
-            continue;
-        }
         match result {
             Ok(image) => {
                 tracing::debug!(bytes = image.bytes.len(), "picture attached");
                 outgoing.error = None;
-                pending.0 = Some(Attachment {
-                    room_id: room.room_id.clone(),
-                    image: image.clone(),
-                    sending: false,
-                });
+                let _ = client.core().attach(draft, image.clone());
             }
             Err(error) => {
                 tracing::warn!(%error, "picture not attached");
@@ -233,21 +224,28 @@ fn clone_error(error: &ClientPortError) -> ClientPortError {
     }
 }
 
+/// Take the attachment off the shown draft, unless it is being sent.
+fn discard(client: Option<&ClientHandle>, drafts: &ComposerDrafts, sending: &AttachmentSending) {
+    if let (Some(client), Some(draft)) = (client, changeable(drafts, sending)) {
+        let _ = client.core().discard_attachment(draft);
+    }
+}
+
 /// Escape in the composer drops the picture and stays in the composer. A reply or an edit
 /// being written goes first, so Escape undoes the latest thing on top of the field.
 // Bevy systems take their parameters by value.
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn escape_removes(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     focus: Res<UiFocus>,
     reply: Option<Res<ReplyDraft>>,
     edit: Option<Res<EditDraft>>,
-    mut pending: ResMut<PendingAttachment>,
+    shown: Res<ShownAttachment>,
+    client: Option<Res<ClientHandle>>,
+    drafts: Res<ComposerDrafts>,
+    sending: Res<AttachmentSending>,
 ) {
-    let removable = pending
-        .0
-        .as_ref()
-        .is_some_and(|attachment| !attachment.sending);
+    let removable = shown.0.is_some() && changeable(&drafts, &sending).is_some();
     let drafting =
         reply.is_some_and(|draft| draft.0.is_some()) || edit.is_some_and(|draft| draft.0.is_some());
     if removable
@@ -255,71 +253,80 @@ fn escape_removes(
         && focus.stop == FocusStop::Composer
         && keys.clear_just_pressed(KeyCode::Escape)
     {
-        pending.0 = None;
-    }
-}
-
-fn remove_requested(
-    mut removes: MessageReader<RemoveAttachment>,
-    mut pending: ResMut<PendingAttachment>,
-) {
-    if removes.read().count() > 0
-        && pending
-            .0
-            .as_ref()
-            .is_some_and(|attachment| !attachment.sending)
-    {
-        pending.0 = None;
+        discard(client.as_deref(), &drafts, &sending);
     }
 }
 
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
-fn drop_in_another_room(room: Res<RoomOpenState>, mut pending: ResMut<PendingAttachment>) {
-    let Some(attachment) = &pending.0 else {
-        return;
-    };
-    let same = matches!(&*room, RoomOpenState::Open(open) if open.room_id == attachment.room_id);
-    if !same {
-        pending.0 = None;
+fn remove_requested(
+    mut removes: MessageReader<RemoveAttachment>,
+    client: Option<Res<ClientHandle>>,
+    drafts: Res<ComposerDrafts>,
+    sending: Res<AttachmentSending>,
+) {
+    if removes.read().count() > 0 {
+        discard(client.as_deref(), &drafts, &sending);
     }
 }
 
-/// Once the server takes the picture, drop it and send the typed text after it. A refusal
-/// keeps both, to try again.
+/// Once the server takes the picture, take it off its draft and send the typed text after
+/// it. A refusal keeps both, to try again.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn follow_the_send(
     outgoing: Res<OutgoingState>,
-    mut pending: ResMut<PendingAttachment>,
+    client: Option<Res<ClientHandle>>,
+    drafts: Res<ComposerDrafts>,
+    mut sending: ResMut<AttachmentSending>,
     mut seen: Local<u64>,
     inputs: Query<&bevy::text::EditableText, With<ComposerInput>>,
     mut submit: MessageWriter<SubmitComposer>,
 ) {
-    let sending = pending
-        .0
-        .as_ref()
-        .is_some_and(|attachment| attachment.sending);
     if outgoing.files_sent != *seen {
         *seen = outgoing.files_sent;
-        if sending {
-            pending.0 = None;
-            let typed = inputs
-                .iter()
-                .next()
-                .and_then(|input| compose(&input.value().to_string()));
-            if typed.is_some() {
-                submit.write(SubmitComposer);
-            }
+        let Some(sent) = sending.0.take() else {
+            return;
+        };
+        if let Some(client) = &client {
+            let _ = client.core().discard_attachment(&sent);
+        }
+        let typed = inputs
+            .iter()
+            .next()
+            .and_then(|input| compose(&input.value().to_string()));
+        if typed.is_some() && drafts.shown() == Some(&sent) {
+            submit.write(SubmitComposer);
         }
         return;
     }
-    if sending
-        && !outgoing.in_flight
-        && outgoing.error.is_some()
-        && let Some(attachment) = pending.0.as_mut()
-    {
-        attachment.sending = false;
+    if sending.0.is_some() && !outgoing.in_flight && outgoing.error.is_some() {
+        sending.0 = None;
+    }
+}
+
+/// Copy the shown draft's attachment for the preview, when it changed.
+// Bevy systems take their parameters by value.
+#[allow(clippy::needless_pass_by_value)]
+fn mirror_attachment(
+    client: Option<Res<ClientHandle>>,
+    drafts: Res<ComposerDrafts>,
+    mut shown: ResMut<ShownAttachment>,
+) {
+    let now = match (&client, drafts.shown()) {
+        (Some(client), Some(draft)) => client.core().draft(draft).attachment,
+        _ => None,
+    };
+    // By identity: comparing a screenshot's bytes every frame would cost more than drawing.
+    let same = match (&shown.0, &now) {
+        (None, None) => true,
+        (Some(old), Some(new)) => {
+            old.filename == new.filename && Arc::ptr_eq(&old.bytes, &new.bytes)
+        }
+        _ => false,
+    };
+    if !same {
+        shown.0 = now;
     }
 }
 
@@ -425,7 +432,7 @@ impl Plugin for PasteViewPlugin {
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value)]
 fn show_preview(
-    pending: Res<PendingAttachment>,
+    pending: Res<ShownAttachment>,
     mut images: ResMut<Assets<Image>>,
     mut card: Query<&mut Node, (With<AttachmentPreview>, Without<AttachmentThumbnail>)>,
     mut thumbnail: Query<(&mut Node, &mut ImageNode), With<AttachmentThumbnail>>,
@@ -442,7 +449,7 @@ fn show_preview(
             Display::None
         };
     }
-    let preview = attachment.and_then(|attachment| attachment.image.preview.clone());
+    let preview = attachment.and_then(|attachment| attachment.preview.clone());
     for (mut node, mut image) in &mut thumbnail {
         // The old handle drops here, which frees the previous preview's texture.
         if let Some(preview) = &preview {
@@ -456,9 +463,7 @@ fn show_preview(
             image.image = Handle::default();
         }
     }
-    let label = attachment.map_or_else(String::new, |attachment| {
-        attachment_label(&attachment.image)
-    });
+    let label = attachment.map_or_else(String::new, DraftAttachment::label);
     for mut text in &mut text {
         text.0.clone_from(&label);
     }
