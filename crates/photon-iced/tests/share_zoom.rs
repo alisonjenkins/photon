@@ -5,13 +5,17 @@
 
 use std::sync::Arc;
 
+use elementium_types::{VideoFrame, VideoPicture};
 use iced::widget::shader::Program;
 use iced::{Event, Rectangle, Size, keyboard, mouse};
 use iced_test::simulator;
-use photon_api::calls::ParticipantRow;
+use photon_api::calls::{CallStatus, CallVm, ParticipantRow};
 use photon_api::frames::{FrameTarget, VideoTrack};
+use photon_api::frontend::CallView;
 use photon_api::ids::{DeviceId, UserId};
 use photon_api::share_zoom::{Point, ShareZoom};
+use photon_core::call::frames::show;
+use photon_iced::call::CallArea;
 use photon_iced::share_zoom::{ZoomMsg, ZoomableTile, bar, zoom_key};
 use photon_iced::shell::Message;
 use photon_iced::stage::{Slot, Stage, StageMsg};
@@ -93,10 +97,10 @@ const BOUNDS: Rectangle = Rectangle {
     height: 90.0,
 };
 
-const fn wheel() -> Event {
-    Event::Mouse(mouse::Event::WheelScrolled {
-        delta: mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 },
-    })
+const ONE_NOTCH: mouse::ScrollDelta = mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 };
+
+const fn wheel_by(delta: mouse::ScrollDelta) -> Event {
+    Event::Mouse(mouse::Event::WheelScrolled { delta })
 }
 
 const fn over(x: f32, y: f32) -> mouse::Cursor {
@@ -110,6 +114,15 @@ fn wheeled(
     held: keyboard::Modifiers,
     cursor: mouse::Cursor,
 ) -> Option<(StageMsg, bool)> {
+    wheeled_by(zoom, held, cursor, ONE_NOTCH)
+}
+
+fn wheeled_by(
+    zoom: ShareZoom,
+    held: keyboard::Modifiers,
+    cursor: mouse::Cursor,
+    delta: mouse::ScrollDelta,
+) -> Option<(StageMsg, bool)> {
     let tile = tile(zoom);
     let mut state = keyboard::Modifiers::empty();
     assert!(
@@ -122,7 +135,7 @@ fn wheeled(
         .is_none()
     );
     let (message, _, status) = tile
-        .update(&mut state, &wheel(), BOUNDS, cursor)?
+        .update(&mut state, &wheel_by(delta), BOUNDS, cursor)?
         .into_inner();
     Some((message?, status == iced::event::Status::Captured))
 }
@@ -155,6 +168,47 @@ fn ctrl_and_the_wheel_over_the_tile_zoom_about_the_pointer() {
         "{at:?}"
     );
     assert!(ctrl && !shift);
+}
+
+/// The notches the tile reads from a ctrl wheel move of `delta`.
+fn notches_of(delta: mouse::ScrollDelta) -> f32 {
+    let (message, _) = wheeled_by(
+        ShareZoom::FIT,
+        keyboard::Modifiers::CTRL,
+        over(40.0, 45.0),
+        delta,
+    )
+    .expect("the wheel zooms");
+    match message {
+        StageMsg::Zoom(_, ZoomMsg::Wheel { notches, .. }) => Some(notches),
+        _ => None,
+    }
+    .expect("a ctrl wheel over the tile sends a wheel zoom")
+}
+
+#[test]
+fn a_wheel_move_counts_its_notches_in_lines_or_pixels() {
+    let lines = notches_of(mouse::ScrollDelta::Lines { x: 0.0, y: 3.0 });
+    assert!((lines - 3.0).abs() < 1e-6, "three lines: {lines}");
+    // A touchpad reports pixels; 40 of them make one notch.
+    let pixels = notches_of(mouse::ScrollDelta::Pixels { x: 0.0, y: 80.0 });
+    assert!((pixels - 2.0).abs() < 1e-6, "80 pixels: {pixels}");
+}
+
+#[test]
+fn a_tile_or_picture_with_no_size_puts_the_pointer_in_the_middle() {
+    let flat_tile = photon_iced::share_zoom::point_on_picture(
+        iced::Point::new(10.0, 10.0),
+        Size::new(0.0, 100.0),
+        [1.0, 1.0],
+    );
+    assert!((flat_tile.x - 0.5).abs() < 1e-6, "{flat_tile:?}");
+    let flat_picture = photon_iced::share_zoom::point_on_picture(
+        iced::Point::new(10.0, 10.0),
+        Size::new(100.0, 100.0),
+        [0.0, 1.0],
+    );
+    assert!((flat_picture.x - 0.5).abs() < 1e-6, "{flat_picture:?}");
 }
 
 #[test]
@@ -313,4 +367,80 @@ fn the_bar_reads_the_zoom_and_its_buttons_step_it() {
             "{label:?}"
         );
     }
+}
+
+fn calling(names: &[&str]) -> CallArea {
+    let mut area = CallArea::default();
+    area.show_call(&CallVm {
+        status: CallStatus::Connected,
+        participants: names.iter().map(|name| person(name)).collect::<Arc<[_]>>(),
+        ..CallVm::default()
+    });
+    area
+}
+
+fn show_picture(area: &mut CallArea, on: &FrameTarget) {
+    let picture = VideoPicture::Rgba(VideoFrame {
+        width: 16,
+        height: 9,
+        data: vec![0; 16 * 9 * 4],
+        timestamp_us: 0,
+    });
+    show(area.frames(), on, &picture).expect("a 16x9 RGBA picture is valid");
+}
+
+#[test]
+fn a_zoom_key_in_the_call_area_zooms_the_watched_screen() {
+    let mut area = calling(&["alice"]);
+    show_picture(&mut area, &screen());
+    let zoomed = ZoomMsg::In.apply(&ShareZoom::FIT).percent_label();
+    assert_ne!(zoomed, ShareZoom::FIT.percent_label());
+    assert!(
+        simulator(area.view())
+            .find(ShareZoom::FIT.percent_label())
+            .is_ok()
+    );
+
+    area.zoom_key(ZoomMsg::In);
+    assert!(
+        simulator(area.view()).find(zoomed.clone()).is_ok(),
+        "the bar does not read {zoomed} after a zoom key"
+    );
+}
+
+/// The targets a ctrl wheel zooms anywhere over the call area.
+fn wheel_zooms(area: &CallArea) -> Vec<FrameTarget> {
+    let mut ui = simulator(area.view());
+    for y in (0..48_u16).map(|row| f32::from(row) * 16.0) {
+        for x in (0..32_u16).map(|column| f32::from(column) * 32.0) {
+            ui.point_at(iced::Point::new(x, y));
+            ui.simulate([
+                Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::CTRL)),
+                wheel_by(ONE_NOTCH),
+            ]);
+        }
+    }
+    ui.into_messages()
+        .filter_map(|message| match message {
+            Message::Stage(StageMsg::Zoom(target, ZoomMsg::Wheel { .. })) => Some(target),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_wheel_zooms_a_screen_tile_and_never_a_camera() {
+    let camera = target("bob", VideoTrack::Camera);
+    let mut area = calling(&["alice", "bob"]);
+    show_picture(&mut area, &screen());
+    show_picture(&mut area, &camera);
+    let zoomed = wheel_zooms(&area);
+    assert!(
+        zoomed.contains(&screen()),
+        "no ctrl wheel over the call area zoomed the screen"
+    );
+    assert!(
+        !zoomed.contains(&camera),
+        "a ctrl wheel zoomed a camera: {zoomed:?}"
+    );
 }
