@@ -10,6 +10,7 @@ pub mod cards;
 pub mod composer;
 pub mod device_picker;
 pub mod dialogs;
+pub mod emoji_picker;
 pub mod encryption;
 pub mod events;
 pub mod focusable_button;
@@ -33,6 +34,7 @@ pub mod share;
 pub mod share_window;
 pub mod share_zoom;
 pub mod shell;
+pub mod shortcuts;
 pub mod sign_in;
 pub mod stage;
 #[cfg(feature = "test-account")]

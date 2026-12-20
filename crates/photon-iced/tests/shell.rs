@@ -17,12 +17,8 @@ fn the_window_names_each_area_this_gui_has_not_built() {
     let shell = shell();
     let mut ui = simulator(shell.view());
 
-    for line in [
-        "Screen share: this GUI has not built this area yet",
-        "Keymap: this GUI has not built this area yet",
-    ] {
-        assert!(ui.find(line).is_ok(), "the window does not show {line:?}");
-    }
+    let line = "Screen share: this GUI has not built this area yet";
+    assert!(ui.find(line).is_ok(), "the window does not show {line:?}");
 }
 
 #[test]

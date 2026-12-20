@@ -140,7 +140,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | # | Feature | Bevy module | Contract | iced | Task |
 |---|---------|-------------|----------|------|------|
 | 84 | Settings pages (account, calls, notifications, sounds, OBS, shortcuts, telemetry) | `ui/settings`, `settings/*` | API | – | spec 016 (iced settings task) |
-| 85 | Settings page buttons (account, telemetry) | `settings/sections` | Partial | – | T026 |
+| 85 | Settings page buttons (account, telemetry) | `settings/sections` | API (settings actions as events; `SettingsApi::show_telemetry`, T026) | – | T026 |
 | 86 | Keyboard shortcuts from the core's keymap | `ui/keymap` | API | part (Tab only) | T045 |
 | 87 | Shortcuts help card (Ctrl+/) | `ui/keymap/shortcuts_help` | API | – | T045 |
 | 88 | One focus model, visible focus rings | `ui/focus`, `ui/focus_ring` | Bevy | part (`FocusableButton`) | T045 |
