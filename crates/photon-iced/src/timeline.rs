@@ -406,7 +406,13 @@ impl RowParts for RowLines<'_> {
         self.push(text(quote.to_owned()).size(12).boxed());
     }
 
-    fn body(&mut self, body: &str, _mentions: &[MentionSpan], _mentions_me: bool) {
+    fn body(
+        &mut self,
+        body: &str,
+        _mentions: &[MentionSpan],
+        _links: &[photon_api::links::LinkSpan],
+        _mentions_me: bool,
+    ) {
         if self.bar_open {
             self.body = Some(Arc::from(body));
         }
@@ -604,6 +610,7 @@ mod tests {
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),
+            links: Arc::from([]),
         }
     }
 

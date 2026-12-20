@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use elementium_client::fake::FakeClient;
 use elementium_client::{Membership, RoomSummary, UnreadCounts};
+use photon_api::emoji::{EmojiApi, EmojiSection};
 use photon_api::settings::{Control, SettingsApi};
 use photon_bevy::client_bridge::{ClientHandle, OpenRoomRequested, RoomOpenState, SessionControl};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
@@ -74,7 +75,22 @@ fn handle_over(client: &FakeClient, dir: Option<&Path>) -> ClientHandle {
             dir.map(Path::to_path_buf),
             photon_core::request_ui_wake,
         ),
+        dir.map(|dir| dir.join("recent_emoji.json")),
     )
+}
+
+/// The recent emoji the picker shows first, in order.
+fn recent_emoji(handle: &ClientHandle) -> Vec<&'static str> {
+    let vm = handle.core().emoji("");
+    vm.runs
+        .iter()
+        .find(|run| run.section == EmojiSection::Recent)
+        .map_or_else(Vec::new, |run| {
+            vm.results[run.start..run.start + run.len]
+                .iter()
+                .map(|cell| cell.glyph)
+                .collect()
+        })
 }
 
 /// Update until `done` holds, at most five seconds, so a broken test fails instead of hanging.
@@ -298,4 +314,36 @@ fn the_screen_does_not_open_over_another_dialog() {
     app.world_mut().write_message(OpenSettingsRequested);
     app.update();
     assert!(!settings_open(app.world()));
+}
+
+#[test]
+fn the_recent_emoji_are_kept_in_the_given_folder_and_read_back_on_the_next_launch() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let client = fake();
+    let handle = handle_over(&client, Some(dir.path()));
+
+    handle.core().emoji_used("🎉");
+    drop(handle);
+
+    assert_eq!(
+        recent_emoji(&handle_over(&client, Some(dir.path()))),
+        vec!["🎉"]
+    );
+    assert!(dir.path().join("recent_emoji.json").exists());
+}
+
+#[test]
+fn with_no_folder_the_recent_emoji_live_only_in_memory() {
+    let client = fake();
+    let handle = handle_over(&client, None);
+
+    handle.core().emoji_used("🎉");
+    assert_eq!(recent_emoji(&handle), vec!["🎉"]);
+    drop(handle);
+
+    assert_eq!(
+        recent_emoji(&handle_over(&client, None)),
+        Vec::<&str>::new(),
+        "a handle given no file read the recent emoji from somewhere else"
+    );
 }

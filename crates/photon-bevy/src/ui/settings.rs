@@ -461,6 +461,7 @@ const fn modal_open(panels: &OpenPanels) -> bool {
         || panels.delete_confirm
         || panels.image_viewer
         || panels.profile
+        || panels.members
         || panels.profile_editor
         || panels.emoji_picker
 }

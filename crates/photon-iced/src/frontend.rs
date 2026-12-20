@@ -493,6 +493,7 @@ impl Frontend for IcedFrontend {
             | UserAction::LoadOlder
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
+            | UserAction::ToggleMemberList
             | UserAction::SaveDiagnostics
             | UserAction::ShowShortcuts => WayIn::declined::<NotYetBuilt>(),
         }

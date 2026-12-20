@@ -263,6 +263,7 @@ fn saving_shows_the_change_on_my_card_and_closes_the_editor() {
     open_editor(&mut app);
 
     type_into(&mut app, ProfileDraftField::About, "Builds Photon");
+    type_into(&mut app, ProfileDraftField::Pronouns, "she/her");
     app.world_mut().write_message(SubmitProfileEditor);
 
     assert!(
@@ -273,9 +274,12 @@ fn saving_shows_the_change_on_my_card_and_closes_the_editor() {
         run_until(&mut app, |w| {
             w.resource::<BevyFrontend>()
                 .shown_profile()
-                .is_some_and(|card| card.about.as_deref() == Some("Builds Photon"))
+                .is_some_and(|card| {
+                    card.about.as_deref() == Some("Builds Photon")
+                        && card.pronouns.as_deref() == Some("she/her")
+                })
         }),
-        "my card never showed the new about text"
+        "my card never showed the new about text and pronouns"
     );
     assert_eq!(app.world().resource::<UiFocus>().stop, FocusStop::Profile);
 }
