@@ -214,6 +214,13 @@ fn ctrl_slash_opens_the_card_with_every_section_and_escape_closes_it() {
         .expect("settings is bound");
     assert!(shows(&shell, settings), "the card lists {settings}");
     assert!(shows(&shell, "Find a room"));
+    let help = keymap
+        .label(Action::ShortcutsHelp)
+        .expect("the card is bound");
+    assert!(
+        shows(&shell, &format!("{help} or Esc closes this card.")),
+        "the card says how it closes"
+    );
 
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert!(
