@@ -45,7 +45,6 @@ crates/photon-bevy/src/ui/passphrase.rs
 crates/photon-bevy/src/ui/paste.rs
 crates/photon-bevy/src/ui/recovery.rs
 crates/photon-bevy/src/ui/recovery/view.rs
-crates/photon-bevy/src/ui/reply.rs
 crates/photon-bevy/src/ui/room_list.rs
 crates/photon-bevy/src/ui/room_list/view.rs
 crates/photon-bevy/src/ui/share_window/windows.rs

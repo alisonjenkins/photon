@@ -64,8 +64,8 @@ pub use mentions::{
 };
 pub use permalink::{PermalinkError, event_permalink};
 pub use presence::{
-    BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, presence_to_send,
-    set_own_presence,
+    BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,
+    presence_to_send, set_own_presence,
 };
 pub use profile::{
     MutualRoomsError, ProfileError, SaveProfileError, fetch_profile, mutual_rooms,
