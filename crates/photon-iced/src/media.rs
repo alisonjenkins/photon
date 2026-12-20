@@ -12,7 +12,9 @@ use std::sync::Arc;
 use bytes::Bytes;
 use iced::widget::image::Handle;
 use photon_api::Observable;
-use photon_api::media::{MediaApi, MediaFailed, MediaKey, PictureSize, PictureState, SavedFile};
+use photon_api::media::{
+    MediaApi, MediaFailed, MediaKey, Picture, PictureSize, PictureState, SavedFile,
+};
 use photon_api::session::BoxFuture;
 
 /// Saving a message's file to the Downloads folder.
@@ -115,17 +117,22 @@ impl Pictures {
     }
 }
 
+/// An iced image of `picture` that shares the core's pixels: no copy.
+#[must_use]
+pub fn handle_of(picture: &Picture) -> Handle {
+    Handle::from_rgba(
+        picture.width,
+        picture.height,
+        Bytes::from_owner(Arc::clone(&picture.rgba)),
+    )
+}
+
 /// The window's view of a picture's state.
 fn shown(state: &PictureState) -> Shown {
     match state {
         PictureState::Loading => Shown::Loading,
         PictureState::Ready(picture) => Shown::Ready {
-            // Shares the core's pixels: no copy.
-            handle: Handle::from_rgba(
-                picture.width,
-                picture.height,
-                Bytes::from_owner(Arc::clone(&picture.rgba)),
-            ),
+            handle: handle_of(picture),
             width: picture.width,
             height: picture.height,
         },
