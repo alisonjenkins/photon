@@ -11,12 +11,15 @@ pub mod clipboard;
 pub mod devices;
 pub mod files;
 pub mod links;
+pub mod logging;
 
 #[cfg(target_os = "linux")]
 pub mod native_encoders;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod network;
 pub mod notify;
+#[cfg(all(feature = "otlp", not(target_arch = "wasm32")))]
+pub mod otlp;
 #[cfg(target_os = "linux")]
 pub mod obs;
 #[cfg(target_os = "linux")]

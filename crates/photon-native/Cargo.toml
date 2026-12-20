@@ -10,6 +10,8 @@ description = "The native call stack every Photon binary wires the same way (spe
 fake = ["elementium-platform/fake", "photon-core/fake"]
 # Synthetic camera and microphone for the test harness; never in a release build.
 test-control = []
+# Opt-in OTLP export of logs, spans and metrics (otlp/), for any native front end.
+otlp = ["dep:opentelemetry", "dep:opentelemetry_sdk", "dep:opentelemetry-otlp", "dep:opentelemetry-appender-tracing", "dep:tracing-opentelemetry"]
 
 [dependencies]
 photon-core = { workspace = true }
@@ -25,8 +27,19 @@ elementium-matrixrtc = { workspace = true }
 futures-util = { workspace = true }
 # Blocks on the transcoder's pump on its own thread.
 futures-lite = "2"
+# Redacts secrets from every log line, file and console alike (logging.rs).
+regex = "1"
+tracing-subscriber = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Opt-in OTLP export (otlp/, R13). One matching 0.33 set: tracing-opentelemetry 0.34 pins
+# opentelemetry 0.33. `http-proto` + the blocking reqwest client export from the SDK's own
+# batch threads, so no second tokio runtime is needed.
+opentelemetry = { version = "0.33", optional = true }
+opentelemetry_sdk = { version = "0.33", optional = true, default-features = false, features = ["trace", "logs", "metrics"] }
+opentelemetry-otlp = { version = "0.33", optional = true, default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace", "logs", "metrics"] }
+opentelemetry-appender-tracing = { version = "0.33", optional = true }
+tracing-opentelemetry = { version = "0.34", optional = true, default-features = false }
 # Asks a capture backend about the shared window off the async threads (share/control.rs).
 tokio = { workspace = true }
 # Desktop notifications for new messages (notify.rs).
@@ -65,6 +78,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # Paused time for the network settle tests (network.rs).
 tokio = { workspace = true, features = ["test-util"] }
+# In-memory span, log and metric exporters, to read what the OTLP layer would send (otlp/).
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "logs", "metrics", "testing"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # The in-memory secret store the OBS tests share (obs/mod.rs).

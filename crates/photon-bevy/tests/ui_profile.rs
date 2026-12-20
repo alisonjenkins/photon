@@ -15,10 +15,12 @@ use bevy::prelude::*;
 use bevy::text::EditableText;
 use elementium_client::fake::{FakeClient, Operation};
 use elementium_client::{Membership, RoomMember, RoomSummary, UnreadCounts};
+use photon_api::profiles::PresenceChoice;
 use photon_api::profiles::ProfileDraftField;
 use photon_api::timeline::TimelineApi;
 use photon_bevy::client_bridge::{
-    ClientHandle, CloseProfileRequested, OpenRoomRequested, RoomOpenState, SessionControl,
+    ClientHandle, CloseProfileRequested, MyPresenceShown, OpenRoomRequested, RoomOpenState,
+    SessionControl, SetPresenceRequested,
 };
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::frontend::BevyFrontend;
@@ -344,4 +346,26 @@ fn cancel_drops_what_was_typed() {
         .resource::<OpenPanels>()
         .profile_editor));
     assert_eq!(field_text(&mut app, ProfileDraftField::Name), "Tester");
+}
+
+#[test]
+fn picking_a_presence_sends_it_and_shows_it_as_mine() {
+    let client = fake().with_busy_presence(true);
+    let mut app = signed_in_app(&client);
+
+    app.world_mut()
+        .write_message(SetPresenceRequested(PresenceChoice::DoNotDisturb));
+
+    assert!(
+        run_until(&mut app, |w| w
+            .resource::<MyPresenceShown>()
+            .presence
+            .do_not_disturb()),
+        "my presence never became Do Not Disturb"
+    );
+    assert!(
+        run_until(&mut app, |_| client.own_presence()
+            == Some(elementium_client::OwnPresence::Busy)),
+        "the choice never reached the server"
+    );
 }

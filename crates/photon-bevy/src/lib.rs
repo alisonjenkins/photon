@@ -9,12 +9,12 @@ pub use photon_core::client_port;
 pub mod diagnostics_buffer;
 pub mod diagnostics_export;
 pub mod frontend;
-pub mod logging;
+pub use photon_native::logging;
 pub mod network;
 pub mod notifications;
 pub mod obs;
 #[cfg(all(feature = "otlp", not(target_arch = "wasm32")))]
-pub mod otlp;
+pub use photon_native::otlp;
 pub mod platform;
 pub mod redraw;
 pub mod runtime;

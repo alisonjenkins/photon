@@ -3,9 +3,11 @@
 //! Every GUI reads the same way: the desktop through `arboard` (pure Rust: the Wayland
 //! data-control protocol, or X11) on a blocking thread, since a large screenshot takes a moment
 //! to encode as PNG; the browser through the page's async Clipboard API. A picture comes back
-//! as the file to upload and a small preview the GUI turns into its own texture.
+//! as a draft's attachment: the file to upload and a small preview the GUI turns into its
+//! own texture.
 
-use photon_api::media::{Picture, format_size};
+use photon_api::drafts::DraftAttachment;
+use photon_api::media::Picture;
 use photon_core::client_port::ClientPortError;
 
 /// The preview's longest side, in pixels. Small, so a pasted 4K screenshot does not keep a
@@ -14,28 +16,6 @@ pub const PREVIEW_SIDE: u32 = 240;
 
 /// What a picture read from the clipboard is called: Discord's and Slack's name for it.
 pub const PASTED_NAME: &str = "image.png";
-
-/// A picture taken off the clipboard, ready to upload.
-#[derive(Clone, PartialEq, Eq)]
-pub struct PastedImage {
-    pub filename: String,
-    /// The file to upload: PNG for the desktop's clipboard pixels, the original file in the
-    /// browser.
-    pub bytes: Vec<u8>,
-    /// A small copy to show before sending; `None` when the bytes do not decode here.
-    pub preview: Option<Picture>,
-}
-
-// The bytes stay out of logs.
-impl std::fmt::Debug for PastedImage {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PastedImage")
-            .field("filename", &self.filename)
-            .field("bytes", &self.bytes.len())
-            .field("preview", &self.preview)
-            .finish()
-    }
-}
 
 fn failed(error: impl std::error::Error + Send + Sync + 'static) -> ClientPortError {
     ClientPortError::Failed {
@@ -72,7 +52,7 @@ pub fn from_rgba(
     height: u32,
     rgba: Vec<u8>,
     limit: u64,
-) -> Result<PastedImage, ClientPortError> {
+) -> Result<DraftAttachment, ClientPortError> {
     use image::ImageEncoder;
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 
@@ -90,9 +70,9 @@ pub fn from_rgba(
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
         return Err(too_large(PASTED_NAME, limit));
     }
-    Ok(PastedImage {
-        filename: PASTED_NAME.to_owned(),
-        bytes,
+    Ok(DraftAttachment {
+        filename: PASTED_NAME.into(),
+        bytes: bytes.into(),
         preview: Some(preview_of(&image::DynamicImage::ImageRgba8(pixels))),
     })
 }
@@ -101,7 +81,7 @@ pub fn from_rgba(
 ///
 /// # Errors
 /// [`ClientPortError::FileTooLarge`] when `bytes` is over `limit`.
-pub fn from_file(name: &str, bytes: Vec<u8>, limit: u64) -> Result<PastedImage, ClientPortError> {
+pub fn from_file(name: &str, bytes: Vec<u8>, limit: u64) -> Result<DraftAttachment, ClientPortError> {
     let filename = if name.is_empty() { PASTED_NAME } else { name };
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
         return Err(too_large(filename, limit));
@@ -109,22 +89,11 @@ pub fn from_file(name: &str, bytes: Vec<u8>, limit: u64) -> Result<PastedImage, 
     let preview = photon_core::picture::decode_within(&bytes, PREVIEW_SIDE)
         .ok()
         .map(|picture| preview_of(&picture));
-    Ok(PastedImage {
-        filename: filename.to_owned(),
-        bytes,
+    Ok(DraftAttachment {
+        filename: filename.into(),
+        bytes: bytes.into(),
         preview,
     })
-}
-
-/// The preview's line: the file's name, its size, and the keys that act on it.
-#[must_use]
-pub fn attachment_label(image: &PastedImage) -> String {
-    let size = u64::try_from(image.bytes.len()).unwrap_or(u64::MAX);
-    format!(
-        "{} \u{b7} {} \u{b7} Enter to send, Esc to remove",
-        image.filename,
-        format_size(size)
-    )
 }
 
 /// The clipboard's picture: `Ok(None)` when it holds none (text, files, or nothing).
@@ -132,7 +101,7 @@ pub fn attachment_label(image: &PastedImage) -> String {
 /// # Errors
 /// [`ClientPortError`] when the clipboard cannot be read, or its picture is over `limit`.
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn read_clipboard(limit: u64) -> Result<Option<PastedImage>, ClientPortError> {
+pub async fn read_clipboard(limit: u64) -> Result<Option<DraftAttachment>, ClientPortError> {
     tokio::task::spawn_blocking(move || read_system_clipboard(limit))
         .await
         .map_err(failed)?
@@ -140,7 +109,7 @@ pub async fn read_clipboard(limit: u64) -> Result<Option<PastedImage>, ClientPor
 
 #[cfg(not(target_arch = "wasm32"))]
 #[tracing::instrument(name = "paste.read_clipboard", skip_all)]
-fn read_system_clipboard(limit: u64) -> Result<Option<PastedImage>, ClientPortError> {
+fn read_system_clipboard(limit: u64) -> Result<Option<DraftAttachment>, ClientPortError> {
     let mut clipboard = arboard::Clipboard::new().map_err(failed)?;
     let image = match clipboard.get_image() {
         Ok(image) => image,
@@ -160,7 +129,7 @@ fn read_system_clipboard(limit: u64) -> Result<Option<PastedImage>, ClientPortEr
 /// # Errors
 /// [`ClientPortError`] when the picture cannot be read, or is over `limit`.
 #[cfg(target_arch = "wasm32")]
-pub async fn read_clipboard(limit: u64) -> Result<Option<PastedImage>, ClientPortError> {
+pub async fn read_clipboard(limit: u64) -> Result<Option<DraftAttachment>, ClientPortError> {
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
 
