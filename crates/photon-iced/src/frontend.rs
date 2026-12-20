@@ -53,6 +53,7 @@ use crate::share;
 use crate::shell::Message;
 use crate::sign_in::SignInArea;
 use crate::timeline::TimelineArea;
+use crate::watch::WatchArea;
 
 /// An area the iced GUI does not draw yet.
 type Unbuilt = Unsupported<NotYetBuilt>;
@@ -85,6 +86,7 @@ pub struct IcedFrontend {
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) timeline: TimelineArea,
+    pub(crate) watch: WatchArea,
 }
 
 impl IcedFrontend {
@@ -111,6 +113,7 @@ impl IcedFrontend {
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
             timeline: TimelineArea::default(),
+            watch: WatchArea::default(),
         }
     }
 
@@ -188,14 +191,19 @@ impl IcedFrontend {
                 )
                 .boxed(),
             composer: self.composer_unless_invited(),
-            stage: column![
-                share::view(self.call.vm()),
-                self.call.view(),
-                call_bar::view(self.call.vm(), self.call_room()),
-            ]
-            .spacing(8)
-            .boxed(),
-            placed: self.panels.place(self.call.held()),
+            stage: self.watch.over_stage(
+                column![
+                    share::view(self.call.vm()),
+                    self.call.view(),
+                    call_bar::view(self.call.vm(), self.call_room()),
+                ]
+                .spacing(8)
+                .boxed(),
+            ),
+            placed: self
+                .panels
+                .place(self.call.held())
+                .with_chat_folded(self.watch.chat_folded()),
             settings: if card.is_some() {
                 iced::widget::Space::new().boxed()
             } else {

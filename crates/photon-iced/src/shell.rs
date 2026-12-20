@@ -79,9 +79,11 @@ use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
+use crate::watch::WatchMsg;
 
 mod members;
 mod refresh;
+mod watch;
 mod zoom;
 
 use refresh::Shown;
@@ -183,6 +185,8 @@ pub enum Message {
         failed: &'static str,
         result: Result<(), TimelineError>,
     },
+    /// Something in the watch party around a watched screen.
+    Watch(WatchMsg),
     /// A zoom key (Ctrl+=, Ctrl+−, Ctrl+0), before the shell knows whether a text field has it.
     ZoomKey(ZoomMsg),
     /// A zoom key no text field has: zoom the watched screen.
@@ -467,6 +471,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SubmitSso => self.submit_sso(),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
+            Message::Watch(message) => self.watch(message),
             Message::ZoomKey(step) => zoom_key_pressed(step),
             Message::ZoomWatched(step) => self.zoom_watched(step),
         }
@@ -1076,6 +1081,7 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(change) = self.gui.call_area().stage_update(message) {
             self.apply_volume(&change);
         }
+        self.sync_watching();
         Task::none()
     }
 
@@ -1403,6 +1409,7 @@ impl<C: PhotonCore> Shell<C> {
         } else {
             Subscription::none()
         };
+        let watch = self.watch_subscription();
         Subscription::batch([
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
@@ -1411,6 +1418,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
             iced::keyboard::listen().filter_map(zoom_key),
+            watch,
         ])
     }
 

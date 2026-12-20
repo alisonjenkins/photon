@@ -87,6 +87,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_settings();
         self.show_timeline();
         self.show_vault();
+        self.show_watch();
     }
 
     fn show_call(&mut self) {
@@ -217,5 +218,10 @@ impl<C: PhotonCore> Shell<C> {
             self.gate.show_vault(&vault.snapshot());
             tracing::debug!(version, "showed the passphrase gate");
         }
+    }
+
+    /// Whether a screen fills the stage, which follows the call and its pictures.
+    fn show_watch(&mut self) {
+        self.sync_watching();
     }
 }

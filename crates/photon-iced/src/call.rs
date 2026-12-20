@@ -52,6 +52,16 @@ impl CallArea {
         self.call.status != CallStatus::Idle
     }
 
+    /// Whether a screen share fills the stage as a watch party.
+    #[must_use]
+    pub fn watching(&self) -> bool {
+        let slots = slots(
+            &self.call.participants,
+            self.frames.pictures().map(|(target, _)| target),
+        );
+        self.stage.watching(&slots)
+    }
+
     /// Apply a zoom key to the watched screen, if there is one.
     pub fn zoom_key(&mut self, step: ZoomMsg) {
         let slots = slots(
