@@ -80,3 +80,26 @@ fn tab_reaches_each_room_and_enter_opens_it() {
         "Tab then Enter does not open each room in turn"
     );
 }
+
+#[test]
+fn a_loaded_list_and_a_quiet_room_show_no_placeholder_lines() {
+    let client = client().with_room(
+        room(GENERAL, "General"),
+        vec![message_from_bob("m1", "hello there")],
+    );
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+
+    assert!(
+        !shows(&shell, "Loading rooms…"),
+        "the loaded room list still says it is loading"
+    );
+    // With nobody typing, the typing line would read " typing…" (an empty list of names).
+    assert!(
+        !shows(&shell, " typing…"),
+        "the timeline says someone is typing when nobody is"
+    );
+}

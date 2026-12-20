@@ -362,6 +362,25 @@ impl DraftsApi for Gui {
     fn outgoing(&self, _: &photon_api::DraftId) -> Option<photon_api::timeline::OutgoingMessage> {
         unimplemented!()
     }
+    fn reply_to(&self, _: &photon_api::DraftId, _: &photon_api::EventId) -> Option<photon_api::drafts::ReplyVm> {
+        unimplemented!()
+    }
+    fn reply(&self, _: &photon_api::DraftId) -> Option<photon_api::drafts::ReplyVm> {
+        unimplemented!()
+    }
+    fn cancel_reply(&self, _: &photon_api::DraftId) {
+        unimplemented!()
+    }
+    fn reply_sent(&self, _: &photon_api::DraftId, _: &photon_api::EventId) {
+        unimplemented!()
+    }
+}
+
+impl photon_api::emoji::EmojiApi for Gui {
+    fn emoji(&self, _: &str) -> photon_api::emoji::EmojiVm {
+        unimplemented!()
+    }
+    fn emoji_used(&self, _: &str) {}
 }
 
 impl CallApi for Gui {

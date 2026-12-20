@@ -5,6 +5,7 @@
 mod support;
 
 use iced::futures::StreamExt;
+use iced_test::core::clipboard::Content;
 use iced_test::runtime::{Action, Task, clipboard, task};
 use photon_api::settings::Edit;
 use photon_iced::settings::SettingsMsg;
@@ -14,20 +15,29 @@ const fn edit(page: &'static str, row: &'static str, edit: Edit) -> Message {
     Message::Settings(SettingsMsg::Edit { page, row, edit })
 }
 
-/// What `task` would write to the clipboard, run as the iced runtime would.
+/// What `task` would write to the clipboard, run as the iced runtime would: each write is
+/// answered, so a task waiting on it finishes.
 fn clipboard_writes(task: Task<Message>) -> Vec<String> {
     let Some(stream) = task::into_stream(task) else {
         return Vec::new();
     };
     let runtime = tokio::runtime::Runtime::new().expect("a tokio runtime");
-    let actions: Vec<_> = runtime.block_on(stream.collect());
-    actions
-        .into_iter()
-        .filter_map(|action| match action {
-            Action::Clipboard(clipboard::Action::Write { contents, .. }) => Some(contents),
-            _ => None,
-        })
-        .collect()
+    runtime.block_on(
+        stream
+            .filter_map(|action| async move {
+                match action {
+                    Action::Clipboard(clipboard::Action::Write { content, channel }) => {
+                        let _ = channel.send(Ok(()));
+                        match content {
+                            Content::Text(text) => Some(text),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                }
+            })
+            .collect(),
+    )
 }
 
 #[cfg(target_os = "linux")]

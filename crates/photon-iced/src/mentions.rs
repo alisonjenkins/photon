@@ -12,6 +12,7 @@
 //! does not want with [`MentionPicker::key`], and places its caret after
 //! [`MentionPicker::take_pick`].
 
+use iced::Widget as _;
 use std::sync::Arc;
 
 use iced::widget::{button, column, container, row, text};
@@ -193,9 +194,9 @@ impl MentionPicker {
             )
             .style(row_style(highlighted))
             .width(Length::Fill)
-            .into()
+            .boxed()
         });
-        Some(column(rows).spacing(2).into())
+        Some(column(rows).spacing(2).boxed())
     }
 }
 
@@ -211,10 +212,10 @@ fn row_content(candidate: &MentionCandidate) -> Element<'_, MentionMsg> {
             text(user.as_str()).size(12),
         ]
         .spacing(8)
-        .into(),
+        .boxed(),
         MentionTarget::Room => row![text(candidate.name.as_ref()), text(ROOM_HINT).size(12)]
             .spacing(8)
-            .into(),
+            .boxed(),
     }
 }
 
@@ -225,7 +226,7 @@ fn disc<'a>(user: &str, name: &str) -> Element<'a, MentionMsg> {
     container(text(initial(name)).color(Color::WHITE))
         .center(DISC)
         .style(move |_| style)
-        .into()
+        .boxed()
 }
 
 /// The disc's width and height.
@@ -273,7 +274,6 @@ const AVATAR_COLORS: [Color; 6] = [
 ];
 
 /// A colour for `id`, the same on every run and platform (FNV-1a).
-#[must_use]
 pub fn avatar_color(id: &str) -> Color {
     let hash = id.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
         (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)

@@ -4,6 +4,7 @@
 //! marks the device the call uses now. Choosing a row asks the core and leaves the card open,
 //! so the mark moves once the core publishes the change.
 
+use iced::Widget as _;
 use std::sync::Arc;
 
 use iced::Element;
@@ -68,7 +69,7 @@ impl DevicePickerArea {
         .spacing(12)
         .padding(16)
         .width(360);
-        Some(card.into())
+        Some(card.boxed())
     }
 }
 
@@ -91,7 +92,7 @@ fn section<'a>(
     });
     column![text(title).size(14), rows.spacing(4)]
         .spacing(4)
-        .into()
+        .boxed()
 }
 
 fn row_for<'a>(
@@ -109,5 +110,5 @@ fn row_for<'a>(
         text(line),
         Message::DevicePicker(DevicePickerMsg::Choose(kind, id)),
     )
-    .into()
+    .boxed()
 }

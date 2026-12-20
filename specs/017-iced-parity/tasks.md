@@ -49,10 +49,10 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [ ] T013 [P] [US1] Encryption leftovers: `verify_user`, and the browser passphrase gate as a restore typestate (rows 8, 81)
 - [ ] T014 [P] [US1] `MediaApi`: pictures and avatars fetched and decoded in the core, shared as `Arc<[u8]>`; save and open files; replaces Bevy's `fetch_media` and the `picture`, `avatars`, `saved_file`, `download_name` helpers (rows 12, 36, 54, 56, 64)
 - [ ] T015 [P] [US1] Navigation: rail, switcher and room-step observables and actions (rows 14, 15, 16)
-- [ ] T016 [P] [US1] Reply labels inside `TimelineRow::quote` and the composer's reply state; drop the `reply_label` helper (row 33)
+- [x] T016 [P] [US1] Reply labels inside `TimelineRow::quote` and the composer's reply state; drop the `reply_label` helper (row 33)
 - [ ] T017 [P] [US1] Links: `classify_link`, `copy_permalink` (rows 38, 39)
 - [x] T018 [US1] Timeline actions still on the port: `edit` with a `CanEdit` capability, `open_thread` / `close_thread` with `ThreadVm`, `send_file` with moved `Bytes`, each with its own error enum (rows 47, 51, 52, 53)
-- [ ] T019 [P] [US1] `EmojiVm`: sections, search and recent emoji as shared data; picker grid layout stays per GUI (row 49)
+- [x] T019 [P] [US1] `EmojiVm`: sections, search and recent emoji as shared data; picker grid layout stays per GUI (row 49)
 - [ ] T020 [US1] Shared native wiring `photon_native::wire` (plan §5, R7): keyring, store, sound output, notifications, network watch, file chooser, clipboard, OBS endpoint, telemetry, log file, diagnostics export; Bevy and `photon-headless` call it (rows 3, 7, 89 to 92)
 - [x] T021 [P] [US1] Startup error strings into the core's strings; the GPU probe stays per GUI (row 5)
 - [ ] T022 [P] [US1] Audit and finish the device picker's contract: device lists and choice in `CallVm` (row 62)
@@ -99,12 +99,12 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [ ] T054 [P] [US3] Grid and focused (speaker) views (row 65)
 - [ ] T055 [P] [US3] Tile menu: per-person volume, mute for me (row 66)
 - [ ] T056 [US3] Share prompt ("X is sharing, Watch"), start and stop a screen share, share audio and follow tab, what's-being-shared indicator (rows 67, 68, 69, 71)
-- [ ] T057 [P] [US3] Share from OBS (row 70)
+- [X] T057 [P] [US3] Share from OBS (row 70): call-bar button and where-to-point line; a real OBS check waits for ali-desktop
 - [ ] T058 [US2] [US3] **Dogfood parity check**, not a PR: the exploratory checklist's chat and call sections on iced with Alison's account on ali-desktop, a call with Element Call and one with Bevy, and the SC-005 measurements; results posted; this is a checkpoint, not the switch (Alison, 2026-12-18: switch only at full parity)
 
 ## Phase 6: Layout (part of parity)
 
-- [ ] T061 [P] [US2] Resizable panels, hide the room list, narrow and portrait layouts with the rooms drawer (rows 20, 21)
+- [x] T061 [P] [US2] Resizable panels, hide the room list, narrow and portrait layouts with the rooms drawer (rows 20, 21)
 
 ## Phase 7: Watch party (US5)
 

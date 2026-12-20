@@ -52,6 +52,19 @@ pub trait ProfilesPort {
         })
     }
 
+    /// `user_id`'s presence, asked of their server once. Ports that cannot read presence say so.
+    fn fetch_presence(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<elementium_client::SeenPresence, ClientPortError>> {
+        let _ = user_id;
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading a presence",
+            })
+        })
+    }
+
     /// Set the signed-in user's presence; returns what was sent, which is online in place of
     /// busy on a server without busy presence. Ports that cannot set presence say so.
     fn set_presence(
@@ -95,5 +108,12 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         presence: elementium_client::OwnPresence,
     ) -> BoxFuture<'static, Result<elementium_client::OwnPresence, ClientPortError>> {
         (**self).set_presence(presence)
+    }
+
+    fn fetch_presence(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<elementium_client::SeenPresence, ClientPortError>> {
+        (**self).fetch_presence(user_id)
     }
 }
