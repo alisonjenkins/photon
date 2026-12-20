@@ -143,6 +143,7 @@ fn open_dialog(
         || panels.delete_confirm
         || panels.image_viewer
         || panels.profile
+        || panels.profile_editor
         || panels.emoji_picker
     {
         return;

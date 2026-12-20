@@ -9257,6 +9257,7 @@ dependencies = [
  "photon-core",
  "photon-native",
  "photon-web",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",

@@ -307,6 +307,7 @@ fn open_viewer(
         || panels.delete_confirm
         || panels.emoji_picker
         || panels.profile
+        || panels.profile_editor
     {
         return;
     }
