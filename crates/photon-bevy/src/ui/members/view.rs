@@ -6,6 +6,7 @@ use bevy::ui::UiTargetCamera;
 use bevy::ui_widgets::{Activate, Button};
 use photon_api::UserId;
 use photon_api::members::MembersVm;
+use photon_api::profiles::Presence;
 
 use crate::client_bridge::CloseMembersRequested;
 use crate::frontend::ShownMembers;
@@ -33,6 +34,8 @@ const CAMERA_ORDER: isize = 15;
 const TITLE_FONT: f32 = 40.0;
 const HEADING_FONT: f32 = 26.0;
 const MEMBER_FONT: f32 = 28.0;
+/// Size of the presence line beside a member's name.
+const PRESENCE_FONT: f32 = 22.0;
 const NOTE_FONT: f32 = 24.0;
 /// Solid: the list sits over the busy chat, which would otherwise read through it.
 const CARD_FILL: Color = Color::srgb(0.03, 0.05, 0.14);
@@ -55,6 +58,8 @@ pub enum Entry {
     Member {
         user: UserId,
         label: String,
+        /// Their presence, beside the name, once known.
+        presence: Option<&'static str>,
     },
 }
 
@@ -76,11 +81,8 @@ pub fn entries(list: &MembersVm) -> Vec<Entry> {
         )));
         entries.extend(group.members.iter().map(|member| Entry::Member {
             user: member.user.clone(),
-            label: if member.is_me {
-                format!("{} (you)", member.name)
-            } else {
-                member.name.to_string()
-            },
+            label: member.label(),
+            presence: member.presence.map(Presence::line),
         }));
     }
     entries
@@ -203,7 +205,11 @@ fn spawn_entry(holder: &mut ChildSpawnerCommands, entry: &Entry) {
                 },
             ));
         }
-        Entry::Member { user, label } => {
+        Entry::Member {
+            user,
+            label,
+            presence,
+        } => {
             let user = user.clone();
             holder
                 .spawn((
@@ -216,8 +222,17 @@ fn spawn_entry(holder: &mut ChildSpawnerCommands, entry: &Entry) {
                         8.0,
                     ),
                     BackgroundColor(Color::NONE),
-                    children![(Text::new(label.clone()), font(MEMBER_FONT))],
                 ))
+                .with_children(|button| {
+                    button.spawn((Text::new(label.clone()), font(MEMBER_FONT)));
+                    if let Some(presence) = presence {
+                        button.spawn((
+                            Text::new(format!("  {presence}")),
+                            font(PRESENCE_FONT),
+                            TextColor(MUTED_TEXT),
+                        ));
+                    }
+                })
                 .observe(
                     move |_: On<Activate>, mut clicks: MessageWriter<ProfileClicked>| {
                         clicks.write(ProfileClicked {
@@ -316,6 +331,7 @@ mod tests {
             name: name.into(),
             avatar: None,
             is_me,
+            presence: None,
         }
     }
 
@@ -329,7 +345,10 @@ mod tests {
                 MemberGroupVm {
                     group: MemberGroup::Members,
                     members: Arc::from([
-                        row("@bob:example.org", "Bob", false),
+                        MemberRow {
+                            presence: Some(Presence::Away),
+                            ..row("@bob:example.org", "Bob", false)
+                        },
                         row("@cat:example.org", "Cat", false),
                     ]),
                 },
@@ -350,16 +369,19 @@ mod tests {
                 Entry::Heading("Admins — 1".to_owned()),
                 Entry::Member {
                     user: UserId::new("@ali:example.org"),
-                    label: "Ali (you)".to_owned()
+                    label: "Ali (you)".to_owned(),
+                    presence: None,
                 },
                 Entry::Heading("Members — 2".to_owned()),
                 Entry::Member {
                     user: UserId::new("@bob:example.org"),
-                    label: "Bob".to_owned()
+                    label: "Bob".to_owned(),
+                    presence: Some("● Away"),
                 },
                 Entry::Member {
                     user: UserId::new("@cat:example.org"),
-                    label: "Cat".to_owned()
+                    label: "Cat".to_owned(),
+                    presence: None,
                 },
             ]
         );

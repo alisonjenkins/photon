@@ -4,9 +4,10 @@
 
 mod support;
 
-use elementium_client::RoomMember;
+use elementium_client::{RoomMember, SeenPresence};
 use photon_api::RoomId;
 use photon_api::members::{MemberGroup, MembersApi, MembersVm};
+use photon_api::profiles::Presence;
 use support::{USER, block_on, fake_client, room_summary, signed_in_core};
 
 const GAMES: &str = "!games:example.org";
@@ -66,4 +67,84 @@ fn a_rooms_members_are_listed_by_role_and_the_list_closes() {
 
     core.close_members();
     assert!(core.members().snapshot().is_none());
+}
+
+fn presence_of(list: &MembersVm, user: &str) -> Option<Presence> {
+    list.groups
+        .iter()
+        .flat_map(|group| group.members.iter())
+        .find(|row| row.user.as_str() == user)
+        .unwrap_or_else(|| panic!("{user} is not listed"))
+        .presence
+}
+
+#[test]
+fn members_show_their_presence_and_a_refresh_keeps_it_fresh_while_open() {
+    let client = fake_client()
+        .with_room(room_summary(GAMES), Vec::new())
+        .with_members(
+            GAMES,
+            vec![
+                member(USER, "Alice", 100),
+                member("@bob:example.org", "Bob", 0),
+                member("@cat:example.org", "Cat", 50),
+            ],
+        );
+    client.set_seen_presence("@bob:example.org", SeenPresence::Busy);
+    client.set_seen_presence("@cat:example.org", SeenPresence::Online);
+    let (core, session) = signed_in_core(&client);
+
+    let read = core
+        .open_members(&session, RoomId::new(GAMES))
+        .unwrap_or_else(|| panic!("the core reads the members"));
+    block_on(read);
+
+    let shown = list(&core);
+    assert_eq!(
+        presence_of(&shown, "@bob:example.org"),
+        Some(Presence::DoNotDisturb)
+    );
+    assert_eq!(
+        presence_of(&shown, "@cat:example.org"),
+        Some(Presence::Online)
+    );
+    assert_eq!(
+        presence_of(&shown, USER),
+        None,
+        "oneself is not asked about"
+    );
+
+    client.set_seen_presence("@bob:example.org", SeenPresence::Unavailable);
+    core.set_presence_refresh(std::time::Duration::from_millis(1));
+    let refresh = core
+        .members_presence_refresh()
+        .unwrap_or_else(|| panic!("an open list refreshes"));
+    assert!(
+        core.members_presence_refresh().is_none(),
+        "one refresh at a time for a list"
+    );
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap_or_else(|error| panic!("{error}"));
+    runtime.block_on(refresh);
+    assert_eq!(
+        presence_of(&list(&core), "@bob:example.org"),
+        Some(Presence::Away)
+    );
+
+    drop(
+        core.members_presence_refresh()
+            .unwrap_or_else(|| panic!("the next refresh starts once one ends")),
+    );
+    assert!(
+        core.members_presence_refresh().is_some(),
+        "a dropped refresh still holds the list's one refresh"
+    );
+
+    core.close_members();
+    assert!(
+        core.members_presence_refresh().is_none(),
+        "nothing refreshes once it closes"
+    );
 }
