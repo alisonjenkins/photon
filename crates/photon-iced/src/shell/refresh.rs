@@ -33,6 +33,7 @@ pub(super) struct Shown {
     keymap: Seen,
     members: Seen,
     mentions: Seen,
+    my_presence: Seen,
     nav: Seen,
     profile: Seen,
     /// How many rows the room list last had, so a change of count is logged once.
@@ -85,6 +86,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_keymap();
         self.show_members();
         self.show_mentions();
+        self.show_my_presence();
         self.show_nav();
         self.show_profile();
         self.show_rooms();
@@ -157,6 +159,14 @@ impl<C: PhotonCore> Shell<C> {
         let nav = self.core.navigation();
         if self.shown.nav.moved(nav.version()) {
             self.gui.show_nav(&nav.snapshot());
+        }
+    }
+
+    /// One's own presence, for one's own card's picker.
+    fn show_my_presence(&mut self) {
+        let mine = self.core.my_presence();
+        if self.shown.my_presence.moved(mine.version()) {
+            self.gui.profile.show_my_presence(&mine.snapshot());
         }
     }
 
