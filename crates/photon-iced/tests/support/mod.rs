@@ -45,8 +45,15 @@ pub fn shell_core_port(client: FakeClient) -> (Shell<FakeCore>, Arc<FakeCore>, F
         .wire(Arc::new(port.call_builder()), call_spawn());
     // A card's presence refresh waits a minute in the app; a test does not wait.
     core.set_presence_refresh(std::time::Duration::ZERO);
+    // A card's local time reads this clock, so a test knows what it shows.
+    core.set_wall_clock(fixed_clock);
     let core = Arc::new(core);
     (Shell::new(Arc::clone(&core), signed_out), core, port)
+}
+
+/// 2026-07-01 12:34:56 UTC: 13:34 in London.
+const fn fixed_clock() -> u64 {
+    1_782_909_296_000
 }
 
 /// Runs each call task on one runtime that outlives the test's own, since a join waits on its

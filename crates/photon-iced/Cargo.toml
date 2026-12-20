@@ -14,7 +14,10 @@ elementium-platform = { workspace = true }
 # import a DMA-BUF with a DRM format modifier (0.14 is on wgpu 27, which cannot). 0.15 has no
 # release date (spec 017, research R1). Move to the 0.15 release when it ships. Its
 # `iced_wgpu` is patched in vendor/ (see vendor/README.md).
-iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734", features = ["tokio", "advanced"] }
+iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734", features = ["tokio", "advanced", "image-without-codecs"] }
+# `image-without-codecs`: the core decodes pictures, so iced only draws the RGBA it hands over.
+# Lends the core's picture pixels to an iced image without copying them (media.rs).
+bytes = "1.12"
 thiserror = { workspace = true }
 # The saved panel sizes (src/panels.rs).
 serde = { workspace = true }
@@ -34,7 +37,7 @@ photon-gpu-import = { workspace = true }
 
 [features]
 # The bin with neither back-end; each feature below adds one.
-bin = ["dep:photon-core", "dep:tracing-subscriber"]
+bin = ["dep:photon-core", "dep:tracing-subscriber", "dep:elementium-types", "photon-native/otlp"]
 # The in-memory back-end (`--fake`).
 fake = ["bin", "photon-core/fake", "dep:elementium-client", "elementium-client/fake"]
 # The browser build (`photon-iced-web`, spec 017 T075): the real client over photon-web.
@@ -75,6 +78,10 @@ photon-core = { workspace = true, features = ["fake"] }
 elementium-client = { path = "../elementium-client", features = ["fake"] }
 # Builds pictures and GPU leases for the call area's frame sink.
 elementium-types = { workspace = true }
+# Builds the pictures the fake client serves.
+image = { version = "0.25", default-features = false, features = ["png"] }
+# The Downloads folder the save tests write to.
+tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Encodes and decodes a real H.264 stream, so the GPU path is tested on lent DMA-BUFs.

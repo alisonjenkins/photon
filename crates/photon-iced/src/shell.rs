@@ -38,7 +38,9 @@ use photon_api::events::Surface;
 use photon_api::frontend::ComposerView;
 use photon_api::frontend::NotYetBuilt;
 use photon_api::frontend::Reason;
+use photon_api::links::PermalinkFailed;
 use photon_api::navigation::RailEntry;
+use photon_api::navigation::RoomStep;
 use photon_api::profiles::PresenceChoice;
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::Session;
@@ -67,6 +69,9 @@ use crate::encryption::EncryptionMsg;
 use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
 use crate::events::SAVE_DIAGNOSTICS_NOT_BUILT;
+use crate::image_viewer::ViewerMsg;
+use crate::image_viewer::viewer_key;
+use crate::media::FilesMsg;
 use crate::mentions::MentionMsg;
 use crate::panels;
 use crate::panels::PanelMsg;
@@ -81,23 +86,32 @@ use crate::sign_in::Field;
 use crate::sign_out::SignOutMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
+use crate::switcher::SwitcherMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
+use photon_native::links::OpenExternal;
 
 mod emoji_picker;
 mod fullscreen;
+mod links;
 mod members;
+mod pictures;
 mod pop_out;
 mod presence;
+mod receipts;
 mod refresh;
 mod shortcuts;
 mod sign_out;
+mod switcher;
 mod zoom;
 
 pub use fullscreen::input_event;
 pub use fullscreen::window_key;
+pub use links::LINK_NOT_OPENED;
+pub use links::LINK_REFUSED;
+pub use links::PERMALINK_FAILED;
 use refresh::Shown;
 use sign_out::SignOutWait;
 use zoom::zoom_key_pressed;
@@ -146,6 +160,8 @@ pub enum Message {
     Encryption(EncryptionMsg),
     /// Escape in a window: leaves full screen, or else is any other Escape.
     Escape(window::Id),
+    /// Saving a message's file, or a save that ended.
+    Files(FilesMsg),
     /// Tab: move keyboard focus to the next text field.
     FocusNext,
     /// Shift+Tab: move keyboard focus to the previous text field.
@@ -172,6 +188,8 @@ pub enum Message {
     OpenRoom(RoomId),
     /// The window's size, the room list's handle, or the rooms drawer.
     Panels(PanelMsg),
+    /// The permalink asked for is made, to go on the clipboard, or it could not be.
+    PermalinkMade(Result<Arc<str>, PermalinkFailed>),
     /// A refresh of the open card's presence ended: show it and start the next.
     PresenceRefreshed,
     /// A key went down that a shortcut may use; the keymap says which, if any.
@@ -182,6 +200,8 @@ pub enum Message {
     ProfileFetched,
     /// Close the window and end the app.
     Quit,
+    /// A failed read receipt may be due to go again.
+    ReceiptDue,
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
     /// The room list stream opened, or could not.
@@ -208,10 +228,14 @@ pub enum Message {
     SignedOut(Handoff<SignedOutAgain>),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
+    /// Open the room a step away from the open one, among the rooms the rail shows.
+    StepRoom(RoomStep),
     /// Send the sign-in form to the core.
     SubmitSignIn,
     /// Sign in through the homeserver's single sign-on, in the user's browser.
     SubmitSso,
+    /// The room switcher card.
+    Switcher(SwitcherMsg),
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
     Tick(Instant),
     /// Something in the timeline.
@@ -222,8 +246,12 @@ pub enum Message {
         failed: &'static str,
         result: Result<(), TimelineError>,
     },
+    /// Something on the picture viewer.
+    Viewer(ViewerMsg),
     /// A window is gone, closed by us or by the window system.
     WindowClosed(window::Id),
+    /// The window gained (`true`) or lost keyboard focus.
+    WindowFocused(bool),
     /// A zoom key (Ctrl+=, Ctrl+−, Ctrl+0), before the shell knows whether a text field has it.
     ZoomKey(ZoomMsg),
     /// A zoom key no text field has: zoom the watched screen.
@@ -314,10 +342,18 @@ pub struct Shell<C> {
     guarded: Option<Session<SignedOut>>,
     /// Where the core pushes its one-shot events.
     events: Arc<Inbox>,
+    /// Whether the window has keyboard focus: read receipts go only while it has.
+    focused: bool,
+    /// When a failed read receipt may go again, on [`now`]'s clock; `None` while none waits.
+    receipt_due: Option<Millis>,
     /// The platform's notifier and sound player.
     alerts: Alerts,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
+    /// What the latest save of a file came to, such as "Saved notes.pdf to Downloads."
+    file_notice: Option<String>,
+    /// Opens a link outside Photon; tests swap in one that only records.
+    open_link: Arc<OpenExternal>,
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -428,8 +464,12 @@ impl<C: PhotonCore> Shell<C> {
             vault: None,
             guarded: None,
             events,
+            focused: true,
+            receipt_due: None,
             alerts: Alerts::default(),
             notice: None,
+            file_notice: None,
+            open_link: Arc::new(photon_native::links::open_external),
         };
         shell.refresh();
         shell
@@ -449,6 +489,13 @@ impl<C: PhotonCore> Shell<C> {
     /// The GUI, as the shell last filled it.
     pub const fn gui(&mut self) -> &mut IcedFrontend {
         &mut self.gui
+    }
+
+    /// Open links outside Photon through `open`, in place of the system browser.
+    #[must_use]
+    pub fn with_link_opener(mut self, open: Arc<OpenExternal>) -> Self {
+        self.open_link = open;
+        self
     }
 
     /// Show notices and play sounds through the platform's `alerts`.
@@ -487,6 +534,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::EmojiPicker(message) => self.pick_emoji(message),
             Message::Encryption(message) => self.encryption(message),
             Message::Escape(id) => self.escape(id),
+            Message::Files(message) => self.files(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::Fullscreen(id) => self.fullscreen_key(id),
@@ -500,11 +548,13 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
             Message::Panels(message) => self.panels(message),
+            Message::PermalinkMade(made) => self.permalink_made(made),
             Message::PresenceRefreshed => self.presence_refreshed(),
             Message::Pressed(pressed) => self.shortcut(pressed),
             Message::Profile(message) => self.edit_profile(message),
             Message::ProfileFetched => self.profile_changed(false),
             Message::Quit => quit(),
+            Message::ReceiptDue => self.mark_read(),
             Message::Restored(slot) => self.restored(&slot),
             Message::RoomListStarted(result) => self.room_list_started(&result),
             Message::RoomOpened(result) => self.room_opened(&result),
@@ -518,12 +568,16 @@ impl<C: PhotonCore> Shell<C> {
             Message::SignOut(message) => self.sign_out(message),
             Message::SignedOut(result) => self.signed_out(&result),
             Message::Stage(message) => self.stage(message),
+            Message::StepRoom(step) => self.step_room(step),
             Message::SubmitSignIn => self.submit_sign_in(),
             Message::SubmitSso => self.submit_sso(),
+            Message::Switcher(message) => self.switcher(message),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
+            Message::Viewer(message) => self.viewer(message),
             Message::WindowClosed(id) => self.window_closed(id),
+            Message::WindowFocused(focused) => self.window_focused(focused),
             Message::ZoomKey(step) => zoom_key_pressed(step),
             Message::ZoomWatched(step) => self.zoom_watched(step),
         }
@@ -604,7 +658,7 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.drain();
         self.refresh();
-        Task::none()
+        self.load_pictures()
     }
 
     /// A room picked in the list: the drawer closes on a narrow window, and the room opens.
@@ -668,6 +722,8 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.follow_invite());
         tasks.push(self.gui.call_area().close_dead_windows());
         tasks.push(self.follow_sign_out());
+        tasks.push(self.mark_read());
+        tasks.push(self.load_pictures());
         Task::batch(tasks)
     }
 
@@ -864,10 +920,14 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.keymap.update(ShortcutsMsg::Toggle);
         } else if self.gui.sign_out.is_open() {
             return self.sign_out(SignOutMsg::Keep);
+        } else if self.gui.switcher.is_open() {
+            self.gui.switcher.close();
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
+        } else if self.gui.viewer_open() {
+            return self.viewer(ViewerMsg::Close);
         } else if self.gui.encryption_area().is_open() {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
         } else if self.gui.profile_area().is_editing() {
@@ -1119,7 +1179,12 @@ impl<C: PhotonCore> Shell<C> {
                 // How it went shows in the core's thread view-model.
                 return Task::future(self.core.open_thread(session, &root)).discard();
             }
+            Some(TimelineRequest::OpenLink { href }) => return self.open_link(&href),
+            Some(TimelineRequest::CopyPermalink { room, event }) => {
+                return self.copy_permalink(&room, &event);
+            }
             Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
+            Some(TimelineRequest::LoadOlder) => return self.load_older(),
             Some(TimelineRequest::CloseThread) => {
                 tracing::info!("closing the thread");
                 self.core.close_thread();
@@ -1463,6 +1528,9 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(notice) = self.notice {
             lines = lines.push(text(notice).boxed());
         }
+        if let Some(notice) = &self.file_notice {
+            lines = lines.push(text(notice.as_str()).boxed());
+        }
         // Until the gate opens, the prompt is the whole window.
         if self.guarded.is_some() {
             return lines.push(self.gate.view()).boxed();
@@ -1484,18 +1552,28 @@ impl<C: PhotonCore> Shell<C> {
         } else {
             Subscription::none()
         };
+        // The picture viewer owns the zoom keys while it is open, so a watched share
+        // behind it keeps its zoom.
+        let zoom = if self.gui.viewer_open() {
+            iced::keyboard::listen().filter_map(viewer_key)
+        } else {
+            iced::keyboard::listen().filter_map(zoom_key)
+        };
         Subscription::batch([
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
             iced::event::listen_with(window_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             crate::sign_out::deadline(self.sign_out.wait),
+            iced::keyboard::listen().filter_map(crate::switcher::key),
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
-            iced::keyboard::listen().filter_map(zoom_key),
+            zoom,
             window::close_requests().map(Message::CloseRequested),
             window::close_events().map(Message::WindowClosed),
             self.calm_subscription(),
+            iced::event::listen_with(receipts::window_focus),
+            self.receipt_retry(),
         ])
     }
 

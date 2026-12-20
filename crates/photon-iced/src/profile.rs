@@ -147,8 +147,8 @@ impl ProfileArea {
                     .boxed(),
             );
         }
-        if let Some(zone) = &card.time_zone {
-            lines = lines.push(text(format!("Time zone: {zone}")).size(12).boxed());
+        if let Some(time) = card.time_line() {
+            lines = lines.push(text(time).size(12).boxed());
         }
         if !card.mutual_rooms.is_empty() {
             let rooms = card.mutual_rooms.iter().fold(
@@ -213,12 +213,14 @@ fn editor(draft: &Draft) -> Element<'_, Message> {
 /// One's own card's presence picker: a button per choice, the chosen one marked, and the
 /// picker's note when it has one.
 fn presence_picker(mine: &MyPresenceVm) -> Element<'_, Message> {
-    let buttons = PresenceChoice::ALL.into_iter().fold(row![].spacing(6), |buttons, choice| {
-        buttons.push(focusable_button(
-            text(choice.picker_label(choice == mine.choice)).size(12),
-            Message::SetPresence(choice),
-        ))
-    });
+    let buttons = PresenceChoice::ALL
+        .into_iter()
+        .fold(row![].spacing(6), |buttons, choice| {
+            buttons.push(focusable_button(
+                text(choice.picker_label(choice == mine.choice)).size(12),
+                Message::SetPresence(choice),
+            ))
+        });
     let mut picker = column![text("Your presence").size(14), buttons.wrap()].spacing(4);
     if let Some(note) = mine.note() {
         picker = picker.push(text(note).size(12).boxed());

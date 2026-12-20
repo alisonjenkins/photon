@@ -38,6 +38,15 @@ struct State {
     refreshing: Option<u64>,
     /// How long a refresh waits before it asks; a minute unless a test shortens it.
     refresh_every: Option<std::time::Duration>,
+    /// Milliseconds since the Unix epoch; the system clock unless a test sets one.
+    wall_clock: Option<fn() -> u64>,
+}
+
+impl State {
+    fn now_ms(&self) -> u64 {
+        self.wall_clock
+            .map_or_else(crate::runtime::unix_now_ms, |clock| clock())
+    }
 }
 
 #[derive(Debug)]
@@ -212,13 +221,13 @@ impl ProfilesShared {
         else {
             return false;
         };
-        if open.presence == presence {
-            return true;
-        }
         open.presence = presence;
         let card = card_of(&state);
         drop(state);
-        self.vm.publish(card);
+        // Their presence, or the minute on their clock, may have moved on.
+        if *self.vm.snapshot() != card {
+            self.vm.publish(card);
+        }
         true
     }
 
@@ -246,9 +255,26 @@ impl ProfilesShared {
         }
     }
 
-    /// How long a presence refresh waits before it asks.
+    /// How long a presence refresh waits before it asks: a minute, or until the next minute
+    /// starts when the card shows the time where they are, so that clock stays right.
     pub fn refresh_every(&self) -> std::time::Duration {
-        self.state().refresh_every.unwrap_or(PRESENCE_REFRESH)
+        let state = self.state();
+        if let Some(every) = state.refresh_every {
+            return every;
+        }
+        let shows_time = card_of(&state).is_some_and(|card| card.local_time.is_some());
+        let now = state.now_ms();
+        drop(state);
+        if shows_time {
+            crate::local_time::until_next_minute(now).min(PRESENCE_REFRESH)
+        } else {
+            PRESENCE_REFRESH
+        }
+    }
+
+    /// Read the time from `clock`, in milliseconds since the Unix epoch, from now on.
+    pub fn set_wall_clock(&self, clock: fn() -> u64) {
+        self.state().wall_clock = Some(clock);
     }
 
     /// Wait `every` before each presence refresh from now on.
@@ -300,6 +326,11 @@ fn card_of(state: &State) -> Option<ProfileCardVm> {
         card.about = profile.about.as_deref().map(Into::into);
         card.pronouns = profile.pronouns.as_deref().map(Into::into);
         card.time_zone = profile.time_zone.as_deref().map(Into::into);
+        card.local_time = profile
+            .time_zone
+            .as_deref()
+            .and_then(|zone| crate::local_time::local_time(zone, state.now_ms()))
+            .map(Into::into);
         card.status = profile.status.as_ref().map(|status| StatusVm {
             emoji: status.emoji.as_deref().map(Into::into),
             text: status.text.as_deref().map(Into::into),
@@ -307,7 +338,6 @@ fn card_of(state: &State) -> Option<ProfileCardVm> {
     }
     Some(card)
 }
-
 
 /// Ends a card's presence refresh when dropped, so a refresh future dropped before it ends
 /// does not stop the next one from starting.
@@ -360,6 +390,46 @@ mod tests {
 
     fn row(id: &str, name: &str) -> RoomRow {
         RoomRow::new(RoomId::new(id), name)
+    }
+
+    /// 2026-07-01 12:34:56 UTC.
+    const fn at_12_34_56() -> u64 {
+        1_782_909_296_000
+    }
+
+    #[test]
+    fn a_card_showing_a_clock_refreshes_when_the_minute_turns() {
+        let shared = ProfilesShared::new();
+        shared.set_wall_clock(at_12_34_56);
+        let now = Instant::now();
+        let fetch = shared.open(bob(), None, &me(), now);
+        assert_eq!(shared.refresh_every(), PRESENCE_REFRESH, "no zone yet");
+
+        shared.profile_arrived(
+            fetch.generation,
+            &bob(),
+            Ok(fields(json!({ "m.tz": "Europe/Paris" }))),
+            now,
+        );
+        assert_eq!(card(&shared).local_time.as_deref(), Some("14:34"));
+        assert_eq!(
+            shared.refresh_every(),
+            std::time::Duration::from_secs(4),
+            "the refresh waits for the minute to turn"
+        );
+
+        shared.profile_arrived(
+            fetch.generation,
+            &bob(),
+            Ok(fields(json!({ "m.tz": "Nowhere/Special" }))),
+            now,
+        );
+        assert_eq!(
+            card(&shared).local_time,
+            None,
+            "an unknown zone has no time"
+        );
+        assert_eq!(shared.refresh_every(), PRESENCE_REFRESH);
     }
 
     #[test]

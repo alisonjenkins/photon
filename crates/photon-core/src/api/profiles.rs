@@ -171,6 +171,12 @@ impl<P> Core<P> {
         self.members.set_refresh_every(every);
     }
 
+    /// Read the wall clock from `clock`, in milliseconds since the Unix epoch, for the time
+    /// shown on a profile card.
+    pub fn set_wall_clock(&self, clock: fn() -> u64) {
+        self.profiles.set_wall_clock(clock);
+    }
+
     /// Signed out: presence back to online and Photon no longer silenced.
     pub(crate) fn forget_presence(&self) {
         self.presence.reset();

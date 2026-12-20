@@ -1,7 +1,10 @@
-//! Choosing a file to attach, through the desktop portal.
+//! Choosing a file to attach, through the desktop portal; and where saved files go and what
+//! opens them.
 //!
 //! Any front end asks for one file and gets its name and bytes, or `None` when the chooser is
 //! closed without a file. The portal is Linux only; elsewhere the answer is "unsupported".
+//! [`downloads_dir`] and [`open_with_desktop`] are what each GUI hands the core's
+//! `use_downloads`, so every GUI saves to the same folder and opens files the same way.
 
 use photon_core::client_port::ClientPortError;
 #[cfg(target_os = "linux")]
@@ -84,4 +87,39 @@ pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
     Err(ClientPortError::Unsupported {
         operation: "Attaching a file",
     })
+}
+
+/// The folder saved files go in: the desktop's Downloads folder, or `~/Downloads`.
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub fn downloads_dir() -> Option<std::path::PathBuf> {
+    dirs::download_dir().or_else(|| dirs::home_dir().map(|home| home.join("Downloads")))
+}
+
+/// A browser has no folder to save to.
+#[cfg(target_arch = "wasm32")]
+#[must_use]
+pub const fn downloads_dir() -> Option<std::path::PathBuf> {
+    None
+}
+
+/// Open a saved file with the desktop's default app, without waiting for it.
+///
+/// # Errors
+/// The desktop's error when it could not start an app; always an error in a browser.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn open_with_desktop(path: &std::path::Path) -> std::io::Result<()> {
+    open::that_detached(path)
+}
+
+/// A browser cannot open a saved file.
+///
+/// # Errors
+/// Always [`std::io::ErrorKind::Unsupported`].
+#[cfg(target_arch = "wasm32")]
+pub fn open_with_desktop(_path: &std::path::Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "opening files is not available in the browser",
+    ))
 }
