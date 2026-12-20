@@ -140,6 +140,35 @@ pub struct MuteVm {
     pub camera_on: bool,
 }
 
+/// Who is in the call of the room open now, whether or not this device is in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallPresenceVm {
+    /// The open room this reading is for.
+    pub room: RoomId,
+    /// Distinct people in its call, this device left out; a person on two devices counts
+    /// once.
+    pub people: usize,
+}
+
+/// Which of a person's tracks cannot be shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnsupportedTrack {
+    Camera,
+    Screen,
+    Microphone,
+    ScreenAudio,
+}
+
+/// One person's track that arrived in a form this client cannot show, and the sentence that
+/// says so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsupportedVm {
+    pub user: UserId,
+    pub track: UnsupportedTrack,
+    /// What the GUI shows, such as "Cannot show @bob:example.org's video: …".
+    pub notice: Arc<str>,
+}
+
 /// One microphone or camera the call can switch to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallDevice {
@@ -179,11 +208,56 @@ pub struct CallVm {
     pub local_share: Option<ShareVm>,
     /// What the user is shown about a share that is not live.
     pub share_prompt: Option<SharePromptVm>,
+    /// Who is in the call of the open room; `None` while no room is open or before its
+    /// first reading.
+    pub presence: Option<CallPresenceVm>,
+    /// The tracks of the running call that cannot be shown, oldest first, each once.
+    pub unsupported: Arc<[UnsupportedVm]>,
     /// Where OBS streams to, while sharing from OBS is turned on; `None` when it is off or
     /// this platform cannot listen for it. Set apart from the call: it holds outside one.
     pub obs_endpoint: Option<ObsEndpointVm>,
     /// The screens other people share now, sorted by user.
     pub remote_shares: Arc<[RemoteShareVm]>,
+}
+
+impl CallVm {
+    /// How many people are in a call in `room`. Zero for any other room, so a reading that
+    /// arrives after the user switched rooms is never shown against the wrong one.
+    #[must_use]
+    pub fn people_in(&self, room: &str) -> usize {
+        self.presence
+            .as_ref()
+            .filter(|presence| presence.room.as_str() == room)
+            .map_or(0, |presence| presence.people)
+    }
+
+    /// Why the tile of `user` showing `kind` cannot show its media, if it cannot: a camera
+    /// or avatar tile carries the person's camera and microphone, a screen tile their screen
+    /// and its audio.
+    #[must_use]
+    pub fn unsupported_notice(
+        &self,
+        user: &UserId,
+        kind: crate::parts::TileKind,
+    ) -> Option<Arc<str>> {
+        use crate::parts::TileKind;
+        self.unsupported
+            .iter()
+            .find(|unsupported| {
+                &unsupported.user == user
+                    && match kind {
+                        TileKind::Camera | TileKind::Avatar => matches!(
+                            unsupported.track,
+                            UnsupportedTrack::Camera | UnsupportedTrack::Microphone
+                        ),
+                        TileKind::Screen => matches!(
+                            unsupported.track,
+                            UnsupportedTrack::Screen | UnsupportedTrack::ScreenAudio
+                        ),
+                    }
+            })
+            .map(|unsupported| Arc::clone(&unsupported.notice))
+    }
 }
 
 /// Typestate: no call is running.
@@ -287,6 +361,64 @@ pub trait CallApi: Sized {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parts::TileKind;
+
+    fn present(room: &str, people: usize) -> CallVm {
+        CallVm {
+            presence: Some(CallPresenceVm {
+                room: RoomId::new(room),
+                people,
+            }),
+            ..CallVm::default()
+        }
+    }
+
+    #[test]
+    fn people_are_counted_only_for_the_room_read() {
+        let vm = present("!a:x", 3);
+        assert_eq!(vm.people_in("!a:x"), 3);
+        assert_eq!(vm.people_in("!b:x"), 0);
+        assert_eq!(CallVm::default().people_in("!a:x"), 0);
+    }
+
+    fn unsupported(user: &str, track: UnsupportedTrack) -> UnsupportedVm {
+        UnsupportedVm {
+            user: UserId::new(user),
+            track,
+            notice: Arc::from(format!("{user} {track:?}")),
+        }
+    }
+
+    #[test]
+    fn a_tile_shows_the_notice_for_its_own_tracks() {
+        let vm = CallVm {
+            unsupported: Arc::from([
+                unsupported("@bob:x", UnsupportedTrack::ScreenAudio),
+                unsupported("@ann:x", UnsupportedTrack::Microphone),
+                unsupported("@bob:x", UnsupportedTrack::Camera),
+            ]),
+            ..CallVm::default()
+        };
+        let bob = UserId::new("@bob:x");
+        let ann = UserId::new("@ann:x");
+        assert_eq!(
+            vm.unsupported_notice(&bob, TileKind::Camera).as_deref(),
+            Some("@bob:x Camera")
+        );
+        assert_eq!(
+            vm.unsupported_notice(&bob, TileKind::Screen).as_deref(),
+            Some("@bob:x ScreenAudio")
+        );
+        assert_eq!(
+            vm.unsupported_notice(&ann, TileKind::Avatar).as_deref(),
+            Some("@ann:x Microphone")
+        );
+        assert_eq!(vm.unsupported_notice(&ann, TileKind::Screen), None);
+        assert_eq!(
+            vm.unsupported_notice(&UserId::new("@cy:x"), TileKind::Camera),
+            None
+        );
+    }
 
     #[test]
     fn each_speaking_look_lights_the_edge_and_glows_as_its_name_says() {
