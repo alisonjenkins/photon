@@ -196,14 +196,15 @@ pub fn upload_frames(
             Staged::Gpu(gpu) => {
                 // Touch the image only when its size changes: a changed image is extracted
                 // again, and the copy below would land in a texture about to be replaced.
-                if tile.gpu_extent != Some(gpu.extent) {
+                let extent = UVec2::new(gpu.width, gpu.height);
+                if tile.gpu_extent != Some(extent) {
                     let Some(mut image) = images.get_mut(&tile.image) else {
                         continue;
                     };
-                    *image = picture::gpu_image(gpu.extent);
-                    tile.gpu_extent = Some(gpu.extent);
+                    *image = picture::gpu_image(extent);
+                    tile.gpu_extent = Some(extent);
                 }
-                let layout = picture::rgba_layout(gpu.extent.x, gpu.extent.y);
+                let layout = picture::rgba_layout(gpu.width, gpu.height);
                 copies.push(tile.image.id(), gpu);
                 layout
             }
@@ -265,8 +266,8 @@ pub mod gpu_copy {
 
     use photon_api::Frontend;
 
-    use super::super::tile_gpu::{GpuPicture, decoder_gpu};
     use crate::frontend::BevyFrontend;
+    use photon_gpu_import::{GpuPicture, decoder_gpu};
 
     /// Converted pictures waiting to be copied into tile images, newest per image.
     #[derive(Resource, Debug, Default)]
