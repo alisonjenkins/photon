@@ -118,6 +118,12 @@ check-crate-boundaries:
 check-view-traits:
     ./scripts/check-view-traits.sh
 
+# Print each GUI's declined views and actions with their reasons: the live parity matrix
+# (spec 017, T006). Parts cannot be declined (check-view-traits), so none are listed.
+parity:
+    cargo test --quiet -p photon-iced --test parity -- --nocapture
+    cargo test --quiet -p photon-bevy --test parity -- --nocapture
+
 # Prove a contract change breaks every GUI at compile time (spec 016 SC-004): edits photon-api
 # in place, checks each GUI fails with the expected error, puts the files back
 prove-view-contract *cases:

@@ -58,8 +58,9 @@ fn a_copy_the_core_asks_for_reaches_the_clipboard() {
 }
 
 #[test]
-fn opening_a_surface_iced_lacks_says_so() {
+fn the_account_page_opens_the_sign_out_card() {
     let mut shell = support::shell(support::client());
+    support::sign_in(&mut shell);
 
     support::send(
         &mut shell,
@@ -67,8 +68,8 @@ fn opening_a_surface_iced_lacks_says_so() {
     );
 
     assert!(
-        support::shows(&shell, "The sign-out card is not available in iced yet"),
-        "the open request vanished without a word"
+        support::shows(&shell, "Sign out of @alice:example.org?"),
+        "the card did not open"
     );
 }
 
