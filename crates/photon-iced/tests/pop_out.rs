@@ -71,17 +71,17 @@ fn id_of(area: &CallArea) -> window::Id {
 fn popping_out_a_screen_opens_one_window_for_it() {
     let mut area = area(&[VideoTrack::Screen]);
 
-    assert!(area.pop_out(screen()).units() > 0);
+    assert!(area.pop_out(&screen()).units() > 0);
     assert!(area.windows().is_popped(&screen()));
-    assert_eq!(area.pop_out(screen()).units(), 0, "a second window");
+    assert_eq!(area.pop_out(&screen()).units(), 0, "a second window");
 }
 
 #[test]
 fn only_a_screen_with_a_picture_is_popped_out() {
     let mut area = area(&[VideoTrack::Camera]);
 
-    assert_eq!(area.pop_out(screen()).units(), 0, "a screen nobody shares");
-    assert_eq!(area.pop_out(target(VideoTrack::Camera)).units(), 0);
+    assert_eq!(area.pop_out(&screen()).units(), 0, "a screen nobody shares");
+    assert_eq!(area.pop_out(&target(VideoTrack::Camera)).units(), 0);
     assert!(!area.windows().is_popped(&screen()));
 }
 
@@ -91,7 +91,7 @@ fn the_stage_offers_pop_out_and_then_a_placeholder_with_bring_back() {
     assert!(shows(&area, "Pop out"));
     assert!(!shows(&area, "Popped out into its own window"));
 
-    let _ = area.pop_out(screen());
+    let _ = area.pop_out(&screen());
 
     assert!(shows(&area, "Popped out into its own window"));
     assert!(shows(&area, "Bring back"));
@@ -110,7 +110,7 @@ fn the_buttons_send_their_messages() {
 #[test]
 fn the_window_shows_the_screen_with_its_zoom_bar_and_bring_back() {
     let mut area = area(&[VideoTrack::Screen]);
-    let _ = area.pop_out(screen());
+    let _ = area.pop_out(&screen());
     let id = id_of(&area);
 
     let window = area.window_view(id).expect("a pop-out has a view");
@@ -123,7 +123,7 @@ fn the_window_shows_the_screen_with_its_zoom_bar_and_bring_back() {
 #[test]
 fn the_window_is_named_for_the_sharer() {
     let mut area = area(&[VideoTrack::Screen]);
-    let _ = area.pop_out(screen());
+    let _ = area.pop_out(&screen());
 
     assert_eq!(
         area.window_title(id_of(&area)).as_deref(),
@@ -147,7 +147,7 @@ fn unpinning_lets_go_of_that_screen_only() {
 #[test]
 fn bringing_a_screen_back_closes_its_window() {
     let mut area = area(&[VideoTrack::Screen]);
-    let _ = area.pop_out(screen());
+    let _ = area.pop_out(&screen());
 
     assert!(area.put_back(&screen()).units() > 0);
     assert!(!area.windows().is_popped(&screen()));
@@ -158,7 +158,7 @@ fn bringing_a_screen_back_closes_its_window() {
 #[test]
 fn closing_the_window_puts_the_screen_back_and_the_main_window_is_not_one_of_them() {
     let mut area = area(&[VideoTrack::Screen]);
-    let _ = area.pop_out(screen());
+    let _ = area.pop_out(&screen());
     let id = id_of(&area);
 
     assert!(area.close_requested(window::Id::unique()).is_none());
@@ -169,7 +169,7 @@ fn closing_the_window_puts_the_screen_back_and_the_main_window_is_not_one_of_the
 #[test]
 fn a_window_the_system_closed_is_forgotten() {
     let mut area = area(&[VideoTrack::Screen]);
-    let _ = area.pop_out(screen());
+    let _ = area.pop_out(&screen());
 
     area.window_closed(id_of(&area));
 
@@ -179,7 +179,7 @@ fn a_window_the_system_closed_is_forgotten() {
 #[test]
 fn the_window_closes_when_the_share_ends() {
     let mut area = area(&[VideoTrack::Screen, VideoTrack::Camera]);
-    let _ = area.pop_out(screen());
+    let _ = area.pop_out(&screen());
     assert_eq!(area.close_dead_windows().units(), 0, "the share is live");
 
     area.frames().clear(&screen());
@@ -191,7 +191,7 @@ fn the_window_closes_when_the_share_ends() {
 #[test]
 fn the_window_closes_when_the_call_ends() {
     let mut area = area(&[VideoTrack::Screen]);
-    let _ = area.pop_out(screen());
+    let _ = area.pop_out(&screen());
 
     area.show_call(&CallVm::default());
 

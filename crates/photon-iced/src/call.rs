@@ -1,7 +1,9 @@
 //! The call area: where the call stands, who is in it, and each video track's newest picture.
 
 use iced::Widget as _;
+use iced::time::Instant;
 use iced::widget::{column, text};
+
 use iced::window;
 use iced::{Element, Size, Task};
 use photon_api::calls::{CallPrefs, CallStatus, CallVm};
@@ -59,11 +61,7 @@ impl CallArea {
 
     /// Apply a zoom key to the watched screen, if there is one.
     pub fn zoom_key(&mut self, step: ZoomMsg) {
-        let slots = slots(
-            &self.call.participants,
-            self.frames.pictures().map(|(target, _)| target),
-        );
-        if let Some(target) = self.stage.zoomable(&slots, &self.call.participants) {
+        if let Some(target) = self.zoomable_screen() {
             self.stage.update(StageMsg::Zoom(target, step));
         }
     }
@@ -76,14 +74,19 @@ impl CallArea {
 
     /// Opens a window of its own for the watched screen `target`. Nothing happens when it is
     /// not a screen with a picture, or already has a window.
-    pub fn pop_out(&mut self, target: FrameTarget) -> Task<Message> {
-        let Some(picture) = self.frames.picture(&target) else {
+    pub fn pop_out(&mut self, target: &FrameTarget) -> Task<Message> {
+        let Some((width, height)) = self
+            .frames
+            .picture(target)
+            .map(|picture| (picture.width, picture.height))
+        else {
             return Task::none();
         };
-        if target.track != VideoTrack::Screen || self.windows.is_popped(&target) {
+        if target.track != VideoTrack::Screen || self.windows.is_popped(target) {
             return Task::none();
         }
-        let (width, height) = open_size(picture.width, picture.height);
+        let leave_fullscreen = self.leave_main_fullscreen_on(target);
+        let (width, height) = open_size(width, height);
         let (id, open) = window::open(window::Settings {
             size: Size::new(width, height),
             // A close request is the shell's to answer, so it can put the screen back.
@@ -93,7 +96,85 @@ impl CallArea {
         self.windows.pop_out(target.clone(), id);
         self.stage.unpin(&Slot::Video(target.clone()));
         tracing::info!(user = %target.user, "screen share popped out into its own window");
-        open.map(|_| Message::Done)
+        Task::batch([open.map(|_| Message::Done), leave_fullscreen])
+    }
+
+    /// Takes the main window out of full screen when it is filled by `target`, which is
+    /// moving out: the task that does it.
+    fn leave_main_fullscreen_on(&mut self, target: &FrameTarget) -> Task<Message> {
+        let main = self.windows.main();
+        match main {
+            Some(main) if self.windows.shown_in(main) == Some(target) => {
+                self.leave_fullscreen_task(main)
+            }
+            _ => Task::none(),
+        }
+    }
+
+    fn leave_fullscreen_task(&mut self, id: window::Id) -> Task<Message> {
+        self.windows.leave_fullscreen(id, Instant::now());
+        window::set_mode(id, window::Mode::Windowed)
+    }
+
+    /// Records the id of the main window.
+    pub fn set_main_window(&mut self, id: window::Id) {
+        self.windows.set_main(id);
+    }
+
+    /// Takes `target`'s window full screen, or out of it: the pop-out's own, or else the main
+    /// window, which then shows nothing but the screen.
+    pub fn fullscreen(&mut self, target: &FrameTarget) -> Task<Message> {
+        if target.track != VideoTrack::Screen || self.frames.picture(target).is_none() {
+            return Task::none();
+        }
+        let Some((id, on)) = self.windows.toggle_fullscreen(target, Instant::now()) else {
+            return Task::none();
+        };
+        tracing::info!(user = %target.user, on, "screen share full screen");
+        let mode = if on {
+            window::Mode::Fullscreen
+        } else {
+            window::Mode::Windowed
+        };
+        window::set_mode(id, mode)
+    }
+
+    /// F11 in window `id`: its screen goes full screen, or leaves it. In the main window the
+    /// screen is the focused one, or the only one.
+    pub fn fullscreen_key(&mut self, id: window::Id) -> Task<Message> {
+        let target = match self.windows.shown_in(id) {
+            Some(target) => Some(target.clone()),
+            None if self.windows.main() == Some(id) => self.zoomable_screen(),
+            None => None,
+        };
+        target.map_or_else(Task::none, |target| self.fullscreen(&target))
+    }
+
+    /// Escape in window `id`: leaves full screen, and is then spent. In a pop-out it is
+    /// spent in any case; `None` when the main window should take it as any other Escape.
+    pub fn escape(&mut self, id: window::Id) -> Option<Task<Message>> {
+        if self.windows.is_fullscreen(id) {
+            return Some(self.leave_fullscreen_task(id));
+        }
+        self.windows.is_pop_out(id).then(Task::none)
+    }
+
+    /// The clock moved on, or the user did something in window `id`: calm is judged afresh.
+    pub fn input(&mut self, id: window::Id, now: Instant) {
+        self.windows.input(id, now);
+    }
+
+    /// The clock moved on.
+    pub const fn tick(&mut self, now: Instant) {
+        self.windows.advance(now);
+    }
+
+    fn zoomable_screen(&self) -> Option<FrameTarget> {
+        let slots = slots(
+            &self.call.participants,
+            self.frames.pictures().map(|(target, _)| target),
+        );
+        self.stage.zoomable(&slots, &self.call.participants)
     }
 
     /// Closes `target`'s window, which puts the screen back on the stage.
@@ -119,21 +200,30 @@ impl CallArea {
 
     /// Closes the windows whose share ended, or all of them once the call is over.
     pub fn close_dead_windows(&mut self) -> Task<Message> {
-        let gone = if self.call.status == CallStatus::Idle {
+        let ended = if self.call.status == CallStatus::Idle {
             self.windows.clear()
         } else {
             let frames = &self.frames;
             self.windows
                 .retain_live(|target| frames.picture(target).is_some())
         };
-        Task::batch(gone.into_iter().map(window::close))
+        let windowed = ended
+            .leave_fullscreen
+            .map(|id| window::set_mode(id, window::Mode::Windowed));
+        Task::batch(ended.close.into_iter().map(window::close).chain(windowed))
     }
 
-    /// What pop-out window `id` shows, or `None` when it is not one.
+    /// What window `id` shows when a screen fills it, or `None` for any other window.
     #[must_use]
     pub fn window_view(&self, id: window::Id) -> Option<Element<'_, Message>> {
-        let target = self.windows.target_of(id)?;
-        Some(share_window::view(target, &self.stage, &self.frames))
+        let target = self.windows.shown_in(id)?;
+        Some(share_window::view(
+            id,
+            target,
+            &self.stage,
+            &self.frames,
+            &self.windows,
+        ))
     }
 
     /// The title of pop-out window `id`, or `None` when it is not one.

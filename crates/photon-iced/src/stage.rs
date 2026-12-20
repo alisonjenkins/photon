@@ -18,7 +18,7 @@ use photon_api::share_zoom::ShareZoom;
 use photon_api::{UserId, Volume};
 
 use crate::focusable_button::focusable_button;
-use crate::share_window::BRING_BACK;
+use crate::share_window::{self, BRING_BACK};
 use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
 use crate::tile::VideoTile;
 use crate::tile_chrome::{TILE_HEIGHT, TileChrome, fallback_name};
@@ -67,6 +67,9 @@ pub enum StageMsg {
     PopOut(FrameTarget),
     /// Bring this screen back from its window to the stage.
     PutBack(FrameTarget),
+    /// Take this screen's window full screen, or out of it: the main window's, when the
+    /// screen has none of its own.
+    Fullscreen(FrameTarget),
 }
 
 /// A volume for the core to apply to one person.
@@ -148,7 +151,7 @@ impl Stage {
                 None
             }
             // The windows are the call area's: it opens or closes them and tells the stage.
-            StageMsg::PopOut(_) | StageMsg::PutBack(_) => None,
+            StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
         }
     }
 
@@ -387,11 +390,24 @@ impl Stage {
         if let Slot::Video(target) = slot
             && target.track == VideoTrack::Screen
         {
-            cell = cell.push(if windows.is_popped(target) {
+            let popped = windows.is_popped(target);
+            let first = if popped {
                 focusable_button(text(BRING_BACK), StageMsg::PutBack(target.clone())).boxed()
             } else {
                 focusable_button(text("Pop out"), StageMsg::PopOut(target.clone())).boxed()
-            });
+            };
+            // A popped-out screen goes full screen in its own window.
+            let mut buttons = row![first].spacing(8);
+            if !popped {
+                buttons = buttons.push(
+                    focusable_button(
+                        text(share_window::fullscreen_label(false)),
+                        StageMsg::Fullscreen(target.clone()),
+                    )
+                    .boxed(),
+                );
+            }
+            cell = cell.push(buttons.boxed());
         }
         if let Some(target) = zoomable.filter(|target| {
             matches!(slot, Slot::Video(t) if &t == target) && !windows.is_popped(target)

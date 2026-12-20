@@ -4,7 +4,7 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use iced::{Subscription, Task, window};
+use iced::{Subscription, Task};
 use photon_api::PhotonCore;
 use photon_api::session::{Session, SignedOut};
 use photon_iced::alerts::Alerts;
@@ -171,14 +171,10 @@ where
                 || (Shell::without_session(Arc::clone(&core)), Task::none()),
                 |session| first(Arc::clone(&core), session),
             );
-            let shell = with_saved_panels(shell);
-            // A daemon opens no window of its own. The main window leaves closing to the
-            // shell, which ends the app, so the screens popped out of it can close alone.
-            let (_, open) = window::open(window::Settings {
-                exit_on_close_request: false,
-                ..window::Settings::default()
-            });
-            let task = Task::batch([task, open.discard()]);
+            let mut shell = with_saved_panels(shell);
+            // A daemon opens no window of its own.
+            let open = shell.open_main();
+            let task = Task::batch([task, open]);
             match alerts.take() {
                 Some(alerts) => (shell.with_alerts(alerts), task),
                 None => (shell, task),

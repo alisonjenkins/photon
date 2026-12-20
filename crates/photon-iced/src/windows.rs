@@ -8,8 +8,10 @@
 //! stage swaps its tile for a placeholder. The window goes when the user closes it, puts the
 //! screen back, the share ends or the call does.
 
+use iced::time::{Duration, Instant};
 use iced::window::Id;
 use photon_api::frames::FrameTarget;
+use photon_api::watch_calm::calm;
 
 /// The largest a pop-out opens, in logical pixels; the screen's shape decides which side
 /// reaches it.
@@ -22,6 +24,7 @@ const OPEN_HEIGHT: f32 = 800.0;
 pub fn open_size(width: u32, height: u32) -> (f32, f32) {
     #[allow(
         clippy::cast_precision_loss,
+        clippy::as_conversions,
         reason = "a picture side is far below 2^24"
     )]
     let aspect = width as f32 / height as f32;
@@ -47,19 +50,75 @@ pub fn window_title(name: Option<&str>) -> String {
     )
 }
 
+/// How often a full screen window checks whether the mouse has rested long enough to hide.
+pub const CALM_CHECK: Duration = Duration::from_millis(250);
+
+/// One window's full screen state, and when its pointer last moved.
+#[derive(Debug, Default, Clone, Copy)]
+struct Look {
+    fullscreen: bool,
+    last_input: Option<Instant>,
+}
+
+impl Look {
+    /// Full screen on or off. Turning it on counts as input, so the controls start in view.
+    const fn set_fullscreen(&mut self, on: bool, now: Instant) {
+        self.fullscreen = on;
+        self.last_input = Some(now);
+    }
+
+    fn rested(self, now: Instant) -> Duration {
+        self.last_input
+            .map_or(Duration::ZERO, |at| now.saturating_duration_since(at))
+    }
+
+    /// Whether the controls and the pointer are hidden: full screen, and the mouse at rest.
+    fn calm(self, now: Instant) -> bool {
+        calm(self.fullscreen, self.rested(now)).0
+    }
+}
+
 #[derive(Debug)]
 struct Popped {
     target: FrameTarget,
     id: Id,
+    look: Look,
 }
 
-/// The windows the shell has opened for screens, in the order they were popped out.
+/// The windows that ended with a share or a call.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Ended {
+    /// The pop-outs to close.
+    pub close: Vec<Id>,
+    /// The main window, when it was full screen on a share that is gone: back to windowed.
+    pub leave_fullscreen: Option<Id>,
+}
+
+/// The windows the shell has opened for screens, in the order they were popped out, and the
+/// main window's id and full screen state.
 #[derive(Debug, Default)]
 pub struct Windows {
+    main: Option<(Id, Look)>,
+    /// The screen the main window fills while it is full screen.
+    main_screen: Option<FrameTarget>,
     popped: Vec<Popped>,
+    /// The last time the shell was told of: calm is judged against it, so drawing needs no clock.
+    now: Option<Instant>,
 }
 
 impl Windows {
+    /// Records that `id` is the main window.
+    pub fn set_main(&mut self, id: Id) {
+        self.main = Some((id, Look::default()));
+        self.main_screen = None;
+    }
+
+    /// The main window, once it is open.
+    #[must_use]
+    pub fn main(&self) -> Option<Id> {
+        self.main.map(|(id, _)| id)
+    }
+
     /// Whether `target` has a window of its own.
     #[must_use]
     pub fn is_popped(&self, target: &FrameTarget) -> bool {
@@ -75,7 +134,19 @@ impl Windows {
             .map(|popped| popped.id)
     }
 
-    /// The screen window `id` shows, or `None` when `id` is not a pop-out.
+    /// The screen window `id` shows: a pop-out's own, or what the main window fills while it
+    /// is full screen. `None` for the main window the rest of the time.
+    #[must_use]
+    pub fn shown_in(&self, id: Id) -> Option<&FrameTarget> {
+        if let Some(popped) = self.popped.iter().find(|popped| popped.id == id) {
+            return Some(&popped.target);
+        }
+        self.main_screen
+            .as_ref()
+            .filter(|_| self.main() == Some(id))
+    }
+
+    /// The screen pop-out `id` shows, or `None` when `id` is not a pop-out.
     #[must_use]
     pub fn target_of(&self, id: Id) -> Option<&FrameTarget> {
         self.popped
@@ -84,13 +155,23 @@ impl Windows {
             .map(|popped| &popped.target)
     }
 
+    /// Whether `id` is one of the pop-outs.
+    #[must_use]
+    pub fn is_pop_out(&self, id: Id) -> bool {
+        self.popped.iter().any(|popped| popped.id == id)
+    }
+
     /// Records that window `id` shows `target`. False, and nothing recorded, when `target`
     /// already has a window.
     pub fn pop_out(&mut self, target: FrameTarget, id: Id) -> bool {
         if self.is_popped(&target) {
             return false;
         }
-        self.popped.push(Popped { target, id });
+        self.popped.push(Popped {
+            target,
+            id,
+            look: Look::default(),
+        });
         true
     }
 
@@ -109,22 +190,141 @@ impl Windows {
         Some(self.popped.remove(at).id)
     }
 
-    /// Forgets every window whose screen is no longer `live`: the ids to close.
-    pub fn retain_live(&mut self, live: impl Fn(&FrameTarget) -> bool) -> Vec<Id> {
-        let mut gone = Vec::new();
+    /// Forgets every window whose screen is no longer `live`, and ends the main window's
+    /// full screen when its screen is not.
+    pub fn retain_live(&mut self, live: impl Fn(&FrameTarget) -> bool) -> Ended {
+        let mut ended = Ended::default();
         self.popped.retain(|popped| {
             let keep = live(&popped.target);
             if !keep {
-                gone.push(popped.id);
+                ended.close.push(popped.id);
             }
             keep
         });
-        gone
+        if self
+            .main_screen
+            .as_ref()
+            .is_some_and(|screen| !live(screen))
+        {
+            ended.leave_fullscreen = self.end_main_fullscreen();
+        }
+        ended
     }
 
-    /// Forgets every window: the ids to close.
-    pub fn clear(&mut self) -> Vec<Id> {
-        self.popped.drain(..).map(|popped| popped.id).collect()
+    /// Forgets every window and ends the main window's full screen.
+    pub fn clear(&mut self) -> Ended {
+        Ended {
+            close: self.popped.drain(..).map(|popped| popped.id).collect(),
+            leave_fullscreen: self.end_main_fullscreen(),
+        }
+    }
+
+    /// Ends the main window's full screen: its id, if it was in it.
+    pub fn end_main_fullscreen(&mut self) -> Option<Id> {
+        self.main_screen = None;
+        match &mut self.main {
+            Some((id, look)) if look.fullscreen => {
+                look.fullscreen = false;
+                Some(*id)
+            }
+            _ => None,
+        }
+    }
+
+    fn look_mut(&mut self, id: Id) -> Option<&mut Look> {
+        if let Some((main, look)) = &mut self.main
+            && *main == id
+        {
+            return Some(look);
+        }
+        self.popped
+            .iter_mut()
+            .find(|popped| popped.id == id)
+            .map(|popped| &mut popped.look)
+    }
+
+    fn looks(&self) -> impl Iterator<Item = (Id, Look)> {
+        self.main
+            .into_iter()
+            .chain(self.popped.iter().map(|popped| (popped.id, popped.look)))
+    }
+
+    /// Whether window `id` is full screen.
+    #[must_use]
+    pub fn is_fullscreen(&self, id: Id) -> bool {
+        self.looks()
+            .any(|(window, look)| window == id && look.fullscreen)
+    }
+
+    /// Whether any window is full screen.
+    #[must_use]
+    pub fn any_fullscreen(&self) -> bool {
+        self.looks().any(|(_, look)| look.fullscreen)
+    }
+
+    /// Flips the window showing `target` in or out of full screen: the window and whether it
+    /// is now full screen. A screen without a pop-out is shown by the main window, which then
+    /// fills with it. `None` when the main window is not open.
+    pub fn toggle_fullscreen(&mut self, target: &FrameTarget, now: Instant) -> Option<(Id, bool)> {
+        self.now = Some(now);
+        let id = match self.id_of(target) {
+            Some(id) => id,
+            None => self.main()?,
+        };
+        let on = !self.is_fullscreen(id);
+        if self.is_pop_out(id) {
+            self.look_mut(id)?.set_fullscreen(on, now);
+        } else if on {
+            self.look_mut(id)?.set_fullscreen(true, now);
+            self.main_screen = Some(target.clone());
+        } else {
+            self.end_main_fullscreen();
+        }
+        Some((id, on))
+    }
+
+    /// Takes window `id` out of full screen. False when it was not in it.
+    pub fn leave_fullscreen(&mut self, id: Id, now: Instant) -> bool {
+        if self.main() == Some(id) {
+            return self.end_main_fullscreen().is_some();
+        }
+        match self.look_mut(id) {
+            Some(look) if look.fullscreen => {
+                look.set_fullscreen(false, now);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Records input in window `id` at `now`: its controls and pointer come back.
+    pub fn input(&mut self, id: Id, now: Instant) {
+        if let Some(look) = self.look_mut(id) {
+            look.last_input = Some(now);
+        }
+        self.now = Some(now);
+    }
+
+    /// Moves the clock calm is judged by on to `now`.
+    pub const fn advance(&mut self, now: Instant) {
+        self.now = Some(now);
+    }
+
+    /// Whether window `id` is full screen with its mouse at rest, so it hides its controls
+    /// and the pointer.
+    #[must_use]
+    pub fn is_calm(&self, id: Id) -> bool {
+        let now = self.now.unwrap_or_else(Instant::now);
+        self.looks()
+            .any(|(window, look)| window == id && look.calm(now))
+    }
+
+    /// Whether some full screen window has yet to go calm, so the clock needs to tick.
+    #[must_use]
+    pub fn waiting_for_calm(&self) -> bool {
+        let now = self.now.unwrap_or_else(Instant::now);
+        self.looks()
+            .any(|(_, look)| look.fullscreen && !look.calm(now))
     }
 }
 
@@ -179,8 +379,8 @@ mod tests {
         let (alice, bob) = (Id::unique(), Id::unique());
         windows.pop_out(screen("alice"), alice);
         windows.pop_out(screen("bob"), bob);
-        let gone = windows.retain_live(|target| target == &screen("bob"));
-        assert_eq!(gone, [alice]);
+        let ended = windows.retain_live(|target| target == &screen("bob"));
+        assert_eq!(ended.close, [alice]);
         assert!(windows.is_popped(&screen("bob")));
         assert!(!windows.is_popped(&screen("alice")));
     }
@@ -191,9 +391,106 @@ mod tests {
         let (alice, bob) = (Id::unique(), Id::unique());
         windows.pop_out(screen("alice"), alice);
         windows.pop_out(screen("bob"), bob);
-        assert_eq!(windows.clear(), [alice, bob]);
+        assert_eq!(windows.clear().close, [alice, bob]);
         assert!(!windows.is_popped(&screen("alice")));
-        assert!(windows.clear().is_empty());
+        assert_eq!(windows.clear(), Ended::default());
+    }
+
+    #[allow(clippy::arithmetic_side_effects, reason = "a test clock")]
+    fn at(seconds: u64, base: Instant) -> Instant {
+        base + Duration::from_secs(seconds)
+    }
+
+    #[test]
+    fn a_pop_out_goes_full_screen_and_back_on_its_own() {
+        let (mut windows, now, id) = (Windows::default(), Instant::now(), Id::unique());
+        let mut windows = {
+            windows.pop_out(screen("alice"), id);
+            windows
+        };
+        assert_eq!(
+            windows.toggle_fullscreen(&screen("alice"), now),
+            Some((id, true))
+        );
+        assert!(windows.is_fullscreen(id));
+        assert_eq!(
+            windows.toggle_fullscreen(&screen("alice"), now),
+            Some((id, false))
+        );
+        assert!(!windows.any_fullscreen());
+    }
+
+    #[test]
+    fn a_screen_without_a_window_fills_the_main_window() {
+        let (mut windows, now, main) = (Windows::default(), Instant::now(), Id::unique());
+        windows.set_main(main);
+        assert_eq!(windows.shown_in(main), None);
+
+        assert_eq!(
+            windows.toggle_fullscreen(&screen("alice"), now),
+            Some((main, true))
+        );
+        assert_eq!(windows.shown_in(main), Some(&screen("alice")));
+
+        assert_eq!(
+            windows.toggle_fullscreen(&screen("alice"), now),
+            Some((main, false))
+        );
+        assert_eq!(windows.shown_in(main), None);
+    }
+
+    #[test]
+    fn full_screen_needs_an_open_main_window() {
+        let mut windows = Windows::default();
+        assert_eq!(
+            windows.toggle_fullscreen(&screen("alice"), Instant::now()),
+            None
+        );
+    }
+
+    #[test]
+    fn escape_leaves_full_screen_once() {
+        let (mut windows, now, id) = (Windows::default(), Instant::now(), Id::unique());
+        windows.pop_out(screen("alice"), id);
+        windows.toggle_fullscreen(&screen("alice"), now);
+
+        assert!(windows.leave_fullscreen(id, now));
+        assert!(!windows.leave_fullscreen(id, now), "nothing left to leave");
+        assert!(!windows.leave_fullscreen(Id::unique(), now));
+    }
+
+    #[test]
+    fn the_main_window_leaves_full_screen_when_its_screen_ends_or_the_call_does() {
+        let (mut windows, now, main) = (Windows::default(), Instant::now(), Id::unique());
+        windows.set_main(main);
+        windows.toggle_fullscreen(&screen("alice"), now);
+        assert_eq!(windows.retain_live(|_| true), Ended::default());
+
+        let ended = windows.retain_live(|target| target != &screen("alice"));
+        assert_eq!(ended.leave_fullscreen, Some(main));
+        assert!(!windows.is_fullscreen(main));
+
+        windows.toggle_fullscreen(&screen("alice"), now);
+        assert_eq!(windows.clear().leave_fullscreen, Some(main));
+    }
+
+    #[test]
+    fn a_full_screen_window_goes_calm_when_the_mouse_rests_and_input_brings_it_back() {
+        let (mut windows, now, id) = (Windows::default(), Instant::now(), Id::unique());
+        windows.pop_out(screen("alice"), id);
+        assert!(!windows.is_calm(id), "windowed never hides");
+
+        windows.toggle_fullscreen(&screen("alice"), now);
+        assert!(windows.waiting_for_calm());
+        windows.advance(at(1, now));
+        assert!(!windows.is_calm(id));
+        windows.advance(at(3, now));
+        assert!(windows.is_calm(id));
+        assert!(!windows.waiting_for_calm());
+
+        windows.input(id, at(4, now));
+        assert!(!windows.is_calm(id));
+        assert!(windows.waiting_for_calm());
     }
 
     #[test]

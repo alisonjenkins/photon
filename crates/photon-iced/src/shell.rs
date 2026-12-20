@@ -10,13 +10,13 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::PoisonError;
-use std::time::Instant;
 
 use elementium_platform::ui_wake;
 use iced::Element;
 use iced::Subscription;
 use iced::Task;
 use iced::Widget as _;
+use iced::time::Instant;
 use iced::widget::column;
 use iced::widget::text;
 use iced::window;
@@ -50,7 +50,6 @@ use photon_api::vault::VaultSlot;
 use crate::IcedFrontend;
 use crate::alerts::Alerts;
 use crate::call_bar::CallBarMsg;
-use crate::cards;
 use crate::cards::CardsMsg;
 use crate::composer;
 use crate::composer::ComposerMsg;
@@ -81,11 +80,14 @@ use crate::timeline::TimelineRequest;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 
+mod fullscreen;
 mod members;
 mod pop_out;
 mod refresh;
 mod zoom;
 
+pub use fullscreen::input_event;
+pub use fullscreen::window_key;
 use refresh::Shown;
 use zoom::zoom_key_pressed;
 
@@ -129,12 +131,18 @@ pub enum Message {
     Done,
     /// Something on the encryption panel, or a core call it made that ended.
     Encryption(EncryptionMsg),
+    /// Escape in a window: leaves full screen, or else is any other Escape.
+    Escape(window::Id),
     /// Tab: move keyboard focus to the next text field.
     FocusNext,
     /// Shift+Tab: move keyboard focus to the previous text field.
     FocusPrevious,
+    /// F11 in a window: its screen goes full screen, or leaves it.
+    Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
+    /// The mouse or a key moved in a window, at this time: its hidden controls come back.
+    Input(window::Id, Instant),
     /// An invite answer ended, or could not.
     InviteAnswered(Result<(), RoomsFailure>),
     /// The member list's read ended; the core has published what it found.
@@ -179,6 +187,8 @@ pub enum Message {
     SubmitSignIn,
     /// Sign in through the homeserver's single sign-on, in the user's browser.
     SubmitSso,
+    /// The clock moved on, to find out whether the mouse has rested long enough to hide.
+    Tick(Instant),
     /// Something in the timeline.
     Timeline(TimelineMsg),
     /// A reaction or delete asked for ended, done or not; `failed` is the line to show if
@@ -447,9 +457,12 @@ impl<C: PhotonCore> Shell<C> {
             Message::DialogDone(result) => self.dialog_done(result),
             Message::Done => Task::none(),
             Message::Encryption(message) => self.encryption(message),
+            Message::Escape(id) => self.escape(id),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
+            Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
+            Message::Input(id, at) => self.input(id, at),
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
@@ -472,6 +485,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Stage(message) => self.stage(message),
             Message::SubmitSignIn => self.submit_sign_in(),
             Message::SubmitSso => self.submit_sso(),
+            Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::WindowClosed(id) => self.window_closed(id),
@@ -1083,8 +1097,9 @@ impl<C: PhotonCore> Shell<C> {
     /// Hand a stage message to the call area, and play any volume it chose.
     fn stage(&mut self, message: StageMsg) -> Task<Message> {
         match message {
-            StageMsg::PopOut(target) => return self.gui.call_area().pop_out(target),
+            StageMsg::PopOut(target) => return self.gui.call_area().pop_out(&target),
             StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
+            StageMsg::Fullscreen(target) => return self.gui.call_area().fullscreen(&target),
             _ => {}
         }
         if let Some(change) = self.gui.call_area().stage_update(message) {
@@ -1422,13 +1437,14 @@ impl<C: PhotonCore> Shell<C> {
         Subscription::batch([
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
-            iced::keyboard::listen().filter_map(cards::escape_key),
+            iced::event::listen_with(window_key),
             iced::keyboard::listen().filter_map(panels::toggle_key),
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
             iced::keyboard::listen().filter_map(zoom_key),
             window::close_requests().map(Message::CloseRequested),
             window::close_events().map(Message::WindowClosed),
+            self.calm_subscription(),
         ])
     }
 
