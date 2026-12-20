@@ -5,12 +5,16 @@
 // size, converted here with BT.601 full range: the same coefficients as Bevy's tile shader
 // and `elementium_codec::i420_to_rgba`. Textures hold sRGB-encoded values; when the target
 // is an sRGB format the result is decoded to linear, so the blend unit encodes it back.
+// GPU pictures (`mode == 2`) are one Rgba8UnormSrgb texture at binding 1, converted from
+// NV12 on the GPU; sampling decodes it to linear, so a non-sRGB target encodes it again.
 
 struct Tile {
     // The picture's size inside the tile, from 0 to 1 on each side.
     scale: vec2<f32>,
     mode: u32,
     srgb_target: u32,
+    // The part of the picture shown over the whole tile: left, top, width, height, from 0 to 1.
+    view: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> tile: Tile;
@@ -30,7 +34,7 @@ fn vertex(@builtin(vertex_index) index: u32) -> VertexOutput {
     let corner = vec2<f32>(f32(index & 1u), f32((index >> 1u) & 1u));
     var out: VertexOutput;
     out.position = vec4<f32>((corner * 2.0 - 1.0) * vec2<f32>(1.0, -1.0) * tile.scale, 0.0, 1.0);
-    out.uv = corner;
+    out.uv = tile.view.xy + corner * tile.view.zw;
     return out;
 }
 
@@ -50,9 +54,22 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(high, low, c <= vec3<f32>(0.04045));
 }
 
+fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
+    let low = c * 12.92;
+    let high = 1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);
+    return select(high, low, c <= vec3<f32>(0.0031308));
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var rgb: vec3<f32>;
+    if tile.mode == 2u {
+        rgb = textureSample(plane0, pixels, in.uv).rgb;
+        if tile.srgb_target == 0u {
+            rgb = linear_to_srgb(rgb);
+        }
+        return vec4<f32>(rgb, 1.0);
+    }
     if tile.mode == 0u {
         rgb = textureSample(plane0, pixels, in.uv).rgb;
     } else {

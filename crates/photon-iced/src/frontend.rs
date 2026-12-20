@@ -2,15 +2,34 @@
 //!
 //! Each spike task replaces one area's `Unsupported<NotYetBuilt>` here with the real view.
 
+// One item per `use` line, not brace groups: rustfmt re-wraps a whole group when one name
+// is added, so two lanes adding imports here used to collide. Add a line in sorted order.
+use std::sync::Arc;
+
 use iced::Element;
+use iced::Widget as _;
 use iced::widget::column;
-use photon_api::actions::{ControlId, UserAction, WayIn};
-use photon_api::frontend::{
-    CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView, ProfileView,
-    RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
-};
+use photon_api::Frontend;
+use photon_api::RoomId;
+use photon_api::actions::ControlId;
+use photon_api::actions::UserAction;
+use photon_api::actions::WayIn;
+use photon_api::frontend::CallView;
+use photon_api::frontend::ComposerView;
+use photon_api::frontend::EncryptionView;
+use photon_api::frontend::KeymapView;
+use photon_api::frontend::MembersView;
+use photon_api::frontend::NotYetBuilt;
+use photon_api::frontend::NotificationView;
+use photon_api::frontend::ProfileView;
+use photon_api::frontend::RoomListView;
+use photon_api::frontend::ScreenShareView;
+use photon_api::frontend::SettingsView;
+use photon_api::frontend::SignInView;
+use photon_api::frontend::TimelineView;
+use photon_api::frontend::Unsupported;
+use photon_api::navigation::NavVm;
 use photon_api::strings::StringsApi;
-use photon_api::{Frontend, RoomId};
 
 use crate::alerts::NoticesArea;
 use crate::banner::BannerArea;
@@ -21,8 +40,11 @@ use crate::composer::ComposerArea;
 use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
 use crate::encryption::EncryptionArea;
-use crate::layout::{self, Areas};
+use crate::layout;
+use crate::layout::Areas;
+use crate::members::MembersArea;
 use crate::mentions::MentionPicker;
+use crate::panels::PanelsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
@@ -36,27 +58,33 @@ use crate::timeline::TimelineArea;
 type Unbuilt = Unsupported<NotYetBuilt>;
 
 /// The iced GUI: the latest view-model of every area it draws, for `view()` to render.
+///
+/// Fields stay in alphabetical order (clippy checks it), as do their lines in `new`. They are
+/// `pub(crate)` so a new area's shell code reaches its field directly: add no accessor.
 #[derive(Debug)]
+#[deny(clippy::arbitrary_source_item_ordering)]
 pub struct IcedFrontend {
-    banner: BannerArea,
-    sign_in: SignInArea,
-    rail: RailArea,
-    room_list: RoomListArea,
-    timeline: TimelineArea,
-    composer: ComposerArea,
-    encryption: EncryptionArea,
-    call: CallArea,
-    screen_share: Unbuilt,
-    settings: SettingsArea,
-    dialogs: DialogsArea,
-    devices: DevicePickerArea,
-    notifications: NoticesArea,
-    /// The room on screen, whose call presence and Join button the call area shows.
-    open_room: Option<RoomId>,
-    keymap: Unbuilt,
-    profile: ProfileArea,
+    pub(crate) banner: BannerArea,
+    pub(crate) call: CallArea,
+    pub(crate) composer: ComposerArea,
+    pub(crate) devices: DevicePickerArea,
+    pub(crate) dialogs: DialogsArea,
+    pub(crate) encryption: EncryptionArea,
+    pub(crate) keymap: Unbuilt,
+    pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
-    mentions: MentionPicker,
+    pub(crate) mentions: MentionPicker,
+    pub(crate) notifications: NoticesArea,
+    /// The room on screen, whose call presence and Join button the call area shows.
+    pub(crate) open_room: Option<RoomId>,
+    pub(crate) panels: PanelsArea,
+    pub(crate) profile: ProfileArea,
+    pub(crate) rail: RailArea,
+    pub(crate) room_list: RoomListArea,
+    pub(crate) screen_share: Unbuilt,
+    pub(crate) settings: SettingsArea,
+    pub(crate) sign_in: SignInArea,
+    pub(crate) timeline: TimelineArea,
 }
 
 impl IcedFrontend {
@@ -65,22 +93,24 @@ impl IcedFrontend {
     pub fn new<S: StringsApi>() -> Self {
         Self {
             banner: BannerArea::default(),
-            sign_in: SignInArea::default(),
-            rail: RailArea,
-            room_list: RoomListArea::default(),
-            timeline: TimelineArea::default(),
-            composer: ComposerArea::default(),
-            encryption: EncryptionArea::new(S::text),
             call: CallArea::default(),
+            composer: ComposerArea::default(),
+            devices: DevicePickerArea::default(),
+            dialogs: DialogsArea::default(),
+            encryption: EncryptionArea::new(S::text),
+            keymap: Unbuilt::default(),
+            members: MembersArea::default(),
+            mentions: MentionPicker::default(),
+            notifications: NoticesArea,
+            open_room: None,
+            panels: PanelsArea::default(),
+            profile: ProfileArea::default(),
+            rail: RailArea::default(),
+            room_list: RoomListArea::new(S::text),
             screen_share: Unbuilt::default(),
             settings: SettingsArea::default(),
-            dialogs: DialogsArea::default(),
-            devices: DevicePickerArea::default(),
-            notifications: NoticesArea,
-            keymap: Unbuilt::default(),
-            profile: ProfileArea::default(),
-            mentions: MentionPicker::default(),
-            open_room: None,
+            sign_in: SignInArea::default(),
+            timeline: TimelineArea::default(),
         }
     }
 
@@ -129,6 +159,10 @@ impl IcedFrontend {
                 "Profile",
                 <<Self as Frontend>::Profile as ProfileView>::SUPPORTED,
             ),
+            (
+                "Members",
+                <<Self as Frontend>::Members as MembersView>::SUPPORTED,
+            ),
         ]
         .into_iter()
         .filter(|(_, built)| !built)
@@ -147,8 +181,12 @@ impl IcedFrontend {
             rooms: self.room_list.view(),
             // The mention list sits between the timeline and the composer it fills.
             timeline: column![self.open_room()]
-                .push(self.mentions.view().map(|list| list.map(Message::Mention)))
-                .into(),
+                .extend(
+                    self.mentions
+                        .view()
+                        .map(|list| list.map(Message::Mention).boxed()),
+                )
+                .boxed(),
             composer: self.composer_unless_invited(),
             stage: column![
                 share::view(self.call.vm()),
@@ -156,9 +194,10 @@ impl IcedFrontend {
                 call_bar::view(self.call.vm(), self.call_room()),
             ]
             .spacing(8)
-            .into(),
+            .boxed(),
+            placed: self.panels.place(self.call.held()),
             settings: if card.is_some() {
-                iced::widget::Space::new().into()
+                iced::widget::Space::new().boxed()
             } else {
                 self.settings.view()
             },
@@ -179,8 +218,15 @@ impl IcedFrontend {
         }
         self.profile
             .view()
+            .or_else(|| self.members.view())
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
+    }
+
+    /// The member list, for the shell to close.
+    #[must_use]
+    pub const fn members_area(&self) -> &MembersArea {
+        &self.members
     }
 
     /// The profile card, for the shell to close.
@@ -219,7 +265,7 @@ impl IcedFrontend {
 
     fn composer_unless_invited(&self) -> Element<'_, Message> {
         if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
-            return iced::widget::Space::new().into();
+            return iced::widget::Space::new().boxed();
         }
         self.composer.view()
     }
@@ -244,6 +290,12 @@ impl IcedFrontend {
     #[must_use]
     pub const fn room_list_area(&self) -> &RoomListArea {
         &self.room_list
+    }
+
+    /// Show the rail and the slice of the list it picks, to the rail and the room list.
+    pub fn show_nav(&mut self, nav: &Arc<NavVm>) {
+        self.rail.show_nav(Arc::clone(nav));
+        self.room_list.show_nav(Arc::clone(nav));
     }
 
     /// Show the call presence of `room`, the room now on screen.
@@ -287,6 +339,23 @@ impl IcedFrontend {
         &mut self.call
     }
 
+    /// The panel sizes and the rooms drawer, for their own messages.
+    pub const fn panels_area(&mut self) -> &mut PanelsArea {
+        &mut self.panels
+    }
+
+    /// The panel sizes and the rooms drawer.
+    #[must_use]
+    pub const fn panels(&self) -> &PanelsArea {
+        &self.panels
+    }
+
+    /// Apply a panels message, with the call as it stands.
+    pub fn panels_update(&mut self, message: crate::panels::PanelMsg) {
+        let held = self.call.held();
+        self.panels.update(message, held);
+    }
+
     /// The sign-in area, for the form's own messages.
     pub const fn sign_in_area(&mut self) -> &mut SignInArea {
         &mut self.sign_in
@@ -305,6 +374,7 @@ impl Frontend for IcedFrontend {
     type Notifications = NoticesArea;
     type Keymap = Unbuilt;
     type Profile = ProfileArea;
+    type Members = MembersArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -350,6 +420,10 @@ impl Frontend for IcedFrontend {
         &mut self.profile
     }
 
+    fn members(&mut self) -> &mut Self::Members {
+        &mut self.members
+    }
+
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
     #[deny(clippy::wildcard_enum_match_arm)]
     fn way_in(action: UserAction) -> WayIn {
@@ -359,6 +433,11 @@ impl Frontend for IcedFrontend {
             UserAction::SignInSso => control("sign_in.sso"),
             UserAction::CancelSignIn => control("sign_in.cancel"),
             UserAction::OpenRoom => control("room_list.row"),
+            UserAction::PickSpace => control("rail.entry"),
+            UserAction::CreateRoom => control("room_list.new_room"),
+            UserAction::StartDm => control("room_list.start_chat"),
+            UserAction::AcceptInvite => control("invite.accept"),
+            UserAction::DeclineInvite => control("invite.decline"),
             // Typing and Enter, both in the composer's field.
             UserAction::EditDraft | UserAction::Send => control("composer.field"),
             // A reaction chip, or a quick reaction in the message's action bar.
@@ -371,6 +450,8 @@ impl Frontend for IcedFrontend {
             UserAction::Delete => control("timeline.delete"),
             // A message's "N replies", which opens its thread.
             UserAction::OpenThread => control("timeline.thread"),
+            // The button above the timeline: hides or shows the list, or opens the drawer.
+            UserAction::ToggleRoomList => control("room_list.toggle"),
             UserAction::OpenSettings => control("settings.open"),
             UserAction::EditSetting => control("settings.row"),
             UserAction::JoinOrLeaveCall => control("call_bar.join_leave"),
@@ -378,6 +459,7 @@ impl Frontend for IcedFrontend {
             UserAction::ToggleCamera => control("call_bar.camera"),
             UserAction::PickDevice => control("call_bar.devices"),
             UserAction::ToggleScreenShare => control("call_bar.screen_share"),
+            UserAction::ToggleObsShare => control("call_bar.obs_share"),
             UserAction::NextShareAudio => control("call_bar.share_audio"),
             UserAction::FollowActiveTab => control("call_bar.follow_tab"),
             UserAction::StartVerification => control("encryption.start_verification"),
@@ -391,11 +473,6 @@ impl Frontend for IcedFrontend {
             | UserAction::NextUnreadRoom
             | UserAction::PreviousUnreadRoom
             | UserAction::OpenSwitcher
-            | UserAction::ToggleRoomList
-            | UserAction::CreateRoom
-            | UserAction::StartDm
-            | UserAction::AcceptInvite
-            | UserAction::DeclineInvite
             | UserAction::PickMention
             | UserAction::AttachFile
             | UserAction::PastePicture
@@ -404,9 +481,9 @@ impl Frontend for IcedFrontend {
             | UserAction::CopyPermalink
             | UserAction::OpenLink
             | UserAction::LoadOlder
-            | UserAction::ToggleObsShare
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
+            | UserAction::ToggleMemberList
             | UserAction::SaveDiagnostics
             | UserAction::ShowShortcuts => WayIn::declined::<NotYetBuilt>(),
         }
@@ -433,6 +510,12 @@ mod tests {
                 "SignInSso",
                 "CancelSignIn",
                 "OpenRoom",
+                "PickSpace",
+                "ToggleRoomList",
+                "CreateRoom",
+                "StartDm",
+                "AcceptInvite",
+                "DeclineInvite",
                 "EditDraft",
                 "Send",
                 "Reply",
@@ -445,6 +528,7 @@ mod tests {
                 "ToggleCamera",
                 "PickDevice",
                 "ToggleScreenShare",
+                "ToggleObsShare",
                 "NextShareAudio",
                 "FollowActiveTab",
                 "OpenProfile",

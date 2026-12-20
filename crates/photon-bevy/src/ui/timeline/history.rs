@@ -54,6 +54,7 @@ mod tests {
             kind: super::super::RowKind::Message,
             mentions_me: false,
             first_unread: false,
+            links: Vec::new(),
         }
     }
 

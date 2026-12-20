@@ -527,6 +527,7 @@ fn general_members() -> Vec<RoomMember> {
     ]
     .into_iter()
     .map(|(user_id, name)| RoomMember {
+        power_level: 0,
         user_id: user_id.to_owned(),
         display_name: name.map(ToOwned::to_owned),
         // Grace has a picture, as in the timeline; the others keep their initials.

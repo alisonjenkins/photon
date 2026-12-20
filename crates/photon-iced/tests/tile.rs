@@ -9,11 +9,14 @@
 
 use std::sync::Arc;
 
+use iced::advanced::renderer::Scale;
 use iced::wgpu;
 use iced::widget::shader::{Pipeline, Primitive, Viewport};
 use iced::{Rectangle, Size};
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::ids::{DeviceId, UserId};
+use photon_api::share_zoom::{Point, View};
+use photon_iced::gpu::GpuSlot;
 use photon_iced::tile::{SHADER, TilePipeline, TilePrimitive, fit};
 use photon_iced::video::{Picture, PictureFormat};
 
@@ -92,6 +95,66 @@ fn an_i420_picture_is_converted_with_bt601_full_range() {
     }
 }
 
+#[test]
+fn a_tile_whose_picture_changes_size_draws_the_new_picture() {
+    let Some(gpu) = Gpu::new() else { return };
+    let mut pipeline = TilePipeline::new(&gpu.device, &gpu.queue, TARGET_FORMAT);
+    let small = rgba(2, [200, 40, 90, 255], 1);
+    let large = rgba(4, [30, 160, 220, 255], 2);
+
+    assert_eq!(
+        gpu.draw_with(&mut pipeline, &small, View::WHOLE),
+        [200, 40, 90, 255]
+    );
+    assert_eq!(
+        gpu.draw_with(&mut pipeline, &large, View::WHOLE),
+        [30, 160, 220, 255],
+        "the tile kept textures of the old size"
+    );
+}
+
+/// A `side` x `side` RGBA picture of one colour.
+fn rgba(side: u32, pixel: [u8; 4], generation: u64) -> Picture {
+    let texels = usize::try_from(side.pow(2)).expect("small picture");
+    Picture {
+        format: PictureFormat::Rgba,
+        width: side,
+        height: side,
+        planes: vec![pixel.repeat(texels)],
+        generation,
+    }
+}
+
+#[test]
+fn a_zoomed_tile_draws_only_the_part_of_the_picture_in_view() {
+    let Some(gpu) = Gpu::new() else { return };
+    let corners = [
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [0, 0, 255, 255],
+        [9, 99, 199, 255],
+    ];
+    let picture = Picture {
+        format: PictureFormat::Rgba,
+        width: 2,
+        height: 2,
+        planes: vec![corners.concat()],
+        generation: 1,
+    };
+    let bottom_right = View {
+        min: Point::MIDDLE,
+        max: Point::ONE,
+    };
+
+    let drawn = gpu.draw_view(&picture, bottom_right);
+
+    assert_eq!(
+        drawn,
+        [9, 99, 199, 255],
+        "centre of the bottom right quarter"
+    );
+}
+
 fn assert_fits(got: [f32; 2], want: [f32; 2]) {
     let close = got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-6);
     assert!(close, "fitted {got:?}, expected {want:?}");
@@ -124,7 +187,7 @@ struct Gpu {
 
 impl Gpu {
     fn new() -> Option<Self> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = pollster_block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::LowPower,
             ..Default::default()
@@ -141,6 +204,17 @@ impl Gpu {
 
     /// Draw `picture` in an `SIDE` x `SIDE` tile and read back its centre pixel.
     fn draw(&self, picture: &Picture) -> [u8; 4] {
+        self.draw_view(picture, View::WHOLE)
+    }
+
+    /// Like [`Self::draw`], showing only `part` of the picture.
+    fn draw_view(&self, picture: &Picture, part: View) -> [u8; 4] {
+        let mut pipeline = TilePipeline::new(&self.device, &self.queue, TARGET_FORMAT);
+        self.draw_with(&mut pipeline, picture, part)
+    }
+
+    /// [`Self::draw`] with a pipeline kept between draws, as iced keeps it between frames.
+    fn draw_with(&self, pipeline: &mut TilePipeline, picture: &Picture, part: View) -> [u8; 4] {
         let size = wgpu::Extent3d {
             width: SIDE,
             height: SIDE,
@@ -157,12 +231,12 @@ impl Gpu {
             view_formats: &[],
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut pipeline = TilePipeline::new(&self.device, &self.queue, TARGET_FORMAT);
-        let primitive = TilePrimitive::new(camera(), Arc::new(picture.clone()));
+        let primitive = TilePrimitive::new(camera(), Arc::new(picture.clone()), GpuSlot::default())
+            .with_view(part);
         let edge = f32::from(u8::try_from(SIDE).expect("small tile"));
         let bounds = Rectangle::new(iced::Point::ORIGIN, Size::new(edge, edge));
-        let viewport = Viewport::with_physical_size(Size::new(SIDE, SIDE), 1.0);
-        primitive.prepare(&mut pipeline, &self.device, &self.queue, &bounds, &viewport);
+        let viewport = Viewport::with_physical_size(Size::new(SIDE, SIDE), Scale::default());
+        primitive.prepare(pipeline, &self.device, &self.queue, &bounds, &viewport);
 
         let mut encoder = self
             .device
@@ -182,11 +256,9 @@ impl Gpu {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
-            assert!(
-                primitive.draw(&pipeline, &mut pass),
-                "the tile drew nothing"
-            );
+            assert!(primitive.draw(pipeline, &mut pass), "the tile drew nothing");
         }
         let read = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tile test read-back"),
@@ -213,7 +285,10 @@ impl Gpu {
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("wait for the tile to draw");
-        let bytes = read.slice(..).get_mapped_range();
+        let bytes = read
+            .slice(..)
+            .get_mapped_range()
+            .expect("read the mapped read-back buffer");
         let centre = usize::try_from(READ_ROW * (SIDE / 2) + 4 * (SIDE / 2)).expect("small");
         bytes
             .get(centre..)

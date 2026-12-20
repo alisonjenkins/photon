@@ -4,6 +4,8 @@
 //! Do Not Disturb is MSC3026 busy presence, sent only when the homeserver says it has it
 //! (`org.matrix.msc3026.busy_presence` in `/versions`); elsewhere it falls back to online.
 
+use matrix_sdk::ruma::UserId;
+use matrix_sdk::ruma::api::client::presence::get_presence;
 use matrix_sdk::ruma::presence::PresenceState;
 
 use crate::SignedIn;
@@ -37,11 +39,68 @@ impl OwnPresence {
     }
 }
 
-/// Why the presence was not set.
+/// Someone's presence as their server reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SeenPresence {
+    Online,
+    /// Away, or idle.
+    Unavailable,
+    /// Do Not Disturb (MSC3026).
+    Busy,
+    Offline,
+}
+
+impl SeenPresence {
+    /// Read a presence state; one this does not know reads as offline.
+    #[must_use]
+    pub fn of(state: &str) -> Self {
+        match state {
+            "online" => Self::Online,
+            "unavailable" => Self::Unavailable,
+            BUSY_PRESENCE => Self::Busy,
+            _ => Self::Offline,
+        }
+    }
+}
+
+/// Why a presence was not set or read.
 #[derive(Debug, thiserror::Error)]
 pub enum PresenceError {
     #[error("the presence could not be set")]
     Set(#[source] matrix_sdk::Error),
+    #[error("{user_id} is not a Matrix user id")]
+    InvalidUserId { user_id: String },
+    #[error("the presence could not be read")]
+    Fetch(#[source] matrix_sdk::Error),
+}
+
+/// `user_id`'s presence, asked of the server once (sliding sync carries none).
+///
+/// # Errors
+/// [`PresenceError::InvalidUserId`] for text that is not a user id;
+/// [`PresenceError::Fetch`] when the server refuses (presence off, or not shared) or cannot be
+/// asked.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "presence.fetch", skip_all, fields(session_id = %signed_in.session_id))]
+pub async fn fetch_presence(
+    signed_in: &SignedIn,
+    user_id: &str,
+) -> Result<SeenPresence, PresenceError> {
+    let user = UserId::parse(user_id).map_err(|_| PresenceError::InvalidUserId {
+        user_id: user_id.to_owned(),
+    })?;
+    let response = signed_in
+        .client
+        .send(get_presence::v3::Request::new(user))
+        .await
+        .map_err(|error| PresenceError::Fetch(error.into()))?;
+    Ok(SeenPresence::of(response.presence.as_str()))
 }
 
 /// What `wanted` becomes on a server with or without busy presence.
@@ -105,6 +164,15 @@ mod tests {
             presence_to_send(OwnPresence::Offline, false),
             OwnPresence::Offline
         );
+    }
+
+    #[test]
+    fn presence_states_read_with_busy_and_unknown_ones_as_offline() {
+        assert_eq!(SeenPresence::of("online"), SeenPresence::Online);
+        assert_eq!(SeenPresence::of("unavailable"), SeenPresence::Unavailable);
+        assert_eq!(SeenPresence::of(BUSY_PRESENCE), SeenPresence::Busy);
+        assert_eq!(SeenPresence::of("offline"), SeenPresence::Offline);
+        assert_eq!(SeenPresence::of("dancing"), SeenPresence::Offline);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! the user's own share sends, and why a share is not live (parity rows 67 and 71).
 
 use iced::Element;
+use iced::Widget as _;
 use iced::widget::{column, container, row, text};
 use photon_api::UserId;
 use photon_api::calls::CallVm;
@@ -26,12 +27,12 @@ pub fn view<'a>(call: &CallVm) -> Element<'a, Message> {
         area = area.push(offer(share));
     }
     if let Some(line) = call.share_prompt.as_ref().map(prompt_line) {
-        area = area.push(text(line));
+        area = area.push(text(line).boxed());
     }
     if let Some(share) = &call.local_share {
-        area = area.push(text(indicator_line(share)));
+        area = area.push(text(indicator_line(share)).boxed());
     }
-    area.into()
+    area.boxed()
 }
 
 /// A card above the stage, because a new share must not be missed.
@@ -56,7 +57,7 @@ fn offer<'a>(share: &RemoteShareVm) -> Element<'a, Message> {
     container(row![text(line).size(20), button].spacing(16))
         .padding(12)
         .style(container::bordered_box)
-        .into()
+        .boxed()
 }
 
 /// Why the user's share is not live.

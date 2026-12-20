@@ -7,8 +7,9 @@
 //! reaches the restore. Where there is no gate (native builds), the first probe answers open
 //! and the prompt never shows.
 
-use iced::Element;
+use iced::Widget as _;
 use iced::widget::{Column, Row, column, text, text_input};
+use iced::{Element, Fit};
 use photon_api::session::Password;
 use photon_api::vault::{PromptFields, VaultSlot, VaultVm};
 
@@ -84,14 +85,14 @@ impl GateArea {
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         let Some(vm) = &self.vm else {
-            return Column::new().into();
+            return Column::<Element<'_, Message>>::new().boxed();
         };
         let prompt = &vm.prompt;
         let mut card = column![text(prompt.title).size(20), text(prompt.body)]
             .spacing(8)
-            .max_width(420);
+            .width(Fit.max(420));
         if !prompt.error.is_empty() {
-            card = card.push(text(prompt.error.as_str()));
+            card = card.push(text(prompt.error.as_str()).boxed());
         }
         let submits = prompt.submit.is_some();
         if matches!(
@@ -104,7 +105,7 @@ impl GateArea {
             if submits && prompt.fields == PromptFields::Passphrase {
                 field = field.on_submit(gate(GateMsg::Submit));
             }
-            card = card.push(field);
+            card = card.push(field.boxed());
         }
         if prompt.fields == PromptFields::PassphraseAndConfirm {
             let mut field = text_input("Repeat the passphrase", self.confirm.expose())
@@ -113,7 +114,7 @@ impl GateArea {
             if submits {
                 field = field.on_submit(gate(GateMsg::Submit));
             }
-            card = card.push(field);
+            card = card.push(field.boxed());
         }
         let mut buttons = Row::new().spacing(8);
         if let Some(label) = prompt.submit {
@@ -128,7 +129,7 @@ impl GateArea {
                 gate(GateMsg::Forget),
             ));
         }
-        card.push(buttons).into()
+        card.push(buttons.boxed()).boxed()
     }
 }
 

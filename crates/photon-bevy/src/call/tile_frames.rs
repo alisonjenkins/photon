@@ -13,7 +13,7 @@ use photon_api::frames::{FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal
 
 use super::picture::{self, Upload};
 #[cfg(target_os = "linux")]
-pub use super::tile_gpu::GpuPicture;
+pub use photon_gpu_import::GpuPicture;
 
 /// No GPU pictures off Linux; nothing can build one.
 #[cfg(not(target_os = "linux"))]
@@ -37,7 +37,7 @@ enum Gpu {
     #[cfg(target_os = "linux")]
     Refuse(GpuRefusal),
     #[cfg(target_os = "linux")]
-    Ready(super::tile_gpu::GpuTiles),
+    Ready(photon_gpu_import::GpuTiles),
 }
 
 /// The pictures staged for tiles and not yet taken, newest per target.
@@ -71,13 +71,13 @@ impl TileFrames {
         device: wgpu::Device,
         queue: wgpu::Queue,
         adapter: &wgpu::AdapterInfo,
-        decoder: Option<super::tile_gpu::PciIds>,
+        decoder: Option<photon_gpu_import::PciIds>,
     ) {
-        let renderer = super::tile_gpu::PciIds {
+        let renderer = photon_gpu_import::PciIds {
             vendor: adapter.vendor,
             device: adapter.device,
         };
-        let refusal = gpu_refusal(
+        let refusal = photon_gpu_import::gpu_refusal(
             renderer,
             decoder,
             device
@@ -93,7 +93,7 @@ impl TileFrames {
             "call video GPU import decided"
         );
         self.gpu = refusal.map_or_else(
-            || Gpu::Ready(super::tile_gpu::GpuTiles::new(device, queue)),
+            || Gpu::Ready(photon_gpu_import::GpuTiles::new(device, queue)),
             Gpu::Refuse,
         );
     }
@@ -103,26 +103,6 @@ impl TileFrames {
             Some((_, waiting)) => *waiting = staged,
             None => self.staged.push((target.clone(), staged)),
         }
-    }
-}
-
-/// Why GPU frames cannot be converted on the renderer's GPU, if they cannot: it must be the
-/// GPU the decoder lends from, with DMA-BUF import.
-#[cfg(target_os = "linux")]
-const fn gpu_refusal(
-    renderer: super::tile_gpu::PciIds,
-    decoder: Option<super::tile_gpu::PciIds>,
-    imports_dma_buf: bool,
-) -> Option<GpuRefusal> {
-    match decoder {
-        Some(decoder) if decoder.vendor == renderer.vendor && decoder.device == renderer.device => {
-            if imports_dma_buf {
-                None
-            } else {
-                Some(GpuRefusal::NoExternalMemory)
-            }
-        }
-        _ => Some(GpuRefusal::NotOnThisPlatform),
     }
 }
 
@@ -275,30 +255,9 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn only_the_decoders_gpu_with_dma_buf_import_converts_frames() {
-        use super::super::tile_gpu::PciIds;
-        let amd = PciIds {
-            vendor: 0x1002,
-            device: 0x744c,
-        };
-        let intel = PciIds {
-            vendor: 0x8086,
-            device: 0x56a0,
-        };
-        assert_eq!(gpu_refusal(amd, Some(amd), true), None);
-        assert_eq!(
-            gpu_refusal(amd, Some(amd), false),
-            Some(GpuRefusal::NoExternalMemory)
-        );
-        assert_eq!(
-            gpu_refusal(amd, Some(intel), true),
-            Some(GpuRefusal::NotOnThisPlatform),
-            "a buffer from another GPU would cross the bus, or not import at all"
-        );
-        assert_eq!(
-            gpu_refusal(amd, None, true),
-            Some(GpuRefusal::NotOnThisPlatform)
-        );
+    fn converted_pictures_have_the_format_of_the_tile_image_they_are_copied_into() {
+        // A texture copy needs both formats equal; a mismatch would drop every copy.
+        assert_eq!(photon_gpu_import::TARGET_FORMAT, picture::RGBA_FORMAT);
     }
 
     #[test]

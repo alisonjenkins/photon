@@ -10,7 +10,8 @@ use elementium_platform::{
 };
 
 use super::{
-    PipewireShareAudio, scope_for_source, select_node, share_audio_activity, share_audio_choices,
+    PipewireShareAudio, replacement_stream, scope_for_source, select_node, share_audio_activity,
+    share_audio_choices,
 };
 
 const OWN_PID: u32 = 100;
@@ -415,4 +416,87 @@ fn the_backend_reports_activity_for_a_window_but_none_for_a_monitor() {
     );
     assert_eq!(backend.stream_activity(&window("x")).len(), 1);
     assert!(backend.stream_activity(&monitor()).is_empty());
+}
+
+#[test]
+fn an_owner_with_several_tabs_and_no_title_match_gets_the_only_one_playing() {
+    let nodes = [
+        stream(2, 21, Some(7), "Tab one"),
+        playing(stream(3, 22, Some(7), "Tab two")),
+    ];
+    let scope = scope_for_source(&window("x"), &nodes, OWN_PID, Some(&owner(7, "Settings")));
+    assert_eq!(scope, picked("Browser: Tab two", "22"));
+}
+
+#[test]
+fn an_owner_with_several_tabs_playing_and_no_title_match_carries_no_audio() {
+    let nodes = [
+        playing(stream(2, 21, Some(7), "Tab one")),
+        playing(stream(3, 22, Some(7), "Tab two")),
+    ];
+    let scope = scope_for_source(&window("x"), &nodes, OWN_PID, Some(&owner(7, "Settings")));
+    assert_eq!(scope, AudioScope::NoAudio);
+}
+
+fn replacement_serial(lost: &PipewireAudioSource, nodes: &[PipewireAudioSource]) -> Option<u64> {
+    replacement_stream(lost, nodes, OWN_PID).map(|node| node.serial)
+}
+
+#[test]
+fn a_lost_stream_is_replaced_by_the_same_tabs_new_stream() {
+    let lost = stream(2, 21, Some(7), "Video");
+    let nodes = [
+        playing(stream(3, 30, Some(7), "Other tab")),
+        stream(4, 31, Some(7), "Video"),
+    ];
+    assert_eq!(replacement_serial(&lost, &nodes), Some(31));
+}
+
+#[test]
+fn among_same_named_streams_the_playing_one_wins() {
+    let lost = stream(2, 21, Some(7), "Video");
+    let nodes = [
+        stream(3, 30, Some(7), "Video"),
+        playing(stream(4, 31, Some(7), "Video")),
+    ];
+    assert_eq!(replacement_serial(&lost, &nodes), Some(31));
+}
+
+#[test]
+fn with_no_same_named_stream_the_only_playing_one_of_that_process_is_taken() {
+    let lost = stream(2, 21, Some(7), "Video");
+    let nodes = [
+        stream(3, 30, Some(7), "Paused tab"),
+        playing(stream(4, 31, Some(7), "Next video")),
+        playing(stream(5, 32, Some(8), "Video")),
+    ];
+    assert_eq!(replacement_serial(&lost, &nodes), Some(31));
+}
+
+#[test]
+fn a_process_with_one_stream_left_gets_it() {
+    let lost = stream(2, 21, Some(7), "Video");
+    let nodes = [stream(3, 30, Some(7), "Next video")];
+    assert_eq!(replacement_serial(&lost, &nodes), Some(30));
+}
+
+#[test]
+fn no_replacement_when_nothing_of_that_process_stands_out() {
+    let lost = stream(2, 21, Some(7), "Video");
+    let several = [
+        stream(3, 30, Some(7), "Tab one"),
+        stream(4, 31, Some(7), "Tab two"),
+    ];
+    assert_eq!(replacement_stream(&lost, &several, OWN_PID), None);
+    let other_process = [playing(stream(5, 32, Some(8), "Video"))];
+    assert_eq!(replacement_stream(&lost, &other_process, OWN_PID), None);
+}
+
+#[test]
+fn the_lost_stream_itself_and_our_own_streams_are_never_the_replacement() {
+    let lost = stream(2, 21, Some(7), "Video");
+    let mut ours = playing(stream(3, 30, Some(7), "Video"));
+    ours.client_pid = Some(OWN_PID);
+    let nodes = [playing(lost.clone()), ours];
+    assert_eq!(replacement_stream(&lost, &nodes, OWN_PID), None);
 }

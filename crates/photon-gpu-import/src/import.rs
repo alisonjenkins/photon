@@ -214,7 +214,7 @@ pub struct GpuImporter {
 impl GpuImporter {
     #[must_use]
     pub fn new(device: &wgpu::Device) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("gpu_import.wgsl"));
+        let shader = device.create_shader_module(wgpu::include_wgsl!("import.wgsl"));
         let texture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -561,6 +561,131 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The values where u32 and u64 arithmetic wrap: zero, one, either side of some powers of
+    /// two a field can reach, and the maxima.
+    fn extremes(bits: u32) -> Vec<u64> {
+        let max = if bits == 64 {
+            u64::MAX
+        } else {
+            (1u64 << bits) - 1
+        };
+        let mut values = vec![0, 1, 2, max - 1, max];
+        // Every fourth power keeps the product of five fields' worth of values small.
+        for power in (1..bits).step_by(4) {
+            let at = 1u64 << power;
+            values.extend([at - 1, at, at + 1]);
+        }
+        values.retain(|value| *value <= max);
+        values.sort_unstable();
+        values.dedup();
+        values
+    }
+
+    #[test]
+    fn extreme_layouts_agree_with_wide_arithmetic() {
+        // u128 holds every product and sum of these fields, so it is the model: the plane
+        // fits when the stride covers the row, there is a row, and the last row ends inside.
+        let u32s: Vec<u32> = extremes(32)
+            .into_iter()
+            .filter_map(|value| u32::try_from(value).ok())
+            .collect();
+        let u64s = extremes(64);
+        let mut checked = 0u64;
+        for &offset in &u32s {
+            for &stride in &u32s {
+                for &row in &u64s {
+                    for &rows in &u32s {
+                        let end = u128::from(stride) * u128::from(rows.saturating_sub(1))
+                            + u128::from(offset)
+                            + u128::from(row);
+                        // Lengths on both sides of the true end, and the extremes.
+                        let mut lens = vec![0, u64::MAX];
+                        if let Ok(end) = u64::try_from(end) {
+                            lens.extend([end.saturating_sub(1), end, end.saturating_add(1)]);
+                        }
+                        for len in lens {
+                            let fits =
+                                u64::from(stride) >= row && rows > 0 && end <= u128::from(len);
+                            assert_eq!(
+                                check_plane(offset, stride, row, rows, len).is_ok(),
+                                fits,
+                                "offset {offset} stride {stride} row {row} rows {rows} len {len}"
+                            );
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 100_000, "only {checked} layouts were tried");
+    }
+
+    struct XorShift(u64);
+
+    impl XorShift {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        /// Half the time an edge of `bits` wide arithmetic, else any value that wide.
+        fn value(&mut self, bits: u32, edges: &[u64]) -> u64 {
+            let pick = self.next();
+            let raw = if pick.is_multiple_of(2) {
+                edges
+                    .get(usize::try_from(pick / 2).unwrap_or(0) % edges.len())
+                    .copied()
+                    .unwrap_or(0)
+            } else {
+                self.next()
+            };
+            if bits == 64 {
+                raw
+            } else {
+                raw & ((1u64 << bits) - 1)
+            }
+        }
+    }
+
+    /// The fuzz target for [`check_plane`]: random layouts from a fixed seed, mostly near the
+    /// values where arithmetic wraps. Nothing may panic, and every answer matches u128.
+    #[test]
+    fn random_layouts_agree_with_wide_arithmetic() {
+        let small = extremes(32);
+        let wide = extremes(64);
+        let narrow = |value: u64| u32::try_from(value).unwrap_or(u32::MAX);
+        let mut random = XorShift(0x9e37_79b9_7f4a_7c15);
+        let mut accepted = 0u32;
+        for _ in 0..500_000 {
+            let offset = narrow(random.value(32, &small));
+            let stride = narrow(random.value(32, &small));
+            let row = random.value(64, &wide);
+            let rows = narrow(random.value(32, &small));
+            let end = u128::from(stride) * u128::from(rows.saturating_sub(1))
+                + u128::from(offset)
+                + u128::from(row);
+            // A length near the true end as often as a random one, or the fits are too rare.
+            let len = if random.next().is_multiple_of(2) {
+                u64::try_from(end)
+                    .unwrap_or(u64::MAX)
+                    .saturating_add(random.next() % 3)
+                    .saturating_sub(1)
+            } else {
+                random.value(64, &wide)
+            };
+            let fits = u64::from(stride) >= row && rows > 0 && end <= u128::from(len);
+            let ok = check_plane(offset, stride, row, rows, len).is_ok();
+            assert_eq!(
+                ok, fits,
+                "offset {offset} stride {stride} row {row} rows {rows} len {len}"
+            );
+            accepted += u32::from(ok);
+        }
+        assert!(accepted > 1_000, "only {accepted} layouts fit");
     }
 
     #[test]

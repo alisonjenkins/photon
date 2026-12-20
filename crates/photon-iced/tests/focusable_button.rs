@@ -1,10 +1,13 @@
 //! A button takes keyboard focus: Tab reaches it after the text fields, Shift+Tab goes back, and
 //! Enter or Space press it (spec 016, research R19).
+#![allow(clippy::expect_used)]
 
 mod support;
 
-use iced::Element;
-use iced::widget::{column, text_input};
+use iced::Widget as _;
+use iced::widget::{column, text_input, tooltip};
+use iced::{Element, Event, Point, Theme, mouse};
+use iced_test::simulator;
 use photon_iced::focusable_button::focusable_button;
 use support::keyboard::{Key, Keyboard};
 
@@ -24,7 +27,7 @@ fn form<'a>() -> Element<'a, Msg> {
             .on_submit(Msg::Submitted),
         focusable_button("Go", Msg::Pressed),
     ]
-    .into()
+    .boxed()
 }
 
 fn tabs(keys: &mut Keyboard, count: usize) {
@@ -83,4 +86,70 @@ fn enter_in_a_focused_text_field_submits_it_and_not_the_button() {
     tabs(&mut keys, 2);
 
     assert_eq!(keys.press(form(), Key::Enter), vec![Msg::Submitted]);
+}
+
+fn go() -> Element<'static, Msg> {
+    focusable_button("Go", Msg::Pressed).boxed()
+}
+
+/// A picture of `sim`, compared with the one saved at `path` (saved there if none is yet).
+fn matches_saved(sim: &mut iced_test::Simulator<'_, Msg>, path: &std::path::Path) -> bool {
+    sim.snapshot(&Theme::Light)
+        .expect("a picture of the button")
+        .matches_image(path)
+        .expect("the pictures compare")
+}
+
+#[test]
+fn a_button_that_holds_focus_is_ringed() {
+    let path = std::env::temp_dir().join(format!("photon-ring-{}.png", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+
+    // The pointer rests on the button both times, so only focus differs.
+    let mut hovered = simulator(go());
+    let centre = hovered
+        .find("Go")
+        .expect("the button's label")
+        .visible_bounds()
+        .expect("the label is on screen")
+        .center();
+    hovered.point_at(centre);
+    assert!(matches_saved(&mut hovered, &path), "the picture is saved");
+
+    let mut focused = simulator(go());
+    let _ = focused.click("Go").expect("the button can be clicked");
+    let same = matches_saved(&mut focused, &path);
+    let _ = std::fs::remove_file(&path);
+
+    assert!(!same, "the focused button looks like an unfocused one");
+}
+
+#[test]
+fn the_pointer_over_a_button_is_a_hand() {
+    let mut keys = Keyboard::new();
+
+    assert_eq!(
+        keys.cursor_over(go(), Point::new(5.0, 5.0)),
+        mouse::Interaction::Pointer,
+        "the button does not ask for the hand cursor"
+    );
+}
+
+#[test]
+fn a_tooltip_inside_the_button_still_opens() {
+    let tip = tooltip("Go", "What Go does");
+    let mut sim = simulator(focusable_button(tip, Msg::Pressed).boxed());
+    let centre = sim
+        .find("Go")
+        .expect("the button's label")
+        .visible_bounds()
+        .expect("the label is on screen")
+        .center();
+    sim.point_at(centre);
+    let _ = sim.simulate([Event::Mouse(mouse::Event::CursorMoved { position: centre })]);
+
+    assert!(
+        sim.find("What Go does").is_ok(),
+        "the tooltip's overlay does not get through the focus ring"
+    );
 }

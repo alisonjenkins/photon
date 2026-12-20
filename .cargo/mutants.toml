@@ -31,6 +31,24 @@ exclude_re = [
     # Decided overnight, review.
     "diagnostics_export\\.rs:241:23: replace match guard error\\.kind\\(\\) == io::ErrorKind::NotFound with true",
 
+    # photon-gpu-import
+    # The usage flags of the tile texture: with `&` or `^` the texture lacks a usage it needs and
+    # wgpu rejects it. Only a real Vulkan device shows that, and the test that renders through
+    # GpuTiles is photon-bevy's tests/tile_gpu.rs, which a photon-gpu-import mutant run does not
+    # build. Anchored to the two lines.
+    "photon-gpu-import/src/tiles\\.rs:12[23]:17: replace \\| with [&^] in GpuTiles::texture_for",
+
+    # photon-iced
+    # The cfg(not(target_os = "linux")) GpuSlot, which refuses every GPU frame: compiled out on
+    # Linux, so its mutants change code the test build never contains. Anchored to its lines.
+    "photon-iced/src/gpu\\.rs:(189|200|212):13: ",
+    # ConnectPrimitive draws nothing; returning false makes iced call the default `render`,
+    # which also does nothing, so the mutant is the same program.
+    "photon-iced/src/tile\\.rs:132:9: replace <impl Primitive for ConnectPrimitive>::draw -> bool with false",
+    # Textures::holds -> false rebuilds the tile's textures every frame: slower, and the same
+    # picture. The size-change and restarted-camera tests kill the `true` and operator mutants.
+    "photon-iced/src/tile\\.rs:467:9: replace Textures::holds -> bool with false",
+
     # elementium-keyring
     # `owned_by_current_user` has a cfg(not(unix)) body that is compiled out on Linux, so the
     # `false` mutant of that body is the same code as the Unix body here. Its Unix body is
@@ -131,6 +149,12 @@ exclude_re = [
     # columns so the `>` to `==` mutant on the same line stays live.
     "photon-core/src/picture\\.rs:48:28: replace > with >= in decode_bounded",
     "photon-core/src/picture\\.rs:48:59: replace > with >= in decode_bounded",
+
+    # photon-iced shell.rs
+    # iced runs a subscription only inside a window's runtime; iced_test's simulator drives the
+    # view and update, never the subscription. The keys it listens for are tested through the
+    # filters it batches (tab_key, cards::escape_key, share_zoom::zoom_key).
+    "photon-iced/src/shell\\.rs:\\d+:\\d+: replace Shell<C>::subscription -> Subscription<Message> with Subscription::from\\(Default::default\\(\\)\\)",
 
     # elementium-media
     # device_names reads the cpal host. For VideoInput it returns an empty list without touching

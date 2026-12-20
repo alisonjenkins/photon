@@ -85,6 +85,7 @@ fn message(id: &str, body: &str) -> TimelineItem {
 
 fn member(user_id: &str, name: &str) -> RoomMember {
     RoomMember {
+        power_level: 0,
         user_id: user_id.to_owned(),
         display_name: Some(name.to_owned()),
         avatar: None,
@@ -370,6 +371,7 @@ fn the_list_fetches_the_pictures_of_the_people_it_shows() {
         ROOM,
         vec![
             RoomMember {
+                power_level: 0,
                 avatar: Some(PICTURE.to_owned()),
                 ..member("@albert:example.org", "Albert")
             },

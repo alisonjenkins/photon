@@ -1,16 +1,22 @@
 //! The call's video pictures, kept per track until the renderer draws them.
 //!
 //! The core lends each decoded picture for one call only, so [`VideoFrames`] copies it out,
-//! dropping any row padding, and keeps the newest one per track. GPU frames are refused:
-//! iced 0.14 renders through wgpu 27, whose Vulkan device is created without
-//! `VK_EXT_image_drm_format_modifier`, so a decoder's tiled DMA-BUF cannot be imported. The
-//! core then sends that track as CPU pictures.
+//! dropping any row padding, and keeps the newest one per track. A GPU frame (a DMA-BUF the
+//! decoder lends) is not copied: the [`GpuSlot`] imports it on iced's own wgpu device,
+//! converts it to RGBA there, and keeps the texture; the track's picture is then a
+//! [`PictureFormat::Gpu`] marker with no planes, which the tile shader draws from that texture
+//! (spec 017 T071). The slot refuses what it cannot import, the core counts the refusal, and
+//! that track is sent as CPU pictures from then on: a device iced created without
+//! DMA-BUF import, a GPU other than the decoder's, a frame the driver will not take, any
+//! non-Linux build, or a frame that arrives before iced has rendered a tile.
 
 use std::sync::Arc;
 
 use photon_api::frames::{
-    FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture, PixelFormat, Plane,
+    FrameSink, FrameTarget, GpuFrame, GpuImport, LentPicture, PixelFormat, Plane,
 };
+
+use crate::gpu::GpuSlot;
 
 /// The pixel layouts the call area draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +25,9 @@ pub enum PictureFormat {
     Rgba,
     /// Planar Y, U, V; U and V at half width and height, rounded up.
     I420,
+    /// Already converted to RGBA on the GPU, in the texture the [`GpuSlot`](crate::gpu::GpuSlot)
+    /// keeps for the track. The picture has no planes.
+    Gpu,
 }
 
 /// One kept picture: its planes with no row padding.
@@ -61,9 +70,16 @@ pub enum Unkept {
 pub struct VideoFrames {
     kept: Vec<(FrameTarget, Arc<Picture>)>,
     generation: u64,
+    gpu: GpuSlot,
 }
 
 impl VideoFrames {
+    /// Where GPU frames are imported and their textures kept; tiles draw from it.
+    #[must_use]
+    pub const fn gpu(&self) -> &GpuSlot {
+        &self.gpu
+    }
+
     /// The newest picture shown for `target`, if any.
     #[must_use]
     pub fn picture(&self, target: &FrameTarget) -> Option<&Arc<Picture>> {
@@ -101,17 +117,28 @@ impl FrameSink for VideoFrames {
     }
 
     fn show_gpu_frame(&mut self, target: &FrameTarget, frame: GpuFrame) -> GpuImport {
-        tracing::debug!(
-            track = ?target.track,
-            fourcc = frame.fourcc(),
-            modifier = frame.modifier(),
-            "refused a GPU video frame: iced's wgpu cannot import DMA-BUF modifiers"
-        );
-        GpuImport::Refused(GpuRefusal::NotOnThisPlatform)
+        match self.gpu.show(target, frame) {
+            Ok((width, height)) => {
+                self.generation = self.generation.wrapping_add(1);
+                self.keep(
+                    target,
+                    Picture {
+                        format: PictureFormat::Gpu,
+                        width,
+                        height,
+                        planes: Vec::new(),
+                        generation: self.generation,
+                    },
+                );
+                GpuImport::Imported
+            }
+            Err(reason) => GpuImport::Refused(reason),
+        }
     }
 
     fn clear(&mut self, target: &FrameTarget) {
         self.kept.retain(|(kept, _)| kept != target);
+        self.gpu.clear(target);
     }
 }
 

@@ -1,13 +1,17 @@
 //! The call area: where the call stands, who is in it, and each video track's newest picture.
 
 use iced::Element;
-use iced::widget::{column, text};
+use iced::Length;
+use iced::Widget as _;
+use iced::widget::{column, row, shader, text};
 use photon_api::calls::{CallPrefs, CallStatus, CallVm};
 use photon_api::frames::FrameSink;
 use photon_api::frontend::CallView;
 
+use crate::share_zoom::ZoomMsg;
 use crate::shell::Message;
-use crate::stage::{Stage, StageMsg, VolumeChange};
+use crate::stage::{Stage, StageMsg, VolumeChange, slots};
+use crate::tile::GpuConnector;
 use crate::video::VideoFrames;
 
 /// The call as the iced GUI draws it.
@@ -43,6 +47,24 @@ impl CallArea {
         self.stage.update(message)
     }
 
+    /// Whether a call is held (joining, in it, reconnecting, failed or leaving), so the
+    /// window makes room for the stage.
+    #[must_use]
+    pub fn held(&self) -> bool {
+        self.call.status != CallStatus::Idle
+    }
+
+    /// Apply a zoom key to the watched screen, if there is one.
+    pub fn zoom_key(&mut self, step: ZoomMsg) {
+        let slots = slots(
+            &self.call.participants,
+            self.frames.pictures().map(|(target, _)| target),
+        );
+        if let Some(target) = self.stage.zoomable(&slots, &self.call.participants) {
+            self.stage.update(StageMsg::Zoom(target, step));
+        }
+    }
+
     /// Take the user's call settings: how a speaking person's tile shows it.
     pub const fn show_prefs(&mut self, prefs: &CallPrefs) {
         self.stage.set_look(prefs.speaking);
@@ -56,12 +78,18 @@ impl CallArea {
 
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
-        let area = column![text(status_line(&self.call.status))].spacing(4);
+        // One pixel, drawn first: it hands iced's device to the GPU slot before any call video
+        // arrives, so the first GPU frame is not refused for lack of a device.
+        let connector = shader(GpuConnector::new(self.frames.gpu().clone()))
+            .width(Length::Fixed(1.0))
+            .height(Length::Fixed(1.0));
+        let area =
+            column![row![text(status_line(&self.call.status)), connector].spacing(4)].spacing(4);
         let stage = self
             .stage
             .view(&self.call.participants, &self.frames)
             .map(Message::Stage);
-        area.push(stage).into()
+        area.push(stage.boxed()).boxed()
     }
 }
 

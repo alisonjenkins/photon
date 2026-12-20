@@ -33,11 +33,20 @@ pub fn shell(client: FakeClient) -> Shell<FakeCore> {
 /// A shell whose calls run the fake call task, and the port that records what that task is
 /// asked. No call touches a network or a sound device.
 pub fn shell_with_port(client: FakeClient) -> (Shell<FakeCore>, FakePort) {
+    let (shell, _core, port) = shell_core_port(client);
+    (shell, port)
+}
+
+/// [`shell_with_port`], with the core the shell runs on, for a test that changes it directly.
+pub fn shell_core_port(client: FakeClient) -> (Shell<FakeCore>, Arc<FakeCore>, FakePort) {
     let port = FakePort::new(client);
     let (core, signed_out) = Core::new(port.clone());
     core.calls()
         .wire(Arc::new(port.call_builder()), call_spawn());
-    (Shell::new(Arc::new(core), signed_out), port)
+    // A card's presence refresh waits a minute in the app; a test does not wait.
+    core.set_presence_refresh(std::time::Duration::ZERO);
+    let core = Arc::new(core);
+    (Shell::new(Arc::clone(&core), signed_out), core, port)
 }
 
 /// Runs each call task on one runtime that outlives the test's own, since a join waits on its
@@ -54,7 +63,9 @@ fn call_spawn() -> CallSpawn {
 }
 
 /// Run what `update` handed back to iced, feeding each message it yields back in, as the
-/// iced runtime would.
+/// iced runtime would. A card's presence refresh starts the next one for as long as the card
+/// is open, so here each refresh's end only redraws, and no next one starts: a test sends
+/// [`Message::PresenceRefreshed`] itself to refresh again.
 pub fn run(shell: &mut Shell<FakeCore>, task: Task<Message>) {
     let runtime = tokio::runtime::Runtime::new().expect("a tokio runtime");
     let mut pending = vec![task];
@@ -64,8 +75,12 @@ pub fn run(shell: &mut Shell<FakeCore>, task: Task<Message>) {
         };
         let actions: Vec<_> = runtime.block_on(stream.collect());
         for action in actions {
-            if let Action::Output(message) = action {
-                pending.push(shell.update(message));
+            match action {
+                Action::Output(Message::PresenceRefreshed) => {
+                    let _ = shell.update(Message::CoreChanged);
+                }
+                Action::Output(message) => pending.push(shell.update(message)),
+                _ => {}
             }
         }
     }
@@ -109,6 +124,42 @@ pub fn click(shell: &mut Shell<FakeCore>, label: &str) {
 pub fn sign_in(shell: &mut Shell<FakeCore>) {
     fill(shell, SECRET);
     click(shell, "Sign in");
+}
+
+/// Feed the shell `CoreChanged` until `settled` holds, for state that reaches the core
+/// asynchronously (the fake call task runs on its own runtime). Panics with `what` if it
+/// hasn't settled within five seconds.
+pub fn settle_until(
+    shell: &mut Shell<FakeCore>,
+    what: &str,
+    settled: impl Fn(&Shell<FakeCore>) -> bool,
+) {
+    let start = std::time::Instant::now();
+    loop {
+        send(shell, Message::CoreChanged);
+        if settled(shell) {
+            return;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(5),
+            "the window never settled: {what}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// Settle until the window shows `text`.
+pub fn settle_shows(shell: &mut Shell<FakeCore>, text: &str) {
+    settle_until(shell, &format!("shows {text:?}"), |shell| {
+        shows(shell, text)
+    });
+}
+
+/// Settle until the window no longer shows `text`.
+pub fn settle_hides(shell: &mut Shell<FakeCore>, text: &str) {
+    settle_until(shell, &format!("hides {text:?}"), |shell| {
+        !shows(shell, text)
+    });
 }
 
 /// Whether the window shows exactly `text` somewhere.
