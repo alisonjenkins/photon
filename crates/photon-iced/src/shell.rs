@@ -78,6 +78,7 @@ use crate::timeline::TimelineRequest;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 
+mod members;
 mod refresh;
 
 use refresh::Shown;
@@ -102,6 +103,8 @@ pub enum Message {
     CancelSso,
     /// Something on the cards layer.
     Cards(CardsMsg),
+    /// Close the member list.
+    CloseMembers,
     /// Close the profile card.
     CloseProfile,
     /// Something in the composer.
@@ -126,8 +129,12 @@ pub enum Message {
     Gate(GateMsg),
     /// An invite answer ended, or could not.
     InviteAnswered(Result<(), RoomsFailure>),
+    /// The member list's read ended; the core has published what it found.
+    MembersRead,
     /// Something on the @mention picker.
     Mention(MentionMsg),
+    /// Open the open room's member list.
+    OpenMembers,
     /// Open a person's profile card: their name was clicked.
     OpenProfile(UserId),
     /// The user picked a room.
@@ -412,6 +419,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::CallLeft(result) => self.call_left(&result),
             Message::CancelSso => self.cancel_sso(),
             Message::Cards(CardsMsg::Dismiss) => self.dismiss_card(),
+            Message::CloseMembers => self.members_changed(true),
             Message::CloseProfile => self.profile_changed(true),
             Message::Composer(message) => self.compose(message),
             Message::CoreChanged => self.core_changed(),
@@ -424,7 +432,9 @@ impl<C: PhotonCore> Shell<C> {
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::Gate(message) => self.gate_message(message),
             Message::InviteAnswered(result) => self.invite_answered(&result),
+            Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
+            Message::OpenMembers => self.open_members(),
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
             Message::Panels(message) => self.panels(message),
@@ -770,6 +780,8 @@ impl<C: PhotonCore> Shell<C> {
             let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
         } else if self.gui.profile_area().is_open() {
             return self.profile_changed(true);
+        } else if self.gui.members_area().is_open() {
+            return self.members_changed(true);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
         } else if self.gui.panels().drawer_open() {

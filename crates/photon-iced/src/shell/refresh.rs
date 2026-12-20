@@ -10,6 +10,7 @@ use photon_api::PhotonCore;
 use photon_api::encryption::direct_person;
 use photon_api::frontend::CallView;
 use photon_api::frontend::EncryptionView;
+use photon_api::frontend::MembersView;
 use photon_api::frontend::ProfileView;
 use photon_api::frontend::RoomListView;
 use photon_api::frontend::SettingsView;
@@ -27,6 +28,7 @@ pub(super) struct Shown {
     call: Seen,
     call_prefs: Seen,
     encryption: Seen,
+    members: Seen,
     mentions: Seen,
     profile: Seen,
     /// How many rows the room list last had, so a change of count is logged once.
@@ -75,6 +77,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call();
         self.show_call_prefs();
         self.show_encryption();
+        self.show_members();
         self.show_mentions();
         self.show_profile();
         self.show_rooms();
@@ -109,6 +112,17 @@ impl<C: PhotonCore> Shell<C> {
                 .encryption()
                 .show_encryption(&encryption.snapshot());
             tracing::debug!(version, "showed encryption");
+        }
+    }
+
+    fn show_members(&mut self) {
+        let members = self.core.members();
+        let version = members.version();
+        if self.shown.members.moved(version) {
+            self.gui
+                .members()
+                .show_members(members.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed member list");
         }
     }
 

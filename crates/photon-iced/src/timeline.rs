@@ -244,7 +244,9 @@ impl TimelineArea {
         if self.thread_root().is_some() {
             return self.thread_view();
         }
-        let mut lines = Column::<Element<'_, Message>>::new().spacing(6);
+        let mut lines = Column::<Element<'_, Message>>::new()
+            .push(focusable_button(text("Members"), Message::OpenMembers).boxed())
+            .spacing(6);
         if vm.loading_older {
             lines = lines.push(text("Loading older messages…").boxed());
         } else if vm.older_failed {

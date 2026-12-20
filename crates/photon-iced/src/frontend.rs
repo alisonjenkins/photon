@@ -39,6 +39,7 @@ use crate::dialogs::DialogsArea;
 use crate::encryption::EncryptionArea;
 use crate::layout;
 use crate::layout::Areas;
+use crate::members::MembersArea;
 use crate::mentions::MentionPicker;
 use crate::panels::PanelsArea;
 use crate::profile::ProfileArea;
@@ -67,7 +68,7 @@ pub struct IcedFrontend {
     pub(crate) dialogs: DialogsArea,
     pub(crate) encryption: EncryptionArea,
     pub(crate) keymap: Unbuilt,
-    pub(crate) members: Unbuilt,
+    pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     pub(crate) mentions: MentionPicker,
     pub(crate) notifications: NoticesArea,
@@ -95,7 +96,7 @@ impl IcedFrontend {
             dialogs: DialogsArea::default(),
             encryption: EncryptionArea::new(S::text),
             keymap: Unbuilt::default(),
-            members: Unbuilt::default(),
+            members: MembersArea::default(),
             mentions: MentionPicker::default(),
             notifications: NoticesArea,
             open_room: None,
@@ -214,8 +215,15 @@ impl IcedFrontend {
         }
         self.profile
             .view()
+            .or_else(|| self.members.view())
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
+    }
+
+    /// The member list, for the shell to close.
+    #[must_use]
+    pub const fn members_area(&self) -> &MembersArea {
+        &self.members
     }
 
     /// The profile card, for the shell to close.
@@ -357,7 +365,7 @@ impl Frontend for IcedFrontend {
     type Notifications = NoticesArea;
     type Keymap = Unbuilt;
     type Profile = ProfileArea;
-    type Members = Unbuilt;
+    type Members = MembersArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
