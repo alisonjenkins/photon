@@ -9164,14 +9164,11 @@ dependencies = [
  "js-sys",
  "log",
  "open",
- "opentelemetry",
- "opentelemetry-appender-tracing",
- "opentelemetry-otlp",
- "opentelemetry_sdk",
  "openxr",
  "parley",
  "photon-api",
  "photon-core",
+ "photon-gpu-import",
  "photon-native",
  "photon-web",
  "regex",
@@ -9183,7 +9180,6 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-log",
- "tracing-opentelemetry",
  "tracing-subscriber",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -9227,6 +9223,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "photon-gpu-import"
+version = "0.1.0"
+dependencies = [
+ "elementium-codec",
+ "elementium-types",
+ "photon-api",
+ "pollster",
+ "thiserror 2.0.21",
+ "tracing",
+ "wgpu",
+]
+
+[[package]]
 name = "photon-headless"
 version = "0.1.0"
 dependencies = [
@@ -9248,6 +9257,7 @@ name = "photon-iced"
 version = "0.1.0"
 dependencies = [
  "elementium-client",
+ "elementium-codec",
  "elementium-keyring",
  "elementium-platform",
  "elementium-types",
@@ -9256,6 +9266,7 @@ dependencies = [
  "iced_test",
  "photon-api",
  "photon-core",
+ "photon-gpu-import",
  "photon-native",
  "photon-web",
  "serde",
@@ -9290,12 +9301,19 @@ dependencies = [
  "image",
  "js-sys",
  "notify-rust",
+ "opentelemetry",
+ "opentelemetry-appender-tracing",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
  "photon-api",
  "photon-core",
+ "regex",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

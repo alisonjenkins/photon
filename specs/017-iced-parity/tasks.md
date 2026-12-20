@@ -59,7 +59,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [X] T023 [P] [US1] OBS endpoint state on `CallVm::obs_endpoint` (it holds outside a share, so not on `ShareVm`); OBS wiring moved to `photon_native::obs`, so Bevy drops the `obs` helper import (row 70)
 - [x] T024 [P] [US1] Call presence for the open room and unsupported-media notices per tile in `CallVm` (rows 72, 73)
 - [x] T025 [P] [US1] `WatchVm` (controls calm while the mouse rests), from the `watch_calm` helper (row 76)
-- [ ] T026 [P] [US1] Settings page buttons as core settings actions (row 85)
+- [x] T026 [P] [US1] Settings page buttons as core settings actions (row 85)
 
 **Checkpoint**: `scripts/core-imports.allow` lists only Bevy's 3D-only files, or is empty.
 
@@ -115,7 +115,8 @@ cases, the implementation in `photon-core`, and Bevy switches.
 ## Phase 8: Zero-copy video in iced (US6)
 
 - [ ] T070 [US6] Spike R1, not a PR unless it lands a dependency bump: which wgpu iced's next release and development branch use, and whether a `shader` widget can reach the device for a DMA-BUF import; record the answer in research.md
-- [ ] T071 [US6] DMA-BUF import in iced's `FrameSink::show_gpu_frame`, one `unsafe` module to spec 011's bar (bounds checks, fuzzing, fallback); copy counter at zero (row 60, SC-006)
+- [x] T071 [US6] DMA-BUF import in iced's `FrameSink::show_gpu_frame`, one `unsafe` module to spec 011's bar (bounds checks, fuzzing, fallback); copy counter at zero (row 60, SC-006)
+- [ ] T095 [US6] A GPU frame that arrives before iced has drawn the call area (window minimised when the call starts) is refused for good and that track stays on CPU pictures: let the core retry the import once the device connects, or connect the device without a draw
 
 ## Phase 9: Browser and phone (US8)
 

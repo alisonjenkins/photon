@@ -100,7 +100,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 57 | Call status line | `call/panel` | API | done | – |
 | 58 | Join and leave a real call | `call/owner` | API + `photon-native` | – | T050 |
 | 59 | Video tiles from lent pictures | `call/tiles` | API (`FrameSink`) | done | – |
-| 60 | Video tiles from imported DMA-BUF | `call/gpu_import` | API (`show_gpu_frame`) | declined (wgpu 27) | T070 (research R1) |
+| 60 | Video tiles from imported DMA-BUF | `photon-gpu-import` (shared) | API (`show_gpu_frame`) | done | – |
 | 61 | Control bar: mic, camera, share, share audio, leave | `ui/call_bar` | API | – | T051 |
 | 62 | Device picker for mic and camera | `ui/device_picker` | Partial | – | T022, T052 |
 | 63 | Tile name pill, mute badge, speaking glow | `ui/stage_chrome`, `ui/mic_badge` | API (`ParticipantRow`, `CallPrefs`) | part (names) | T053 |
@@ -140,7 +140,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | # | Feature | Bevy module | Contract | iced | Task |
 |---|---------|-------------|----------|------|------|
 | 84 | Settings pages (account, calls, notifications, sounds, OBS, shortcuts, telemetry) | `ui/settings`, `settings/*` | API | – | spec 016 (iced settings task) |
-| 85 | Settings page buttons (account, telemetry) | `settings/sections` | Partial | – | T026 |
+| 85 | Settings page buttons (account, telemetry) | `settings/sections` | API (settings actions as events; `SettingsApi::show_telemetry`, T026) | – | T026 |
 | 86 | Keyboard shortcuts from the core's keymap | `ui/keymap` | API | part (Tab only) | T045 |
 | 87 | Shortcuts help card (Ctrl+/) | `ui/keymap/shortcuts_help` | API | – | T045 |
 | 88 | One focus model, visible focus rings | `ui/focus`, `ui/focus_ring` | Bevy | part (`FocusableButton`) | T045 |

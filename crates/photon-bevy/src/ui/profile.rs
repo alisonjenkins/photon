@@ -6,6 +6,7 @@
 //! keyboard ([`FocusStop::Profile`]). Escape, the card's Close button or a press outside it
 //! ask the core to close it ([`CloseProfileRequested`]).
 
+mod presence;
 mod view;
 
 use bevy::input_focus::InputFocus;
@@ -18,6 +19,7 @@ use crate::client_bridge::{BridgeSet, CloseProfileRequested, OpenProfileRequeste
 use crate::frontend::BevyFrontend;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 
+pub use presence::{PresenceButton, PresencePicker};
 pub use view::{CLOSE_LABEL, EDIT_LABEL, Line, LineStyle, ProfileViewPlugin, lines};
 
 /// The profile card as the core last showed it.

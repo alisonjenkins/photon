@@ -1,7 +1,7 @@
 //! The composer (T081): a text field under the timeline.
 //!
-//! Enter sends and Shift+Enter starts a new line. A pasted picture waiting above the field
-//! ([`PendingAttachment`]) goes first, and the typed text follows once the server has it. The text is cleared only once the client
+//! Enter sends and Shift+Enter starts a new line. A pasted picture waiting on the draft (see
+//! [`crate::ui::paste`]) goes first, and the typed text follows once the server has it. The text is cleared only once the client
 //! has accepted the message, so a failed send keeps what the user wrote; why it failed shows
 //! as text under the field.
 //!
@@ -32,7 +32,7 @@ use crate::client_bridge::{
 use crate::ui::draft_sync::{DraftField, DraftSyncSet};
 use crate::ui::edit::EditDraft;
 use crate::ui::focus::{FocusSet, FocusStop, UiFocus};
-use crate::ui::paste::PendingAttachment;
+use crate::ui::paste::AttachmentSending;
 use crate::ui::reply::ReplyDraft;
 use crate::ui::style::{FIELD_BACKGROUND, MUTED_TEXT, rounded};
 
@@ -97,6 +97,14 @@ pub struct ComposerDrafts {
     shown: Option<DraftId>,
 }
 
+impl ComposerDrafts {
+    /// The draft the field shows, while a room is shown.
+    #[must_use]
+    pub const fn shown(&self) -> Option<&DraftId> {
+        self.shown.as_ref()
+    }
+}
+
 /// The room shown now, open or still opening, and the thread open in it, if any.
 fn shown_room_and_thread(
     open: &RoomOpenState,
@@ -135,6 +143,7 @@ fn sent_mentions(client: &ClientHandle, draft: &DraftId, text: &str) -> Vec<Ment
         return Vec::new();
     }
     core.outgoing(draft)
+        .and_then(|out| out.message)
         .map(|message| message.mentions)
         .unwrap_or_default()
         .into_iter()
@@ -330,7 +339,8 @@ fn submit_composer(
     draft: Res<ReplyDraft>,
     mut editing: ResMut<EditDraft>,
     client: Option<Res<ClientHandle>>,
-    attachment: Option<ResMut<PendingAttachment>>,
+    drafts: Res<ComposerDrafts>,
+    attachment: Option<ResMut<AttachmentSending>>,
     mut sent: ResMut<SentText>,
     mut requests: MessageWriter<SendMessageRequested>,
     mut edits: MessageWriter<EditMessageRequested>,
@@ -359,18 +369,18 @@ fn submit_composer(
         return;
     }
     // The picture first; `paste` submits the text again once the server has it.
-    if let Some(mut attachment) = attachment
-        && let Some(pending) = attachment.0.as_mut()
-        && pending.room_id == room.room_id
+    if let Some(mut sending) = attachment
+        && let (Some(client), Some(shown)) = (&client, drafts.shown())
+        && let Some(file) = client.core().outgoing(shown).and_then(|out| out.file)
     {
-        if !pending.sending {
-            pending.sending = true;
+        if sending.0.as_ref() != Some(shown) {
+            sending.0 = Some(shown.clone());
             outgoing.error = None;
             files.write(SendFileRequested {
-                room_id: pending.room_id.clone(),
-                thread_root: thread.root_in(&pending.room_id),
-                filename: pending.image.filename.clone(),
-                bytes: pending.image.bytes.clone(),
+                room_id: room.room_id.clone(),
+                thread_root: file.thread_root.map(|root| root.as_str().to_owned()),
+                filename: file.filename,
+                bytes: file.bytes,
             });
         }
         return;
