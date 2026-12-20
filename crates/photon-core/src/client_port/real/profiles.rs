@@ -6,8 +6,8 @@
 )]
 
 use elementium_client::{
-    MutualRoomsError, ProfileError, SaveProfileError, fetch_profile, mutual_rooms,
-    save_own_profile_field,
+    MutualRoomsError, OwnPresence, PresenceError, ProfileError, SaveProfileError, SeenPresence,
+    fetch_presence, fetch_profile, mutual_rooms, save_own_profile_field, set_own_presence,
 };
 use serde_json::{Map, Value};
 
@@ -74,6 +74,43 @@ impl ProfilesPort for RealPort {
                             source: cause(&error),
                         }
                     }
+                })
+        })
+    }
+
+    fn set_presence(
+        &self,
+        presence: OwnPresence,
+    ) -> BoxFuture<'static, Result<OwnPresence, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            set_own_presence(&signed_in, presence)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Setting your presence",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn fetch_presence(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<SeenPresence, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            fetch_presence(&signed_in, &user_id)
+                .await
+                .map_err(|error| match error {
+                    PresenceError::InvalidUserId { user_id } => {
+                        ClientPortError::InvalidUserId { user_id }
+                    }
+                    PresenceError::Set(_) | PresenceError::Fetch(_) => ClientPortError::Failed {
+                        operation: "Reading a presence",
+                        source: cause(&error),
+                    },
                 })
         })
     }

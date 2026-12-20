@@ -10,10 +10,15 @@ photon-api = { workspace = true }
 # The desktop notifier and sound player every GUI shares (spec 017, T020).
 photon-native = { workspace = true }
 elementium-platform = { workspace = true }
-# iced 0.14 renders through wgpu 27 (Bevy is on wgpu 30); photon-api names no wgpu type, so
-# the two never meet (spec 016, research R14).
-iced = { version = "0.14", features = ["tokio", "advanced"] }
+# iced's git master, pinned: it renders through wgpu 30, the same wgpu Bevy uses, which can
+# import a DMA-BUF with a DRM format modifier (0.14 is on wgpu 27, which cannot). 0.15 has no
+# release date (spec 017, research R1). Move to the 0.15 release when it ships. Its
+# `iced_wgpu` is patched in vendor/ (see vendor/README.md).
+iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734", features = ["tokio", "advanced"] }
 thiserror = { workspace = true }
+# The saved panel sizes (src/panels.rs).
+serde = { workspace = true }
+serde_json = { workspace = true }
 tracing = { workspace = true }
 # For the spike bin only: the real core over one of the back-ends below.
 photon-core = { workspace = true, optional = true }
@@ -41,13 +46,11 @@ tokio = { workspace = true }
 # The action-coverage suite (tests/action_coverage.rs).
 photon-api = { workspace = true, features = ["contract-tests"] }
 # Drives `view()` without a window.
-iced_test = "0.14"
+iced_test = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734" }
 photon-core = { workspace = true, features = ["fake"] }
 elementium-client = { path = "../elementium-client", features = ["fake"] }
 # Builds pictures and GPU leases for the call area's frame sink.
 elementium-types = { workspace = true }
-# Profile fields for the fake client, as a server returns them.
-serde_json = { workspace = true }
 
 [[test]]
 name = "action_coverage"

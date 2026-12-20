@@ -25,8 +25,8 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 2 | SSO sign-in in the browser | `ui/sign_in` | API | done | – |
 | 3 | Restore the saved session on start | `client_bridge/session` | API | part (test account only) | T020 |
 | 4 | Sign out, warning when this device holds the only keys | `ui/sign_out` | Helper (`sign_out`) | – | T011, T046 |
-| 5 | Startup error when no GPU is usable | `ui/startup_error` | Bevy | – | T021 |
-| 6 | Sync-lost banner with retry | `ui/sync_banner` | Port (`poll_sync_status`, `restart_sync`) + Helper (`sync_retry`) | – | T012, T036 |
+| 5 | Startup error when no GPU is usable | `ui/startup_error` | API (`StringsApi`); the GPU probe stays per GUI | – | T021 |
+| 6 | Sync-lost banner with retry | `ui/sync_banner` | API (`SyncApi`) | – | T012, T036 |
 | 7 | Reconnect when the network changes | `network.rs` | Helper (`network`) + Platform | – | T020 |
 | 8 | Browser passphrase gate for the secret store | `ui/passphrase` | Helper (`passphrase`) | – | T013, T048 |
 | 9 | Signed-out backdrop and logo | `ui/backdrop`, `ui/logo` | Bevy (3D) | – | look pass T092 (not in parity) |
@@ -45,8 +45,8 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 17 | Accept or decline an invite | `ui/invite` | API | – | T033 |
 | 18 | Create a room dialog | `ui/create_room` | API | – | T033 |
 | 19 | Start a DM dialog | `ui/start_dm` | API | – | T033 |
-| 20 | Resize panels, hide the room list | `ui/panel_sizes` | Bevy | – | T061 |
-| 21 | Narrow and portrait layouts, rooms drawer | `ui/layout`, `ui/fit` | Bevy | – | T061 |
+| 20 | Resize panels, hide the room list | `ui/panel_sizes` | Bevy | done | T061 |
+| 21 | Narrow and portrait layouts, rooms drawer | `ui/layout`, `ui/fit` | Bevy | done | T061 |
 
 ## Timeline
 
@@ -63,7 +63,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 30 | Who is typing | `ui/typing` | API | – | T034 |
 | 31 | Arrival rise and channel-switch fade | `ui/timeline/arrive` | Bevy | – | look pass T093 (not in parity) |
 | 32 | Mention highlight in messages | `ui/timeline` | API (`mentions_me`) | – | T034 |
-| 33 | Quoted reply line | `ui/reply` | API (`quote`) + Helper (`reply_label`) | – | T016, T035 |
+| 33 | Quoted reply line | `ui/reply` | API (`quote`, `DraftsApi::reply_to`) | – | T016, T035 |
 | 34 | Reaction chips, press to toggle | `ui/timeline` | API | done | T035 |
 | 35 | Edited mark | `ui/timeline` | API (`edited`) | – | T034 |
 | 36 | Sender avatars | `ui/avatars` | Helper + Port | – | T014, T034 |
@@ -110,7 +110,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 67 | "X is sharing, Watch" prompt | `share/panel` | API (`SharePromptVm`) | – | T056 |
 | 68 | Share a screen or window (portal) | `share/*` | API + `photon-native` | – | T056 |
 | 69 | Share audio and follow the active tab | `ui/call_bar` | API | – | T056 |
-| 70 | Share from OBS (WHIP) | `obs/*` | API + Helper (`obs`) + Platform | – | T023, T057 |
+| 70 | Share from OBS (WHIP) | `obs/*` | API (`CallVm::obs_endpoint`) + `photon-native::obs` | part (drawn over the fake; the real provider comes with T029's wiring) | T023, T057 |
 | 71 | What's-being-shared indicator | `share/indicator` | API (`ShareVm`) | – | T056 |
 | 72 | Notice for media that cannot be shown | `call/unsupported` | Bevy | – | T024, T053 |
 | 73 | Call presence for the open room | `call/presence` | Helper (`call`) | – | T024, T051 |

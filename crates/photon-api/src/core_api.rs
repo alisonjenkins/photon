@@ -20,6 +20,7 @@ use crate::settings::SettingsApi;
 use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
 use crate::strings::StringsApi;
+use crate::sync::SyncApi;
 use crate::timeline::TimelineApi;
 use crate::vault::VaultApi;
 
@@ -54,6 +55,7 @@ pub trait PhotonCore:
     + ProfilesApi
     + MembersApi
     + VaultApi
+    + SyncApi
 {
 }
 
@@ -76,6 +78,7 @@ impl<T> PhotonCore for T where
         + ProfilesApi
         + MembersApi
         + VaultApi
+        + SyncApi
 {
 }
 
@@ -126,6 +129,17 @@ mod tests {
         }
         fn poll_session_ended(&self, _: Session<SignedIn>) -> SessionPoll {
             unimplemented!()
+        }
+        fn sign_out_card(&self) -> &crate::Observable<Option<crate::session::SignOutVm>> {
+            unimplemented!()
+        }
+        fn ask_sign_out(&self) {}
+        fn keep_session(&self) {}
+        fn confirm_sign_out(&self, _: std::time::Duration) -> crate::session::SignOutStep {
+            crate::session::SignOutStep::Idle
+        }
+        fn poll_sign_out(&self, _: std::time::Duration) -> crate::session::SignOutStep {
+            crate::session::SignOutStep::Idle
         }
     }
     impl RoomsApi for Fake {
@@ -301,6 +315,18 @@ mod tests {
         fn outgoing(&self, _: &crate::DraftId) -> Option<crate::timeline::OutgoingMessage> {
             unimplemented!()
         }
+        fn reply_to(&self, _: &crate::DraftId, _: &crate::EventId) -> Option<crate::drafts::ReplyVm> {
+            unimplemented!()
+        }
+        fn reply(&self, _: &crate::DraftId) -> Option<crate::drafts::ReplyVm> {
+            unimplemented!()
+        }
+        fn cancel_reply(&self, _: &crate::DraftId) {
+            unimplemented!()
+        }
+        fn reply_sent(&self, _: &crate::DraftId, _: &crate::EventId) {
+            unimplemented!()
+        }
     }
     impl EncryptionApi for Fake {
         fn encryption(&self) -> &crate::Observable<crate::encryption::EncryptionVm> {
@@ -444,6 +470,22 @@ mod tests {
         ) -> BoxFuture<Result<(), crate::profiles::ProfileSaveFailure>> {
             Box::pin(async { Ok(()) })
         }
+        fn presence_refresh(&self) -> Option<BoxFuture<()>> {
+            None
+        }
+        fn my_presence(&self) -> &crate::Observable<crate::profiles::MyPresenceVm> {
+            unimplemented!()
+        }
+        fn set_presence(
+            &self,
+            _: &Session<SignedIn>,
+            _: crate::profiles::PresenceChoice,
+        ) -> BoxFuture<()> {
+            Box::pin(async {})
+        }
+        fn notice_idle(&self, _: &Session<SignedIn>, _: bool) -> Option<BoxFuture<()>> {
+            None
+        }
     }
     impl StringsApi for Fake {
         fn text(_: crate::strings::MessageId) -> &'static str {
@@ -484,6 +526,17 @@ mod tests {
             unimplemented!()
         }
         fn open_saved(&self, _: &crate::media::SavedFile) -> Result<(), crate::media::MediaFailed> {
+            unimplemented!()
+        }
+    }
+    impl crate::sync::SyncApi for Fake {
+        fn sync(&self) -> &crate::Observable<crate::sync::SyncVm> {
+            unimplemented!()
+        }
+        fn poll_sync(&self, _: &Session<SignedIn>) -> Option<BoxFuture<()>> {
+            unimplemented!()
+        }
+        fn restart_sync(&self, _: &Session<SignedIn>) -> BoxFuture<()> {
             unimplemented!()
         }
     }

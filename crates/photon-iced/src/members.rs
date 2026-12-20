@@ -4,6 +4,7 @@
 //! role, and opens a member's profile card when their name is clicked.
 
 use iced::Element;
+use iced::Widget as _;
 use iced::widget::{column, scrollable, text};
 use photon_api::frontend::MembersView;
 use photon_api::members::MembersVm;
@@ -36,10 +37,10 @@ impl MembersArea {
         let list = self.list.as_ref()?;
         let mut lines = column![text(format!("Members — {}", list.count)).size(20)].spacing(6);
         if list.loading {
-            lines = lines.push(text("Loading members…").size(12));
+            lines = lines.push(text("Loading members…").size(12).boxed());
         }
         if list.failed {
-            lines = lines.push(text("The members could not be loaded.").size(12));
+            lines = lines.push(text("The members could not be loaded.").size(12).boxed());
         }
         for group in list.groups.iter() {
             let mut rows = column![
@@ -54,16 +55,14 @@ impl MembersArea {
                 };
                 rows = rows.push(
                     focusable_button(text(name), Message::OpenProfile(member.user.clone()))
-                        .width(iced::Fill),
+                        .width(iced::Fill)
+                        .boxed(),
                 );
             }
-            lines = lines.push(rows);
+            lines = lines.push(rows.boxed());
         }
-        lines = lines.push(focusable_button(
-            text("Close members"),
-            Message::CloseMembers,
-        ));
-        Some(scrollable(lines.padding(16).width(320)).into())
+        lines = lines.push(focusable_button(text("Close members"), Message::CloseMembers).boxed());
+        Some(scrollable(lines.padding(16).width(320)).boxed())
     }
 }
 

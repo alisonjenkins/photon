@@ -5,6 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use elementium_client::{OwnPresence, SeenPresence};
 use serde_json::{Map, Value};
 
 use super::*;
@@ -48,6 +49,32 @@ impl ProfilesPort for FakePort {
                 .save_own_profile_field(key, value)
                 .await
                 .map_err(|error| map_error("Saving your profile", error))
+        })
+    }
+
+    fn set_presence(
+        &self,
+        presence: OwnPresence,
+    ) -> BoxFuture<'static, Result<OwnPresence, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .set_own_presence(presence)
+                .await
+                .map_err(|error| map_error("Setting your presence", error))
+        })
+    }
+
+    fn fetch_presence(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<SeenPresence, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .fetch_presence(&user_id)
+                .await
+                .map_err(|error| map_error("Reading a presence", error))
         })
     }
 }

@@ -7,7 +7,8 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use photon_api::profiles::{MutualRoom, ProfileCardVm, StatusVm};
+use elementium_client::SeenPresence;
+use photon_api::profiles::{MutualRoom, Presence, ProfileCardVm, StatusVm};
 use photon_api::rooms::RoomRow;
 use photon_api::{Observable, RoomId, UserId};
 use serde_json::{Map, Value};
@@ -17,6 +18,9 @@ use crate::client_port::ClientPortError;
 use crate::profile::{Profile, card_names};
 use crate::profile_book::ProfileBook;
 use crate::request_ui_wake;
+
+/// An open card asks for its person's presence again this often (spec 018 FR-007).
+pub const PRESENCE_REFRESH: std::time::Duration = std::time::Duration::from_mins(1);
 
 /// The open card and the profiles held for it.
 #[derive(Debug)]
@@ -30,6 +34,10 @@ struct State {
     book: ProfileBook,
     open: Option<Open>,
     generation: u64,
+    /// The card a presence refresh is on its way for.
+    refreshing: Option<u64>,
+    /// How long a refresh waits before it asks; a minute unless a test shortens it.
+    refresh_every: Option<std::time::Duration>,
 }
 
 #[derive(Debug)]
@@ -42,6 +50,7 @@ struct Open {
     /// Answers still to come: the profile, the rooms in common, or both.
     waiting_profile: bool,
     waiting_mutual: bool,
+    presence: Option<Presence>,
 }
 
 /// What [`ProfilesShared::open`] wants fetched for the card it opened.
@@ -89,6 +98,7 @@ impl ProfilesShared {
             mutual: Arc::new([]),
             waiting_profile: want.fetch,
             waiting_mutual: true,
+            presence: None,
         });
         let card = card_of(&state);
         drop(state);
@@ -180,6 +190,80 @@ impl ProfilesShared {
         Some(generation)
     }
 
+    /// The open card's person's presence arrived. Returns whether the card `generation` is
+    /// still open, so a refresh keeps going only while it is.
+    pub fn presence_arrived(
+        &self,
+        generation: u64,
+        answer: Result<SeenPresence, ClientPortError>,
+    ) -> bool {
+        let presence = match answer {
+            Ok(seen) => Some(presence_of(seen)),
+            Err(error) => {
+                tracing::debug!(%error, "presence not read; the card shows none");
+                None
+            }
+        };
+        let mut state = self.state();
+        let Some(open) = state
+            .open
+            .as_mut()
+            .filter(|open| open.generation == generation)
+        else {
+            return false;
+        };
+        if open.presence == presence {
+            return true;
+        }
+        open.presence = presence;
+        let card = card_of(&state);
+        drop(state);
+        self.vm.publish(card);
+        true
+    }
+
+    /// Start a presence refresh for the open card: its person and generation, unless no card
+    /// is open or one is already on its way for it.
+    pub fn start_refresh(&self) -> Option<(UserId, u64)> {
+        let mut state = self.state();
+        let (user, generation) = state
+            .open
+            .as_ref()
+            .map(|open| (open.user.clone(), open.generation))?;
+        if state.refreshing == Some(generation) {
+            return None;
+        }
+        state.refreshing = Some(generation);
+        drop(state);
+        Some((user, generation))
+    }
+
+    /// The refresh for `generation` ended.
+    pub fn refresh_ended(&self, generation: u64) {
+        let mut state = self.state();
+        if state.refreshing == Some(generation) {
+            state.refreshing = None;
+        }
+    }
+
+    /// How long a presence refresh waits before it asks.
+    pub fn refresh_every(&self) -> std::time::Duration {
+        self.state().refresh_every.unwrap_or(PRESENCE_REFRESH)
+    }
+
+    /// Wait `every` before each presence refresh from now on.
+    pub fn set_refresh_every(&self, every: std::time::Duration) {
+        self.state().refresh_every = Some(every);
+    }
+
+    /// Whether the card `generation` is still the open one.
+    pub fn is_open(&self, generation: u64) -> bool {
+        self.state()
+            .open
+            .as_ref()
+            .is_some_and(|open| open.generation == generation)
+    }
+
     /// Close the open card; answers still on their way for it are dropped.
     pub fn close(&self) {
         let mut state = self.state();
@@ -189,12 +273,23 @@ impl ProfilesShared {
     }
 }
 
+/// A presence as the card shows it.
+const fn presence_of(seen: SeenPresence) -> Presence {
+    match seen {
+        SeenPresence::Online => Presence::Online,
+        SeenPresence::Unavailable => Presence::Away,
+        SeenPresence::Busy => Presence::DoNotDisturb,
+        SeenPresence::Offline => Presence::Offline,
+    }
+}
+
 /// The card for what is open, from what the book holds.
 fn card_of(state: &State) -> Option<ProfileCardVm> {
     let open = state.open.as_ref()?;
     let mut card = ProfileCardVm::opening(open.user.clone(), open.room.clone(), open.is_me);
     card.mutual_rooms = Arc::clone(&open.mutual);
     card.loading = open.waiting_profile || open.waiting_mutual;
+    card.presence = open.presence;
     let held = state.book.peek(open.user.as_str());
     if let Some(profile) = held.as_deref() {
         let names = card_names(open.user.as_str(), profile.display_name.as_deref(), None);
