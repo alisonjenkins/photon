@@ -96,6 +96,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_switcher();
         self.show_timeline();
         self.show_vault();
+        self.gui.pictures().settle();
     }
 
     fn show_call(&mut self) {
@@ -249,6 +250,7 @@ impl<C: PhotonCore> Shell<C> {
         }
         let shown = timeline.snapshot();
         self.gui.timeline().show_timeline(&shown);
+        self.gui.viewer_area().show_timeline(&shown);
         self.gui.timeline_area().show_thread(&thread.snapshot());
         self.point_composer(shown.room.as_ref());
         tracing::debug!(?versions, "showed timeline");

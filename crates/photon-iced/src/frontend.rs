@@ -42,8 +42,12 @@ use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
 use crate::emoji_picker::EmojiPickerArea;
 use crate::encryption::EncryptionArea;
+use crate::encryption::Words;
+use crate::image_viewer::ViewerArea;
 use crate::layout;
 use crate::layout::Areas;
+use crate::media::Pictures;
+use crate::media::Wanted;
 use crate::members::MembersArea;
 use crate::mentions::MentionPicker;
 use crate::panels::PanelsArea;
@@ -85,15 +89,21 @@ pub struct IcedFrontend {
     /// The room on screen, whose call presence and Join button the call area shows.
     pub(crate) open_room: Option<RoomId>,
     pub(crate) panels: PanelsArea,
+    /// The pictures the timeline and the viewer show.
+    pub(crate) pictures: Pictures,
     pub(crate) profile: ProfileArea,
     pub(crate) rail: RailArea,
     pub(crate) room_list: RoomListArea,
+    /// The core's on-screen text.
+    pub(crate) say: Words,
     pub(crate) screen_share: Unbuilt,
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
     pub(crate) switcher: SwitcherArea,
     pub(crate) timeline: TimelineArea,
+    /// The picture viewer card; part of the timeline, so no area of its own.
+    pub(crate) viewer: ViewerArea,
 }
 
 impl IcedFrontend {
@@ -114,15 +124,18 @@ impl IcedFrontend {
             notifications: NoticesArea,
             open_room: None,
             panels: PanelsArea::default(),
+            pictures: Pictures::default(),
             profile: ProfileArea::default(),
             rail: RailArea::default(),
             room_list: RoomListArea::new(S::text),
+            say: S::text,
             screen_share: Unbuilt::default(),
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
             switcher: SwitcherArea::default(),
             timeline: TimelineArea::default(),
+            viewer: ViewerArea::new(S::text),
         }
     }
 
@@ -235,6 +248,9 @@ impl IcedFrontend {
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state());
         }
+        if let Some(viewer) = self.viewer.card(&self.pictures) {
+            return Some(viewer);
+        }
         if self.encryption.is_open() {
             return Some(self.encryption.view());
         }
@@ -244,6 +260,31 @@ impl IcedFrontend {
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.emoji.card())
+    }
+
+    /// The picture viewer, for the shell to drive.
+    pub const fn viewer_area(&mut self) -> &mut ViewerArea {
+        &mut self.viewer
+    }
+
+    /// Whether the picture viewer is open.
+    #[must_use]
+    pub const fn viewer_open(&self) -> bool {
+        self.viewer.is_open()
+    }
+
+    /// The pictures the window holds, for the shell to load.
+    pub const fn pictures(&mut self) -> &mut Pictures {
+        &mut self.pictures
+    }
+
+    /// The pictures the open room and the viewer show: each message picture's thumbnail,
+    /// and the viewer's full-size one.
+    #[must_use]
+    pub fn wanted_pictures(&self) -> Vec<Wanted> {
+        let mut wanted = self.timeline.wanted_pictures();
+        wanted.extend(self.viewer.wanted());
+        wanted
     }
 
     /// Whether a card is open in front of the window.
@@ -277,7 +318,7 @@ impl IcedFrontend {
     /// The open room: its invite card while it is an unanswered invite, else its timeline.
     fn open_room(&self) -> Element<'_, Message> {
         crate::invite::card(self.room_list.rows(), self.room_list.state())
-            .unwrap_or_else(|| self.timeline.view())
+            .unwrap_or_else(|| self.timeline.view(&self.pictures, self.say))
     }
 
     /// The composer, except while the open room is an invitation, which has nothing to write.

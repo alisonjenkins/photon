@@ -69,6 +69,9 @@ use crate::encryption::EncryptionMsg;
 use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
 use crate::events::SAVE_DIAGNOSTICS_NOT_BUILT;
+use crate::image_viewer::ViewerMsg;
+use crate::image_viewer::viewer_key;
+use crate::media::FilesMsg;
 use crate::mentions::MentionMsg;
 use crate::panels;
 use crate::panels::PanelMsg;
@@ -93,6 +96,7 @@ use photon_native::links::OpenExternal;
 mod emoji_picker;
 mod links;
 mod members;
+mod pictures;
 mod presence;
 mod refresh;
 mod shortcuts;
@@ -147,6 +151,8 @@ pub enum Message {
     EmojiPicker(EmojiPickerMsg),
     /// Something on the encryption panel, or a core call it made that ended.
     Encryption(EncryptionMsg),
+    /// Saving a message's file, or a save that ended.
+    Files(FilesMsg),
     /// Tab: move keyboard focus to the next text field.
     FocusNext,
     /// Shift+Tab: move keyboard focus to the previous text field.
@@ -223,6 +229,8 @@ pub enum Message {
         failed: &'static str,
         result: Result<(), TimelineError>,
     },
+    /// Something on the picture viewer.
+    Viewer(ViewerMsg),
     /// A zoom key (Ctrl+=, Ctrl+−, Ctrl+0), before the shell knows whether a text field has it.
     ZoomKey(ZoomMsg),
     /// A zoom key no text field has: zoom the watched screen.
@@ -317,6 +325,8 @@ pub struct Shell<C> {
     alerts: Alerts,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
+    /// What the latest save of a file came to, such as "Saved notes.pdf to Downloads."
+    file_notice: Option<String>,
     /// Opens a link outside Photon; tests swap in one that only records.
     open_link: Arc<OpenExternal>,
 }
@@ -431,6 +441,7 @@ impl<C: PhotonCore> Shell<C> {
             events,
             alerts: Alerts::default(),
             notice: None,
+            file_notice: None,
             open_link: Arc::new(photon_native::links::open_external),
         };
         shell.refresh();
@@ -494,6 +505,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Done => Task::none(),
             Message::EmojiPicker(message) => self.pick_emoji(message),
             Message::Encryption(message) => self.encryption(message),
+            Message::Files(message) => self.files(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
             Message::Gate(message) => self.gate_message(message),
@@ -530,6 +542,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Switcher(message) => self.switcher(message),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
+            Message::Viewer(message) => self.viewer(message),
             Message::ZoomKey(step) => zoom_key_pressed(step),
             Message::ZoomWatched(step) => self.zoom_watched(step),
         }
@@ -610,7 +623,7 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.drain();
         self.refresh();
-        Task::none()
+        self.load_pictures()
     }
 
     /// A room picked in the list: the drawer closes on a narrow window, and the room opens.
@@ -673,6 +686,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.take_events());
         tasks.push(self.follow_invite());
         tasks.push(self.follow_sign_out());
+        tasks.push(self.load_pictures());
         Task::batch(tasks)
     }
 
@@ -872,6 +886,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
+        } else if self.gui.viewer_open() {
+            return self.viewer(ViewerMsg::Close);
         } else if self.gui.encryption_area().is_open() {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
         } else if self.gui.profile_area().is_editing() {
@@ -1463,6 +1479,9 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(notice) = self.notice {
             lines = lines.push(text(notice).boxed());
         }
+        if let Some(notice) = &self.file_notice {
+            lines = lines.push(text(notice.as_str()).boxed());
+        }
         // Until the gate opens, the prompt is the whole window.
         if self.guarded.is_some() {
             return lines.push(self.gate.view()).boxed();
@@ -1484,6 +1503,13 @@ impl<C: PhotonCore> Shell<C> {
         } else {
             Subscription::none()
         };
+        // The picture viewer owns the zoom keys while it is open, so a watched share
+        // behind it keeps its zoom.
+        let zoom = if self.gui.viewer_open() {
+            iced::keyboard::listen().filter_map(viewer_key)
+        } else {
+            iced::keyboard::listen().filter_map(zoom_key)
+        };
         Subscription::batch([
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
@@ -1493,7 +1519,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(crate::switcher::key),
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
-            iced::keyboard::listen().filter_map(zoom_key),
+            zoom,
         ])
     }
 
