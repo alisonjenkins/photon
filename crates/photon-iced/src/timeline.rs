@@ -593,15 +593,16 @@ fn sender_avatar<'a>(
     sender_id: &UserId,
     picture: Option<&Shown>,
 ) -> Element<'a, Message> {
+    let style = disc_style(sender_id.as_str());
     if let Some(Shown::Ready { handle, .. }) = picture {
+        // Rounded as the disc is, so a picture and an initial line up.
         return image(handle.clone())
             .width(DISC)
             .height(DISC)
             .content_fit(iced::ContentFit::Cover)
-            .border_radius(DISC / 2.0)
+            .border_radius(style.border.radius)
             .boxed();
     }
-    let style = disc_style(sender_id.as_str());
     container(text(initial(sender)).size(12).color(iced::Color::WHITE))
         .center(DISC)
         .style(move |_| style)
