@@ -1,6 +1,7 @@
 //! The call area: where the call stands, who is in it, and each video track's newest picture.
 
 use iced::Element;
+use iced::Widget as _;
 use iced::widget::{column, text};
 use photon_api::calls::{CallPrefs, CallStatus, CallVm};
 use photon_api::frames::FrameSink;
@@ -61,7 +62,7 @@ impl CallArea {
             .stage
             .view(&self.call.participants, &self.frames)
             .map(Message::Stage);
-        area.push(stage).into()
+        area.push(stage.boxed()).boxed()
     }
 }
 

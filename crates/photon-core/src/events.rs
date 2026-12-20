@@ -27,6 +27,8 @@ struct Gates {
     settings: Arc<SettingsService>,
     clock: Arc<dyn KeyClock + Send + Sync>,
     sounds: Gate,
+    /// Do Not Disturb: nothing goes out until it is lifted.
+    quiet: bool,
 }
 
 impl Default for Events {
@@ -52,6 +54,7 @@ impl Events {
                 settings,
                 clock: shared_clock(),
                 sounds: Gate::default(),
+                quiet: false,
             }),
         }
     }
@@ -66,16 +69,25 @@ impl Events {
         self.gates().clock = clock;
     }
 
+    /// Hold back every notice and sound while `quiet` (Do Not Disturb). One held back is gone.
+    pub fn set_quiet(&self, quiet: bool) {
+        self.gates().quiet = quiet;
+    }
+
     /// Push `notice`, unless the user turned desktop notifications off. One held back is
     /// gone: turning them on again does not replay it.
     pub fn notify(&self, notice: NotificationVm) {
-        let wanted = self
-            .gates()
-            .settings
-            .value::<NotificationPrefs>()
-            .unwrap_or_default()
-            .desktop;
-        if wanted {
+        let (wanted, quiet) = {
+            let gates = self.gates();
+            let prefs = gates
+                .settings
+                .value::<NotificationPrefs>()
+                .unwrap_or_default();
+            (prefs.desktop, gates.quiet)
+        };
+        if quiet {
+            tracing::debug!("notice held back; do not disturb");
+        } else if wanted {
             self.push(Event::Notify(notice));
         } else {
             tracing::debug!("notice held back; desktop notifications are off");
@@ -87,6 +99,10 @@ impl Events {
     pub fn play(&self, sound: SoundId) {
         let allowed = {
             let mut gates = self.gates();
+            if gates.quiet {
+                tracing::debug!(?sound, "sound held back; do not disturb");
+                return;
+            }
             let prefs = gates.settings.value::<SoundPrefs>().unwrap_or_default();
             let now = Duration::from_millis(gates.clock.now_ms());
             gates
@@ -210,6 +226,21 @@ mod tests {
         assert_eq!(sink.len(), 0);
 
         events.use_settings(settings(true));
+        events.notify(notice());
+        assert_eq!(sink.len(), 1);
+    }
+
+    #[test]
+    fn do_not_disturb_holds_back_notices_and_sounds_until_lifted() {
+        let events = Events::new(settings(true));
+        let sink = Arc::new(Recording::default());
+        events.attach(sink.clone());
+        events.set_quiet(true);
+        events.notify(notice());
+        events.play(SoundId::Mention);
+        assert_eq!(sink.len(), 0);
+
+        events.set_quiet(false);
         events.notify(notice());
         assert_eq!(sink.len(), 1);
     }

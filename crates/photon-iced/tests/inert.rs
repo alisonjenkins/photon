@@ -3,6 +3,7 @@
 
 mod support;
 
+use iced::Widget as _;
 use iced::widget::{column, text};
 use iced::{Element, Theme};
 use iced_test::simulator;
@@ -18,12 +19,9 @@ enum Msg {
 fn buttons(count: u8) -> Element<'static, Msg> {
     let mut list = column![text("Behind the card")].spacing(4);
     for n in 0..count {
-        list = list.push(focusable_button(
-            text(format!("Button {n}")),
-            Msg::Pressed(n),
-        ));
+        list = list.push(focusable_button(text(format!("Button {n}")), Msg::Pressed(n)).boxed());
     }
-    list.into()
+    list.boxed()
 }
 
 /// Whether `view` draws the same picture as `plain`: the picture is saved once, then compared.
@@ -116,9 +114,15 @@ fn search_finds_nothing_inside() {
     );
 }
 
-/// A text field that sends `Pressed(9)` on Enter.
+/// A text field that sends `Pressed(9)` on Enter. It takes input (iced master leaves a field
+/// without `on_input` disabled, and a disabled field never submits).
 fn field() -> Element<'static, Msg> {
-    column![iced::widget::text_input("", "").on_submit(Msg::Pressed(9))].into()
+    column![
+        iced::widget::text_input("", "")
+            .on_input(|_| Msg::Pressed(0))
+            .on_submit(Msg::Pressed(9))
+    ]
+    .boxed()
 }
 
 #[test]
