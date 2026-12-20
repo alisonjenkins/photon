@@ -76,6 +76,26 @@ impl DraftsApi for Fake {
     fn outgoing(&self, id: &DraftId) -> Option<photon_api::timeline::OutgoingMessage> {
         self.core.outgoing(id)
     }
+
+    fn reply_to(
+        &self,
+        id: &DraftId,
+        event: &photon_api::EventId,
+    ) -> Option<photon_api::drafts::ReplyVm> {
+        self.core.reply_to(id, event)
+    }
+
+    fn reply(&self, id: &DraftId) -> Option<photon_api::drafts::ReplyVm> {
+        self.core.reply(id)
+    }
+
+    fn cancel_reply(&self, id: &DraftId) {
+        self.core.cancel_reply(id);
+    }
+
+    fn reply_sent(&self, id: &DraftId, answered: &photon_api::EventId) {
+        self.core.reply_sent(id, answered);
+    }
 }
 
 impl MentionsSubject for Fake {
@@ -116,12 +136,14 @@ impl Fake {
         let mut list: Vec<RoomMember> = members
             .iter()
             .map(|(user_id, name)| RoomMember {
+                power_level: 0,
                 user_id: (*user_id).to_owned(),
                 display_name: name.map(ToOwned::to_owned),
                 avatar: None,
             })
             .collect();
         list.push(RoomMember {
+            power_level: 0,
             user_id: USER.to_owned(),
             display_name: Some("Me".to_owned()),
             avatar: None,

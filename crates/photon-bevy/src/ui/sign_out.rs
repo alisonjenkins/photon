@@ -187,6 +187,8 @@ fn open_card(
         || panels.delete_confirm
         || panels.image_viewer
         || panels.profile
+        || panels.members
+        || panels.profile_editor
         || panels.emoji_picker
     {
         return;

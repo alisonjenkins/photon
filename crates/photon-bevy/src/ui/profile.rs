@@ -18,7 +18,7 @@ use crate::client_bridge::{BridgeSet, CloseProfileRequested, OpenProfileRequeste
 use crate::frontend::BevyFrontend;
 use crate::ui::focus::{FocusSet, FocusStop, GateStops, OpenPanels, UiFocus};
 
-pub use view::{CLOSE_LABEL, Line, LineStyle, ProfileViewPlugin, lines};
+pub use view::{CLOSE_LABEL, EDIT_LABEL, Line, LineStyle, ProfileViewPlugin, lines};
 
 /// The profile card as the core last showed it.
 #[derive(Debug, Default)]
@@ -87,6 +87,7 @@ const fn another_dialog_open(panels: &OpenPanels) -> bool {
         || panels.emoji_picker
         || panels.image_viewer
         || panels.settings
+        || panels.profile_editor
 }
 
 /// Escape closes the card. It takes the key so the focus model does not also act on it.
@@ -100,7 +101,8 @@ fn escape_closes(
     let Some(mut keys) = keys else {
         return;
     };
-    if panels.profile && keys.clear_just_pressed(KeyCode::Escape) {
+    // The editor in front of the card takes Escape for itself.
+    if panels.profile && !panels.profile_editor && keys.clear_just_pressed(KeyCode::Escape) {
         closes.write(CloseProfileRequested);
     }
 }
@@ -131,7 +133,12 @@ fn follow_card(
         focus.stop = FocusStop::Profile;
         input.clear();
     } else if focus.stop == FocusStop::Profile {
-        focus.stop = FocusStop::Timeline;
+        // A card opened from the member list hands the keyboard back to the list.
+        focus.stop = if panels.members {
+            FocusStop::Members
+        } else {
+            FocusStop::Timeline
+        };
         input.clear();
     }
 }

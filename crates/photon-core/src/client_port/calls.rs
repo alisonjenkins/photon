@@ -28,3 +28,28 @@ impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
         (**self).call_account()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    /// A port that is not signed in, unlike the trait's default "unsupported".
+    struct NotSignedIn;
+
+    impl CallsPort for NotSignedIn {
+        fn call_account(&self) -> Result<CallAccount, ClientPortError> {
+            Err(ClientPortError::NotSignedIn)
+        }
+    }
+
+    #[test]
+    fn a_shared_port_answers_as_the_port_it_shares() {
+        let shared = Arc::new(NotSignedIn);
+        assert!(matches!(
+            CallsPort::call_account(&shared),
+            Err(ClientPortError::NotSignedIn)
+        ));
+    }
+}

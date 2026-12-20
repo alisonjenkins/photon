@@ -8,6 +8,7 @@ use super::*;
 
 fn member(user_id: &str, name: Option<&str>) -> RoomMember {
     RoomMember {
+        power_level: 0,
         user_id: user_id.to_owned(),
         display_name: name.map(ToOwned::to_owned),
         avatar: None,
@@ -114,6 +115,7 @@ fn candidates_leave_out_self_and_name_everyone_once() {
 #[test]
 fn candidates_keep_their_pictures() {
     let members = [RoomMember {
+        power_level: 0,
         avatar: Some("mxc://x/a".to_owned()),
         ..member("@a:x", Some("A"))
     }];

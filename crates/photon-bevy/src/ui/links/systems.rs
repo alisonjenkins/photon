@@ -1,33 +1,21 @@
 //! The systems behind [`super::LinksPlugin`].
 
+use std::sync::Arc;
+
 use bevy::prelude::*;
 use elementium_client::{EventRef, ItemBody};
-use photon_api::rooms::{Membership, RoomRow};
+use photon_api::links::{LinkGo, LinksApi, PermalinkFailed};
+use photon_api::{EventId, RoomId};
 
 use super::{
-    CopyLinkRequested, JUMP_PAGES, JumpTarget, LinkClipboard, LinkOpener, LinkTarget,
-    OpenLinkRequested, RoomRef, classify,
+    CopyLinkRequested, JUMP_PAGES, JumpTarget, LinkClipboard, LinkOpener, OpenLinkRequested,
 };
 use crate::client_bridge::{
     ClientHandle, CloseThreadRequested, HistoryState, LoadOlderRequested, OpenRoomRequested,
     RoomOpenState, ThreadState, TimelineState,
 };
-use crate::client_port::ClientPortError;
-use crate::frontend::ShownRooms;
 use crate::runtime::{AsyncBridge, Reply};
 use crate::ui::files::FileNotice;
-
-/// The room `room` names, when this account is in it.
-fn joined<'a>(rooms: &'a [RoomRow], room: &RoomRef) -> Option<&'a str> {
-    let RoomRef::Id(id) = room else {
-        // The room list does not know aliases; the browser resolves them.
-        return None;
-    };
-    rooms
-        .iter()
-        .find(|row| row.id.as_str() == id && row.membership == Membership::Joined)
-        .map(|row| row.id.as_str())
-}
 
 fn open_room_id(open: &RoomOpenState) -> Option<&str> {
     match open {
@@ -37,14 +25,14 @@ fn open_room_id(open: &RoomOpenState) -> Option<&str> {
     }
 }
 
-/// Opens each pressed link: a room or message this account is in inside Photon, anything
-/// else safe outside it. Unsafe links are dropped.
+/// Opens each pressed link where the core says it goes: a room or message this account is in
+/// inside Photon, anything else safe outside it. Unsafe links are dropped.
 // Bevy systems take their parameters by value.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 #[tracing::instrument(name = "links.open", skip_all)]
 pub(super) fn open_links(
     mut requests: MessageReader<OpenLinkRequested>,
-    rooms: ShownRooms,
+    client: Option<Res<ClientHandle>>,
     open: Res<RoomOpenState>,
     thread: Res<ThreadState>,
     opener: Res<LinkOpener>,
@@ -52,34 +40,28 @@ pub(super) fn open_links(
     mut open_rooms: MessageWriter<OpenRoomRequested>,
     mut close_threads: MessageWriter<CloseThreadRequested>,
 ) {
+    let Some(client) = client else {
+        return;
+    };
     for request in requests.read() {
-        let Some(target) = classify(&request.href) else {
-            tracing::warn!("unsafe link not opened");
-            continue;
-        };
-        let (room, event_id) = match &target {
-            LinkTarget::Message { room, event_id, .. } => (room, Some(event_id)),
-            LinkTarget::Room { room, .. } => (room, None),
-            LinkTarget::Web(_) => {
-                open_outside(&opener, &request.href);
+        let (room, event) = match client.core().classify_link(&request.href) {
+            None => continue,
+            Some(LinkGo::Outside(href)) => {
+                open_outside(&opener, &href);
                 continue;
             }
+            Some(LinkGo::Room { room, event }) => (room, event),
         };
-        let Some(room_id) = joined(rooms.rows(), room) else {
-            open_outside(&opener, &request.href);
-            continue;
-        };
-        tracing::info!(message = event_id.is_some(), "link opened in Photon");
-        if open_room_id(&open) != Some(room_id) {
+        if open_room_id(&open) != Some(room.as_str()) {
             open_rooms.write(OpenRoomRequested {
-                room_id: room_id.to_owned(),
+                room_id: room.as_str().to_owned(),
             });
         }
         if thread.open.is_some() {
             close_threads.write(CloseThreadRequested);
         }
         *jump = JumpTarget {
-            sought: event_id.map(|event| (room_id.to_owned(), event.clone())),
+            sought: event.map(|event| (room.as_str().to_owned(), event.as_str().to_owned())),
             pages_left: JUMP_PAGES,
             found: false,
         };
@@ -107,16 +89,17 @@ pub(super) fn copy_links(
         let RoomOpenState::Open(room) = &*open else {
             continue;
         };
-        let link = client
-            .port()
-            .event_permalink(room.room_id.clone(), request.event_id.clone());
+        let link = client.core().copy_permalink(
+            &RoomId::new(room.room_id.as_str()),
+            &EventId::new(request.event_id.as_str()),
+        );
         links.0.push(bridge.request(link));
     }
 }
 
 /// Permalinks asked for and not made yet, oldest first.
 #[derive(Resource, Default)]
-pub(super) struct LinksToCopy(Vec<Reply<Result<String, ClientPortError>>>);
+pub(super) struct LinksToCopy(Vec<Reply<Result<Arc<str>, PermalinkFailed>>>);
 
 /// Puts each permalink made on the clipboard and says how the copy went.
 // Bevy systems take their parameters by value.

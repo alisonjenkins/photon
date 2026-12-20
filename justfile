@@ -176,13 +176,17 @@ deny:
     cargo deny --locked check
 
 # Clippy on both GUIs for wasm32: photon-bevy without the `dev` feature (not a default), and
-# the photon-iced library, whose sign-in, room list and timeline must build for the browser too
-# (spec 016 T060); any warning fails.
+# photon-iced with its `web` feature: the library, whose sign-in, room list and timeline must build
+# for the browser too (spec 016 T060), and the photon-iced-web bin (spec 017 T075); any warning fails.
 # future_not_send and arc_with_non_send_sync are allowed here, not in the source: matrix-sdk's types
 # are !Send on wasm32 where everything runs on the one browser thread, and the platform cfg rule
 # (constitution VI) keeps target cfgs out of the source outside platform.rs.
+# One cargo run per GUI, as each ships as its own wasm binary: built together, Cargo unifies
+# their shared wgpu 30's features, and Bevy's `fragile-send-sync-non-atomic-wasm` makes wgpu
+# ask iced's compositor for a Send + Sync window, which iced does not promise on wasm32.
 web-check:
-    cargo clippy -p photon-bevy -p photon-iced --target wasm32-unknown-unknown -- -D warnings -A clippy::future_not_send -A clippy::arc_with_non_send_sync
+    cargo clippy -p photon-bevy --target wasm32-unknown-unknown -- -D warnings -A clippy::future_not_send -A clippy::arc_with_non_send_sync
+    cargo clippy -p photon-iced --features web --target wasm32-unknown-unknown -- -D warnings -A clippy::future_not_send -A clippy::arc_with_non_send_sync
 
 # Build the browser app into target/web/, ready for any static file server (T152).
 #
@@ -211,6 +215,24 @@ web-build features="":
     cp "$ELEMENTIUM_WEB_FONTS"/* target/web/assets/fonts/
     chmod -R u+w target/web
     du -h target/web/photon-bevy_bg.wasm target/web/assets/fonts/*
+
+# The iced browser build into target/web-iced/ (spec 017, T075), beside the Bevy one, which the
+# hosted copy still deploys. The same host page, loading photon-iced-web.js instead; iced ships
+# Fira Sans inside the module, so no font files. Serve it as `web-build`'s output.
+web-build-iced:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build --profile web -p photon-iced --features web --target wasm32-unknown-unknown --bin photon-iced-web
+    rm -rf target/web-iced
+    mkdir -p target/web-iced
+    wasm-bindgen --target web --no-typescript --out-dir target/web-iced --out-name photon-iced-web \
+        target/wasm32-unknown-unknown/web/photon-iced-web.wasm
+    wasm-opt -Os --all-features target/web-iced/photon-iced-web_bg.wasm -o target/web-iced/photon-iced-web_bg.wasm
+    sed 's|\./photon-bevy\.js|./photon-iced-web.js|' web/index.html > target/web-iced/index.html
+    grep -q 'photon-iced-web.js' target/web-iced/index.html
+    cp web/sso-callback.html target/web-iced/
+    chmod -R u+w target/web-iced
+    du -h target/web-iced/photon-iced-web_bg.wasm
 
 # The browser app with test control (T153): open it with `?test_control_token=<token>` and the
 # page gets `window.__photonTestControl(line)`; `&test_secret_passphrase=<p>` skips the vault

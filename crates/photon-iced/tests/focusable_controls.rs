@@ -4,6 +4,7 @@
 mod support;
 
 use iced::Element;
+use iced::Widget as _;
 use iced::widget::{column, text_input};
 use photon_iced::focusable_controls::{focusable_checkbox, focusable_radio, focusable_toggler};
 use support::keyboard::{Key, Keyboard};
@@ -26,7 +27,7 @@ fn form<'a>() -> Element<'a, Msg> {
         focusable_radio("Small", 0, Some(0), Msg::Picked),
         focusable_radio("Large", 1, Some(0), Msg::Picked),
     ]
-    .into()
+    .boxed()
 }
 
 fn tabs(keys: &mut Keyboard, count: usize) {

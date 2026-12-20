@@ -21,7 +21,7 @@ use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle, TextEdit};
 use bevy::ui_widgets::TextInput;
 use elementium_client::{Mention, MentionTarget as ClientMentionTarget};
-use photon_api::DraftId;
+use photon_api::{DraftId, EventId};
 use photon_api::drafts::{DraftVm, DraftsApi, MentionTarget};
 use photon_api::frontend::ComposerView;
 
@@ -427,10 +427,16 @@ fn clear_when_sent(
     }
     *seen = outgoing.sent;
     let replied = sent.reply.take();
-    if replied.is_some() && draft.0.as_ref().map(|reply| &reply.event_id) == replied.as_ref() {
-        draft.0 = None;
-    }
     let to = sent.to.take();
+    if let Some(replied) = &replied {
+        if let (Some(client), Some(to)) = (&client, &to) {
+            client.core().reply_sent(to, &EventId::new(replied.as_str()));
+        }
+        // The core has let it go too; the mirror need not wait a frame.
+        if draft.0.as_ref().map(|reply| &reply.event_id) == Some(replied) {
+            draft.0 = None;
+        }
+    }
     let Some(text) = sent.text.take() else {
         return;
     };

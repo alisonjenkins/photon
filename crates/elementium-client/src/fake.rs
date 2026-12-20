@@ -56,6 +56,7 @@ pub enum Operation {
     MutualRooms,
     SaveProfile,
     SetPresence,
+    Presence,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -152,6 +153,8 @@ struct State {
     presence: Option<crate::OwnPresence>,
     /// Whether the server has MSC3026 busy presence.
     busy_presence: bool,
+    /// Others' presence, by user id; offline when not set.
+    seen_presence: HashMap<String, crate::SeenPresence>,
 }
 
 /// What one [`FakeClient::paginate_back`] revealed.
@@ -219,6 +222,7 @@ impl FakeClient {
                 profiles: HashMap::new(),
                 presence: None,
                 busy_presence: true,
+                seen_presence: HashMap::new(),
             })),
         }
     }
@@ -268,6 +272,30 @@ impl FakeClient {
     pub fn with_busy_presence(self, supported: bool) -> Self {
         self.state().busy_presence = supported;
         self
+    }
+
+    /// Give `user_id` this presence, as their server would report it.
+    pub fn set_seen_presence(&self, user_id: &str, presence: crate::SeenPresence) {
+        self.state()
+            .seen_presence
+            .insert(user_id.to_owned(), presence);
+    }
+
+    /// `user_id`'s presence: what [`Self::set_seen_presence`] gave them, else offline.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] without a session, or a failure scripted for
+    /// [`Operation::Presence`].
+    #[allow(clippy::unused_async, reason = "async to match the real client's call")]
+    pub async fn fetch_presence(&self, user_id: &str) -> Result<crate::SeenPresence, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Presence)?;
+        Self::signed_in(&state, Operation::Presence)?;
+        Ok(state
+            .seen_presence
+            .get(user_id)
+            .copied()
+            .unwrap_or(crate::SeenPresence::Offline))
     }
 
     /// The presence last set for the signed-in user; `None` until one is set.

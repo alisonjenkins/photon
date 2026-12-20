@@ -75,4 +75,13 @@ unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # bevy_oxr is pinned by commit until a release supports Bevy 0.20 (PR #212).
 # Remove this once photon-bevy moves to a crates.io release.
-allow-git = ["https://github.com/MaximilianHausen/bevy_oxr"]
+# iced is pinned by commit on its master branch (wgpu 30, for DMA-BUF import) until 0.15 is
+# released (spec 017 R1); cryoglyph, cosmic-text and winit are the git dependencies iced
+# master pins itself. Remove them when photon-iced moves to iced 0.15 from crates.io.
+allow-git = [
+    "https://github.com/MaximilianHausen/bevy_oxr",
+    "https://github.com/iced-rs/iced",
+    "https://github.com/iced-rs/cryoglyph.git",
+    "https://github.com/hecrj/cosmic-text.git",
+    "https://github.com/iced-rs/winit.git",
+]

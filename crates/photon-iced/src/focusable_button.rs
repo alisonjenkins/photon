@@ -1,14 +1,15 @@
 //! A button Tab can reach.
 //!
-//! iced 0.14 buttons never tell iced's focus operations they exist, so Tab skips them and Enter
-//! and Space cannot press them (spec 016, research R19). [`focusable_button`] wraps one, makes
-//! it a Tab stop, presses it on Enter or Space while focused, and rings it while it holds focus.
+//! iced buttons (0.14, and master at 1778a675) never tell iced's focus operations they exist,
+//! so Tab skips them and Enter and Space cannot press them (spec 016, research R19).
+//! [`focusable_button`] wraps one, makes it a Tab stop, presses it on Enter or Space while
+//! focused, and rings it while it holds focus.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Quad};
 use iced::advanced::widget::operation::{Focusable, Operation};
-use iced::advanced::widget::{Tree, tree};
-use iced::advanced::{Clipboard, Shell, Widget, overlay};
+use iced::advanced::widget::{Meta, Tree, tree};
+use iced::advanced::{Shell, Widget, overlay};
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{Button, button};
 use iced::{
@@ -22,54 +23,45 @@ const RING_WIDTH: f32 = 2.0;
 /// A button showing `content` that sends `message` when pressed, with the mouse, a touch, or
 /// Enter or Space while it holds keyboard focus.
 pub fn focusable_button<'a, Message: Clone + 'a>(
-    content: impl Into<Element<'a, Message>>,
+    content: impl Widget<Message, Theme, Renderer> + 'a,
     message: Message,
 ) -> FocusableButton<'a, Message> {
     #[expect(
         clippy::disallowed_methods,
         reason = "the one place a raw iced button is built, inside its focus wrapper"
     )]
-    let button = button(content).on_press(message.clone());
-    FocusableButton { button, message }
+    let button = button(content._boxed()).on_press(message.clone());
+    Ring {
+        content: button,
+        message,
+    }
 }
 
-/// The builder [`focusable_button`] returns; it becomes an [`Element`] where it is used.
-pub struct FocusableButton<'a, Message> {
-    button: Button<'a, Message>,
-    message: Message,
-}
+/// The button [`focusable_button`] returns: a widget, with the builder methods below.
+pub type FocusableButton<'a, Message> = Ring<Button<'a, Message>, Message>;
 
 impl<'a, Message> FocusableButton<'a, Message> {
     #[must_use]
     pub fn width(mut self, width: impl Into<Length>) -> Self {
-        self.button = self.button.width(width);
+        self.content = self.content.width(width);
         self
     }
 
     /// Draw the button with `style`, one of iced's button styles such as `button::primary`.
     #[must_use]
     pub fn style(mut self, style: impl Fn(&Theme, button::Status) -> button::Style + 'a) -> Self {
-        self.button = self.button.style(style);
+        self.content = self.content.style(style);
         self
-    }
-}
-
-impl<'a, Message: Clone + 'a> From<FocusableButton<'a, Message>> for Element<'a, Message> {
-    fn from(value: FocusableButton<'a, Message>) -> Self {
-        ring(value.button, value.message)
     }
 }
 
 /// Makes `content` a Tab stop that sends `message` on Enter or Space while it holds focus,
 /// ringed while it does. The focusable controls in [`crate::focusable_controls`] share it.
 pub(crate) fn ring<'a, Message: Clone + 'a>(
-    content: impl Into<Element<'a, Message>>,
+    content: impl Widget<Message, Theme, Renderer> + 'a,
     message: Message,
 ) -> Element<'a, Message> {
-    Element::new(Ring {
-        content: content.into(),
-        message,
-    })
+    Ring { content, message }._boxed()
 }
 
 /// Whether the button holds keyboard focus.
@@ -92,13 +84,19 @@ impl Focusable for FocusState {
     }
 }
 
-/// The widget: the inner button, which keeps the mouse and touch, plus focus.
-struct Ring<'a, Message> {
-    content: Element<'a, Message>,
+/// A focus wrapper: the inner control, which keeps the mouse and touch, plus focus.
+pub struct Ring<W, Message> {
+    content: W,
     message: Message,
 }
 
-impl<Message: Clone> Widget<Message, Theme, Renderer> for Ring<'_, Message> {
+impl<W, Message> Meta for Ring<W, Message> {}
+
+impl<W, Message> Widget<Message, Theme, Renderer> for Ring<W, Message>
+where
+    W: Widget<Message, Theme, Renderer>,
+    Message: Clone,
+{
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<FocusState>()
     }
@@ -107,34 +105,26 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Ring<'_, Message> {
         tree::State::new(FocusState::default())
     }
 
-    fn children(&self) -> Vec<Tree> {
-        vec![Tree::new(&self.content)]
-    }
-
-    fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(std::slice::from_ref(&self.content));
+    fn diff(&mut self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_mut(&mut self.content));
     }
 
     fn size(&self) -> Size<Length> {
-        self.content.as_widget().size()
+        self.content.size()
     }
 
-    fn layout(
-        &mut self,
-        tree: &mut Tree,
-        renderer: &Renderer,
-        limits: &layout::Limits,
-    ) -> layout::Node {
-        match tree.children.first_mut() {
-            Some(inner) => self.content.as_widget_mut().layout(inner, renderer, limits),
-            None => layout::Node::default(),
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
+        if let Some(inner) = tree.children.first_mut() {
+            self.content.layout(inner, renderer, limits);
+            tree.size = inner.size;
         }
     }
 
     fn operate(
         &mut self,
         tree: &mut Tree,
-        layout: Layout<'_>,
+        layout: Layout,
+        viewport: &Rectangle,
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
@@ -143,8 +133,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Ring<'_, Message> {
         if let Some(inner) = tree.children.first_mut() {
             operation.traverse(&mut |operation| {
                 self.content
-                    .as_widget_mut()
-                    .operate(inner, layout, renderer, operation);
+                    .operate(inner, layout, viewport, renderer, operation);
             });
         }
     }
@@ -153,18 +142,16 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Ring<'_, Message> {
         &mut self,
         tree: &mut Tree,
         event: &Event,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: mouse::Cursor,
         renderer: &Renderer,
-        clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
         // The button gets the event first, so a mouse or touch press still sends its message.
         if let Some(inner) = tree.children.first_mut() {
-            self.content.as_widget_mut().update(
-                inner, event, layout, cursor, renderer, clipboard, shell, viewport,
-            );
+            self.content
+                .update(inner, event, layout, cursor, renderer, shell, viewport);
         }
         let bounds = layout.bounds();
         let focused = &mut tree.state.downcast_mut::<FocusState>().focused;
@@ -192,14 +179,13 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Ring<'_, Message> {
         renderer: &mut Renderer,
         theme: &Theme,
         style: &renderer::Style,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
         use iced::advanced::Renderer as _;
         if let Some(inner) = tree.children.first() {
             self.content
-                .as_widget()
                 .draw(inner, renderer, theme, style, layout, cursor, viewport);
         }
         if tree.state.downcast_ref::<FocusState>().focused {
@@ -207,7 +193,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Ring<'_, Message> {
                 Quad {
                     bounds: layout.bounds(),
                     border: Border {
-                        color: theme.palette().primary,
+                        color: theme.seed().primary,
                         width: RING_WIDTH,
                         radius: 2.0.into(),
                     },
@@ -221,7 +207,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Ring<'_, Message> {
     fn mouse_interaction(
         &self,
         tree: &Tree,
-        layout: Layout<'_>,
+        layout: Layout,
         cursor: mouse::Cursor,
         viewport: &Rectangle,
         renderer: &Renderer,
@@ -230,7 +216,6 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Ring<'_, Message> {
             .first()
             .map_or_else(mouse::Interaction::default, |inner| {
                 self.content
-                    .as_widget()
                     .mouse_interaction(inner, layout, cursor, viewport, renderer)
             })
     }
@@ -238,14 +223,16 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Ring<'_, Message> {
     fn overlay<'b>(
         &'b mut self,
         tree: &'b mut Tree,
-        layout: Layout<'b>,
+        layout: Layout,
         renderer: &Renderer,
         viewport: &Rectangle,
         translation: Vector,
-    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        let inner = tree.children.first_mut()?;
+        window: Size,
+    ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
+        let Some(inner) = tree.children.first_mut() else {
+            return Vec::new();
+        };
         self.content
-            .as_widget_mut()
-            .overlay(inner, layout, renderer, viewport, translation)
+            .overlay(inner, layout, renderer, viewport, translation, window)
     }
 }

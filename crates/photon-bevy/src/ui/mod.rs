@@ -27,6 +27,7 @@ pub mod layout;
 pub mod links;
 pub mod logo;
 pub mod media;
+pub mod members;
 pub mod mentions;
 pub mod mic_badge;
 pub mod panel;
@@ -37,6 +38,7 @@ pub mod participants;
 pub mod passphrase;
 pub mod paste;
 pub mod profile;
+pub mod profile_editor;
 pub mod recovery;
 pub mod reply;
 pub mod room_list;
@@ -63,8 +65,8 @@ pub mod wheel_scroll;
 
 use crate::client_bridge::{
     ClientBridgePlugin, CreateRoomBridgePlugin, EncryptionBridgePlugin, HistoryBridgePlugin,
-    InviteBridgePlugin, ProfileBridgePlugin, ReadReceiptBridgePlugin, StartDmBridgePlugin,
-    TypingBridgePlugin,
+    InviteBridgePlugin, MembersBridgePlugin, ProfileBridgePlugin, ReadReceiptBridgePlugin,
+    StartDmBridgePlugin, TypingBridgePlugin,
 };
 use attach::AttachPlugin;
 use avatars::AvatarsPlugin;
@@ -85,10 +87,12 @@ use image_viewer::{ImageViewerPlugin, ImageViewerViewPlugin};
 use invite::InvitePlugin;
 use keymap::KeymapPlugin;
 use media::MediaPlugin;
+use members::{MembersPlugin, MembersViewPlugin};
 use mentions::{MentionsPlugin, MentionsViewPlugin};
 use panel_pointer::PanelPointerPlugin;
 use passphrase::{PassphrasePlugin, PassphraseViewPlugin};
 use profile::{ProfilePlugin, ProfileViewPlugin};
+use profile_editor::{ProfileEditorPlugin, ProfileEditorViewPlugin};
 use recovery::{RecoveryPlugin, RecoveryViewPlugin};
 use reply::ReplyPlugin;
 use room_list::{RoomListPlugin, RoomListViewPlugin};
@@ -152,11 +156,14 @@ impl PluginGroup for ChatLogicFeatures {
             .add(KeymapPlugin)
             .add(links::LinksPlugin)
             .add(MediaPlugin)
+            .add(MembersBridgePlugin)
+            .add(MembersPlugin)
             .add(MentionsPlugin)
             .add(PassphrasePlugin)
             .add(paste::PastePlugin)
             .add(ProfileBridgePlugin)
             .add(ProfilePlugin)
+            .add(ProfileEditorPlugin)
             .add(ReadReceiptBridgePlugin)
             .add(RecoveryPlugin)
             .add(ReplyPlugin)
@@ -208,12 +215,14 @@ impl PluginGroup for ChatViewFeatures {
             .add(DevicePickerViewPlugin)
             .add(EmojiPickerViewPlugin)
             .add(ImageViewerViewPlugin)
+            .add(MembersViewPlugin)
             .add(MentionsViewPlugin)
             .add(MicBadgePlugin)
             .add(panel_sizes::PanelSizesPlugin)
             .add(PassphraseViewPlugin)
             .add(paste::PasteViewPlugin)
             .add(ProfileViewPlugin)
+            .add(ProfileEditorViewPlugin)
             .add(RecoveryViewPlugin)
             .add(RoomListViewPlugin)
             .add(RoomSwitcherViewPlugin)
