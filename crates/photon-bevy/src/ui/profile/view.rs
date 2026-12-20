@@ -15,6 +15,7 @@ use crate::ui::panel::{
     Panel, PanelLook, PanelQuad, PanelSpec, PanelSurface, panel_hit, spawn_panel_with,
 };
 use crate::ui::panel_pointer::CursorRay;
+use crate::ui::profile_editor::OpenProfileEditorRequested;
 use crate::ui::style::{MUTED_TEXT, SECONDARY_BUTTON, card, rounded};
 
 /// Centred, at the delete card's depth: the two never show together.
@@ -38,6 +39,9 @@ const MAX_ROOMS: usize = 6;
 
 /// The card's close button.
 pub const CLOSE_LABEL: &str = "Close profile";
+
+/// The button on one's own card that opens the editor.
+pub const EDIT_LABEL: &str = "Edit profile";
 
 /// How a line of the card is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +73,9 @@ pub fn lines(card: &ProfileCardVm) -> Vec<Line> {
     let mut lines = vec![line(LineStyle::Title, &*card.title)];
     if card.user.as_str() != &*card.title {
         lines.push(line(LineStyle::Note, card.user.as_str()));
+    }
+    if let Some(pronouns) = &card.pronouns {
+        lines.push(line(LineStyle::Note, &**pronouns));
     }
     if let Some(other) = &card.also_known_as {
         lines.push(line(LineStyle::Note, format!("Also known as {other}")));
@@ -114,6 +121,10 @@ pub fn lines(card: &ProfileCardVm) -> Vec<Line> {
 
 #[derive(Component)]
 struct ProfileQuad;
+
+/// Shown only on one's own card.
+#[derive(Component)]
+struct EditProfileButton;
 
 /// Holds the card's lines, which are drawn again each time the card changes.
 #[derive(Component)]
@@ -206,31 +217,48 @@ fn spawn_view(
             },
             ProfileLines,
         ));
-        root.spawn((
-            Button,
-            rounded(
-                Node {
-                    padding: UiRect::axes(px(28), px(14)),
-                    margin: px(10).top(),
-                    ..default()
+        root.spawn(Node {
+            column_gap: px(16),
+            margin: px(10).top(),
+            ..default()
+        })
+        .with_children(|row| {
+            // Hidden until a card is shown; `show_lines` shows it on one's own card.
+            row.spawn((card_button(EDIT_LABEL), EditProfileButton))
+                .observe(
+                    |_: On<Activate>, mut edits: MessageWriter<OpenProfileEditorRequested>| {
+                        edits.write(OpenProfileEditorRequested);
+                    },
+                );
+            row.spawn(card_button(CLOSE_LABEL)).observe(
+                |_: On<Activate>, mut closes: MessageWriter<CloseProfileRequested>| {
+                    closes.write(CloseProfileRequested);
                 },
-                14.0,
-            ),
-            BackgroundColor(SECONDARY_BUTTON),
-            children![(Text::new(CLOSE_LABEL), font(30.0))],
-        ))
-        .observe(
-            |_: On<Activate>, mut closes: MessageWriter<CloseProfileRequested>| {
-                closes.write(CloseProfileRequested);
-            },
-        );
+            );
+        });
     });
+}
+
+fn card_button(label: &'static str) -> impl Bundle {
+    (
+        Button,
+        rounded(
+            Node {
+                padding: UiRect::axes(px(28), px(14)),
+                ..default()
+            },
+            14.0,
+        ),
+        BackgroundColor(SECONDARY_BUTTON),
+        children![(Text::new(label), font(30.0))],
+    )
 }
 
 fn show_lines(
     mut commands: Commands,
     mut shown: ShownProfile,
     holders: Query<Entity, With<ProfileLines>>,
+    mut edit_buttons: Query<&mut Node, With<EditProfileButton>>,
 ) {
     if !shown.changed() {
         return;
@@ -238,6 +266,14 @@ fn show_lines(
     let Some(card) = shown.card() else {
         return;
     };
+    let display = if card.is_me {
+        Display::Flex
+    } else {
+        Display::None
+    };
+    for mut node in &mut edit_buttons {
+        node.display = display;
+    }
     let lines = lines(card);
     for holder in &holders {
         commands
@@ -264,7 +300,8 @@ fn click_away_closes(
     let (Some(buttons), Some(ray)) = (buttons, ray) else {
         return;
     };
-    if !panels.profile || buttons.get_just_pressed().next().is_none() {
+    // A press while the editor is open is the editor's to answer.
+    if !panels.profile || panels.profile_editor || buttons.get_just_pressed().next().is_none() {
         return;
     }
     let on_card = ray.0.is_some_and(|ray| {
@@ -338,6 +375,7 @@ mod tests {
         let card = ProfileCardVm {
             also_known_as: Some("Robert".into()),
             is_me: true,
+            pronouns: Some("he/him".into()),
             status: Some(StatusVm {
                 emoji: Some("🌴".into()),
                 text: Some("Away".into()),
@@ -356,6 +394,7 @@ mod tests {
             [
                 "Bob",
                 "@bob:example.org",
+                "he/him",
                 "Also known as Robert",
                 "This is you",
                 "🌴 Away",

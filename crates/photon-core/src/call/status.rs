@@ -6,6 +6,7 @@ use super::mic_muted::MicMuted;
 use super::remote::RemoteMedia;
 use super::state::CallState;
 use super::tiles::TileTrack;
+use super::unsupported::UnsupportedNotices;
 
 /// Where the call stands. Whatever owns the [`super::session::CallSession`] writes it after
 /// each request it handles.
@@ -41,4 +42,6 @@ pub struct CallDetail {
     /// Who has their microphone off.
     pub mic_muted: MicMuted,
     pub remote: RemoteMedia,
+    /// The others' tracks this client cannot show, each once.
+    pub unsupported: UnsupportedNotices,
 }

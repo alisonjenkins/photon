@@ -1,25 +1,6 @@
-//! Counting the people in a room's call and the hint text for the count.
+//! The hint text for the number of people in a room's call.
 
-use photon_bevy::call::presence::{CallPresence, hint_text, people};
-use elementium_platform::call_media::ParticipantId;
-
-fn id(user: &str, device: &str) -> ParticipantId {
-    ParticipantId {
-        user_id: user.to_owned(),
-        device_id: device.to_owned(),
-    }
-}
-
-#[test]
-fn a_person_with_two_devices_counts_once() {
-    let devices = [
-        id("@amy:example.test", "A1"),
-        id("@amy:example.test", "A2"),
-        id("@bob:example.test", "B1"),
-    ];
-    assert_eq!(people(&devices), 2);
-    assert_eq!(people(&[]), 0);
-}
+use photon_bevy::call::presence::hint_text;
 
 #[test]
 fn the_hint_says_how_many_are_in_the_call() {
@@ -39,15 +20,4 @@ fn the_hint_says_how_many_are_in_the_call() {
 fn the_hint_names_no_chord_when_the_call_shortcut_is_unbound() {
     assert_eq!(hint_text(0, None), "No call yet");
     assert_eq!(hint_text(2, None), "Call in progress \u{b7} 2 people");
-}
-
-#[test]
-fn presence_counts_only_for_its_own_room() {
-    let presence = CallPresence {
-        room_id: Some("!a:example.test".to_owned()),
-        people: 2,
-    };
-    assert_eq!(presence.people_in("!a:example.test"), 2);
-    assert_eq!(presence.people_in("!b:example.test"), 0);
-    assert_eq!(CallPresence::default().people_in("!a:example.test"), 0);
 }

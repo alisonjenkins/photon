@@ -319,6 +319,7 @@ fn open_picker(
         || panels.delete_confirm
         || panels.image_viewer
         || panels.profile
+        || panels.profile_editor
     {
         return;
     }

@@ -103,11 +103,9 @@ fn main() -> AppExit {
     // The join hint says whether the open room already has a call. A `fake` build has no
     // homeserver to read it from and keeps the default "start a call".
     #[cfg(all(not(feature = "fake"), not(target_arch = "wasm32")))]
-    app.add_plugins(
-        photon_bevy::call::presence_feed::CallPresencePlugin::new(
-            photon_bevy::call::presence_feed::ClientPresence::new(handle.port()),
-        ),
-    );
+    handle.core().calls().watch_presence(std::sync::Arc::new(
+        photon_core::call::presence_feed::ClientPresence::new(handle.port()),
+    ));
     // Sound effects, where the platform can play them.
     if let Some(sounds) = sounds {
         app.insert_resource(sounds);

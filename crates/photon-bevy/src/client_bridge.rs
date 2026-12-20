@@ -49,7 +49,10 @@ pub use encryption::{
 pub use history::{HistoryBridgePlugin, HistoryState, LoadOlderRequested};
 pub use invites::{AnswerInviteRequested, InviteBridgePlugin};
 pub use mentions::follow_caret as follow_mention_caret;
-pub use profile::{CloseProfileRequested, OpenProfileRequested, ProfileBridgePlugin};
+pub use profile::{
+    CloseProfileRequested, OpenProfileRequested, ProfileBridgePlugin, ProfileSaved,
+    SaveProfileRequested,
+};
 pub use receipts::{ReadReceiptBridgePlugin, ReadReceiptState};
 pub use rooms::RoomsMirrored;
 pub use session::SessionControl;

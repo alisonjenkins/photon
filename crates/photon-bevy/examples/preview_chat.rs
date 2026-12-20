@@ -527,6 +527,7 @@ fn general_members() -> Vec<RoomMember> {
     ]
     .into_iter()
     .map(|(user_id, name)| RoomMember {
+        power_level: 0,
         user_id: user_id.to_owned(),
         display_name: name.map(ToOwned::to_owned),
         // Grace has a picture, as in the timeline; the others keep their initials.
@@ -556,14 +557,22 @@ fn size_window(mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>
 #[allow(clippy::needless_pass_by_value)]
 fn people_in_the_call(
     room: Res<RoomOpenState>,
-    mut presence: ResMut<photon_bevy::call::presence::CallPresence>,
+    mut gui: ResMut<photon_bevy::frontend::BevyFrontend>,
 ) {
+    use photon_api::Frontend as _;
+    use photon_api::frontend::CallView as _;
     let RoomOpenState::Open(open) = &*room else {
         return;
     };
-    if presence.room_id.as_deref() != Some(open.room_id.as_str()) {
-        presence.room_id = Some(open.room_id.clone());
-        presence.people = 2;
+    if gui.shown_call().people_in(&open.room_id) == 0 {
+        let call = photon_api::calls::CallVm {
+            presence: Some(photon_api::calls::CallPresenceVm {
+                room: photon_api::RoomId::new(open.room_id.as_str()),
+                people: 2,
+            }),
+            ..gui.shown_call().clone()
+        };
+        gui.call().show_call(&call);
     }
 }
 
