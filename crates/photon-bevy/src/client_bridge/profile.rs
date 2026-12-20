@@ -1,7 +1,10 @@
 //! The bridge for a person's profile card: [`OpenProfileRequested`] and
 //! [`CloseProfileRequested`] go to the core's `ProfilesApi`, and [`mirror_profile`] shows each
 //! new card to the Bevy GUI's profile panel. [`SaveProfileRequested`] saves edits to one's own
-//! profile, one after another, and answers with [`ProfileSaved`].
+//! profile, one after another, and answers with [`ProfileSaved`]. While a card is open, its
+//! presence is fetched again once a minute.
+
+use std::sync::Arc;
 
 use bevy::prelude::*;
 use photon_api::UserId;
@@ -90,6 +93,15 @@ fn handle_open_profile(
     if let Some(fetch) = core.open_profile(session, request.user_id, room) {
         bridge.run(fetch);
     }
+    // Keep the card's presence fresh while it is open. The core hands out one refresh at a
+    // time, so a loop still running for an earlier card carries on for this one and this
+    // loop ends at once; once the card closes the core hands out none and the loop ends.
+    let refresher = Arc::clone(core);
+    bridge.run(async move {
+        while let Some(refresh) = refresher.presence_refresh() {
+            refresh.await;
+        }
+    });
 }
 
 // Bevy systems take their parameters by value.

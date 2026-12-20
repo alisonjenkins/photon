@@ -933,13 +933,15 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
         // Lazy: it asks the server only once awaited, after the wait.
         let ask = self.port.fetch_presence(user.as_str().to_owned());
         let shared = Arc::clone(&self.profiles);
+        // Ends the refresh however the future goes, run to the end or dropped before it.
+        let ended = profiles::RefreshEnds::new(Arc::clone(&shared), generation);
         Some(Box::pin(
             async move {
+                let _ended = ended;
                 runtime::sleep(every).await;
                 if shared.is_open(generation) {
                     shared.presence_arrived(generation, ask.await);
                 }
-                shared.refresh_ended(generation);
             }
             .instrument(tracing::info_span!("profile.presence_refresh")),
         ))
