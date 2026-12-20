@@ -6,8 +6,8 @@
 )]
 
 use super::*;
-use photon_core::client_port::{ProfilesPort, RoomsPort};
 use elementium_client::RoomMember;
+use photon_core::client_port::{ProfilesPort, RoomsPort};
 
 impl RoomsPort for WebClientPort {
     fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
@@ -105,6 +105,15 @@ impl ProfilesPort for WebClientPort {
     ) -> BoxFuture<'static, Result<elementium_client::OwnPresence, ClientPortError>> {
         self.forward("Setting your presence", move |port| {
             port.set_presence(presence)
+        })
+    }
+
+    fn fetch_presence(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<elementium_client::SeenPresence, ClientPortError>> {
+        self.forward("Reading a presence", move |port| {
+            port.fetch_presence(user_id)
         })
     }
 }

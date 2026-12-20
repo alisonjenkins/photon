@@ -274,6 +274,37 @@ fn a_shortcut_does_what_its_button_does() {
 }
 
 #[test]
+fn the_room_list_shortcut_follows_the_keymap() {
+    let mut shell = signed_in();
+    let primary = primary(&shell);
+    send(
+        &mut shell,
+        Message::Panels(photon_iced::panels::PanelMsg::Resized(iced::Size::new(
+            1280.0, 800.0,
+        ))),
+    );
+    support::click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "Hide rooms"));
+
+    send(&mut shell, press(Key::B, primary | Modifiers::SHIFT));
+    assert!(
+        shows(&shell, "Show rooms"),
+        "Ctrl+Shift+B hides the room list"
+    );
+
+    shell
+        .core()
+        .rebind(Action::ToggleRoomList, Some(KeyChord::ctrl(Key::J)))
+        .expect("Ctrl+J is free");
+    send(&mut shell, Message::CoreChanged);
+    send(&mut shell, press(Key::B, primary | Modifiers::SHIFT));
+    assert!(shows(&shell, "Show rooms"), "the old chord still toggles");
+    send(&mut shell, press(Key::J, primary));
+    assert!(shows(&shell, "Hide rooms"), "the new chord does not toggle");
+}
+
+#[test]
 fn shortcuts_wait_while_a_card_is_open_or_nobody_is_signed_in() {
     let mut shell = shell(client());
     let primary = primary(&shell);

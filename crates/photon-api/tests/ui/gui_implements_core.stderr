@@ -25,6 +25,26 @@ error[E0046]: not all trait items implemented, missing: `start_screen_share`, `s
    = help: implement the missing item: `fn set_follow_active_tab(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>, _: bool) { todo!() }`
    = help: implement the missing item: `fn watch_share(&self, _: &photon_api::calls::Call<photon_api::calls::Joined>, _: &UserId, _: bool) { todo!() }`
 
+error[E0277]: the trait bound `Gui: MembersApi` is not satisfied
+  --> tests/ui/gui_implements_core.rs:86:21
+   |
+86 | impl PhotonCore for Gui {}
+   |                     ^^^ unsatisfied trait bound
+   |
+help: the trait `MembersApi` is not implemented for `Gui`
+  --> tests/ui/gui_implements_core.rs:25:1
+   |
+25 | struct Gui;
+   | ^^^^^^^^^^
+note: required by a bound in `PhotonCore`
+  --> src/core_api.rs
+   |
+   | pub trait PhotonCore:
+   |           ---------- required by a bound in this trait
+...
+   |     + MembersApi
+   |       ^^^^^^^^^^ required by this bound in `PhotonCore`
+
 error[E0277]: the trait bound `Gui: ProfilesApi` is not satisfied
   --> tests/ui/gui_implements_core.rs:86:21
    |

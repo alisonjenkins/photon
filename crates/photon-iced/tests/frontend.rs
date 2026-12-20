@@ -86,3 +86,34 @@ fn every_unbuilt_area_says_why() {
         "this GUI has not built this area yet"
     );
 }
+
+/// Each area the `Frontend` trait hands out must be the one `view()` draws, or a core that
+/// shows a view-model through the trait would change nothing on screen. (The unbuilt
+/// areas and the notifications area hold no state, so there is nothing to hand out wrongly.)
+#[test]
+fn the_trait_hands_out_the_areas_the_window_draws() {
+    let mut gui = Gui::new::<photon_core::FakeCore>();
+    macro_rules! same_area {
+        ($name:literal, $trait_way:ident, $own_way:ident) => {{
+            let through_trait: *const _ = Frontend::$trait_way(&mut gui);
+            let drawn: *const _ = gui.$own_way();
+            assert!(
+                std::ptr::eq(through_trait, drawn),
+                "the {} the trait hands out is not the one drawn",
+                $name
+            );
+        }};
+    }
+    same_area!("sign in", sign_in, sign_in_area);
+    same_area!("timeline", timeline, timeline_area);
+    same_area!("composer", composer, composer_area);
+    same_area!("encryption", encryption, encryption_area);
+    same_area!("call", call, call_area);
+    same_area!("settings", settings, settings_area);
+    same_area!("profile", profile, profile_area_mut);
+    let through_trait: *const _ = Frontend::room_list(&mut gui);
+    assert!(
+        std::ptr::eq(through_trait, gui.room_list_area()),
+        "the room list the trait hands out is not the one drawn"
+    );
+}

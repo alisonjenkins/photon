@@ -44,6 +44,13 @@ impl CallArea {
         self.stage.update(message)
     }
 
+    /// Whether a call is held (joining, in it, reconnecting, failed or leaving), so the
+    /// window makes room for the stage.
+    #[must_use]
+    pub fn held(&self) -> bool {
+        self.call.status != CallStatus::Idle
+    }
+
     /// Take the user's call settings: how a speaking person's tile shows it.
     pub const fn show_prefs(&mut self, prefs: &CallPrefs) {
         self.stage.set_look(prefs.speaking);
