@@ -331,3 +331,11 @@ required-features = ["fake"]
 [[test]]
 name = "action_coverage"
 required-features = ["fake"]
+
+[[test]]
+name = "settings_account_page"
+required-features = ["fake"]
+
+[[test]]
+name = "settings_telemetry_page"
+required-features = ["fake"]

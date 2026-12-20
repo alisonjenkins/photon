@@ -340,25 +340,6 @@ pub enum PanelMsg {
     RoomPicked,
 }
 
-/// Ctrl+Shift+B (Cmd+Shift+B on a Mac) hides or shows the room list, as the core's default
-/// keymap has it.
-#[must_use]
-// Subscription::filter_map hands the event by value.
-#[allow(clippy::needless_pass_by_value)]
-pub fn toggle_key(event: iced::keyboard::Event) -> Option<Message> {
-    use iced::keyboard::{Event, Key};
-    match event {
-        Event::KeyPressed {
-            key: Key::Character(c),
-            modifiers,
-            ..
-        } if c.eq_ignore_ascii_case("b") && modifiers.command() && modifiers.shift() => {
-            Some(Message::Panels(PanelMsg::ToggleRooms))
-        }
-        _ => None,
-    }
-}
-
 /// While a handle is held: where the pointer is, and when the button goes up.
 #[must_use]
 // Subscription::filter_map hands the event by value.
@@ -770,37 +751,6 @@ mod tests {
             ..PanelPrefs::default()
         };
         assert!((infinite.sanitised().rooms_width - ROOM_COLUMN).abs() < f32::EPSILON);
-    }
-
-    fn key(c: &str, modifiers: iced::keyboard::Modifiers) -> iced::keyboard::Event {
-        use iced::keyboard::{Key, Location, key};
-        iced::keyboard::Event::KeyPressed {
-            key: Key::Character(c.into()),
-            modified_key: Key::Character(c.into()),
-            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
-            location: Location::Standard,
-            modifiers,
-            text: None,
-            repeat: false,
-        }
-    }
-
-    fn toggles(event: iced::keyboard::Event) -> bool {
-        matches!(
-            toggle_key(event),
-            Some(Message::Panels(PanelMsg::ToggleRooms))
-        )
-    }
-
-    #[test]
-    fn command_shift_b_toggles_the_room_list_and_nothing_else_does() {
-        use iced::keyboard::Modifiers;
-        let both = Modifiers::COMMAND | Modifiers::SHIFT;
-        assert!(toggles(key("B", both)));
-        assert!(toggles(key("b", both)));
-        assert!(!toggles(key("b", Modifiers::COMMAND)));
-        assert!(!toggles(key("B", Modifiers::SHIFT)));
-        assert!(!toggles(key("c", both)));
     }
 
     fn drag(event: iced::Event) -> Option<Message> {
