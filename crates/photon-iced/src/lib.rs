@@ -3,6 +3,7 @@
 //! built yet is `Unsupported<NotYetBuilt>`.
 
 pub mod alerts;
+pub mod attach;
 pub mod banner;
 pub mod call;
 pub mod call_bar;
@@ -35,6 +36,7 @@ pub mod rail;
 pub mod room_list;
 pub mod settings;
 pub mod share;
+pub mod share_window;
 pub mod share_zoom;
 pub mod shell;
 pub mod shortcuts;
@@ -50,5 +52,6 @@ pub mod timeline;
 pub mod vault_gate;
 pub mod video;
 pub mod watch;
+pub mod windows;
 
 pub use frontend::IcedFrontend;

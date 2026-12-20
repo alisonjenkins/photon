@@ -1,12 +1,16 @@
 //! Read receipts and older history for the open room: while the window has focus, the core
 //! marks the room's latest message read; a scroll to the top, or its button, loads older
-//! history.
+//! history; while the "New messages" line is scrolled out of view above, a pill jumps to it.
 
 use std::time::Duration;
 
 use iced::Event;
 use iced::Subscription;
 use iced::Task;
+use iced::advanced::widget::operate;
+use iced::advanced::widget::operation::Animation;
+use iced::widget::operation::scrollable;
+use iced::widget::operation::scrollable::AbsoluteOffset;
 use iced::event::Status;
 use photon_api::PhotonCore;
 use photon_api::timeline::MarkRead;
@@ -15,6 +19,9 @@ use super::Held;
 use super::Message;
 use super::Shell;
 use super::now;
+use crate::timeline::TimelineMsg;
+use crate::timeline::line_spot;
+use crate::timeline::scroll_id;
 
 /// How often to look whether a failed receipt is due again, while one waits.
 const RETRY_CHECK: Duration = Duration::from_secs(1);
@@ -34,6 +41,19 @@ pub(super) fn window_focus(
         Event::Window(iced::window::Event::Unfocused) => Some(Message::WindowFocused(false)),
         _ => None,
     }
+}
+
+/// Scroll the "New messages" line into view near the top of the timeline: the pill's jump.
+pub(super) fn jump_to_line() -> Task<Message> {
+    operate(line_spot()).then(|spot| {
+        spot.map_or_else(Task::none, |spot| {
+            let offset = AbsoluteOffset {
+                x: None,
+                y: Some(spot.jump),
+            };
+            scrollable::scroll_to(scroll_id(), offset, Animation::Auto)
+        })
+    })
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -69,6 +89,18 @@ impl<C: PhotonCore> Shell<C> {
         self.focused = focused;
         self.core.focus_changed(focused);
         self.mark_read()
+    }
+
+    /// Look where the "New messages" line is drawn, so the pill shows while it is out of view
+    /// above. Nothing when the room has no line.
+    pub(super) fn place_line(&mut self) -> Task<Message> {
+        if !self.gui.timeline_area().has_line() {
+            return Task::none();
+        }
+        operate(line_spot()).map(|spot| {
+            let above = spot.is_some_and(|spot| spot.above);
+            Message::Timeline(TimelineMsg::LinePlaced(above))
+        })
     }
 
     /// A tick while a failed receipt waits to go again; nothing otherwise.

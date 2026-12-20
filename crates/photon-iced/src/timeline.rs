@@ -15,11 +15,14 @@ use std::collections::HashSet;
 use iced::Widget as _;
 use std::sync::Arc;
 
+use iced::advanced::widget::Operation;
+use iced::advanced::widget::operation;
+use iced::advanced::widget::operation::Outcome;
 use iced::widget::{
     Column, button, column, container, image, mouse_area, rich_text, row, rule, scrollable, span,
-    text,
+    stack, text,
 };
-use iced::{Element, Font, Size, Theme, font};
+use iced::{Element, Font, Rectangle, Size, Theme, Vector, font};
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionSpan;
 use photon_api::frontend::TimelineView;
@@ -29,7 +32,7 @@ use photon_api::parts::{RowActions, RowParts};
 use photon_api::strings::MessageId;
 use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
-    TimelineRow, TimelineVm, folded,
+    TimelineRow, TimelineVm, folded, new_messages_pill,
 };
 use photon_api::{EventId, RoomId, UserId};
 
@@ -85,6 +88,12 @@ pub enum TimelineMsg {
     CloseThread,
     /// Load the room's older history: its button, or the timeline scrolled to its top.
     LoadOlder,
+    /// The timeline scrolled with the "New messages" line in it: see where the line is now.
+    PlaceLine,
+    /// Where the line is: `true` while it is scrolled out of view above.
+    LinePlaced(bool),
+    /// The pill: bring the "New messages" line into view.
+    JumpToNew,
     /// Open the fold of notices that starts at the row with this id, or close it.
     ToggleFold(Arc<str>),
     /// A link in a message was pressed: open it in Photon or outside.
@@ -133,6 +142,10 @@ pub enum TimelineRequest {
     PickEmoji { event: EventId },
     /// Load the open room's older history, in the core.
     LoadOlder,
+    /// Find where the "New messages" line is drawn, with [`line_spot`].
+    PlaceLine,
+    /// Scroll the "New messages" line into view, with [`line_spot`].
+    JumpToLine,
 }
 
 /// The label of the button that loads the room's older history.
@@ -145,6 +158,15 @@ pub const OLDER_FAILED: &str = "Older messages could not be loaded.";
 pub const NEW_MESSAGES: &str = "New messages";
 /// How near the top of the timeline, in pixels, a scroll asks for older history.
 const NEAR_TOP: f32 = 1.0;
+
+/// The id of the "New messages" line, which [`line_spot`] looks for.
+#[must_use]
+pub const fn line_id() -> iced::widget::Id {
+    iced::widget::Id::new("timeline.new_messages")
+}
+
+/// Room left above the "New messages" line when the pill jumps to it, in pixels.
+const JUMP_MARGIN: f32 = 8.0;
 
 /// The id of the room's scrolling timeline.
 #[must_use]
@@ -175,6 +197,8 @@ pub struct TimelineArea {
     thread: ThreadVm,
     /// The folds the person opened, by the id of each one's first row.
     open_folds: HashSet<Arc<str>>,
+    /// The "New messages" line is scrolled out of view above, so the pill shows.
+    line_above: bool,
 }
 
 impl TimelineView for TimelineArea {
@@ -255,6 +279,14 @@ impl TimelineArea {
                 let more = vm.room.is_some() && !vm.at_start && !vm.loading_older;
                 return more.then_some(TimelineRequest::LoadOlder);
             }
+            TimelineMsg::PlaceLine => {
+                return self.has_line().then_some(TimelineRequest::PlaceLine);
+            }
+            TimelineMsg::LinePlaced(above) => self.line_above = above,
+            TimelineMsg::JumpToNew => {
+                self.line_above = false;
+                return self.has_line().then_some(TimelineRequest::JumpToLine);
+            }
             TimelineMsg::ToggleFold(first) => {
                 if !self.open_folds.remove(&first) {
                     self.open_folds.insert(first);
@@ -271,6 +303,19 @@ impl TimelineArea {
             }
         }
         None
+    }
+
+    /// Whether the open room has a "New messages" line, so where it is drawn matters.
+    #[must_use]
+    pub const fn has_line(&self) -> bool {
+        self.timeline.room.is_some() && self.timeline.new_messages_line.is_some()
+    }
+
+    /// The pill's words while it shows: the line is out of view above and messages are new.
+    #[must_use]
+    pub fn pill(&self) -> Option<String> {
+        let shows = self.line_above && self.has_line() && self.thread_root().is_none();
+        shows.then(|| new_messages_pill(self.timeline.new_messages))?
     }
 
     /// The newest message this account can still edit: its event, its text and the power to
@@ -374,17 +419,23 @@ impl TimelineArea {
         }
         // Anchored at the bottom: the newest message shows, and older history loaded above
         // leaves the rows in view where they were.
-        scrollable(lines)
+        let has_line = self.has_line();
+        let rows = scrollable(lines)
             .id(scroll_id())
             .anchor_bottom()
-            .on_scroll(|scroll| {
+            .on_scroll(move |scroll| {
                 if near_top(scroll.viewport.distance_to_end().y) {
                     scrollable::Action::Custom(Message::Timeline(TimelineMsg::LoadOlder))
+                } else if has_line {
+                    scrollable::Action::Custom(Message::Timeline(TimelineMsg::PlaceLine))
                 } else {
                     scrollable::Action::None
                 }
-            })
-            .boxed()
+            });
+        match self.pill() {
+            Some(words) => stack![rows.boxed(), new_messages_pill_button(words)].boxed(),
+            None => rows.boxed(),
+        }
     }
 
     /// The open thread: a way back, then its root and replies.
@@ -511,13 +562,91 @@ fn fold_line(fold: &NoticeFold, open: bool) -> Element<'_, Message> {
 
 /// The line above the first message not yet read: [`NEW_MESSAGES`] after a rule.
 fn new_messages_line<'a>() -> Element<'a, Message> {
-    row![
-        rule::horizontal(1).style(new_messages_rule),
-        text(NEW_MESSAGES).size(12).font(mention_font()).style(text::primary)
-    ]
-    .spacing(8)
-    .align_y(iced::Alignment::Center)
+    container(
+        row![
+            rule::horizontal(1).style(new_messages_rule),
+            text(NEW_MESSAGES).size(12).font(mention_font()).style(text::primary)
+        ]
+        .spacing(8)
+        .align_y(iced::Alignment::Center),
+    )
+    .id(line_id())
     .boxed()
+}
+
+/// The pill over the top of the rows, saying `words`: pressed, it jumps up to the line.
+fn new_messages_pill_button<'a>(words: String) -> Element<'a, Message> {
+    let jump = Message::Timeline(TimelineMsg::JumpToNew);
+    container(focusable_button(text(words).size(12), jump).style(button::primary))
+        .center_x(iced::Length::Fill)
+        .padding(6)
+        .boxed()
+}
+
+/// Where the "New messages" line is drawn in the room's timeline, as [`line_spot`] finds it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LineSpot {
+    /// The line is scrolled out of view above.
+    pub above: bool,
+    /// The offset, from the bottom as the timeline is anchored there, that brings the line
+    /// into view near the top.
+    pub jump: f32,
+}
+
+/// Find the "New messages" line in the room's timeline: `None` when it is not drawn.
+#[must_use]
+pub fn line_spot() -> impl Operation<Option<LineSpot>> {
+    FindLine::default()
+}
+
+#[derive(Default)]
+struct FindLine {
+    /// The timeline's viewport height and its content's height.
+    sizes: Option<(f32, f32)>,
+    /// Where the timeline's content starts.
+    content_top: Option<f32>,
+    /// The line's bounds and the part of the content in view, both in content position.
+    line: Option<(Rectangle, Rectangle)>,
+}
+
+impl Operation<Option<LineSpot>> for FindLine {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Option<LineSpot>>)) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        bounds: Rectangle,
+        content: Size,
+        _translation: Vector,
+        _state: &mut dyn operation::Scrollable,
+    ) {
+        if id == Some(&scroll_id()) {
+            self.sizes = Some((bounds.height, content.height));
+        }
+    }
+
+    fn container(&mut self, id: Option<&iced::widget::Id>, bounds: Rectangle, viewport: &Rectangle) {
+        if id == Some(&scroll_id()) {
+            self.content_top = Some(bounds.y);
+        } else if id == Some(&line_id()) {
+            self.line = Some((bounds, *viewport));
+        }
+    }
+
+    fn finish(&self) -> Outcome<Option<LineSpot>> {
+        let spot = self.sizes.zip(self.content_top).zip(self.line).map(
+            |(((view, content), top), (line, in_view))| {
+                let from_top = line.y - top - JUMP_MARGIN;
+                LineSpot {
+                    above: line.y + line.height <= in_view.y,
+                    jump: ((content - view).max(0.0) - from_top).max(0.0),
+                }
+            },
+        );
+        Outcome::Some(spot)
+    }
 }
 
 /// The accent rule of the "New messages" line.
@@ -1072,6 +1201,136 @@ mod tests {
         assert!(near_top(NEAR_TOP / 2.0));
         assert!(!near_top(NEAR_TOP), "at the threshold");
         assert!(!near_top(200.0), "well below the top");
+    }
+
+    /// An open room of `count` messages whose "New messages" line sits above message `line`,
+    /// with `new` messages from the line on.
+    fn with_line(count: usize, line: usize, new: usize) -> TimelineArea {
+        let rows: Vec<TimelineRow> = (0..count)
+            .map(|at| TimelineRow {
+                id: Arc::from(format!("r{at}")),
+                event_id: Some(EventId::new(format!("$e{at}"))),
+                quote: None,
+                ..row_with("", false)
+            })
+            .collect();
+        let mut area = TimelineArea::default();
+        area.show_timeline(&TimelineVm {
+            room: Some(RoomId::new("!room:example.org")),
+            at_start: true,
+            rows: rows.into(),
+            new_messages_line: Some(EventId::new(format!("$e{line}"))),
+            new_messages: new,
+            ..TimelineVm::default()
+        });
+        area
+    }
+
+    /// Where [`line_spot`] finds the line in `area` drawn `height` pixels tall.
+    // expect: the finder answers every time it is run, by design.
+    #[allow(clippy::expect_used)]
+    fn spot_in(area: &TimelineArea, height: f32) -> Option<LineSpot> {
+        let pictures = Pictures::default();
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            Size::new(600.0, height),
+            area.view(&pictures, say),
+        );
+        ui.draw(&Theme::Light);
+        let found = Arc::new(std::sync::Mutex::new(None));
+        let keep = Arc::clone(&found);
+        let mut finder = operation::map(Box::new(line_spot()), move |spot| {
+            if let Ok(mut found) = keep.lock() {
+                *found = Some(spot);
+            }
+        });
+        ui.operate(&mut finder);
+        let _ = finder.finish();
+        let spot = found.lock().expect("the finder's answer").take();
+        spot.expect("the finder answers")
+    }
+
+    // expect: the line is drawn in this room by design, and the test says so if not.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn the_line_is_found_above_the_view_when_many_new_messages_push_it_up() {
+        let spot = spot_in(&with_line(40, 2, 38), 300.0).expect("the line is drawn");
+        assert!(spot.above, "the line is in view");
+        assert!(spot.jump > 0.0, "the jump stays at the bottom");
+    }
+
+    // expect: the line is drawn in this room by design, and the test says so if not.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn the_line_is_in_view_when_it_sits_near_the_bottom() {
+        let spot = spot_in(&with_line(40, 39, 1), 300.0).expect("the line is drawn");
+        assert!(!spot.above, "the line is in view, yet above");
+        assert!(spot.jump.abs() < f32::EPSILON, "the jump moves a view at the bottom");
+    }
+
+    #[test]
+    fn no_line_is_found_when_nothing_is_new() {
+        let mut area = with_line(5, 2, 3);
+        let mut vm = area.timeline.clone();
+        vm.new_messages_line = None;
+        area.show_timeline(&vm);
+        assert_eq!(spot_in(&area, 300.0), None);
+    }
+
+    #[test]
+    fn the_pill_shows_only_while_the_line_is_out_of_view_above() {
+        let mut area = with_line(5, 3, 2);
+        assert!(!shows(&area, "↑  2 new messages"), "a pill before the line is placed");
+        area.update(TimelineMsg::LinePlaced(true));
+        assert_eq!(area.pill().as_deref(), Some("↑  2 new messages"));
+        assert!(shows(&area, "↑  2 new messages"), "no pill with the line above");
+        area.update(TimelineMsg::LinePlaced(false));
+        assert!(!shows(&area, "↑  2 new messages"), "a pill with the line in view");
+    }
+
+    #[test]
+    fn a_room_without_a_line_has_no_pill_and_nothing_to_place() {
+        let mut area = area_with(vec![row_with("", false)]);
+        area.update(TimelineMsg::LinePlaced(true));
+        assert_eq!(area.pill(), None);
+        assert_eq!(area.update(TimelineMsg::PlaceLine), None);
+        assert_eq!(area.update(TimelineMsg::JumpToNew), None);
+    }
+
+    #[test]
+    fn a_scroll_with_a_line_asks_where_it_is() {
+        let mut area = with_line(5, 3, 2);
+        assert_eq!(
+            area.update(TimelineMsg::PlaceLine),
+            Some(TimelineRequest::PlaceLine)
+        );
+    }
+
+    #[test]
+    fn pressing_the_pill_jumps_to_the_line_and_hides_the_pill() {
+        let mut area = with_line(5, 3, 2);
+        area.update(TimelineMsg::LinePlaced(true));
+        assert_eq!(
+            click(&area, "↑  2 new messages"),
+            [Message::Timeline(TimelineMsg::JumpToNew)]
+        );
+        assert_eq!(
+            area.update(TimelineMsg::JumpToNew),
+            Some(TimelineRequest::JumpToLine)
+        );
+        assert_eq!(area.pill(), None, "the pill stays after the jump");
+    }
+
+    #[test]
+    fn an_open_thread_has_no_pill() {
+        let mut area = with_line(5, 3, 2);
+        area.update(TimelineMsg::LinePlaced(true));
+        area.show_thread(&ThreadVm {
+            room: Some(RoomId::new("!room:example.org")),
+            root: Some(EventId::new("$e0")),
+            ..ThreadVm::default()
+        });
+        assert_eq!(area.pill(), None);
     }
 
     #[test]

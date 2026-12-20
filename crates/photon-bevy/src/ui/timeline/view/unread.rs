@@ -6,6 +6,7 @@ use bevy::picking::events::PointerClick;
 use bevy::prelude::*;
 use bevy::ui::{UiGlobalTransform, UiSystems};
 use photon_api::strings::MessageId;
+use photon_api::timeline::new_messages_pill;
 use photon_core::strings;
 
 use super::{NOTE_FONT, TimelineRows, bold};
@@ -123,16 +124,6 @@ pub(super) fn unread_pill() -> impl Bundle {
     )
 }
 
-/// The pill's words for `count` new messages.
-#[must_use]
-pub fn pill_label(count: usize) -> String {
-    if count == 1 {
-        "↑  1 new message".to_owned()
-    } else {
-        format!("↑  {count} new messages")
-    }
-}
-
 /// Show the pill while the line is drawn above the top of the rows, and hide it otherwise.
 /// Runs after layout, so it sees where the line really is.
 // Bevy systems take their parameters by value.
@@ -163,7 +154,7 @@ fn show_unread_pill(
             next.asap();
         }
     }
-    let label = pill_label(view.new_messages);
+    let label = new_messages_pill(view.new_messages).unwrap_or_default();
     if display == Display::Flex && text.0 != label {
         text.0 = label;
     }
@@ -202,15 +193,4 @@ fn jump_to_first_unread(
         pages_left: JUMP_PAGES,
         found: false,
     };
-}
-
-#[cfg(test)]
-mod tests {
-    use super::pill_label;
-
-    #[test]
-    fn the_pill_counts_the_new_messages() {
-        assert_eq!(pill_label(1), "↑  1 new message");
-        assert_eq!(pill_label(7), "↑  7 new messages");
-    }
 }

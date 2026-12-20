@@ -85,6 +85,14 @@ Popping a screen out needs a second OS window. iced supports several windows thr
 `daemon` entry point, with one `view` per window id. The shell moves from
 `iced::application` to `iced::daemon` in T067; nothing before that needs it.
 
+Done in T067. The daemon opens no window itself, so the shell opens the main one with
+`exit_on_close_request: false` and answers its close request by exiting; a pop-out answers
+its own close request by putting the screen back. `Shell::view_of(window)` draws a pop-out
+(or the main window while a screen fills it), `Windows` (`windows.rs`) is the bookkeeping,
+and nothing in it touches a real window, so it is tested without a display. Full screen is
+`window::set_mode`; iced reports no mode change back, so a full screen the user leaves with
+the window manager's own key is not noticed until F11, Escape or the button is used.
+
 ## R6. Accessibility beyond the keyboard (open, tracked, not blocking)
 
 Every control is reachable by keyboard (spec 016 R19, `FocusableButton`). Screen reader

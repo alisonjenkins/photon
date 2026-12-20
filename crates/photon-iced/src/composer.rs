@@ -21,15 +21,17 @@ use std::sync::Arc;
 use iced::advanced::text::Position;
 use iced::keyboard::{Key, key::Named};
 use iced::widget::text_editor::{self, Action, Binding, Content, Edit, KeyPress};
-use iced::widget::{Column, button, row, text};
+use iced::widget::{Column, Row, button, image, row, text};
 use iced::{Element, Length};
 use photon_api::capabilities::CanEdit;
-use photon_api::drafts::{DraftEdit, DraftVm, MentionPick, ReplyVm};
+use photon_api::drafts::{DraftAttachment, DraftEdit, DraftVm, MentionPick, ReplyVm};
 use photon_api::frontend::ComposerView;
-use photon_api::timeline::{EditFailed, TimelineError};
+use photon_api::timeline::EditFailed;
 use photon_api::{DraftId, EventId};
 
+use crate::attach::{Chosen, Pasted};
 use crate::focusable_button::focusable_button;
+use crate::media::handle_of;
 use crate::shell::Message;
 
 /// What the composer reacts to.
@@ -55,13 +57,27 @@ pub enum ComposerMsg {
     },
     /// A send ended. `text` is the draft as it was sent, so the field is cleared only when
     /// the user has not written more since; `reply` is the message it answered, so that reply
-    /// ends only when it was sent.
+    /// ends only when it was sent; `attached` says whether the draft's attachment went first,
+    /// so it is dropped only when it was sent.
     Sent {
         draft: DraftId,
         text: Arc<str>,
         reply: Option<EventId>,
-        result: Result<(), TimelineError>,
+        attached: bool,
+        result: Result<(), String>,
     },
+    /// The Attach button or Ctrl+Shift+U: open the file chooser.
+    Attach,
+    /// The chooser answered.
+    Chosen(Chosen),
+    /// A chosen file's send ended.
+    FileSent(Result<(), String>),
+    /// Ctrl+V: look for a picture on the clipboard.
+    Paste,
+    /// The clipboard read ended.
+    Pasted(Pasted),
+    /// Escape or Remove: drop the shown draft's attachment.
+    RemoveAttachment,
 }
 
 /// The sent message the next send replaces.
@@ -95,7 +111,16 @@ pub struct KeyState {
     pub editing: bool,
     /// The field is empty, so Up edits the last message.
     pub empty: bool,
+    /// The draft holds an attachment, so Escape drops it.
+    pub attached: bool,
 }
+
+/// The button that opens the file chooser.
+pub const ATTACH: &str = "Attach";
+/// The attachment's button that drops it.
+pub const REMOVE: &str = "Remove";
+/// The widest a pasted picture's preview is drawn, in logical pixels.
+const PREVIEW_SHOWN: u32 = 120;
 
 /// The id iced knows the composer's field by, so a reply can move the focus there.
 pub const FIELD_ID: &str = "composer.field";
@@ -229,7 +254,21 @@ impl ComposerArea {
         KeyState {
             editing: self.editing().is_some(),
             empty: self.editor.text().is_empty(),
+            attached: self.attachment().is_some(),
         }
+    }
+
+    /// The shown draft's attachment, waiting to go before its text.
+    #[must_use]
+    pub fn attachment(&self) -> Option<&DraftAttachment> {
+        let draft = self.draft.as_ref()?;
+        self.shown.get(draft)?.attachment.as_ref()
+    }
+
+    /// Show `why` under the field: a file that could not be attached or sent.
+    pub fn fail(&mut self, why: String) {
+        self.sending = false;
+        self.notice = Some(why);
     }
 
     /// The text in the editor.
@@ -332,7 +371,36 @@ impl ComposerArea {
                 .boxed(),
             );
         }
-        let mut lines = lines.push(editor.boxed());
+        if let Some(attachment) = self.attachment() {
+            let remove = Message::Composer(ComposerMsg::RemoveAttachment);
+            let mut pill = Row::<Element<'_, Message>>::new()
+                .spacing(8)
+                .align_y(iced::Center);
+            if let Some(preview) = &attachment.preview {
+                pill = pill.push(
+                    image(handle_of(preview))
+                        .width(preview.width.min(PREVIEW_SHOWN))
+                        .boxed(),
+                );
+            }
+            lines = lines.push(
+                pill.push(text(attachment.label()).size(12).boxed())
+                    .push(
+                        focusable_button(text(REMOVE).size(12), remove)
+                            .style(button::text)
+                            .boxed(),
+                    )
+                    .boxed(),
+            );
+        }
+        let attach = focusable_button(text(ATTACH).size(12), Message::Composer(ComposerMsg::Attach))
+            .style(button::secondary);
+        let mut lines = lines.push(
+            row![editor, attach]
+                .spacing(8)
+                .align_y(iced::Center)
+                .boxed(),
+        );
         if self.sending {
             lines = lines.push(text("Sending…").size(12).boxed());
         } else if let Some(notice) = &self.notice {
@@ -345,7 +413,8 @@ impl ComposerArea {
 /// The composer's keys, given what they depend on.
 ///
 /// Enter sends, Shift+Enter breaks the line, Up in an empty field edits the last message,
-/// Escape drops an edit, and everything else is the editor's usual binding. Tab is left to the
+/// Escape drops an edit or else the attachment, Ctrl+Shift+U attaches a file, Ctrl+V also looks
+/// for a picture, and everything else is the editor's usual binding. Tab is left to the
 /// shell, which moves the focus.
 #[must_use]
 // text_editor::key_binding hands the key press by value.
@@ -365,6 +434,19 @@ pub fn composer_keys(press: KeyPress, state: KeyState) -> Option<Binding<Message
         }
         Key::Named(Named::Escape) if state.editing => {
             Some(Binding::Custom(Message::Composer(ComposerMsg::CancelEdit)))
+        }
+        Key::Named(Named::Escape) if state.attached => {
+            Some(Binding::Custom(Message::Composer(ComposerMsg::RemoveAttachment)))
+        }
+        Key::Character("u" | "U") if press.modifiers.command() && press.modifiers.shift() => {
+            Some(Binding::Custom(Message::Composer(ComposerMsg::Attach)))
+        }
+        // Text pastes as usual; a picture on the clipboard becomes the draft's attachment.
+        Key::Character("v" | "V") if press.modifiers.command() && !press.modifiers.shift() => {
+            Some(Binding::Sequence(vec![
+                Binding::Paste,
+                Binding::Custom(Message::Composer(ComposerMsg::Paste)),
+            ]))
         }
         // Tab inserts nothing there, so it reaches the shell, which moves the focus.
         _ => Binding::from_key_press(press),
@@ -452,6 +534,7 @@ mod tests {
     use iced::keyboard::key::Physical;
 
     use super::*;
+    use photon_api::timeline::TimelineError;
 
     fn insert(at: usize, text: &str) -> DraftEdit {
         DraftEdit::Insert {
@@ -539,6 +622,65 @@ mod tests {
             modifiers,
             text: None,
             is_focused: true,
+        }
+    }
+
+    #[test]
+    fn attach_paste_and_escape_keys_reach_the_attachment() {
+        let attached = KeyState {
+            attached: true,
+            ..KeyState::default()
+        };
+        let command = if cfg!(target_os = "macos") {
+            Modifiers::LOGO
+        } else {
+            Modifiers::CTRL
+        };
+        let custom = |message| Some(Binding::Custom(Message::Composer(message)));
+        assert_eq!(
+            composer_keys(press(Key::Named(Named::Escape), Modifiers::empty()), attached),
+            custom(ComposerMsg::RemoveAttachment)
+        );
+        assert_ne!(
+            composer_keys(
+                press(Key::Named(Named::Escape), Modifiers::empty()),
+                KeyState::default()
+            ),
+            custom(ComposerMsg::RemoveAttachment),
+            "Escape with nothing attached removed something"
+        );
+        assert_eq!(
+            composer_keys(
+                press(Key::Character("u".into()), command | Modifiers::SHIFT),
+                KeyState::default()
+            ),
+            custom(ComposerMsg::Attach)
+        );
+        assert_eq!(
+            composer_keys(press(Key::Character("v".into()), command), KeyState::default()),
+            Some(Binding::Sequence(vec![
+                Binding::Paste,
+                Binding::Custom(Message::Composer(ComposerMsg::Paste)),
+            ]))
+        );
+        assert_ne!(
+            composer_keys(
+                press(Key::Character("v".into()), command | Modifiers::SHIFT),
+                KeyState::default()
+            ),
+            composer_keys(press(Key::Character("v".into()), command), KeyState::default()),
+            "Ctrl+Shift+V looked for a picture"
+        );
+        for (modifiers, without) in [
+            (Modifiers::empty(), "both"),
+            (command, "Shift"),
+            (Modifiers::SHIFT, "Ctrl"),
+        ] {
+            assert_ne!(
+                composer_keys(press(Key::Character("u".into()), modifiers), KeyState::default()),
+                custom(ComposerMsg::Attach),
+                "U without {without} opened the file chooser"
+            );
         }
     }
 
@@ -762,7 +904,8 @@ mod tests {
             area.key_state(),
             KeyState {
                 editing: true,
-                empty: false
+                empty: false,
+                ..KeyState::default()
             }
         );
     }
@@ -839,6 +982,7 @@ mod tests {
         let empty = KeyState {
             editing: false,
             empty: true,
+            ..KeyState::default()
         };
         let edit_last = Some(Binding::Custom(Message::Composer(ComposerMsg::EditLast)));
         assert_eq!(composer_keys(up(), empty), edit_last);
@@ -852,7 +996,8 @@ mod tests {
                 up(),
                 KeyState {
                     editing: true,
-                    empty: true
+                    empty: true,
+                    ..KeyState::default()
                 }
             ),
             edit_last,
@@ -868,7 +1013,8 @@ mod tests {
                 escape(),
                 KeyState {
                     editing: true,
-                    empty: false
+                    empty: false,
+                    ..KeyState::default()
                 }
             ),
             Some(Binding::Custom(Message::Composer(ComposerMsg::CancelEdit)))

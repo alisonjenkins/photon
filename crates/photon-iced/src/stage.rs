@@ -18,10 +18,12 @@ use photon_api::share_zoom::ShareZoom;
 use photon_api::{UserId, Volume};
 
 use crate::focusable_button::focusable_button;
+use crate::share_window::{self, BRING_BACK};
 use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
 use crate::tile::VideoTile;
 use crate::tile_chrome::{TILE_HEIGHT, TileChrome, fallback_name};
 use crate::video::VideoFrames;
+use crate::windows::Windows;
 
 /// With this many videos or more the stage follows whoever speaks, as the Bevy GUI does.
 pub const SPEAKER_VIEW_FROM: usize = 9;
@@ -61,6 +63,13 @@ pub enum StageMsg {
     ToggleMute(UserId),
     /// Zoom into, pan or fit this screen's picture.
     Zoom(FrameTarget, ZoomMsg),
+    /// Move this screen into a window of its own.
+    PopOut(FrameTarget),
+    /// Bring this screen back from its window to the stage.
+    PutBack(FrameTarget),
+    /// Take this screen's window full screen, or out of it: the main window's, when the
+    /// screen has none of its own.
+    Fullscreen(FrameTarget),
 }
 
 /// A volume for the core to apply to one person.
@@ -141,6 +150,15 @@ impl Stage {
                 }
                 None
             }
+            // The windows are the call area's: it opens or closes them and tells the stage.
+            StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
+        }
+    }
+
+    /// Lets go of the pin on `slot`, if that is what is pinned.
+    pub fn unpin(&mut self, slot: &Slot) {
+        if self.pinned.as_ref() == Some(slot) {
+            self.pinned = None;
         }
     }
 
@@ -221,6 +239,15 @@ impl Stage {
         last.clone_from(&speaker);
         speaker
     }
+}
+
+/// What a popped-out screen's tile shows on the stage while the picture is in its own window.
+fn popped_out<'a>() -> Element<'a, StageMsg> {
+    container(text("Popped out into its own window"))
+        .center(Length::Fill)
+        .height(TILE_HEIGHT)
+        .style(container::bordered_box)
+        .boxed()
 }
 
 /// The tile for `slot`: a person's name, whether they speak and whether their microphone is off.
@@ -309,6 +336,7 @@ impl Stage {
         &'a self,
         people: &'a [ParticipantRow],
         frames: &'a VideoFrames,
+        windows: &Windows,
     ) -> Element<'a, StageMsg> {
         let slots = slots(people, frames.pictures().map(|(target, _)| target));
         if slots.is_empty() {
@@ -316,7 +344,7 @@ impl Stage {
         }
         let focus = self.shown_focus(&slots, people);
         let zoomable = self.zoomable(&slots, people);
-        let tile = |slot: &Slot| self.tile(slot, people, frames, zoomable.as_ref());
+        let tile = |slot: &Slot| self.tile(slot, people, frames, windows, zoomable.as_ref());
         if let Some(focus) = focus {
             let strip = column(slots.iter().filter(|slot| **slot != focus).map(tile))
                 .spacing(8)
@@ -340,10 +368,12 @@ impl Stage {
         slot: &Slot,
         people: &[ParticipantRow],
         frames: &'a VideoFrames,
+        windows: &Windows,
         zoomable: Option<&FrameTarget>,
     ) -> Element<'a, StageMsg> {
         let tile = tile_vm(slot, people);
         let picture: Option<Element<'a, StageMsg>> = match slot {
+            Slot::Video(target) if windows.is_popped(target) => Some(popped_out()),
             Slot::Video(target) => frames.picture(target).map(|picture| {
                 let video = VideoTile::new(target.clone(), picture.clone(), frames.gpu().clone());
                 if target.track == VideoTrack::Screen {
@@ -368,9 +398,31 @@ impl Stage {
         };
         let face = TileChrome::of(&tile).into_view(self.look, picture);
         let mut cell = column![].spacing(4).width(Length::Fill);
-        if let Some(target) =
-            zoomable.filter(|target| matches!(slot, Slot::Video(t) if &t == target))
+        if let Slot::Video(target) = slot
+            && target.track == VideoTrack::Screen
         {
+            let popped = windows.is_popped(target);
+            let first = if popped {
+                focusable_button(text(BRING_BACK), StageMsg::PutBack(target.clone())).boxed()
+            } else {
+                focusable_button(text("Pop out"), StageMsg::PopOut(target.clone())).boxed()
+            };
+            // A popped-out screen goes full screen in its own window.
+            let mut buttons = row![first].spacing(8);
+            if !popped {
+                buttons = buttons.push(
+                    focusable_button(
+                        text(share_window::fullscreen_label(false)),
+                        StageMsg::Fullscreen(target.clone()),
+                    )
+                    .boxed(),
+                );
+            }
+            cell = cell.push(buttons.boxed());
+        }
+        if let Some(target) = zoomable.filter(|target| {
+            matches!(slot, Slot::Video(t) if &t == target) && !windows.is_popped(target)
+        }) {
             cell = cell.push(share_zoom::bar(target, &self.zoom_of(target)));
         }
         cell = cell.push(focusable_button(face, StageMsg::Focus(slot.clone())).boxed());

@@ -3,9 +3,9 @@
 //! Since Matrix 1.16 (MSC4133) a profile is an open set of JSON fields, so this returns them
 //! all, unchecked. `photon-core` decides which it trusts.
 
-use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::profile::{ProfileFieldName, ProfileFieldValue};
+use matrix_sdk::ruma::{RoomId, UserId};
 use serde_json::{Map, Value};
 
 use crate::SignedIn;
@@ -35,6 +35,15 @@ pub enum SaveProfileError {
 /// Why the rooms shared with someone were not read.
 #[derive(Debug, thiserror::Error)]
 pub enum MutualRoomsError {
+    #[error("{user_id} is not a Matrix user id")]
+    InvalidUserId { user_id: String },
+    #[error("the local store could not be read")]
+    Store(#[source] matrix_sdk::Error),
+}
+
+/// Why someone's name in a room was not read.
+#[derive(Debug, thiserror::Error)]
+pub enum RoomNameError {
     #[error("{user_id} is not a Matrix user id")]
     InvalidUserId { user_id: String },
     #[error("the local store could not be read")]
@@ -154,4 +163,42 @@ pub async fn save_own_profile_field(
     .map_err(SaveProfileError::Save)?;
     tracing::debug!("profile field saved");
     Ok(())
+}
+
+/// The name `user_id` goes by in `room_id`, as this device's store knows it.
+///
+/// That is the name on their membership there, which a person may set apart from their
+/// global name (a "room nickname"). `None` when they set none, are not a member, or the room
+/// is not known here.
+///
+/// # Errors
+/// [`RoomNameError::InvalidUserId`] for text that is not a user id; [`RoomNameError::Store`]
+/// when the store cannot be read.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "profile.room_name", skip_all, fields(session_id = %signed_in.session_id))]
+pub async fn room_name_of(
+    signed_in: &SignedIn,
+    room_id: &str,
+    user_id: &str,
+) -> Result<Option<String>, RoomNameError> {
+    let id = UserId::parse(user_id).map_err(|_| RoomNameError::InvalidUserId {
+        user_id: user_id.to_owned(),
+    })?;
+    let Some(room) = RoomId::parse(room_id)
+        .ok()
+        .and_then(|room_id| signed_in.client.get_room(&room_id))
+    else {
+        return Ok(None);
+    };
+    let member = room
+        .get_member_no_sync(&id)
+        .await
+        .map_err(RoomNameError::Store)?;
+    Ok(member.and_then(|member| member.display_name().map(ToOwned::to_owned)))
 }

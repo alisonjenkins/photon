@@ -60,6 +60,8 @@ struct Open {
     waiting_profile: bool,
     waiting_mutual: bool,
     presence: Option<Presence>,
+    /// The name they go by in `room`, when the card was opened from one and they set one.
+    room_name: Option<String>,
 }
 
 /// What [`ProfilesShared::open`] wants fetched for the card it opened.
@@ -108,6 +110,7 @@ impl ProfilesShared {
             waiting_profile: want.fetch,
             waiting_mutual: true,
             presence: None,
+            room_name: None,
         });
         let card = card_of(&state);
         drop(state);
@@ -144,6 +147,34 @@ impl ProfilesShared {
             return;
         };
         open.waiting_profile = false;
+        let card = card_of(&state);
+        drop(state);
+        self.vm.publish(card);
+    }
+
+    /// The name the open card's person goes by in the room it was opened from arrived. A
+    /// name apart from their global one leads the card, with the global one under it.
+    pub fn room_name_arrived(
+        &self,
+        generation: u64,
+        answer: Result<Option<String>, ClientPortError>,
+    ) {
+        let name = answer.unwrap_or_else(|error| {
+            tracing::debug!(%error, "room name not read; the card shows their global name");
+            None
+        });
+        let mut state = self.state();
+        let Some(open) = state
+            .open
+            .as_mut()
+            .filter(|open| open.generation == generation)
+        else {
+            return;
+        };
+        if open.room_name == name {
+            return;
+        }
+        open.room_name = name;
         let card = card_of(&state);
         drop(state);
         self.vm.publish(card);
@@ -317,10 +348,13 @@ fn card_of(state: &State) -> Option<ProfileCardVm> {
     card.loading = open.waiting_profile || open.waiting_mutual;
     card.presence = open.presence;
     let held = state.book.peek(open.user.as_str());
+    let global = held
+        .as_deref()
+        .and_then(|profile| profile.display_name.as_deref());
+    let names = card_names(open.user.as_str(), global, open.room_name.as_deref());
+    card.title = names.title.into();
+    card.also_known_as = names.also_known_as.map(Into::into);
     if let Some(profile) = held.as_deref() {
-        let names = card_names(open.user.as_str(), profile.display_name.as_deref(), None);
-        card.title = names.title.into();
-        card.also_known_as = names.also_known_as.map(Into::into);
         card.avatar = profile.avatar.as_deref().map(Into::into);
         card.banner = profile.banner.as_deref().map(Into::into);
         card.about = profile.about.as_deref().map(Into::into);

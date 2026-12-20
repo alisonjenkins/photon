@@ -35,6 +35,7 @@ pub mod strings;
 pub mod sync;
 pub mod timeline;
 pub mod vault;
+pub mod watch_calm;
 
 pub use core_api::PhotonCore;
 pub use frontend::{Frontend, Reason, Unsupported};

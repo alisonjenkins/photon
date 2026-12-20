@@ -57,6 +57,7 @@ pub enum Operation {
     SaveProfile,
     SetPresence,
     Presence,
+    RoomName,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -592,6 +593,27 @@ impl FakeClient {
             })
             .map(|room| room.room_id.clone())
             .collect())
+    }
+
+    /// The name `user_id` has in `room_id`: their `display_name` among the members given with
+    /// [`Self::with_members`], `None` otherwise.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn room_name_of(
+        &self,
+        room_id: &str,
+        user_id: &str,
+    ) -> Result<Option<String>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::RoomName)?;
+        Self::signed_in(&state, Operation::RoomName)?;
+        Ok(state
+            .members
+            .get(room_id)
+            .and_then(|members| members.iter().find(|member| member.user_id == user_id))
+            .and_then(|member| member.display_name.clone()))
     }
 
     /// The items of `room_id`'s timeline, oldest first. Thread replies are left out, as the
