@@ -530,6 +530,8 @@ impl Frontend for IcedFrontend {
             UserAction::Delete => control("timeline.delete"),
             // A message's "N replies", which opens its thread.
             UserAction::OpenThread => control("timeline.thread"),
+            // The button above the rows, or a scroll to the top of the timeline.
+            UserAction::LoadOlder => control("timeline.load_older"),
             // Copy link in the message's action bar.
             UserAction::CopyPermalink => control("timeline.copy_link"),
             // A link in a message, or its Open button in the message's action bar.
@@ -559,7 +561,6 @@ impl Frontend for IcedFrontend {
             | UserAction::PastePicture
             | UserAction::SaveFile
             | UserAction::ViewPicture
-            | UserAction::LoadOlder
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
             | UserAction::SaveDiagnostics => WayIn::declined::<NotYetBuilt>(),
@@ -611,6 +612,7 @@ mod tests {
                 "OpenThread",
                 "CopyPermalink",
                 "OpenLink",
+                "LoadOlder",
                 "JoinOrLeaveCall",
                 "ToggleMicrophone",
                 "ToggleCamera",
