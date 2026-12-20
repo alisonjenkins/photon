@@ -308,6 +308,26 @@ fn card_of(state: &State) -> Option<ProfileCardVm> {
     Some(card)
 }
 
+
+/// Ends a card's presence refresh when dropped, so a refresh future dropped before it ends
+/// does not stop the next one from starting.
+pub struct RefreshEnds {
+    shared: Arc<ProfilesShared>,
+    generation: u64,
+}
+
+impl RefreshEnds {
+    pub const fn new(shared: Arc<ProfilesShared>, generation: u64) -> Self {
+        Self { shared, generation }
+    }
+}
+
+impl Drop for RefreshEnds {
+    fn drop(&mut self) {
+        self.shared.refresh_ended(self.generation);
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::panic, reason = "a test that panics is a failing test")]
 mod tests {

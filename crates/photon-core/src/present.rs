@@ -608,9 +608,17 @@ fn keep(
 fn build_row(id: &str, event: &EventItem, redact_others: bool) -> TimelineRow {
     let sender = sender_name(event);
     let kind = row_kind(event);
+    let body = body_text(event, &sender);
+    // Notices are the core's own sentences; only what people wrote can hold links.
+    let links = if kind == RowKind::Message {
+        crate::links::link_spans(&body).into()
+    } else {
+        Arc::from([])
+    };
     TimelineRow {
         id: id.into(),
-        body: body_text(event, &sender).into(),
+        body: body.into(),
+        links,
         time: format_time(event.timestamp_ms).into(),
         status: status(event),
         thread: thread_link(event),

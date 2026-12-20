@@ -8,8 +8,9 @@ use photon_api::calls::{CallPrefs, CallStatus, CallVm};
 use photon_api::frames::FrameSink;
 use photon_api::frontend::CallView;
 
+use crate::share_zoom::ZoomMsg;
 use crate::shell::Message;
-use crate::stage::{Stage, StageMsg, VolumeChange};
+use crate::stage::{Stage, StageMsg, VolumeChange, slots};
 use crate::tile::GpuConnector;
 use crate::video::VideoFrames;
 
@@ -51,6 +52,17 @@ impl CallArea {
     #[must_use]
     pub fn held(&self) -> bool {
         self.call.status != CallStatus::Idle
+    }
+
+    /// Apply a zoom key to the watched screen, if there is one.
+    pub fn zoom_key(&mut self, step: ZoomMsg) {
+        let slots = slots(
+            &self.call.participants,
+            self.frames.pictures().map(|(target, _)| target),
+        );
+        if let Some(target) = self.stage.zoomable(&slots, &self.call.participants) {
+            self.stage.update(StageMsg::Zoom(target, step));
+        }
     }
 
     /// Take the user's call settings: how a speaking person's tile shows it.

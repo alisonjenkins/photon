@@ -15,6 +15,7 @@ use iced::widget::shader::{Pipeline, Primitive, Viewport};
 use iced::{Rectangle, Size};
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::ids::{DeviceId, UserId};
+use photon_api::share_zoom::{Point, View};
 use photon_iced::gpu::GpuSlot;
 use photon_iced::tile::{SHADER, TilePipeline, TilePrimitive, fit};
 use photon_iced::video::{Picture, PictureFormat};
@@ -101,9 +102,12 @@ fn a_tile_whose_picture_changes_size_draws_the_new_picture() {
     let small = rgba(2, [200, 40, 90, 255], 1);
     let large = rgba(4, [30, 160, 220, 255], 2);
 
-    assert_eq!(gpu.draw_with(&mut pipeline, &small), [200, 40, 90, 255]);
     assert_eq!(
-        gpu.draw_with(&mut pipeline, &large),
+        gpu.draw_with(&mut pipeline, &small, View::WHOLE),
+        [200, 40, 90, 255]
+    );
+    assert_eq!(
+        gpu.draw_with(&mut pipeline, &large, View::WHOLE),
         [30, 160, 220, 255],
         "the tile kept textures of the old size"
     );
@@ -119,6 +123,36 @@ fn rgba(side: u32, pixel: [u8; 4], generation: u64) -> Picture {
         planes: vec![pixel.repeat(texels)],
         generation,
     }
+}
+
+#[test]
+fn a_zoomed_tile_draws_only_the_part_of_the_picture_in_view() {
+    let Some(gpu) = Gpu::new() else { return };
+    let corners = [
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [0, 0, 255, 255],
+        [9, 99, 199, 255],
+    ];
+    let picture = Picture {
+        format: PictureFormat::Rgba,
+        width: 2,
+        height: 2,
+        planes: vec![corners.concat()],
+        generation: 1,
+    };
+    let bottom_right = View {
+        min: Point::MIDDLE,
+        max: Point::ONE,
+    };
+
+    let drawn = gpu.draw_view(&picture, bottom_right);
+
+    assert_eq!(
+        drawn,
+        [9, 99, 199, 255],
+        "centre of the bottom right quarter"
+    );
 }
 
 fn assert_fits(got: [f32; 2], want: [f32; 2]) {
@@ -170,12 +204,17 @@ impl Gpu {
 
     /// Draw `picture` in an `SIDE` x `SIDE` tile and read back its centre pixel.
     fn draw(&self, picture: &Picture) -> [u8; 4] {
+        self.draw_view(picture, View::WHOLE)
+    }
+
+    /// Like [`Self::draw`], showing only `part` of the picture.
+    fn draw_view(&self, picture: &Picture, part: View) -> [u8; 4] {
         let mut pipeline = TilePipeline::new(&self.device, &self.queue, TARGET_FORMAT);
-        self.draw_with(&mut pipeline, picture)
+        self.draw_with(&mut pipeline, picture, part)
     }
 
     /// [`Self::draw`] with a pipeline kept between draws, as iced keeps it between frames.
-    fn draw_with(&self, pipeline: &mut TilePipeline, picture: &Picture) -> [u8; 4] {
+    fn draw_with(&self, pipeline: &mut TilePipeline, picture: &Picture, part: View) -> [u8; 4] {
         let size = wgpu::Extent3d {
             width: SIDE,
             height: SIDE,
@@ -192,7 +231,8 @@ impl Gpu {
             view_formats: &[],
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let primitive = TilePrimitive::new(camera(), Arc::new(picture.clone()), GpuSlot::default());
+        let primitive = TilePrimitive::new(camera(), Arc::new(picture.clone()), GpuSlot::default())
+            .with_view(part);
         let edge = f32::from(u8::try_from(SIDE).expect("small tile"));
         let bounds = Rectangle::new(iced::Point::ORIGIN, Size::new(edge, edge));
         let viewport = Viewport::with_physical_size(Size::new(SIDE, SIDE), Scale::default());

@@ -15,6 +15,7 @@ use std::sync::Arc;
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::{Rectangle, Size, mouse, wgpu};
 use photon_api::frames::FrameTarget;
+use photon_api::share_zoom::View;
 
 use crate::gpu::GpuSlot;
 use crate::video::{Picture, PictureFormat};
@@ -24,8 +25,8 @@ pub const SHADER: &str = include_str!("tile.wgsl");
 
 /// Four vertices: the picture's quad as a triangle strip.
 const QUAD_VERTICES: u32 = 4;
-/// `Tile` in tile.wgsl: `scale: vec2<f32>`, `mode: u32`, `srgb_target: u32`.
-const UNIFORM_BYTES: u64 = 16;
+/// `Tile` in tile.wgsl: `scale: vec2<f32>`, `mode: u32`, `srgb_target: u32`, `view: vec4<f32>`.
+const UNIFORM_BYTES: u64 = 32;
 const MODE_RGBA: u32 = 0;
 const MODE_I420: u32 = 1;
 const MODE_GPU: u32 = 2;
@@ -149,6 +150,7 @@ pub struct TilePrimitive {
     target: FrameTarget,
     picture: Arc<Picture>,
     gpu: GpuSlot,
+    view: View,
 }
 
 impl TilePrimitive {
@@ -160,7 +162,15 @@ impl TilePrimitive {
             target,
             picture,
             gpu,
+            view: View::WHOLE,
         }
+    }
+
+    /// Draws only `view`, a part of the picture from 0 to 1 across it, over the whole tile.
+    #[must_use]
+    pub const fn with_view(mut self, view: View) -> Self {
+        self.view = view;
+        self
     }
 }
 
@@ -218,7 +228,7 @@ impl Primitive for TilePrimitive {
         queue.write_buffer(
             &tile.uniform,
             0,
-            &uniform(scale, picture.format, pipeline.srgb_target),
+            &uniform(scale, self.view, picture.format, pipeline.srgb_target),
         );
     }
 
@@ -233,18 +243,23 @@ impl Primitive for TilePrimitive {
     }
 }
 
-fn uniform(scale: [f32; 2], format: PictureFormat, srgb_target: bool) -> [u8; 16] {
+fn uniform(scale: [f32; 2], view: View, format: PictureFormat, srgb_target: bool) -> [u8; 32] {
     let mode = match format {
         PictureFormat::Rgba => MODE_RGBA,
         PictureFormat::I420 => MODE_I420,
         PictureFormat::Gpu => MODE_GPU,
     };
-    let mut bytes = [0; 16];
+    let size = view.size();
+    let mut bytes = [0; 32];
     for (slot, word) in bytes.chunks_exact_mut(4).zip([
         scale[0].to_le_bytes(),
         scale[1].to_le_bytes(),
         mode.to_le_bytes(),
         u32::from(srgb_target).to_le_bytes(),
+        view.min.x.to_le_bytes(),
+        view.min.y.to_le_bytes(),
+        size.x.to_le_bytes(),
+        size.y.to_le_bytes(),
     ]) {
         slot.copy_from_slice(&word);
     }

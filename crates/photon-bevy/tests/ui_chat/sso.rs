@@ -203,6 +203,29 @@ pub fn coming_back_to_a_room_shows_its_reply_again() {
 }
 
 #[test]
+pub fn a_rooms_reply_shows_while_the_room_is_still_opening() {
+    let mut app = signed_in_app(&chatty());
+    open(&mut app, "!a:example.org");
+    ask_to_reply(&mut app, "$1");
+    open(&mut app, "!b:example.org");
+    // Let the core finish publishing, so the open state set below is not mirrored over.
+    for _ in 0..10 {
+        app.update();
+    }
+
+    // The composer shows the room's draft as soon as it starts opening; its reply comes
+    // with it, not a frame after the timeline.
+    *app.world_mut()
+        .resource_mut::<photon_bevy::client_bridge::RoomOpenState>() =
+        photon_bevy::client_bridge::RoomOpenState::Opening {
+            room_id: "!a:example.org".to_owned(),
+        };
+    app.update();
+
+    assert_eq!(draft(&app).map(|reply| reply.event_id), Some("$1".to_owned()));
+}
+
+#[test]
 pub fn a_reply_to_a_message_not_shown_is_ignored() {
     let mut app = signed_in_app(&chatty());
     open(&mut app, "!a:example.org");
