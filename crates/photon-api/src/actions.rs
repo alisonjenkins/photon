@@ -55,6 +55,8 @@ user_actions! {
     PreviousUnreadRoom,
     /// Open the quick room switcher.
     OpenSwitcher,
+    /// Show the rooms of a space, Home or People from the rail.
+    PickSpace,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.

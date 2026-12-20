@@ -9,19 +9,24 @@ use iced::{Background, Border, Color, Element, Fill, Font, Padding, Theme, font}
 use photon_api::capabilities::{CanEditRoom, CanModerate};
 use photon_api::frontend::RoomListView;
 use photon_api::ids::RoomId;
+use photon_api::navigation::NavVm;
 use photon_api::parts::RoomRowParts;
 use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, RoomsVm, UnreadBadge};
+use photon_api::strings::MessageId;
 
 use crate::dialogs::DialogsArea;
 use crate::focusable_button::focusable_button;
 use crate::mentions::{DISC, disc_style, initial};
 use crate::shell::Message;
 
-/// The room list as the iced GUI draws it.
-#[derive(Debug, Default)]
+/// The room list as the iced GUI draws it: the rooms of the rail entry the core shows.
+#[derive(Debug)]
 pub struct RoomListArea {
     rows: Arc<[RoomRow]>,
     state: RoomsVm,
+    nav: Arc<NavVm>,
+    /// The core's on-screen text.
+    text: fn(MessageId) -> &'static str,
 }
 
 impl RoomListView for RoomListArea {
@@ -32,6 +37,22 @@ impl RoomListView for RoomListArea {
 }
 
 impl RoomListArea {
+    /// A list that shows the core's text through `text`.
+    #[must_use]
+    pub fn new(text: fn(MessageId) -> &'static str) -> Self {
+        Self {
+            rows: Arc::from([]),
+            state: RoomsVm::default(),
+            nav: Arc::default(),
+            text,
+        }
+    }
+
+    /// Keep the core's rail, which picks the rows to show. Shared, not copied.
+    pub fn show_nav(&mut self, nav: Arc<NavVm>) {
+        self.nav = nav;
+    }
+
     /// The rows last shown, in list order.
     #[must_use]
     pub fn rows(&self) -> &[RoomRow] {
@@ -52,13 +73,21 @@ impl RoomListArea {
 
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
-        let mut list = column![text("Rooms").size(18)].spacing(4).width(220);
+        let heading = if self.nav.title.is_empty() {
+            "Rooms"
+        } else {
+            &self.nav.title
+        };
+        let mut list = column![text(heading).size(18)].spacing(4).width(220);
         if let Some(failure) = &self.state.list_failure {
             list = list.push(text(failure.to_string()).boxed());
-        } else if !self.state.loaded {
-            list = list.push(text("Loading rooms…").boxed());
+        } else if let Some(empty) = self.nav.empty {
+            list = list.push(text((self.text)(empty)).boxed());
         }
-        for row in self.rows.iter() {
+        for id in self.nav.visible.iter() {
+            let Some(row) = self.row(id) else {
+                continue;
+            };
             let mut pieces = RowPieces::default();
             row.draw(&mut pieces);
             list = list.push(pieces.view());
@@ -217,10 +246,55 @@ mod tests {
 
     use super::*;
 
+    fn words(id: MessageId) -> &'static str {
+        match id {
+            MessageId::NoRoomsInSpace => "No rooms in this space",
+            _ => "other words",
+        }
+    }
+
+    /// `rows` shown under an entry that lists them all.
     fn shown(rows: &[RoomRow]) -> RoomListArea {
-        let mut area = RoomListArea::default();
+        let mut area = RoomListArea::new(words);
         area.show_rooms(rows, &RoomsVm::default());
+        area.show_nav(Arc::new(NavVm {
+            visible: rows.iter().map(|row| row.id.clone()).collect(),
+            empty: None,
+            ..NavVm::default()
+        }));
         area
+    }
+
+    #[test]
+    fn the_list_shows_only_the_rooms_the_rail_picks_under_its_title() {
+        let mut area = shown(&[
+            row("!a:example.org", "general"),
+            row("!b:example.org", "design"),
+        ]);
+        area.show_nav(Arc::new(NavVm {
+            title: "Work".into(),
+            visible: Arc::from([RoomId::new("!b:example.org")]),
+            empty: None,
+            ..NavVm::default()
+        }));
+        let mut ui = simulator(area.view());
+        assert!(ui.find("Work").is_ok());
+        assert!(ui.find("design").is_ok());
+        assert!(ui.find("general").is_err());
+    }
+
+    #[test]
+    fn an_entry_with_no_rooms_says_so_in_the_cores_words() {
+        let mut area = shown(&[]);
+        area.show_nav(Arc::new(NavVm {
+            empty: Some(MessageId::NoRoomsInSpace),
+            ..NavVm::default()
+        }));
+        assert!(
+            simulator(area.view())
+                .find("No rooms in this space")
+                .is_ok()
+        );
     }
 
     fn row(id: &str, name: &str) -> RoomRow {

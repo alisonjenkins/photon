@@ -274,6 +274,7 @@ impl Frontend for BevyFrontend {
             UserAction::NextUnreadRoom => WayIn::Shortcut(Chord::NextUnreadRoom),
             UserAction::PreviousUnreadRoom => WayIn::Shortcut(Chord::PreviousUnreadRoom),
             UserAction::OpenSwitcher => WayIn::Shortcut(Chord::QuickSwitcher),
+            UserAction::PickSpace => control("room_list.rail"),
             UserAction::ToggleRoomList => WayIn::Shortcut(Chord::ToggleRoomList),
             UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),

@@ -19,6 +19,7 @@ use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, NotYetBuilt, ProfileView, Reason, RoomListView,
     SettingsView, SignInView, TimelineView,
 };
+use photon_api::navigation::RailEntry;
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
 use photon_api::timeline::TimelineError;
@@ -67,6 +68,8 @@ pub enum Message {
     RoomListStarted(Result<(), RoomsFailure>),
     /// The user picked a room.
     OpenRoom(RoomId),
+    /// Show the rooms of a rail entry.
+    ShowRailEntry(RailEntry),
     /// A room finished opening, or could not.
     RoomOpened(Result<RoomId, RoomsFailure>),
     /// Join (`true`) or turn down the invite to a room.
@@ -205,6 +208,7 @@ pub struct Shell<C> {
     shown_session: Option<u64>,
     /// The room list and rooms view-model versions the GUI last showed.
     shown_rooms: Option<(u64, u64)>,
+    shown_nav: Option<u64>,
     /// How many rows the room list last had, so a change of count is logged once.
     shown_rows: Option<usize>,
     /// The timeline view-model version the GUI last showed.
@@ -336,6 +340,7 @@ impl<C: PhotonCore> Shell<C> {
             shown_prefs: None,
             shown_session: None,
             shown_rooms: None,
+            shown_nav: None,
             shown_rows: None,
             shown_timeline: None,
             shown_thread: None,
@@ -436,6 +441,11 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             Message::OpenRoom(room) => self.open_room(room),
+            Message::ShowRailEntry(entry) => {
+                self.core.show_rail_entry(entry);
+                self.refresh();
+                Task::none()
+            }
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => {
                 if let Err(error) = result {
@@ -1308,6 +1318,11 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.sign_in().show_session(&session.snapshot());
             self.shown_session = Some(version);
             tracing::debug!(version, "showed session");
+        }
+        let nav = self.core.navigation();
+        if self.shown_nav != Some(nav.version()) {
+            self.shown_nav = Some(nav.version());
+            self.gui.show_nav(&nav.snapshot());
         }
         let (list, rooms) = (self.core.room_list(), self.core.rooms());
         let versions = (list.version(), rooms.version());

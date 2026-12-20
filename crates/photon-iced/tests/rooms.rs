@@ -64,6 +64,10 @@ fn tab_reaches_each_room_and_enter_opens_it() {
     send(&mut shell, Message::CoreChanged);
 
     let mut keys = Keyboard::new();
+    // The rail's People and Home come first.
+    for _ in 0..2 {
+        let _ = keys.press(shell.view(), Key::Tab);
+    }
     let mut opened = Vec::new();
     for _ in 0..2 {
         let _ = keys.press(shell.view(), Key::Tab);
@@ -102,4 +106,29 @@ fn a_loaded_list_and_a_quiet_room_show_no_placeholder_lines() {
         !shows(&shell, " typing…"),
         "the timeline says someone is typing when nobody is"
     );
+}
+
+#[test]
+fn the_rail_shows_direct_messages_under_people_and_rooms_under_home() {
+    let mut ana = room("!ana:example.org", "Ana");
+    ana.kind = elementium_client::RoomKind::Direct;
+    let client = client()
+        .with_room(room(GENERAL, "General"), Vec::new())
+        .with_room(ana, Vec::new());
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+
+    assert!(shows(&shell, "Home"), "the list is not headed Home");
+    assert!(shows(&shell, "General"), "Home does not list the room");
+    assert!(!shows(&shell, "Ana"), "Home lists a direct message");
+
+    click(&mut shell, "@");
+
+    assert!(shows(&shell, "People"), "the list is not headed People");
+    assert!(
+        shows(&shell, "Ana"),
+        "People does not list the direct message"
+    );
+    assert!(!shows(&shell, "General"), "People lists a room");
 }
