@@ -1,14 +1,16 @@
-//! The spike bin's command line.
+//! The bin's command line.
 //!
-//! The spike runs on the core's in-memory back-end, or on a test account that the isolated
-//! measuring harness signs in on the local test homeserver. Neither is the default: a launch
-//! that names no back-end fails and says why instead of quietly reaching a homeserver.
+//! A bare launch opens the user's real account, as the Bevy client does (spec 017, T029).
+//! `--fake` runs the core's in-memory back-end instead, and `--test-account` the test account
+//! that the isolated measuring harness signs in on the local test homeserver.
 
 use std::time::Duration;
 
 /// Which back-end the core runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
+    /// The user's account: the saved session from the system keyring, or a sign-in.
+    Real,
     /// The in-memory homeserver (`--fake`).
     InMemory,
     /// The saved session of a test account, restored from the encrypted secrets file
@@ -16,7 +18,7 @@ pub enum Backend {
     TestAccount,
 }
 
-/// How to start the spike.
+/// How to start the bin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
     /// The back-end the core runs on.
@@ -28,11 +30,6 @@ pub struct Launch {
 /// Why the command line was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LaunchError {
-    #[error(
-        "photon-iced needs a back-end: pass --fake for the in-memory one, or --test-account \
-         inside the measuring harness (no real account or keyring is touched)"
-    )]
-    NoBackend,
     #[error("pass one back-end: --fake and --test-account were both given")]
     BothBackends,
     #[error("--exit-after takes whole seconds, got {0:?}")]
@@ -40,7 +37,8 @@ pub enum LaunchError {
     #[error("--exit-after needs a number of seconds")]
     MissingExitAfter,
     #[error(
-        "unknown argument {0:?}; photon-iced takes --fake or --test-account, and --exit-after <seconds>"
+        "unknown argument {0:?}; photon-iced takes --fake or --test-account (none opens your \
+         account), and --exit-after <seconds>"
     )]
     Unknown(String),
 }
@@ -50,7 +48,7 @@ impl Launch {
     ///
     /// # Errors
     ///
-    /// When no back-end or both are named, an argument is unknown, or `--exit-after` has no whole number
+    /// When both back-end flags are named, an argument is unknown, or `--exit-after` has no whole number
     /// of seconds.
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, LaunchError> {
         let mut fake = false;
@@ -75,7 +73,7 @@ impl Launch {
             (true, false) => Backend::InMemory,
             (false, true) => Backend::TestAccount,
             (true, true) => return Err(LaunchError::BothBackends),
-            (false, false) => return Err(LaunchError::NoBackend),
+            (false, false) => Backend::Real,
         };
         Ok(Self {
             backend,
