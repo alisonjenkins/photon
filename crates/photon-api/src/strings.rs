@@ -199,11 +199,17 @@ pub enum MessageId {
     StartCall,
     /// "Join call"
     JoinCall,
+
+    // Start-up
+    /// "No usable graphics adapter was found"
+    NoGpuAdapter,
+    /// What to check when no graphics adapter is usable, one idea per line.
+    NoGpuAdapterHelp,
 }
 
 impl MessageId {
     /// Every id, in declaration order.
-    pub const ALL: [Self; 90] = [
+    pub const ALL: [Self; 92] = [
         Self::SignInTitle,
         Self::SignInServer,
         Self::SignInUserName,
@@ -294,6 +300,8 @@ impl MessageId {
         Self::BackToCall,
         Self::StartCall,
         Self::JoinCall,
+        Self::NoGpuAdapter,
+        Self::NoGpuAdapterHelp,
     ];
 }
 

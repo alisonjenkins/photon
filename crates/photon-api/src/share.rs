@@ -6,8 +6,9 @@
 //! about a share that is not live. A GUI shows both through
 //! [`crate::frontend::ScreenShareView`].
 //!
-//! Neither view-model carries a stream key, a URL or anything built from one: the OBS page
-//! that shows those stays with the platform that serves it.
+//! No view-model carries the stream key. [`ObsEndpointVm`] carries the address OBS streams to
+//! and whether the key exists; the key itself reaches the clipboard through the settings page's
+//! copy action.
 
 use std::sync::Arc;
 
@@ -91,6 +92,27 @@ pub struct ShareVm {
     /// The share's audio can be switched to something else with
     /// [`ShareApi::next_share_audio`].
     pub audio_can_change: bool,
+}
+
+/// Where OBS is pointed to share into the call, when the user turned that on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObsEndpointVm {
+    /// The WHIP address to put in OBS's "Server" field.
+    pub server: String,
+    /// Whether the bearer token OBS presents exists yet.
+    pub key: ObsKeyState,
+}
+
+/// The stream key OBS presents as its bearer token, without the key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ObsKeyState {
+    /// Being read or made.
+    Making,
+    Ready,
+    /// There is none; `reason` says why, in words safe to show.
+    Missing {
+        reason: String,
+    },
 }
 
 /// What the user is shown about a share that is not live.

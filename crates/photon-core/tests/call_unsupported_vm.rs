@@ -14,6 +14,7 @@ use photon_api::calls::UnsupportedTrack;
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::call::status::CallDetail;
 use photon_core::vm_of;
+use std::time::Duration;
 
 fn peer(user: &str) -> ParticipantId {
     ParticipantId {
@@ -78,5 +79,25 @@ fn a_notice_goes_when_its_sender_leaves() {
     assert_eq!(
         vm_of(&call.detail()).unsupported[0].user.as_str(),
         "@alex:example.test"
+    );
+}
+
+#[test]
+fn a_report_reaches_the_view_model_on_the_next_media_poll_even_when_nothing_else_changed() {
+    let harness = FakeCallHarness::new(Vec::new());
+    let call = Call::connected(&harness);
+    let sam = peer("@sam:example.test");
+    harness.set_participants(vec![sam.clone()]);
+    assert!(call.run_until(|d| d.members.others.len() == 1));
+    // Let the call go quiet, so nothing else changes on the poll that finds the report.
+    assert!(!call.run_until(|_| false));
+
+    harness.report_unsupported(h265(&sam, TrackKind::Camera));
+    let took = call
+        .run_until_elapsed(|d| notices(d) == 1)
+        .expect("the report never reached the view model");
+    assert!(
+        took <= Duration::from_millis(1_100),
+        "a report waits for something else to change: {took:?}"
     );
 }

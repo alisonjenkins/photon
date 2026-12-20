@@ -11,7 +11,9 @@ use photon_api::calls::{
     CallDevice, CallFailure, CallPresenceVm, CallStatus, CallVm, DevicesVm, MuteVm,
     ParticipantRow,
 };
-use photon_api::share::{RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo};
+use photon_api::share::{
+    ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
+};
 use photon_api::{Observable, RoomId, UserId};
 use tracing::Instrument as _;
 
@@ -75,6 +77,9 @@ pub struct CallShared {
     presence: Mutex<Presence>,
     /// Held from reading the state to publishing the view model, so publishes keep order.
     publishing: Mutex<()>,
+    /// Where OBS is pointed, as the OBS page last said. Its lock is held across a publish so
+    /// the call's writes and the page's cannot leave an older one on screen.
+    obs: Mutex<Option<ObsEndpointVm>>,
 }
 
 /// The open room's call watch, and its latest reading.
@@ -123,6 +128,7 @@ impl CallShared {
             page,
             presence: Mutex::default(),
             publishing: Mutex::new(()),
+            obs: Mutex::new(None),
         }
     }
 
@@ -209,9 +215,27 @@ impl CallShared {
     fn republish(&self) {
         // So a detail published meanwhile is not overwritten by this older one.
         let publishing = lock(&self.publishing);
+        let obs = lock(&self.obs);
         let mut vm = vm_of(&self.detail().1);
         vm.presence = self.presence_vm();
+        vm.obs_endpoint.clone_from(&obs);
         self.vm.publish(vm);
+        drop(obs);
+        drop(publishing);
+    }
+
+    /// Tell the call's view model where OBS is pointed, or that sharing from OBS is off.
+    pub fn show_obs(&self, endpoint: Option<ObsEndpointVm>) {
+        let publishing = lock(&self.publishing);
+        let mut obs = lock(&self.obs);
+        if *obs == endpoint {
+            return;
+        }
+        let mut vm = CallVm::clone(&self.vm.snapshot());
+        vm.obs_endpoint.clone_from(&endpoint);
+        *obs = endpoint;
+        self.vm.publish(vm);
+        drop(obs);
         drop(publishing);
     }
 
@@ -249,6 +273,8 @@ impl CallShared {
         // Held to the publish, so a presence change cannot publish an older detail after it.
         // Not the detail lock: the wake the publish sends may read the detail.
         let publishing = lock(&self.publishing);
+        let obs = lock(&self.obs);
+        vm.obs_endpoint.clone_from(&obs);
         // A panic elsewhere cannot leave the detail half-written: it is replaced whole.
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         let sound = call_change(&slot.detail.members, &detail.members);
@@ -259,6 +285,7 @@ impl CallShared {
             page.call(&vm);
         }
         self.vm.publish(vm);
+        drop(obs);
         drop(publishing);
         if let Some(sound) = sound {
             self.events.play(sound);
@@ -433,6 +460,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         // The open room's call is not the running call's; the service adds it.
         presence: None,
         unsupported: detail.unsupported.vms().into(),
+        obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
     }
 }
@@ -915,5 +943,65 @@ mod tests {
 
         assert_eq!(vm.share_prompt, Some(SharePromptVm::StartFailed));
         assert!(!format!("{vm:?}").contains("portal"));
+    }
+
+    #[test]
+    fn a_reading_for_a_room_no_longer_open_is_not_shown() {
+        let shared = CallShared::new();
+        shared.follow_room(Some(&RoomId::new("!open:example.test")));
+
+        shared.heard_presence(&PresenceReading {
+            room_id: "!left:example.test".to_owned(),
+            people: 3,
+        });
+        assert_eq!(shared.vm().snapshot().presence, None, "a late reading of the room before");
+
+        shared.heard_presence(&PresenceReading {
+            room_id: "!open:example.test".to_owned(),
+            people: 2,
+        });
+        assert_eq!(
+            shared.vm().snapshot().presence,
+            Some(CallPresenceVm {
+                room: RoomId::new("!open:example.test"),
+                people: 2,
+            })
+        );
+    }
+
+    fn endpoint() -> ObsEndpointVm {
+        ObsEndpointVm {
+            server: "http://127.0.0.1:8189/whip".to_owned(),
+            key: photon_api::share::ObsKeyState::Ready,
+        }
+    }
+
+    #[test]
+    fn the_obs_endpoint_is_shown_and_survives_the_call_publishing() {
+        let shared = CallShared::new();
+        shared.show_obs(Some(endpoint()));
+        assert_eq!(shared.vm().snapshot().obs_endpoint, Some(endpoint()));
+
+        shared.publish_detail(detail_in("!room:example.org"));
+        let vm = shared.vm().snapshot();
+        assert_eq!(vm.obs_endpoint, Some(endpoint()));
+        assert_eq!(vm.room, Some(RoomId::new("!room:example.org")));
+
+        shared.show_obs(None);
+        assert_eq!(shared.vm().snapshot().obs_endpoint, None);
+        assert_eq!(
+            shared.vm().snapshot().room,
+            Some(RoomId::new("!room:example.org")),
+            "the call is left as it was"
+        );
+    }
+
+    #[test]
+    fn saying_the_same_endpoint_again_publishes_nothing() {
+        let shared = CallShared::new();
+        shared.show_obs(Some(endpoint()));
+        let version = shared.vm().version();
+        shared.show_obs(Some(endpoint()));
+        assert_eq!(shared.vm().version(), version);
     }
 }

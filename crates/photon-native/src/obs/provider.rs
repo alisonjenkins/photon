@@ -1,6 +1,6 @@
 //! The Linux [`EncodedShareProvider`] for OBS: arms the WHIP endpoint on the chosen port.
 //!
-//! It is opened on standby for the whole call (see [`photon_native::stream_share`]), and the
+//! It is opened on standby for the whole call (see [`crate::stream_share`]), and the
 //! endpoint closes when the stream ends or the call does.
 
 use std::io::ErrorKind;
@@ -13,7 +13,7 @@ use elementium_platform::encoded_share::{
 use elementium_webrtc::whip::session::SessionConfig;
 use elementium_webrtc::whip::{WhipIngest, WhipToken};
 
-use super::ObsWhipShared;
+use photon_core::obs::ObsWhipShared;
 
 /// Opens OBS's WHIP endpoint with what the user chose in settings at the moment of asking.
 #[derive(Debug, Clone)]
@@ -89,7 +89,7 @@ mod tests {
     use elementium_platform::encoded_share::{EncodedShareOpenError, EncodedShareProvider as _};
 
     use super::WhipShareProvider;
-    use crate::obs::{ObsWhipConfig, ObsWhipShared, StreamKey};
+    use photon_core::obs::{ObsWhipConfig, ObsWhipShared, StreamKey};
 
     fn free_port() -> u16 {
         TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
