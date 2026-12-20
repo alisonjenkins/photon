@@ -147,17 +147,12 @@ impl SwitcherArea {
 
 /// The highlight after `step` in a list of `len`: stops at either end; with none, Down starts
 /// at the top and Up at the bottom.
-const fn moved(len: usize, from: Option<usize>, step: Move) -> Option<usize> {
-    let Some(last) = len.checked_sub(1) else {
-        return None;
-    };
+fn moved(len: usize, from: Option<usize>, step: Move) -> Option<usize> {
+    let last = len.checked_sub(1)?;
     Some(match (step, from) {
         (Move::First, _) | (Move::Down, None) => 0,
         (Move::Last, _) | (Move::Up, None) => last,
-        (Move::Down, Some(at)) => {
-            let next = at.saturating_add(1);
-            if next < last { next } else { last }
-        }
+        (Move::Down, Some(at)) => at.saturating_add(1).min(last),
         (Move::Up, Some(at)) => at.saturating_sub(1),
     })
 }
