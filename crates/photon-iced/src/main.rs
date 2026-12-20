@@ -117,6 +117,34 @@ fn test_account(_: &Launch) -> ExitCode {
 /// Builds the first shell, and the task it starts with, from the signed-out session.
 type FirstShell<C> = fn(Arc<C>, Session<SignedOut>) -> (Shell<C>, Task<Message>);
 
+/// `shell` with the panel sizes the last run saved, and saving them as they change.
+fn with_saved_panels<C: PhotonCore>(shell: Shell<C>) -> Shell<C> {
+    use photon_core::runtime::{read_session_meta, write_session_meta};
+    use photon_iced::panels::{PanelPrefs, PrefsSaver};
+
+    let Some(path) = photon_core::paths::default_session_meta_path()
+        .map(|path| path.with_file_name("panels-iced.json"))
+    else {
+        return shell;
+    };
+    let prefs = match read_session_meta(&path) {
+        Ok(Some(bytes)) => PanelPrefs::parse(&bytes),
+        Ok(None) => PanelPrefs::default(),
+        Err(error) => {
+            tracing::warn!(%error, "could not read the panel sizes");
+            PanelPrefs::default()
+        }
+    };
+    shell.with_panel_prefs(
+        prefs,
+        PrefsSaver::new(move |prefs| {
+            if let Err(error) = write_session_meta(&path, &prefs.to_bytes()) {
+                tracing::warn!(%error, "could not save the panel sizes");
+            }
+        }),
+    )
+}
+
 /// Open the window over `core`; `first` builds the first shell from the signed-out session,
 /// and it shows notices and plays sounds through `alerts`.
 #[cfg_attr(
@@ -143,6 +171,7 @@ where
                 || (Shell::without_session(Arc::clone(&core)), Task::none()),
                 |session| first(Arc::clone(&core), session),
             );
+            let shell = with_saved_panels(shell);
             match alerts.take() {
                 Some(alerts) => (shell.with_alerts(alerts), task),
                 None => (shell, task),

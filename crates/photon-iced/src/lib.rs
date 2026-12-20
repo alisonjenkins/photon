@@ -20,6 +20,7 @@ pub mod invite;
 pub mod launch;
 pub mod layout;
 pub mod mentions;
+pub mod panels;
 #[cfg(all(feature = "bin", target_os = "linux"))]
 pub mod platform;
 pub mod profile;

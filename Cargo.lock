@@ -9255,6 +9255,7 @@ dependencies = [
  "photon-api",
  "photon-core",
  "photon-native",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
