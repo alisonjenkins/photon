@@ -4,10 +4,12 @@
 // A test that cannot set itself up should stop loudly.
 #![allow(clippy::expect_used)]
 
-use photon_bevy::platform::PlatformBackends;
+use std::process::Command;
+
 use elementium_observability_test::LogCapture;
 use elementium_platform::SecretGetError;
 use elementium_types::CorrelationId;
+use photon_bevy::platform::PlatformBackends;
 
 #[test]
 fn building_opens_nothing() {
@@ -66,11 +68,56 @@ fn every_backend_it_returns_is_traced() {
     }
 }
 
-// Tests run with the session bus pointed nowhere, so Secret Service is unreachable here.
-// An unreachable keyring is a backend failure with its cause, not "locked": calling it
-// locked hid the real cause from the log.
+const NO_KEYRING_ENV: &str = "PHOTON_PLATFORM_NO_KEYRING_CHILD";
+const NO_KEYRING_TEST: &str = "secret_store_without_secret_service_in_child";
+/// A session bus address nothing listens on, so Secret Service cannot answer.
+const DEAD_BUS: &str = "unix:path=/nonexistent";
+
+// The store is real, so the check runs in a child process whose session bus points nowhere:
+// however the tests are started, they never reach the user's keyring. An unreachable keyring
+// is a backend failure with its cause, not "locked": calling it locked hid the real cause
+// from the log.
 #[test]
 fn without_secret_service_the_secret_store_reports_the_keyring_as_unavailable() {
+    if std::env::var_os(NO_KEYRING_ENV).is_some() {
+        return;
+    }
+    let data = tempfile::tempdir().expect("tempdir");
+    let output = Command::new(std::env::current_exe().expect("test binary path"))
+        .args([
+            "--exact",
+            NO_KEYRING_TEST,
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(NO_KEYRING_ENV, "1")
+        .env("DBUS_SESSION_BUS_ADDRESS", DEAD_BUS)
+        .env("XDG_DATA_HOME", data.path())
+        .output()
+        .expect("run child");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "child failed:\nstdout: {stdout}\nstderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        stdout.contains(&format!("test {NO_KEYRING_TEST} ... ok")),
+        "the child ran no check:\n{stdout}"
+    );
+}
+
+#[test]
+fn secret_store_without_secret_service_in_child() {
+    // Runs only inside the child process started above.
+    if std::env::var_os(NO_KEYRING_ENV).is_none() {
+        return;
+    }
+    assert_eq!(
+        std::env::var("DBUS_SESSION_BUS_ADDRESS").as_deref(),
+        Ok(DEAD_BUS),
+        "the child must not see a live session bus"
+    );
     let backends = PlatformBackends::builder()
         .correlation_id(CorrelationId::new())
         .build();
