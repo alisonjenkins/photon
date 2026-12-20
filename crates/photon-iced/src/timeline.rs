@@ -280,7 +280,9 @@ impl TimelineArea {
         if self.thread_root().is_some() {
             return self.thread_view();
         }
-        let mut lines = Column::<Element<'_, Message>>::new().spacing(6);
+        let mut lines = Column::<Element<'_, Message>>::new()
+            .push(focusable_button(text("Members"), Message::OpenMembers).boxed())
+            .spacing(6);
         if vm.loading_older {
             lines = lines.push(text("Loading older messages…").boxed());
         } else if vm.older_failed {
@@ -405,6 +407,14 @@ fn day_divider<'a>(day: &str) -> Element<'a, Message> {
     .spacing(8)
     .align_y(iced::Alignment::Center)
     .boxed()
+}
+
+/// The font of a mention in a message's text: bold.
+fn mention_font() -> Font {
+    Font {
+        weight: font::Weight::Bold,
+        ..Font::default()
+    }
 }
 
 /// The tint behind a message that mentions this account.
@@ -580,10 +590,7 @@ impl RowParts for RowLines<'_> {
         }
         // Each mention stands out in bold, the row itself lit when it is this account; each
         // link is underlined and opens on a press.
-        let bold = Font {
-            weight: font::Weight::Bold,
-            ..Font::default()
-        };
+        let bold = mention_font();
         let spans: Vec<text::Span<'_, Arc<str>>> = body_runs(body, mentions, links)
             .into_iter()
             .map(|run| {
@@ -1199,6 +1206,32 @@ mod tests {
             area.update(TimelineMsg::ToggleFold(Arc::from("s0")));
         }
         area
+    }
+
+    // expect: both rows are drawn on screen by design, and the test says so if not.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_notice_line_is_set_in_from_the_messages() {
+        let area = area_with(vec![row_with("", false), notice("s0", "Lace joined")]);
+        let mut ui = simulator(area.view());
+        let message = ui.find("hello").expect("the message");
+        let line = ui.find("Lace joined   09:30").expect("the notice");
+        assert!(
+            line.bounds().x > message.bounds().x,
+            "the notice starts where the messages do"
+        );
+    }
+
+    #[test]
+    fn a_message_that_mentions_this_account_is_tinted_and_outlined() {
+        let style = mention_style(&Theme::Light);
+        assert!(style.background.is_some(), "no tint");
+        assert!(style.border.width > 0.0, "no outline");
+    }
+
+    #[test]
+    fn a_mention_is_bold() {
+        assert_eq!(mention_font().weight, font::Weight::Bold);
     }
 
     #[test]

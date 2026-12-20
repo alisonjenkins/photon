@@ -55,6 +55,8 @@ user_actions! {
     PreviousUnreadRoom,
     /// Open the quick room switcher.
     OpenSwitcher,
+    /// Show the rooms of a space, Home or People from the rail.
+    PickSpace,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.
@@ -120,6 +122,8 @@ user_actions! {
     // People.
     /// Open a person's profile card from their name or picture.
     OpenProfile,
+    /// Show or close the open room's member list.
+    ToggleMemberList,
     // Encryption.
     /// Start verifying this device or another user.
     StartVerification,
