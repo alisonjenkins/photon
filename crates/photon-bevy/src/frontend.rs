@@ -347,6 +347,7 @@ impl Frontend for BevyFrontend {
             ),
             UserAction::OpenProfile => control("timeline.sender"),
             UserAction::ToggleMemberList => control("timeline.members"),
+            UserAction::SetPresence => control("profile.presence"),
             UserAction::StartVerification => WayIn::Shortcut(Chord::VerifyDevice),
             UserAction::AnswerVerification => control("verification.answer"),
             UserAction::SetUpRecovery => WayIn::Shortcut(Chord::Recovery),

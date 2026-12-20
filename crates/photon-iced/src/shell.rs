@@ -37,6 +37,7 @@ use photon_api::frontend::ComposerView;
 use photon_api::frontend::NotYetBuilt;
 use photon_api::frontend::Reason;
 use photon_api::navigation::RailEntry;
+use photon_api::profiles::PresenceChoice;
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::Session;
 use photon_api::session::SessionSlot;
@@ -85,6 +86,7 @@ use crate::vault_gate::GateMsg;
 
 mod emoji_picker;
 mod members;
+mod presence;
 mod refresh;
 mod shortcuts;
 mod zoom;
@@ -168,6 +170,8 @@ pub enum Message {
     RoomListStarted(Result<(), RoomsFailure>),
     /// A room finished opening, or could not.
     RoomOpened(Result<RoomId, RoomsFailure>),
+    /// Pick one's own presence from one's own card.
+    SetPresence(PresenceChoice),
     /// Something on the settings screen.
     Settings(SettingsMsg),
     /// Something on a share prompt.
@@ -470,6 +474,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Restored(slot) => self.restored(&slot),
             Message::RoomListStarted(result) => self.room_list_started(&result),
             Message::RoomOpened(result) => self.room_opened(&result),
+            Message::SetPresence(choice) => self.set_presence(choice),
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
             Message::Shortcuts(message) => self.shortcuts(message),
