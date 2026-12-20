@@ -2,9 +2,12 @@
 //!
 //! The platform reports a track it cannot show as [`UnsupportedMedia`]. [`notice_for`] turns
 //! that into a [`UnsupportedNotice`] naming the participant and the reason, and
-//! [`UnsupportedNotices`] holds the ones the call UI should render, once each.
+//! [`UnsupportedNotices`] holds the ones the call UI should render, once each. The call task
+//! drains the media session's reports on each tick (spec 017, T024), and the call's view
+//! model carries them as `CallVm::unsupported`.
 
-use bevy::prelude::*;
+use photon_api::UserId;
+use photon_api::calls::{UnsupportedTrack, UnsupportedVm};
 use elementium_platform::call_media::{
     ParticipantId, TrackKind, UnsupportedMedia, UnsupportedReason,
 };
@@ -61,7 +64,7 @@ pub fn notice_for(media: &UnsupportedMedia, display_name: Option<&str>) -> Unsup
 
 /// The notices the call UI shows, oldest first. The same participant, track and reason is
 /// kept once however often the platform reports it.
-#[derive(Resource, Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct UnsupportedNotices(Vec<UnsupportedNotice>);
 
 impl UnsupportedNotices {
@@ -86,5 +89,37 @@ impl UnsupportedNotices {
     /// Drop everything for `participant`, for when they leave or change their setup.
     pub fn clear_participant(&mut self, participant: &ParticipantId) {
         self.0.retain(|n| &n.participant != participant);
+    }
+
+    /// Keep only the notices of devices still in the call; returns whether any went.
+    pub fn retain_present(&mut self, present: &[ParticipantId]) -> bool {
+        let before = self.0.len();
+        self.0.retain(|n| present.contains(&n.participant));
+        self.0.len() != before
+    }
+
+    /// Record each of `reports`, named by user id; returns whether any was new.
+    pub fn record_all(&mut self, reports: &[UnsupportedMedia]) -> bool {
+        reports
+            .iter()
+            .fold(false, |new, media| self.record(notice_for(media, None)) | new)
+    }
+
+    /// The notices as the view model shows them.
+    #[must_use]
+    pub fn vms(&self) -> Vec<UnsupportedVm> {
+        self.0
+            .iter()
+            .map(|notice| UnsupportedVm {
+                user: UserId::new(notice.participant.user_id.as_str()),
+                track: match notice.track {
+                    TrackKind::Camera => UnsupportedTrack::Camera,
+                    TrackKind::Screen => UnsupportedTrack::Screen,
+                    TrackKind::Microphone => UnsupportedTrack::Microphone,
+                    TrackKind::ScreenAudio => UnsupportedTrack::ScreenAudio,
+                },
+                notice: notice.message().into(),
+            })
+            .collect()
     }
 }
