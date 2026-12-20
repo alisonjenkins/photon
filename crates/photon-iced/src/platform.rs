@@ -104,6 +104,11 @@ fn assemble(wired: Wired, alerts: Alerts, executor: &Executor) -> RealAccount {
     let alerts = alerts.with_back_ends(Some(notifier), Some(sounds));
     let presence = ClientPresence::new(Arc::new(port.clone()));
     let (core, signed_out) = Core::new(port);
+    // Save and Open put files in Downloads and open them with the desktop's app.
+    core.use_downloads(
+        photon_native::files::downloads_dir(),
+        Arc::new(photon_native::files::open_with_desktop),
+    );
     let core = Arc::new(core);
     let spawner = executor.spawner();
     core.calls()

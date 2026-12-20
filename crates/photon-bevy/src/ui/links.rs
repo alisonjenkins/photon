@@ -24,8 +24,7 @@ pub struct CopyLinkRequested {
     pub event_id: String,
 }
 
-/// Opens one link outside Photon.
-pub type OpenExternal = dyn Fn(&str) -> std::io::Result<()> + Send + Sync;
+pub use photon_native::links::OpenExternal;
 
 /// Opens a link in the system browser or mail app (a new tab in the browser build). Tests
 /// swap in one that only records.
@@ -34,22 +33,8 @@ pub struct LinkOpener(pub Arc<OpenExternal>);
 
 impl Default for LinkOpener {
     fn default() -> Self {
-        Self(Arc::new(open_external))
+        Self(Arc::new(photon_native::links::open_external))
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn open_external(href: &str) -> std::io::Result<()> {
-    open::that_detached(href)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn open_external(href: &str) -> std::io::Result<()> {
-    let window = web_sys::window().ok_or_else(|| std::io::Error::other("no browser window"))?;
-    window
-        .open_with_url_and_target_and_features(href, "_blank", "noopener,noreferrer")
-        .map(|_| ())
-        .map_err(|_| std::io::Error::other("the browser refused to open the link"))
 }
 
 /// Writes text to the clipboard, given the app's clipboard when it has one. Tests swap in

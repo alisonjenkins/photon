@@ -42,8 +42,12 @@ use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
 use crate::emoji_picker::EmojiPickerArea;
 use crate::encryption::EncryptionArea;
+use crate::encryption::Words;
+use crate::image_viewer::ViewerArea;
 use crate::layout;
 use crate::layout::Areas;
+use crate::media::Pictures;
+use crate::media::Wanted;
 use crate::members::MembersArea;
 use crate::mentions::MentionPicker;
 use crate::panels::PanelsArea;
@@ -56,6 +60,7 @@ use crate::shell::Message;
 use crate::shortcuts::ShortcutsArea;
 use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
+use crate::switcher::SwitcherArea;
 use crate::timeline::TimelineArea;
 use crate::watch::WatchArea;
 
@@ -85,14 +90,21 @@ pub struct IcedFrontend {
     /// The room on screen, whose call presence and Join button the call area shows.
     pub(crate) open_room: Option<RoomId>,
     pub(crate) panels: PanelsArea,
+    /// The pictures the timeline and the viewer show.
+    pub(crate) pictures: Pictures,
     pub(crate) profile: ProfileArea,
     pub(crate) rail: RailArea,
     pub(crate) room_list: RoomListArea,
+    /// The core's on-screen text.
+    pub(crate) say: Words,
     pub(crate) screen_share: Unbuilt,
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
+    pub(crate) switcher: SwitcherArea,
     pub(crate) timeline: TimelineArea,
+    /// The picture viewer card; part of the timeline, so no area of its own.
+    pub(crate) viewer: ViewerArea,
     pub(crate) watch: WatchArea,
 }
 
@@ -114,14 +126,18 @@ impl IcedFrontend {
             notifications: NoticesArea,
             open_room: None,
             panels: PanelsArea::default(),
+            pictures: Pictures::default(),
             profile: ProfileArea::default(),
             rail: RailArea::default(),
             room_list: RoomListArea::new(S::text),
+            say: S::text,
             screen_share: Unbuilt::default(),
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
+            switcher: SwitcherArea::default(),
             timeline: TimelineArea::default(),
+            viewer: ViewerArea::new(S::text),
             watch: WatchArea::default(),
         }
     }
@@ -233,11 +249,17 @@ impl IcedFrontend {
         if let Some(card) = self.sign_out.card() {
             return Some(card);
         }
+        if let Some(card) = self.switcher.card() {
+            return Some(card);
+        }
         if let Some(picker) = self.devices.view(self.call.vm()) {
             return Some(picker);
         }
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state());
+        }
+        if let Some(viewer) = self.viewer.card(&self.pictures) {
+            return Some(viewer);
         }
         if self.encryption.is_open() {
             return Some(self.encryption.view());
@@ -248,6 +270,31 @@ impl IcedFrontend {
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.emoji.card())
+    }
+
+    /// The picture viewer, for the shell to drive.
+    pub const fn viewer_area(&mut self) -> &mut ViewerArea {
+        &mut self.viewer
+    }
+
+    /// Whether the picture viewer is open.
+    #[must_use]
+    pub const fn viewer_open(&self) -> bool {
+        self.viewer.is_open()
+    }
+
+    /// The pictures the window holds, for the shell to load.
+    pub const fn pictures(&mut self) -> &mut Pictures {
+        &mut self.pictures
+    }
+
+    /// The pictures the open room and the viewer show: each message picture's thumbnail,
+    /// and the viewer's full-size one.
+    #[must_use]
+    pub fn wanted_pictures(&self) -> Vec<Wanted> {
+        let mut wanted = self.timeline.wanted_pictures();
+        wanted.extend(self.viewer.wanted());
+        wanted
     }
 
     /// Whether a card is open in front of the window.
@@ -281,7 +328,7 @@ impl IcedFrontend {
     /// The open room: its invite card while it is an unanswered invite, else its timeline.
     fn open_room(&self) -> Element<'_, Message> {
         crate::invite::card(self.room_list.rows(), self.room_list.state())
-            .unwrap_or_else(|| self.timeline.view())
+            .unwrap_or_else(|| self.timeline.view(&self.pictures, self.say))
     }
 
     /// The composer, except while the open room is an invitation, which has nothing to write.
@@ -393,6 +440,11 @@ impl IcedFrontend {
     pub const fn sign_in_area(&mut self) -> &mut SignInArea {
         &mut self.sign_in
     }
+
+    /// The room switcher card.
+    pub const fn switcher_area(&mut self) -> &mut SwitcherArea {
+        &mut self.switcher
+    }
 }
 
 impl Frontend for IcedFrontend {
@@ -466,6 +518,11 @@ impl Frontend for IcedFrontend {
             UserAction::SignInSso => control("sign_in.sso"),
             UserAction::CancelSignIn => control("sign_in.cancel"),
             UserAction::OpenRoom => control("room_list.row"),
+            UserAction::NextRoom => WayIn::Shortcut(KeyAction::NextRoom),
+            UserAction::PreviousRoom => WayIn::Shortcut(KeyAction::PreviousRoom),
+            UserAction::NextUnreadRoom => WayIn::Shortcut(KeyAction::NextUnreadRoom),
+            UserAction::PreviousUnreadRoom => WayIn::Shortcut(KeyAction::PreviousUnreadRoom),
+            UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
             UserAction::PickSpace => control("rail.entry"),
             UserAction::CreateRoom => control("room_list.new_room"),
             UserAction::StartDm => control("room_list.start_chat"),
@@ -483,6 +540,12 @@ impl Frontend for IcedFrontend {
             UserAction::Delete => control("timeline.delete"),
             // A message's "N replies", which opens its thread.
             UserAction::OpenThread => control("timeline.thread"),
+            // The button above the rows, or a scroll to the top of the timeline.
+            UserAction::LoadOlder => control("timeline.load_older"),
+            // Copy link in the message's action bar.
+            UserAction::CopyPermalink => control("timeline.copy_link"),
+            // A link in a message, or its Open button in the message's action bar.
+            UserAction::OpenLink => control("timeline.link"),
             // The button above the timeline: hides or shows the list, or opens the drawer.
             UserAction::ToggleRoomList => control("room_list.toggle"),
             UserAction::OpenSettings => control("settings.open"),
@@ -505,19 +568,11 @@ impl Frontend for IcedFrontend {
             UserAction::SetPresence => control("profile.presence"),
             // The pill at the top right of a watched screen.
             UserAction::ToggleWatchChat => control("watch.chat_pill"),
-            UserAction::NextRoom
-            | UserAction::PreviousRoom
-            | UserAction::NextUnreadRoom
-            | UserAction::PreviousUnreadRoom
-            | UserAction::OpenSwitcher
-            | UserAction::PickMention
+            UserAction::PickMention
             | UserAction::AttachFile
             | UserAction::PastePicture
             | UserAction::SaveFile
             | UserAction::ViewPicture
-            | UserAction::CopyPermalink
-            | UserAction::OpenLink
-            | UserAction::LoadOlder
             | UserAction::SetParticipantVolume
             | UserAction::SaveDiagnostics => WayIn::declined::<NotYetBuilt>(),
             UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
@@ -548,6 +603,11 @@ mod tests {
                 "CancelSignIn",
                 "SignOut",
                 "OpenRoom",
+                "NextRoom",
+                "PreviousRoom",
+                "NextUnreadRoom",
+                "PreviousUnreadRoom",
+                "OpenSwitcher",
                 "PickSpace",
                 "ToggleRoomList",
                 "CreateRoom",
@@ -561,6 +621,9 @@ mod tests {
                 "Delete",
                 "React",
                 "OpenThread",
+                "CopyPermalink",
+                "OpenLink",
+                "LoadOlder",
                 "JoinOrLeaveCall",
                 "ToggleMicrophone",
                 "ToggleCamera",

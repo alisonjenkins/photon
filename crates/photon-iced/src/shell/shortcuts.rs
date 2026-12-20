@@ -4,6 +4,7 @@
 use iced::Task;
 use photon_api::PhotonCore;
 use photon_api::keymap::Action;
+use photon_api::navigation::RoomStep;
 
 use super::Held;
 use super::Message;
@@ -17,6 +18,7 @@ use crate::settings::SettingsMsg;
 use crate::shortcuts::Pressed;
 use crate::shortcuts::ShortcutsMsg;
 use crate::sign_out::SignOutMsg;
+use crate::switcher::SwitcherMsg;
 use crate::watch::WatchMsg;
 
 impl<C: PhotonCore> Shell<C> {
@@ -79,12 +81,12 @@ impl<C: PhotonCore> Shell<C> {
             Action::VerifyDevice | Action::Recovery => Message::Encryption(EncryptionMsg::Toggle),
             Action::ToggleRoomList => Message::Panels(PanelMsg::ToggleRooms),
             Action::ToggleWatchChat => Message::Watch(WatchMsg::ToggleChat),
+            Action::QuickSwitcher => Message::Switcher(SwitcherMsg::Open),
+            Action::PreviousRoom => Message::StepRoom(RoomStep::Previous),
+            Action::NextRoom => Message::StepRoom(RoomStep::Next),
+            Action::PreviousUnreadRoom => Message::StepRoom(RoomStep::PreviousUnread),
+            Action::NextUnreadRoom => Message::StepRoom(RoomStep::NextUnread),
             Action::ShortcutsHelp
-            | Action::QuickSwitcher
-            | Action::PreviousRoom
-            | Action::NextRoom
-            | Action::PreviousUnreadRoom
-            | Action::NextUnreadRoom
             | Action::Upload
             | Action::ToggleObsShare
             | Action::SaveDiagnostics => return None,

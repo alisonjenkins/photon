@@ -11,11 +11,14 @@ use photon_iced::alerts::Alerts;
 use photon_iced::launch::{Backend, Launch};
 use photon_iced::shell::{Handoff, Message, Shell};
 
+/// Where this run sends telemetry, set once at start.
+static TELEMETRY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
 fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-        .with_writer(std::io::stderr)
-        .init();
+    // Kept for the whole run: dropping it flushes and stops the telemetry export.
+    let logging = photon_iced::logging::start();
+    // `main` runs once, so this is the only set.
+    let _ = TELEMETRY.set(logging.endpoint().map(str::to_owned));
     let launch = match Launch::parse(std::env::args().skip(1)) {
         Ok(launch) => launch,
         Err(error) => {
@@ -37,6 +40,7 @@ fn in_memory(launch: &Launch) -> ExitCode {
     use photon_core::{Core, FakePort};
 
     let (core, signed_out) = Core::new(FakePort::new(FakeClient::new()));
+    use_downloads(&core);
     run(
         launch,
         Arc::new(core),
@@ -92,13 +96,16 @@ fn in_memory(_: &Launch) -> ExitCode {
 #[cfg(feature = "test-account")]
 fn test_account(launch: &Launch) -> ExitCode {
     match photon_iced::test_account::core() {
-        Ok((core, signed_out)) => run(
-            launch,
-            Arc::new(core),
-            signed_out,
-            Alerts::default(),
-            Shell::restoring,
-        ),
+        Ok((core, signed_out)) => {
+            use_downloads(&core);
+            run(
+                launch,
+                Arc::new(core),
+                signed_out,
+                Alerts::default(),
+                Shell::restoring,
+            )
+        }
         Err(error) => {
             eprintln!("photon-iced: {error}");
             ExitCode::from(2)
@@ -112,6 +119,18 @@ fn test_account(_: &Launch) -> ExitCode {
         "photon-iced: this build has no test-account back-end; build with --features test-account"
     );
     ExitCode::from(2)
+}
+
+/// Save files to the desktop's Downloads folder, and open them with its default app.
+#[cfg_attr(
+    not(any(feature = "fake", feature = "test-account")),
+    allow(dead_code, reason = "a build with no back-end saves nothing")
+)]
+fn use_downloads<P>(core: &photon_core::Core<P>) {
+    core.use_downloads(
+        photon_native::files::downloads_dir(),
+        Arc::new(photon_native::files::open_with_desktop),
+    );
 }
 
 /// Builds the first shell, and the task it starts with, from the signed-out session.
@@ -161,6 +180,8 @@ fn run<C>(
 where
     C: PhotonCore + 'static,
 {
+    // The telemetry settings page says where this run sends telemetry, or how to send it.
+    core.show_telemetry(TELEMETRY.get().and_then(Option::as_deref));
     // iced boots the app once; the session goes to that first shell.
     let signed_out = Handoff::new(signed_out);
     let alerts = Handoff::new(alerts);
