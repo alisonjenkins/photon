@@ -80,15 +80,17 @@ impl ClientHandle {
     }
 
     /// A handle whose core keeps its settings in `settings`, and the emoji last reacted with
-    /// in the platform's file for them, both read back on the next launch.
+    /// in `recent_emoji`, both read back on the next launch. With no file the recent emoji
+    /// live only in memory.
     #[must_use]
     pub fn with_settings(
         port: Arc<dyn ClientPort + Send + Sync>,
         settings: photon_core::settings::SettingsService,
+        recent_emoji: Option<std::path::PathBuf>,
     ) -> Self {
         let (core, entry) = Core::new(Arc::clone(&port));
         let mut core = core.with_settings(settings);
-        if let Some(file) = photon_core::paths::default_recent_emoji_path() {
+        if let Some(file) = recent_emoji {
             core = core.with_recent_emoji_file(file);
         }
         Self(port, Arc::new(core), Arc::new(Mutex::new(Some(entry))))
