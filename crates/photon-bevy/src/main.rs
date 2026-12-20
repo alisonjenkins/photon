@@ -103,11 +103,9 @@ fn main() -> AppExit {
     // The join hint says whether the open room already has a call. A `fake` build has no
     // homeserver to read it from and keeps the default "start a call".
     #[cfg(all(not(feature = "fake"), not(target_arch = "wasm32")))]
-    app.add_plugins(
-        photon_bevy::call::presence_feed::CallPresencePlugin::new(
-            photon_bevy::call::presence_feed::ClientPresence::new(handle.port()),
-        ),
-    );
+    handle.core().calls().watch_presence(std::sync::Arc::new(
+        photon_core::call::presence_feed::ClientPresence::new(handle.port()),
+    ));
     // Sound effects, where the platform can play them.
     if let Some(sounds) = sounds {
         app.insert_resource(sounds);
@@ -119,10 +117,6 @@ fn main() -> AppExit {
     // The panel sizes the user dragged and whether they hid the room list.
     app.insert_resource(photon_bevy::ui::panel_sizes::PanelPrefsFile(
         photon_bevy::platform::default_panel_prefs_path(),
-    ));
-    // The emoji last reacted with from the picker, offered first next time.
-    app.insert_resource(photon_bevy::ui::emoji_picker::RecentEmojiFile(
-        photon_bevy::platform::default_recent_emoji_path(),
     ));
     assembly::build(
         &mut app,

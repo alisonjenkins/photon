@@ -66,6 +66,8 @@ pub struct ProfileCardVm {
     /// Their presence; `None` until their server answers, or when it will not say.
     pub presence: Option<Presence>,
     pub about: Option<Arc<str>>,
+    /// Plain text such as `she/her`.
+    pub pronouns: Option<Arc<str>>,
     /// An IANA zone name such as `Europe/London`.
     pub time_zone: Option<Arc<str>>,
     /// Rooms in common, in room-list order.
@@ -90,6 +92,7 @@ impl ProfileCardVm {
             status: None,
             presence: None,
             about: None,
+            pronouns: None,
             time_zone: None,
             mutual_rooms: Arc::new([]),
             is_me,
@@ -106,6 +109,8 @@ pub enum ProfileEdit {
     /// An IANA zone name such as `Europe/London`.
     TimeZone(Option<String>),
     About(Option<String>),
+    /// Plain text such as `she/her`, at most 40 characters.
+    Pronouns(Option<String>),
     /// Both parts unset removes the status.
     Status {
         emoji: Option<String>,

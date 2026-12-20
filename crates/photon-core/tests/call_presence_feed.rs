@@ -268,3 +268,111 @@ async fn a_room_the_feed_refuses_shows_nothing_and_is_asked_again_next_time() {
     assert_eq!(watcher.reading(), None);
     assert_eq!(feed.0.load(Ordering::SeqCst), 2);
 }
+
+mod through_the_call_service {
+    //! The call service watches the open room's call and publishes the count on `CallVm`.
+
+    use photon_api::RoomId;
+    use photon_api::calls::CallPresenceVm;
+    use photon_core::CallShared;
+    use photon_core::call::owner::fake::FakeCallBuilder;
+
+    use super::*;
+
+    fn wired(feed: &ScriptedState) -> Arc<CallShared> {
+        let shared = Arc::new(CallShared::new());
+        shared.wire(
+            Arc::new(FakeCallBuilder),
+            Arc::new(|task| {
+                tokio::spawn(task);
+            }),
+        );
+        shared.watch_presence(Arc::new(feed.clone()));
+        shared
+    }
+
+    fn presence(shared: &CallShared) -> Option<CallPresenceVm> {
+        shared.vm().snapshot().presence.clone()
+    }
+
+    fn counted(room: &str, people: usize) -> CallPresenceVm {
+        CallPresenceVm {
+            room: RoomId::new(room),
+            people,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_open_rooms_count_is_on_the_call_view_model() {
+        let feed = ScriptedState::default();
+        feed.set(
+            ROOM,
+            vec![member("@amy:example.test", "A1"), member("@bob:example.test", "B1")],
+        );
+        let shared = wired(&feed);
+
+        shared.follow_room(Some(&RoomId::new(ROOM)));
+        settle().await;
+        assert_eq!(presence(&shared), Some(counted(ROOM, 2)));
+        assert_eq!(shared.vm().snapshot().people_in(ROOM), 2);
+
+        feed.set(ROOM, vec![member("@amy:example.test", "A1")]);
+        settle().await;
+        assert_eq!(presence(&shared), Some(counted(ROOM, 1)), "a leave shows once synced");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn switching_rooms_never_shows_the_old_rooms_count() {
+        let feed = ScriptedState::default();
+        feed.set(ROOM, vec![member("@amy:example.test", "A1")]);
+        let shared = wired(&feed);
+        shared.follow_room(Some(&RoomId::new(ROOM)));
+        settle().await;
+
+        shared.follow_room(Some(&RoomId::new(OTHER)));
+        assert_eq!(presence(&shared), None, "dropped at once, before the new read");
+        settle().await;
+        assert_eq!(presence(&shared), Some(counted(OTHER, 0)));
+
+        shared.follow_room(None);
+        settle().await;
+        assert_eq!(presence(&shared), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_room_that_did_not_open_stops_its_watch_unless_another_opened_since() {
+        let feed = ScriptedState::default();
+        feed.set(ROOM, vec![member("@amy:example.test", "A1")]);
+        feed.set(OTHER, vec![member("@bob:example.test", "B1")]);
+        let shared = wired(&feed);
+
+        shared.follow_room(Some(&RoomId::new(OTHER)));
+        settle().await;
+        shared.forget_room(&RoomId::new(ROOM));
+        assert_eq!(presence(&shared), Some(counted(OTHER, 1)), "another room is open");
+
+        shared.forget_room(&RoomId::new(OTHER));
+        settle().await;
+        assert_eq!(presence(&shared), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_room_opened_before_the_wiring_is_watched_once_it_comes() {
+        let feed = ScriptedState::default();
+        feed.set(ROOM, vec![member("@amy:example.test", "A1")]);
+        let shared = Arc::new(CallShared::new());
+        shared.watch_presence(Arc::new(feed.clone()));
+        shared.follow_room(Some(&RoomId::new(ROOM)));
+        settle().await;
+        assert_eq!(presence(&shared), None, "nothing runs the watch yet");
+
+        shared.wire(
+            Arc::new(FakeCallBuilder),
+            Arc::new(|task| {
+                tokio::spawn(task);
+            }),
+        );
+        settle().await;
+        assert_eq!(presence(&shared), Some(counted(ROOM, 1)));
+    }
+}

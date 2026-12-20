@@ -17,4 +17,5 @@ pub mod session;
 pub mod state;
 pub mod status;
 pub mod tiles;
+pub mod unsupported;
 mod waiting;

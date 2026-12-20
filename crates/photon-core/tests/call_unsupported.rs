@@ -1,8 +1,8 @@
 //! A participant whose codec or encryption setting we do not support is named to the user.
-#![cfg(not(target_arch = "wasm32"))]
+#![cfg(all(feature = "fake", not(target_arch = "wasm32")))]
 #![allow(clippy::expect_used)]
 
-use photon_bevy::call::unsupported::{UnsupportedNotices, notice_for};
+use photon_core::call::unsupported::{UnsupportedNotices, notice_for};
 use elementium_platform::call_media::{
     CallMediaBackend, ParticipantId, SfuGrant, TrackKind, UnsupportedMedia, UnsupportedReason,
 };
@@ -67,6 +67,42 @@ fn the_same_report_is_shown_once_and_a_different_reason_is_shown_too() {
     assert!(notices.record(notice_for(&other, Some("Bob"))));
     assert_eq!(notices.notices().len(), 2);
     notices.clear_participant(&bob());
+    assert!(notices.notices().is_empty());
+}
+
+fn screen_media() -> UnsupportedMedia {
+    UnsupportedMedia {
+        track: TrackKind::Screen,
+        ..codec_media()
+    }
+}
+
+#[test]
+fn recording_a_batch_says_whether_any_report_in_it_was_new() {
+    let mut notices = UnsupportedNotices::default();
+    assert!(!notices.record_all(&[]), "nothing reported");
+    assert!(
+        notices.record_all(&[codec_media(), screen_media()]),
+        "two new reports at once"
+    );
+    assert_eq!(notices.notices().len(), 2);
+    assert!(!notices.record_all(&[codec_media(), screen_media()]), "both known");
+
+    let mut fresh = UnsupportedNotices::default();
+    fresh.record_all(&[codec_media()]);
+    assert!(
+        fresh.record_all(&[codec_media(), screen_media()]),
+        "a known report and a new one"
+    );
+}
+
+#[test]
+fn keeping_the_present_says_whether_a_notice_went() {
+    let mut notices = UnsupportedNotices::default();
+    notices.record_all(&[codec_media()]);
+    assert!(!notices.retain_present(&[bob()]), "bob is still here");
+    assert_eq!(notices.notices().len(), 1);
+    assert!(notices.retain_present(&[]), "bob left");
     assert!(notices.notices().is_empty());
 }
 
