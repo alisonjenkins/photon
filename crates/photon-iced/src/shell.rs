@@ -580,7 +580,8 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
             | CallBarMsg::NextShareAudio
-            | CallBarMsg::ToggleFollowTab => {}
+            | CallBarMsg::ToggleFollowTab
+            | CallBarMsg::ToggleObsShare => {}
         }
         let Some(call) = &self.joined else {
             tracing::debug!(?message, "call control ignored: no call is up");
@@ -607,6 +608,13 @@ impl<C: PhotonCore> Shell<C> {
                     .as_ref()
                     .is_some_and(|share| share.follow_active_tab);
                 self.core.set_follow_active_tab(call, !on);
+            }
+            CallBarMsg::ToggleObsShare => {
+                if crate::call_bar::sharing_stream(&vm) {
+                    self.core.stop_share(call);
+                } else {
+                    self.core.start_stream_share(call);
+                }
             }
             CallBarMsg::Join | CallBarMsg::Leave => {}
         }

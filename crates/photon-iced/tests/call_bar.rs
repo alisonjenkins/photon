@@ -213,3 +213,82 @@ fn the_live_share_says_what_it_sends_and_follow_tab_shows_only_then() {
     settle_hides(&mut shell, "Follow active tab");
     assert!(!shows(&shell, "You are sharing"));
 }
+
+/// Join the call in General, with OBS left as the settings start it: on, at the default port.
+fn joined_with_obs() -> (
+    photon_iced::shell::Shell<photon_core::FakeCore>,
+    std::sync::Arc<photon_core::FakeCore>,
+    photon_core::FakePort,
+) {
+    let (mut shell, core, port) =
+        support::shell_core_port(client().with_room(busy_room(), Vec::new()));
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    send(&mut shell, Message::CoreChanged);
+    (shell, core, port)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn share_obs_waits_for_the_stream_and_stops_on_a_second_press() {
+    let (mut shell, _core, port) = joined_with_obs();
+    assert!(shows(&shell, "Share OBS"));
+    assert!(shows(&shell, "Share screen"));
+
+    click(&mut shell, "Share OBS");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "Waiting for OBS"));
+    assert!(
+        !shows(&shell, "Share screen"),
+        "one share at a time: the screen share steps aside"
+    );
+    assert_eq!(port.call_commands().last(), Some(&FakeCallCommand::ShareStream));
+
+    click(&mut shell, "Waiting for OBS");
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(port.call_commands().last(), Some(&FakeCallCommand::StopShare));
+    assert!(shows(&shell, "Share OBS"));
+    assert!(shows(&shell, "Share screen"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_screen_share_puts_the_obs_button_aside() {
+    let (mut shell, _core, _port) = joined_with_obs();
+    click(&mut shell, "Share screen");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "Stop sharing"));
+    assert!(!shows(&shell, "Share OBS"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_bar_says_where_obs_streams_without_showing_the_key() {
+    let (mut shell, core, _port) = joined_with_obs();
+    assert!(shows(&shell, "OBS: making a stream key…"));
+
+    // With no secret store the page has nowhere to keep a key, and the bar says so.
+    core.obs().start(None);
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(
+        &shell,
+        "OBS has no stream key: this system has no secret store to keep it in"
+    ));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn turning_obs_off_in_settings_takes_the_button_away() {
+    let (mut shell, core, _port) = joined_with_obs();
+    assert!(shows(&shell, "Share OBS"));
+
+    let edited = core
+        .obs()
+        .edit("enabled", &photon_api::settings::Edit::Toggle(false));
+    assert!(edited.is_ok(), "{edited:?}");
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, "Share OBS"));
+    assert!(!shows(&shell, "OBS: making a stream key…"));
+    assert!(shows(&shell, "Share screen"));
+}
