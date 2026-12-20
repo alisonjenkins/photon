@@ -1308,6 +1308,14 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_span_is_dropped_and_does_not_hide_the_next_one() {
+        assert_eq!(
+            mention_runs("hi @Ali", &[mention(5, 5), mention(3, 7)]),
+            [("hi ", false), ("@Ali", true)]
+        );
+    }
+
+    #[test]
     fn a_link_is_its_own_run_going_to_its_address() {
         let links = [link(4, 17, "https://a.org")];
         assert_eq!(
