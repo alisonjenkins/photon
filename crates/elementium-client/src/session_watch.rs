@@ -101,5 +101,7 @@ async fn persist_tokens(client: &Client, session: &mut AccountSession, secrets: 
             user_id = %session.meta.user_id,
             "refreshed tokens not saved; the next launch will need a new sign-in"
         );
+        return;
     }
+    tracing::info!(user_id = %session.meta.user_id, "the access token was refreshed and saved");
 }

@@ -88,6 +88,8 @@ pub enum FocusStop {
     Settings,
     /// A person's profile card, while it is open: Escape closes it.
     Profile,
+    /// The open room's member list, while it is open: Escape closes it.
+    Members,
     /// A field of the profile editor, while it is open.
     ProfileField(ProfileDraftField),
     /// The profile editor's "Save" button.
@@ -187,6 +189,7 @@ impl FocusStop {
             | Self::ImageViewer
             | Self::Settings
             | Self::Profile
+            | Self::Members
             | Self::ProfileField(_)
             | Self::ProfileSave
             | Self::ProfileCancel => None,
@@ -274,6 +277,9 @@ pub struct OpenPanels {
     pub settings: bool,
     /// A person's profile card. While it is open it is the only thing that takes keys.
     pub profile: bool,
+    /// The open room's member list. While it is open, it and the profile cards it opens are
+    /// the only things that take keys.
+    pub members: bool,
     /// The profile editor, over one's own card. While it is open it is the only thing that
     /// takes keys.
     pub profile_editor: bool,
@@ -372,6 +378,9 @@ pub fn stops_with(signed_in: bool, room_open: bool, panels: OpenPanels) -> Vec<F
     }
     if signed_in && panels.profile {
         return vec![FocusStop::Profile];
+    }
+    if signed_in && panels.members {
+        return vec![FocusStop::Members];
     }
     let mut all = stops(signed_in, room_open).to_vec();
     if panels.room_list_hidden {

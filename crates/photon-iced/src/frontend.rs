@@ -27,6 +27,7 @@ use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
 use crate::encryption::EncryptionArea;
 use crate::layout::{self, Areas};
+use crate::members::MembersArea;
 use crate::mentions::MentionPicker;
 use crate::panels::PanelsArea;
 use crate::profile::ProfileArea;
@@ -61,7 +62,7 @@ pub struct IcedFrontend {
     open_room: Option<RoomId>,
     keymap: Unbuilt,
     profile: ProfileArea,
-    members: Unbuilt,
+    members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     mentions: MentionPicker,
     panels: PanelsArea,
@@ -87,7 +88,7 @@ impl IcedFrontend {
             notifications: NoticesArea,
             keymap: Unbuilt::default(),
             profile: ProfileArea::default(),
-            members: Unbuilt::default(),
+            members: MembersArea::default(),
             mentions: MentionPicker::default(),
             panels: PanelsArea::default(),
             open_room: None,
@@ -198,8 +199,15 @@ impl IcedFrontend {
         }
         self.profile
             .view()
+            .or_else(|| self.members.view())
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
+    }
+
+    /// The member list, for the shell to close.
+    #[must_use]
+    pub const fn members_area(&self) -> &MembersArea {
+        &self.members
     }
 
     /// The profile card, for the shell to close.
@@ -347,7 +355,7 @@ impl Frontend for IcedFrontend {
     type Notifications = NoticesArea;
     type Keymap = Unbuilt;
     type Profile = ProfileArea;
-    type Members = Unbuilt;
+    type Members = MembersArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -456,6 +464,7 @@ impl Frontend for IcedFrontend {
             | UserAction::LoadOlder
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
+            | UserAction::ToggleMemberList
             | UserAction::SaveDiagnostics
             | UserAction::ShowShortcuts => WayIn::declined::<NotYetBuilt>(),
         }

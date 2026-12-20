@@ -21,7 +21,6 @@ use super::{
     format_size, heading, image_box, note, starts_group,
 };
 use crate::call::CallJoinRequested;
-use crate::call::presence::CallPresence;
 use crate::client_bridge::{
     AnswerInviteRequested, CloseThreadRequested, HistoryState, LoadOlderRequested,
     OpenRoomRequested, OpenThreadRequested, OutgoingState, RoomOpenState, SessionShown,
@@ -46,6 +45,7 @@ use crate::ui::focus_ring::{focus_on, ring};
 use crate::ui::image_viewer::OpenImageRequested;
 use crate::ui::layout::{self, ChatPanel};
 use crate::ui::media::{MediaCache, MediaState};
+use crate::ui::members;
 use crate::ui::panel::{
     Panel, PanelLook, PanelQuad, PanelSpec, ensure_scene_camera, spawn_panel_with,
 };
@@ -142,6 +142,10 @@ struct HeaderCallButton;
 #[derive(Component)]
 struct HeaderCallLabel;
 
+/// The room header's Members pill, which shows or closes the member list.
+#[derive(Component)]
+struct HeaderMembersButton;
+
 /// The header's Back pill, shown while a thread is open.
 #[derive(Component)]
 struct ThreadBackButton;
@@ -193,7 +197,7 @@ impl Plugin for TimelineViewPlugin {
                 show_diagnostics_status,
                 show_only_with_a_room,
                 show_header_call_button,
-                join_from_the_header,
+                (join_from_the_header, toggle_members_from_the_header),
                 show_composer_placeholder,
                 show_reply_pill,
                 cancel_from_the_pill,
@@ -503,6 +507,23 @@ fn title_bar(rooms_icon: Handle<Image>) -> impl Bundle {
                     HeaderCallLabel
                 )],
             ),
+            (
+                rounded(
+                    Node {
+                        flex_shrink: 0.0,
+                        padding: UiRect::axes(px(12), px(6)),
+                        ..default()
+                    },
+                    radius::CONTROL,
+                ),
+                BackgroundColor(SECONDARY_BUTTON),
+                HeaderMembersButton,
+                children![(
+                    Text::new(members::TOGGLE_LABEL),
+                    bold(size::SMALL),
+                    TextColor(Color::WHITE),
+                )],
+            ),
         ],
     )
 }
@@ -512,11 +533,10 @@ fn title_bar(rooms_icon: Handle<Image>) -> impl Bundle {
 fn show_header_call_button(
     call: ShownCall,
     room: Res<RoomOpenState>,
-    presence: Res<CallPresence>,
     mut buttons: Query<&mut Node, With<HeaderCallButton>>,
     mut labels: Query<&mut Text, With<HeaderCallLabel>>,
 ) {
-    let label = join_label(call.vm(), &room, &presence);
+    let label = join_label(call.vm(), &room);
     let display = if label.is_some() {
         Display::Flex
     } else {
@@ -586,6 +606,20 @@ fn close_thread_from_the_header(
         commands.entity(button).observe(
             |_: On<PointerClick>, mut closes: MessageWriter<CloseThreadRequested>| {
                 closes.write(CloseThreadRequested);
+            },
+        );
+    }
+}
+
+/// The button is spawned inside `children!`, where it cannot be given an observer.
+fn toggle_members_from_the_header(
+    mut commands: Commands,
+    added: Query<Entity, Added<HeaderMembersButton>>,
+) {
+    for button in &added {
+        commands.entity(button).observe(
+            |_: On<PointerClick>, mut toggles: MessageWriter<members::ToggleMembersRequested>| {
+                toggles.write(members::ToggleMembersRequested);
             },
         );
     }
@@ -1603,8 +1637,8 @@ struct CallNoticeDot;
 
 /// Whether the open room has a call this device can join now: someone is in it and this
 /// device is not in a call.
-fn call_joinable(call: &CallVm, room: &RoomOpenState, presence: &CallPresence) -> bool {
-    joinable_room(call, room).is_some_and(|room_id| presence.people_in(room_id) > 0)
+fn call_joinable(call: &CallVm, room: &RoomOpenState) -> bool {
+    joinable_room(call, room).is_some_and(|room_id| call.people_in(room_id) > 0)
 }
 
 /// Shows the newest call notice's Join pill, and lights its dot, while the call can be
@@ -1615,15 +1649,14 @@ fn call_joinable(call: &CallVm, room: &RoomOpenState, presence: &CallPresence) -
 fn show_call_notice_join(
     mut call: ShownCall,
     room: Res<RoomOpenState>,
-    presence: Res<CallPresence>,
     added: Query<(), Added<CallNoticeJoin>>,
     mut pills: Query<&mut Node, With<CallNoticeJoin>>,
     mut dots: Query<&mut BackgroundColor, With<CallNoticeDot>>,
 ) {
-    if !(call.changed() || room.is_changed() || presence.is_changed() || !added.is_empty()) {
+    if !(call.changed() || room.is_changed() || !added.is_empty()) {
         return;
     }
-    let live = call_joinable(call.vm(), &room, &presence);
+    let live = call_joinable(call.vm(), &room);
     let display = if live { Display::Flex } else { Display::None };
     for mut node in &mut pills {
         if node.display != display {
