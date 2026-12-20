@@ -622,6 +622,72 @@ mod tests {
         assert!(checked > 100_000, "only {checked} layouts were tried");
     }
 
+    struct XorShift(u64);
+
+    impl XorShift {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        /// Half the time an edge of `bits` wide arithmetic, else any value that wide.
+        fn value(&mut self, bits: u32, edges: &[u64]) -> u64 {
+            let pick = self.next();
+            let raw = if pick.is_multiple_of(2) {
+                edges
+                    .get(usize::try_from(pick / 2).unwrap_or(0) % edges.len())
+                    .copied()
+                    .unwrap_or(0)
+            } else {
+                self.next()
+            };
+            if bits == 64 {
+                raw
+            } else {
+                raw & ((1u64 << bits) - 1)
+            }
+        }
+    }
+
+    /// The fuzz target for [`check_plane`]: random layouts from a fixed seed, mostly near the
+    /// values where arithmetic wraps. Nothing may panic, and every answer matches u128.
+    #[test]
+    fn random_layouts_agree_with_wide_arithmetic() {
+        let small = extremes(32);
+        let wide = extremes(64);
+        let narrow = |value: u64| u32::try_from(value).unwrap_or(u32::MAX);
+        let mut random = XorShift(0x9e37_79b9_7f4a_7c15);
+        let mut accepted = 0u32;
+        for _ in 0..500_000 {
+            let offset = narrow(random.value(32, &small));
+            let stride = narrow(random.value(32, &small));
+            let row = random.value(64, &wide);
+            let rows = narrow(random.value(32, &small));
+            let end = u128::from(stride) * u128::from(rows.saturating_sub(1))
+                + u128::from(offset)
+                + u128::from(row);
+            // A length near the true end as often as a random one, or the fits are too rare.
+            let len = if random.next().is_multiple_of(2) {
+                u64::try_from(end)
+                    .unwrap_or(u64::MAX)
+                    .saturating_add(random.next() % 3)
+                    .saturating_sub(1)
+            } else {
+                random.value(64, &wide)
+            };
+            let fits = u64::from(stride) >= row && rows > 0 && end <= u128::from(len);
+            let ok = check_plane(offset, stride, row, rows, len).is_ok();
+            assert_eq!(
+                ok, fits,
+                "offset {offset} stride {stride} row {row} rows {rows} len {len}"
+            );
+            accepted += u32::from(ok);
+        }
+        assert!(accepted > 1_000, "only {accepted} layouts fit");
+    }
+
     #[test]
     fn odd_pictures_round_chroma_up() {
         let file = std::fs::File::open("/dev/null").unwrap_or_else(|e| panic!("{e}"));
