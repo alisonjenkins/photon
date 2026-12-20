@@ -16,6 +16,30 @@ pub struct StatusVm {
     pub text: Option<Arc<str>>,
 }
 
+/// Someone's presence, as their server reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Presence {
+    Online,
+    /// Away, or idle.
+    Away,
+    DoNotDisturb,
+    /// Offline, or invisible.
+    Offline,
+}
+
+impl Presence {
+    /// The presence's name.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Online => "Online",
+            Self::Away => "Away",
+            Self::DoNotDisturb => "Do not disturb",
+            Self::Offline => "Offline",
+        }
+    }
+}
+
 /// A room the viewer and the person have both joined.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MutualRoom {
@@ -39,6 +63,8 @@ pub struct ProfileCardVm {
     /// An `mxc://` URI.
     pub banner: Option<Arc<str>>,
     pub status: Option<StatusVm>,
+    /// Their presence; `None` until their server answers, or when it will not say.
+    pub presence: Option<Presence>,
     pub about: Option<Arc<str>>,
     /// An IANA zone name such as `Europe/London`.
     pub time_zone: Option<Arc<str>>,
@@ -62,6 +88,7 @@ impl ProfileCardVm {
             avatar: None,
             banner: None,
             status: None,
+            presence: None,
             about: None,
             time_zone: None,
             mutual_rooms: Arc::new([]),
@@ -323,6 +350,12 @@ pub trait ProfilesApi: Sized {
         session: &Session<SignedIn>,
         edit: ProfileEdit,
     ) -> BoxFuture<Result<(), ProfileSaveFailure>>;
+
+    /// Ask again, after a minute, for the open card's presence. `None` when no card is open
+    /// or a refresh for it is already on its way; a GUI runs each future it gets and asks
+    /// again once it ends, so the card's presence stays fresh while it is open and nothing
+    /// runs once it closes.
+    fn presence_refresh(&self) -> Option<BoxFuture<()>>;
 
     /// One's own presence.
     fn my_presence(&self) -> &Observable<MyPresenceVm>;

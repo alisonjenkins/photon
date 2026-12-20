@@ -470,6 +470,9 @@ mod tests {
         ) -> BoxFuture<Result<(), crate::profiles::ProfileSaveFailure>> {
             Box::pin(async { Ok(()) })
         }
+        fn presence_refresh(&self) -> Option<BoxFuture<()>> {
+            None
+        }
         fn my_presence(&self) -> &crate::Observable<crate::profiles::MyPresenceVm> {
             unimplemented!()
         }

@@ -785,6 +785,7 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
             .profile
             .then(|| self.port.fetch_profile(user.as_str().to_owned()));
         let mutual = self.port.mutual_rooms(user.as_str().to_owned());
+        let presence = self.port.fetch_presence(user.as_str().to_owned());
         let shared = Arc::clone(&self.profiles);
         let rooms = Arc::clone(&self.rooms);
         Some(Box::pin(
@@ -800,6 +801,7 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
                 }
                 let answer = mutual.await;
                 shared.mutual_arrived(fetch.generation, answer, &rooms.list().snapshot());
+                shared.presence_arrived(fetch.generation, presence.await);
             }
             .instrument(tracing::info_span!("profile.fetch")),
         ))
@@ -847,6 +849,24 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
         )
     }
 
+    fn presence_refresh(&self) -> Option<BoxFuture<()>> {
+        let (user, generation) = self.profiles.start_refresh()?;
+        let every = self.profiles.refresh_every();
+        // Lazy: it asks the server only once awaited, after the wait.
+        let ask = self.port.fetch_presence(user.as_str().to_owned());
+        let shared = Arc::clone(&self.profiles);
+        Some(Box::pin(
+            async move {
+                runtime::sleep(every).await;
+                if shared.is_open(generation) {
+                    shared.presence_arrived(generation, ask.await);
+                }
+                shared.refresh_ended(generation);
+            }
+            .instrument(tracing::info_span!("profile.presence_refresh")),
+        ))
+    }
+
     fn my_presence(&self) -> &Observable<MyPresenceVm> {
         self.presence.vm()
     }
@@ -886,6 +906,11 @@ impl<P: ProfilesPort> Core<P> {
 }
 
 impl<P> Core<P> {
+    /// Wait `every`, not a minute, before each presence refresh of an open card.
+    pub fn set_presence_refresh(&self, every: std::time::Duration) {
+        self.profiles.set_refresh_every(every);
+    }
+
     /// Signed out: presence back to online and Photon no longer silenced.
     fn forget_presence(&self) {
         self.presence.reset();
