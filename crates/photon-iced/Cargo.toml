@@ -16,6 +16,9 @@ elementium-platform = { workspace = true }
 # `iced_wgpu` is patched in vendor/ (see vendor/README.md).
 iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734", features = ["tokio", "advanced"] }
 thiserror = { workspace = true }
+# The saved panel sizes (src/panels.rs).
+serde = { workspace = true }
+serde_json = { workspace = true }
 tracing = { workspace = true }
 # For the spike bin only: the real core over one of the back-ends below.
 photon-core = { workspace = true, optional = true }
@@ -48,8 +51,6 @@ photon-core = { workspace = true, features = ["fake"] }
 elementium-client = { path = "../elementium-client", features = ["fake"] }
 # Builds pictures and GPU leases for the call area's frame sink.
 elementium-types = { workspace = true }
-# Profile fields for the fake client, as a server returns them.
-serde_json = { workspace = true }
 
 [[test]]
 name = "action_coverage"
