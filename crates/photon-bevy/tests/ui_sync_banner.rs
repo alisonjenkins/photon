@@ -1,6 +1,6 @@
 //! The connection banner's wiring, headless, against the client fake: the sync status reaches
-//! the state, a failed sync is restarted on the real clock, and signing out clears it. The rules
-//! (delays, text, resets) are tested in `photon-core`'s `sync_retry`.
+//! the state, the core restarts a failed sync on the real clock, and signing out clears it. The
+//! rules (delays, text, resets) are tested in `photon-core`'s `sync` and `photon-api`'s `sync`.
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(
     clippy::arithmetic_side_effects,
@@ -20,7 +20,7 @@ use photon_bevy::client_bridge::{ClientHandle, SessionControl, SessionShown, Sig
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
-use photon_bevy::ui::sync_banner::{SyncConnection, SyncState, banner_text};
+use photon_bevy::ui::sync_banner::{SyncConnection, SyncState};
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -60,6 +60,10 @@ fn run_until(app: &mut App, done: impl Fn(&World) -> bool) -> bool {
     true
 }
 
+fn banner(app: &App) -> Option<String> {
+    app.world().resource::<SyncState>().banner()
+}
+
 fn connection(app: &App) -> SyncConnection {
     app.world().resource::<SyncState>().connection().clone()
 }
@@ -81,7 +85,7 @@ fn offline_shows_the_banner_and_leaves_the_retries_to_the_sdk() {
     run_for(&mut app, 2);
 
     assert_eq!(connection(&app), SyncConnection::Offline);
-    assert!(banner_text(&connection(&app)).is_some());
+    assert!(banner(&app).is_some());
     // Well past every retry delay: the SDK reconnects by itself, so the app never restarts it.
     run_for(&mut app, 200);
     assert_eq!(client.sync_restarts(), 0);
@@ -102,45 +106,33 @@ fn a_failed_sync_is_restarted_after_the_delay_and_the_banner_goes() {
             message: "the server said no".to_owned()
         }
     );
-    assert!(
-        banner_text(&connection(&app))
-            .unwrap()
-            .contains("the server said no")
-    );
+    assert!(banner(&app).unwrap().contains("the server said no"));
 
     assert!(run_until(&mut app, |_| client.sync_restarts() == 1));
     assert!(run_until(&mut app, |w| *w
         .resource::<SyncState>()
         .connection()
         == SyncConnection::Connected));
-    assert_eq!(banner_text(&connection(&app)), None);
-    assert_eq!(app.world().resource::<SyncState>().retry().attempt, 0);
+    assert_eq!(banner(&app), None);
+    assert_eq!(app.world().resource::<SyncState>().attempt(), 0);
 }
 
 #[test]
-fn a_sync_that_keeps_failing_waits_longer_before_each_restart() {
+fn a_sync_that_keeps_failing_is_restarted_again_and_again() {
     let client = FakeClient::new().with_account(USER, PASSWORD);
     client.fail_always(Operation::RestartSync, "still broken");
     let mut app = signed_in_app(&client);
-    let attempt = |app: &App| app.world().resource::<SyncState>().retry().attempt;
+    let attempt = |w: &World| w.resource::<SyncState>().attempt();
 
     client.set_sync_status(SyncStatus::Error {
         message: "the server said no".to_owned(),
     });
     run_for(&mut app, 1);
-    assert_eq!(attempt(&app), 0, "restarted before the first delay");
+    assert_eq!(attempt(app.world()), 0, "restarted before the first delay");
 
-    // The first restart is due one second after the failure, four ticks on.
-    run_for(&mut app, 3);
-    assert_eq!(attempt(&app), 0);
-    run_for(&mut app, 1);
-    assert_eq!(attempt(&app), 1);
-
-    // The second waits two seconds more.
-    run_for(&mut app, 7);
-    assert_eq!(attempt(&app), 1);
-    run_for(&mut app, 1);
-    assert_eq!(attempt(&app), 2);
+    // One second, then two more: the core's clock is the real one.
+    assert!(run_until(&mut app, |w| attempt(w) == 1));
+    assert!(run_until(&mut app, |w| attempt(w) == 2));
     assert!(matches!(connection(&app), SyncConnection::Failed { .. }));
 }
 

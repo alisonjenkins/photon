@@ -18,6 +18,7 @@ use photon_api::session::{
 use photon_api::settings::SettingsApi;
 use photon_api::share::ShareApi;
 use photon_api::sounds::SoundsApi;
+use photon_api::sync::{SyncApi, SyncVm};
 use photon_api::timeline::TimelineApi;
 use photon_api::vault::{Asking, Checking, Unavailable, Vault, VaultApi, VaultSlot, VaultVm};
 
@@ -68,6 +69,17 @@ impl VaultApi for Gui {
         unimplemented!()
     }
     fn forget_saved(&self, _: Vault<Asking>) -> BoxFuture<VaultSlot> {
+        unimplemented!()
+    }
+}
+impl SyncApi for Gui {
+    fn sync(&self) -> &photon_api::Observable<SyncVm> {
+        unimplemented!()
+    }
+    fn poll_sync(&self, _: &Session<SignedIn>) -> Option<BoxFuture<()>> {
+        unimplemented!()
+    }
+    fn restart_sync(&self, _: &Session<SignedIn>) -> BoxFuture<()> {
         unimplemented!()
     }
 }
@@ -124,6 +136,17 @@ impl SessionApi for Gui {
     }
     fn poll_session_ended(&self, _: Session<SignedIn>) -> SessionPoll {
         unimplemented!()
+    }
+    fn sign_out_card(&self) -> &photon_api::Observable<Option<photon_api::session::SignOutVm>> {
+        unimplemented!()
+    }
+    fn ask_sign_out(&self) {}
+    fn keep_session(&self) {}
+    fn confirm_sign_out(&self, _: std::time::Duration) -> photon_api::session::SignOutStep {
+        photon_api::session::SignOutStep::Idle
+    }
+    fn poll_sign_out(&self, _: std::time::Duration) -> photon_api::session::SignOutStep {
+        photon_api::session::SignOutStep::Idle
     }
 }
 

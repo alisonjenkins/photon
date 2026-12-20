@@ -38,10 +38,15 @@ ashpd = { version = "0.14", default-features = false, features = ["async-io", "f
 elementium-codec = { workspace = true }
 elementium-media = { workspace = true }
 elementium-screen = { workspace = true }
-elementium-webrtc = { workspace = true }
+# The WHIP endpoint OBS streams to (obs/provider.rs).
+elementium-webrtc = { workspace = true, features = ["whip-ingest"] }
 futures-channel = "0.3"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+# The settings page edits the OBS tests make (obs/mod.rs).
+photon-api = { workspace = true }
+# The in-memory secret store the OBS tests share (obs/mod.rs).
+elementium-platform = { workspace = true, features = ["fake"] }
 # Builds the JPEG the encoder test feeds in.
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 tempfile = "3"
