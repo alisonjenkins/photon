@@ -5,14 +5,15 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Local, Res, Resource};
-use photon_api::Frontend;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::calls::CallVm;
+use photon_api::frontend::NotYetBuilt;
 use photon_api::keymap::Action as Chord;
 use photon_api::navigation::NavVm;
 use photon_api::profiles::ProfileCardVm;
 use photon_api::rooms::{RoomRow, RoomsVm};
 use photon_api::settings::Page;
+use photon_api::{Frontend, Unsupported};
 
 use crate::call::panel::CallPanel;
 use crate::notifications::NotificationsPanel;
@@ -40,6 +41,8 @@ pub struct BevyFrontend {
     notifications: NotificationsPanel,
     keymap: KeymapPanel,
     profile: ProfilePanel,
+    /// The member list is drawn in a later step of spec 018.
+    members: Unsupported<NotYetBuilt>,
 }
 
 impl BevyFrontend {
@@ -57,6 +60,7 @@ impl BevyFrontend {
             notifications: NotificationsPanel,
             keymap: KeymapPanel::new(),
             profile: ProfilePanel::new(),
+            members: Unsupported::new(),
         }
     }
 
@@ -214,6 +218,7 @@ impl Frontend for BevyFrontend {
     type Notifications = NotificationsPanel;
     type Keymap = KeymapPanel;
     type Profile = ProfilePanel;
+    type Members = Unsupported<NotYetBuilt>;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -257,6 +262,10 @@ impl Frontend for BevyFrontend {
 
     fn profile(&mut self) -> &mut Self::Profile {
         &mut self.profile
+    }
+
+    fn members(&mut self) -> &mut Self::Members {
+        &mut self.members
     }
 
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.

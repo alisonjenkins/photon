@@ -79,9 +79,9 @@ fn tab_reaches_accept_and_decline_and_enter_or_space_answers() {
 
     let mut keys = Keyboard::new();
     let mut answers = Vec::new();
-    // The rail's People and Home, the room list's room and its two dialog buttons come
-    // first, then the card's two.
-    for _ in 0..6 {
+    // The rail's People and Home, the room list's room and its two dialog buttons come first,
+    // then the button that hides the room list, then the card's two.
+    for _ in 0..7 {
         let _ = keys.press(shell.view(), Key::Tab);
     }
     answers.extend(keys.press(shell.view(), Key::Enter));

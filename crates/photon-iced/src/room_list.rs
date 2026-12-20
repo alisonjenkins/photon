@@ -78,7 +78,7 @@ impl RoomListArea {
         } else {
             &self.nav.title
         };
-        let mut list = column![text(heading).size(18)].spacing(4).width(220);
+        let mut list = column![text(heading).size(18)].spacing(4).width(iced::Fill);
         if let Some(failure) = &self.state.list_failure {
             list = list.push(text(failure.to_string()).boxed());
         } else if let Some(empty) = self.nav.empty {
