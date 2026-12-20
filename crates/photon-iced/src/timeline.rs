@@ -19,12 +19,13 @@ use iced::{Element, Font, Theme, font};
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionSpan;
 use photon_api::frontend::TimelineView;
+use photon_api::links::LinkSpan;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, folded,
 };
-use photon_api::{EventId, UserId};
+use photon_api::{EventId, RoomId, UserId};
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -70,6 +71,10 @@ pub enum TimelineMsg {
     CloseThread,
     /// Open the fold of notices that starts at the row with this id, or close it.
     ToggleFold(Arc<str>),
+    /// A link in a message was pressed: open it in Photon or outside.
+    OpenLink(Arc<str>),
+    /// Copy a permalink to `event` of the open room.
+    CopyLink(EventId),
 }
 
 /// The message the delete card asks about.
@@ -104,6 +109,10 @@ pub enum TimelineRequest {
     OpenThread { root: EventId },
     /// Close the open thread, in the core.
     CloseThread,
+    /// Open `href`, which the core classifies: a room this account is in, or outside.
+    OpenLink { href: Arc<str> },
+    /// Put a permalink to `event` in `room` on the clipboard, from the core.
+    CopyPermalink { room: RoomId, event: EventId },
 }
 
 /// The label of the button that leaves a thread.
@@ -200,6 +209,15 @@ impl TimelineArea {
                 if !self.open_folds.remove(&first) {
                     self.open_folds.insert(first);
                 }
+            }
+            TimelineMsg::OpenLink(href) => {
+                self.pinned = None;
+                return Some(TimelineRequest::OpenLink { href });
+            }
+            TimelineMsg::CopyLink(event) => {
+                self.pinned = None;
+                let room = self.timeline.room.clone()?;
+                return Some(TimelineRequest::CopyPermalink { room, event });
             }
         }
         None
@@ -341,6 +359,7 @@ impl TimelineArea {
             time: None,
             sender: None,
             body: None,
+            links: Vec::new(),
         };
         message.draw(&mut parts);
         let id = &message.id;
@@ -402,30 +421,81 @@ fn mention_style(theme: &Theme) -> container::Style {
     }
 }
 
-/// `body` cut into runs, each marked when it is a mention. A span that does not lie on the
-/// text, or overlaps the one before, is left as plain text.
+/// A piece of a message's text, drawn plain, bold as a mention, or as a link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Run<'a> {
+    pub text: &'a str,
+    pub mention: bool,
+    /// Where the piece goes when pressed, when it is (part of) a link.
+    pub link: Option<&'a Arc<str>>,
+}
+
+/// `body` cut into runs where a mention or a link starts or ends. A span that does not lie on
+/// the text, or overlaps the one before of its kind, is left out.
 #[must_use]
-pub fn mention_runs<'a>(body: &'a str, spans: &[MentionSpan]) -> Vec<(&'a str, bool)> {
-    let mut runs = Vec::with_capacity(spans.len().saturating_mul(2).saturating_add(1));
-    let mut at = 0;
-    for span in spans {
-        let (Some(before), Some(mention)) =
-            (body.get(at..span.start), body.get(span.start..span.end))
-        else {
-            continue;
-        };
-        if !before.is_empty() {
-            runs.push((before, false));
-        }
-        if !mention.is_empty() {
-            runs.push((mention, true));
-        }
-        at = span.end;
+pub fn body_runs<'a>(
+    body: &'a str,
+    mentions: &[MentionSpan],
+    links: &'a [LinkSpan],
+) -> Vec<Run<'a>> {
+    let mentions = on_text(body, mentions.iter().map(|m| (m.start, m.end, ())));
+    let linked = on_text(body, links.iter().map(|l| (l.start, l.end, &l.href)));
+    let mut cuts: Vec<usize> = vec![0, body.len()];
+    for (start, end) in mentions
+        .iter()
+        .map(|&(start, end, ())| (start, end))
+        .chain(linked.iter().map(|&(start, end, _)| (start, end)))
+    {
+        cuts.push(start);
+        cuts.push(end);
     }
-    if let Some(rest) = body.get(at..).filter(|rest| !rest.is_empty()) {
-        runs.push((rest, false));
+    cuts.sort_unstable();
+    cuts.dedup();
+    cuts.windows(2)
+        .filter_map(|pair| {
+            let (&start, &end) = (pair.first()?, pair.get(1)?);
+            let text = body.get(start..end).filter(|text| !text.is_empty())?;
+            let covers = |from: usize, to: usize| from <= start && end <= to;
+            Some(Run {
+                text,
+                mention: mentions.iter().any(|&(from, to, ())| covers(from, to)),
+                link: linked
+                    .iter()
+                    .find(|&&(from, to, _)| covers(from, to))
+                    .map(|&(_, _, href)| href),
+            })
+        })
+        .collect()
+}
+
+/// The `(start, end, what)` spans that lie on `body` in order, each after the one before.
+fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec<(usize, usize, T)> {
+    let mut kept: Vec<(usize, usize, T)> = Vec::new();
+    for (start, end, what) in spans {
+        let after = kept.last().is_none_or(|&(_, before, _)| before <= start);
+        if after && start < end && body.get(start..end).is_some() {
+            kept.push((start, end, what));
+        }
     }
-    runs
+    kept
+}
+
+/// The label of the bar button that copies a permalink to the message.
+pub const COPY_LINK: &str = "Copy link";
+/// How many of a message's links its bar offers to open.
+const LINK_BUTTONS: usize = 3;
+/// How much of a link its bar button shows, in characters.
+const LINK_LABEL_CHARS: usize = 32;
+
+/// The bar button that opens `href`: the link without its scheme, cut short.
+#[must_use]
+pub fn link_label(href: &str) -> String {
+    let bare = href.split_once("://").map_or(href, |(_, rest)| rest);
+    let mut label: String = bare.chars().take(LINK_LABEL_CHARS).collect();
+    if bare.chars().nth(LINK_LABEL_CHARS).is_some() {
+        label.push('…');
+    }
+    format!("Open {label}")
 }
 
 /// One row's pieces as lines, in the order the row hands them over.
@@ -448,6 +518,8 @@ struct RowLines<'a> {
     /// What the row says, once its body is drawn, kept only while the bar shows; the delete
     /// card shows it.
     body: Option<Arc<str>>,
+    /// Where the row's links go, kept only while the bar shows; the bar offers to open them.
+    links: Vec<Arc<str>>,
 }
 
 impl RowParts for RowLines<'_> {
@@ -485,7 +557,13 @@ impl RowParts for RowLines<'_> {
         self.push(text(quote.to_owned()).size(12).boxed());
     }
 
-    fn body(&mut self, body: &str, mentions: &[MentionSpan], _mentions_me: bool) {
+    fn body(
+        &mut self,
+        body: &str,
+        mentions: &[MentionSpan],
+        links: &[LinkSpan],
+        _mentions_me: bool,
+    ) {
         if self.kind != RowKind::Message {
             let time = self.time.as_deref().unwrap_or_default();
             let size = if self.kind == RowKind::Call { 14 } else { 12 };
@@ -494,21 +572,33 @@ impl RowParts for RowLines<'_> {
         }
         if self.bar_open {
             self.body = Some(Arc::from(body));
+            self.links = links.iter().map(|link| Arc::clone(&link.href)).collect();
         }
-        if mentions.is_empty() {
+        if mentions.is_empty() && links.is_empty() {
             self.push(text(body.to_owned()).boxed());
             return;
         }
-        // Each mention stands out in bold; the row itself is lit when it is this account.
+        // Each mention stands out in bold, the row itself lit when it is this account; each
+        // link is underlined and opens on a press.
         let bold = Font {
             weight: font::Weight::Bold,
             ..Font::default()
         };
-        let spans: Vec<text::Span<'_, ()>> = mention_runs(body, mentions)
+        let spans: Vec<text::Span<'_, Arc<str>>> = body_runs(body, mentions, links)
             .into_iter()
-            .map(|(run, mention)| span(run.to_owned()).font_maybe(mention.then_some(bold)))
+            .map(|run| {
+                let piece = span(run.text.to_owned()).font_maybe(run.mention.then_some(bold));
+                match run.link {
+                    Some(href) => piece.link(Arc::clone(href)).underline(true),
+                    None => piece,
+                }
+            })
             .collect();
-        self.push(rich_text(spans).boxed());
+        self.push(
+            rich_text(spans)
+                .on_link_click(|href| Message::Timeline(TimelineMsg::OpenLink(href)))
+                .boxed(),
+        );
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
@@ -603,6 +693,21 @@ impl RowParts for RowLines<'_> {
                         .boxed(),
                 );
             }
+            let copy = Message::Timeline(TimelineMsg::CopyLink(event.clone()));
+            bar = bar.push(
+                focusable_button(text(COPY_LINK).size(12), copy)
+                    .style(button::text)
+                    .boxed(),
+            );
+            // A link in the text is pressed with the pointer; these reach it from the keyboard.
+            for href in self.links.iter().take(LINK_BUTTONS) {
+                let open = Message::Timeline(TimelineMsg::OpenLink(Arc::clone(href)));
+                bar = bar.push(
+                    focusable_button(text(link_label(href)).size(12), open)
+                        .style(button::text)
+                        .boxed(),
+                );
+            }
             if let Some(cap) = actions.redact {
                 let ask = Message::Timeline(TimelineMsg::AskDelete {
                     event: event.clone(),
@@ -656,6 +761,7 @@ mod tests {
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),
+            links: Arc::from([]),
         }
     }
 
@@ -1151,6 +1257,34 @@ mod tests {
         }
     }
 
+    /// The runs of `body` with only `mentions`, as text and whether each is a mention.
+    fn mention_runs<'a>(body: &'a str, mentions: &[MentionSpan]) -> Vec<(&'a str, bool)> {
+        body_runs(body, mentions, &[])
+            .into_iter()
+            .map(|run| (run.text, run.mention))
+            .collect()
+    }
+
+    fn link(start: usize, end: usize, href: &str) -> LinkSpan {
+        LinkSpan {
+            start,
+            end,
+            href: Arc::from(href),
+        }
+    }
+
+    /// The runs of `body`, as text and where each goes.
+    fn link_runs<'a>(
+        body: &'a str,
+        mentions: &[MentionSpan],
+        links: &'a [LinkSpan],
+    ) -> Vec<(&'a str, bool, Option<&'a str>)> {
+        body_runs(body, mentions, links)
+            .into_iter()
+            .map(|run| (run.text, run.mention, run.link.map(|href| &**href)))
+            .collect()
+    }
+
     #[test]
     fn a_body_is_cut_into_plain_text_and_mentions() {
         assert_eq!(
@@ -1171,5 +1305,129 @@ mod tests {
         assert_eq!(mention_runs("héllo", &[mention(1, 2)]), [("héllo", false)]);
         assert_eq!(mention_runs("hi", &[mention(1, 9)]), [("hi", false)]);
         assert_eq!(mention_runs("", &[]), Vec::<(&str, bool)>::new());
+    }
+
+    #[test]
+    fn a_link_is_its_own_run_going_to_its_address() {
+        let links = [link(4, 17, "https://a.org")];
+        assert_eq!(
+            link_runs("see https://a.org now", &[], &links),
+            [
+                ("see ", false, None),
+                ("https://a.org", false, Some("https://a.org")),
+                (" now", false, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn mentions_and_links_side_by_side_keep_their_own_runs() {
+        let body = "@Ali www.a.org!";
+        let links = [link(5, 14, "https://www.a.org")];
+        assert_eq!(
+            link_runs(body, &[mention(0, 4)], &links),
+            [
+                ("@Ali", true, None),
+                (" ", false, None),
+                ("www.a.org", false, Some("https://www.a.org")),
+                ("!", false, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_link_that_does_not_lie_on_the_text_or_overlaps_the_one_before_is_left_plain() {
+        let links = [link(0, 2, "https://x.org"), link(1, 3, "https://y.org")];
+        assert_eq!(
+            link_runs("héllo", &[], &links[..1]),
+            [("héllo", false, None)]
+        );
+        assert_eq!(
+            link_runs("abc", &[], &links),
+            [("ab", false, Some("https://x.org")), ("c", false, None)]
+        );
+    }
+
+    #[test]
+    fn a_link_button_shows_the_address_without_its_scheme_cut_short() {
+        assert_eq!(link_label("https://a.org/x"), "Open a.org/x");
+        assert_eq!(link_label("mailto:me@a.org"), "Open mailto:me@a.org");
+        let long = format!("https://{}", "a".repeat(40));
+        assert_eq!(link_label(&long), format!("Open {}…", "a".repeat(32)));
+        let exact = format!("https://{}", "a".repeat(32));
+        assert_eq!(link_label(&exact), format!("Open {}", "a".repeat(32)));
+    }
+
+    fn linked(event: &str) -> TimelineRow {
+        TimelineRow {
+            body: Arc::from("see https://a.org"),
+            links: Arc::from([link(4, 17, "https://a.org")]),
+            ..reacted(event, &[])
+        }
+    }
+
+    // expect: the row is drawn on screen by design, and the test says so if not.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn pressing_a_link_in_a_message_asks_to_open_it() {
+        let mut area = area_with(vec![linked("e1")]);
+        let open = TimelineMsg::OpenLink(Arc::from("https://a.org"));
+        // A link opens on a press over it: move the pointer onto the middle of the text,
+        // which is inside the link, then press.
+        let mut ui = simulator(area.view());
+        let target = ui.find("see https://a.org").expect("the message's text");
+        let middle = iced_test::selector::Bounded::visible_bounds(&target)
+            .expect("on screen")
+            .center();
+        ui.point_at(middle);
+        let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: middle,
+        })]);
+        let _ = ui.simulate(iced_test::simulator::click());
+        let pressed: Vec<Message> = ui
+            .into_messages()
+            .filter(|message| {
+                !matches!(
+                    message,
+                    Message::Timeline(TimelineMsg::Hover(_) | TimelineMsg::Unhover(_))
+                )
+            })
+            .collect();
+        assert_eq!(pressed, vec![Message::Timeline(open.clone())]);
+        assert_eq!(
+            area.update(open),
+            Some(TimelineRequest::OpenLink {
+                href: Arc::from("https://a.org")
+            })
+        );
+    }
+
+    #[test]
+    fn the_bar_opens_a_link_and_copies_a_permalink_from_the_keyboard() {
+        let mut area = area_with(vec![linked("e1")]);
+        assert!(click(&area, COPY_LINK).is_empty(), "no bar yet");
+        let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
+        assert_eq!(
+            click(&area, "Open a.org"),
+            vec![Message::Timeline(TimelineMsg::OpenLink(Arc::from(
+                "https://a.org"
+            )))]
+        );
+        let copy = TimelineMsg::CopyLink(EventId::new("$e1"));
+        assert_eq!(click(&area, COPY_LINK), vec![Message::Timeline(copy.clone())]);
+        assert_eq!(
+            area.update(copy),
+            Some(TimelineRequest::CopyPermalink {
+                room: RoomId::new("!room:example.org"),
+                event: EventId::new("$e1"),
+            })
+        );
+        assert!(!area.bar_open("item-e1"), "the bar closes after Copy link");
+    }
+
+    #[test]
+    fn copying_a_permalink_with_no_room_open_does_nothing() {
+        let mut area = TimelineArea::default();
+        assert_eq!(area.update(TimelineMsg::CopyLink(EventId::new("$e1"))), None);
     }
 }

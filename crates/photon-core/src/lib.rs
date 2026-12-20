@@ -75,9 +75,11 @@ use photon_api::drafts::{
 };
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::keymap::KeymapApi;
+use photon_api::links::{LinkGo, LinksApi, PermalinkFailed};
 use photon_api::profiles::{
     MyPresenceVm, PresenceChoice, ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi,
 };
+use photon_api::rooms::Membership;
 use photon_api::sealed::Sealed;
 use photon_api::session::{
     BoxFuture, PasswordSignIn, Session, SessionApi, SessionPoll, SessionSlot, SessionState,
@@ -521,6 +523,44 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
         drafts::outgoing(id, &text, self.mentions.outgoing(id, &text))
     }
 }
+impl<P: RoomsPort> LinksApi for Core<P> {
+    #[tracing::instrument(name = "links.classify", skip_all)]
+    fn classify_link(&self, href: &str) -> Option<LinkGo> {
+        let Some(target) = links::classify(href) else {
+            tracing::warn!("unsafe link not opened");
+            return None;
+        };
+        let rooms = self.rooms.list().snapshot();
+        let go = links::go(target, href, |room| {
+            rooms
+                .iter()
+                .any(|row| row.id.as_str() == room && row.membership == Membership::Joined)
+        });
+        tracing::info!(in_photon = matches!(go, LinkGo::Room { .. }), "link classified");
+        Some(go)
+    }
+
+    #[tracing::instrument(name = "links.permalink", skip_all)]
+    fn copy_permalink(
+        &self,
+        room: &RoomId,
+        event: &EventId,
+    ) -> photon_api::session::BoxFuture<Result<Arc<str>, PermalinkFailed>> {
+        let link = self
+            .port
+            .event_permalink(room.as_str().to_owned(), event.as_str().to_owned());
+        Box::pin(
+            async move {
+                link.await.map(Arc::from).map_err(|error| {
+                    tracing::warn!(%error, "permalink not made");
+                    PermalinkFailed::Unreachable
+                })
+            }
+            .in_current_span(),
+        )
+    }
+}
+
 impl<P: CallsPort> CallApi for Core<P> {
     fn call(&self) -> &Observable<CallVm> {
         self.calls.vm()

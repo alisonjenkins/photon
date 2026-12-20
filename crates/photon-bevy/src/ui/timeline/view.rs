@@ -940,7 +940,7 @@ fn spawn_body(parent: &mut ChildSpawnerCommands, row: &TimelineRow) {
                 });
         }
         None => {
-            links::spawn_text_body(parent, &row.body);
+            links::spawn_text_body(parent, &row.body, &row.links);
         }
     }
 }

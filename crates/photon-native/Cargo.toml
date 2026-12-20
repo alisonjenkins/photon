@@ -34,6 +34,8 @@ notify-rust = "4.19"
 # Reads a pasted picture: pure Rust, through the Wayland data-control protocol or X11
 # (clipboard.rs). The same arboard Bevy's clipboard already builds.
 arboard = { version = "3.7", default-features = false, features = ["image-data", "wayland-data-control"] }
+# Opens a link in the system browser or mail app (links.rs).
+open = "5.4"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # The page's async Clipboard API, for a pasted picture (clipboard.rs).

@@ -68,8 +68,8 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 35 | Edited mark | `ui/timeline` | API (`edited`) | – | T034 |
 | 36 | Sender avatars | `ui/avatars` | Helper + Port | – | T014, T034 |
 | 37 | Selectable text, copy | `ui/text_select` | Bevy | – | T037 (research R2) |
-| 38 | Links open; matrix.to links open rooms | `ui/links` | Helper (`links`) | – | T017, T037 |
-| 39 | Copy a message's permalink | `ui/links` | Helper (`links`) | – | T017, T037 |
+| 38 | Links open; matrix.to links open rooms | `ui/links` | API (`links`, `LinksApi::classify_link`) | done | T017, T037 |
+| 39 | Copy a message's permalink | `ui/links` | API (`LinksApi::copy_permalink`) | done | T017, T037 |
 | 40 | Message hover bar (react, reply, thread, more) | `ui/timeline` | Bevy | done | T035 |
 | 41 | Sync failure notice on the timeline | `ui/timeline` | API (`failure`) | – | T034 |
 

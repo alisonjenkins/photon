@@ -19,6 +19,7 @@ use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, NotYetBuilt, ProfileView, Reason, RoomListView,
     SettingsView, SignInView, TimelineView,
 };
+use photon_api::links::{LinkGo, PermalinkFailed};
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
 use photon_api::timeline::TimelineError;
@@ -42,6 +43,14 @@ use crate::sign_in::Field;
 use crate::stage::{StageMsg, VolumeChange};
 use crate::timeline::{TimelineMsg, TimelineRequest};
 use crate::vault_gate::{GateArea, GateMsg};
+use photon_native::links::OpenExternal;
+
+/// What the shell says when a pressed link is not one Photon opens.
+pub const LINK_REFUSED: &str = "That link can't be opened.";
+/// What the shell says when the system would not open a link.
+pub const LINK_NOT_OPENED: &str = "The link could not be opened. The log has details.";
+/// What the shell says when no permalink could be made.
+pub const PERMALINK_FAILED: &str = "The link to the message could not be made.";
 
 /// What the shell reacts to.
 // Not `Eq`: the composer's editor actions carry pointer positions.
@@ -101,6 +110,8 @@ pub enum Message {
         failed: &'static str,
         result: Result<(), TimelineError>,
     },
+    /// The permalink asked for is made, to go on the clipboard, or it could not be.
+    PermalinkMade(Result<Arc<str>, PermalinkFailed>),
     /// Open a person's profile card: their name was clicked.
     OpenProfile(UserId),
     /// The open profile card's fetch ended; the core has published what it found.
@@ -228,6 +239,8 @@ pub struct Shell<C> {
     alerts: Alerts,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
+    /// Opens a link outside Photon; tests swap in one that only records.
+    open_link: Arc<OpenExternal>,
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -350,6 +363,7 @@ impl<C: PhotonCore> Shell<C> {
             events,
             alerts: Alerts::default(),
             notice: None,
+            open_link: Arc::new(photon_native::links::open_external),
         };
         shell.refresh();
         shell
@@ -364,6 +378,13 @@ impl<C: PhotonCore> Shell<C> {
     #[must_use]
     pub fn with_alerts(mut self, alerts: Alerts) -> Self {
         self.alerts = alerts;
+        self
+    }
+
+    /// Open links outside Photon through `open`, in place of the system browser.
+    #[must_use]
+    pub fn with_link_opener(mut self, open: Arc<OpenExternal>) -> Self {
+        self.open_link = open;
         self
     }
 
@@ -444,6 +465,7 @@ impl<C: PhotonCore> Shell<C> {
                 }
                 Task::none()
             }
+            Message::PermalinkMade(made) => self.permalink_made(made),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::CallBar(message) => self.call_bar(message),
@@ -939,6 +961,13 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 return Task::none();
             }
+            Some(TimelineRequest::OpenLink { href }) => return self.open_link(&href),
+            Some(TimelineRequest::CopyPermalink { room, event }) => {
+                tracing::info!("copying a permalink");
+                return Task::perform(self.core.copy_permalink(&room, &event), |made| {
+                    Message::PermalinkMade(made)
+                });
+            }
             Some(TimelineRequest::React { event, key }) => (event, key),
         };
         let Held::SignedIn(session) = &self.session else {
@@ -953,6 +982,39 @@ impl<C: PhotonCore> Shell<C> {
                 result,
             }
         })
+    }
+
+    /// Open a pressed link: a room this account is in opens here, anything else safe outside.
+    fn open_link(&mut self, href: &str) -> Task<Message> {
+        match self.core.classify_link(href) {
+            None => {
+                self.notice = Some(LINK_REFUSED);
+                Task::none()
+            }
+            Some(LinkGo::Room { room, .. }) => self.open_room(room),
+            Some(LinkGo::Outside(href)) => {
+                if let Err(error) = (self.open_link)(&href) {
+                    tracing::warn!(%error, "link not opened");
+                    self.notice = Some(LINK_NOT_OPENED);
+                }
+                Task::none()
+            }
+        }
+    }
+
+    /// Put a made permalink on the clipboard, or say why there is none.
+    fn permalink_made(&mut self, made: Result<Arc<str>, PermalinkFailed>) -> Task<Message> {
+        match made {
+            Ok(link) => {
+                self.notice = None;
+                iced::clipboard::write(link.to_string()).discard()
+            }
+            Err(failure) => {
+                tracing::warn!(?failure, "permalink not made");
+                self.notice = Some(PERMALINK_FAILED);
+                Task::none()
+            }
+        }
     }
 
     /// Hand a stage message to the call area, and play any volume it chose.

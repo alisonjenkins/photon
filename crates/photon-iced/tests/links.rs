@@ -1,0 +1,148 @@
+//! Links in the iced window: a pressed link opens a room this account is in, goes to the
+//! system browser otherwise, or is refused; Copy link puts a permalink on the clipboard.
+#![allow(clippy::expect_used)]
+
+mod support;
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use iced::futures::StreamExt;
+use iced_test::core::clipboard::Content;
+use iced_test::runtime::{Action, Task, clipboard, task};
+use photon_api::EventId;
+use photon_api::links::PermalinkFailed;
+use photon_iced::shell::{LINK_NOT_OPENED, LINK_REFUSED, Message, PERMALINK_FAILED, Shell};
+use photon_iced::timeline::TimelineMsg;
+use photon_core::FakeCore;
+use support::{click, client, message_from_bob, room, send, shell, shows};
+
+const GENERAL: &str = "!general:example.org";
+const RANDOM: &str = "!random:example.org";
+
+/// A signed-in shell with General open, whose links outside go into the returned list.
+fn opened() -> (Shell<FakeCore>, Arc<Mutex<Vec<String>>>) {
+    let client = client()
+        .with_room(
+            room(GENERAL, "General"),
+            vec![message_from_bob("m1", "see https://a.org")],
+        )
+        .with_room(room(RANDOM, "Random"), vec![message_from_bob("r1", "in random")]);
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&opened);
+    let mut shell = shell(client).with_link_opener(Arc::new(move |href: &str| {
+        record
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(href.to_owned());
+        Ok(())
+    }));
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    (shell, opened)
+}
+
+fn open_link(href: &str) -> Message {
+    Message::Timeline(TimelineMsg::OpenLink(Arc::from(href)))
+}
+
+#[test]
+fn a_web_link_goes_to_the_system_browser() {
+    let (mut shell, opened) = opened();
+
+    send(&mut shell, open_link("https://a.org"));
+
+    assert_eq!(
+        *opened.lock().unwrap_or_else(PoisonError::into_inner),
+        ["https://a.org"]
+    );
+}
+
+#[test]
+fn a_link_to_a_joined_room_opens_it_here() {
+    let (mut shell, opened) = opened();
+
+    send(&mut shell, open_link("https://matrix.to/#/!random:example.org"));
+
+    assert!(shows(&shell, "in random"), "the linked room did not open");
+    assert!(
+        opened.lock().unwrap_or_else(PoisonError::into_inner).is_empty(),
+        "a room this account is in went to the browser"
+    );
+}
+
+#[test]
+fn an_unsafe_link_is_refused_and_says_so() {
+    let (mut shell, opened) = opened();
+
+    send(&mut shell, open_link("javascript:alert(1)"));
+
+    assert!(shows(&shell, LINK_REFUSED), "the refusal is not shown");
+    assert!(opened.lock().unwrap_or_else(PoisonError::into_inner).is_empty());
+}
+
+#[test]
+fn a_link_the_system_will_not_open_says_so() {
+    let (shell, _) = opened();
+    let mut shell =
+        shell.with_link_opener(Arc::new(|_: &str| Err(std::io::Error::other("no browser"))));
+
+    send(&mut shell, open_link("https://a.org"));
+
+    assert!(shows(&shell, LINK_NOT_OPENED), "the failure is not shown");
+}
+
+/// What `task` writes to the clipboard, feeding each message it yields back into `shell`.
+/// Each write is answered as it comes, so a task waiting on it finishes.
+fn clipboard_writes(shell: &mut Shell<FakeCore>, task: Task<Message>) -> Vec<String> {
+    let runtime = tokio::runtime::Runtime::new().expect("a tokio runtime");
+    let mut writes = Vec::new();
+    let mut pending = vec![task];
+    while let Some(task) = pending.pop() {
+        let Some(mut stream) = task::into_stream(task) else {
+            continue;
+        };
+        let outputs: Vec<Message> = runtime.block_on(async {
+            let mut outputs = Vec::new();
+            while let Some(action) = stream.next().await {
+                match action {
+                    Action::Output(message) => outputs.push(message),
+                    Action::Clipboard(clipboard::Action::Write { content, channel }) => {
+                        let _ = channel.send(Ok(()));
+                        if let Content::Text(text) = content {
+                            writes.push(text);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            outputs
+        });
+        for message in outputs {
+            pending.push(shell.update(message));
+        }
+    }
+    writes
+}
+
+#[test]
+fn copy_link_puts_a_permalink_to_the_message_on_the_clipboard() {
+    let (mut shell, _) = opened();
+
+    let task = shell.update(Message::Timeline(TimelineMsg::CopyLink(EventId::new("$m1"))));
+
+    assert_eq!(
+        clipboard_writes(&mut shell, task),
+        ["https://matrix.to/#/!general:example.org/$m1?via=example.org"]
+    );
+}
+
+#[test]
+fn a_permalink_that_could_not_be_made_says_so() {
+    let (mut shell, _) = opened();
+
+    send(&mut shell, Message::PermalinkMade(Err(PermalinkFailed::Unreachable)));
+
+    assert!(shows(&shell, PERMALINK_FAILED), "the failure is not shown");
+}

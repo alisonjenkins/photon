@@ -10,6 +10,7 @@ pub mod clipboard;
 #[cfg(target_os = "linux")]
 pub mod devices;
 pub mod files;
+pub mod links;
 
 #[cfg(target_os = "linux")]
 pub mod native_encoders;
