@@ -53,6 +53,7 @@ use photon_api::vault::VaultSlot;
 
 use crate::IcedFrontend;
 use crate::alerts::Alerts;
+use crate::attach::Attachments;
 use crate::call_bar::CallBarMsg;
 use crate::cards;
 use crate::cards::CardsMsg;
@@ -93,6 +94,7 @@ use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 use photon_native::links::OpenExternal;
 
+mod attach;
 mod emoji_picker;
 mod links;
 mod members;
@@ -329,6 +331,8 @@ pub struct Shell<C> {
     file_notice: Option<String>,
     /// Opens a link outside Photon; tests swap in one that only records.
     open_link: Arc<OpenExternal>,
+    /// Where pasted pictures and chosen files come from.
+    attachments: Attachments,
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -443,6 +447,7 @@ impl<C: PhotonCore> Shell<C> {
             notice: None,
             file_notice: None,
             open_link: Arc::new(photon_native::links::open_external),
+            attachments: Attachments::default(),
         };
         shell.refresh();
         shell
@@ -468,6 +473,13 @@ impl<C: PhotonCore> Shell<C> {
     #[must_use]
     pub fn with_link_opener(mut self, open: Arc<OpenExternal>) -> Self {
         self.open_link = open;
+        self
+    }
+
+    /// Read pasted pictures and choose files through `attachments`.
+    #[must_use]
+    pub fn with_attachments(mut self, attachments: Attachments) -> Self {
+        self.attachments = attachments;
         self
     }
 
@@ -955,6 +967,7 @@ impl<C: PhotonCore> Shell<C> {
                 draft,
                 text,
                 reply,
+                attached,
                 result,
             } => {
                 match result {
@@ -964,18 +977,27 @@ impl<C: PhotonCore> Shell<C> {
                         if *self.core.draft(&draft).text == *text {
                             self.core.clear_draft(&draft);
                         }
+                        if attached {
+                            self.core.discard_attachment(&draft);
+                        }
                         if let Some(answered) = &reply {
                             self.core.reply_sent(&draft, answered);
                             self.show_reply_of(&draft);
                         }
                     }
-                    Err(error) => tracing::warn!(%error, "message not sent"),
+                    Err(ref error) => tracing::warn!(%error, "message not sent"),
                 }
                 let composer = self.gui.composer_area();
                 composer.sent(result);
                 composer.show_draft(&draft, &self.core.draft(&draft));
                 self.typing()
             }
+            ComposerMsg::Attach => self.choose_file(),
+            ComposerMsg::Chosen(chosen) => self.chosen(chosen),
+            ComposerMsg::FileSent(result) => self.file_sent(result),
+            ComposerMsg::Paste => self.paste(),
+            ComposerMsg::Pasted(pasted) => self.pasted(pasted),
+            ComposerMsg::RemoveAttachment => self.remove_attachment(),
         }
     }
 
@@ -1067,21 +1089,43 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         let text = self.core.draft(&draft).text;
-        // The core fills in the message the draft answers. A draft's attachment waits for
-        // the iced Attach button and paste (T043).
-        let Some(mut message) = self.core.outgoing(&draft).and_then(|out| out.message) else {
+        // The core lays out the draft: its picture first, then its text, which names the
+        // message it answers.
+        let Some(outgoing) = self.core.outgoing(&draft) else {
             return Task::none();
         };
-        let reply = message.in_reply_to.clone();
-        message.thread_root = self.gui.timeline_area().thread_root().cloned();
-        tracing::info!(mentions = message.mentions.len(), "sending a message");
+        let thread_root = self.gui.timeline_area().thread_root().cloned();
+        let attached = outgoing.file.is_some();
+        let reply = outgoing
+            .message
+            .as_ref()
+            .and_then(|message| message.in_reply_to.clone());
+        let file = outgoing.file.map(|mut file| {
+            tracing::info!(bytes = file.bytes.len(), "sending the draft's attachment");
+            file.thread_root.clone_from(&thread_root);
+            self.core.send_file(session, file)
+        });
+        let message = outgoing.message.map(|mut message| {
+            message.thread_root = thread_root;
+            tracing::info!(mentions = message.mentions.len(), "sending a message");
+            self.core.send(session, message)
+        });
         self.gui.composer_area().sending();
-        let send = self.core.send(session, message);
+        let send = async move {
+            if let Some(file) = file {
+                file.await.map_err(|failed| failed.to_string())?;
+            }
+            if let Some(message) = message {
+                message.await.map_err(|error| error.to_string())?;
+            }
+            Ok(())
+        };
         Task::perform(send, move |result| {
             Message::Composer(ComposerMsg::Sent {
                 draft: draft.clone(),
                 text: Arc::clone(&text),
                 reply: reply.clone(),
+                attached,
                 result,
             })
         })
