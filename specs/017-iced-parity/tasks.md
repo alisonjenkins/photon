@@ -116,6 +116,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 
 - [ ] T070 [US6] Spike R1, not a PR unless it lands a dependency bump: which wgpu iced's next release and development branch use, and whether a `shader` widget can reach the device for a DMA-BUF import; record the answer in research.md
 - [x] T071 [US6] DMA-BUF import in iced's `FrameSink::show_gpu_frame`, one `unsafe` module to spec 011's bar (bounds checks, fuzzing, fallback); copy counter at zero (row 60, SC-006)
+- [ ] T095 [US6] A GPU frame that arrives before iced has drawn the call area (window minimised when the call starts) is refused for good and that track stays on CPU pictures: let the core retry the import once the device connects, or connect the device without a draw
 
 ## Phase 9: Browser and phone (US8)
 
