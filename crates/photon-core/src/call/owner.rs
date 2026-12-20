@@ -35,7 +35,9 @@ use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt as _;
 use futures_util::future::{Either, select};
 
-use super::controls::{CallControlRequest, CallControls, ControlsStatus, ShareControl};
+use super::controls::{
+    CallControlRequest, CallControls, ControlsStatus, ShareControl, error_chain,
+};
 use super::diagnostics::DiagnosticsReporter;
 use super::keys::{KeyExchange, KeyState};
 use super::members::{CallMembers, Speaking};
@@ -277,7 +279,7 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
                 }
             }
             Ok(None) => {}
-            Err(error) => tracing::warn!(%error, "call control failed"),
+            Err(error) => tracing::warn!(error = %error_chain(&error), "call control failed"),
         }
         report(&session, &controls);
         if leaving {
@@ -472,7 +474,7 @@ async fn join_and_begin<M, G, S, A, C, X, T>(
                 tracing::warn!(?track, %error, "call continues without a local track");
             }
             if let Err(error) = controls.begin(session).await {
-                tracing::warn!(%error, "starting local capture failed; call continues");
+                tracing::warn!(error = %error_chain(&error), "starting local capture failed; call continues");
             }
         }
         Err(error) => tracing::warn!(%error, %room_id, "joining the call failed"),

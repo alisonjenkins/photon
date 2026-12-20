@@ -104,6 +104,14 @@ const fn later_text(id: MessageId) -> &'static str {
         MessageId::MicOff => "Mic off",
         MessageId::CameraOn => "Camera on",
         MessageId::CameraOff => "Camera off",
+        MessageId::CameraNotAllowed => "Photon is not allowed to use your camera.",
+        MessageId::CameraNotFound => "Your camera was not found. Check that it is plugged in.",
+        MessageId::CameraInUse => "Your camera is in use by another app.",
+        MessageId::CameraUnsupported => "Photon cannot use cameras on this system.",
+        MessageId::CameraDidNotStart => {
+            "Your camera did not start. Check that it is plugged in and switched on."
+        }
+        MessageId::CameraNotSent => "Your camera could not be sent to the call.",
         MessageId::Sharing => "Sharing",
         MessageId::ShareScreen => "Share screen",
         MessageId::WaitingForObs => "Waiting for OBS",
@@ -130,7 +138,7 @@ mod tests {
     use super::{MessageId, text};
 
     /// What each id said in the views before the table moved here.
-    const PINNED: [(MessageId, &str); 92] = [
+    const PINNED: [(MessageId, &str); 98] = [
         (MessageId::SignInTitle, "Sign in to Matrix"),
         (MessageId::SignInServer, "Server"),
         (MessageId::SignInUserName, "User name"),
@@ -246,6 +254,30 @@ mod tests {
         (MessageId::MicOff, "Mic off"),
         (MessageId::CameraOn, "Camera on"),
         (MessageId::CameraOff, "Camera off"),
+        (
+            MessageId::CameraNotAllowed,
+            "Photon is not allowed to use your camera.",
+        ),
+        (
+            MessageId::CameraNotFound,
+            "Your camera was not found. Check that it is plugged in.",
+        ),
+        (
+            MessageId::CameraInUse,
+            "Your camera is in use by another app.",
+        ),
+        (
+            MessageId::CameraUnsupported,
+            "Photon cannot use cameras on this system.",
+        ),
+        (
+            MessageId::CameraDidNotStart,
+            "Your camera did not start. Check that it is plugged in and switched on.",
+        ),
+        (
+            MessageId::CameraNotSent,
+            "Your camera could not be sent to the call.",
+        ),
         (MessageId::Sharing, "Sharing"),
         (MessageId::ShareScreen, "Share screen"),
         (MessageId::WaitingForObs, "Waiting for OBS"),

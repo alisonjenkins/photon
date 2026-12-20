@@ -29,6 +29,7 @@ use elementium_platform::devices::{
 use elementium_platform::fake::{FakeAudioDevices, FakeCallMedia, FakeCamera};
 use elementium_platform::{AudioScope, BoxFuture, MaybeSend};
 use elementium_types::MediaDevice;
+use photon_api::strings::MessageId;
 use photon_core::call::controls::{
     CallControlRequest, CallControls, ControlsError, ControlsStatus, ShareChange, ShareControl,
     ShareState,
@@ -319,6 +320,13 @@ impl Harness {
 
 /// A joined call (camera and microphone published) with capture running for both.
 async fn joined_call() -> (Harness, Rig) {
+    let (mut harness, rig) = call_before_capture().await;
+    harness.controls.begin(&mut harness.session).await.unwrap();
+    (harness, rig)
+}
+
+/// A joined call whose microphone and camera have not started yet.
+async fn call_before_capture() -> (Harness, Rig) {
     let log = Arc::new(Log::default());
     let media = Arc::new(FakeCallMedia::default());
     let audio = Arc::new(FakeAudioDevices::default());
@@ -357,13 +365,12 @@ async fn joined_call() -> (Harness, Rig) {
         },
     );
     session.join(NOW).await.unwrap();
-    let mut harness = Harness {
+    let harness = Harness {
         session,
         controls,
         errors: Vec::new(),
         left: None,
     };
-    harness.controls.begin(&mut harness.session).await.unwrap();
     (
         harness,
         Rig {
@@ -483,6 +490,62 @@ async fn a_camera_that_will_not_open_leaves_the_call_without_video() {
             ..
         }]
     ));
+}
+
+#[tokio::test]
+async fn a_camera_failure_is_told_until_the_camera_starts_or_is_turned_off() {
+    let (mut h, rig) = joined_call().await;
+    h.send(CallControlRequest::SetCameraOn(false)).await;
+    assert_eq!(h.status().camera_failure, None);
+
+    let no_picture = || CameraError::Backend {
+        source: "camera node 109 delivered no frames".into(),
+    };
+    rig.camera.start.set(no_picture());
+    h.send(CallControlRequest::SetCameraOn(true)).await;
+    let first = h.status().camera_failure.expect("the failure is told");
+    assert_eq!(first.message, MessageId::CameraDidNotStart);
+
+    rig.camera.start.set(no_picture());
+    h.send(CallControlRequest::SetCameraOn(true)).await;
+    let second = h.status().camera_failure.expect("so is the next");
+    assert_eq!(second.message, first.message);
+    assert_ne!(second, first, "the same failure again is a new one");
+
+    h.send(CallControlRequest::SetCameraOn(true)).await;
+    assert!(h.status().camera_live);
+    assert_eq!(h.status().camera_failure, None, "it started");
+
+    rig.camera.start.set(CameraError::Busy {
+        device_id: "desk-cam".to_owned(),
+    });
+    h.send(CallControlRequest::ChangeCamera(Some(
+        "desk-cam".to_owned(),
+    )))
+    .await;
+    assert!(h.status().camera_live, "the old camera keeps running");
+    assert_eq!(
+        h.status().camera_failure.map(|failure| failure.message),
+        Some(MessageId::CameraInUse)
+    );
+
+    h.send(CallControlRequest::SetCameraOn(false)).await;
+    assert_eq!(h.status().camera_failure, None, "it was turned off");
+}
+
+#[tokio::test]
+async fn a_camera_that_fails_as_the_call_starts_is_told() {
+    let (mut h, rig) = call_before_capture().await;
+    rig.camera.start.set(CameraError::PermissionDenied);
+
+    let begun = h.controls.begin(&mut h.session).await;
+
+    assert!(matches!(begun, Err(ControlsError::Camera { .. })));
+    assert!(h.status().microphone_live && !h.status().camera_live);
+    assert_eq!(
+        h.status().camera_failure.map(|failure| failure.message),
+        Some(MessageId::CameraNotAllowed)
+    );
 }
 
 #[tokio::test]

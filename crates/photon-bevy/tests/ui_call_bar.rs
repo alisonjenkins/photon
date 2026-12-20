@@ -1,6 +1,6 @@
 //! The in-call control bar, headless: a shortcut sends the request that undoes what the controls
-//! report, the buttons and the share indicator follow `ControlsStatus`, and a failed share start
-//! is shown for a moment. No window, no GPU, no device.
+//! report, the buttons and the share indicator follow `ControlsStatus`, and a failed share or
+//! camera start is shown for a moment. No window, no GPU, no device.
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::expect_used)]
 
@@ -11,6 +11,7 @@ use elementium_types::CorrelationId;
 use photon_api::calls::{CallPresenceVm, CallStatus, CallVm};
 use photon_api::frontend::CallView;
 use photon_api::session::{SessionState, SessionVm, UserSummary};
+use photon_api::strings::MessageId;
 use photon_api::{Frontend, RoomId, UserId};
 use photon_bevy::call::CallJoinRequested;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest, ControlsStatus};
@@ -27,6 +28,7 @@ use photon_bevy::ui::call_bar::{
 };
 use photon_bevy::ui::focus::{FocusPlugin, FocusStop, UiFocus};
 use photon_bevy::ui::keymap::{Keymap, ModifierStyle, Shortcut, key_code};
+use photon_core::call::controls::CameraFailure;
 
 #[derive(Resource, Default)]
 struct Sent(Vec<CallControlRequest>);
@@ -358,6 +360,40 @@ fn a_failed_share_start_is_shown_then_goes() {
         app.update();
     }
     assert_eq!(notice(&app), None, "gone after {NOTICE_FOR:?}");
+}
+
+#[test]
+fn a_camera_that_does_not_start_is_shown_each_time() {
+    let mut app = connected();
+    // Virtual time clamps a frame to 250 ms unless told otherwise.
+    app.world_mut()
+        .resource_mut::<Time<Virtual>>()
+        .set_max_delta(NOTICE_FOR);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(NOTICE_FOR / 2));
+    app.update();
+    let notice = |app: &App| {
+        app.world()
+            .resource::<CallBarNotice>()
+            .text()
+            .map(str::to_owned)
+    };
+    for number in 1..=2 {
+        set_controls(&mut app, |status| {
+            status.camera_failure = Some(CameraFailure {
+                message: MessageId::CameraDidNotStart,
+                number,
+            });
+        });
+        assert_eq!(
+            notice(&app).as_deref(),
+            Some(photon_core::strings::text(MessageId::CameraDidNotStart)),
+            "failure {number}"
+        );
+        for _ in 0..4 {
+            app.update();
+        }
+        assert_eq!(notice(&app), None, "gone after {NOTICE_FOR:?}");
+    }
 }
 
 #[derive(Resource, Default)]

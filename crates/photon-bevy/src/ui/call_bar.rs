@@ -34,7 +34,7 @@
 //! itself never follows the open room: it stays in its own room until it is left.
 //!
 //! [`CallBarPlugin`] also copies the controls' share indicator into [`ShareIndicatorState`], and
-//! keeps a failed share start in [`CallBarNotice`] for [`NOTICE_FOR`].
+//! keeps a failed share or camera start in [`CallBarNotice`] for [`NOTICE_FOR`].
 
 mod fade;
 mod view;
@@ -55,6 +55,7 @@ use crate::frontend::{BevyFrontend, ShownCall};
 use crate::share::indicator::{AudioIndicator, ShareIndicatorState, VideoIndicator};
 use crate::ui::focus::{FocusSet, FocusStop, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
+use photon_core::call::controls::CameraFailure;
 
 pub use view::CallBarViewPlugin;
 
@@ -466,7 +467,7 @@ pub fn join_request(call: &CallVm, room: &RoomOpenState) -> Option<CallJoinReque
     })
 }
 
-/// A failed share start, shown for a moment.
+/// A failed share or camera start, shown for a moment.
 #[derive(Resource, Debug, Default)]
 pub struct CallBarNotice {
     text: Option<String>,
@@ -648,12 +649,21 @@ fn update_notice(
     time: Res<Time>,
     mut notice: ResMut<CallBarNotice>,
     mut seen: Local<Option<String>>,
+    mut seen_camera: Local<Option<CameraFailure>>,
     next: Option<ResMut<crate::redraw::NextFrame>>,
 ) {
-    if controls.is_changed() && *seen != controls.screen_error {
-        seen.clone_from(&controls.screen_error);
-        notice.text.clone_from(&controls.screen_error);
+    let share_changed = *seen != controls.screen_error;
+    let camera_changed = *seen_camera != controls.camera_failure;
+    if controls.is_changed() && (share_changed || camera_changed) {
+        let camera = controls.camera_failure.as_ref();
+        notice.text = if camera_changed {
+            camera.map(|failure| strings::text(failure.message).to_owned())
+        } else {
+            controls.screen_error.clone()
+        };
         notice.remaining = NOTICE_FOR;
+        seen.clone_from(&controls.screen_error);
+        seen_camera.clone_from(&controls.camera_failure);
         return;
     }
     if notice.text.is_none() {
