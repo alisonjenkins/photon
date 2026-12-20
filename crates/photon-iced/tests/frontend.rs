@@ -71,6 +71,7 @@ fn only_the_built_areas_say_so() {
             "call",
             "settings",
             "notifications",
+            "keymap",
             "profile"
         ],
         "the built areas changed"
@@ -80,5 +81,8 @@ fn only_the_built_areas_say_so() {
 #[test]
 fn every_unbuilt_area_says_why() {
     let mut gui = IcedFrontend::new::<photon_core::FakeCore>();
-    assert_eq!(gui.keymap().why(), "this GUI has not built this area yet");
+    assert_eq!(
+        gui.screen_share().why(),
+        "this GUI has not built this area yet"
+    );
 }

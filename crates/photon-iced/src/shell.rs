@@ -16,9 +16,11 @@ use photon_api::capabilities::CanEdit;
 use photon_api::encryption::direct_person;
 use photon_api::events::{Event, EventSink, Surface};
 use photon_api::frontend::{
-    CallView, ComposerView, EncryptionView, NotYetBuilt, ProfileView, Reason, RoomListView,
+    CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, ProfileView, Reason,
+    RoomListView,
     SettingsView, SignInView, TimelineView,
 };
+use photon_api::keymap::Action;
 use photon_api::rooms::{RoomOpenState, RoomsFailure};
 use photon_api::session::{Session, SessionSlot, SignInFailed, SignedIn, SignedOut};
 use photon_api::timeline::TimelineError;
@@ -38,6 +40,7 @@ use crate::mentions::MentionMsg;
 use crate::profile::ProfileMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
+use crate::shortcuts::{Pressed, ShortcutsMsg};
 use crate::sign_in::Field;
 use crate::stage::{StageMsg, VolumeChange};
 use crate::timeline::{TimelineMsg, TimelineRequest};
@@ -123,6 +126,10 @@ pub enum Message {
     CallJoined(Handoff<Result<Call<Joined>, JoinFailed>>),
     /// A leave ended, and the idle call is back.
     CallLeft(Handoff<Call<Idle>>),
+    /// A key went down that a shortcut may use; the keymap says which, if any.
+    Pressed(Pressed),
+    /// Something on the shortcuts card.
+    Shortcuts(ShortcutsMsg),
 }
 
 /// The focus move a key press asks for: Tab goes forward, Shift+Tab back. Any other key, or
@@ -215,6 +222,8 @@ pub struct Shell<C> {
     /// The mention list version the picker last showed.
     shown_mentions: Option<u64>,
     shown_encryption: Option<u64>,
+    /// The keymap version the shortcuts last matched against.
+    shown_keymap: Option<u64>,
     /// The passphrase prompt in front of the restore.
     gate: GateArea,
     shown_vault: Option<u64>,
@@ -343,6 +352,7 @@ impl<C: PhotonCore> Shell<C> {
             shown_profile: None,
             shown_mentions: None,
             shown_encryption: None,
+            shown_keymap: None,
             gate: GateArea::default(),
             shown_vault: None,
             vault: None,
@@ -447,6 +457,11 @@ impl<C: PhotonCore> Shell<C> {
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::CallBar(message) => self.call_bar(message),
+            Message::Pressed(pressed) => self.shortcut(pressed),
+            Message::Shortcuts(message) => {
+                self.gui.shortcuts_area().update(message);
+                Task::none()
+            }
             Message::Share(message) => self.share(message),
             Message::DevicePicker(message) => self.device_picker(message),
             Message::CallJoined(result) => self.call_joined(&result),
@@ -696,7 +711,9 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Close the top card, if one is open.
     fn dismiss_card(&mut self) -> Task<Message> {
-        if self.gui.device_picker_area().is_open() {
+        if self.gui.shortcuts_area().is_open() {
+            self.gui.shortcuts_area().update(ShortcutsMsg::Toggle);
+        } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
@@ -1275,6 +1292,7 @@ impl<C: PhotonCore> Shell<C> {
             Subscription::run(core_wakes),
             iced::keyboard::listen().filter_map(tab_key),
             iced::keyboard::listen().filter_map(cards::escape_key),
+            iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
         ])
     }
 
@@ -1346,6 +1364,7 @@ impl<C: PhotonCore> Shell<C> {
             tracing::debug!(version, "showed call");
         }
         self.show_call_prefs();
+        self.show_keymap();
         let settings = self.core.settings();
         let version = settings.version();
         if self.shown_settings != Some(version) {
@@ -1385,6 +1404,75 @@ impl<C: PhotonCore> Shell<C> {
             self.shown_profile = Some(version);
             tracing::debug!(version, "showed profile card");
         }
+    }
+}
+
+impl<C: PhotonCore> Shell<C> {
+    /// Copy the core's keymap in when it changed: what key presses are matched against.
+    fn show_keymap(&mut self) {
+        let keymap = self.core.keymap();
+        let version = keymap.version();
+        if self.shown_keymap != Some(version) {
+            self.gui.keymap().show_keymap(&keymap.snapshot());
+            self.shown_keymap = Some(version);
+            tracing::debug!(version, "showed keymap");
+        }
+    }
+
+    /// Do what the shortcut `pressed` is bound to. The shortcuts card opens and closes from
+    /// anywhere; the other shortcuts act only while signed in with no card open, as their
+    /// buttons do.
+    fn shortcut(&mut self, pressed: Pressed) -> Task<Message> {
+        let Some(action) = crate::shortcuts::action(self.gui.shortcuts_area().keymap(), pressed)
+        else {
+            return Task::none();
+        };
+        tracing::debug!(?action, "shortcut");
+        if action == Action::ShortcutsHelp {
+            self.gui.shortcuts_area().update(ShortcutsMsg::Toggle);
+            return Task::none();
+        }
+        if !matches!(self.session, Held::SignedIn(_)) || self.gui.has_card() {
+            return Task::none();
+        }
+        self.shortcut_message(action)
+            .map_or_else(Task::none, |message| self.update(message))
+    }
+
+    /// The message a shortcut sends, the same one its button sends, or `None` for one this
+    /// GUI has no control for yet.
+    // Scoped, not crate-wide: a wildcard here would hide a new shortcut from this GUI.
+    #[deny(clippy::wildcard_enum_match_arm)]
+    const fn shortcut_message(&self, action: Action) -> Option<Message> {
+        Some(match action {
+            Action::OpenSettings => Message::Settings(SettingsMsg::Toggle),
+            Action::CreateRoom => Message::Dialog(DialogMsg::OpenCreateRoom),
+            Action::StartChat => Message::Dialog(DialogMsg::OpenStartDm),
+            Action::JoinOrLeaveCall => Message::CallBar(if self.joined.is_some() {
+                CallBarMsg::Leave
+            } else {
+                CallBarMsg::Join
+            }),
+            Action::ToggleMicrophone => Message::CallBar(CallBarMsg::ToggleMicrophone),
+            Action::ToggleCamera => Message::CallBar(CallBarMsg::ToggleCamera),
+            Action::ToggleScreenShare => Message::CallBar(CallBarMsg::ToggleShare),
+            Action::ToggleShareAudio => Message::CallBar(CallBarMsg::NextShareAudio),
+            Action::FollowActiveTab => Message::CallBar(CallBarMsg::ToggleFollowTab),
+            Action::DevicePicker => Message::DevicePicker(DevicePickerMsg::Open),
+            Action::VerifyDevice | Action::Recovery => Message::Encryption(EncryptionMsg::Toggle),
+            Action::ShortcutsHelp
+            | Action::QuickSwitcher
+            | Action::PreviousRoom
+            | Action::NextRoom
+            | Action::PreviousUnreadRoom
+            | Action::NextUnreadRoom
+            | Action::Upload
+            | Action::ToggleObsShare
+            | Action::ToggleRoomList
+            | Action::ToggleWatchChat
+            | Action::SignOut
+            | Action::SaveDiagnostics => return None,
+        })
     }
 }
 

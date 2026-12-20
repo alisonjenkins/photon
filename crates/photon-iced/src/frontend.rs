@@ -10,6 +10,7 @@ use photon_api::frontend::{
     CallView, ComposerView, EncryptionView, KeymapView, NotYetBuilt, NotificationView, ProfileView,
     RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView, Unsupported,
 };
+use photon_api::keymap::Action as KeyAction;
 use photon_api::strings::StringsApi;
 use photon_api::{Frontend, RoomId};
 
@@ -30,6 +31,7 @@ use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
 use crate::share;
 use crate::shell::Message;
+use crate::shortcuts::ShortcutsArea;
 use crate::sign_in::SignInArea;
 use crate::timeline::TimelineArea;
 
@@ -54,7 +56,7 @@ pub struct IcedFrontend {
     notifications: NoticesArea,
     /// The room on screen, whose call presence and Join button the call area shows.
     open_room: Option<RoomId>,
-    keymap: Unbuilt,
+    keymap: ShortcutsArea,
     profile: ProfileArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     mentions: MentionPicker,
@@ -78,7 +80,7 @@ impl IcedFrontend {
             dialogs: DialogsArea::default(),
             devices: DevicePickerArea::default(),
             notifications: NoticesArea,
-            keymap: Unbuilt::default(),
+            keymap: ShortcutsArea::default(),
             profile: ProfileArea::default(),
             mentions: MentionPicker::default(),
             open_room: None,
@@ -173,6 +175,10 @@ impl IcedFrontend {
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
     fn top_card(&self) -> Option<Element<'_, Message>> {
+        // Over every other card: it can open from anywhere.
+        if let Some(card) = self.keymap.card() {
+            return Some(card);
+        }
         if let Some(picker) = self.devices.view(self.call.vm()) {
             return Some(picker);
         }
@@ -186,6 +192,17 @@ impl IcedFrontend {
             .view()
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
+    }
+
+    /// Whether a card is open in front of the window.
+    #[must_use]
+    pub fn has_card(&self) -> bool {
+        self.top_card().is_some()
+    }
+
+    /// The shortcuts card, and the keymap the shell matches key presses against.
+    pub const fn shortcuts_area(&mut self) -> &mut ShortcutsArea {
+        &mut self.keymap
     }
 
     /// The profile card, for the shell to close.
@@ -308,7 +325,7 @@ impl Frontend for IcedFrontend {
     type ScreenShare = Unbuilt;
     type Settings = SettingsArea;
     type Notifications = NoticesArea;
-    type Keymap = Unbuilt;
+    type Keymap = ShortcutsArea;
     type Profile = ProfileArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
@@ -412,8 +429,8 @@ impl Frontend for IcedFrontend {
             | UserAction::ToggleObsShare
             | UserAction::ToggleWatchChat
             | UserAction::SetParticipantVolume
-            | UserAction::SaveDiagnostics
-            | UserAction::ShowShortcuts => WayIn::declined::<NotYetBuilt>(),
+            | UserAction::SaveDiagnostics => WayIn::declined::<NotYetBuilt>(),
+            UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
         }
     }
 }
@@ -458,7 +475,8 @@ mod tests {
                 "SetUpRecovery",
                 "RestoreRecovery",
                 "OpenSettings",
-                "EditSetting"
+                "EditSetting",
+                "ShowShortcuts"
             ]
         );
         assert_eq!(
