@@ -5,8 +5,9 @@ client for a session, and the results are posted. It needs Phases 3 and 5 merged
 from Bevy waits for full parity (Alison, 2026-12-18).
 
 This list is the chat and call part of the acceptance list (spec SC-004), one line per
-parity matrix row that a person can try, plus the SC-005 measurements. Row numbers are the
-parity matrix's. A row still marked **–** in the matrix when the check runs is recorded as
+parity matrix row that a person can try, plus the SC-005 measurements, then the chat and
+call items of the exploratory testing plan (2026-12-03) that the rows do not already cover.
+Row numbers are the parity matrix's. A row still marked **–** in the matrix when the check runs is recorded as
 **not built**, not as a failure.
 
 ## Before the check
@@ -43,11 +44,12 @@ parity matrix's. A row still marked **–** in the matrix when the check runs is
 - [ ] (22) Messages show sender, time and body in a busy room and a quiet one.
 - [ ] (23, 24) Day dividers; joins and room setup notices fold.
 - [ ] (25) A call row shows with Join, and Join joins.
-- [ ] (26) A message sent while offline shows sending, then not sent, then sends on retry.
+- [ ] (26) With networking off, a sent message shows sending, then not sent; it sends on
+      retry once the network is back.
 - [ ] (27, 28) The "New messages" line and count; the room is marked read while reading,
       and not while the window is unfocused.
 - [ ] (29) Scrolling up loads older history and keeps the place.
-- [ ] (30) Who is typing shows when the other side types.
+- [ ] (30) Who is typing shows when the other side types, and clears when they stop.
 - [ ] (32, 33, 35) Mentions are lit; quoted replies show the quoted line; edits show edited.
 - [ ] (34) Reaction chips show counts; pressing one toggles it.
 - [ ] (36) Sender pictures show.
@@ -107,6 +109,72 @@ Take the pid of the release iced (`pgrep -x photon-iced`) and run
       0.5% (utime plus stime ticks over the run, divided by `getconf CLK_TCK` and the
       seconds).
 - [ ] In a call with two remote cameras for 10 minutes: RSS under 300 MB.
+- [ ] For both runs, also note GPU use (`nvtop` or `radeontop`) and, on a laptop, battery
+      draw, beside Bevy's numbers for the same runs.
+
+## Exploratory plan items (2026-12-03)
+
+From the exploratory testing plan's chat and call sections, adapted for iced: "the app" is
+the binary from `scripts/build-iced-release.sh`. Items marked **(with Alison)** need a
+second device or peer, a LiveKit restart or a blocked lk-jwt; run them only with her OK, at
+a time she picks. No item here is run while preparing the check.
+
+### Chat, timeline, UI
+
+- [ ] Alt+Down steps through 10 rooms in order, without a stall.
+- [ ] A draft stays in its room while a thread is open, and the thread's draft stays in the
+      thread.
+- [ ] Up-arrow edit, then switch rooms: the edit is kept or dropped as the composer says,
+      never sent by accident.
+- [ ] Paste a screenshot into a thread; it sends to the thread, not the room.
+- [ ] Pictures load without moving the mouse over them.
+- [ ] Every message action (react, reply, thread, edit, delete, copy link) by keyboard only.
+- [ ] Scroll back 10 pages; note RSS and CPU before and after.
+- [ ] A thread with 50+ replies opens, scrolls and answers.
+- [ ] A picture with a caption: both show; Save puts it in Downloads; Open opens it.
+- [ ] Two rooms with the same name are told apart in the list and the switcher.
+- [ ] Long, emoji-only and right-to-left messages wrap and draw right.
+- [ ] After a network loss, the read receipt still lands once back online.
+
+### Sign-in, tokens, call membership
+
+- [ ] Idle 15 minutes, then join a call: no stale-token failure.
+- [ ] Restart the app: no SSO prompt.
+- [ ] Suspend the PC 30 minutes, resume: sync and calls recover.
+- [ ] kill -9 the app while the room list loads; restart is clean.
+- [ ] Bring a VPN up mid-call; the call carries on or rejoins by itself.
+- [ ] **(with Alison)** A new device of hers joins the same call.
+- [ ] **(with Alison)** A 4-hour call.
+- [ ] **(with Alison)** Block lk-jwt; the app says so and recovers when unblocked.
+- [ ] **(with Alison)** A peer on a different homeserver joins.
+
+### Calls: joining, hearing, seeing
+
+All **(with Alison)**: they need a peer.
+
+- [ ] Join with the peer's camera on, 5 times; picture and sound every time.
+- [ ] The peer leaves and rejoins within about 2 s; the peer reloads.
+- [ ] Leave and rejoin within 5 s, and again after 10 s.
+- [ ] kill -9 the app mid-call, then rejoin.
+- [ ] A peer with a brand-new login joins.
+- [ ] Networking or VPN off for 10 s mid-call.
+- [ ] Restart LiveKit mid-call.
+- [ ] A 1080p share with 3 or more people.
+- [ ] Camera and mute toggles during a rejoin.
+- [ ] Two of her own devices in one call.
+
+### Call encryption and audio devices
+
+All **(with Alison)**: they need a peer, and they make sound.
+
+- [ ] The peer reloads; keys are re-shared and their media comes back.
+- [ ] Three-way call: keys swap when one person leaves and rejoins.
+- [ ] `nmcli networking off`, then on, mid-call.
+- [ ] No output device at all; the app still joins and says so.
+- [ ] Unplug the mic mid-call; plug it back.
+- [ ] Change the default device mid-call; the call follows it.
+- [ ] Toggle mute rapidly; the final state is right on both ends.
+- [ ] Afterwards, check the Loki queries for errors during the run.
 
 ## Results
 
