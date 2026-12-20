@@ -329,6 +329,21 @@ impl PresenceChoice {
             Self::Invisible => "Invisible",
         }
     }
+
+    /// The choice as a picker's button shows it: marked when it is the one chosen.
+    #[must_use]
+    pub const fn picker_label(self, chosen: bool) -> &'static str {
+        match (self, chosen) {
+            (Self::Online, false) => "Online",
+            (Self::Online, true) => "✓ Online",
+            (Self::Away, false) => "Away",
+            (Self::Away, true) => "✓ Away",
+            (Self::DoNotDisturb, false) => "Do not disturb",
+            (Self::DoNotDisturb, true) => "✓ Do not disturb",
+            (Self::Invisible, false) => "Invisible",
+            (Self::Invisible, true) => "✓ Invisible",
+        }
+    }
 }
 
 /// One's own presence as the core holds it.
@@ -350,6 +365,22 @@ impl MyPresenceVm {
     #[must_use]
     pub const fn do_not_disturb(&self) -> bool {
         matches!(self.choice, PresenceChoice::DoNotDisturb)
+    }
+
+    /// The line a presence picker shows under its buttons, if any: why the last change did
+    /// not reach the server, that one is on its way, or that others still see online.
+    #[must_use]
+    pub fn note(&self) -> Option<String> {
+        if let Some(failure) = &self.failure {
+            return Some(format!("Your presence was not sent: {failure}"));
+        }
+        if self.saving {
+            return Some("Sending your presence…".to_owned());
+        }
+        (self.busy_unsupported && self.do_not_disturb()).then(|| {
+            "Your server has no Do Not Disturb, so others see you online. Photon stays quiet."
+                .to_owned()
+        })
     }
 }
 
@@ -470,7 +501,51 @@ mod draft_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::Presence;
+    use super::{MyPresenceVm, Presence, PresenceChoice};
+
+    #[test]
+    fn only_the_chosen_presence_is_marked() {
+        for choice in PresenceChoice::ALL {
+            assert_eq!(choice.picker_label(false), choice.label());
+            assert_eq!(choice.picker_label(true), format!("✓ {}", choice.label()));
+        }
+    }
+
+    #[test]
+    fn the_picker_note_says_what_went_wrong_first() {
+        let busy = MyPresenceVm {
+            choice: PresenceChoice::DoNotDisturb,
+            ..MyPresenceVm::default()
+        };
+        assert_eq!(busy.note(), None);
+        let unsupported = MyPresenceVm {
+            busy_unsupported: true,
+            ..busy
+        };
+        assert!(
+            unsupported
+                .note()
+                .is_some_and(|note| note.contains("no Do Not Disturb"))
+        );
+        let online_anyway = MyPresenceVm {
+            choice: PresenceChoice::Online,
+            ..unsupported.clone()
+        };
+        assert_eq!(online_anyway.note(), None);
+        let saving = MyPresenceVm {
+            saving: true,
+            ..unsupported
+        };
+        assert_eq!(saving.note().as_deref(), Some("Sending your presence…"));
+        let failed = MyPresenceVm {
+            failure: Some("offline".to_owned()),
+            ..saving
+        };
+        assert_eq!(
+            failed.note().as_deref(),
+            Some("Your presence was not sent: offline")
+        );
+    }
 
     #[test]
     fn a_presence_line_is_a_dot_then_its_name() {
