@@ -11,21 +11,12 @@
 use std::collections::HashSet;
 
 use photon_api::RoomId;
+pub use photon_api::navigation::{RailEntry, RailUnread};
 use photon_api::rooms::{RoomKind, RoomRow};
 use photon_api::strings::MessageId;
 
 use crate::room_label::{badge_count, is_unread};
 use crate::strings;
-
-/// One entry of the rail.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum RailEntry {
-    People,
-    #[default]
-    Home,
-    /// A top-level space, by room id.
-    Space(String),
-}
 
 fn children(room: &RoomRow) -> &[RoomId] {
     match &room.kind {
@@ -66,9 +57,8 @@ pub fn rail_entries(rooms: &[RoomRow]) -> Vec<RailEntry> {
     let mut entries = vec![RailEntry::People, RailEntry::Home];
     entries.extend(
         spaces()
-            .map(|space| space.id.as_str())
-            .filter(|id| top.contains(id))
-            .map(|id| RailEntry::Space(id.to_owned())),
+            .filter(|space| top.contains(&space.id.as_str()))
+            .map(|space| RailEntry::Space(space.id.clone())),
     );
     entries
 }
@@ -109,23 +99,12 @@ pub fn visible_rooms<'a>(rooms: &'a [RoomRow], entry: &RailEntry) -> Vec<&'a Roo
                 .collect()
         }
         RailEntry::Space(id) => {
-            let members = reachable(rooms, id);
+            let members = reachable(rooms, id.as_str());
             chats
                 .filter(|room| members.contains(room.id.as_str()))
                 .collect()
         }
     }
-}
-
-/// What a rail icon's badge shows for the rooms one entry holds.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct RailUnread {
-    /// The notifying messages summed, or the mentions summed when that is more.
-    pub count: u32,
-    /// The user is mentioned in at least one room.
-    pub mentioned: bool,
-    /// Something is new in at least one room, notifying or not.
-    pub unread: bool,
 }
 
 /// The unread state over the rooms `entry` shows, for the rail's badge.
@@ -152,8 +131,8 @@ pub fn rail_title(rooms: &[RoomRow], entry: &RailEntry) -> String {
         RailEntry::Home => strings::text(MessageId::RailHome).to_owned(),
         RailEntry::Space(id) => rooms
             .iter()
-            .find(|room| room.id.as_str() == id)
-            .map_or_else(|| id.clone(), |space| space.name.to_string()),
+            .find(|room| &room.id == id)
+            .map_or_else(|| id.to_string(), |space| space.name.to_string()),
     }
 }
 

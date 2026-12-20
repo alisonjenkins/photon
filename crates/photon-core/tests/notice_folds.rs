@@ -1,6 +1,6 @@
 //! Runs of room notices folded under one summary line: the core finds the runs and words
 //! them, and a GUI only keeps which ones the person opened. Pure functions, no port and no GUI.
-#![allow(clippy::indexing_slicing)]
+#![allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 
 use std::collections::HashSet;
 

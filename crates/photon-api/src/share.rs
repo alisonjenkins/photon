@@ -6,12 +6,14 @@
 //! about a share that is not live. A GUI shows both through
 //! [`crate::frontend::ScreenShareView`].
 //!
-//! Neither view-model carries a stream key, a URL or anything built from one: the OBS page
-//! that shows those stays with the platform that serves it.
+//! No view-model carries the stream key. [`ObsEndpointVm`] carries the address OBS streams to
+//! and whether the key exists; the key itself reaches the clipboard through the settings page's
+//! copy action.
 
 use std::sync::Arc;
 
 use crate::calls::{Call, Joined};
+use crate::ids::UserId;
 
 /// Starting and stopping the local share of a joined call, and what it carries.
 ///
@@ -35,6 +37,18 @@ pub trait ShareApi: Sized {
 
     /// Turn "Follow active tab" on or off. Kept across shares.
     fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool);
+
+    /// Show and hear `user`'s share, or stop. A share another person sends is hidden until
+    /// watched; [`crate::calls::CallVm::remote_shares`] says who is sharing and who is watched.
+    fn watch_share(&self, call: &Call<Joined>, user: &UserId, watched: bool);
+}
+
+/// Another person's screen share in the call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteShareVm {
+    pub user: UserId,
+    /// This user chose to watch it; until then nothing of it is shown or played.
+    pub watching: bool,
 }
 
 /// Which picture the local share sends.
@@ -78,6 +92,27 @@ pub struct ShareVm {
     /// The share's audio can be switched to something else with
     /// [`ShareApi::next_share_audio`].
     pub audio_can_change: bool,
+}
+
+/// Where OBS is pointed to share into the call, when the user turned that on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObsEndpointVm {
+    /// The WHIP address to put in OBS's "Server" field.
+    pub server: String,
+    /// Whether the bearer token OBS presents exists yet.
+    pub key: ObsKeyState,
+}
+
+/// The stream key OBS presents as its bearer token, without the key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ObsKeyState {
+    /// Being read or made.
+    Making,
+    Ready,
+    /// There is none; `reason` says why, in words safe to show.
+    Missing {
+        reason: String,
+    },
 }
 
 /// What the user is shown about a share that is not live.

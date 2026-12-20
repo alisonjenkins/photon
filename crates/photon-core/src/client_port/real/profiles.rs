@@ -5,7 +5,10 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
-use elementium_client::{MutualRoomsError, ProfileError, fetch_profile, mutual_rooms};
+use elementium_client::{
+    MutualRoomsError, OwnPresence, PresenceError, ProfileError, SaveProfileError, fetch_profile,
+    mutual_rooms, save_own_profile_field, set_own_presence,
+};
 use serde_json::{Map, Value};
 
 use super::*;
@@ -48,6 +51,45 @@ impl ProfilesPort for RealPort {
                     }
                     MutualRoomsError::Store(_) => ClientPortError::Failed {
                         operation: "Finding rooms in common",
+                        source: cause(&error),
+                    },
+                })
+        })
+    }
+
+    fn save_profile_field(
+        &self,
+        key: &'static str,
+        value: Option<Value>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            save_own_profile_field(&signed_in, key, value)
+                .await
+                .map_err(|error| match error {
+                    SaveProfileError::InvalidValue { .. } | SaveProfileError::Save(_) => {
+                        ClientPortError::Failed {
+                            operation: "Saving your profile",
+                            source: cause(&error),
+                        }
+                    }
+                })
+        })
+    }
+
+    fn set_presence(
+        &self,
+        presence: OwnPresence,
+    ) -> BoxFuture<'static, Result<OwnPresence, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            set_own_presence(&signed_in, presence)
+                .await
+                .map_err(|error| match error {
+                    PresenceError::Set(_) => ClientPortError::Failed {
+                        operation: "Setting your presence",
                         source: cause(&error),
                     },
                 })

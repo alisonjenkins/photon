@@ -8,21 +8,23 @@
 //! area shows it instead: its root, then its replies, with a way back to the room.
 
 use std::collections::HashSet;
+
+use iced::Widget as _;
 use std::sync::Arc;
 
 use iced::widget::{
-    button, column, container, mouse_area, rich_text, row, rule, scrollable, span, text,
+    Column, button, column, container, mouse_area, rich_text, row, rule, scrollable, span, text,
 };
 use iced::{Element, Font, Theme, font};
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionSpan;
-use photon_api::{EventId, UserId};
 use photon_api::frontend::TimelineView;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, folded,
 };
+use photon_api::{EventId, UserId};
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -240,7 +242,7 @@ impl TimelineArea {
             iced::widget::container(card)
                 .padding(16)
                 .style(iced::widget::container::rounded_box)
-                .into(),
+                .boxed(),
         )
     }
 
@@ -255,25 +257,29 @@ impl TimelineArea {
     pub fn view(&self) -> Element<'_, Message> {
         let vm = &self.timeline;
         if vm.room.is_none() {
-            return text("Pick a room.").into();
+            return text("Pick a room.").boxed();
         }
         if self.thread_root().is_some() {
             return self.thread_view();
         }
-        let mut lines = column![].spacing(6);
+        let mut lines = Column::<Element<'_, Message>>::new().spacing(6);
         if vm.loading_older {
-            lines = lines.push(text("Loading older messages…"));
+            lines = lines.push(text("Loading older messages…").boxed());
         } else if vm.older_failed {
-            lines = lines.push(text("Older messages could not be loaded."));
+            lines = lines.push(text("Older messages could not be loaded.").boxed());
         }
         lines = self.push_rows(lines, &vm.rows, &vm.folds, true);
         if !vm.typing.is_empty() {
-            lines = lines.push(text(format!("{} typing…", vm.typing.join(", "))).size(12));
+            lines = lines.push(
+                text(format!("{} typing…", vm.typing.join(", ")))
+                    .size(12)
+                    .boxed(),
+            );
         }
         if let Some(failure) = vm.failure {
-            lines = lines.push(text(failure.to_string()));
+            lines = lines.push(text(failure.to_string()).boxed());
         }
-        scrollable(lines).into()
+        scrollable(lines).boxed()
     }
 
     /// The open thread: a way back, then its root and replies.
@@ -288,24 +294,24 @@ impl TimelineArea {
         ]
         .spacing(6);
         if let Some(failure) = self.thread.failure {
-            lines = lines.push(text(failure.to_string()));
+            lines = lines.push(text(failure.to_string()).boxed());
         } else if self.thread.loading {
-            lines = lines.push(text(LOADING_THREAD));
+            lines = lines.push(text(LOADING_THREAD).boxed());
         }
         // A thread's messages are read and answered; acting on them is the room's (as in Bevy).
         lines = self.push_rows(lines, &self.thread.rows, &[], false);
-        scrollable(lines).into()
+        scrollable(lines).boxed()
     }
 
     /// Add a line for each of `rows`, with `folds` folded unless opened, and action bars
     /// when `acts`.
     fn push_rows<'a>(
         &'a self,
-        mut lines: iced::widget::Column<'a, Message>,
+        mut lines: iced::widget::Column<Element<'a, Message>>,
         rows: &'a [TimelineRow],
         folds: &'a [NoticeFold],
         acts: bool,
-    ) -> iced::widget::Column<'a, Message> {
+    ) -> iced::widget::Column<Element<'a, Message>> {
         let shown = folded(rows, |row| &row.id, folds, |first| {
             self.open_folds.contains(first)
         });
@@ -349,7 +355,7 @@ impl TimelineArea {
         mouse_area(lit)
             .on_enter(Message::Timeline(TimelineMsg::Hover(Arc::clone(id))))
             .on_exit(Message::Timeline(TimelineMsg::Unhover(Arc::clone(id))))
-            .into()
+            .boxed()
     }
 }
 
@@ -367,7 +373,7 @@ fn fold_line(fold: &NoticeFold, open: bool) -> Element<'_, Message> {
         .style(text::secondary);
     container(focusable_button(summary, toggle).style(button::text))
         .padding([0, 16])
-        .into()
+        .boxed()
 }
 
 /// The line that starts a new day: its name between two rules.
@@ -379,12 +385,12 @@ fn day_divider<'a>(day: &str) -> Element<'a, Message> {
     ]
     .spacing(8)
     .align_y(iced::Alignment::Center)
-    .into()
+    .boxed()
 }
 
 /// The tint behind a message that mentions this account.
 fn mention_style(theme: &Theme) -> container::Style {
-    let palette = theme.extended_palette();
+    let palette = theme.palette();
     container::Style {
         background: Some(palette.primary.weak.color.scale_alpha(0.25).into()),
         border: iced::Border {
@@ -470,26 +476,27 @@ impl RowParts for RowLines<'_> {
                 ),
                 text(time.to_owned()).size(12)
             ]
-            .spacing(8),
+            .spacing(8)
+            .boxed(),
         );
     }
 
     fn quote(&mut self, quote: &str) {
-        self.push(text(quote.to_owned()).size(12));
+        self.push(text(quote.to_owned()).size(12).boxed());
     }
 
     fn body(&mut self, body: &str, mentions: &[MentionSpan], _mentions_me: bool) {
         if self.kind != RowKind::Message {
             let time = self.time.as_deref().unwrap_or_default();
             let size = if self.kind == RowKind::Call { 14 } else { 12 };
-            self.push(text(format!("{body}   {time}")).size(size).style(text::secondary));
+            self.push(text(format!("{body}   {time}")).size(size).style(text::secondary).boxed());
             return;
         }
         if self.bar_open {
             self.body = Some(Arc::from(body));
         }
         if mentions.is_empty() {
-            self.push(text(body.to_owned()));
+            self.push(text(body.to_owned()).boxed());
             return;
         }
         // Each mention stands out in bold; the row itself is lit when it is this account.
@@ -501,19 +508,19 @@ impl RowParts for RowLines<'_> {
             .into_iter()
             .map(|(run, mention)| span(run.to_owned()).font_maybe(mention.then_some(bold)))
             .collect();
-        self.push(rich_text(spans));
+        self.push(rich_text(spans).boxed());
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
         let (Attachment::Image { name, .. } | Attachment::File { name, .. }) = attachment;
-        self.push(text(name.to_string()).size(12));
+        self.push(text(name.to_string()).size(12).boxed());
     }
 
     fn reactions(&mut self, chips: &[ReactionChip]) {
         let Some(event) = self.event else {
             // Nothing can act on a local echo yet: its chips are words.
             let labels: Vec<&str> = chips.iter().map(|chip| &*chip.label).collect();
-            self.push(text(labels.join("  ")).size(12));
+            self.push(text(labels.join("  ")).size(12).boxed());
             return;
         };
         let chips = chips.iter().map(|chip| {
@@ -529,24 +536,26 @@ impl RowParts for RowLines<'_> {
             };
             focusable_button(text(chip.label.to_string()).size(12), press)
                 .style(style)
-                .into()
+                .boxed()
         });
-        self.push(row(chips).spacing(4));
+        self.push(row(chips).spacing(4).boxed());
     }
 
     fn thread(&mut self, link: &ThreadLink) {
         let open = Message::Timeline(TimelineMsg::OpenThread(link.root.clone()));
         self.push(
-            focusable_button(text(link.label.to_string()).size(12), open).style(button::text),
+            focusable_button(text(link.label.to_string()).size(12), open)
+                .style(button::text)
+                .boxed(),
         );
     }
 
     fn status(&mut self, status: SendStatus) {
-        self.push(text(status.label()).size(12));
+        self.push(text(status.label()).size(12).boxed());
     }
 
     fn edited(&mut self) {
-        self.push(text("(edited)").size(12));
+        self.push(text("(edited)").size(12).boxed());
     }
 
     fn actions(&mut self, actions: RowActions<'_>) {
@@ -567,20 +576,32 @@ impl RowParts for RowLines<'_> {
                     event: event.clone(),
                     key: Arc::from(key),
                 });
-                bar = bar.push(focusable_button(text(key).size(12), press).style(button::text));
+                bar = bar.push(
+                    focusable_button(text(key).size(12), press)
+                        .style(button::text)
+                        .boxed(),
+                );
             }
             let reply = Message::Timeline(TimelineMsg::Reply {
                 event: event.clone(),
                 sender: self.sender.clone().unwrap_or_else(|| Arc::from("")),
             });
-            bar = bar.push(focusable_button(text("Reply").size(12), reply).style(button::text));
+            bar = bar.push(
+                focusable_button(text("Reply").size(12), reply)
+                    .style(button::text)
+                    .boxed(),
+            );
             if let Some(cap) = actions.edit {
                 let edit = Message::Timeline(TimelineMsg::Edit {
                     event: event.clone(),
                     body: self.body.clone().unwrap_or_else(|| Arc::from("")),
                     cap: *cap,
                 });
-                bar = bar.push(focusable_button(text("Edit").size(12), edit).style(button::text));
+                bar = bar.push(
+                    focusable_button(text("Edit").size(12), edit)
+                        .style(button::text)
+                        .boxed(),
+                );
             }
             if let Some(cap) = actions.redact {
                 let ask = Message::Timeline(TimelineMsg::AskDelete {
@@ -588,10 +609,14 @@ impl RowParts for RowLines<'_> {
                     preview: self.body.clone().unwrap_or_else(|| Arc::from("")),
                     cap: *cap,
                 });
-                bar = bar.push(focusable_button(text("Delete").size(12), ask).style(button::text));
+                bar = bar.push(
+                    focusable_button(text("Delete").size(12), ask)
+                        .style(button::text)
+                        .boxed(),
+                );
             }
         }
-        self.push(bar);
+        self.push(bar.boxed());
     }
 }
 
@@ -649,6 +674,20 @@ mod tests {
         assert!(shows(&area, "Bob: lunch?"), "the quote is not shown");
         assert!(shows(&area, "(edited)"), "the edit mark is not shown");
         assert!(shows(&area, "hello"), "the body is not shown");
+    }
+
+    #[test]
+    fn a_new_day_is_marked_above_its_first_message() {
+        let row = TimelineRow {
+            day: Some(Arc::from("Saturday 19 December")),
+            ..row_with("", false)
+        };
+        let area = area_with(vec![row]);
+
+        assert!(
+            shows(&area, "Saturday 19 December"),
+            "the day separator is not shown"
+        );
     }
 
     fn reacted(event: &str, reactions: &[(&str, bool)]) -> TimelineRow {

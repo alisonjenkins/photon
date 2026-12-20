@@ -10,7 +10,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::session::{BoxFuture, Session, SignedIn};
-use crate::share::{SharePromptVm, ShareVm};
+use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm};
 use crate::{Observable, RoomId, UserId, Volume};
 
 /// How a call tile shows that its person is speaking. Chosen on the calls settings page.
@@ -140,6 +140,32 @@ pub struct MuteVm {
     pub camera_on: bool,
 }
 
+/// One microphone or camera the call can switch to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallDevice {
+    pub id: Arc<str>,
+    pub label: Arc<str>,
+}
+
+/// Which local source a device is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceKind {
+    Microphone,
+    Camera,
+}
+
+/// The devices a call can use and the ones it uses now. `None` is the system default.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DevicesVm {
+    /// Found by the last [`CallApi::list_devices`]; empty until then.
+    pub microphones: Arc<[CallDevice]>,
+    pub cameras: Arc<[CallDevice]>,
+    /// The id of the microphone in use.
+    pub microphone: Option<Arc<str>>,
+    /// The id of the camera in use.
+    pub camera: Option<Arc<str>>,
+}
+
 /// What the core publishes about the call.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CallVm {
@@ -148,10 +174,16 @@ pub struct CallVm {
     pub room: Option<RoomId>,
     pub participants: Arc<[ParticipantRow]>,
     pub mute: MuteVm,
+    pub devices: DevicesVm,
     /// The screen share this device sends; `None` while nothing is shared.
     pub local_share: Option<ShareVm>,
     /// What the user is shown about a share that is not live.
     pub share_prompt: Option<SharePromptVm>,
+    /// Where OBS streams to, while sharing from OBS is turned on; `None` when it is off or
+    /// this platform cannot listen for it. Set apart from the call: it holds outside one.
+    pub obs_endpoint: Option<ObsEndpointVm>,
+    /// The screens other people share now, sorted by user.
+    pub remote_shares: Arc<[RemoteShareVm]>,
 }
 
 /// Typestate: no call is running.
@@ -240,6 +272,13 @@ pub trait CallApi: Sized {
     fn set_microphone_muted(&self, call: &Call<Joined>, muted: bool);
 
     fn set_camera_on(&self, call: &Call<Joined>, on: bool);
+
+    /// Look up the microphones and cameras; they arrive in [`CallVm::devices`].
+    fn list_devices(&self, call: &Call<Joined>);
+
+    /// Switch `kind` to the device with id `device`, or the system default for `None`. The
+    /// choice shows in [`CallVm::devices`] once it took.
+    fn choose_device(&self, call: &Call<Joined>, kind: DeviceKind, device: Option<Arc<str>>);
 
     /// Play `user`'s devices at `volume`.
     fn set_participant_volume(&self, call: &Call<Joined>, user: &UserId, volume: Volume);

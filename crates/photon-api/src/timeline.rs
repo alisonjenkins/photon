@@ -523,9 +523,10 @@ pub enum Folded<'a, R> {
     Fold { fold: &'a NoticeFold, open: bool },
 }
 
-/// `rows` with each of `folds` drawn as its summary, and its rows left out unless `is_open`
-/// says the person opened it. `id` reads a row's id. A fold whose first row is missing, or
-/// that runs past the end, is drawn as plain rows.
+/// `rows` laid out with each of `folds` standing for the rows it holds.
+///
+/// A fold's rows are left out unless `is_open` says the person opened it. `id` reads a row's
+/// id. A fold whose first row is missing, or that runs past the end, is drawn as plain rows.
 pub fn folded<'a, R>(
     rows: &'a [R],
     id: impl Fn(&R) -> &str,
@@ -650,7 +651,9 @@ mod tests {
 
     #[test]
     fn a_fold_keeps_its_summary_out_of_logs() {
-        assert!(!format!("{:?}", fold("s0", 3)).contains("Lace"));
+        let logged = format!("{:?}", fold("s0", 3));
+        assert!(!logged.contains("Lace"), "{logged}");
+        assert!(logged.contains("s0") && logged.contains("len: 3"), "{logged}");
     }
 
     fn row(body: &str) -> TimelineRow {

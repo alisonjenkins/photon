@@ -1,12 +1,11 @@
 //! The app's side of the core's settings pages.
 //!
 //! The core builds every page. Each plugin here, in its own file, gives the core what only
-//! the app knows for one page (the keymap, the telemetry endpoint) or does what the core asks
+//! the app knows for one page (the telemetry endpoint) or does what the core asks
 //! of the app when a row is used (open a panel, apply a choice).
 
 pub mod account;
 pub mod calls;
-pub mod shortcuts;
 pub mod telemetry;
 
 use bevy::prelude::*;
@@ -21,7 +20,6 @@ impl Plugin for SettingsSectionsPlugin {
             account::AccountPagePlugin,
             calls::CallsPagePlugin,
             telemetry::TelemetryPagePlugin,
-            shortcuts::ShortcutsPagePlugin,
         ));
     }
 }

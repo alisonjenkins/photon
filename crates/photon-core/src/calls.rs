@@ -4,16 +4,22 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use elementium_platform::BoxFuture;
 use elementium_platform::share_audio::AudioScope;
+use elementium_types::MediaDevice;
 use futures_channel::mpsc::{self, UnboundedSender};
 use futures_channel::oneshot;
-use photon_api::calls::{CallFailure, CallStatus, CallVm, MuteVm, ParticipantRow};
-use photon_api::share::{SharePromptVm, ShareVm, SharedAudio, SharedVideo};
+use photon_api::calls::{
+    CallDevice, CallFailure, CallStatus, CallVm, DevicesVm, MuteVm, ParticipantRow,
+};
+use photon_api::share::{
+    ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
+};
 use photon_api::{Observable, RoomId, UserId};
 use tracing::Instrument as _;
 
 use crate::call::controls::{CallControlRequest, ControlsStatus};
 use crate::call::indicator::{AudioIndicator, VideoIndicator};
 use crate::call::owner::{CallBuilder, joining};
+use crate::call::remote::RemoteMedia;
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
 use crate::events::Events;
@@ -65,6 +71,9 @@ pub struct CallShared {
     events: Arc<Events>,
     /// The settings page that offers the device picker while a call is held.
     page: Option<Arc<CallsPage>>,
+    /// Where OBS is pointed, as the OBS page last said. Its lock is held across a publish so
+    /// the call's writes and the page's cannot leave an older one on screen.
+    obs: Mutex<Option<ObsEndpointVm>>,
 }
 
 impl std::fmt::Debug for CallShared {
@@ -100,7 +109,21 @@ impl CallShared {
             detail: Mutex::new(DetailSlot::default()),
             events,
             page,
+            obs: Mutex::new(None),
         }
+    }
+
+    /// Tell the call's view model where OBS is pointed, or that sharing from OBS is off.
+    pub fn show_obs(&self, endpoint: Option<ObsEndpointVm>) {
+        let mut obs = lock(&self.obs);
+        if *obs == endpoint {
+            return;
+        }
+        let mut vm = CallVm::clone(&self.vm.snapshot());
+        vm.obs_endpoint.clone_from(&endpoint);
+        *obs = endpoint;
+        self.vm.publish(vm);
+        drop(obs);
     }
 
     /// Give the service what runs a call. The first wiring stays; a later one is ignored,
@@ -126,7 +149,9 @@ impl CallShared {
             CallState::Failed(error) => Some(Err(failure_from(error))),
             _ => None,
         };
-        let vm = vm_of(&detail);
+        let obs = lock(&self.obs);
+        let mut vm = vm_of(&detail);
+        vm.obs_endpoint.clone_from(&obs);
         // A panic elsewhere cannot leave the detail half-written: it is replaced whole.
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         let sound = call_change(&slot.detail.members, &detail.members);
@@ -137,6 +162,7 @@ impl CallShared {
             page.call(&vm);
         }
         self.vm.publish(vm);
+        drop(obs);
         if let Some(sound) = sound {
             self.events.play(sound);
         }
@@ -304,8 +330,42 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             microphone_muted: !detail.controls.microphone_live,
             camera_on: detail.controls.camera_live,
         },
+        devices: devices_of(&detail.controls),
         local_share: share_of(&detail.controls),
         share_prompt: share_prompt_of(&detail.controls),
+        obs_endpoint: None,
+        remote_shares: remote_shares_of(&detail.remote),
+    }
+}
+
+/// The screens other people share, each with whether this user watches it.
+fn remote_shares_of(remote: &RemoteMedia) -> Arc<[RemoteShareVm]> {
+    remote
+        .sharing
+        .iter()
+        .map(|user| RemoteShareVm {
+            user: UserId::new(user.as_str()),
+            watching: remote.is_watching(user),
+        })
+        .collect()
+}
+
+/// The devices the controls found and the ones in use.
+fn devices_of(controls: &ControlsStatus) -> DevicesVm {
+    let listed = |devices: &[MediaDevice]| -> Arc<[CallDevice]> {
+        devices
+            .iter()
+            .map(|device| CallDevice {
+                id: device.id.as_str().into(),
+                label: device.label.as_str().into(),
+            })
+            .collect()
+    };
+    DevicesVm {
+        microphones: listed(&controls.microphones),
+        cameras: listed(&controls.cameras),
+        microphone: controls.microphone_device.as_deref().map(Into::into),
+        camera: controls.camera_device.as_deref().map(Into::into),
     }
 }
 
@@ -756,5 +816,41 @@ mod tests {
 
         assert_eq!(vm.share_prompt, Some(SharePromptVm::StartFailed));
         assert!(!format!("{vm:?}").contains("portal"));
+    }
+
+    fn endpoint() -> ObsEndpointVm {
+        ObsEndpointVm {
+            server: "http://127.0.0.1:8189/whip".to_owned(),
+            key: photon_api::share::ObsKeyState::Ready,
+        }
+    }
+
+    #[test]
+    fn the_obs_endpoint_is_shown_and_survives_the_call_publishing() {
+        let shared = CallShared::new();
+        shared.show_obs(Some(endpoint()));
+        assert_eq!(shared.vm().snapshot().obs_endpoint, Some(endpoint()));
+
+        shared.publish_detail(detail_in("!room:example.org"));
+        let vm = shared.vm().snapshot();
+        assert_eq!(vm.obs_endpoint, Some(endpoint()));
+        assert_eq!(vm.room, Some(RoomId::new("!room:example.org")));
+
+        shared.show_obs(None);
+        assert_eq!(shared.vm().snapshot().obs_endpoint, None);
+        assert_eq!(
+            shared.vm().snapshot().room,
+            Some(RoomId::new("!room:example.org")),
+            "the call is left as it was"
+        );
+    }
+
+    #[test]
+    fn saying_the_same_endpoint_again_publishes_nothing() {
+        let shared = CallShared::new();
+        shared.show_obs(Some(endpoint()));
+        let version = shared.vm().version();
+        shared.show_obs(Some(endpoint()));
+        assert_eq!(shared.vm().version(), version);
     }
 }

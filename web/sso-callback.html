@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photon sign-in</title>
+<style>
+  body { font: 1rem/1.55 system-ui, sans-serif; margin: 2.5rem 1rem; text-align: center; }
+  @media (prefers-color-scheme: dark) { body { background: #101114; color: #ececf1; } }
+</style>
+</head>
+<body>
+<p id="status">Finishing the sign-in…</p>
+<script>
+  // The homeserver sends the sign-in pop-up here. Hand this address (the code and state in its
+  // query) to the Photon page that opened the pop-up, on this origin only, and close. The page
+  // checks the origin and the state itself (elementium-client auth/page_redirect.rs).
+  if (window.opener && !window.opener.closed) {
+    window.opener.postMessage(window.location.href, window.location.origin);
+    window.close();
+  } else {
+    document.getElementById("status").textContent =
+      "This sign-in window lost its Photon page. Close it and sign in again.";
+  }
+</script>
+</body>
+</html>

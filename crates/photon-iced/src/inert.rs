@@ -8,57 +8,53 @@
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
+use iced::advanced::widget::Meta;
 use iced::advanced::widget::operation::Operation;
 use iced::advanced::widget::{Tree, tree};
-use iced::advanced::{Clipboard, Shell, Widget};
+use iced::advanced::{Shell, Widget};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, mouse};
 
 /// `content`, drawn as it is, that no operation, input event or overlay reaches: Tab never
 /// lands in it and no click or key reaches it.
-pub fn inert<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    Element::new(Inert {
-        content: content.into(),
-    })
+pub fn inert<'a, Message: 'a>(content: impl iced::Widget<Message> + 'a) -> Element<'a, Message> {
+    Inert {
+        content: content.boxed(),
+    }
+    ._boxed()
 }
 
 struct Inert<'a, Message> {
     content: Element<'a, Message>,
 }
 
+impl<Message> Meta for Inert<'_, Message> {}
+
 impl<Message> Widget<Message, Theme, Renderer> for Inert<'_, Message> {
     fn tag(&self) -> tree::Tag {
-        self.content.as_widget().tag()
+        self.content.tag()
     }
 
     fn state(&self) -> tree::State {
-        self.content.as_widget().state()
+        self.content.state()
     }
 
-    fn children(&self) -> Vec<Tree> {
-        self.content.as_widget().children()
-    }
-
-    fn diff(&self, tree: &mut Tree) {
-        self.content.as_widget().diff(tree);
+    fn diff(&mut self, tree: &mut Tree) {
+        self.content.diff(tree);
     }
 
     fn size(&self) -> Size<Length> {
-        self.content.as_widget().size()
+        self.content.size()
     }
 
-    fn layout(
-        &mut self,
-        tree: &mut Tree,
-        renderer: &Renderer,
-        limits: &layout::Limits,
-    ) -> layout::Node {
-        self.content.as_widget_mut().layout(tree, renderer, limits)
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) {
+        self.content.layout(tree, renderer, limits);
     }
 
     fn operate(
         &mut self,
         _tree: &mut Tree,
-        _layout: Layout<'_>,
+        _layout: Layout,
+        _viewport: &Rectangle,
         _renderer: &Renderer,
         _operation: &mut dyn Operation,
     ) {
@@ -70,23 +66,21 @@ impl<Message> Widget<Message, Theme, Renderer> for Inert<'_, Message> {
         &mut self,
         tree: &mut Tree,
         event: &Event,
-        layout: Layout<'_>,
+        layout: Layout,
         _cursor: mouse::Cursor,
         renderer: &Renderer,
-        clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
         // Window events only (a redraw, a resize), so widgets keep the look they settle on
         // each frame; no key, click or touch, and the mouse counts as away.
         if matches!(event, Event::Window(_)) {
-            self.content.as_widget_mut().update(
+            self.content.update(
                 tree,
                 event,
                 layout,
                 mouse::Cursor::Unavailable,
                 renderer,
-                clipboard,
                 shell,
                 viewport,
             );
@@ -99,14 +93,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Inert<'_, Message> {
         renderer: &mut Renderer,
         theme: &Theme,
         style: &renderer::Style,
-        layout: Layout<'_>,
+        layout: Layout,
         _cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
         // Drawn as if the mouse were away, so nothing behind the card lights up under it.
         let away = mouse::Cursor::Unavailable;
         self.content
-            .as_widget()
             .draw(tree, renderer, theme, style, layout, away, viewport);
     }
 }

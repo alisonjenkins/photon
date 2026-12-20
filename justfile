@@ -181,8 +181,12 @@ deny:
 # future_not_send and arc_with_non_send_sync are allowed here, not in the source: matrix-sdk's types
 # are !Send on wasm32 where everything runs on the one browser thread, and the platform cfg rule
 # (constitution VI) keeps target cfgs out of the source outside platform.rs.
+# One cargo run per GUI, as each ships as its own wasm binary: built together, Cargo unifies
+# their shared wgpu 30's features, and Bevy's `fragile-send-sync-non-atomic-wasm` makes wgpu
+# ask iced's compositor for a Send + Sync window, which iced does not promise on wasm32.
 web-check:
-    cargo clippy -p photon-bevy -p photon-iced --target wasm32-unknown-unknown -- -D warnings -A clippy::future_not_send -A clippy::arc_with_non_send_sync
+    cargo clippy -p photon-bevy --target wasm32-unknown-unknown -- -D warnings -A clippy::future_not_send -A clippy::arc_with_non_send_sync
+    cargo clippy -p photon-iced --target wasm32-unknown-unknown -- -D warnings -A clippy::future_not_send -A clippy::arc_with_non_send_sync
 
 # Build the browser app into target/web/, ready for any static file server (T152).
 #
@@ -207,7 +211,7 @@ web-build features="":
     # Decided overnight, review: -Os as in the T013 spike, with every wasm feature rustc may
     # emit enabled so wasm-opt does not reject the module.
     wasm-opt -Os --all-features target/web/photon-bevy_bg.wasm -o target/web/photon-bevy_bg.wasm
-    cp web/index.html target/web/
+    cp web/index.html web/sso-callback.html target/web/
     cp "$ELEMENTIUM_WEB_FONTS"/* target/web/assets/fonts/
     chmod -R u+w target/web
     du -h target/web/photon-bevy_bg.wasm target/web/assets/fonts/*

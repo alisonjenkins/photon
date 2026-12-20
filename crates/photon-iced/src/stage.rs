@@ -4,17 +4,21 @@
 //! The choices live in [`Stage`]; [`Stage::update`] hands back the volume the core should play
 //! a person at, so this module never holds a call.
 
+use iced::Widget as _;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use iced::widget::{Space, column, container, row, shader, slider, text};
 use iced::{Element, Length};
-use photon_api::calls::ParticipantRow;
+use photon_api::calls::{ParticipantRow, SpeakingLook};
 use photon_api::frames::{FrameTarget, VideoTrack};
+use photon_api::parts::{TileKind, TileVm};
 use photon_api::{UserId, Volume};
 
 use crate::focusable_button::focusable_button;
 use crate::tile::VideoTile;
+use crate::tile_chrome::{TILE_HEIGHT, TileChrome, fallback_name};
 use crate::video::VideoFrames;
 
 /// With this many videos or more the stage follows whoever speaks, as the Bevy GUI does.
@@ -83,6 +87,7 @@ pub struct Stage {
     pinned: Option<Slot>,
     menu: Option<UserId>,
     levels: HashMap<UserId, Level>,
+    look: SpeakingLook,
     /// Behind a cell because drawing remembers who spoke last.
     last_speaker: RefCell<Option<Slot>>,
 }
@@ -132,7 +137,15 @@ impl Stage {
 
     /// Forget everyone: the call ended, and the next one starts every person at full volume.
     pub fn reset(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            look: self.look,
+            ..Self::default()
+        };
+    }
+
+    /// How a speaking person's tile shows it.
+    pub const fn set_look(&mut self, look: SpeakingLook) {
+        self.look = look;
     }
 
     fn level_mut(&mut self, user: &UserId) -> &mut Level {
@@ -159,6 +172,24 @@ impl Stage {
         let speaker = speaker_slot(slots, people, last.as_ref()).or_else(|| slots.first().cloned());
         last.clone_from(&speaker);
         speaker
+    }
+}
+
+/// The tile for `slot`: a person's name, whether they speak and whether their microphone is off.
+fn tile_vm(slot: &Slot, people: &[ParticipantRow]) -> TileVm {
+    let user = slot.user();
+    let person = people.iter().find(|person| &person.user == user);
+    TileVm {
+        user: user.clone(),
+        name: Arc::from(fallback_name(user)),
+        kind: match slot {
+            Slot::Video(target) if target.track == VideoTrack::Screen => TileKind::Screen,
+            Slot::Video(_) => TileKind::Camera,
+            Slot::Person(_) => TileKind::Avatar,
+        },
+        speaking: person.is_some_and(|person| person.speaking),
+        microphone_muted: person.is_some_and(|person| person.microphone_muted),
+        unsupported: None,
     }
 }
 
@@ -233,7 +264,7 @@ impl Stage {
     ) -> Element<'a, StageMsg> {
         let slots = slots(people, frames.pictures().map(|(target, _)| target));
         if slots.is_empty() {
-            return Space::new().into();
+            return Space::new().boxed();
         }
         let focus = self.shown_focus(&slots, people);
         let tile = |slot: &Slot| self.tile(slot, people, frames);
@@ -243,16 +274,16 @@ impl Stage {
                 .width(Length::FillPortion(1));
             return row![container(tile(&focus)).width(Length::FillPortion(3)), strip]
                 .spacing(8)
-                .into();
+                .boxed();
         }
         let per_row = columns(slots.len());
         column(
             slots
                 .chunks(per_row)
-                .map(|cells| row(cells.iter().map(&tile)).spacing(8).into()),
+                .map(|cells| row(cells.iter().map(&tile)).spacing(8).boxed()),
         )
         .spacing(8)
-        .into()
+        .boxed()
     }
 
     fn tile<'a>(
@@ -261,18 +292,17 @@ impl Stage {
         people: &[ParticipantRow],
         frames: &'a VideoFrames,
     ) -> Element<'a, StageMsg> {
-        let face: Element<'a, StageMsg> = match slot {
-            Slot::Video(target) => frames.picture(target).map_or_else(
-                || text(target.user.as_str().to_owned()).into(),
-                |picture| {
-                    shader(VideoTile::new(target.clone(), picture.clone()))
-                        .width(Length::Fill)
-                        .height(180)
-                        .into()
-                },
-            ),
-            Slot::Person(user) => text(format!("{user}: no video")).into(),
+        let tile = tile_vm(slot, people);
+        let picture: Option<Element<'a, StageMsg>> = match slot {
+            Slot::Video(target) => frames.picture(target).map(|picture| {
+                shader(VideoTile::new(target.clone(), picture.clone()))
+                    .width(Length::Fill)
+                    .height(TILE_HEIGHT)
+                    .boxed()
+            }),
+            Slot::Person(_) => None,
         };
+        let face = TileChrome::of(&tile).into_view(self.look, picture);
         let mut cell = column![focusable_button(face, StageMsg::Focus(slot.clone()))]
             .spacing(4)
             .width(Length::Fill);
@@ -281,13 +311,13 @@ impl Stage {
         if people.iter().any(|person| &person.user == user) {
             cell = cell.push(self.menu(user));
         }
-        cell.into()
+        cell.boxed()
     }
 
     fn menu<'a>(&self, user: &UserId) -> Element<'a, StageMsg> {
         let toggle = focusable_button(text("Volume"), StageMsg::ToggleMenu(user.clone()));
         if self.menu.as_ref() != Some(user) {
-            return toggle.into();
+            return toggle.boxed();
         }
         let (volume, muted) = self.level(user);
         let percent = volume.percent();
@@ -313,7 +343,7 @@ impl Stage {
             mute,
         ]
         .spacing(4)
-        .into()
+        .boxed()
     }
 }
 

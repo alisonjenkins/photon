@@ -450,8 +450,7 @@ const SUMMARY_NAMES: usize = 2;
 pub fn folds(rows: &[TimelineRow]) -> Vec<NoticeFold> {
     let mut folds = Vec::new();
     let mut at = 0;
-    while at < rows.len() {
-        let rest = rows.get(at..).unwrap_or_default();
+    while let Some(rest) = rows.get(at..).filter(|rest| !rest.is_empty()) {
         let length = rest
             .iter()
             .enumerate()
