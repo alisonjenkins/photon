@@ -259,6 +259,12 @@ impl CallShared {
         self.wiring.get().is_some()
     }
 
+    /// Whether [`Self::watch_presence`] gave the service a feed of who is in each call.
+    #[must_use]
+    pub fn watches_presence(&self) -> bool {
+        lock(&self.presence).watcher.is_some()
+    }
+
     /// Replaces what the running call reports, whole, derives the view model from it and
     /// asks the UI for a frame. The one place a call's state is written, so the one place
     /// that hears who came and went and pushes the sound for it.
