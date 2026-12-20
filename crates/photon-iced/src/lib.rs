@@ -29,6 +29,7 @@ pub mod rail;
 pub mod room_list;
 pub mod settings;
 pub mod share;
+pub mod share_window;
 pub mod share_zoom;
 pub mod shell;
 pub mod sign_in;
@@ -40,5 +41,6 @@ pub mod tile_chrome;
 pub mod timeline;
 pub mod vault_gate;
 pub mod video;
+pub mod windows;
 
 pub use frontend::IcedFrontend;

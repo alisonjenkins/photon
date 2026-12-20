@@ -82,6 +82,7 @@ use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
 
 mod members;
+mod pop_out;
 mod refresh;
 mod zoom;
 
@@ -186,6 +187,8 @@ pub enum Message {
         failed: &'static str,
         result: Result<(), TimelineError>,
     },
+    /// A window is gone, closed by us or by the window system.
+    WindowClosed(window::Id),
     /// A zoom key (Ctrl+=, Ctrl+−, Ctrl+0), before the shell knows whether a text field has it.
     ZoomKey(ZoomMsg),
     /// A zoom key no text field has: zoom the watched screen.
@@ -436,7 +439,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Cards(CardsMsg::Dismiss) => self.dismiss_card(),
             Message::CloseMembers => self.members_changed(true),
             Message::CloseProfile => self.profile_changed(true),
-            Message::CloseRequested(id) => close_requested(id),
+            Message::CloseRequested(id) => self.close_requested(id),
             Message::Composer(message) => self.compose(message),
             Message::CoreChanged => self.core_changed(),
             Message::DevicePicker(message) => self.device_picker(message),
@@ -471,6 +474,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SubmitSso => self.submit_sso(),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
+            Message::WindowClosed(id) => self.window_closed(id),
             Message::ZoomKey(step) => zoom_key_pressed(step),
             Message::ZoomWatched(step) => self.zoom_watched(step),
         }
@@ -613,6 +617,7 @@ impl<C: PhotonCore> Shell<C> {
             .collect();
         tasks.push(self.take_events());
         tasks.push(self.follow_invite());
+        tasks.push(self.gui.call_area().close_dead_windows());
         Task::batch(tasks)
     }
 
@@ -626,7 +631,7 @@ impl<C: PhotonCore> Shell<C> {
             tracing::warn!("a leave result was delivered twice");
         }
         self.refresh();
-        Task::none()
+        self.gui.call_area().close_dead_windows()
     }
 
     /// Hold the call a join ended with, joined or handed back idle, and redraw.
@@ -1077,6 +1082,11 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Hand a stage message to the call area, and play any volume it chose.
     fn stage(&mut self, message: StageMsg) -> Task<Message> {
+        match message {
+            StageMsg::PopOut(target) => return self.gui.call_area().pop_out(target),
+            StageMsg::PutBack(target) => return self.gui.call_area().put_back(&target),
+            _ => {}
+        }
         if let Some(change) = self.gui.call_area().stage_update(message) {
             self.apply_volume(&change);
         }
@@ -1260,9 +1270,11 @@ impl<C: PhotonCore> Shell<C> {
     /// is open. The core hands out one refresh at a time and none once the card closes, so
     /// at most one chain runs and it ends with the card.
     fn presence_refresh(&self) -> Task<Message> {
-        self.core.presence_refresh().map_or_else(Task::none, |refresh| {
-            Task::perform(refresh, |()| Message::PresenceRefreshed)
-        })
+        self.core
+            .presence_refresh()
+            .map_or_else(Task::none, |refresh| {
+                Task::perform(refresh, |()| Message::PresenceRefreshed)
+            })
     }
 
     /// Hand `message` to the dialogs, open the one it asks for with its first field focused,
@@ -1416,6 +1428,7 @@ impl<C: PhotonCore> Shell<C> {
             drag,
             iced::keyboard::listen().filter_map(zoom_key),
             window::close_requests().map(Message::CloseRequested),
+            window::close_events().map(Message::WindowClosed),
         ])
     }
 
@@ -1467,12 +1480,6 @@ impl<C: PhotonCore> Shell<C> {
 }
 
 /// Close the window and end the app.
-/// A close request on the main window ends the app, as closing it did before the daemon.
-fn close_requested(id: window::Id) -> Task<Message> {
-    tracing::info!(?id, "a window asked to close");
-    iced::exit()
-}
-
 fn quit() -> Task<Message> {
     tracing::info!("closing the window");
     iced::exit()

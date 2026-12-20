@@ -185,9 +185,9 @@ where
             }
         },
         Shell::update,
-        window_view,
+        Shell::view_of,
     )
-    .title("Photon (iced)")
+    .title(Shell::title)
     .subscription(move |shell| {
         let wakes = shell.subscription();
         match exit_after {
@@ -206,9 +206,4 @@ where
             ExitCode::FAILURE
         }
     }
-}
-
-/// What a window shows. Until a screen can be popped out, every window is the main one.
-fn window_view<C: PhotonCore>(shell: &Shell<C>, _: window::Id) -> iced::Element<'_, Message> {
-    shell.view()
 }
