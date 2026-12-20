@@ -6,6 +6,7 @@ use bevy::ui::UiTargetCamera;
 use bevy::ui_widgets::{Activate, Button};
 use photon_api::profiles::ProfileCardVm;
 
+use super::pictures::{CardAvatar, CardBanner};
 use super::presence::{PresencePicker, show_picker};
 use crate::client_bridge::CloseProfileRequested;
 use crate::frontend::ShownProfile;
@@ -33,6 +34,10 @@ const TITLE_FONT: f32 = 44.0;
 const HEADING_FONT: f32 = 30.0;
 const BODY_FONT: f32 = 28.0;
 const NOTE_FONT: f32 = 24.0;
+/// The side of the person's picture on the card.
+const AVATAR_SIDE: f32 = 160.0;
+/// The tallest a banner is drawn; its width is the card's.
+const BANNER_HEIGHT: f32 = 280.0;
 /// Solid: the card sits over the busy chat, which would otherwise read through it.
 const CARD_FILL: Color = Color::srgb(0.03, 0.05, 0.14);
 /// How many rooms in common the card names before it sums up the rest; more would not fit.
@@ -214,6 +219,31 @@ fn spawn_view(
         .insert(BackgroundColor(CARD_FILL))
         .id();
     commands.entity(root).with_children(|root| {
+        // Both hidden until their picture is ready; see `pictures::show_ready`.
+        root.spawn((
+            rounded(
+                Node {
+                    display: Display::None,
+                    width: percent(100),
+                    max_height: px(BANNER_HEIGHT),
+                    ..default()
+                },
+                18.0,
+            ),
+            CardBanner,
+        ));
+        root.spawn((
+            rounded(
+                Node {
+                    display: Display::None,
+                    width: px(AVATAR_SIDE),
+                    height: px(AVATAR_SIDE),
+                    ..default()
+                },
+                AVATAR_SIDE / 2.0,
+            ),
+            CardAvatar,
+        ));
         root.spawn((
             Node {
                 flex_direction: FlexDirection::Column,
