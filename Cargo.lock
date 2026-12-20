@@ -9301,6 +9301,7 @@ dependencies = [
  "image",
  "js-sys",
  "notify-rust",
+ "open",
  "opentelemetry",
  "opentelemetry-appender-tracing",
  "opentelemetry-otlp",

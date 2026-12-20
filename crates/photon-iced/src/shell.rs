@@ -37,7 +37,9 @@ use photon_api::events::Surface;
 use photon_api::frontend::ComposerView;
 use photon_api::frontend::NotYetBuilt;
 use photon_api::frontend::Reason;
+use photon_api::links::PermalinkFailed;
 use photon_api::navigation::RailEntry;
+use photon_api::navigation::RoomStep;
 use photon_api::profiles::PresenceChoice;
 use photon_api::rooms::RoomsFailure;
 use photon_api::session::Session;
@@ -81,20 +83,27 @@ use crate::sign_in::Field;
 use crate::sign_out::SignOutMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
+use crate::switcher::SwitcherMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::vault_gate::GateArea;
 use crate::vault_gate::GateMsg;
+use photon_native::links::OpenExternal;
 
 mod emoji_picker;
+mod links;
 mod members;
 mod presence;
 mod receipts;
 mod refresh;
 mod shortcuts;
 mod sign_out;
+mod switcher;
 mod zoom;
 
+pub use links::LINK_NOT_OPENED;
+pub use links::LINK_REFUSED;
+pub use links::PERMALINK_FAILED;
 use refresh::Shown;
 use sign_out::SignOutWait;
 use zoom::zoom_key_pressed;
@@ -161,6 +170,8 @@ pub enum Message {
     OpenRoom(RoomId),
     /// The window's size, the room list's handle, or the rooms drawer.
     Panels(PanelMsg),
+    /// The permalink asked for is made, to go on the clipboard, or it could not be.
+    PermalinkMade(Result<Arc<str>, PermalinkFailed>),
     /// A refresh of the open card's presence ended: show it and start the next.
     PresenceRefreshed,
     /// A key went down that a shortcut may use; the keymap says which, if any.
@@ -199,10 +210,14 @@ pub enum Message {
     SignedOut(Handoff<SignedOutAgain>),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
+    /// Open the room a step away from the open one, among the rooms the rail shows.
+    StepRoom(RoomStep),
     /// Send the sign-in form to the core.
     SubmitSignIn,
     /// Sign in through the homeserver's single sign-on, in the user's browser.
     SubmitSso,
+    /// The room switcher card.
+    Switcher(SwitcherMsg),
     /// Something in the timeline.
     Timeline(TimelineMsg),
     /// A reaction or delete asked for ended, done or not; `failed` is the line to show if
@@ -311,6 +326,8 @@ pub struct Shell<C> {
     alerts: Alerts,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
+    /// Opens a link outside Photon; tests swap in one that only records.
+    open_link: Arc<OpenExternal>,
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -425,6 +442,7 @@ impl<C: PhotonCore> Shell<C> {
             receipt_due: None,
             alerts: Alerts::default(),
             notice: None,
+            open_link: Arc::new(photon_native::links::open_external),
         };
         shell.refresh();
         shell
@@ -444,6 +462,13 @@ impl<C: PhotonCore> Shell<C> {
     /// The GUI, as the shell last filled it.
     pub const fn gui(&mut self) -> &mut IcedFrontend {
         &mut self.gui
+    }
+
+    /// Open links outside Photon through `open`, in place of the system browser.
+    #[must_use]
+    pub fn with_link_opener(mut self, open: Arc<OpenExternal>) -> Self {
+        self.open_link = open;
+        self
     }
 
     /// Show notices and play sounds through the platform's `alerts`.
@@ -491,6 +516,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
             Message::Panels(message) => self.panels(message),
+            Message::PermalinkMade(made) => self.permalink_made(made),
             Message::PresenceRefreshed => self.presence_refreshed(),
             Message::Pressed(pressed) => self.shortcut(pressed),
             Message::Profile(message) => self.edit_profile(message),
@@ -510,8 +536,10 @@ impl<C: PhotonCore> Shell<C> {
             Message::SignOut(message) => self.sign_out(message),
             Message::SignedOut(result) => self.signed_out(&result),
             Message::Stage(message) => self.stage(message),
+            Message::StepRoom(step) => self.step_room(step),
             Message::SubmitSignIn => self.submit_sign_in(),
             Message::SubmitSso => self.submit_sso(),
+            Message::Switcher(message) => self.switcher(message),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::WindowFocused(focused) => self.window_focused(focused),
@@ -852,6 +880,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.keymap.update(ShortcutsMsg::Toggle);
         } else if self.gui.sign_out.is_open() {
             return self.sign_out(SignOutMsg::Keep);
+        } else if self.gui.switcher.is_open() {
+            self.gui.switcher.close();
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.dialogs().is_open() {
@@ -1106,6 +1136,10 @@ impl<C: PhotonCore> Shell<C> {
                 tracing::info!("opening a thread");
                 // How it went shows in the core's thread view-model.
                 return Task::future(self.core.open_thread(session, &root)).discard();
+            }
+            Some(TimelineRequest::OpenLink { href }) => return self.open_link(&href),
+            Some(TimelineRequest::CopyPermalink { room, event }) => {
+                return self.copy_permalink(&room, &event);
             }
             Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
             Some(TimelineRequest::LoadOlder) => return self.load_older(),
@@ -1471,6 +1505,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(cards::escape_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             crate::sign_out::deadline(self.sign_out.wait),
+            iced::keyboard::listen().filter_map(crate::switcher::key),
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
             iced::keyboard::listen().filter_map(zoom_key),

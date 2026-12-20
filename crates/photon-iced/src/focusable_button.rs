@@ -13,8 +13,8 @@ use iced::advanced::{Shell, Widget, overlay};
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{Button, button};
 use iced::{
-    Background, Border, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector,
-    mouse, touch,
+    Background, Border, Color, Element, Event, Length, Padding, Rectangle, Renderer, Size, Theme,
+    Vector, mouse, touch,
 };
 
 /// The width of the ring drawn round the button that holds focus.
@@ -44,6 +44,13 @@ impl<'a, Message> FocusableButton<'a, Message> {
     #[must_use]
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.content = self.content.width(width);
+        self
+    }
+
+    /// Leave `padding` between the button's edge and its content.
+    #[must_use]
+    pub fn padding(mut self, padding: impl Into<Padding>) -> Self {
+        self.content = self.content.padding(padding);
         self
     }
 
