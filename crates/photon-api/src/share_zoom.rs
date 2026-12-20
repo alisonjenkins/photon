@@ -281,6 +281,11 @@ mod tests {
             Point::new(now.x - before.x, now.y - before.y),
             Point::new(0.0, PAN_STEP * 0.25)
         ));
+        let sideways = zoomed.panned(Point::new(PAN_STEP, 0.0)).view().centre();
+        assert!(close(
+            Point::new(sideways.x - before.x, sideways.y - before.y),
+            Point::new(PAN_STEP * 0.25, 0.0)
+        ));
         assert_eq!(
             ShareZoom::FIT.panned(Point::ONE),
             ShareZoom::FIT,
@@ -295,6 +300,11 @@ mod tests {
         assert!((two.scale - 2.0).abs() < 1e-4, "{}", two.scale);
         assert!((two.slider() - 1.0 / 3.0).abs() < 1e-4);
         assert!((ShareZoom::FIT.at_slider(1.0).slider() - 1.0).abs() < 1e-6);
+        // The slider sets the scale, whatever the zoom was before.
+        let from_four = ShareZoom::FIT
+            .zoomed(4.0, Point::MIDDLE)
+            .at_slider(1.0 / 3.0);
+        assert!((from_four.scale - 2.0).abs() < 1e-4, "{}", from_four.scale);
     }
 
     #[test]
@@ -321,12 +331,12 @@ mod tests {
         );
         let zoomed = ShareZoom::FIT.zoomed(4.0, middle);
         let start = zoomed.view().centre();
+        // One notch moves a pan step of the view, which is a quarter of the picture at 4x.
+        let step = PAN_STEP * 0.25;
         let up = zoomed.wheel(1.0, middle, (false, false)).view().centre();
-        assert!(up.y < start.y);
-        assert!((up.x - start.x).abs() < 1e-6);
+        assert!(close(up, Point::new(start.x, start.y - step)), "{up:?}");
         let left = zoomed.wheel(1.0, middle, (false, true)).view().centre();
-        assert!(left.x < start.x);
-        assert!((left.y - start.y).abs() < 1e-6);
+        assert!(close(left, Point::new(start.x - step, start.y)), "{left:?}");
     }
 
     #[test]
@@ -338,7 +348,15 @@ mod tests {
 
     #[test]
     fn a_step_in_and_a_step_out_undo_each_other() {
-        let back = ShareZoom::FIT.zoomed_in().zoomed_out();
+        let one_in = ShareZoom::FIT.zoomed_in();
+        assert!((one_in.scale - ZOOM_STEP).abs() < 1e-6, "{}", one_in.scale);
+        let back = one_in.zoomed_out();
         assert!((back.scale - 1.0).abs() < 1e-5);
+        let out_of_four = ShareZoom::FIT.zoomed(4.0, Point::MIDDLE).zoomed_out();
+        assert!(
+            (out_of_four.scale - 4.0 / ZOOM_STEP).abs() < 1e-5,
+            "{}",
+            out_of_four.scale
+        );
     }
 }
