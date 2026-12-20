@@ -12,6 +12,7 @@ pub mod encryption;
 pub mod events;
 pub mod media;
 pub mod mentions;
+pub mod navigation;
 pub mod rooms;
 pub mod session;
 pub mod share;

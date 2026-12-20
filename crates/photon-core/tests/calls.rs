@@ -5,14 +5,20 @@
 
 mod support;
 
-use photon_api::calls::{Call, CallApi, CallFailure, CallStatus, CallVm, Idle, JoinFailed, Joined};
+use std::sync::Arc;
+
+use photon_api::calls::{
+    Call, CallApi, CallFailure, CallStatus, CallVm, DeviceKind, Idle, JoinFailed, Joined,
+};
 use photon_api::contract::calls::{CallSubject, calls_contract};
 use photon_api::contract::share::{ShareSubject, share_contract};
 use photon_api::session::{BoxFuture, Session, SignedIn};
-use photon_api::share::ShareApi;
+use photon_api::share::{RemoteShareVm, ShareApi};
 use photon_api::{Observable, RoomId, UserId, Volume};
 use photon_core::call::state::CallError;
-use photon_core::{FAKE_SHARE_AUDIO, FakeCallCommand, FakeCore, FakePort};
+use photon_core::{
+    FAKE_CAMERAS, FAKE_MICROPHONES, FAKE_SHARE_AUDIO, FakeCallCommand, FakeCore, FakePort,
+};
 use support::{block_on, settle, signed_in_call_core};
 
 struct Fake {
@@ -57,6 +63,14 @@ impl CallApi for Fake {
         self.core.set_camera_on(call, on);
     }
 
+    fn list_devices(&self, call: &Call<Joined>) {
+        self.core.list_devices(call);
+    }
+
+    fn choose_device(&self, call: &Call<Joined>, kind: DeviceKind, device: Option<Arc<str>>) {
+        self.core.choose_device(call, kind, device);
+    }
+
     fn set_participant_volume(&self, call: &Call<Joined>, user: &UserId, volume: Volume) {
         self.core.set_participant_volume(call, user, volume);
     }
@@ -77,6 +91,10 @@ impl ShareApi for Fake {
 
     fn next_share_audio(&self, call: &Call<Joined>) {
         self.core.next_share_audio(call);
+    }
+
+    fn watch_share(&self, call: &Call<Joined>, user: &UserId, watched: bool) {
+        self.core.watch_share(call, user, watched);
     }
 
     fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool) {
@@ -237,4 +255,116 @@ fn a_core_with_no_call_task_wired_refuses_to_join() {
         .expect_err("nothing can run the call");
     assert_eq!(failed.failure, CallFailure::Unavailable);
     assert_eq!(core.call().snapshot().status, CallStatus::Idle);
+}
+
+#[test]
+fn another_persons_share_is_offered_and_watched_only_when_chosen() {
+    let (core, port, session) = signed_in_call_core();
+    let joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!r:example.org")))
+        .expect("the fake call joins");
+    assert!(core.call().snapshot().remote_shares.is_empty());
+
+    port.set_call_sharers(&["@bob:example.org"]);
+    settle();
+    let bob = UserId::new("@bob:example.org");
+    assert_eq!(
+        *core.call().snapshot().remote_shares,
+        [RemoteShareVm {
+            user: bob.clone(),
+            watching: false
+        }]
+    );
+
+    core.watch_share(&joined, &bob, true);
+    settle();
+    assert_eq!(
+        *core.call().snapshot().remote_shares,
+        [RemoteShareVm {
+            user: bob,
+            watching: true
+        }]
+    );
+
+    port.set_call_sharers(&[]);
+    settle();
+    assert!(core.call().snapshot().remote_shares.is_empty());
+    assert_eq!(
+        port.call_commands().last(),
+        Some(&FakeCallCommand::WatchShare {
+            user_id: "@bob:example.org".to_owned(),
+            watched: true
+        })
+    );
+}
+
+#[test]
+fn listing_devices_publishes_them_without_choosing_one() {
+    let [headset, _] = &*FAKE_MICROPHONES;
+    let (core, port, session) = signed_in_call_core();
+    let joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!d:example.org")))
+        .expect("the fake call joins");
+    assert!(core.call().snapshot().devices.microphones.is_empty());
+
+    core.list_devices(&joined);
+    settle();
+
+    let devices = core.call().snapshot().devices.clone();
+    let ids = |list: &[photon_api::calls::CallDevice]| {
+        list.iter().map(|d| d.id.to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(&devices.microphones),
+        FAKE_MICROPHONES
+            .iter()
+            .map(|d| d.id.clone())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        ids(&devices.cameras),
+        FAKE_CAMERAS
+            .iter()
+            .map(|d| d.id.clone())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        devices.microphones.first().map(|d| d.label.to_string()),
+        Some(headset.label.clone())
+    );
+    assert_eq!((devices.microphone, devices.camera), (None, None));
+    let _idle = block_on(core.leave(joined));
+    assert!(port.call_commands().contains(&FakeCallCommand::ListDevices));
+}
+
+#[test]
+fn choosing_a_device_shows_in_the_view_model_and_reaches_the_port() {
+    let [_, desk_mic] = &*FAKE_MICROPHONES;
+    let [_, capture_card] = &*FAKE_CAMERAS;
+    let (core, port, session) = signed_in_call_core();
+    let joined = block_on(core.join(&session, core.idle_call(), RoomId::new("!d:example.org")))
+        .expect("the fake call joins");
+    let mic: Arc<str> = desk_mic.id.as_str().into();
+    let cam: Arc<str> = capture_card.id.as_str().into();
+
+    core.choose_device(&joined, DeviceKind::Microphone, Some(Arc::clone(&mic)));
+    core.choose_device(&joined, DeviceKind::Camera, Some(Arc::clone(&cam)));
+    settle();
+    let devices = core.call().snapshot().devices.clone();
+    assert_eq!(devices.microphone, Some(mic));
+    assert_eq!(devices.camera, Some(cam));
+
+    core.choose_device(&joined, DeviceKind::Microphone, None);
+    settle();
+    assert_eq!(core.call().snapshot().devices.microphone, None);
+    let _idle = block_on(core.leave(joined));
+    assert_eq!(
+        port.call_commands()
+            .into_iter()
+            .filter(|c| !matches!(c, FakeCallCommand::Join { .. } | FakeCallCommand::Leave))
+            .collect::<Vec<_>>(),
+        vec![
+            FakeCallCommand::ChooseMicrophone(Some(desk_mic.id.clone())),
+            FakeCallCommand::ChooseCamera(Some(capture_card.id.clone())),
+            FakeCallCommand::ChooseMicrophone(None),
+        ]
+    );
 }

@@ -76,8 +76,12 @@ impl Obs {
 
 #[cfg(test)]
 mod tests {
+    use elementium_platform::SecretValue;
     use elementium_platform::encoded_share::EncodedShareOpenError;
+    use elementium_platform::fake::FakeSecretStore;
     use photon_api::settings::Edit;
+    use photon_api::share::ObsKeyState;
+    use photon_core::CallShared;
     use photon_core::settings::SettingsService;
 
     use super::*;
@@ -99,9 +103,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_client_and_the_page_share_one_store() {
+        assert!(matches!(share_secrets(None), (None, None)));
+        let (client, page) = share_secrets(Some(Box::new(FakeSecretStore::default())));
+        assert!(client.is_some() && page.is_some(), "both halves hold the store");
+        let (Some(client), Some(page)) = (client, page) else {
+            return;
+        };
+        let set = client
+            .set("session", SecretValue::new(b"kept".to_vec()))
+            .await;
+        assert!(set.is_ok(), "{set:?}");
+        let read = page.get("session").await.map(|value| value.expose().to_vec());
+        assert_eq!(read.ok(), Some(b"kept".to_vec()));
+    }
+
+    #[tokio::test]
     async fn with_no_store_there_is_no_key_and_a_share_asks_for_setup() {
-        let obs = Obs::new(page(), None);
+        let page = page();
+        let calls = Arc::new(CallShared::new());
+        page.use_calls(Arc::clone(&calls));
+        let obs = Obs::new(page, None);
         obs.start(None);
+        assert!(
+            matches!(
+                calls.vm().snapshot().obs_endpoint.as_ref().map(|e| &e.key),
+                Some(ObsKeyState::Missing { .. })
+            ),
+            "starting says there is nowhere to keep a key"
+        );
         assert!(matches!(
             obs.provider().open().await,
             Err(EncodedShareOpenError::NotSetUp)

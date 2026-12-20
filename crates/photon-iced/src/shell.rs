@@ -4,6 +4,7 @@
 //! when one changes. The shell turns that hook into a [`Message::CoreChanged`], copies every
 //! view-model that moved into the [`IcedFrontend`], and `view()` draws what the frontend holds.
 
+use iced::Widget as _;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
@@ -29,11 +30,14 @@ use crate::alerts::Alerts;
 use crate::call_bar::CallBarMsg;
 use crate::cards::{self, CardsMsg};
 use crate::composer::{self, ComposerMsg, Editing, Reply};
+use crate::device_picker::DevicePickerMsg;
 use crate::dialogs::{DialogMsg, NAME_FIELD, Request, USER_FIELD};
 use crate::encryption::{EncryptionMsg, EncryptionRequest};
 use crate::events::{Inbox, SAVE_DIAGNOSTICS_NOT_BUILT, not_built};
 use crate::mentions::MentionMsg;
+use crate::profile::ProfileMsg;
 use crate::settings::SettingsMsg;
+use crate::share::ShareMsg;
 use crate::sign_in::Field;
 use crate::stage::{StageMsg, VolumeChange};
 use crate::timeline::{TimelineMsg, TimelineRequest};
@@ -103,12 +107,18 @@ pub enum Message {
     ProfileFetched,
     /// Close the profile card.
     CloseProfile,
+    /// Something on the profile editor, or a save it started that ended.
+    Profile(ProfileMsg),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
     /// Something in the call bar.
     CallBar(CallBarMsg),
+    /// Something on a share prompt.
+    Share(ShareMsg),
+    /// Something on the device picker.
+    DevicePicker(DevicePickerMsg),
     /// A join ended: the joined call, or the idle one back with the cause.
     CallJoined(Handoff<Result<Call<Joined>, JoinFailed>>),
     /// A leave ended, and the idle call is back.
@@ -189,6 +199,8 @@ pub struct Shell<C> {
     joined: Option<Call<Joined>>,
     /// The call view-model version the GUI last showed.
     shown_call: Option<u64>,
+    /// The call settings version the GUI last showed.
+    shown_prefs: Option<u64>,
     /// The session view-model version the GUI last showed; `None` before the first copy.
     shown_session: Option<u64>,
     /// The room list and rooms view-model versions the GUI last showed.
@@ -321,6 +333,7 @@ impl<C: PhotonCore> Shell<C> {
             gui: IcedFrontend::new::<C>(),
             session,
             shown_call: None,
+            shown_prefs: None,
             shown_session: None,
             shown_rooms: None,
             shown_rows: None,
@@ -434,6 +447,8 @@ impl<C: PhotonCore> Shell<C> {
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::CallBar(message) => self.call_bar(message),
+            Message::Share(message) => self.share(message),
+            Message::DevicePicker(message) => self.device_picker(message),
             Message::CallJoined(result) => self.call_joined(&result),
             Message::CallLeft(result) => self.call_left(&result),
             Message::Settings(message) => {
@@ -455,6 +470,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenProfile(user) => self.open_profile(user),
             Message::ProfileFetched => self.profile_changed(false),
             Message::CloseProfile => self.profile_changed(true),
+            Message::Profile(message) => self.edit_profile(message),
             Message::Stage(message) => self.stage(message),
             Message::FocusNext => iced::widget::operation::focus_next(),
             Message::FocusPrevious => iced::widget::operation::focus_previous(),
@@ -507,6 +523,7 @@ impl<C: PhotonCore> Shell<C> {
     fn call_left(&mut self, result: &Handoff<Call<Idle>>) -> Task<Message> {
         if let Some(call) = result.take() {
             tracing::info!("left the call");
+            self.gui.device_picker_area().set_open(false);
             self.idle = Some(call);
         } else {
             tracing::warn!("a leave result was delivered twice");
@@ -542,6 +559,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
             | CallBarMsg::NextShareAudio
+            | CallBarMsg::ToggleFollowTab
             | CallBarMsg::ToggleObsShare => {}
         }
         let Some(call) = &self.joined else {
@@ -563,6 +581,13 @@ impl<C: PhotonCore> Shell<C> {
                 }
             }
             CallBarMsg::NextShareAudio => self.core.next_share_audio(call),
+            CallBarMsg::ToggleFollowTab => {
+                let on = vm
+                    .local_share
+                    .as_ref()
+                    .is_some_and(|share| share.follow_active_tab);
+                self.core.set_follow_active_tab(call, !on);
+            }
             CallBarMsg::ToggleObsShare => {
                 if crate::call_bar::sharing_stream(&vm) {
                     self.core.stop_share(call);
@@ -573,6 +598,44 @@ impl<C: PhotonCore> Shell<C> {
             CallBarMsg::Join | CallBarMsg::Leave => {}
         }
         Task::none()
+    }
+
+    /// Watch or stop watching a person's share, if this shell is in a call.
+    fn share(&self, message: ShareMsg) -> Task<Message> {
+        let ShareMsg::Watch(user, watched) = message;
+        if let Some(call) = &self.joined {
+            self.core.watch_share(call, &user, watched);
+        } else {
+            tracing::debug!(%user, "watch ignored: not in a call");
+        }
+        Task::none()
+    }
+
+    /// Do what a press on the device picker asks.
+    fn device_picker(&mut self, message: DevicePickerMsg) -> Task<Message> {
+        match message {
+            DevicePickerMsg::Open => self.open_device_picker(),
+            DevicePickerMsg::Close => self.gui.device_picker_area().set_open(false),
+            DevicePickerMsg::Choose(kind, device) => {
+                if let Some(call) = &self.joined {
+                    self.core.choose_device(call, kind, device);
+                } else {
+                    tracing::debug!("device choice ignored: no call is up");
+                }
+            }
+        }
+        Task::none()
+    }
+
+    /// Show the picker and have the core list the devices; with no call up there is nothing
+    /// to pick for.
+    fn open_device_picker(&mut self) {
+        let Some(call) = &self.joined else {
+            tracing::debug!("device picker ignored: no call is up");
+            return;
+        };
+        self.core.list_devices(call);
+        self.gui.device_picker_area().set_open(true);
     }
 
     /// Join the call of the room on screen, if nobody is signed out and no call is held.
@@ -610,12 +673,16 @@ impl<C: PhotonCore> Shell<C> {
             match event {
                 Event::Copy(text) => {
                     tracing::info!(bytes = text.expose().len(), "copying to the clipboard");
-                    tasks.push(iced::clipboard::write(text.expose().to_owned()));
+                    tasks.push(iced::clipboard::write(text.expose().to_owned()).discard());
                 }
                 Event::Open(Surface::Recovery) => {
                     tracing::info!("opening the encryption panel for the recovery key");
                     let request = self.gui.encryption_area().open();
                     tasks.push(self.encryption_call(request));
+                }
+                Event::Open(Surface::DevicePicker) => {
+                    tracing::info!("opening the device picker");
+                    self.open_device_picker();
                 }
                 Event::Open(surface) => {
                     tracing::info!(?surface, "asked for a surface iced does not draw yet");
@@ -637,10 +704,14 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Close the top card, if one is open.
     fn dismiss_card(&mut self) -> Task<Message> {
-        if self.gui.dialogs().is_open() {
+        if self.gui.device_picker_area().is_open() {
+            self.gui.device_picker_area().set_open(false);
+        } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
         } else if self.gui.encryption_area().is_open() {
             let _ = self.gui.encryption_area().update(EncryptionMsg::Toggle);
+        } else if self.gui.profile_area().is_editing() {
+            let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
         } else if self.gui.profile_area().is_open() {
             return self.profile_changed(true);
         } else if self.gui.settings_area().is_open() {
@@ -1029,6 +1100,33 @@ impl<C: PhotonCore> Shell<C> {
         Task::none()
     }
 
+    /// Hand `message` to the profile editor, and save the edits a Save asks for, one after
+    /// another, stopping at the first the core refuses.
+    fn edit_profile(&mut self, message: ProfileMsg) -> Task<Message> {
+        let edits = self.gui.profile_area_mut().update(message);
+        if edits.is_empty() {
+            return Task::none();
+        }
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("profile edit ignored: nobody is signed in");
+            return Task::none();
+        };
+        tracing::info!(fields = edits.len(), "saving profile");
+        let saves: Vec<_> = edits
+            .into_iter()
+            .map(|edit| self.core.save_profile(session, edit))
+            .collect();
+        Task::perform(
+            async move {
+                for save in saves {
+                    save.await?;
+                }
+                Ok(())
+            },
+            |result| Message::Profile(ProfileMsg::Saved(result)),
+        )
+    }
+
     /// Open `user`'s card, from the open room if there is one, and run the fetch that fills it.
     fn open_profile(&mut self, user: UserId) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {
@@ -1163,17 +1261,17 @@ impl<C: PhotonCore> Shell<C> {
     pub fn view(&self) -> Element<'_, Message> {
         let mut lines = column![text("Photon").size(24)].spacing(8).padding(16);
         if let Some(notice) = self.notice {
-            lines = lines.push(text(notice));
+            lines = lines.push(text(notice).boxed());
         }
         // Until the gate opens, the prompt is the whole window.
         if self.guarded.is_some() {
-            return lines.push(self.gate.view()).into();
+            return lines.push(self.gate.view()).boxed();
         }
         lines = lines.push(self.gui.view());
         for area in self.gui.unbuilt() {
-            lines = lines.push(text(format!("{area}: {}", NotYetBuilt::WHY)));
+            lines = lines.push(text(format!("{area}: {}", NotYetBuilt::WHY)).boxed());
         }
-        lines.into()
+        lines.boxed()
     }
 
     /// A message each time the core asks the UI to wake, and one for each Tab press. The room list and timeline need no
@@ -1196,6 +1294,16 @@ impl<C: PhotonCore> Shell<C> {
             self.core.poll_room_list(session);
             self.core.poll_encryption(session);
             self.core.pump();
+        }
+    }
+
+    /// Copy the call settings into the call area when they changed.
+    fn show_call_prefs(&mut self) {
+        let prefs = self.core.call_prefs();
+        let version = prefs.version();
+        if self.shown_prefs != Some(version) {
+            self.gui.call().show_prefs(&prefs.snapshot());
+            self.shown_prefs = Some(version);
         }
     }
 
@@ -1245,6 +1353,7 @@ impl<C: PhotonCore> Shell<C> {
             self.shown_call = Some(version);
             tracing::debug!(version, "showed call");
         }
+        self.show_call_prefs();
         let settings = self.core.settings();
         let version = settings.version();
         if self.shown_settings != Some(version) {

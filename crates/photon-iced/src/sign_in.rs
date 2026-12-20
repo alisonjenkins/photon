@@ -3,8 +3,9 @@
 //! The core's `SessionVm` says where the session stands; the area keeps only that copy and the
 //! text being typed, which no other part of Photon needs until the form is sent.
 
-use iced::Element;
+use iced::Widget as _;
 use iced::widget::{column, text, text_input};
+use iced::{Element, Fit};
 use photon_api::frontend::SignInView;
 use photon_api::session::{Password, PasswordSignIn, SessionState, SessionVm, SsoSignIn};
 
@@ -90,7 +91,7 @@ impl SignInArea {
                 focusable_button("Cancel", Message::CancelSso),
             ]
             .spacing(6)
-            .into();
+            .boxed();
         }
         match &self.session.state {
             SessionState::SignedIn => {
@@ -99,10 +100,10 @@ impl SignInArea {
                     .user
                     .as_ref()
                     .map_or_else(String::new, |user| user.user_id.to_string());
-                text(format!("Signed in as {who}")).into()
+                text(format!("Signed in as {who}")).boxed()
             }
-            SessionState::SigningIn => text("Signing in…").into(),
-            SessionState::SigningOut => text("Signing out…").into(),
+            SessionState::SigningIn => text("Signing in…").boxed(),
+            SessionState::SigningOut => text("Signing out…").boxed(),
             SessionState::SignedOut => self.form(None),
             SessionState::Failed(failure) => self.form(Some(failure.to_string())),
         }
@@ -125,10 +126,10 @@ impl SignInArea {
             focusable_button("Sign in with SSO", Message::SubmitSso),
         ]
         .spacing(6)
-        .max_width(360);
+        .width(Fit.max(360));
         if let Some(failure) = failure {
-            form = form.push(text(failure));
+            form = form.push(text(failure).boxed());
         }
-        form.into()
+        form.boxed()
     }
 }

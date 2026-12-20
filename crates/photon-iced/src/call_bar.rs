@@ -1,11 +1,13 @@
 //! The open room's call presence with its Join button, and the control bar of a call that is up.
 
 use iced::Element;
-use iced::widget::{column, row, text};
+use iced::Widget as _;
+use iced::widget::{Column, row, text};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::rooms::RoomRow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, SharedVideo};
 
+use crate::device_picker::DevicePickerMsg;
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
 
@@ -21,6 +23,8 @@ pub enum CallBarMsg {
     ToggleShare,
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
+    /// Turn "Follow active tab" on or off for the live share.
+    ToggleFollowTab,
     /// Share what OBS streams, or stop that share or the wait for it.
     ToggleObsShare,
 }
@@ -90,9 +94,9 @@ pub fn obs_line(endpoint: &ObsEndpointVm) -> String {
 /// The bar for `call`, with the presence and Join button of `open`, the room on screen.
 #[must_use]
 pub fn view<'a>(call: &CallVm, open: Option<&RoomRow>) -> Element<'a, Message> {
-    let mut bar = column![].spacing(4);
+    let mut bar = Column::<Element<'a, Message>>::new().spacing(4);
     if let Some(line) = open.and_then(presence_line) {
-        bar = bar.push(text(line));
+        bar = bar.push(text(line).boxed());
     }
     if open.is_some() && can_join(&call.status) {
         bar = bar.push(button("Join call", CallBarMsg::Join));
@@ -115,6 +119,10 @@ pub fn view<'a>(call: &CallVm, open: Option<&RoomRow>) -> Element<'a, Message> {
                 },
                 CallBarMsg::ToggleCamera
             ),
+            focusable_button(
+                text("Devices"),
+                Message::DevicePicker(DevicePickerMsg::Open)
+            ),
         ]
         .spacing(8);
         let stream = sharing_stream(call);
@@ -134,7 +142,7 @@ pub fn view<'a>(call: &CallVm, open: Option<&RoomRow>) -> Element<'a, Message> {
         {
             controls = controls.push(button(obs_label(call), CallBarMsg::ToggleObsShare));
             if call.local_share.is_none() {
-                bar = bar.push(text(obs_line(endpoint)));
+                bar = bar.push(text(obs_line(endpoint)).boxed());
             }
         }
         if call
@@ -144,15 +152,24 @@ pub fn view<'a>(call: &CallVm, open: Option<&RoomRow>) -> Element<'a, Message> {
         {
             controls = controls.push(button("Share audio", CallBarMsg::NextShareAudio));
         }
-        bar = bar.push(controls.push(button("Leave", CallBarMsg::Leave)));
+        if let Some(share) = &call.local_share {
+            controls = controls.push(button(
+                if share.follow_active_tab {
+                    "Stop following tab"
+                } else {
+                    "Follow active tab"
+                },
+                CallBarMsg::ToggleFollowTab,
+            ));
+        }
+        bar = bar.push(controls.push(button("Leave", CallBarMsg::Leave)).boxed());
     }
-    bar.into()
+    bar.boxed()
 }
 
 fn button(label: &str, message: CallBarMsg) -> Element<'_, Message> {
-    focusable_button(text(label), Message::CallBar(message)).into()
+    focusable_button(text(label), Message::CallBar(message)).boxed()
 }
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
