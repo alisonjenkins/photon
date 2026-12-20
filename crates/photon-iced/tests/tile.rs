@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use iced::advanced::renderer::Scale;
 use iced::wgpu;
 use iced::widget::shader::{Pipeline, Primitive, Viewport};
 use iced::{Rectangle, Size};
@@ -124,7 +125,7 @@ struct Gpu {
 
 impl Gpu {
     fn new() -> Option<Self> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = pollster_block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::LowPower,
             ..Default::default()
@@ -161,7 +162,7 @@ impl Gpu {
         let primitive = TilePrimitive::new(camera(), Arc::new(picture.clone()));
         let edge = f32::from(u8::try_from(SIDE).expect("small tile"));
         let bounds = Rectangle::new(iced::Point::ORIGIN, Size::new(edge, edge));
-        let viewport = Viewport::with_physical_size(Size::new(SIDE, SIDE), 1.0);
+        let viewport = Viewport::with_physical_size(Size::new(SIDE, SIDE), Scale::default());
         primitive.prepare(&mut pipeline, &self.device, &self.queue, &bounds, &viewport);
 
         let mut encoder = self
@@ -182,6 +183,7 @@ impl Gpu {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             assert!(
                 primitive.draw(&pipeline, &mut pass),
@@ -213,7 +215,10 @@ impl Gpu {
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("wait for the tile to draw");
-        let bytes = read.slice(..).get_mapped_range();
+        let bytes = read
+            .slice(..)
+            .get_mapped_range()
+            .expect("read the mapped read-back buffer");
         let centre = usize::try_from(READ_ROW * (SIDE / 2) + 4 * (SIDE / 2)).expect("small");
         bytes
             .get(centre..)

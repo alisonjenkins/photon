@@ -4,7 +4,8 @@
 //! This module only places finished views. Each area draws itself in its own module, so
 //! a lane that changes one area does not touch the placing.
 
-use iced::widget::{Space, column, container, mouse_area, opaque, row, stack, text};
+use iced::Widget as _;
+use iced::widget::{Row, Space, column, container, mouse_area, opaque, row, stack, text};
 use iced::{Element, Fill, FillPortion};
 
 use crate::focusable_button::focusable_button;
@@ -38,10 +39,10 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         text(toggle_label(placed.rooms)),
         panel(PanelMsg::ToggleRooms),
     )
-    .into();
+    .boxed();
     // The spaces rail goes with the room list, as in Bevy: hidden, above or in the drawer
     // together.
-    let rooms: Element<'_, Message> = row![areas.rail, areas.rooms].spacing(8).width(Fill).into();
+    let rooms: Element<'_, Message> = row![areas.rail, areas.rooms].spacing(8).width(Fill).boxed();
     // Out of a call the call area (its status line and the join button) sits under the
     // composer; while one is held it is the stage, placed beside or above the chat.
     let (stage, foot) = if placed.stage.is_some() {
@@ -55,12 +56,12 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     let (chat, rooms): (Element<'_, Message>, Option<Element<'_, Message>>) = match placed.rooms {
         Rooms::Drawer => {
             let chat = column![areas.timeline, areas.composer]
-                .push(foot)
+                .extend(foot)
                 .spacing(8)
                 .width(Fill)
                 .height(Fill);
             let over = column![toggle, rooms].spacing(8);
-            (stack![chat, drawer(over.into())].into(), None)
+            (stack![chat, drawer(over.boxed())].boxed(), None)
         }
         Rooms::Hidden | Rooms::Away => (
             chat_column([toggle, areas.timeline, areas.composer], foot),
@@ -78,43 +79,43 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         ]
         .spacing(GAP)
         .height(Fill)
-        .into(),
+        .boxed(),
         (Some(Stage::Above), _, _) => column![
             container(stage()).height(FillPortion(STAGE_ABOVE_SHARE)),
             container(chat).height(FillPortion(100 - STAGE_ABOVE_SHARE)),
         ]
         .spacing(GAP)
         .height(Fill)
-        .into(),
+        .boxed(),
         (place, _, rooms) => {
-            let mut line = row![].height(Fill);
+            let mut line = Row::<Element<'_, Message>>::new().height(Fill);
             if let (Some(rooms), Rooms::Column(width)) = (rooms, placed.rooms) {
                 line = line
-                    .push(container(rooms).width(width).height(Fill))
+                    .push(container(rooms).width(width).height(Fill).boxed())
                     .push(handle(Divider::Rooms));
             }
             match (place, placed.chat_handle()) {
                 (Some(Stage::Beside { .. }), Some(chat_width)) => line
-                    .push(container(stage()).width(Fill).height(Fill))
+                    .push(container(stage()).width(Fill).height(Fill).boxed())
                     .push(handle(Divider::Chat))
-                    .push(container(chat).width(chat_width).height(Fill)),
+                    .push(container(chat).width(chat_width).height(Fill).boxed()),
                 (Some(Stage::Beside { chat_width }), None) => line
-                    .push(container(stage()).width(Fill).height(Fill))
-                    .push(Space::new().width(GAP))
-                    .push(container(chat).width(chat_width).height(Fill)),
+                    .push(container(stage()).width(Fill).height(Fill).boxed())
+                    .push(Space::new().width(GAP).boxed())
+                    .push(container(chat).width(chat_width).height(Fill).boxed()),
                 _ => line.push(chat),
             }
-            .into()
+            .boxed()
         }
     };
     column![areas.banner, areas.sign_in, body, areas.settings]
         .spacing(8)
-        .into()
+        .boxed()
 }
 
 /// `element`, or nothing where there is none.
 fn or_space(element: Option<Element<'_, Message>>) -> Element<'_, Message> {
-    element.unwrap_or_else(|| Space::new().into())
+    element.unwrap_or_else(|| Space::new().boxed())
 }
 
 /// The chat: the room list's button over the timeline and the composer, and under them the
@@ -124,11 +125,11 @@ fn chat_column<'a>(
     foot: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     iced::widget::Column::with_children(parts)
-        .push(foot)
+        .extend(foot)
         .spacing(8)
         .width(Fill)
         .height(Fill)
-        .into()
+        .boxed()
 }
 
 /// The room list over the chat, taking its clicks.
@@ -140,6 +141,7 @@ fn drawer(rooms: Element<'_, Message>) -> Element<'_, Message> {
             .padding(8)
             .style(container::bordered_box),
     )
+    .boxed()
 }
 
 /// The gap that drags the panel beside it.
@@ -147,7 +149,7 @@ fn handle<'a>(divider: Divider) -> Element<'a, Message> {
     mouse_area(Space::new().width(GAP).height(Fill))
         .on_press(panel(PanelMsg::Grab(divider)))
         .interaction(iced::mouse::Interaction::ResizingHorizontally)
-        .into()
+        .boxed()
 }
 
 const fn panel(message: PanelMsg) -> Message {
