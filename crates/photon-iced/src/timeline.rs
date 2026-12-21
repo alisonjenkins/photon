@@ -22,6 +22,7 @@ use iced::widget::{
     Column, button, column, container, image, mouse_area, rich_text, row, rule, scrollable, span,
     stack, text,
 };
+use iced::widget::sensor;
 use iced::{Element, Font, Rectangle, Size, Theme, Vector, font};
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionSpan;
@@ -88,7 +89,7 @@ pub enum TimelineMsg {
     PickEmoji(EventId),
     /// Go back from the open thread to the room.
     CloseThread,
-    /// Load the room's older history: its button, or the timeline scrolled to its top.
+    /// Load the room's older history: the timeline is scrolled near its top, or Try again.
     LoadOlder,
     /// The timeline scrolled with the "New messages" line in it: see where the line is now.
     PlaceLine,
@@ -150,16 +151,17 @@ pub enum TimelineRequest {
     JumpToLine,
 }
 
-/// The label of the button that loads the room's older history.
-pub const LOAD_OLDER: &str = "Load older messages";
-/// The line while older history is on its way.
+/// The line above the oldest row shown, while the room has older history.
 pub const LOADING_OLDER: &str = "Loading older messages…";
-/// The line when older history could not be loaded; [`LOAD_OLDER`] tries again.
+/// The line when older history could not be loaded; [`RETRY_OLDER`] tries again.
 pub const OLDER_FAILED: &str = "Older messages could not be loaded.";
+/// The label of the button that asks again for older history that could not be loaded.
+pub const RETRY_OLDER: &str = "Try again";
 /// The words on the line above the first message not yet read.
 pub const NEW_MESSAGES: &str = "New messages";
-/// How near the top of the timeline, in pixels, a scroll asks for older history.
-const NEAR_TOP: f32 = 1.0;
+/// How far above the view, in pixels, the oldest row may be before older history loads: far
+/// enough that a page is usually in before the person scrolls to it.
+const LOAD_AHEAD: f32 = 600.0;
 
 /// The id of the "New messages" line, which [`line_spot`] looks for.
 #[must_use]
@@ -201,11 +203,14 @@ pub struct TimelineArea {
     open_folds: HashSet<Arc<str>>,
     /// The "New messages" line is scrolled out of view above, so the pill shows.
     line_above: bool,
+    /// Counts the timelines shown, so each one still near its top asks for older history.
+    shown: u64,
 }
 
 impl TimelineView for TimelineArea {
     fn show_timeline(&mut self, timeline: &TimelineVm) {
         self.timeline.clone_from(timeline);
+        self.shown = self.shown.wrapping_add(1);
     }
 }
 
@@ -278,8 +283,8 @@ impl TimelineArea {
             }
             TimelineMsg::LoadOlder => {
                 let vm = &self.timeline;
-                let more = vm.room.is_some() && !vm.at_start && !vm.loading_older;
-                return more.then_some(TimelineRequest::LoadOlder);
+                let ask = vm.wants_older() || vm.older_failed;
+                return ask.then_some(TimelineRequest::LoadOlder);
             }
             TimelineMsg::PlaceLine => {
                 return self.has_line().then_some(TimelineRequest::PlaceLine);
@@ -417,18 +422,8 @@ impl TimelineArea {
                 .boxed(),
             )
             .spacing(4);
-        if vm.loading_older {
-            lines = lines.push(text(LOADING_OLDER).boxed());
-        } else if !vm.at_start {
-            if vm.older_failed {
-                lines = lines.push(text(OLDER_FAILED).boxed());
-            }
-            let load = Message::Timeline(TimelineMsg::LoadOlder);
-            lines = lines.push(
-                focusable_button(text(LOAD_OLDER).size(look::size::SMALL), load)
-                    .style(look::ghost)
-                    .boxed(),
-            );
+        if let Some(line) = self.older_line() {
+            lines = lines.push(line);
         }
         lines = self.push_rows(lines, &vm.rows, &vm.folds, true, look);
         if !vm.typing.is_empty() {
@@ -449,19 +444,43 @@ impl TimelineArea {
             // The timeline takes the card's height, so the composer stays at its foot.
             .height(iced::Length::Fill)
             .anchor_bottom()
-            .on_scroll(move |scroll| {
-                if near_top(scroll.viewport.distance_to_end().y) {
-                    scrollable::Action::Custom(Message::Timeline(TimelineMsg::LoadOlder))
-                } else if has_line {
-                    scrollable::Action::Custom(Message::Timeline(TimelineMsg::PlaceLine))
-                } else {
-                    scrollable::Action::None
-                }
-            });
+            .on_scroll(move |_| has_line.then_some(Message::Timeline(TimelineMsg::PlaceLine)));
         match self.pill() {
             Some(words) => stack![rows.boxed(), new_messages_pill_button(words)].boxed(),
             None => rows.boxed(),
         }
+    }
+
+    /// The line above the oldest row: older history is on its way, or could not be loaded.
+    /// `None` at the start of the room. Coming within [`LOAD_AHEAD`] of the view, it asks for
+    /// the next page; a room too short to scroll shows it, so fills up by itself.
+    fn older_line(&self) -> Option<Element<'_, Message>> {
+        let vm = &self.timeline;
+        if vm.at_start {
+            return None;
+        }
+        let words = |words| text(words).size(look::size::SMALL).color(look::TEXT_3);
+        let load = || Message::Timeline(TimelineMsg::LoadOlder);
+        let line = if vm.older_failed {
+            row![
+                words(OLDER_FAILED),
+                focusable_button(text(RETRY_OLDER).size(look::size::SMALL), load())
+                    .style(look::ghost)
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center)
+            .boxed()
+        } else if vm.wants_older() {
+            // A new key asks again, so a page that did not fill the view brings the next.
+            sensor(words(LOADING_OLDER))
+                .key(self.shown)
+                .anticipate(LOAD_AHEAD)
+                .on_show(move |_| load())
+                .boxed()
+        } else {
+            words(LOADING_OLDER).boxed()
+        };
+        Some(container(line).center_x(iced::Length::Fill).boxed())
     }
 
     /// The open thread: a way back, then its root and replies.
@@ -609,12 +628,6 @@ pub const FOLD_CLOSED: &str = "▸";
 pub const FOLD_OPEN: &str = "▾";
 
 /// A fold's summary, which opens or closes it.
-/// Whether a scroll `from_top` pixels below the top of the history reaches for older
-/// messages.
-fn near_top(from_top: f32) -> bool {
-    from_top < NEAR_TOP
-}
-
 fn fold_line(fold: &NoticeFold, open: bool) -> Element<'_, Message> {
     let mark = if open { FOLD_OPEN } else { FOLD_CLOSED };
     let toggle = Message::Timeline(TimelineMsg::ToggleFold(Arc::clone(&fold.first)));
@@ -1384,13 +1397,114 @@ mod tests {
         assert_eq!(TimelineArea::default().update(ask), None, "no room open");
     }
 
+    type Ui<'a> = iced_test::Simulator<'a, Message>;
+
+    /// `area` in a window `height` pixels tall, drawn once.
+    fn drawn<'a>(area: &'a TimelineArea, pictures: &'a Pictures, height: f32) -> Ui<'a> {
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            Size::new(600.0, height),
+            area.view(pictures, say),
+        );
+        ui.draw(&Theme::Light);
+        ui
+    }
+
+    /// How often `ui` has asked for older history since it was last looked at.
+    fn asked(ui: &mut Ui<'_>) -> usize {
+        ui.drain()
+            .filter(|message| matches!(message, Message::Timeline(TimelineMsg::LoadOlder)))
+            .count()
+    }
+
+    /// How often `area` asks for older history by itself in a window `height` pixels tall.
+    fn asks(area: &TimelineArea, height: f32) -> usize {
+        let pictures = Pictures::default();
+        let mut ui = drawn(area, &pictures, height);
+        ui.draw(&Theme::Light);
+        asked(&mut ui)
+    }
+
+    /// An open room with older history and messages `rows`, each saying its number.
+    fn numbered(rows: std::ops::Range<usize>) -> TimelineArea {
+        let mut area = opened(false, false);
+        let mut vm = area.timeline.clone();
+        vm.rows = rows
+            .map(|at| TimelineRow {
+                id: Arc::from(format!("r{at}")),
+                event_id: Some(EventId::new(format!("$e{at}"))),
+                quote: None,
+                body: format!("message {at}").into(),
+                ..row_with("", false)
+            })
+            .collect();
+        area.show_timeline(&vm);
+        area
+    }
+
+    fn wheel_up(ui: &mut Ui<'_>, pixels: f32) {
+        ui.point_at(iced::Point::new(300.0, 150.0));
+        ui.scroll(iced::mouse::ScrollDelta::Pixels { x: 0.0, y: pixels });
+        ui.draw(&Theme::Light);
+    }
+
     #[test]
-    fn the_load_older_button_shows_until_the_start_and_the_wait_while_loading() {
-        assert!(shows(&opened(false, false), LOAD_OLDER));
-        assert!(!shows(&opened(true, false), LOAD_OLDER), "a button past the start");
-        let loading = opened(false, true);
-        assert!(shows(&loading, LOADING_OLDER));
-        assert!(!shows(&loading, LOAD_OLDER), "a button while loading");
+    fn a_room_too_short_to_scroll_asks_for_older_history_by_itself() {
+        assert_eq!(asks(&numbered(0..1), 900.0), 1);
+        assert_eq!(asks(&opened(false, true), 900.0), 0, "asked while loading");
+        assert_eq!(asks(&opened(true, false), 900.0), 0, "asked past the start");
+    }
+
+    #[test]
+    fn a_scroll_near_the_top_asks_for_older_history_once() {
+        let area = numbered(0..100);
+        let pictures = Pictures::default();
+        let mut ui = drawn(&area, &pictures, 300.0);
+        assert_eq!(asked(&mut ui), 0, "asked at the newest message");
+        wheel_up(&mut ui, 100.0);
+        assert_eq!(asked(&mut ui), 0, "asked far from the top");
+        wheel_up(&mut ui, 100_000.0);
+        wheel_up(&mut ui, 10.0);
+        assert_eq!(asked(&mut ui), 1);
+    }
+
+    #[test]
+    fn a_page_that_leaves_the_view_near_the_top_brings_the_next() {
+        let pictures = Pictures::default();
+        let first = numbered(1..2);
+        let mut second = numbered(1..2);
+        // The next timeline shown, as after a page with nothing to show.
+        second.shown = first.shown.wrapping_add(1);
+        let mut ui = drawn(&first, &pictures, 900.0);
+        ui.draw(&Theme::Light);
+        assert_eq!(asked(&mut ui), 1);
+        let mut ui = ui.rebuild(second.view(&pictures, say));
+        ui.draw(&Theme::Light);
+        assert_eq!(asked(&mut ui), 1, "stopped with the view not filled");
+    }
+
+    #[test]
+    fn older_messages_leave_the_ones_in_view_where_they_were() {
+        let pictures = Pictures::default();
+        let before = numbered(50..100);
+        let after = numbered(0..100);
+        let mut ui = drawn(&before, &pictures, 300.0);
+        wheel_up(&mut ui, 100_000.0);
+        let place = |ui: &mut Ui<'_>| ui.find("message 51").ok()?.visible_bounds();
+        let was = place(&mut ui);
+        assert!(was.is_some(), "the message is not drawn");
+        let mut ui = ui.rebuild(after.view(&pictures, say));
+        ui.draw(&Theme::Light);
+        assert_eq!(place(&mut ui), was, "the view jumped");
+        assert_eq!(asked(&mut ui), 1, "only the scroll before the page asked");
+    }
+
+    #[test]
+    fn the_loading_line_shows_until_the_start_of_the_room() {
+        assert!(shows(&opened(false, false), LOADING_OLDER));
+        assert!(shows(&opened(false, true), LOADING_OLDER));
+        assert!(!shows(&opened(true, false), LOADING_OLDER), "loading past the start");
+        assert!(!shows(&opened(false, false), RETRY_OLDER), "a button with no failure");
     }
 
     #[test]
@@ -1400,7 +1514,14 @@ mod tests {
         vm.older_failed = true;
         area.show_timeline(&vm);
         assert!(shows(&area, OLDER_FAILED));
-        assert!(shows(&area, LOAD_OLDER), "no way to try again");
+        assert!(shows(&area, RETRY_OLDER), "no way to try again");
+        assert!(!shows(&area, LOADING_OLDER), "loading after it failed");
+        assert_eq!(asks(&area, 300.0), 0, "asked again with nobody asking");
+        assert_eq!(
+            area.update(TimelineMsg::LoadOlder),
+            Some(TimelineRequest::LoadOlder),
+            "Try again did nothing"
+        );
     }
 
     #[test]
@@ -1433,14 +1554,6 @@ mod tests {
         vm.new_messages_line = Some(EventId::new("$s0"));
         area.show_timeline(&vm);
         assert!(shows(&area, NEW_MESSAGES), "no line above the fold it starts");
-    }
-
-    #[test]
-    fn only_the_very_top_of_the_history_loads_older_messages() {
-        assert!(near_top(0.0));
-        assert!(near_top(NEAR_TOP / 2.0));
-        assert!(!near_top(NEAR_TOP), "at the threshold");
-        assert!(!near_top(200.0), "well below the top");
     }
 
     /// An open room of `count` messages whose "New messages" line sits above message `line`,

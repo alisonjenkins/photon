@@ -612,7 +612,7 @@ impl Frontend for IcedFrontend {
             UserAction::Delete => control("timeline.delete"),
             // A message's "N replies", which opens its thread.
             UserAction::OpenThread => control("timeline.thread"),
-            // The button above the rows, or a scroll to the top of the timeline.
+            // A scroll near the top of the timeline, or Try again when that failed.
             UserAction::LoadOlder => control("timeline.load_older"),
             // Copy link in the message's action bar.
             UserAction::CopyPermalink => control("timeline.copy_link"),

@@ -500,6 +500,15 @@ pub struct TimelineVm {
     pub folds: Arc<[NoticeFold]>,
 }
 
+impl TimelineVm {
+    /// Whether a GUI showing the oldest row, or near it, should ask for older history with no
+    /// word from the person. After a failure it is theirs to ask again.
+    #[must_use]
+    pub const fn wants_older(&self) -> bool {
+        self.room.is_some() && !self.at_start && !self.loading_older && !self.older_failed
+    }
+}
+
 /// A run of room notices, all on one day, that a GUI shows as one summary line, such as
 /// "Lace joined, rodji left and 3 more", until the person opens it.
 #[derive(Clone, PartialEq, Eq)]
@@ -743,6 +752,23 @@ mod tests {
         assert!(RowKind::Created.is_state());
         assert!(!RowKind::Message.is_state());
         assert!(!RowKind::Call.is_state());
+    }
+
+    #[test]
+    fn older_history_is_wanted_only_when_a_load_could_bring_more() {
+        let open = TimelineVm {
+            room: Some(RoomId::new("!r:example.org")),
+            ..TimelineVm::default()
+        };
+        assert!(open.wants_older());
+        assert!(!TimelineVm::default().wants_older(), "no room is open");
+        for (vm, why) in [
+            (TimelineVm { at_start: true, ..open.clone() }, "at the start"),
+            (TimelineVm { loading_older: true, ..open.clone() }, "already loading"),
+            (TimelineVm { older_failed: true, ..open }, "after a failure"),
+        ] {
+            assert!(!vm.wants_older(), "{why}");
+        }
     }
 
     #[test]

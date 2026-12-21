@@ -1,35 +1,44 @@
-//! The open room's history and read state: older messages load from the top, the "New
+//! The open room's history and read state: older messages load by themselves, the "New
 //! messages" line sits above the first message not yet read, and the room is marked read
 //! while the window has focus.
 
 mod support;
 
 use photon_iced::shell::Message;
-use photon_iced::timeline::{LOAD_OLDER, NEW_MESSAGES};
-use support::{click, client, message_from_bob, room, send, settle_shows, shell, shows};
+use photon_iced::timeline::{LOADING_OLDER, NEW_MESSAGES};
+use support::{click, client, draw, message_from_bob, room, send, shell, shows};
 
 const GENERAL: &str = "!general:example.org";
 
 #[test]
-fn older_messages_load_from_the_button_above_the_rows() {
+fn older_messages_load_by_themselves_until_the_start_of_the_room() {
     let client = client()
         .with_room(
             room(GENERAL, "General"),
             vec![message_from_bob("m2", "latest")],
         )
-        .with_history(GENERAL, vec![message_from_bob("m1", "long ago")]);
+        .with_history(
+            GENERAL,
+            (0..5)
+                .map(|at| message_from_bob(&format!("o{at}"), &format!("long ago {at}")))
+                .collect(),
+        );
     let mut shell = shell(client);
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
     click(&mut shell, "General");
     send(&mut shell, Message::CoreChanged);
     assert!(
-        !shows(&shell, "long ago"),
+        !shows(&shell, "long ago 4"),
         "older history showed before it was asked for"
     );
 
-    click(&mut shell, LOAD_OLDER);
-    settle_shows(&mut shell, "long ago");
+    // The fake's pages hold two messages, so the first does not reach the oldest.
+    for _ in 0..3 {
+        draw(&mut shell);
+    }
+    assert!(shows(&shell, "long ago 0"), "the oldest message did not load");
+    assert!(!shows(&shell, LOADING_OLDER), "still loading at the start");
     assert!(shows(&shell, "latest"), "the newer message went away");
 }
 
