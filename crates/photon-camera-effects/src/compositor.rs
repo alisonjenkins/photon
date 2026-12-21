@@ -1,9 +1,9 @@
 //! Putting a new background behind the person, on the CPU (spec 020 T072).
 
-use photon_types::media::I420Frame;
 use photon_api::camera_effects::{BlurStrength, Rgb};
+use photon_types::media::I420Frame;
 
-use crate::grid::{Grid, Plane, Resampler, Taps, byte, lerp, real};
+use crate::grid::{Grid, Plane, Resampler, Taps, byte, halve_into, real};
 use crate::guided::full_size_alpha;
 use crate::mask::Mask;
 
@@ -26,6 +26,8 @@ pub struct CpuCompositor {
     alpha: Vec<u8>,
     /// The same at the chroma planes' size.
     chroma_alpha: Vec<u8>,
+    /// One row of the background, as bytes.
+    behind: Vec<u8>,
 }
 
 impl CpuCompositor {
@@ -44,7 +46,7 @@ impl CpuCompositor {
             height: sizes.luma.1,
             stride: sizes.luma.0,
         };
-        Grid::area(alpha, sizes.chroma.0, sizes.chroma.1).bytes_into(&mut self.chroma_alpha);
+        halve_into(alpha, &mut self.chroma_alpha);
         let chroma_alpha = Plane {
             bytes: &self.chroma_alpha,
             width: sizes.chroma.0,
@@ -61,9 +63,7 @@ impl CpuCompositor {
         for (bytes, stride, alpha, which) in planes {
             let size = (alpha.width, alpha.height);
             let mut fill = match background {
-                Background::Colour(rgb) => {
-                    Fill::Flat(vec![f32::from(which.of(studio_yuv(*rgb))); size.0])
-                }
+                Background::Colour(rgb) => Fill::Flat(which.of(studio_yuv(*rgb))),
                 Background::Picture(picture) => Fill::picture(which.read(picture), size),
                 Background::Blur(strength) => {
                     let plane = Plane {
@@ -75,7 +75,7 @@ impl CpuCompositor {
                     Fill::blurred(plane, chroma_alpha, which, *strength)
                 }
             };
-            blend(bytes, stride, alpha, &mut fill);
+            blend(bytes, stride, alpha, &mut fill, &mut self.behind);
         }
     }
 }
@@ -140,7 +140,9 @@ impl PlaneOf {
 /// The background of one plane, a row at a time.
 enum Fill<'a> {
     /// The same value across every row.
-    Flat(Vec<f32>),
+    Flat(u8),
+    /// A picture's plane already at this one's size.
+    Fitted(Plane<'a>),
     /// A picture's plane, scaled to cover this one.
     Picture(Plane<'a>, Resampler),
     /// The plane shrunk and blurred, stretched back over the plane.
@@ -151,6 +153,9 @@ impl<'a> Fill<'a> {
     /// `picture` scaled until it fills both sides of a plane `size`, what overflows cropped
     /// equally from both ends.
     fn picture(picture: Plane<'a>, (width, height): (usize, usize)) -> Self {
+        if (picture.width, picture.height) == (width, height) {
+            return Self::Fitted(picture);
+        }
         let (pw, ph) = (real(picture.width), real(picture.height));
         let (fw, fh) = (real(width), real(height));
         let scale = (fw / pw.max(1.0))
@@ -199,37 +204,90 @@ impl<'a> Fill<'a> {
         Self::Blurred(blurred, resampler)
     }
 
-    /// The background's row `y`.
-    fn row(&mut self, y: usize) -> &[f32] {
+    /// The background's row `y`, `width` pixels, written into `out`.
+    fn row_into(&mut self, y: usize, width: usize, out: &mut Vec<u8>) {
+        out.clear();
         match self {
-            Self::Flat(row) => row,
+            Self::Flat(value) => out.resize(width, *value),
+            Self::Fitted(plane) => out.extend_from_slice(plane.row(y)),
             Self::Picture(plane, resampler) => {
-                resampler.row(y, plane.width, |x, y| f32::from(plane.at(x, y)))
+                out.extend(resampler.row(y, |y| plane.row(y)).iter().map(|&v| byte(v)));
             }
-            Self::Blurred(grid, resampler) => resampler.row(y, grid.width(), |x, y| grid.at(x, y)),
+            Self::Blurred(grid, resampler) => {
+                out.extend(resampler.row(y, |y| grid.row(y)).iter().map(|&v| byte(v)));
+            }
         }
     }
 }
 
+/// `picture` scaled to cover a `width` x `height` frame, as [`Background::Picture`] shows it.
+///
+/// What overflows is cropped equally from both ends. Composited at that size it is not
+/// scaled again, so a caller that shows one picture for a whole call fits it once.
+///
+/// `None` for a size no frame can have.
+#[must_use]
+pub fn cover(picture: &I420Frame, width: u32, height: u32) -> Option<I420Frame> {
+    let luma = (usize::try_from(width).ok()?, usize::try_from(height).ok()?);
+    let chroma = (luma.0.div_ceil(2), luma.1.div_ceil(2));
+    let fitted = |which: PlaneOf, size: (usize, usize)| {
+        let mut fill = Fill::picture(which.read(picture), size);
+        let (mut plane, mut row) = (Vec::new(), Vec::new());
+        for y in 0..size.1 {
+            fill.row_into(y, size.0, &mut row);
+            plane.extend_from_slice(&row);
+        }
+        plane
+    };
+    I420Frame::from_planes(
+        width,
+        height,
+        &fitted(PlaneOf::Luma, luma),
+        &fitted(PlaneOf::BlueDifference, chroma),
+        &fitted(PlaneOf::RedDifference, chroma),
+        picture.timestamp_us(),
+    )
+}
+
 /// Mix the background into `bytes` wherever `alpha`, at the plane's size, says it is not the
-/// person: rows that are all person are left alone, and cost nothing to fill.
-fn blend(bytes: &mut [u8], stride: usize, alpha: Plane<'_>, fill: &mut Fill<'_>) {
-    let rows = bytes
-        .chunks_mut(stride.max(1))
-        .zip(alpha.bytes.chunks(alpha.width.max(1)))
-        .take(alpha.height);
-    for (y, (row, person)) in rows.enumerate() {
+/// person: rows that are all person are left alone, and cost nothing to fill. `behind` is
+/// room for one row.
+fn blend(
+    bytes: &mut [u8],
+    stride: usize,
+    alpha: Plane<'_>,
+    fill: &mut Fill<'_>,
+    behind: &mut Vec<u8>,
+) {
+    let rows = bytes.chunks_mut(stride.max(1)).take(alpha.height);
+    for (y, row) in rows.enumerate() {
+        let person = alpha.row(y);
         if person.iter().all(|&a| a == u8::MAX) {
             continue;
         }
-        for ((pixel, &person), &behind) in row.iter_mut().zip(person).zip(fill.row(y)) {
-            *pixel = match person {
-                u8::MAX => *pixel,
-                0 => byte(behind),
-                _ => byte(lerp(behind, f32::from(*pixel), f32::from(person) / 255.0)),
-            };
+        fill.row_into(y, alpha.width, behind);
+        // No branch in the loop, so the compiler vectorises it.
+        for ((pixel, &person), &behind) in row.iter_mut().zip(person).zip(&*behind) {
+            *pixel = mix(behind, *pixel, person);
         }
     }
+}
+
+/// `person` 255ths of `pixel` over `behind`, rounded to nearest: `behind` itself at 0 and
+/// `pixel` itself at 255.
+#[allow(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "the weighted mean of two bytes is a byte"
+)]
+const fn mix(behind: u8, pixel: u8, person: u8) -> u8 {
+    // At most 255 * 255 + 128, so nothing here wraps.
+    let sum = (behind as u16)
+        .wrapping_mul((u8::MAX as u16).wrapping_sub(person as u16))
+        .wrapping_add((pixel as u16).wrapping_mul(person as u16))
+        .wrapping_add(128);
+    // Exactly the division by 255, without a division.
+    (sum.wrapping_add(sum >> 8) >> 8) as u8
 }
 
 /// A colour as the camera's studio-range BT.601 Y, U and V.
@@ -257,10 +315,10 @@ fn studio_yuv(Rgb { red, green, blue }: Rgb) -> [u8; 3] {
     reason = "tests build fixed, small frames and fail loudly"
 )]
 mod tests {
-    use photon_types::media::I420Frame;
     use photon_api::camera_effects::{BlurStrength, Rgb};
+    use photon_types::media::I420Frame;
 
-    use super::{Background, CpuCompositor, studio_yuv};
+    use super::{Background, CpuCompositor, cover, mix, studio_yuv};
     use crate::mask::Mask;
 
     const WIDTH: u32 = 64;
@@ -412,5 +470,35 @@ mod tests {
                 "the background side"
             );
         }
+    }
+
+    #[test]
+    fn mixing_rounds_to_the_nearest_byte_for_every_input() {
+        for person in 0..=255u8 {
+            for (behind, pixel) in
+                (0..=255u8).flat_map(|b| (0..=255u8).step_by(5).map(move |p| (b, p)))
+            {
+                let (b, p, a) = (u32::from(behind), u32::from(pixel), u32::from(person));
+                let nearest = (b * (255 - a) + p * a + 127) / 255;
+                assert_eq!(u32::from(mix(behind, pixel, person)), nearest);
+            }
+        }
+    }
+
+    /// A picture fitted beforehand shows exactly what one scaled on every frame does.
+    #[test]
+    fn a_picture_fitted_once_composites_the_same() {
+        let picture = {
+            let small = busy();
+            cover(&small, 40, 30).expect("valid picture")
+        };
+        let fitted = cover(&picture, WIDTH, HEIGHT).expect("valid picture");
+        assert_eq!((fitted.width(), fitted.height()), (WIDTH, HEIGHT));
+        let composited = |picture| {
+            let mut frame = busy();
+            CpuCompositor::new().composite(&mut frame, &mask(90), &Background::Picture(picture));
+            planes(&frame)
+        };
+        assert_eq!(composited(&fitted), composited(&picture));
     }
 }

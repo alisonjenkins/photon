@@ -52,17 +52,13 @@ pub fn full_size_alpha(mask: &Mask, luma: Plane<'_>, out: &mut Vec<u8>) {
     out.clear();
     out.reserve(luma.width.saturating_mul(luma.height));
     for y in 0..luma.height {
-        let slope_row = slopes.row(y, width, |x, y| slope.at(x, y));
-        let offset_row = offsets.row(y, width, |x, y| offset.at(x, y));
-        let brightness = luma
-            .bytes
-            .get(y.saturating_mul(luma.stride)..)
-            .unwrap_or_default();
+        let slope_row = slopes.row(y, |y| slope.row(y));
+        let offset_row = offsets.row(y, |y| offset.row(y));
         out.extend(
             slope_row
                 .iter()
                 .zip(offset_row)
-                .zip(brightness)
+                .zip(luma.row(y))
                 .map(|((&s, &o), &b)| byte(s * f32::from(b) + o * 255.0)),
         );
     }
