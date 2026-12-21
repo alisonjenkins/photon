@@ -1,0 +1,13 @@
+[package]
+name = "photon-camera-effects"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The camera's background effects (spec 020): blur, remove and replace behind the person"
+
+[dependencies]
+elementium-types = { workspace = true }
+photon-api = { workspace = true }
+
+[lints]
+workspace = true
