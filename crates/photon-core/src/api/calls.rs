@@ -16,6 +16,7 @@ use photon_api::calls::DeviceKind;
 use photon_api::calls::Idle;
 use photon_api::calls::JoinFailed;
 use photon_api::calls::Joined;
+use photon_api::frames::FrameSink;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
@@ -33,6 +34,10 @@ impl<P: CallsPort> CallApi for Core<P> {
 
     fn watch_activity(&self, watching: bool, input: bool, now: Millis) -> Option<Millis> {
         self.watch.activity(watching, input, now)
+    }
+
+    fn show_frames(&self, sink: &mut impl FrameSink) {
+        self.calls.show_frames(sink);
     }
 
     fn idle_call(&self) -> Call<Idle> {
