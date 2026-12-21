@@ -214,6 +214,8 @@ pub enum SettingsEditError {
     UnknownPage { page: String },
     /// The page has no row with this id, or the row does not take this kind of edit.
     UnknownRow { page: String, row: String },
+    /// The row took the edit but its value was refused; `reason` says why, for the user.
+    Refused { page: String, reason: String },
     /// The edit applied but its file could not be written.
     Save { page: String, reason: String },
 }
@@ -224,6 +226,9 @@ impl fmt::Display for SettingsEditError {
             Self::UnknownPage { page } => write!(f, "no settings page `{page}`"),
             Self::UnknownRow { page, row } => {
                 write!(f, "settings page `{page}` has no row `{row}` for this edit")
+            }
+            Self::Refused { page, reason } => {
+                write!(f, "the `{page}` settings refused that value: {reason}")
             }
             Self::Save { page, reason } => {
                 write!(f, "could not save the `{page}` settings: {reason}")

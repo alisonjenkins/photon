@@ -7,6 +7,7 @@
 
 pub mod actions;
 pub mod calls;
+pub mod camera_effects;
 pub mod drafts;
 pub mod encryption;
 pub mod events;
@@ -17,6 +18,7 @@ pub mod rooms;
 pub mod session;
 pub mod share;
 pub mod timeline;
+pub mod voice;
 
 use std::fmt;
 

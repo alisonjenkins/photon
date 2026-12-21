@@ -3,8 +3,10 @@
 use crate::Core;
 use crate::settings::sections::account as account_page;
 use crate::settings::sections::calls as calls_page;
+use crate::settings::sections::camera as camera_page;
 use crate::settings::sections::sounds as sounds_page;
 use crate::settings::sections::telemetry as telemetry_page;
+use crate::settings::sections::voice as voice_page;
 use photon_api::Observable;
 use photon_api::calls::CallPrefs;
 use photon_api::events::Event;
@@ -50,6 +52,12 @@ impl<P> SettingsApi for Core<P> {
                 self.events.push(Event::Open(surface));
             }
             return Ok(());
+        }
+        if page == camera_page::PAGE.id {
+            return self.camera_page.edit(row, &edit);
+        }
+        if page == voice_page::PAGE.id {
+            return self.voice_page.edit(row, &edit);
         }
         #[cfg(target_os = "linux")]
         if page == crate::settings::sections::obs::PAGE.id {

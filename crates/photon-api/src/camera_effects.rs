@@ -7,6 +7,21 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::Observable;
+
+/// What the core offers for the camera's background.
+pub trait CameraEffectsApi: Sized {
+    /// The Camera page and the call's camera menu.
+    fn camera_effects(&self) -> &Observable<CameraEffectVm>;
+
+    /// Apply one change, keep it, and publish it.
+    ///
+    /// # Errors
+    /// [`CameraEffectsEditError`] when a picked picture cannot be used, or the change could
+    /// not be saved (it still applies until the next start).
+    fn edit_camera_effect(&self, edit: CameraEffectEdit) -> Result<(), CameraEffectsEditError>;
+}
+
 /// How much the background is blurred.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BlurStrength {
