@@ -104,6 +104,16 @@ impl Grid {
         self.values.get(at).copied().unwrap_or(0.0)
     }
 
+    /// The mean of every value, 0 for an empty grid.
+    pub fn mean(&self) -> f32 {
+        let sum: f32 = self.values.iter().sum();
+        if self.values.is_empty() {
+            0.0
+        } else {
+            sum / real(self.values.len())
+        }
+    }
+
     /// Each value changed on its own.
     pub fn map(&self, f: impl Fn(f32) -> f32) -> Self {
         Self {

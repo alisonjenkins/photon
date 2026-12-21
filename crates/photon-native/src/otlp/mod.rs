@@ -93,10 +93,10 @@ pub fn start(correlation_id: &CorrelationId) -> Result<Option<Otlp>, OtlpError> 
         return Ok(None);
     };
     let resource = Resource::builder()
-        .with_service_name("elementium")
+        .with_service_name("photon")
         .with_attributes([
             KeyValue::new("service.version", env!("CARGO_PKG_VERSION")),
-            KeyValue::new("elementium.instance_id", correlation_id.to_string()),
+            KeyValue::new("photon.instance_id", correlation_id.to_string()),
         ])
         .build();
     let failed = Arc::new(AtomicBool::new(false));
@@ -178,14 +178,14 @@ impl Otlp {
     where
         S: Subscriber + for<'a> LookupSpan<'a> + Send + Sync,
     {
-        let tracer = self.traces.tracer("elementium");
+        let tracer = self.traces.tracer("photon");
         let spans = tracing_opentelemetry::layer()
             .with_tracer(tracer)
             .with_filter(filter_fn(|meta| !is_export_noise(meta.target())));
         let events =
             OpenTelemetryTracingBridge::new(&RedactingLoggerProvider::new(self.logs.clone()))
                 .with_filter(filter_fn(|meta| !is_export_noise(meta.target())));
-        let calls = metrics::CallMetricsLayer::new(self.metrics.meter("elementium")).with_filter(
+        let calls = metrics::CallMetricsLayer::new(self.metrics.meter("photon")).with_filter(
             filter_fn(|meta| meta.target() == metrics::CALL_DIAGNOSTICS_TARGET),
         );
         vec![Box::new(spans), Box::new(events), Box::new(calls)]

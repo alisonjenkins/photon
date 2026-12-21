@@ -3,7 +3,7 @@
 //! The call path emits one event per call every 10 s whose only structured field is `line`, a
 //! `key=value` text (call/diagnostics.rs). This layer reads that line instead of asking the
 //! call path for a second event, so instrumented code is untouched (R13). Each numeric field
-//! becomes the gauge `elementium.call.<field>`; the section it came from (`call`,
+//! becomes the gauge `photon.call.<field>`; the section it came from (`call`,
 //! `video_out`, `audio_out`, `in`) and its text fields (`track`, `source`, `participant`, ...)
 //! are the gauge's attributes. `na` (not measured) is skipped, not reported as zero.
 
@@ -53,7 +53,7 @@ pub fn parse_line(line: &str) -> Vec<Sample> {
             }
         }
         samples.extend(numbers.into_iter().map(|(key, value)| Sample {
-            name: format!("elementium.call.{key}"),
+            name: format!("photon.call.{key}"),
             value,
             attributes: attributes.clone(),
         }));

@@ -36,10 +36,10 @@ fn numeric_fields_become_gauges_with_their_section_and_text_fields_as_attributes
     let samples = parse_line(LINE);
 
     assert_eq!(
-        sample(&samples, "elementium.call.participants", "call").value,
+        sample(&samples, "photon.call.participants", "call").value,
         2.0
     );
-    let fps = sample(&samples, "elementium.call.fps_sent", "video_out");
+    let fps = sample(&samples, "photon.call.fps_sent", "video_out");
     assert!((fps.value - 29.5).abs() < f64::EPSILON);
     assert!(
         fps.attributes
@@ -51,7 +51,7 @@ fn numeric_fields_become_gauges_with_their_section_and_text_fields_as_attributes
             .contains(&("encoder_kind".to_owned(), "software:vp8".to_owned())),
         "{fps:?}"
     );
-    let inbound = sample(&samples, "elementium.call.frames_received", "in");
+    let inbound = sample(&samples, "photon.call.frames_received", "in");
     assert!(
         inbound
             .attributes
@@ -66,11 +66,11 @@ fn an_unmeasured_field_is_skipped_not_reported_as_zero() {
     assert!(
         samples
             .iter()
-            .all(|s| s.name != "elementium.call.packet_loss_pct"),
+            .all(|s| s.name != "photon.call.packet_loss_pct"),
         "`na` must not become a gauge: {samples:?}"
     );
     assert!(
-        samples.iter().all(|s| s.name != "elementium.call.final"),
+        samples.iter().all(|s| s.name != "photon.call.final"),
         "a bool is not a gauge"
     );
 }
@@ -100,14 +100,14 @@ fn a_call_diagnostics_event_reaches_the_metric_exporter() {
         .map(|m| m.name().to_owned())
         .collect();
     assert!(
-        names.contains(&"elementium.call.frames_encoded".to_owned()),
+        names.contains(&"photon.call.frames_encoded".to_owned()),
         "diagnostics gauges were not exported: {names:?}"
     );
     let gauge_points: usize = finished
         .iter()
         .flat_map(|rm| rm.scope_metrics())
         .flat_map(|sm| sm.metrics())
-        .filter(|m| m.name() == "elementium.call.participants")
+        .filter(|m| m.name() == "photon.call.participants")
         .map(|m| match m.data() {
             AggregatedMetrics::F64(MetricData::Gauge(g)) => g.data_points().count(),
             other => panic!("participants is a gauge, got {other:?}"),

@@ -84,7 +84,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 cargo run -p photon-bevy --fea
 - Protocol: http/protobuf only. `OTEL_EXPORTER_OTLP_PROTOCOL` with any other value logs a warning
   and falls back to http/protobuf. The standard `OTEL_EXPORTER_OTLP_*` and `OTEL_RESOURCE_ATTRIBUTES`
   variables are otherwise read by the SDK.
-- Resource: `service.name=elementium`, `service.version`, and `elementium.instance_id` (the
+- Resource: `service.name=photon`, `service.version`, and `photon.instance_id` (the
   app-instance `CorrelationId`, the same value the log file carries).
 - Redaction: every string in a span or log record goes through `logging::redact` before it is
   queued (`crates/photon-bevy/src/otlp/redact.rs`), as the file and stderr sinks do.
@@ -93,4 +93,10 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 cargo run -p photon-bevy --fea
 - Build: the `otlp` cargo feature is on by default for native builds and absent on wasm32.
   Build with `--no-default-features` to leave it out.
 
-Grafana LGTM defaults: Tempo search `service.name=elementium`, Loki `{service_name="elementium"}`.
+Grafana LGTM defaults: Tempo search `service.name=photon`, Loki `{service_name="photon"}`.
+
+Before 2026-12-21 the app reported as `service.name=elementium`, with `elementium.instance_id`
+and `elementium.call.*` metrics. To query across the rename, match both: Loki
+`{service_name=~"elementium|photon"}`, Tempo `{resource.service.name=~"elementium|photon"}`,
+Prometheus `{__name__=~"(elementium|photon)_call_.*"}`. Saved queries and dashboards that name
+`elementium` see only data from before the rename.
