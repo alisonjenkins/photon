@@ -27,6 +27,3 @@ impl EventSink for Inbox {
             .push(event);
     }
 }
-
-/// What to show when the core asks to save diagnostics.
-pub const SAVE_DIAGNOSTICS_NOT_BUILT: &str = "Saving diagnostics is not available in iced yet";

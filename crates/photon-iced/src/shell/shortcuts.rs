@@ -86,10 +86,8 @@ impl<C: PhotonCore> Shell<C> {
             Action::NextRoom => Message::StepRoom(RoomStep::Next),
             Action::PreviousUnreadRoom => Message::StepRoom(RoomStep::PreviousUnread),
             Action::NextUnreadRoom => Message::StepRoom(RoomStep::NextUnread),
-            Action::ShortcutsHelp
-            | Action::Upload
-            | Action::ToggleObsShare
-            | Action::SaveDiagnostics => return None,
+            Action::SaveDiagnostics => Message::SaveDiagnostics,
+            Action::ShortcutsHelp | Action::Upload | Action::ToggleObsShare => return None,
             Action::SignOut => Message::SignOut(SignOutMsg::Toggle),
         })
     }

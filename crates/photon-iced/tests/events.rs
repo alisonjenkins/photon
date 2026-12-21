@@ -1,13 +1,16 @@
-//! The core's one-shot events in the iced GUI: a copy reaches the clipboard, and an event
-//! iced cannot serve yet says so on screen instead of vanishing.
-#![allow(clippy::expect_used)]
+//! The core's one-shot events in the iced GUI: a copy reaches the clipboard, a page opens its
+//! card, and a diagnostics save writes its file and says where.
+#![allow(clippy::expect_used, clippy::panic)]
 
 mod support;
 
 use iced::futures::StreamExt;
 use iced_test::core::clipboard::Content;
 use iced_test::runtime::{Action, Task, clipboard, task};
+use photon_native::diagnostics_buffer::DiagnosticsBuffer;
+use photon_native::diagnostics_export::CallDiagnosticsLines;
 use photon_api::settings::Edit;
+use photon_iced::diagnostics::{Diagnostics, NOTHING_KEPT};
 use photon_iced::settings::SettingsMsg;
 use photon_iced::shell::Message;
 
@@ -94,7 +97,35 @@ fn the_account_page_opens_the_encryption_panel() {
 }
 
 #[test]
-fn saving_diagnostics_says_it_is_not_available_yet() {
+fn the_telemetry_page_saves_diagnostics_and_says_where() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let (log, calls) = (DiagnosticsBuffer::new(8), CallDiagnosticsLines::new(8));
+    let mut shell = support::shell(support::client()).with_diagnostics(Diagnostics::new(
+        log,
+        calls,
+        Some(dir.path().to_path_buf()),
+    ));
+
+    support::send(
+        &mut shell,
+        edit("telemetry", "diagnostics", Edit::Action("save")),
+    );
+
+    let saved: Vec<_> = std::fs::read_dir(dir.path())
+        .expect("the folder reads")
+        .map(|entry| entry.expect("an entry").path())
+        .collect();
+    let [file] = saved.as_slice() else {
+        panic!("expected one diagnostics file, found {saved:?}");
+    };
+    assert!(
+        support::shows(&shell, &format!("Diagnostics saved to {}", file.display())),
+        "the save did not say where the file went"
+    );
+}
+
+#[test]
+fn a_run_that_keeps_no_lines_says_so_instead_of_saving() {
     let mut shell = support::shell(support::client());
 
     support::send(
@@ -103,28 +134,16 @@ fn saving_diagnostics_says_it_is_not_available_yet() {
     );
 
     assert!(
-        support::shows(&shell, "Saving diagnostics is not available in iced yet"),
+        support::shows(&shell, NOTHING_KEPT),
         "the save request vanished without a word"
     );
 }
 
 #[test]
-fn the_next_settings_message_clears_the_notice() {
+fn its_shortcut_saves_diagnostics_too() {
     let mut shell = support::shell(support::client());
-    support::send(
-        &mut shell,
-        edit("telemetry", "diagnostics", Edit::Action("save")),
-    );
 
-    assert!(support::shows(
-        &shell,
-        "Saving diagnostics is not available in iced yet"
-    ));
+    support::send(&mut shell, Message::SaveDiagnostics);
 
-    support::send(&mut shell, Message::Settings(SettingsMsg::Toggle));
-
-    assert!(
-        !support::shows(&shell, "Saving diagnostics is not available in iced yet"),
-        "the notice outlived the next thing the user did"
-    );
+    assert!(support::shows(&shell, NOTHING_KEPT));
 }

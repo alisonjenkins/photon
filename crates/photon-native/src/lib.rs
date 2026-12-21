@@ -9,6 +9,8 @@
 pub mod clipboard;
 #[cfg(target_os = "linux")]
 pub mod devices;
+pub mod diagnostics_buffer;
+pub mod diagnostics_export;
 pub mod files;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod idle;

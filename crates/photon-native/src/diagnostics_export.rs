@@ -12,7 +12,6 @@ use tracing::{Event, Subscriber};
 use tracing_subscriber::Layer;
 use tracing_subscriber::layer::Context;
 
-use crate::platform;
 
 /// The tracing target the call diagnostics line is emitted on (call/diagnostics.rs).
 const CALL_DIAGNOSTICS_TARGET: &str = "call_diagnostics";
@@ -172,6 +171,48 @@ const fn civil_date(days: u64) -> (u64, u64, u64) {
     (year, month, day)
 }
 
+/// Where "Save diagnostics" writes by default, or `None` where the target has no file system
+/// to write to (the browser build downloads instead).
+#[must_use]
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::missing_const_for_fn,
+        reason = "the native body reads the data directory, so only the browser body is const-able"
+    )
+)]
+pub fn default_dir() -> Option<PathBuf> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        dirs::data_dir().map(|dir| {
+            dir.join(elementium_types::product::DATA_DIR_NAME)
+                .join("diagnostics")
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        None
+    }
+}
+
+/// Create a new file that only its owner can read, failing if `path` already exists.
+///
+/// Unix sets mode 0600 at creation, so the content is never readable by others, not even
+/// briefly. Other targets use their default permissions.
+///
+/// # Errors
+/// Returns the operating system's error, for example when the directory is missing.
+pub fn create_private_file(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
 /// Write `lines` to a new file in `dir`, named for `now`, readable by the owner only.
 ///
 /// The text goes to a temporary name first and is renamed into place, so a reader never sees
@@ -241,7 +282,7 @@ fn write_temp(temp: &Path, lines: &[String], call_lines: &[String]) -> io::Resul
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
-    let mut file = io::BufWriter::new(platform::create_private_file(temp)?);
+    let mut file = io::BufWriter::new(create_private_file(temp)?);
     if call_lines.is_empty() {
         write_lines(&mut file, lines)?;
     } else {

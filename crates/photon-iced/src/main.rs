@@ -8,17 +8,22 @@ use iced::{Subscription, Task};
 use photon_api::PhotonCore;
 use photon_api::session::{Session, SignedOut};
 use photon_iced::alerts::Alerts;
+use photon_iced::diagnostics::Diagnostics;
 use photon_iced::launch::{Backend, Launch};
 use photon_iced::shell::{Handoff, Message, Shell};
 
 /// Where this run sends telemetry, set once at start.
 static TELEMETRY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
 
+/// What "Save diagnostics" writes: the lines the log keeps, set once at start.
+static DIAGNOSTICS: std::sync::OnceLock<Diagnostics> = std::sync::OnceLock::new();
+
 fn main() -> ExitCode {
     // Kept for the whole run: dropping it flushes and stops the telemetry export.
     let logging = photon_iced::logging::start();
     // `main` runs once, so this is the only set.
     let _ = TELEMETRY.set(logging.endpoint().map(str::to_owned));
+    let _ = DIAGNOSTICS.set(logging.diagnostics());
     let launch = match Launch::parse(std::env::args().skip(1)) {
         Ok(launch) => launch,
         Err(error) => {
@@ -196,7 +201,8 @@ where
                 || (Shell::without_session(Arc::clone(&core)), Task::none()),
                 |session| first(Arc::clone(&core), session),
             );
-            let mut shell = with_saved_panels(shell);
+            let mut shell = with_saved_panels(shell)
+                .with_diagnostics(DIAGNOSTICS.get().cloned().unwrap_or_default());
             if let Some(idle) = idle.take().flatten() {
                 shell = shell.with_idle(move || idle.take());
             }

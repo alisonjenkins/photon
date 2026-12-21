@@ -573,8 +573,9 @@ impl Frontend for IcedFrontend {
             | UserAction::PastePicture
             | UserAction::SaveFile
             | UserAction::ViewPicture
-            | UserAction::SetParticipantVolume
-            | UserAction::SaveDiagnostics => WayIn::declined::<NotYetBuilt>(),
+            | UserAction::SetParticipantVolume => WayIn::declined::<NotYetBuilt>(),
+            // Its shortcut, or Save on the settings' telemetry page.
+            UserAction::SaveDiagnostics => WayIn::Shortcut(KeyAction::SaveDiagnostics),
             UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
             // Its shortcut, or Sign out on the settings' account page.
             UserAction::SignOut => WayIn::Shortcut(KeyAction::SignOut),
@@ -642,6 +643,7 @@ mod tests {
                 "RestoreRecovery",
                 "OpenSettings",
                 "EditSetting",
+                "SaveDiagnostics",
                 "ShowShortcuts"
             ]
         );

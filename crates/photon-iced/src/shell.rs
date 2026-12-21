@@ -61,6 +61,7 @@ use crate::composer;
 use crate::composer::ComposerMsg;
 use crate::composer::Editing;
 use crate::device_picker::DevicePickerMsg;
+use crate::diagnostics::Diagnostics;
 use crate::dialogs::DialogMsg;
 use crate::dialogs::NAME_FIELD;
 use crate::dialogs::Request;
@@ -69,7 +70,6 @@ use crate::emoji_picker::EmojiPickerMsg;
 use crate::encryption::EncryptionMsg;
 use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
-use crate::events::SAVE_DIAGNOSTICS_NOT_BUILT;
 use crate::image_viewer::ViewerMsg;
 use crate::image_viewer::viewer_key;
 use crate::media::FilesMsg;
@@ -96,6 +96,7 @@ use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
 mod attach;
+mod diagnostics;
 mod emoji_picker;
 mod fullscreen;
 mod idle;
@@ -214,6 +215,8 @@ pub enum Message {
     RoomListStarted(Result<(), RoomsFailure>),
     /// A room finished opening, or could not.
     RoomOpened(Result<RoomId, RoomsFailure>),
+    /// Write the diagnostics file now.
+    SaveDiagnostics,
     /// Pick one's own presence from one's own card.
     SetPresence(PresenceChoice),
     /// Something on the settings screen.
@@ -360,8 +363,11 @@ pub struct Shell<C> {
     desktop_idle: Option<IdleNews>,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
-    /// What the latest save of a file came to, such as "Saved notes.pdf to Downloads."
+    /// What the latest save of a file came to, such as "Saved notes.pdf to Downloads.", or
+    /// of the diagnostics.
     file_notice: Option<String>,
+    /// The lines "Save diagnostics" writes, and where.
+    diagnostics: Diagnostics,
     /// Opens a link outside Photon; tests swap in one that only records.
     open_link: Arc<OpenExternal>,
     /// Where pasted pictures and chosen files come from.
@@ -482,6 +488,7 @@ impl<C: PhotonCore> Shell<C> {
             desktop_idle: None,
             notice: None,
             file_notice: None,
+            diagnostics: Diagnostics::default(),
             open_link: Arc::new(photon_native::links::open_external),
             attachments: Attachments::default(),
         };
@@ -587,6 +594,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Restored(slot) => self.restored(&slot),
             Message::RoomListStarted(result) => self.room_list_started(&result),
             Message::RoomOpened(result) => self.room_opened(&result),
+            Message::SaveDiagnostics => self.save_diagnostics(),
             Message::SetPresence(choice) => self.set_presence(choice),
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
@@ -932,10 +940,7 @@ impl<C: PhotonCore> Shell<C> {
                     self.core.ask_sign_out();
                     self.refresh();
                 }
-                Event::SaveDiagnostics => {
-                    tracing::info!("asked to save diagnostics, which iced cannot yet");
-                    self.notice = Some(SAVE_DIAGNOSTICS_NOT_BUILT);
-                }
+                Event::SaveDiagnostics => tasks.push(self.save_diagnostics()),
                 Event::Notify(notice) => self.alerts.notify(&notice),
                 Event::PlaySound { sound, volume } => self.alerts.play(sound, volume),
                 Event::SignInFailed(_) | Event::Toast(_) => {

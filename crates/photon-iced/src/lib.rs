@@ -10,6 +10,7 @@ pub mod call_bar;
 pub mod cards;
 pub mod composer;
 pub mod device_picker;
+pub mod diagnostics;
 pub mod dialogs;
 pub mod emoji_picker;
 pub mod encryption;
