@@ -599,7 +599,8 @@ impl SizeOffer {
         if sizes.is_empty() || sizes.contains(&target) {
             return target;
         }
-        let area = |r: &libspa::utils::Rectangle| u64::from(r.width) * u64::from(r.height);
+        let area =
+            |r: &libspa::utils::Rectangle| u64::from(r.width).saturating_mul(u64::from(r.height));
         sizes
             .iter()
             .filter(|r| r.width >= target.width && r.height >= target.height)
