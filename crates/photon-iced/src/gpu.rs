@@ -7,10 +7,10 @@
 //! (`photon_gpu_import`), keeps the converted RGBA texture per track, and lets the tile
 //! shader draw the texture.
 //!
-//! Until a `prepare` has run the slot has no device, and it refuses GPU frames. A refusal is
-//! for good for the track (the core then sends pictures), so the call area always draws a
-//! one-pixel [`crate::tile::GpuConnector`], which connects the device on the first frame iced
-//! renders, long before a call's first video frame arrives.
+//! Until a `prepare` has run the slot has no device, and it refuses GPU frames as not ready:
+//! the frame is dropped and the track's next one is offered again. The call area always draws
+//! a one-pixel [`crate::tile::GpuConnector`], which connects the device on the first frame
+//! iced renders, so that window is short.
 //!
 //! Off Linux nothing can import a DMA-BUF; the slot always refuses.
 
@@ -112,9 +112,7 @@ mod imp {
         ) -> Result<(u32, u32), GpuRefusal> {
             let mut state = self.state();
             let ready = match &mut *state {
-                // iced has not rendered a tile yet. The core would refuse the track for good,
-                // and no honest reason fits better than "not built for this platform", the
-                // one Bevy's sink gives before its renderer connects.
+                // iced has not rendered a tile yet; the core offers the next frame again.
                 State::Unconnected => {
                     tracing::debug!(
                         track = ?target.track,
@@ -122,7 +120,7 @@ mod imp {
                         modifier = frame.modifier(),
                         "refused a GPU video frame: iced's device is not connected yet"
                     );
-                    return Err(GpuRefusal::NotOnThisPlatform);
+                    return Err(GpuRefusal::NotReady);
                 }
                 State::Refuse(reason) => return Err(*reason),
                 State::Ready(ready) => ready,

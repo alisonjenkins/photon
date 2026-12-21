@@ -200,6 +200,17 @@ pub enum GpuRefusal {
     BadLayout,
     /// The GUI's GPU did not finish drawing the frame while it was lent.
     GpuTimeout,
+    /// The GUI has not connected its GPU device yet. The only refusal that is not for good:
+    /// the track keeps sending GPU frames, and the next one is tried once the device is in.
+    NotReady,
+}
+
+impl GpuRefusal {
+    /// Whether the track should send pictures from now on. Only [`Self::NotReady`] passes.
+    #[must_use]
+    pub const fn is_final(self) -> bool {
+        !matches!(self, Self::NotReady)
+    }
 }
 
 impl fmt::Display for GpuRefusal {
@@ -211,6 +222,7 @@ impl fmt::Display for GpuRefusal {
             Self::UnsupportedFormat => "the GUI cannot draw this GPU frame's pixel format",
             Self::BadLayout => "the GPU frame's planes do not fit their buffers or the device",
             Self::GpuTimeout => "the GPU did not finish drawing the frame in time",
+            Self::NotReady => "the GUI's GPU device is not connected yet",
         })
     }
 }
@@ -414,6 +426,7 @@ pub(crate) mod tests {
             GpuRefusal::UnsupportedFormat,
             GpuRefusal::BadLayout,
             GpuRefusal::GpuTimeout,
+            GpuRefusal::NotReady,
         ];
         let messages: std::collections::HashSet<String> =
             all.iter().map(ToString::to_string).collect();

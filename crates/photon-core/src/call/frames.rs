@@ -58,8 +58,9 @@ pub enum Rejected {
 /// Show the frame waiting in `slot` on `target`, and count which path it took.
 ///
 /// A GPU frame goes to the sink as a lease it owns. If the core rejects it or the sink
-/// refuses it, the slot is told to take pictures from now on, so the decoder copies the next
-/// frames to memory instead.
+/// refuses it for good, the slot is told to take pictures from now on, so the decoder copies
+/// the next frames to memory instead. A sink whose GPU device is not connected yet only drops
+/// this frame; the next one is offered to it again.
 ///
 /// # Errors
 ///
@@ -80,6 +81,7 @@ pub fn show_frame(
             let shown = show_gpu(sink, target, lease);
             match shown {
                 Ok(()) => slot.count_gpu_import(),
+                Err(Rejected::GpuRefused(reason)) if !reason.is_final() => {}
                 Err(_) => slot.refuse_gpu_frames(),
             }
             shown
@@ -502,6 +504,30 @@ mod tests {
             assert!(!slot.takes_gpu_frames());
             assert_eq!(returns.returned().count(), 1);
             assert_eq!(slot.frame_counts(), FrameCounts::default());
+        }
+
+        #[test]
+        fn a_gpu_frame_before_the_guis_device_connects_keeps_the_track_on_the_gpu() {
+            let (returns, slot) = (LeaseReturns::default(), FrameSlot::default());
+            let mut sink = Gpu::new(Some(GpuRefusal::NotReady));
+            assert_eq!(
+                show_frame(&mut sink, &target(), &slot, lease(&returns, 64, 2)),
+                Err(Rejected::GpuRefused(GpuRefusal::NotReady))
+            );
+            assert!(
+                slot.takes_gpu_frames(),
+                "the next frame is offered to the GPU again"
+            );
+            assert_eq!(
+                returns.returned().count(),
+                1,
+                "the surface goes back to the decoder"
+            );
+            assert_eq!(slot.frame_counts(), FrameCounts::default());
+
+            sink.refuse = None;
+            show_frame(&mut sink, &target(), &slot, lease(&returns, 64, 2)).unwrap();
+            assert_eq!(slot.frame_counts().imported_gpu, 1);
         }
 
         #[test]
