@@ -3,9 +3,11 @@
 
 pub mod account;
 pub mod calls;
+pub mod camera;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
 pub mod shortcuts;
 pub mod sounds;
 pub mod telemetry;
+pub mod voice;

@@ -6,6 +6,7 @@
 //! alone to enable.
 
 use crate::calls::CallApi;
+use crate::camera_effects::CameraEffectsApi;
 use crate::drafts::DraftsApi;
 use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
@@ -25,6 +26,7 @@ use crate::strings::StringsApi;
 use crate::sync::SyncApi;
 use crate::timeline::TimelineApi;
 use crate::vault::VaultApi;
+use crate::voice::VoiceApi;
 
 mod private {
     /// Implemented by the core type, and only nameable with feature `implementor`.
@@ -47,6 +49,7 @@ pub trait PhotonCore:
     + DraftsApi
     + EncryptionApi
     + CallApi
+    + CameraEffectsApi
     + ShareApi
     + SettingsApi
     + SoundsApi
@@ -57,6 +60,7 @@ pub trait PhotonCore:
     + ProfilesApi
     + MembersApi
     + VaultApi
+    + VoiceApi
     + LinksApi
     + EmojiApi
     + SyncApi
@@ -72,6 +76,7 @@ impl<T> PhotonCore for T where
         + DraftsApi
         + EncryptionApi
         + CallApi
+    + CameraEffectsApi
         + ShareApi
         + SettingsApi
         + SoundsApi
@@ -82,6 +87,7 @@ impl<T> PhotonCore for T where
         + ProfilesApi
         + MembersApi
         + VaultApi
+    + VoiceApi
         + LinksApi
         + EmojiApi
         + SyncApi

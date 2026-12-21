@@ -120,8 +120,10 @@ pub struct Core<P> {
     events: Arc<Events>,
     account: Arc<AccountPage>,
     calls_page: Arc<CallsPage>,
+    camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     keymap: Arc<keymap::KeymapShared>,
+    voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
 }
@@ -135,6 +137,8 @@ impl<P> Core<P> {
         let events = Arc::new(Events::new(Arc::clone(&settings)));
         let account = Arc::new(AccountPage::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
+        let camera_page = Arc::new(settings::sections::camera::CameraPage::new(Arc::clone(&settings)));
+        let voice_page = Arc::new(settings::sections::voice::VoicePage::new(Arc::clone(&settings)));
         let sign_out = Arc::new(sign_out::SignOutShared::new());
         let keymap = Arc::new(keymap::KeymapShared::new(
             keymap::platform_style(),
@@ -180,7 +184,9 @@ impl<P> Core<P> {
             events,
             account,
             calls_page,
+            camera_page,
             keymap,
+            voice_page,
             #[cfg(target_os = "linux")]
             obs_page,
         };
@@ -206,7 +212,9 @@ impl<P> Core<P> {
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));
+        self.camera_page.use_settings(Arc::clone(&settings));
         self.keymap.use_settings(Arc::clone(&settings));
+        self.voice_page.use_settings(Arc::clone(&settings));
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
         Self { settings, ..self }
