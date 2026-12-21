@@ -283,7 +283,7 @@ pub mod gpu_copy {
     }
 
     /// Hand the renderer's device to the call's frame sink, once. Without a renderer
-    /// (headless) the sink stays unconnected and refuses GPU frames.
+    /// (headless) the sink stays unconnected and drops GPU frames as not ready.
     // Bevy system parameters are passed by value; the scheduler fixes that signature.
     #[allow(clippy::needless_pass_by_value)]
     pub fn connect_tile_gpu(
