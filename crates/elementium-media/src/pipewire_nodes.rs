@@ -317,34 +317,16 @@ pub fn list_audio_sources() -> Result<Vec<PipewireAudioSource>, PipewireError> {
         .register();
 
     // Fallback bound only: the syncs below normally end the wait well before it fires.
-    let timed_out = Rc::new(Cell::new(false));
-    let timer_flag = Rc::clone(&timed_out);
-    let timer_loop = mainloop.clone();
-    let timer = mainloop.loop_().add_timer(move |_| {
-        timer_flag.set(true);
-        timer_loop.quit();
-    });
-    if let Err(e) = timer
-        .update_timer(Some(AUDIO_ENUMERATION_DEADLINE), None)
-        .into_result()
-    {
-        // Without the timer a lost sync reply would hang the mainloop forever; logged rather
-        // than propagated because the syncs still end the wait on a healthy daemon.
-        tracing::error!(
-            error = %e,
-            "failed to arm the enumeration deadline timer; this call may hang instead of \
-             returning"
-        );
-    }
+    let (_timer, timed_out) = arm_deadline(&mainloop, AUDIO_ENUMERATION_DEADLINE);
 
     // Round trip 1: once it is answered every existing global has been announced, so the
     // node globals are known and can be bound.
-    run_until_synced(&mainloop, &core, &timed_out)?;
+    run_until_synced(&mainloop, &core, &timed_out, "audio")?;
 
     // Round trip 2: node info props (`application.process.id`, `media.name`) only arrive as
     // events on a bound node proxy, so wait for those after binding.
     let bound = bind_audio_nodes(&registry, &globals);
-    run_until_synced(&mainloop, &core, &timed_out)?;
+    run_until_synced(&mainloop, &core, &timed_out, "audio")?;
     drop(bound);
 
     let sources = globals.borrow().assemble();
@@ -431,15 +413,42 @@ fn dict_to_props(dict: &pipewire::spa::utils::dict::DictRef) -> Props {
         .collect()
 }
 
+/// Quit `mainloop` once `deadline` has passed, and say so through the returned flag.
+///
+/// The timer must stay alive for as long as the deadline should hold.
+fn arm_deadline(
+    mainloop: &pipewire::main_loop::MainLoopRc,
+    deadline: Duration,
+) -> (pipewire::loop_::TimerSource<'_>, Rc<Cell<bool>>) {
+    let timed_out = Rc::new(Cell::new(false));
+    let timer_flag = Rc::clone(&timed_out);
+    let timer_loop = mainloop.clone();
+    let timer = mainloop.loop_().add_timer(move |_| {
+        timer_flag.set(true);
+        timer_loop.quit();
+    });
+    if let Err(e) = timer.update_timer(Some(deadline), None).into_result() {
+        // Without the timer a lost sync reply would hang the mainloop forever; logged rather
+        // than propagated because the syncs still end the wait on a healthy daemon.
+        tracing::error!(
+            error = %e,
+            "failed to arm the enumeration deadline timer; this call may hang instead of \
+             returning"
+        );
+    }
+    (timer, timed_out)
+}
+
 /// Send a core sync and run the mainloop until its reply (or the deadline) arrives.
 fn run_until_synced(
     mainloop: &pipewire::main_loop::MainLoopRc,
     core: &pipewire::core::CoreRc,
     timed_out: &Rc<Cell<bool>>,
+    kind: &'static str,
 ) -> Result<(), PipewireError> {
     let pending = core.sync(0).map_err(|e| {
-        tracing::error!(error = %e, "PipeWire core sync failed");
-        PipewireError::Enumerate { kind: "audio" }
+        tracing::error!(error = %e, kind, "PipeWire core sync failed");
+        PipewireError::Enumerate { kind }
     })?;
     let done = Rc::new(Cell::new(false));
     let done_flag = Rc::clone(&done);
@@ -551,6 +560,7 @@ fn audio_source_from_props(
 #[cfg(test)]
 mod tests {
     use super::{AudioSourceClass, is_video_source_class};
+
 
     #[test]
     fn recognises_camera_and_virtual_video_sources() {
@@ -681,7 +691,11 @@ mod audio_props_tests {
         globals.nodes.push((9, stream_global()));
         globals.nodes.push((10, stream_global()));
         globals.running.insert(10);
-        let running: Vec<_> = globals.assemble().iter().map(|s| (s.node_id, s.running)).collect();
+        let running: Vec<_> = globals
+            .assemble()
+            .iter()
+            .map(|s| (s.node_id, s.running))
+            .collect();
         assert_eq!(running, [(9, false), (10, true)]);
     }
 
@@ -695,10 +709,18 @@ mod audio_props_tests {
     fn a_virtual_node_or_a_filter_half_is_a_virtual_output() {
         let mut g = stream_global();
         g.insert("node.virtual".to_owned(), "true".to_owned());
-        assert!(audio_source_from_props(9, &g, None, None).unwrap().virtual_output);
+        assert!(
+            audio_source_from_props(9, &g, None, None)
+                .unwrap()
+                .virtual_output
+        );
         let mut g = stream_global();
         g.insert("node.link-group".to_owned(), "filter-chain-1-2".to_owned());
-        assert!(audio_source_from_props(9, &g, None, None).unwrap().virtual_output);
+        assert!(
+            audio_source_from_props(9, &g, None, None)
+                .unwrap()
+                .virtual_output
+        );
     }
 
     #[test]
