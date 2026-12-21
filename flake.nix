@@ -310,6 +310,25 @@
           installPhaseCommand = "mkdir -p $out";
         });
 
+        # `just web-check` as a crane check: the browser build (cfg wasm32) clippy, on the
+        # home runner's warm store instead of the hosted `light` job. With this in `full ci`
+        # the merge train no longer waits ~23 minutes for `light`, and main pushes get the
+        # wasm check too. Its compiled dependencies are their own derivation (another
+        # target), pinned with the native ones in `ciWarmRoots`.
+        ciWebArgs = ciArgs // {
+          pname = "elementium-ci-web";
+          CARGO_BUILD_TARGET = "wasm32-unknown-unknown";
+          cargoExtraArgs = "--locked -p photon-bevy -p photon-iced --features photon-iced/web";
+          # Nothing to test for the browser target here; the deps build only compiles.
+          doCheck = false;
+        };
+        ciWebDeps = craneLib.buildDepsOnly (ciWebArgs // { dummySrc = dummySrcWithVendor craneLib; });
+        ciWebClippy = craneLib.cargoClippy (ciWebArgs // {
+          cargoArtifacts = ciWebDeps;
+          cargoClippyExtraArgs = "-- -D warnings -A clippy::future_not_send -A clippy::arc_with_non_send_sync";
+          doInstallCargoArtifacts = false;
+        });
+
       in {
         devShells.default = mkDevShell { toolchain = rustToolchain; };
 
@@ -318,12 +337,14 @@
           smoke = ciSmoke;
           contracts = ciContracts;
           view-contract = ciViewContract;
+          web-clippy = ciWebClippy;
         };
 
         # Pinned by CI under the host's gcroots so its auto-GC keeps the compiled
         # dependencies and the dev shell between ephemeral runners.
         packages.ciWarmRoots = pkgs.linkFarm "elementium-ci-warm-roots" [
           { name = "deps"; path = ciDeps; }
+          { name = "web-deps"; path = ciWebDeps; }
           { name = "devshell"; path = self.devShells.${system}.default.inputDerivation; }
         ];
 
