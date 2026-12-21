@@ -1,5 +1,5 @@
-//! Which areas the iced GUI draws. Each spike task swaps one `Unsupported<NotYetBuilt>` for a
-//! real view, and this list says which.
+//! Which areas the iced GUI draws: all of them now. An action it does not offer yet is
+//! declined in `way_in` instead.
 
 use photon_api::Frontend;
 use photon_api::frontend::{
@@ -73,6 +73,7 @@ fn only_the_built_areas_say_so() {
             "composer",
             "encryption",
             "call",
+            "screen share",
             "settings",
             "notifications",
             "keymap",
@@ -80,15 +81,6 @@ fn only_the_built_areas_say_so() {
             "members"
         ],
         "the built areas changed"
-    );
-}
-
-#[test]
-fn every_unbuilt_area_says_why() {
-    let mut gui = IcedFrontend::new::<photon_core::FakeCore>();
-    assert_eq!(
-        gui.screen_share().why(),
-        "this GUI has not built this area yet"
     );
 }
 

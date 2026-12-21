@@ -1,6 +1,6 @@
 //! Photon on iced (spec 016, user story 6): a second GUI over the same core, built to compare
-//! with the Bevy one by numbers. It implements `photon_api::Frontend`; every area it has not
-//! built yet is `Unsupported<NotYetBuilt>`.
+//! with the Bevy one by numbers. It implements `photon_api::Frontend` and draws every
+//! area; an action it does not offer yet is declined in `IcedFrontend::way_in`.
 
 pub mod alerts;
 pub mod attach;
