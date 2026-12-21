@@ -79,6 +79,54 @@ fn an_older_page_asked_for_before_the_room_was_shown_again_is_dropped() {
     );
 }
 
+/// Ask for one page of older history that brings nothing and does not reach the start.
+fn empty_page(core: &FakeCore) {
+    let service = core.timeline_service();
+    let asked = service.begin_older().expect("history can be asked for");
+    service.older_done(&asked, Ok(false), core.port());
+}
+
+#[test]
+fn pages_that_never_bring_anything_stop_until_asked_again() {
+    let core = fake_core(&fake_client());
+    core.show_room(Some(ROOM));
+    core.timeline_service().apply_batch(reset(ROOM));
+    let failed = || core.timeline().snapshot().older_failed;
+
+    for _ in 0..49 {
+        empty_page(&core);
+    }
+    assert!(!failed(), "gave up too soon");
+    empty_page(&core);
+    assert!(failed(), "asks for ever");
+
+    empty_page(&core);
+    assert!(!failed(), "asking again did not start afresh");
+}
+
+#[test]
+fn a_page_that_brings_something_starts_the_count_of_empty_ones_again() {
+    let core = fake_core(&fake_client());
+    core.show_room(Some(ROOM));
+    let service = core.timeline_service();
+    service.apply_batch(reset(ROOM));
+    for _ in 0..49 {
+        empty_page(&core);
+    }
+    let asked = service.begin_older().expect("history can be asked for");
+    service.apply_batch(TimelineUpdate {
+        room_id: ROOM.to_owned(),
+        diffs: vec![ListDiff::PushFront {
+            value: message_from_other("older", "hello"),
+        }],
+    });
+    service.older_done(&asked, Ok(false), core.port());
+
+    empty_page(&core);
+
+    assert!(!core.timeline().snapshot().older_failed);
+}
+
 #[test]
 fn a_pending_send_is_still_counted_after_showing_another_room() {
     let (core, _, session) = open_room();

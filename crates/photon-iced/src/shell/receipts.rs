@@ -1,5 +1,5 @@
 //! Read receipts and older history for the open room: while the window has focus, the core
-//! marks the room's latest message read; a scroll to the top, or its button, loads older
+//! marks the room's latest message read; a scroll near the top loads older
 //! history; while the "New messages" line is scrolled out of view above, a pill jumps to it.
 
 use std::time::Duration;

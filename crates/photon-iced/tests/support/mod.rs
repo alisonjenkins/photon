@@ -143,6 +143,18 @@ pub fn click(shell: &mut Shell<FakeCore>, label: &str) {
     }
 }
 
+/// Draw a frame, and run what each message it sent by itself starts.
+pub fn draw(shell: &mut Shell<FakeCore>) {
+    let messages: Vec<Message> = {
+        let mut ui = simulator(shell.view());
+        ui.draw(&iced::Theme::Dark);
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        send(shell, message);
+    }
+}
+
 /// Sign in as [`USER`] through the form.
 pub fn sign_in(shell: &mut Shell<FakeCore>) {
     fill(shell, SECRET);

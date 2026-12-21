@@ -39,6 +39,11 @@ const FIRST_RETRY_DELAY: Duration = Duration::from_secs(1);
 /// The longest wait between two tries: a homeserver that stays down is asked once a minute.
 const MAX_RETRY_DELAY: Duration = Duration::from_mins(1);
 
+/// How many pages of older history in a row may bring nothing to show (only hidden events)
+/// before the load counts as failed, so a homeserver that never gets anywhere is not asked for
+/// ever.
+const MAX_EMPTY_PAGES: u8 = 50;
+
 /// How long to wait after `failures` failed receipts in a row (counted from 0).
 #[must_use]
 pub fn retry_delay(failures: u32) -> Duration {
@@ -110,6 +115,10 @@ struct State {
     typing: Vec<String>,
     loading_older: bool,
     older_failed: bool,
+    /// How many items there were when the latest page of older history was asked for.
+    items_before_page: usize,
+    /// Pages of older history in a row that brought nothing to show.
+    empty_pages: u8,
     at_start: bool,
     receipt: Receipt,
     /// Where the user had read up to, for the "New messages" line.
@@ -401,7 +410,10 @@ impl TimelineShared {
         }
         let showing = Self::showing(&state)?;
         state.loading_older = true;
-        state.older_failed = false;
+        if std::mem::take(&mut state.older_failed) {
+            state.empty_pages = 0;
+        }
+        state.items_before_page = state.items.len();
         self.publish(&mut state);
         Some(showing)
     }
@@ -425,6 +437,15 @@ impl TimelineShared {
             Ok(reached_start) => {
                 tracing::debug!(room_id = %showing.room, reached_start, "older history loaded");
                 state.at_start = reached_start;
+                state.empty_pages = if state.items.len() > state.items_before_page {
+                    0
+                } else {
+                    state.empty_pages.saturating_add(1)
+                };
+                if !reached_start && state.empty_pages >= MAX_EMPTY_PAGES {
+                    state.older_failed = true;
+                    tracing::warn!(room_id = %showing.room, pages = state.empty_pages, "older history brings nothing to show; waiting to be asked again");
+                }
             }
             Err(error) => {
                 state.older_failed = true;
