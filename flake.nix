@@ -279,11 +279,36 @@
           # The check's pass/fail is all CI needs; storing its target dir is waste.
           doInstallCargoArtifacts = false;
         });
+        # Compiled dependencies for the checks that pick their own packages (smoke,
+        # contracts, view-contract). Cargo unifies features over the packages a command
+        # names, so `-p photon-bevy --features fake` needs other builds of shared crates
+        # than ciDeps' whole-workspace ones, and each CI run recompiled them: ~9 min in
+        # smoke and ~14 min in view-contract's positive control (2026-12-21). These are
+        # the same commands those checks run, on the dummy source, so the dependency
+        # builds are cached here and pinned in ciWarmRoots.
+        ciPackageDeps = (craneLib.buildDepsOnly (ciArgs // {
+          pname = "elementium-ci-packages";
+          dummySrc = dummySrcWithVendor craneLib;
+          buildPhaseCargoCommand = ''
+            cargoWithProfile test --no-run --locked -p photon-bevy --features fake
+            cargoWithProfile test --no-run --locked -p photon-api
+            cargoWithProfile check --locked -p photon-bevy --features fake --lib
+            cargoWithProfile check --locked -p photon-iced --features fake --lib
+          '';
+          doCheck = false;
+        })).overrideAttrs (_: {
+          # Start from ciDeps so crates both builds share compile once (buildDepsOnly
+          # forces cargoArtifacts to null, hence the override): 319 s instead of 464 s
+          # on ali-desktop. Clearing it before install skips crane's dedup, which would
+          # symlink files back into ciDeps; the checks' rsync then fails to chmod them.
+          cargoArtifacts = ciDeps;
+          preInstall = "cargoArtifacts=";
+        });
         # `just smoke`: every photon-bevy test over the client fake, app_assembly (start the
         # app once, headless) included. Sound cannot reach a device: the sandbox has no sound
         # server, D-Bus points nowhere and ALSA's default is a null sink.
         ciSmoke = craneLib.cargoTest (ciArgs // {
-          cargoArtifacts = ciDeps;
+          cargoArtifacts = ciPackageDeps;
           cargoExtraArgs = "--locked";
           cargoTestExtraArgs = "-p photon-bevy --features fake";
           DBUS_SESSION_BUS_ADDRESS = "unix:path=/nonexistent";
@@ -295,7 +320,7 @@
         # `implementor` on through photon-core and that test skips itself, which let its
         # snapshots go stale unnoticed.
         ciContracts = craneLib.cargoTest (ciArgs // {
-          cargoArtifacts = ciDeps;
+          cargoArtifacts = ciPackageDeps;
           cargoExtraArgs = "--locked";
           cargoTestExtraArgs = "-p photon-api";
           doInstallCargoArtifacts = false;
@@ -303,7 +328,7 @@
         # `just prove-view-contract`: a contract change must break every GUI at compile time
         # (SC-004). The script edits photon-api in its own copy of the source and checks again.
         ciViewContract = craneLib.mkCargoDerivation (ciArgs // {
-          cargoArtifacts = ciDeps;
+          cargoArtifacts = ciPackageDeps;
           pnameSuffix = "-view-contract";
           buildPhaseCargoCommand = "bash scripts/prove-view-contract.sh";
           doInstallCargoArtifacts = false;
@@ -357,6 +382,7 @@
         packages.ciWarmRoots = pkgs.linkFarm "elementium-ci-warm-roots" [
           { name = "deps"; path = ciDeps; }
           { name = "web-deps"; path = ciWebDeps; }
+          { name = "package-deps"; path = ciPackageDeps; }
           { name = "devshell"; path = self.devShells.${system}.default.inputDerivation; }
         ];
 
