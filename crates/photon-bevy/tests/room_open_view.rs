@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_client::{CorrelationId, EncryptionStatus, ListDiff, RecoveryKey, RoomSummary};
-use elementium_platform::BoxFuture;
+use photon_client::{CorrelationId, EncryptionStatus, ListDiff, RecoveryKey, RoomSummary};
+use photon_platform::BoxFuture;
 use photon_api::rooms::RoomsFailure;
 use photon_bevy::client_bridge::{
     ClientBridgePlugin, ClientHandle, OpenRoomRequested, RoomOpenState, SessionControl,

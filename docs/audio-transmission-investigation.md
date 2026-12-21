@@ -158,7 +158,7 @@ Rust layers (1–3 hermetic, 4–5 need the SFU):
 ```bash
 docker run -d --name photon-test-livekit --network host \
     livekit/livekit-server --dev --bind 0.0.0.0
-cargo test -p elementium-webrtc --test audio_layer_bisection -- --ignored --test-threads=1
+cargo test -p photon-webrtc --test audio_layer_bisection -- --ignored --test-threads=1
 ```
 
 Browser receive path (needs the same SFU):

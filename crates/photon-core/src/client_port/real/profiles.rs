@@ -5,7 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
-use elementium_client::{
+use photon_client::{
     MutualRoomsError, OwnPresence, PresenceError, ProfileError, RoomNameError, SaveProfileError,
     SeenPresence, fetch_presence, fetch_profile, mutual_rooms, room_name_of,
     save_own_profile_field, set_own_presence,

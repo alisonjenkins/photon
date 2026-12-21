@@ -48,7 +48,7 @@ use std::time::Duration;
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::ecs::change_detection::Tick;
 use bevy::prelude::*;
-use elementium_client::{
+use photon_client::{
     BackupStatus, Decryption, ItemBody, ItemContent, OlderHistory, RecoveryKey, RecoveryStatus,
     VerificationState,
 };
@@ -103,7 +103,7 @@ pub const PAGE_FUNCTION: &str = "__photonTestControl";
 pub fn secret_passphrase_from_env() -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     {
-        elementium_web::page_hook::query_param(PAGE_PASSPHRASE_PARAM)
+        photon_browser::page_hook::query_param(PAGE_PASSPHRASE_PARAM)
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -641,8 +641,8 @@ pub fn snapshot(world: &World) -> StateSnapshot {
             .filter_map(|item| match &item.body {
                 ItemBody::Event(event) => Some(TimelineEntry {
                     event_id: match &event.event_ref {
-                        elementium_client::EventRef::Remote { event_id } => Some(event_id.clone()),
-                        elementium_client::EventRef::LocalEcho { .. } => None,
+                        photon_client::EventRef::Remote { event_id } => Some(event_id.clone()),
+                        photon_client::EventRef::LocalEcho { .. } => None,
                     },
                     sender: event.sender.user_id.clone(),
                     decryption: decryption_name(&event.decryption),
@@ -1317,9 +1317,9 @@ fn start_listener(world: &mut World) {
 /// Answer requests through the page's [`PAGE_FUNCTION`]. Whether it is in place.
 #[cfg(target_arch = "wasm32")]
 fn expose_on_page(handler: LineHandler) -> bool {
-    let page: elementium_web::page_hook::PageLineHandler =
+    let page: photon_browser::page_hook::PageLineHandler =
         std::rc::Rc::new(move |line| handler(line));
-    match elementium_web::page_hook::expose_line_handler(PAGE_FUNCTION, page) {
+    match photon_browser::page_hook::expose_line_handler(PAGE_FUNCTION, page) {
         Ok(()) => {
             tracing::info!(
                 function = PAGE_FUNCTION,
@@ -1364,7 +1364,7 @@ impl TestControlPlugin {
     #[must_use]
     pub fn from_env() -> Self {
         #[cfg(target_arch = "wasm32")]
-        let config = elementium_web::page_hook::query_param(PAGE_TOKEN_PARAM)
+        let config = photon_browser::page_hook::query_param(PAGE_TOKEN_PARAM)
             .map(TestControlConfig::page)
             .transpose();
         #[cfg(not(target_arch = "wasm32"))]

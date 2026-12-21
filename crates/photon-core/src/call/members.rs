@@ -3,7 +3,7 @@
 //! [`CallMembers`] is the UI's copy, written by the call owner with the rest of the call's
 //! status. Only the user id is known for a person, so that is what the lines show.
 
-use elementium_platform::call_media::ParticipantId;
+use photon_platform::call_media::ParticipantId;
 
 /// The people in the held call. Empty while there is no call.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]

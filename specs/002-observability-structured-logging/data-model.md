@@ -18,7 +18,7 @@ of an external API).
 
 ## CorrelationId
 
-New newtype, likely added to `elementium-types` (already the shared cross-crate types crate).
+New newtype, likely added to `photon-types` (already the shared cross-crate types crate).
 
 | Field | Type | Notes |
 |---|---|---|

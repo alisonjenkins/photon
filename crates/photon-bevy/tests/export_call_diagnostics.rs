@@ -12,7 +12,7 @@ use photon_bevy::diagnostics_export::{
     CALL_SECTION_HEADING, CallDiagnosticsLines, LOG_SECTION_HEADING, call_lines_layer,
     export_with_calls,
 };
-use elementium_platform::call_media::TransportStats;
+use photon_platform::call_media::TransportStats;
 use tracing_subscriber::prelude::*;
 
 fn now() -> SystemTime {

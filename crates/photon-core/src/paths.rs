@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use elementium_types::product::DATA_DIR_NAME;
+use photon_types::product::DATA_DIR_NAME;
 
 /// The client's local store under the data directory `data_dir`.
 #[must_use]
@@ -19,7 +19,7 @@ pub fn session_meta_path_in(data_dir: &Path) -> PathBuf {
 
 /// Where the client keeps its local store, or `None` where the target gives no data directory.
 #[must_use]
-pub fn default_store_location() -> Option<elementium_client::StoreLocation> {
+pub fn default_store_location() -> Option<photon_client::StoreLocation> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         dirs::data_dir().map(|dir| store_location_in(&dir))

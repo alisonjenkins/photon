@@ -26,7 +26,7 @@
 
 use std::sync::Arc;
 
-use elementium_types::CorrelationId;
+use photon_types::CorrelationId;
 
 use crate::share::control::ScreenBackends;
 
@@ -42,13 +42,13 @@ pub fn backends(id: &CorrelationId) -> ScreenBackends {
 }
 
 fn platform(id: &CorrelationId) -> ScreenBackends {
-    use elementium_platform::Traced;
-    use elementium_screen::share::PipewireShareAudio;
-    use elementium_screen::wayland::WaylandScreenBackend;
-    use elementium_screen::window_owner::detect_window_owner;
-    use elementium_screen::x11::X11ScreenBackend;
+    use photon_platform::Traced;
+    use photon_screen::share::PipewireShareAudio;
+    use photon_screen::wayland::WaylandScreenBackend;
+    use photon_screen::window_owner::detect_window_owner;
+    use photon_screen::x11::X11ScreenBackend;
 
-    let capture: Arc<dyn elementium_platform::ScreenCaptureBackend> =
+    let capture: Arc<dyn photon_platform::ScreenCaptureBackend> =
         if crate::wayland_session() {
             // The capture is told what a share is sent at, so a monitor far larger than that
             // is shrunk as it is read instead of converted whole and scaled afterwards.
@@ -75,12 +75,12 @@ mod synthetic {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::Duration;
 
-    use elementium_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
-    use elementium_platform::{
+    use photon_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
+    use photon_platform::{
         AudioScope, BoxFuture, CaptureStartError, PickError, PickRequest, ScreenCaptureBackend,
         ScreenCaptureCaps, ShareAudioBackend, ShareAudioCaps, ShareAudioError, ShareSource,
     };
-    use elementium_types::{AudioFrame, VideoFrame};
+    use photon_types::{AudioFrame, VideoFrame};
 
     use super::ScreenBackends;
     use crate::devices::synthetic::paced;

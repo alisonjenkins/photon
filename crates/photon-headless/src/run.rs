@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use elementium_platform::{NetworkWatch, ui_wake};
+use photon_platform::{NetworkWatch, ui_wake};
 use photon_api::calls::CallStatus;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{Session, SessionApi, SessionSlot, SignedIn, SignedOut};
@@ -130,7 +130,7 @@ async fn restore<P: ClientPort + 'static>(
 fn watch_network(
     network: &dyn NetworkWatch,
     changed: &Arc<Notify>,
-) -> Option<elementium_platform::BoxAny> {
+) -> Option<photon_platform::BoxAny> {
     let changed = Arc::clone(changed);
     match network.watch(Arc::new(move || changed.notify_one())) {
         Ok(guard) => {

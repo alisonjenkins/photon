@@ -6,8 +6,8 @@ pub mod keyboard;
 
 use std::sync::{Arc, OnceLock};
 
-use elementium_client::fake::FakeClient;
-use elementium_client::{
+use photon_client::fake::FakeClient;
+use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomKind, RoomSummary,
     Sender, TimelineItem, UnreadCounts,
 };
@@ -192,7 +192,7 @@ pub fn shows(shell: &Shell<FakeCore>, text: &str) -> bool {
 
 pub fn room(id: &str, name: &str) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

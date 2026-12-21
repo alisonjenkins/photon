@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use bevy::ecs::message::Messages;
-use elementium_client::fake::FakeClient;
+use photon_client::fake::FakeClient;
 use photon_api::settings::Edit;
 use photon_core::FakePort;
 

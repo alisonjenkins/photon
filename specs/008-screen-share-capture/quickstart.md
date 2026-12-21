@@ -43,7 +43,7 @@ nix develop -c cargo clippy --workspace -- -D warnings
 having a test that fails loudly before any UI exists.
 
 ```sh
-nix develop -c cargo test -p elementium-webrtc
+nix develop -c cargo test -p photon-webrtc
 ```
 
 **Pass**: a test publishes two video tracks with different `MediaTrackKey`s and asserts
@@ -62,7 +62,7 @@ is cheap.
 endpoints.
 
 ```sh
-nix develop -c cargo run -p elementium-media --example capture_attribution -- --screen
+nix develop -c cargo run -p photon-media --example capture_attribution -- --screen
 ```
 
 Requires a human to accept the portal picker. Unbounded by design — a person is reading
@@ -77,7 +77,7 @@ rejects the geometry, that surfaces here rather than as a black remote view.
 **Also look at the picture**, which counters cannot do for you:
 
 ```sh
-CAPTURE_DUMP=/tmp/share.pgm nix develop -c cargo run -p elementium-media \
+CAPTURE_DUMP=/tmp/share.pgm nix develop -c cargo run -p photon-media \
   --example capture_attribution -- --screen
 ```
 
@@ -123,7 +123,7 @@ is process startup divided by a handful of frames, not the cost of a frame.
 The encoder's half is asserted separately, without needing a person at a picker:
 
 ```sh
-nix develop -c cargo test -p elementium-codec --test full_monitor_geometry
+nix develop -c cargo test -p photon-codec --test full_monitor_geometry
 ```
 
 VP8 initialises at 5120x1440 and produces a keyframe from the first frame, and a frame of
@@ -148,7 +148,7 @@ code still failed it: `get_display_media` used to drop its capturer handle with 
 still running.)
 
 ```sh
-nix develop -c cargo run -p elementium-media --example capture_attribution -- --screen --cycles 10
+nix develop -c cargo run -p photon-media --example capture_attribution -- --screen --cycles 10
 ```
 
 One portal grant, ten open/close cycles, then the process **holds for 20s** so the graph
@@ -188,7 +188,7 @@ is why the criterion is ten cycles rather than one.
 # one throwaway window, shared and then killed mid-capture
 setsid foot --title=SHARE-TEST-WINDOW sh -c 'while true; do date; sleep 1; done' &
 echo $!                     # kill this pid a few seconds into streaming
-nix develop -c cargo run -p elementium-media --example capture_attribution -- --screen
+nix develop -c cargo run -p photon-media --example capture_attribution -- --screen
 ```
 
 **Pass**: the run logs `the captured PipeWire node was removed` and prints
@@ -211,7 +211,7 @@ mkfifo $F/pipe
 setsid foot --title=LATENCY-WINDOW sh -c "...; while true; do sh -c 'cat < $F/pipe'; done" &
 
 CAPTURE_LATENCY=1 CAPTURE_SECONDS=30 \
-  nix develop -c cargo run -p elementium-media --example capture_attribution -- --screen
+  nix develop -c cargo run -p photon-media --example capture_attribution -- --screen
 # then write a full screen of '#' and a full screen of ' ' alternately, recording each
 # write time, and compare against the run's PICTURE_CHANGED_AT lines
 ```
@@ -292,7 +292,7 @@ setsid foot --title=SHARE-A-1 sh -c '...tick until $F/goa, then fill with #...' 
 setsid foot --title=SHARE-B-1 sh -c '...tick until $F/gob, then fill with @...' &
 
 CAPTURE_DUMP_SERIES=/tmp/sc3_ CAPTURE_SECONDS=40 \
-  nix develop -c cargo run -p elementium-media --example capture_attribution -- --screen
+  nix develop -c cargo run -p photon-media --example capture_attribution -- --screen
 # pick SHARE-A-1, then: touch $F/gob at t+8s, touch $F/goa at t+24s
 ```
 

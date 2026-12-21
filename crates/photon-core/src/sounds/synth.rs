@@ -10,7 +10,7 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use elementium_platform::sound::SoundClip;
+use photon_platform::sound::SoundClip;
 
 use photon_api::sounds::SoundId as Sound;
 

@@ -4,7 +4,7 @@
 use std::error::Error as _;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use elementium_client::{
+use photon_client::{
     CallMember, ListDiff, Membership as PortMembership, RoomKind as PortKind,
     RoomPrivacy as PortPrivacy, RoomSummary, UnreadCounts, apply_diffs,
 };
@@ -464,8 +464,8 @@ pub fn failure_of(error: &ClientPortError, operation: &'static str) -> RoomsFail
     }
 }
 
-pub fn port_room(room: NewRoom) -> elementium_client::NewRoom {
-    elementium_client::NewRoom {
+pub fn port_room(room: NewRoom) -> photon_client::NewRoom {
+    photon_client::NewRoom {
         name: room.name,
         topic: room.topic,
         privacy: match room.privacy {

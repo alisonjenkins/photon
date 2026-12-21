@@ -243,13 +243,13 @@ All logic is in `photon-core`. Frontends only draw rectangles and submit layers.
   (bounded, strict, anything unknown means flat); build both SEI payloads; reconcile hint and
   bitstream; choose the encoder size and bitrate from the setting; compute the crop and
   `imageRect`s from the layout, view and depth offset.
-- **`elementium-codec` / `elementium-webrtc`**: insert the SEI units in the passthrough branch
+- **`photon-codec` / `photon-webrtc`**: insert the SEI units in the passthrough branch
   (`EncodedShareSource` stays unchanged; the marks are added after it). Republish with the
   new track name on toggle.
 - **Decoder sandbox (spec 010)**: parsing the SEI is parsing remote bytes, so it happens
   inside the sandbox. The sandbox returns a small, typed `StereoLayout` beside each frame
   (fixed-size message, validated again by the parent), never raw SEI bytes.
-- **Platform, per OS behind traits:** `elementium-platform::xr::XrRuntime` gains
+- **Platform, per OS behind traits:** `photon-platform::xr::XrRuntime` gains
   `supports_quad_layers()`. Layer submission is in the frontend's XR backend (`OpenXR` on
   Linux and Windows, WebXR on the web). Capture is `photon-vr-capture` on SteamOS, and the
   stage 4 API layer on Linux first.

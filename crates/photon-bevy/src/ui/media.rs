@@ -11,7 +11,7 @@ use std::sync::Arc;
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use elementium_client::Media;
+use photon_client::Media;
 use photon_api::Observable;
 use photon_api::media::{MediaApi, MediaKey, Picture, PictureSize, PictureState};
 

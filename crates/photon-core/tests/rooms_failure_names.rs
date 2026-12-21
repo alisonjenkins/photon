@@ -6,8 +6,8 @@
 
 mod support;
 
-use elementium_client::fake::FakeClient;
-use elementium_platform::BoxFuture;
+use photon_client::fake::FakeClient;
+use photon_platform::BoxFuture;
 use photon_api::rooms::{RoomsApi, RoomsFailure};
 use photon_api::session::{
     Password, PasswordSignIn, Session, SessionApi, SessionSlot, SignedIn, SsoSignIn,
@@ -53,7 +53,7 @@ impl RoomsPort for Scripted {
 
     fn poll_room_list(
         &self,
-    ) -> Option<Vec<elementium_client::ListDiff<elementium_client::RoomSummary>>> {
+    ) -> Option<Vec<photon_client::ListDiff<photon_client::RoomSummary>>> {
         RoomsPort::poll_room_list(&self.inner)
     }
 

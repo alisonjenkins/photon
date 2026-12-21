@@ -8,7 +8,7 @@
 //! Secrets: a passphrase lives in a [`Password`] from the moment [`Gate::submit`] receives it
 //! until the port call that uses it ends. The gate never keeps one, and nothing here logs one.
 
-use elementium_platform::BoxFuture;
+use photon_platform::BoxFuture;
 
 use crate::client_port::Password;
 

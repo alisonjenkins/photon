@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use elementium_client::{
+use photon_client::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, Mention, MentionTarget, NameChange, Reaction, ReplyQuote, RoomChange,
     SendState, Sender, TimelineItem,

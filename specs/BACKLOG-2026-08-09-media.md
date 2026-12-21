@@ -35,7 +35,7 @@ collected here because they were all found in the same session.
 
   Fixed (`frame_duration_ticks`, plus the real-time buffer model libvpx does not default to).
   Reproducible without a call:
-  `cargo run --release -p elementium-codec --example encode_bitrate`.
+  `cargo run --release -p photon-codec --example encode_bitrate`.
 
   **The residual overshoot was the measurement, not the encoder.** The first reading of the
   fixed build -- 114%, 84% and 86% after the opening keyframe -- was taken against a picture
@@ -365,7 +365,7 @@ and none had anywhere to be recorded before there was a test that exercised the 
   capturer negotiates nothing and its size was seeded at zero until a frame arrived -- a zero
   that reads as a measurement rather than as "not yet known".
 
-  `elementium_screen::x11::source_size` now asks the X server, and `VideoSource::start_push`
+  `photon_screen::x11::source_size` now asks the X server, and `VideoSource::start_push`
   takes what the producer declares. The first frame still overrides it: a declared size is a
   claim and a frame is a fact, and a window can be resized between the two. A source that
   refuses to report its size starts anyway, with a warning, since the frames carry their own
@@ -377,7 +377,7 @@ and none had anywhere to be recorded before there was a test that exercised the 
 - [x] **M7. X11 capture runs at about 3.3fps under Xvfb.** Diagnosed and fixed, and the
   diagnosis was not the one recorded here. The original entry blamed a full `XGetImage` per
   frame with no shared memory and named MIT-SHM as the remedy. Measured
-  (`cargo run -p elementium-screen --example x11_capture_rate`, one 1280x800 Xvfb display,
+  (`cargo run -p photon-screen --example x11_capture_rate`, one 1280x800 Xvfb display,
   same build, same run):
 
   | environment | `capture_image` | conversion | effective |

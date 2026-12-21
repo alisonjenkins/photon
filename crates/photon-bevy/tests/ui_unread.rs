@@ -27,7 +27,7 @@ use photon_bevy::ui::timeline::{
     MentionTint, TimelineRow, TimelineView, TimelineViewPlugin, UnreadLine, UnreadPill,
     UnreadPillText,
 };
-use elementium_client::fake::FakeClient;
+use photon_client::fake::FakeClient;
 
 fn app() -> App {
     let mut app = App::new();

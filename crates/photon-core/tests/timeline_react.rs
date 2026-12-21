@@ -5,7 +5,7 @@
 
 mod support;
 
-use elementium_client::fake::Operation;
+use photon_client::fake::Operation;
 use photon_api::EventId;
 use photon_api::session::{Session, SignedIn};
 use photon_api::timeline::{TimelineApi, TimelineError};
@@ -19,7 +19,7 @@ const ROOM: &str = "!room:example.org";
 
 fn open_room() -> (
     FakeCore,
-    elementium_client::fake::FakeClient,
+    photon_client::fake::FakeClient,
     Session<SignedIn>,
 ) {
     let client = fake_client();

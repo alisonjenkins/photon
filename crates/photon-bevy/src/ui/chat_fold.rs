@@ -160,7 +160,7 @@ impl Plugin for ChatFoldPlugin {
 mod tests {
     use super::*;
     use crate::call::stage::{StageFocus, StageSlot};
-    use elementium_platform::call_media::TrackId;
+    use photon_platform::call_media::TrackId;
 
     #[test]
     fn the_chat_folds_only_in_a_watch_party_the_user_has_not_unfolded() {

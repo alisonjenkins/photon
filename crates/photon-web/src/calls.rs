@@ -21,24 +21,24 @@
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elementium_client::CallAccount;
-use elementium_matrixrtc::keys::{
+use photon_client::CallAccount;
+use photon_matrixrtc::keys::{
     CallKeyRing, DEFAULT_KEY_SWITCH_DELAY_MS, KeySource, OsKeySource,
 };
-use elementium_matrixrtc::sfu_grant::GrantRequest;
-use elementium_matrixrtc::sfu_grant::delegated::DelegatedGrant;
-use elementium_matrixrtc::sfu_grant::legacy::LegacyGrant;
-use elementium_matrixrtc::sfu_grant::select::SelectingGrant;
-use elementium_matrixrtc::transports;
-use elementium_platform::call_media::{FrameSlot, ParticipantId, TrackKind};
-use elementium_platform::capture::{AudioFrameSink, VideoFrameSink};
-use elementium_platform::local_actor::LocalActor;
-use elementium_platform::{BoxFuture, Traced};
-use elementium_types::{CorrelationId, VideoPicture};
-use elementium_web::call_capture::CallCapture;
-use elementium_web::call_media::WebCallMedia;
-use elementium_web::e2ee::E2eeOptions;
-use elementium_web::screen::web_screen_backends;
+use photon_matrixrtc::sfu_grant::GrantRequest;
+use photon_matrixrtc::sfu_grant::delegated::DelegatedGrant;
+use photon_matrixrtc::sfu_grant::legacy::LegacyGrant;
+use photon_matrixrtc::sfu_grant::select::SelectingGrant;
+use photon_matrixrtc::transports;
+use photon_platform::call_media::{FrameSlot, ParticipantId, TrackKind};
+use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
+use photon_platform::local_actor::LocalActor;
+use photon_platform::{BoxFuture, Traced};
+use photon_types::{CorrelationId, VideoPicture};
+use photon_browser::call_capture::CallCapture;
+use photon_browser::call_media::WebCallMedia;
+use photon_browser::e2ee::E2eeOptions;
+use photon_browser::screen::web_screen_backends;
 use futures_channel::mpsc::UnboundedReceiver;
 
 use photon_native::share::control::{AppShare, ScreenBackends, ShareControlsExt};
@@ -52,6 +52,8 @@ use photon_core::call::participants::SyncParticipants;
 use photon_core::call::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
 use photon_core::call::state::{CallError, ReconnectPolicy};
 use photon_core::client_port::{CallsPort, RealPort};
+
+use crate::voice::mic_processing;
 
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
@@ -163,6 +165,7 @@ async fn run_on_client(
         .await;
     };
     let capture = CallCapture::default();
+    capture.set_microphone_processing(mic_processing(status.voice().voice()));
     let parts = assemble(
         account,
         &room_id,
@@ -175,19 +178,19 @@ async fn run_on_client(
 }
 
 type Grants = SelectingGrant<
-    DelegatedGrant<elementium_client::ClientHttp>,
-    LegacyGrant<elementium_client::ClientHttp>,
+    DelegatedGrant<photon_client::ClientHttp>,
+    LegacyGrant<photon_client::ClientHttp>,
 >;
 
 type Parts = CallParts<
     Traced<WebCallMedia>,
     Grants,
-    HttpMembership<elementium_client::ClientHttp>,
+    HttpMembership<photon_client::ClientHttp>,
     Traced<CallCapture>,
     Traced<CallCapture>,
     AppShare,
-    SyncParticipants<elementium_client::CallMemberWatch>,
-    elementium_client::ClientToDevice,
+    SyncParticipants<photon_client::CallMemberWatch>,
+    photon_client::ClientToDevice,
 >;
 
 /// Everything one call runs on, sending the tracks of `capture`. Opens no device and no

@@ -7,9 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
-use elementium_platform::SecretStore;
-use elementium_platform::SecretValue;
-use elementium_platform::fake::FakeSecretStore;
+use photon_platform::SecretStore;
+use photon_platform::SecretValue;
+use photon_platform::fake::FakeSecretStore;
 use photon_api::share::ObsKeyState;
 use photon_core::runtime::Executor;
 use photon_iced::platform::{RealAccount, open_at};

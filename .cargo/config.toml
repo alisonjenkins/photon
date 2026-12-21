@@ -9,6 +9,6 @@ incremental = true
 linker = "scripts/cc-lld.sh"
 
 # wasm-bindgen-test-runner caps a whole test binary at 20 s by default; the browser loopback
-# tests in elementium-web (real peer connections, several seconds each) need longer.
+# tests in photon-browser (real peer connections, several seconds each) need longer.
 [env]
 WASM_BINDGEN_TEST_TIMEOUT = "180"

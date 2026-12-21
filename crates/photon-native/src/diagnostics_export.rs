@@ -185,7 +185,7 @@ pub fn default_dir() -> Option<PathBuf> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         dirs::data_dir().map(|dir| {
-            dir.join(elementium_types::product::DATA_DIR_NAME)
+            dir.join(photon_types::product::DATA_DIR_NAME)
                 .join("diagnostics")
         })
     }

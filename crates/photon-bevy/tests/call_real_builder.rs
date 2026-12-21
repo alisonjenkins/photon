@@ -16,7 +16,7 @@ use call_wait::run_until;
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use elementium_client::fake::FakeClient;
+use photon_client::fake::FakeClient;
 use photon_bevy::call::CallJoinRequested;
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
 use photon_bevy::call::owner::{CallOwner, CallOwnerPlugin};

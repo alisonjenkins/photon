@@ -20,7 +20,7 @@ mod view;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use elementium_client::{BackupStatus, OlderHistory, RecoveryKey, RecoveryStatus};
+use photon_client::{BackupStatus, OlderHistory, RecoveryKey, RecoveryStatus};
 use photon_api::encryption::{EncryptionFailure, EncryptionVm};
 use photon_api::frontend::EncryptionView;
 use photon_api::strings::MessageId;
@@ -138,7 +138,7 @@ const fn headline(flow: &RecoveryFlow) -> &'static str {
     }
 }
 
-fn status_lines(status: &elementium_client::EncryptionStatus) -> Vec<String> {
+fn status_lines(status: &photon_client::EncryptionStatus) -> Vec<String> {
     let recovery = match status.recovery {
         RecoveryStatus::Unknown => strings::text(MessageId::RecoveryChecking),
         RecoveryStatus::Disabled => strings::text(MessageId::RecoveryNotSetUp),

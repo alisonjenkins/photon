@@ -37,7 +37,7 @@ const REPO = path.resolve(HERE, "../../..");
 /** Where `cargo build -p photon-bevy --features test-control` leaves the binary. */
 export const NATIVE_BINARY = path.join(REPO, "target/debug/photon-bevy");
 
-/** The application's product id: its data directory name (`elementium-types` `product`). */
+/** The application's product id: its data directory name (`photon-types` `product`). */
 const DATA_DIR_NAME = "com.alisonjenkins.photon";
 
 /** A string that must never reach a report, whatever field it is in. */
@@ -155,7 +155,7 @@ export async function startNativeApp(options: StartOptions): Promise<NativeApp> 
     VK_DRIVER_FILES:
       process.env["PHOTON_VULKAN_ICD"] ?? "/run/opengl-driver/share/vulkan/icd.d/lvp_icd.x86_64.json",
     VK_LOADER_LAYERS_DISABLE: "~implicit~",
-    RUST_LOG: "info,wgpu=warn,naga=warn,elementium_webrtc=debug",
+    RUST_LOG: "info,wgpu=warn,naga=warn,photon_webrtc=debug",
     ...options.env,
   };
   const envArgs = [

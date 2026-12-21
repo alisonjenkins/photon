@@ -68,7 +68,7 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(high, low, c <= vec3<f32>(0.04045));
 }
 
-// BT.601 full range, the same coefficients as `elementium_codec::i420_to_rgba`.
+// BT.601 full range, the same coefficients as `photon_codec::i420_to_rgba`.
 fn bt601_full(y: f32, u: f32, v: f32) -> vec3<f32> {
     let cb = u - 0.5;
     let cr = v - 0.5;

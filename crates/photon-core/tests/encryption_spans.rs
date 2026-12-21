@@ -8,8 +8,8 @@
 
 mod support;
 
-use elementium_client::fake::FakeClient;
-use elementium_observability_test::LogCapture;
+use photon_client::fake::FakeClient;
+use photon_observability_test::LogCapture;
 use photon_api::encryption::{EncryptionApi, RecoveryKey, VerificationCommand, VerifyWith};
 use support::{block_on, signed_in_core};
 

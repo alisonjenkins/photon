@@ -8,8 +8,8 @@ mod support;
 
 use std::sync::{Mutex, PoisonError};
 
-use elementium_client::fake::FakeClient;
-use elementium_client::{Membership, RoomKind, RoomPowers, RoomSummary, UnreadCounts};
+use photon_client::fake::FakeClient;
+use photon_client::{Membership, RoomKind, RoomPowers, RoomSummary, UnreadCounts};
 use photon_api::contract::navigation::{NavSeed, NavigationSubject, navigation_contract};
 use photon_api::navigation::{NavigationApi, RailEntry};
 use photon_api::rooms::RoomsApi;

@@ -370,7 +370,7 @@ same figures as Story 1.
   2026-12-14).
 - All builds and tests run on ali-desktop (Alison, 2026-12-14), in git worktrees that are
   removed as their changes merge, with target directories shared through a small pool.
-- The existing `ClientPort` trait, `FakePort`, `elementium-platform` traits and the UI wake
+- The existing `ClientPort` trait, `FakePort`, `photon-platform` traits and the UI wake
   hook are reused, not replaced.
 - Vendored crates follow their users: `vendor/str0m` stays with the call stack in the core,
   `vendor/bevy_winit` stays with the Bevy GUI.

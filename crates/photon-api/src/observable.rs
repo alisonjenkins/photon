@@ -3,7 +3,7 @@
 //! A snapshot is an `Arc`, so reading is a pointer clone and the value is never copied.
 //! `version()` lets a GUI skip work when nothing changed. Publishing is the core's job and
 //! sits behind feature `implementor`; every publish asks for a UI wake through the `fn()`
-//! the core passes in (photon-api cannot name `elementium_platform::ui_wake`).
+//! the core passes in (photon-api cannot name `photon_platform::ui_wake`).
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};

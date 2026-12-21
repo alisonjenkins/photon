@@ -8,8 +8,8 @@ use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use elementium_client::fake::FakeClient;
-use elementium_client::{ItemBody, ItemContent, Media, TimelineItem};
+use photon_client::fake::FakeClient;
+use photon_client::{ItemBody, ItemContent, Media, TimelineItem};
 use iced::keyboard::{Event, Key, Location, Modifiers, key::Named};
 use photon_api::media::{MediaKey, PictureSize};
 use photon_core::{FakeCore, FakePort};
@@ -61,7 +61,7 @@ fn picture(id: &str, name: &str, mxc: &str) -> TimelineItem {
 /// `item` as this account's own, sent: one it may delete.
 fn own(mut item: TimelineItem) -> TimelineItem {
     if let ItemBody::Event(event) = &mut item.body {
-        event.send_state = Some(elementium_client::SendState::Sent);
+        event.send_state = Some(photon_client::SendState::Sent);
     }
     item
 }

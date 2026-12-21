@@ -11,7 +11,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy::prelude::*;
-use elementium_client::{MentionTarget as ClientMentionTarget, TimelineItem};
+use photon_client::{MentionTarget as ClientMentionTarget, TimelineItem};
 
 use crate::client_port::{ClientPort, ClientPortError, OpenedRoom};
 use crate::runtime::{AsyncBridge, Reply};
@@ -137,7 +137,7 @@ pub struct SendMessageRequested {
     /// inside a thread.
     pub in_reply_to: Option<String>,
     /// The people the message mentions, by where their names sit in `body`.
-    pub mentions: Vec<elementium_client::Mention>,
+    pub mentions: Vec<photon_client::Mention>,
 }
 
 /// Ask to add this account's `key` reaction to an event of the open room, or take it back.
@@ -1038,7 +1038,7 @@ mod sso_press_tests {
 #[cfg(test)]
 mod session_shown_tests {
     use super::{SessionFailure, SessionShown, SessionVm};
-    use elementium_client::CorrelationId;
+    use photon_client::CorrelationId;
     use photon_api::UserId;
     use photon_api::session::{SessionState, UserSummary};
 

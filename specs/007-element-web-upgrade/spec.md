@@ -318,7 +318,7 @@ for one found nothing.
 
 ### Why nothing decodes, and it is ours again
 
-`create_offer` in `crates/elementium-webrtc/src/peer_connection.rs` keeps **one audio mid
+`create_offer` in `crates/photon-webrtc/src/peer_connection.rs` keeps **one audio mid
 and one video mid** per connection, and skips any transceiver whose kind already has one:
 
 ```rust

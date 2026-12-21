@@ -13,7 +13,7 @@ use std::time::Duration;
 use bevy::picking::events::PointerClick;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
-use elementium_client::Media;
+use photon_client::Media;
 
 use crate::call::stage::ShownFocus;
 use crate::redraw::NextFrame;

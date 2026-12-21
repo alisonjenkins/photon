@@ -351,7 +351,7 @@ fn bloom_while_signed_out(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use elementium_client::CorrelationId;
+    use photon_client::CorrelationId;
     use photon_api::UserId;
     use photon_api::session::{SessionState, SessionVm, UserSummary};
 

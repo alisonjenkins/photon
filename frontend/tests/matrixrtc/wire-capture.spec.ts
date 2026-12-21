@@ -2,7 +2,7 @@
  * Capture what Element Call puts on the wire for one join, one second join and one leave.
  *
  * Not an assertion suite: it exists to produce the redacted capture that becomes the
- * fixtures for `elementium-matrixrtc` (specs/009 T027). It fails only if the call itself
+ * fixtures for `photon-matrixrtc` (specs/009 T027). It fails only if the call itself
  * does not happen. The output directory is `PHOTON_CAPTURE_OUT`, default
  * `target/wire-capture`; nothing is written into the source tree by this test.
  *

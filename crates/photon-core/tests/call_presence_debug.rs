@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use elementium_client::fake::FakeClient;
+use photon_client::fake::FakeClient;
 use photon_core::FakePort;
 use photon_core::call::presence_feed::ClientPresence;
 use photon_core::client_port::ClientPort;

@@ -3,7 +3,7 @@
 //! A real build opens the signed-in user's default microphone and the first `PipeWire` camera.
 //! A test must not: it sets `PHOTON_TEST_SYNTHETIC_MEDIA=1` on an app built with the
 //! `test-control` feature, and then the camera is a generated moving pattern, the microphone
-//! must be a file (`PHOTON_FAKE_MIC`, played by `elementium-media`) and no device is
+//! must be a file (`PHOTON_FAKE_MIC`, played by `photon-media`) and no device is
 //! enumerated. Without the feature the variable is not read at all.
 //!
 //! Decided overnight, review: the synthetic switch lives in the call's device types rather
@@ -11,15 +11,15 @@
 //! uses the ones `build_backends` makes. A synthetic microphone with no `PHOTON_FAKE_MIC`
 //! fails the capture instead of falling back to the real one.
 
-use elementium_media::camera::PipewireCameraBackend;
-use elementium_media::device_enumeration::CpalAudioDevices;
-use elementium_platform::BoxFuture;
-use elementium_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
-use elementium_platform::devices::{
+use photon_media::camera::PipewireCameraBackend;
+use photon_media::device_enumeration::CpalAudioDevices;
+use photon_platform::BoxFuture;
+use photon_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
+use photon_platform::devices::{
     AudioDeviceError, AudioDevices, AudioDevicesCaps, AudioPlayback, CameraBackend, CameraCaps,
     CameraError,
 };
-use elementium_types::MediaDevice;
+use photon_types::MediaDevice;
 
 /// The environment variable that turns synthetic media on in a `test-control` build.
 pub const SYNTHETIC_MEDIA_ENV: &str = "PHOTON_TEST_SYNTHETIC_MEDIA";
@@ -93,7 +93,7 @@ impl AudioDevices for CallAudio {
     ) -> BoxFuture<'_, Result<CaptureHandle, AudioDeviceError>> {
         // The platform capture plays `PHOTON_FAKE_MIC` instead of a device whenever it is
         // set; refusing here when it is not is what keeps a synthetic run off the real one.
-        if self.synthetic && elementium_media::fake_mic::requested().is_none() {
+        if self.synthetic && photon_media::fake_mic::requested().is_none() {
             return Box::pin(async {
                 Err(AudioDeviceError::Backend {
                     source: "synthetic media is on but PHOTON_FAKE_MIC is not set; \
@@ -178,8 +178,8 @@ pub mod synthetic {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
-    use elementium_platform::capture::{CaptureHandle, CaptureStopError, VideoFrameSink};
-    use elementium_types::VideoFrame;
+    use photon_platform::capture::{CaptureHandle, CaptureStopError, VideoFrameSink};
+    use photon_types::VideoFrame;
 
     pub const WIDTH: u32 = 320;
     pub const HEIGHT: u32 = 240;
@@ -279,7 +279,7 @@ mod tests {
     fn a_synthetic_microphone_refuses_to_open_without_a_file() {
         // The test environment must not have the file switch set, or the refusal is not what
         // is being exercised.
-        if elementium_media::fake_mic::requested().is_some() {
+        if photon_media::fake_mic::requested().is_some() {
             return;
         }
         let audio = CallAudio::synthetic();

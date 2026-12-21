@@ -109,7 +109,7 @@ pub fn rows_show_placeholders_for_what_cannot_be_read() {
             ItemContent::Unsupported {
                 event_type: "m.room.encrypted".to_owned(),
             },
-            Some(elementium_client::UtdReason::MissingKey),
+            Some(photon_client::UtdReason::MissingKey),
         ),
         (
             &mut deleted,

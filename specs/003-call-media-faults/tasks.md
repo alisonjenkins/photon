@@ -7,15 +7,15 @@ first because it is the single cause behind two of the three symptoms.
 
 ## Phase 1: Diagnosis that does not depend on a call
 
-- [X] T001 [US1][US2] Record what our E2EE encrypt path actually produces for one frame — key, key index, IV, AAD, trailer layout — in `crates/elementium-e2ee/src/lib.rs`, and write it down in `research.md` beside what LiveKit's own client does
+- [X] T001 [US1][US2] Record what our E2EE encrypt path actually produces for one frame — key, key index, IV, AAD, trailer layout — in `crates/photon-e2ee/src/lib.rs`, and write it down in `research.md` beside what LiveKit's own client does
 - [X] T002 [US1][US2] Compare against the reference: read the key derivation and frame layout the JS `livekit-client` E2EE worker uses, and record every point where ours differs
-- [X] T003 [US1][US2] Write a round-trip test in `crates/elementium-e2ee/` that encrypts with our code and decrypts with our code, to establish the internal contract holds before questioning the wire format
+- [X] T003 [US1][US2] Write a round-trip test in `crates/photon-e2ee/` that encrypts with our code and decrypts with our code, to establish the internal contract holds before questioning the wire format
 - [X] T004 [US1][US2] Check our format against the reference implementation rather than against ourselves — satisfied more strongly than written: `frontend/tests/browser/receive-path.spec.ts` has a real Chromium running livekit's own E2EE worker decrypt what our Rust encrypts, which tests the whole format against the reference rather than one captured frame
 
 ## Phase 2: E2EE correctness (US1, US2)
 
 - [X] T005 [US1][US2] ~~Fix the difference T002 identifies~~ — there is no difference. Closed as answered rather than done; see the finding below
-- [X] T006 [US1][US2] Make a decrypt failure name the participant, key index and reason rather than only a count, in `crates/elementium-webrtc/src/e2ee_io.rs`
+- [X] T006 [US1][US2] Make a decrypt failure name the participant, key index and reason rather than only a count, in `crates/photon-webrtc/src/e2ee_io.rs`
 - [X] T007 [US1][US2] Rate-limit the failure log: 331 identical lines for one call is unreadable, and the interesting fact is that it happens at all
 
 ## Phase 3: The transport outliving its connection (US1, US3)
@@ -30,7 +30,7 @@ first because it is the single cause behind two of the three symptoms.
 - [X] T012 [US1] Two-participant call: confirm audio is heard both ways. **Done, three-way**: Elementium sent 12,000 of 12,000 frames and both peers heard them; Elementium decoded 1,219 inbound Opus frames. The mid-call device change is not covered and is still worth doing
 - [X] T013 [US2] Two-participant call: confirm video is seen both ways. **Done**: with two remote publishers both tracks deliver frames, confirmed on two runs, alongside 1,028 inbound Opus frames
 - [X] T014 [US1][US2][US3] Confirm the logs show zero decrypt failures and zero closed-channel drops for a healthy call. **Zero of each**, over a three-minute call with two peers: 7,250 of 7,250 captured frames encoded and sent, 14,500 inbound Opus frames decoded, `dropped_channel_closed: 0`, `dropped_channel_full: 0`, `encode_errors: 0`, and no decrypt failure of any kind. Both peers heard 2/2 streams throughout and held all three keys. One warning survives and is described below
-- [X] T015 [US1] `crates/elementium-webrtc/tests/livekit_local_roundtrip.rs` hung indefinitely against the local stack. **Not a broken instrument after all**: the test body always passed — audio really does go publish → SFU → subscribe → decode — and the hang was tokio refusing to shut down while two `spawn_blocking` loops that can never return were still running. Both are product code. Now passes in 38s; see the finding below
+- [X] T015 [US1] `crates/photon-webrtc/tests/livekit_local_roundtrip.rs` hung indefinitely against the local stack. **Not a broken instrument after all**: the test body always passed — audio really does go publish → SFU → subscribe → decode — and the hang was tokio refusing to shut down while two `spawn_blocking` loops that can never return were still running. Both are product code. Now passes in 38s; see the finding below
 - [X] T016 [US2] Check whether more than one remote video renders. **The fix works, and a second fault sits behind it**: the slots are now distinct (`…-2`, `…-3`) where before both were `…-video`; only the first receives frames
 - [X] T018 [US2] `just app-join` reached a call once and then never again. **Two causes, both in the harness**: Element Call refused to start because nothing answers well-known discovery at `https://localhost/` (already solved for Playwright, never for the app), and the autojoin injection was skipped when already present — so every run after the first pointed the app at the *previous* run's room and token
 - [X] T017 [US2] Find why the second remote video track is polled once and then abandoned. **Does not reproduce**: both tracks deliver frames on every run since the harness was fixed. The single earlier observation was most likely a peer that had not started publishing when the throttled counter sampled it. The fetch loop now reports stops and failures, so a recurrence will identify itself

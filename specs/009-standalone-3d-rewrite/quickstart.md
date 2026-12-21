@@ -94,7 +94,7 @@ just test-browser
 ```
 
 Copy the redacted membership, to-device and `/sfu/get` shapes into
-`crates/elementium-matrixrtc/tests/fixtures/`. Then resolve each **[capture]** in
+`crates/photon-matrixrtc/tests/fixtures/`. Then resolve each **[capture]** in
 contracts/matrixrtc-wire.md.
 
 ## 6. Story checks
@@ -150,7 +150,7 @@ Findings behind the table:
 - Restore was impossible before this task: `main` gave the secret store no passphrase, so sign-in
   failed with "could not be read from the system keyring" on the first run. The encrypted-file
   fallback also wrote a salt different from the one its key came from, so a second launch could not
-  decrypt it. The second is fixed (`elementium-keyring`); the first stays, outside test-control
+  decrypt it. The second is fixed (`photon-keyring`); the first stays, outside test-control
   builds.
 
 Reproduce SC-007 and SC-004 with `nix develop --command python3 test-env/measure-us1.py --only frames,decrypt`
@@ -247,7 +247,7 @@ time, and checks that a test notices.
 Each crate gets one full run, the first time it is mutation-tested:
 
 ```bash
-just mutants elementium-matrixrtc
+just mutants photon-matrixrtc
 ```
 
 After that, a mutant caught once stays caught while neither its code nor its tests change.

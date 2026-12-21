@@ -11,7 +11,7 @@
 mod call_harness;
 use call_harness::Call;
 
-use elementium_platform::call_media::ParticipantId;
+use photon_platform::call_media::ParticipantId;
 use photon_core::call::controls::CallControlRequest;
 use photon_core::call::members::Speaking;
 use photon_core::call::owner::fake::FakeCallHarness;

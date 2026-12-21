@@ -23,8 +23,8 @@ use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::avatars::{AVATAR_SIDE, AvatarCache};
 use photon_bevy::ui::media::MediaState;
-use elementium_client::fake::FakeClient;
-use elementium_client::{Media, Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_client::fake::FakeClient;
+use photon_client::{Media, Membership, RoomKind, RoomSummary, UnreadCounts};
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -33,7 +33,7 @@ const BROKEN: &str = "mxc://example.org/broken";
 
 fn room(id: &str, avatar: Option<&str>) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         avatar: avatar.map(Media::plain),
         call: Vec::new(),
         room_id: id.to_owned(),

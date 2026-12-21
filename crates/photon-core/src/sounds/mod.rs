@@ -85,7 +85,7 @@ impl Gate {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use elementium_platform::call_media::ParticipantId;
+    use photon_platform::call_media::ParticipantId;
 
     use super::*;
 

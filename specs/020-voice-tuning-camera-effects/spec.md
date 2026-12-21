@@ -28,8 +28,8 @@ processing that already happens upstream, and needs a small, honest set of contr
 
 - there is no echo cancellation, so a person on speakers sends everyone's voices back;
 - there is no noise suppression;
-- `elementium-media/src/auto_gain.rs` has a careful AGC, but nothing in the call path calls
-  it (only the browser asks for `autoGainControl`, in `elementium-web/src/devices.rs`);
+- `photon-media/src/auto_gain.rs` has a careful AGC, but nothing in the call path calls
+  it (only the browser asks for `autoGainControl`, in `photon-browser/src/devices.rs`);
 - there is no input sensitivity (gate), so keyboard and fan noise is sent between phrases;
 - the Opus encoder is always `Application::Voip`, mono, 48 kbps (`opus_codec.rs`,
   `MICROPHONE_AUDIO` in `photon-core/src/call/media_pipeline.rs`), which suits speech and
@@ -184,7 +184,7 @@ Not chosen: `webrtc-audio-processing` (C++ bindings), `ort` (ONNX Runtime, C++),
 (proprietary), RNNoise C (`rnnoise-c`). Each would be the only C/C++ in the audio path.
 
 Echo cancellation needs what Photon is playing: the playback mix in
-`elementium-media/src/audio_playback.rs` writes each output buffer into a small ring that
+`photon-media/src/audio_playback.rs` writes each output buffer into a small ring that
 the canceller reads as its far-end reference. AEC3 estimates the delay between the two
 itself. The ring exists only while echo cancellation is on.
 
@@ -199,7 +199,7 @@ A platform trait, one implementation per OS, answers "is this input already proc
 what, and how late is it?":
 
 - **Linux (PipeWire):** look at the chosen node and what feeds it, using
-  `elementium-media/src/pipewire_nodes.rs`. Signs: `node.name` `easyeffects_source`
+  `photon-media/src/pipewire_nodes.rs`. Signs: `node.name` `easyeffects_source`
   (Easy Effects), a node made by `libpipewire-module-filter-chain` (the RNNoise and
   DeepFilterNet LADSPA set-ups), NoiseTorch's source, any `Audio/Source/Virtual` fed by a
   filter. Easy Effects can also be the *default* source without being named; Photon follows
@@ -295,7 +295,7 @@ send edits; they do not run audio or video processing.
   `.hint`, `.action`). The Calls page keeps its device button; the Voice page sits next to
   it.
 
-Platform traits (in `elementium-platform`, implementations in their own crates so a model
+Platform traits (in `photon-platform`, implementations in their own crates so a model
 or engine never enters a build that does not use it):
 
 - `EchoCanceller`, `NoiseSuppressor`, `GainControl` (one per stage, static dispatch).

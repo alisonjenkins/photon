@@ -39,14 +39,14 @@ Reading the code settled the shape:
 **Primary Dependencies**: `str0m` 0.26 (already used; receive side and SDP answer),
 `httparse` (already in the lockfile; request line and headers only), `subtle` (already in
 the lockfile; constant-time token compare), `h264-reader` (new, pure Rust: SPS for size and
-profile, see research R3), `tokio` (listener), existing `elementium-codec` hardware probe
+profile, see research R3), `tokio` (listener), existing `photon-codec` hardware probe
 for the fallback encoder, `SecretStore` for the token
 
 **Storage**: `obs_whip.json` prefs (enabled, port) in the app data dir; token in the keyring
 via `SecretStore`
 
 **Testing**: `cargo test --workspace`; a str0m-based WHIP client harness in
-`crates/elementium-webrtc/tests/whip_ingest.rs`; `cargo fuzz` targets for the HTTP front
+`crates/photon-webrtc/tests/whip_ingest.rs`; `cargo fuzz` targets for the HTTP front
 end and the slice-type sniffer; manual run with real OBS (quickstart.md)
 
 **Target Platform**: native desktop (Linux first, then each OS as its sandbox lands, per
@@ -73,7 +73,7 @@ call; bounded queues; secrets never logged (constitution IV: the token is a secr
 | III. Tests first, shown failing | tasks.md orders each test before its code; the harness test is written first and fails on a missing endpoint |
 | IV. Secrets never reach the log | token type wraps `SecretString`-style, `Debug` redacts; the WHIP URL shown in UI omits it; tests grep captured logs for the token |
 | V. Diagnosis precedes fix | n/a (feature); fallback reasons are logged before the switch |
-| VI. Easy to change | `EncodedShareSource` trait in `elementium-platform` with a fake; `WhipIngest` is the one implementation, chosen at the single wiring point (`call/real.rs`); `ShareFeed` trait object instead of a `match` in `ScreenShare`; new dep recorded in research.md |
+| VI. Easy to change | `EncodedShareSource` trait in `photon-platform` with a fake; `WhipIngest` is the one implementation, chosen at the single wiring point (`call/real.rs`); `ShareFeed` trait object instead of a `match` in `ScreenShare`; new dep recorded in research.md |
 | VII. Current protocol | WHIP per RFC 9725; LiveKit publish unchanged except codec/size dictated by caller |
 | Rust standards | no `#[allow]` planned; HTTP and SDP handling split into small functions to stay under 100 lines |
 
@@ -83,7 +83,7 @@ Gate: **pass**. No violations to justify.
 
 ### New seams
 
-1. **`elementium-platform::encoded_share`**
+1. **`photon-platform::encoded_share`**
    - `EncodedShareSource` trait: `codec() -> VideoCodec`, `size() -> Option<(u32,u32)>`,
      `next() -> BoxFuture<Option<EncodedMedia>>` (video or audio frame, or `None` at end),
      `request_keyframe()`, `stop()`.
@@ -101,7 +101,7 @@ Gate: **pass**. No violations to justify.
    the existing screen sink, so the pipeline's encoder (hardware when available) does the
    rest.
 
-### WHIP ingest (`elementium-webrtc::whip`, feature `whip-ingest`, not on wasm)
+### WHIP ingest (`photon-webrtc::whip`, feature `whip-ingest`, not on wasm)
 
 - `whip/http.rs`: tokio `TcpListener` on `127.0.0.1:port` and `[::1]:port`; per
   connection read with 5 s timeout into a bounded buffer; `httparse` for the head
@@ -141,7 +141,7 @@ Gate: **pass**. No violations to justify.
 
 `TranscodeFeed` decodes OBS's H.264 in the spec 010 decoder (sandboxed where the OS has
 it, otherwise the fallback rules of spec 010 apply) and feeds `VideoPicture`s into the
-screen sink. The screen encoder is chosen by `elementium_codec::hardware::best_backend`
+screen sink. The screen encoder is chosen by `photon_codec::hardware::best_backend`
 for the codec the room allows, so encoding is hardware whenever the GPU has an encoder
 for that codec and software only when none exists or it fails to start. Opus passes
 through unchanged in both modes.
@@ -166,18 +166,18 @@ specs/012-obs-whip-share/
 ### Source Code
 
 ```text
-crates/elementium-platform/src/
+crates/photon-platform/src/
 ├── encoded_share.rs          # EncodedShareSource, EncodedMedia, fake
 └── call_media.rs             # PublishSpec, publish_with, CodecNotAllowed
 
-crates/elementium-webrtc/src/
+crates/photon-webrtc/src/
 ├── whip/mod.rs               # WhipIngest (EncodedShareSource impl), state
 ├── whip/http.rs              # loopback listener, bounded HTTP front end
 ├── whip/session.rs           # receive-only str0m Rtc, keyframe forwarding
 ├── whip/gate.rs              # SDP, SPS and B-slice gates
 └── engine.rs                 # publish_with honours a dictated codec/size
-crates/elementium-webrtc/tests/whip_ingest.rs
-crates/elementium-webrtc/fuzz/                 # http_head, slice_sniffer, sps targets
+crates/photon-webrtc/tests/whip_ingest.rs
+crates/photon-webrtc/fuzz/                 # http_head, slice_sniffer, sps targets
 
 crates/elementium-app/src/
 ├── obs/prefs.rs              # ObsWhipPrefs + token in SecretStore
@@ -188,7 +188,7 @@ crates/elementium-app/src/
 └── ui/obs_setup.rs           # share menu item + OBS setup card + self-view card
 ```
 
-**Structure Decision**: WHIP lives in `elementium-webrtc` because it is the crate that
+**Structure Decision**: WHIP lives in `photon-webrtc` because it is the crate that
 owns str0m; the app sees only the platform trait. The UI card is one module.
 
 ## Complexity Tracking

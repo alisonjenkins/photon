@@ -2,7 +2,7 @@
 //! events a GUI should not draw. Pure functions, no port and no GUI.
 #![allow(clippy::expect_used, clippy::indexing_slicing)]
 
-use elementium_client::{
+use photon_client::{
     CallIntent, Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, MemberChange,
     Mention, NameChange, Reaction, ReplyQuote, RoomChange, SendState, Sender, TimelineItem,
 };
@@ -192,7 +192,7 @@ fn an_unreadable_message_says_so_and_cannot_be_deleted() {
     let mut locked = text("a", "bob", "ciphertext");
     locked.send_state = Some(SendState::Sent);
     locked.decryption = Decryption::UnableToDecrypt {
-        reason: elementium_client::UtdReason::MissingKey,
+        reason: photon_client::UtdReason::MissingKey,
     };
     let rows = rows(&[item("a", locked)]);
     assert_eq!(&*rows[0].body, "Unable to decrypt this message.");
@@ -515,7 +515,7 @@ fn a_highlighted_message_from_someone_else_mentions_me_and_mine_does_not() {
 
 fn user_at(user_id: &str, start: usize, end: usize) -> Mention {
     Mention {
-        target: elementium_client::MentionTarget::User(user_id.to_owned()),
+        target: photon_client::MentionTarget::User(user_id.to_owned()),
         start,
         end,
     }
@@ -527,7 +527,7 @@ fn a_message_row_carries_its_mentions_as_spans_of_the_body() {
     said.mentions = vec![
         user_at("@ada:example.org", 3, 6),
         Mention {
-            target: elementium_client::MentionTarget::Room,
+            target: photon_client::MentionTarget::Room,
             start: 11,
             end: 16,
         },
@@ -570,7 +570,7 @@ fn a_message_that_cannot_be_decrypted_draws_no_mentions() {
     let mut hidden = text("u", "bob", "hi Ada");
     hidden.mentions = vec![user_at("@ada:example.org", 3, 6)];
     hidden.decryption = Decryption::UnableToDecrypt {
-        reason: elementium_client::UtdReason::MissingKey,
+        reason: photon_client::UtdReason::MissingKey,
     };
     let rows = rows(&[item("u", hidden)]);
     assert!(rows[0].mentions.is_empty());

@@ -51,7 +51,7 @@ The later connections carry almost nothing.
   a second, permanently. Ours, small.
 
 - [x] **R3. FIXED. `No changes to apply` is ours.**
-  `crates/elementium-webrtc/src/peer_connection.rs`, in `create_offer`:
+  `crates/photon-webrtc/src/peer_connection.rs`, in `create_offer`:
   `api.apply().ok_or("No changes to apply")?`. str0m returns `None` from `apply()` when the
   requested changes leave the session unchanged -- a re-offer whose transceivers already
   exist -- and we turn that into an error. It crosses the IPC as a rejected promise,

@@ -69,7 +69,7 @@ fn edit(client: Option<Res<ClientHandle>>, mut edits: MessageReader<SettingEdite
 mod tests {
     use std::sync::Arc;
 
-    use elementium_client::fake::FakeClient;
+    use photon_client::fake::FakeClient;
     use photon_api::settings::{Control, Edit};
     use photon_core::FakePort;
 

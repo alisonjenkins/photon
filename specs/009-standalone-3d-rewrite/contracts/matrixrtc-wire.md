@@ -1,6 +1,6 @@
 # Contract: MatrixRTC wire (native, no widget)
 
-**Satisfies**: FR-001, FR-012, FR-013, FR-027 · **Date**: 2026-11-25 · **Owner crate**: `elementium-matrixrtc`
+**Satisfies**: FR-001, FR-012, FR-013, FR-027 · **Date**: 2026-11-25 · **Owner crate**: `photon-matrixrtc`
 
 This is what Elementium sends and reads to join a call that Element Call participants also
 use. The shapes below are fixed from the capture of 2026-11-25 (tasks T025–T027, research
@@ -10,7 +10,7 @@ path. The reason is given where the marker stands, and in "Not captured" at the 
 ## Capture provenance
 
 Two participants joined, talked and left in one encrypted room. Their logs are checked in
-as `crates/elementium-matrixrtc/tests/fixtures/element-call-0.29.0-participant-{a,b}.json`
+as `crates/photon-matrixrtc/tests/fixtures/element-call-0.29.0-participant-{a,b}.json`
 (called **A** and **B** below). Each file is `{meta, entries[]}`.
 
 | Component | Version |
@@ -44,7 +44,7 @@ Each shape here is one of three kinds:
 |---|---|
 | Current | What the targeted MSC revision and current Element Call use. Sent and read. |
 | Legacy | Deprecated, kept only while a current client needs it. Read only, unless the capture shows a current client cannot see us without it. Its code names the client that needs it, and a removal task is recorded. |
-| Extension | Ours. Namespaced under `EXTENSION_NAMESPACE` (crates/elementium-matrixrtc/src/namespace.rs, `com.alisonjenkins.photon`, confirmed 2026-11-25; names look like `com.alisonjenkins.photon.*`), recorded in research R15 with its reason, optional for other clients. No extension name is written out anywhere else. None today. |
+| Extension | Ours. Namespaced under `EXTENSION_NAMESPACE` (crates/photon-matrixrtc/src/namespace.rs, `com.alisonjenkins.photon`, confirmed 2026-11-25; names look like `com.alisonjenkins.photon.*`), recorded in research R15 with its reason, optional for other clients. No extension name is written out anywhere else. None today. |
 
 ## 1. Transport discovery
 
@@ -106,7 +106,7 @@ grant are not in the fixtures.
 
 **Path selection.** Decision (2026-11-25, research R15): both paths, preferring delegated.
 
-- Both implement one trait in crates/elementium-matrixrtc/src/sfu_grant.rs. Callers get a
+- Both implement one trait in crates/photon-matrixrtc/src/sfu_grant.rs. Callers get a
   LiveKit URL and JWT and do not know which path ran.
 - Delegated (MSC4533 token via the homeserver, MSC4515/MSC4519 discovery, MSC4195 delayed
   leave) runs when the homeserver advertises it.
@@ -226,7 +226,7 @@ captured".
 
 After the grant, `CallMediaBackend::connect` joins the LiveKit room at `url` with `jwt`
 (contracts/platform-traits.md). Each participant's frame key comes from §4, through
-`set_frame_key`. The frame-encryption format is the one `elementium-e2ee` already
+`set_frame_key`. The frame-encryption format is the one `photon-e2ee` already
 interoperates with.
 
 ## Conformance tests
@@ -242,7 +242,7 @@ interoperates with.
 
 ## Test fixtures
 
-The redacted capture from T027 lives in `crates/elementium-matrixrtc/tests/fixtures/`. Every
+The redacted capture from T027 lives in `crates/photon-matrixrtc/tests/fixtures/`. Every
 captured shape above becomes a parse-and-emit test against those fixtures. Each test is
 shown to fail before the code exists (constitution III). The **[capture]** markers left
 open have no fixture, so they get no test until a capture exists.

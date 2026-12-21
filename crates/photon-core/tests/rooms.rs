@@ -8,9 +8,9 @@ mod support;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Waker};
 
-use elementium_client::fake::{FakeClient, Operation};
-use elementium_client::{CallMember, Media, RoomPowers, UnreadCounts};
-use elementium_client::{Membership as PortMembership, RoomKind as PortKind, RoomSummary};
+use photon_client::fake::{FakeClient, Operation};
+use photon_client::{CallMember, Media, RoomPowers, UnreadCounts};
+use photon_client::{Membership as PortMembership, RoomKind as PortKind, RoomSummary};
 use photon_api::contract::rooms::{RoomsSubject, rooms_contract};
 use photon_api::rooms::{
     CallPerson, Membership, NewRoom, RoomKind, RoomOpenState, RoomRow, RoomsApi, RoomsFailure,

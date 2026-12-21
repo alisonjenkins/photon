@@ -43,7 +43,7 @@ impl SessionPort for RealPort {
         Box::pin(async move {
             let oauth = OAuthSignInRequest {
                 homeserver: &request.homeserver,
-                client_name: elementium_types::product::DISPLAY_NAME,
+                client_name: photon_types::product::DISPLAY_NAME,
                 client_uri: CLIENT_URI,
                 timeout: SSO_TIMEOUT,
             };

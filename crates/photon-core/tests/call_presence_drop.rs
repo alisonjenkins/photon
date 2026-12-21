@@ -6,8 +6,8 @@
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
-use elementium_platform::BoxFuture;
-use elementium_platform::call_media::ParticipantId;
+use photon_platform::BoxFuture;
+use photon_platform::call_media::ParticipantId;
 use photon_core::call::participants::{CallMemberSource, SyncParticipants};
 use photon_core::call::presence_feed::{PresenceFeed, PresenceWatcher, RoomParticipants};
 use serde_json::Value;

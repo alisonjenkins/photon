@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use elementium_client::SessionMeta;
+use photon_client::SessionMeta;
 
 /// Why the metadata file could not be read or written.
 #[derive(Debug, thiserror::Error)]

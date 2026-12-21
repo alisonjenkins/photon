@@ -2,7 +2,7 @@
 #![cfg(feature = "fake")]
 #![allow(clippy::indexing_slicing)]
 
-use elementium_client::{Membership, RoomKind, RoomPowers, RoomSummary, UnreadCounts};
+use photon_client::{Membership, RoomKind, RoomPowers, RoomSummary, UnreadCounts};
 use photon_api::rooms::RoomRow;
 use photon_core::row_of;
 use photon_core::verify_user::{DirectPerson, direct_person};

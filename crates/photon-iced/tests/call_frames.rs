@@ -6,9 +6,9 @@
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use elementium_client::fake::FakeClient;
-use elementium_platform::call_media::TrackKind;
-use elementium_types::{VideoFrame, VideoPicture};
+use photon_client::fake::FakeClient;
+use photon_platform::call_media::TrackKind;
+use photon_types::{VideoFrame, VideoPicture};
 use photon_api::Frontend;
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::call::tiles::TileTrack;

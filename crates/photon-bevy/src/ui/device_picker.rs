@@ -85,7 +85,7 @@ pub fn choices(controls: &ControlsStatus) -> Vec<DeviceChoice> {
 /// A row's text: the device's label, or the default's, marked when the call uses it.
 #[must_use]
 pub fn choice_label(choice: &DeviceChoice, controls: &ControlsStatus) -> String {
-    let named = |list: &[elementium_types::MediaDevice], id: &str| {
+    let named = |list: &[photon_types::MediaDevice], id: &str| {
         list.iter()
             .find(|device| device.id == id)
             .map_or_else(|| id.to_owned(), |device| device.label.clone())
@@ -317,7 +317,7 @@ fn handle_keys(
 
 #[cfg(test)]
 mod tests {
-    use elementium_types::{MediaDevice, MediaDeviceKind};
+    use photon_types::{MediaDevice, MediaDeviceKind};
 
     use super::*;
 

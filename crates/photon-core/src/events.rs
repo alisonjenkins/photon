@@ -174,7 +174,7 @@ const fn kind_of(event: &Event) -> &'static str {
 mod tests {
     use super::*;
     use crate::settings::SettingsPage;
-    use elementium_observability_test::LogCapture;
+    use photon_observability_test::LogCapture;
     use photon_api::RoomId;
     use photon_api::settings::Edit;
     use photon_api::timeline::{NotificationKind, NotificationVm};

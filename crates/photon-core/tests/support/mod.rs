@@ -9,8 +9,8 @@ use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
-use elementium_client::fake::FakeClient;
-use elementium_client::{
+use photon_client::fake::FakeClient;
+use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomKind, RoomSummary,
     SendState, Sender, TimelineItem, UnreadCounts,
 };
@@ -135,7 +135,7 @@ pub fn fresh_signed_in(core: &FakeCore) -> Session<SignedIn> {
 
 pub fn room_summary(id: &str) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -205,7 +205,7 @@ impl photon_core::runtime::KeyClock for SteppingClock {
             .fetch_add(1_000, std::sync::atomic::Ordering::Relaxed)
     }
 
-    fn sleep(&self, _ms: u64) -> elementium_platform::BoxFuture<'static, ()> {
+    fn sleep(&self, _ms: u64) -> photon_platform::BoxFuture<'static, ()> {
         Box::pin(async {})
     }
 }
@@ -219,7 +219,7 @@ impl photon_core::runtime::KeyClock for StillClock {
         0
     }
 
-    fn sleep(&self, _ms: u64) -> elementium_platform::BoxFuture<'static, ()> {
+    fn sleep(&self, _ms: u64) -> photon_platform::BoxFuture<'static, ()> {
         Box::pin(async {})
     }
 }

@@ -1,5 +1,5 @@
 //! Renders an I420 test picture through the tile material on a real GPU (or lavapipe) and
-//! compares every pixel with the CPU conversion, `elementium_codec::i420_to_rgba`.
+//! compares every pixel with the CPU conversion, `photon_codec::i420_to_rgba`.
 //!
 //! This is the colour check for spec 011: the shader must draw what the CPU path drew. It
 //! needs a GPU adapter, so it is an example rather than a unit test:
@@ -38,7 +38,7 @@ use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
 use photon_bevy::call::picture::{self, TileMaterial, TilePicture};
 use photon_bevy::call::tile_frames::{Staged, TileFrames};
-use elementium_types::{I420Frame, VideoPicture};
+use photon_types::{I420Frame, VideoPicture};
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::ids::{DeviceId, UserId};
 
@@ -83,7 +83,7 @@ fn test_picture() -> I420Frame {
 
 fn main() -> ExitCode {
     let frame = test_picture();
-    let expected = elementium_codec::i420_to_rgba(&frame);
+    let expected = photon_codec::i420_to_rgba(&frame);
 
     let mut app = App::new();
     app.add_plugins(

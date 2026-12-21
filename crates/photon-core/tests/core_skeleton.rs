@@ -1,8 +1,8 @@
 //! The core skeleton: `Core` is a `PhotonCore`, `FakeCore` is the same core over the fake
 //! port, and publishing state requests a UI wake.
 
-use elementium_client::{EncryptionStatus, ListDiff, RecoveryKey, RoomSummary};
-use elementium_platform::BoxFuture;
+use photon_client::{EncryptionStatus, ListDiff, RecoveryKey, RoomSummary};
+use photon_platform::BoxFuture;
 use photon_api::{Observable, PhotonCore};
 use photon_core::Core;
 use photon_core::client_port::{
@@ -122,7 +122,7 @@ fn core_over_the_real_client_is_a_photon_core() {
 #[cfg(feature = "fake")]
 #[test]
 fn fake_core_is_a_photon_core_over_the_fake_port() {
-    use elementium_client::fake::FakeClient;
+    use photon_client::fake::FakeClient;
     use photon_core::{FakeCore, FakePort};
 
     is_photon_core::<FakeCore>();
@@ -138,13 +138,13 @@ fn the_core_wake_reaches_the_ui_wake_hook() {
 
     let seen = Arc::new(AtomicU64::new(0));
     let hook = Arc::clone(&seen);
-    elementium_platform::ui_wake::install(move || {
+    photon_platform::ui_wake::install(move || {
         hook.fetch_add(1, Ordering::SeqCst);
     });
 
     let state = Observable::new(0_u8, photon_core::request_ui_wake);
     state.publish(1);
 
-    elementium_platform::ui_wake::uninstall();
+    photon_platform::ui_wake::uninstall();
     assert_eq!(seen.load(Ordering::SeqCst), 1);
 }

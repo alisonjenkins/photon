@@ -91,7 +91,7 @@ fn each_room_keeps_its_own_draft() {
 
 #[test]
 fn a_failed_send_keeps_the_text_and_says_why() {
-    use elementium_client::fake::Operation;
+    use photon_client::fake::Operation;
 
     let client = client().with_room(room(GENERAL, "General"), Vec::new());
     let mut shell = shell(client.clone());
@@ -215,10 +215,10 @@ fn deleting_an_own_message_asks_first_and_escape_keeps_it() {
 /// A shell signed in with General open, which holds this account's sent message `body`.
 fn with_own_message(body: &str) -> photon_iced::shell::Shell<photon_core::FakeCore> {
     let mut mine = support::message_from_bob("m1", body);
-    if let elementium_client::ItemBody::Event(event) = &mut mine.body {
+    if let photon_client::ItemBody::Event(event) = &mut mine.body {
         support::USER.clone_into(&mut event.sender.user_id);
         event.sender.display_name = Some("Alice".to_owned());
-        event.send_state = Some(elementium_client::SendState::Sent);
+        event.send_state = Some(photon_client::SendState::Sent);
     }
     let client = client().with_room(room(GENERAL, "General"), vec![mine]);
     let mut shell = shell(client);

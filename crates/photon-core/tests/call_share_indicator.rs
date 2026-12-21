@@ -2,7 +2,7 @@
 #![cfg(feature = "fake")]
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use elementium_platform::{AudioScope, ShareSource};
+use photon_platform::{AudioScope, ShareSource};
 use photon_core::call::indicator::ShareIndicator;
 
 fn monitor() -> ShareSource {

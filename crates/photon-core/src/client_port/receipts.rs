@@ -5,7 +5,7 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
-use elementium_platform::BoxFuture;
+use photon_platform::BoxFuture;
 
 use super::*;
 

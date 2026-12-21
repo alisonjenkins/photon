@@ -16,11 +16,11 @@
     clippy::cast_sign_loss
 )]
 
-use elementium_codec::vaapi::H264Encoder;
-use elementium_codec::vaapi::h264_decode::{H264Decoder, MAX_LEASES};
-use elementium_codec::video::VideoEncoder;
-use elementium_platform::call_media::{FrameSlot, SlotFrame};
-use elementium_types::media::I420Frame;
+use photon_codec::vaapi::H264Encoder;
+use photon_codec::vaapi::h264_decode::{H264Decoder, MAX_LEASES};
+use photon_codec::video::VideoEncoder;
+use photon_platform::call_media::{FrameSlot, SlotFrame};
+use photon_types::media::I420Frame;
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::ids::{DeviceId, UserId};
 use photon_bevy::call::tile_frames::{Staged, TileFrames};

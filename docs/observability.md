@@ -34,18 +34,18 @@ call's `call_id`, so filter on `call_id` to follow one call.
 no rebuild required:
 
 ```bash
-RUST_LOG=elementium_webrtc=debug,info cargo run -p photon-bevy
+RUST_LOG=photon_webrtc=debug,info cargo run -p photon-bevy
 ```
 
 Default (no `RUST_LOG` set) is `info` for everything.
 
 ## Writing a test that asserts on logged behavior
 
-Use `elementium-observability-test`'s `LogCapture` (a `dev-dependency` in `elementium-webrtc`,
-`elementium-media` and `photon-bevy`) instead of asserting only on a function's return value:
+Use `photon-observability-test`'s `LogCapture` (a `dev-dependency` in `photon-webrtc`,
+`photon-media` and `photon-bevy`) instead of asserting only on a function's return value:
 
 ```rust
-use elementium_observability_test::LogCapture;
+use photon_observability_test::LogCapture;
 
 let capture = LogCapture::new();
 let result = capture.run(|| my_function_under_test(...));
@@ -54,8 +54,8 @@ let event = capture.find_event("some_event_name").expect("expected event to fire
 event.assert_field("reason", "expected_reason");
 ```
 
-See `crates/elementium-webrtc/src/e2ee_io.rs`'s `encrypt_or_drop_emits_structured_warning_when_no_key_set`
-and `crates/elementium-media/src/audio_playback.rs`'s `zero_channels_is_clamped_without_panic_and_logged`
+See `crates/photon-webrtc/src/e2ee_io.rs`'s `encrypt_or_drop_emits_structured_warning_when_no_key_set`
+and `crates/photon-media/src/audio_playback.rs`'s `zero_channels_is_clamped_without_panic_and_logged`
 for worked examples.
 
 ## Rules for new logging call sites
@@ -84,7 +84,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 cargo run -p photon-bevy --fea
 - Protocol: http/protobuf only. `OTEL_EXPORTER_OTLP_PROTOCOL` with any other value logs a warning
   and falls back to http/protobuf. The standard `OTEL_EXPORTER_OTLP_*` and `OTEL_RESOURCE_ATTRIBUTES`
   variables are otherwise read by the SDK.
-- Resource: `service.name=elementium`, `service.version`, and `elementium.instance_id` (the
+- Resource: `service.name=photon`, `service.version`, and `photon.instance_id` (the
   app-instance `CorrelationId`, the same value the log file carries).
 - Redaction: every string in a span or log record goes through `logging::redact` before it is
   queued (`crates/photon-bevy/src/otlp/redact.rs`), as the file and stderr sinks do.
@@ -93,4 +93,10 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 cargo run -p photon-bevy --fea
 - Build: the `otlp` cargo feature is on by default for native builds and absent on wasm32.
   Build with `--no-default-features` to leave it out.
 
-Grafana LGTM defaults: Tempo search `service.name=elementium`, Loki `{service_name="elementium"}`.
+Grafana LGTM defaults: Tempo search `service.name=photon`, Loki `{service_name="photon"}`.
+
+Before 2026-12-21 the app reported as `service.name=elementium`, with `elementium.instance_id`
+and `elementium.call.*` metrics. To query across the rename, match both: Loki
+`{service_name=~"elementium|photon"}`, Tempo `{resource.service.name=~"elementium|photon"}`,
+Prometheus `{__name__=~"(elementium|photon)_call_.*"}`. Saved queries and dashboards that name
+`elementium` see only data from before the rename.

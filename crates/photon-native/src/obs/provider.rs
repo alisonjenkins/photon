@@ -6,12 +6,12 @@
 use std::io::ErrorKind;
 use std::sync::Arc;
 
-use elementium_platform::BoxFuture;
-use elementium_platform::encoded_share::{
+use photon_platform::BoxFuture;
+use photon_platform::encoded_share::{
     EncodedShareOpenError, EncodedShareProvider, EncodedShareSource,
 };
-use elementium_webrtc::whip::session::SessionConfig;
-use elementium_webrtc::whip::{WhipIngest, WhipToken};
+use photon_webrtc::whip::session::SessionConfig;
+use photon_webrtc::whip::{WhipIngest, WhipToken};
 
 use photon_core::obs::ObsWhipShared;
 
@@ -86,7 +86,7 @@ const fn is_port_problem(kind: ErrorKind) -> bool {
 mod tests {
     use std::net::{Ipv4Addr, TcpListener, TcpStream};
 
-    use elementium_platform::encoded_share::{EncodedShareOpenError, EncodedShareProvider as _};
+    use photon_platform::encoded_share::{EncodedShareOpenError, EncodedShareProvider as _};
 
     use super::WhipShareProvider;
     use photon_core::obs::{ObsWhipConfig, ObsWhipShared, StreamKey};

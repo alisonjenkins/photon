@@ -14,8 +14,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_client::fake::FakeClient;
-use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_client::fake::FakeClient;
+use photon_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
 use photon_api::navigation::{NavigationApi, RailEntry};
 use photon_bevy::client_bridge::{ClientHandle, SessionControl};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
@@ -29,7 +29,7 @@ const PASSWORD: &str = "correct horse battery staple";
 
 fn summary(id: &str, name: &str, kind: RoomKind, unread: u64, highlights: u64) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

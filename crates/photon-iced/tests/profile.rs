@@ -58,7 +58,7 @@ fn the_card_shows_their_presence_and_keeps_it_fresh_while_open() {
         room(GENERAL, "General"),
         vec![message_from_bob("m1", "hello there")],
     );
-    watcher.set_seen_presence("@bob:example.org", elementium_client::SeenPresence::Busy);
+    watcher.set_seen_presence("@bob:example.org", photon_client::SeenPresence::Busy);
     let server = watcher.clone();
     let mut shell = shell(watcher);
     support::sign_in(&mut shell);
@@ -69,7 +69,7 @@ fn the_card_shows_their_presence_and_keeps_it_fresh_while_open() {
     click(&mut shell, "Bob");
     assert!(shows(&shell, "● Do not disturb"), "the card has no presence");
 
-    server.set_seen_presence("@bob:example.org", elementium_client::SeenPresence::Online);
+    server.set_seen_presence("@bob:example.org", photon_client::SeenPresence::Online);
     send(&mut shell, Message::PresenceRefreshed);
     assert!(
         shows(&shell, "● Online"),
@@ -102,7 +102,7 @@ fn my_card_picks_my_presence_and_sends_it() {
     );
     assert_eq!(
         server.own_presence(),
-        Some(elementium_client::OwnPresence::Busy),
+        Some(photon_client::OwnPresence::Busy),
         "the choice never reached the server"
     );
 }
@@ -129,7 +129,7 @@ fn a_server_without_do_not_disturb_is_named_on_the_picker() {
     );
     assert_eq!(
         server.own_presence(),
-        Some(elementium_client::OwnPresence::Online)
+        Some(photon_client::OwnPresence::Online)
     );
 }
 

@@ -554,7 +554,7 @@ mod tests {
     #[test]
     #[allow(clippy::expect_used)]
     fn the_key_is_made_once_and_kept_in_the_store() {
-        use elementium_platform::fake::FakeSecretStore;
+        use photon_platform::fake::FakeSecretStore;
 
         use crate::obs::keys::SecretStreamKeys;
 

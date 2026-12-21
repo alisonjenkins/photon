@@ -10,7 +10,7 @@
 //! only holds during a watch party: leaving the watch party leaves full screen too.
 
 use bevy::prelude::*;
-use elementium_platform::call_media::TrackId;
+use photon_platform::call_media::TrackId;
 
 use super::stage::{StageFocus, StageSlot};
 
