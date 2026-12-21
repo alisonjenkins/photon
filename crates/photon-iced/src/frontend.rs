@@ -19,7 +19,6 @@ use photon_api::frontend::ComposerView;
 use photon_api::frontend::EncryptionView;
 use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
-use photon_api::frontend::NotYetBuilt;
 use photon_api::frontend::NotificationView;
 use photon_api::frontend::ProfileView;
 use photon_api::frontend::RoomListView;
