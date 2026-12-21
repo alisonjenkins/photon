@@ -49,6 +49,17 @@ impl InputProfile {
     /// The profiles a person can pick, in the order a GUI lists them. [`Self::Custom`] is not
     /// among them: it is reached by changing a stage.
     pub const PICKABLE: [Self; 3] = [Self::Voice, Self::VoiceIsolation, Self::MusicAndTeaching];
+
+    /// The profile's name, as the Voice page and the microphone menu say it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Voice => "Voice",
+            Self::VoiceIsolation => "Voice isolation",
+            Self::MusicAndTeaching => "Music and teaching",
+            Self::Custom => "Custom",
+        }
+    }
 }
 
 /// How hard background noise is removed.
@@ -369,6 +380,21 @@ mod tests {
         VoicePrefs::default()
             .apply(VoiceEdit::Profile(profile))
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn each_profile_has_its_own_name() {
+        let names = [
+            InputProfile::Voice,
+            InputProfile::VoiceIsolation,
+            InputProfile::MusicAndTeaching,
+            InputProfile::Custom,
+        ]
+        .map(InputProfile::label);
+        assert_eq!(
+            names,
+            ["Voice", "Voice isolation", "Music and teaching", "Custom"]
+        );
     }
 
     #[test]

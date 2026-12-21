@@ -6,6 +6,7 @@ use iced::widget::{Column, row, text};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::rooms::RoomRow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, SharedVideo};
+use photon_api::voice::{InputProfile, VoiceVm};
 
 use crate::device_picker::DevicePickerMsg;
 use crate::focusable_button::focusable_button;
@@ -27,6 +28,8 @@ pub enum CallBarMsg {
     ToggleFollowTab,
     /// Share what OBS streams, or stop that share or the wait for it.
     ToggleObsShare,
+    /// Pick the microphone's input profile (spec 020 T015).
+    Profile(InputProfile),
 }
 
 /// Whether the call is up, so the control bar applies. While it is joining or leaving
@@ -91,9 +94,46 @@ pub fn obs_line(endpoint: &ObsEndpointVm) -> String {
     }
 }
 
-/// The bar for `call`, with the presence and Join button of `open`, the room on screen.
+/// What a profile button in the microphone menu says: the one in use is ticked.
 #[must_use]
-pub fn view<'a>(call: &CallVm, open: Option<&RoomRow>) -> Element<'a, Message> {
+pub fn profile_label(profile: InputProfile, current: InputProfile) -> String {
+    if profile == current {
+        format!("\u{2713} {}", profile.label())
+    } else {
+        profile.label().to_owned()
+    }
+}
+
+/// The microphone menu: the profiles to pick from, the one in use ticked. Stages changed one
+/// by one read as Custom, which is not a button.
+fn profiles<'a>(voice: &VoiceVm) -> Element<'a, Message> {
+    let current = voice.prefs.profile();
+    let mut menu = row![text("Microphone:")]
+        .spacing(8)
+        .align_y(iced::Alignment::Center);
+    for profile in InputProfile::PICKABLE {
+        menu = menu.push(
+            focusable_button(
+                text(profile_label(profile, current)),
+                Message::CallBar(CallBarMsg::Profile(profile)),
+            )
+            .boxed(),
+        );
+    }
+    if current == InputProfile::Custom {
+        menu = menu.push(text(profile_label(current, current)).boxed());
+    }
+    menu.boxed()
+}
+
+/// The bar for `call`, with the presence and Join button of `open`, the room on screen, and
+/// the microphone menu once the core has shown `voice`.
+#[must_use]
+pub fn view<'a>(
+    call: &CallVm,
+    open: Option<&RoomRow>,
+    voice: Option<&VoiceVm>,
+) -> Element<'a, Message> {
     let mut bar = Column::<Element<'a, Message>>::new().spacing(4);
     if let Some(line) = open.and_then(presence_line) {
         bar = bar.push(text(line).boxed());
@@ -163,6 +203,9 @@ pub fn view<'a>(call: &CallVm, open: Option<&RoomRow>) -> Element<'a, Message> {
             ));
         }
         bar = bar.push(controls.push(button("Leave", CallBarMsg::Leave)).boxed());
+        if let Some(voice) = voice {
+            bar = bar.push(profiles(voice));
+        }
     }
     bar.boxed()
 }
@@ -174,7 +217,7 @@ fn button(label: &str, message: CallBarMsg) -> Element<'_, Message> {
 mod tests {
     use std::sync::Arc;
 
-    use photon_api::share::{SharedAudio, ShareVm};
+    use photon_api::share::{ShareVm, SharedAudio};
 
     use super::*;
 
@@ -197,6 +240,18 @@ mod tests {
             transcoded,
             audio_can_change: false,
         }
+    }
+
+    #[test]
+    fn only_the_profile_in_use_is_ticked() {
+        assert_eq!(
+            profile_label(InputProfile::Voice, InputProfile::Voice),
+            "\u{2713} Voice"
+        );
+        assert_eq!(
+            profile_label(InputProfile::MusicAndTeaching, InputProfile::Voice),
+            "Music and teaching"
+        );
     }
 
     #[test]
