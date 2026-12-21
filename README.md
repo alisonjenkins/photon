@@ -35,8 +35,6 @@ just             # every other recipe
 | `specs/` | Specs, plans and task lists |
 | `docs/` | Notes on observability and past investigations; [crate map](docs/architecture/crates.md) |
 
-Crate names keep their old `elementium` prefix.
-
 ## The test harness
 
 The only Element code left is the harness's far end: an unmodified Element Web release,
