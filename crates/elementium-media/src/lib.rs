@@ -15,4 +15,5 @@ pub mod pipewire_capture;
 pub mod pipewire_nodes;
 pub mod sound_effects;
 pub mod stream_config;
+pub mod upstream;
 pub mod video_source;

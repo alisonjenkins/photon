@@ -26,6 +26,7 @@ pub mod share_audio;
 pub mod sound;
 pub mod traced;
 pub mod ui_wake;
+pub mod upstream;
 pub mod voice;
 pub mod window_owner;
 pub mod xr;
@@ -64,6 +65,7 @@ pub use share_audio::{
 };
 pub use sound::{SoundClip, SoundError, SoundOutput};
 pub use traced::Traced;
+pub use upstream::{NoUpstreamProbe, ProbeError, UpstreamFound, UpstreamProbe, UpstreamProcessor};
 pub use voice::{
     EchoCanceller, GainControl, HighPass, NoVoiceBackends, NoiseStrength, NoiseSuppressor,
     StageError, StageKind, VoiceBackends, VoiceProbability,
