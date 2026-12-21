@@ -5,7 +5,7 @@
 //! the app calls the cfg-free types and functions here:
 //!
 //! - [`PlatformBackends`] builds the platform back-ends for the target, each wrapped in
-//!   [`Traced`](elementium_platform::Traced), and leaves a field `None` where the target has none. Callers read
+//!   [`Traced`](photon_platform::Traced), and leaves a field `None` where the target has none. Callers read
 //!   capabilities, never the OS.
 //! - [`Executor`] runs the futures the Bevy side hands to the async bridge.
 //! - [`init_logging`] and [`default_plugins`] set up the log sink and Bevy's plugin set.
@@ -16,11 +16,11 @@ use std::sync::Arc;
 
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
-use elementium_platform::{
+use photon_platform::{
     AudioDevices, CallMediaBackend, CameraBackend, ScreenCaptureBackend, SecretStore,
     ShareAudioBackend, VideoDecoderFactory, VideoEncoderFactory,
 };
-use elementium_types::CorrelationId;
+use photon_types::CorrelationId;
 
 use crate::ui::passphrase::gate::VaultPort;
 use crate::ui::startup_error::GpuProbe;
@@ -35,7 +35,7 @@ pub mod tracing_setup {}
 /// The platform back-ends the app uses, chosen once at startup.
 ///
 /// A `None` field means this target has no such back-end. Each present back-end is wrapped
-/// in [`Traced`](elementium_platform::Traced), so every call opens a span carrying the builder's correlation id.
+/// in [`Traced`](photon_platform::Traced), so every call opens a span carrying the builder's correlation id.
 pub struct PlatformBackends {
     pub screen: Option<Box<dyn ScreenCaptureBackend>>,
     pub share_audio: Option<Box<dyn ShareAudioBackend>>,
@@ -104,14 +104,14 @@ impl PlatformBackendsBuilder {
 
 #[cfg(target_os = "linux")]
 fn build_backends(id: &CorrelationId, secret_passphrase: Option<String>) -> PlatformBackends {
-    use elementium_codec::CodecFactory;
-    use elementium_media::camera::PipewireCameraBackend;
-    use elementium_media::device_enumeration::CpalAudioDevices;
-    use elementium_platform::Traced;
-    use elementium_screen::share::PipewireShareAudio;
-    use elementium_screen::wayland::WaylandScreenBackend;
-    use elementium_screen::x11::X11ScreenBackend;
-    use elementium_webrtc::LiveKitCallMedia;
+    use photon_codec::CodecFactory;
+    use photon_media::camera::PipewireCameraBackend;
+    use photon_media::device_enumeration::CpalAudioDevices;
+    use photon_platform::Traced;
+    use photon_screen::share::PipewireShareAudio;
+    use photon_screen::wayland::WaylandScreenBackend;
+    use photon_screen::x11::X11ScreenBackend;
+    use photon_webrtc::LiveKitCallMedia;
 
     let screen: Box<dyn ScreenCaptureBackend> = if photon_native::wayland_session() {
         // The capture is told what a share is sent at, so a monitor far larger than that is
@@ -154,9 +154,9 @@ fn build_backends(id: &CorrelationId, secret_passphrase: Option<String>) -> Plat
 /// a test drives the browser build without typing.
 #[cfg(target_arch = "wasm32")]
 fn build_backends(id: &CorrelationId, secret_passphrase: Option<String>) -> PlatformBackends {
-    use elementium_platform::Traced;
-    use elementium_web::devices::{WebAudioDevices, WebCamera};
-    use elementium_web::screen::web_screen_backends;
+    use photon_platform::Traced;
+    use photon_browser::devices::{WebAudioDevices, WebCamera};
+    use photon_browser::screen::web_screen_backends;
 
     let (screen, share_audio) = web_screen_backends();
     let (secrets, vault) = photon_web::wire::secrets(secret_passphrase);
@@ -196,14 +196,14 @@ fn build_backends(_id: &CorrelationId, _secret_passphrase: Option<String>) -> Pl
 /// connections are the browser's to recover.
 #[cfg(not(target_arch = "wasm32"))]
 #[must_use]
-pub fn network_watch() -> Option<Box<dyn elementium_platform::NetworkWatch>> {
-    Some(Box::new(elementium_network::OsNetworkWatch))
+pub fn network_watch() -> Option<Box<dyn photon_platform::NetworkWatch>> {
+    Some(Box::new(photon_network::OsNetworkWatch))
 }
 
 /// The browser has no network watch; see the native one.
 #[cfg(target_arch = "wasm32")]
 #[must_use]
-pub fn network_watch() -> Option<Box<dyn elementium_platform::NetworkWatch>> {
+pub fn network_watch() -> Option<Box<dyn photon_platform::NetworkWatch>> {
     None
 }
 
@@ -226,7 +226,7 @@ pub use photon_core::runtime::{
 pub fn in_worker() -> bool {
     #[cfg(target_arch = "wasm32")]
     {
-        elementium_web::e2ee_worker::in_worker()
+        photon_browser::e2ee_worker::in_worker()
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -364,7 +364,7 @@ fn init_tracing() -> Option<tracing_setup::Tracing> {
     use tracing_setup::{TracingConfig, init};
 
     let log_path = dirs::data_dir()?
-        .join(elementium_types::product::DATA_DIR_NAME)
+        .join(photon_types::product::DATA_DIR_NAME)
         .join("logs")
         .join("elementium.log");
     // `RUST_LOG` overrides the default without a rebuild. Bevy's renderer is chatty below warn.
@@ -674,7 +674,7 @@ pub fn default_keymap(
 
 /// Where the client keeps its local store, or `None` where the target gives no data directory.
 #[must_use]
-pub fn default_store_location() -> Option<elementium_client::StoreLocation> {
+pub fn default_store_location() -> Option<photon_client::StoreLocation> {
     photon_core::paths::default_store_location()
 }
 

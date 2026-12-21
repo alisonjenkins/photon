@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use elementium_observability_test::LogCapture;
+use photon_observability_test::LogCapture;
 use photon_api::settings::{Control, Edit, PageInfo, Row, SettingsApi, SettingsEditError};
 use photon_core::Core;
 use photon_core::settings::{

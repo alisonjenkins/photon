@@ -8,7 +8,7 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
-use elementium_platform::BoxFuture;
+use photon_platform::BoxFuture;
 use photon_api::session::{Password, SessionSlot};
 use photon_api::vault::{
     Asking, Mode, PromptFields, Stage, Vault, VaultApi, VaultError, VaultSlot,

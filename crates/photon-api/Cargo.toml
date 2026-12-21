@@ -15,14 +15,14 @@ implementor = []
 contract-tests = []
 
 [dependencies]
-elementium-types = { workspace = true }
+photon-types = { workspace = true }
 # Zeroes a password when it drops: photon-api owns `Password`, the one type that carries it.
 zeroize = "1"
 
 [dev-dependencies]
 trybuild = "1"
 # The view-trait checker (examples/check_view_traits.rs); dev-only, so photon-api itself stays
-# dependent on elementium-types alone.
+# dependent on photon-types alone.
 syn = { version = "3", default-features = false, features = ["full", "parsing", "printing", "proc-macro"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 

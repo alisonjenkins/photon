@@ -7,10 +7,10 @@
 
 use std::time::Duration;
 
-use elementium_client::CallMemberWatch;
-use elementium_matrixrtc::membership::{Form, Membership, StateEvent, active_members};
-use elementium_platform::call_media::ParticipantId;
-use elementium_platform::{BoxFuture, MaybeSend, MaybeSync};
+use photon_client::CallMemberWatch;
+use photon_matrixrtc::membership::{Form, Membership, StateEvent, active_members};
+use photon_platform::call_media::ParticipantId;
+use photon_platform::{BoxFuture, MaybeSend, MaybeSync};
 use futures_util::future::{Either, select};
 use serde_json::Value;
 
@@ -320,7 +320,7 @@ mod tests {
     use std::io;
     use std::sync::{Arc, Mutex, PoisonError};
 
-    use elementium_platform::BoxFuture;
+    use photon_platform::BoxFuture;
     use serde_json::Value;
     use tracing_subscriber::fmt::MakeWriter;
 

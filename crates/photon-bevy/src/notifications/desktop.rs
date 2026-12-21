@@ -29,7 +29,7 @@ impl Plugin for DesktopNotificationsPlugin {
             if sender.send(room_id).is_err() {
                 tracing::debug!("the app closed before the notification was clicked");
             } else {
-                elementium_platform::ui_wake::request();
+                photon_platform::ui_wake::request();
             }
         }));
         app.insert_resource(Clicks {

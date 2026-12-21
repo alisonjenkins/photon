@@ -47,18 +47,18 @@ impl<P> ShareApi for Core<P> {
 }
 
 /// The kind of audio scope, for the log: an application's name stays out of it.
-const fn scope_kind(scope: &elementium_platform::AudioScope) -> &'static str {
+const fn scope_kind(scope: &photon_platform::AudioScope) -> &'static str {
     match scope {
-        elementium_platform::AudioScope::Application { .. } => "application",
-        elementium_platform::AudioScope::SystemMix => "system_mix",
-        elementium_platform::AudioScope::NoAudio => "none",
+        photon_platform::AudioScope::Application { .. } => "application",
+        photon_platform::AudioScope::SystemMix => "system_mix",
+        photon_platform::AudioScope::NoAudio => "none",
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::scope_kind;
-    use elementium_platform::AudioScope;
+    use photon_platform::AudioScope;
 
     #[test]
     fn the_log_names_each_audio_scope_kind_and_never_the_application() {

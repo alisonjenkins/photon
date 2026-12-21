@@ -23,8 +23,8 @@ use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::verification::{self, DirectPerson, VerificationAction};
-use elementium_client::VerificationState;
-use elementium_client::fake::FakeClient;
+use photon_client::VerificationState;
+use photon_client::fake::FakeClient;
 use photon_api::encryption::EncryptionFailure;
 
 const USER: &str = "@tester1:example.org";

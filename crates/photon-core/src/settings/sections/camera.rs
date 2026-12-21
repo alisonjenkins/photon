@@ -427,7 +427,7 @@ mod tests {
 
     #[test]
     fn every_calls_camera_follows_the_effect_the_page_publishes() {
-        use elementium_platform::camera_effect::Backdrop;
+        use photon_platform::camera_effect::Backdrop;
 
         let page = page();
         assert_eq!(page.control().backdrop(), None, "off by default");

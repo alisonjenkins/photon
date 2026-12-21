@@ -4,10 +4,10 @@
 //! [`FrameSink`] for one call. Nothing on this path allocates: the planes are slices of the
 //! decoder's buffer and the plane table lives on the stack.
 
-use elementium_platform::call_media::{ParticipantId, TrackKind};
-use elementium_platform::{FrameSlot, SlotFrame};
-use elementium_types::dmabuf::DmaBufLease;
-use elementium_types::{I420Frame, VideoFrame, VideoPicture};
+use photon_platform::call_media::{ParticipantId, TrackKind};
+use photon_platform::{FrameSlot, SlotFrame};
+use photon_types::dmabuf::DmaBufLease;
+use photon_types::{I420Frame, VideoFrame, VideoPicture};
 use photon_api::frames::{
     FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture, PixelFormat, Plane,
     VideoTrack,
@@ -404,7 +404,7 @@ mod tests {
     /// Compressed bytes are never lent as though they were pixels.
     #[test]
     fn a_compressed_picture_is_refused() {
-        let jpeg = elementium_types::MjpegFrame::new(64, 48, vec![0xFF, 0xD8, 0xFF, 0xD9], 0);
+        let jpeg = photon_types::MjpegFrame::new(64, 48, vec![0xFF, 0xD8, 0xFF, 0xD9], 0);
         assert_eq!(rejection(&VideoPicture::Mjpeg(jpeg)), Rejected::Compressed);
     }
 
@@ -412,8 +412,8 @@ mod tests {
     mod slot_frames {
         #![allow(clippy::expect_used)]
 
-        use elementium_platform::{FrameCounts, FrameSlot, SlotFrame};
-        use elementium_types::dmabuf::{DmaBufLayout, DmaBufPlane, LeaseKey, LeaseReturns};
+        use photon_platform::{FrameCounts, FrameSlot, SlotFrame};
+        use photon_types::dmabuf::{DmaBufLayout, DmaBufPlane, LeaseKey, LeaseReturns};
         use photon_api::frames::{GpuFrame, GpuImport, GpuRefusal};
 
         use super::*;

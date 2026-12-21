@@ -12,13 +12,13 @@ use std::time::Duration;
 
 use photon_bevy::call::session::{CallSession, CallSessionConfig, MembershipPort};
 use photon_bevy::call::state::ReconnectPolicy;
-use elementium_matrixrtc::membership_send::SendError;
-use elementium_matrixrtc::sfu_grant::{
+use photon_matrixrtc::membership_send::SendError;
+use photon_matrixrtc::sfu_grant::{
     GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError, SfuGrantProvider,
 };
-use elementium_observability_test::{CapturedSpan, LogCapture};
-use elementium_platform::call_media::{ParticipantId, TrackKind};
-use elementium_platform::fake::FakeCallMedia;
+use photon_observability_test::{CapturedSpan, LogCapture};
+use photon_platform::call_media::{ParticipantId, TrackKind};
+use photon_platform::fake::FakeCallMedia;
 
 const NOW: Duration = Duration::ZERO;
 const JWT: &str = "jwt-SPANLEAK-5d2a";
@@ -194,5 +194,5 @@ async fn no_span_carries_the_token_or_a_user_id() {
 }
 
 #[test]
-#[ignore = "CallSession has no key exchange yet; the key spans live in elementium-matrixrtc (tests/key_spans.rs) until the session wires CallKeyRing"]
+#[ignore = "CallSession has no key exchange yet; the key spans live in photon-matrixrtc (tests/key_spans.rs) until the session wires CallKeyRing"]
 fn key_exchange_through_the_session_opens_spans_with_the_call_id() {}

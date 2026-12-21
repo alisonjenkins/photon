@@ -10,8 +10,8 @@ use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
-use elementium_client::fake::FakeClient;
-use elementium_observability_test::LogCapture;
+use photon_client::fake::FakeClient;
+use photon_observability_test::LogCapture;
 use photon_api::session::{
     Password, PasswordSignIn, SessionApi, SessionPoll, SessionSlot, SsoSignIn,
 };

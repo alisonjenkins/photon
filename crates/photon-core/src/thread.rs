@@ -7,7 +7,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use elementium_client::{TimelineItem, apply_diffs};
+use photon_client::{TimelineItem, apply_diffs};
 use photon_api::timeline::{ThreadFailed, ThreadVm};
 use photon_api::{EventId, Observable, RoomId};
 

@@ -36,7 +36,7 @@ LiveKit E2EE is per frame, so frames must be reassembled anyway; rejected).
 ## R3. SPS parsing
 
 **Decision**: add `h264-reader` (pure Rust, no `unsafe` in the parsing path, used by
-`retina`) to `elementium-webrtc` only, for SPS → width, height, profile.
+`retina`) to `photon-webrtc` only, for SPS → width, height, profile.
 
 **Rationale**: width/height need frame cropping and, for High profile, skipping scaling
 lists: roughly 200 lines of bit reading to get right. A maintained, fuzzed crate is less

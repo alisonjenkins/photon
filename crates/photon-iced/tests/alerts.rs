@@ -7,8 +7,8 @@ mod support;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elementium_client::{RoomSummary, UnreadCounts};
-use elementium_platform::sound::{SoundClip, SoundError, SoundOutput};
+use photon_client::{RoomSummary, UnreadCounts};
+use photon_platform::sound::{SoundClip, SoundError, SoundOutput};
 use photon_api::RoomId;
 use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm};

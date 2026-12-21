@@ -102,7 +102,7 @@ impl RoomsPort for RealPort {
     fn room_members(
         &self,
         room_id: String,
-    ) -> BoxFuture<'static, Result<Vec<elementium_client::RoomMember>, ClientPortError>> {
+    ) -> BoxFuture<'static, Result<Vec<photon_client::RoomMember>, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let signed_in = inner.signed_in()?;

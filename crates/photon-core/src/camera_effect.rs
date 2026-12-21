@@ -10,10 +10,10 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elementium_platform::camera_effect::{
+use photon_platform::camera_effect::{
     Backdrop, CameraEffectBackends, FrameEffect, NoCameraEffects,
 };
-use elementium_types::I420Frame;
+use photon_types::I420Frame;
 use photon_api::camera_effects::{BlurStrength, CameraEffect, Rgb};
 
 use crate::call::controls::error_chain;
@@ -194,10 +194,10 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use elementium_platform::camera_effect::{
+    use photon_platform::camera_effect::{
         Backdrop, CameraEffectBackends, EffectError, FrameEffect,
     };
-    use elementium_types::I420Frame;
+    use photon_types::I420Frame;
     use photon_api::camera_effects::{BackgroundId, BlurStrength, CameraEffect, Rgb};
 
     use super::{CameraEffectControl, CameraEffectRunner, backdrop_for};

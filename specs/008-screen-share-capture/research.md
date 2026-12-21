@@ -13,7 +13,7 @@ by recall. Where a claim is inferred rather than observed it says so.
 PipeWire node id the portal supplies, and generalise `camera_pipeline_loop` into a
 source-agnostic pipeline loop.
 
-**Rationale**: `elementium_media::video_source::VideoSource` is an enum over
+**Rationale**: `photon_media::video_source::VideoSource` is an enum over
 `{PipeWire, V4L2}` exposing exactly four operations — `start_at`, `try_recv`, `size`,
 `stop`. `WaylandCapturer` already ends at a PipeWire node id and already hands it to
 `PipewireCapturer::start(node_id)`, which is the same type the camera path drives. The
@@ -52,7 +52,7 @@ anything else can be observed working.
    and "the microphone" to a new peer connection by looking in those two slots. With two
    video pipelines it has no way to say which is which.
 3. `IoCommand::WriteVideo(PlaintextMedia, VideoCodec)` and `WriteAudio(PlaintextMedia)`
-   (`crates/elementium-webrtc/src/engine.rs:26-40`) **carry no track identity**, and
+   (`crates/photon-webrtc/src/engine.rs:26-40`) **carry no track identity**, and
    `peer_connection` keeps a single `video_mid` / `audio_mid` pair for sending. Two
    simultaneous video tracks have two mids and no way to address them.
 
@@ -79,7 +79,7 @@ visible bug is.
 
 **Decision**: No protocol work needed. Call the existing API with the right argument.
 
-**Observed**: `publish_track_inner` (`crates/elementium-webrtc/src/livekit/room.rs:491`)
+**Observed**: `publish_track_inner` (`crates/photon-webrtc/src/livekit/room.rs:491`)
 already maps `"screen_share"` → `TrackSource::ScreenShare` and `"screen_share_audio"` →
 `TrackSource::ScreenShareAudio`. `publish_video_track(source, codec, width, height)`
 takes the source as its first parameter. The `cid` is derived as

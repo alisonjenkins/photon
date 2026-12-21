@@ -7,13 +7,13 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use elementium_observability_test::LogCapture;
-use elementium_platform::AudioScope;
-use elementium_platform::call_media::{
+use photon_observability_test::LogCapture;
+use photon_platform::AudioScope;
+use photon_platform::call_media::{
     AudioTrackSource, CallState, CallStats, InboundTrackStats, OutboundAudioStats,
     OutboundVideoStats, ParticipantId, TransportStats, VideoTrackSource,
 };
-use elementium_platform::codec::CodecImpl;
+use photon_platform::codec::CodecImpl;
 use photon_core::call::diagnostics::{DiagnosticsReporter, format_line};
 
 const GOLDEN_LINE: &str = "call final=false state=connected participants=2 own_key_index=1 \

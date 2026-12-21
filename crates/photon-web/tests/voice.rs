@@ -2,7 +2,7 @@
 
 #![cfg(target_arch = "wasm32")]
 
-use elementium_web::devices::{MicChannels, MicProcessing};
+use photon_browser::devices::{MicChannels, MicProcessing};
 use photon_api::voice::{InputProfile, VoicePrefs, VoiceStages};
 use photon_core::voice::MicVoice;
 use photon_web::voice::mic_processing;

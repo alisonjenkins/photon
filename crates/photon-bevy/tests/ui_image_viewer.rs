@@ -30,8 +30,8 @@ use photon_bevy::ui::image_viewer::{
 };
 use photon_bevy::ui::media::{MAX_SIDE, MediaState};
 use photon_bevy::ui::timeline::TimelineView;
-use elementium_client::fake::FakeClient;
-use elementium_client::{
+use photon_client::fake::FakeClient;
+use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, Membership, RoomKind,
     RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
 };
@@ -44,7 +44,7 @@ const MISSING: &str = "mxc://example.org/missing";
 
 fn room(id: &str, name: &str) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

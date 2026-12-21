@@ -5,7 +5,7 @@
 //! `RNNoise` works on samples scaled like 16-bit audio, so each frame is scaled up on the way
 //! in and back down on the way out.
 
-use elementium_platform::voice::{
+use photon_platform::voice::{
     NoiseSuppressor, STAGE_FRAME, StageError, StageKind, VoiceProbability,
 };
 use nnnoiseless::DenoiseState;

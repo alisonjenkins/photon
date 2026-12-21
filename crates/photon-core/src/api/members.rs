@@ -6,7 +6,7 @@ use crate::client_port::ProfilesPort;
 use crate::client_port::RoomsPort;
 use crate::members::RefreshEnds;
 use crate::runtime;
-use elementium_client::SeenPresence;
+use photon_client::SeenPresence;
 use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::UserId;

@@ -4,7 +4,7 @@
 
 #![allow(clippy::expect_used)]
 
-use elementium_types::{VideoFrame, VideoPicture};
+use photon_types::{VideoFrame, VideoPicture};
 use iced::window;
 use iced_test::simulator;
 use photon_api::calls::{CallStatus, CallVm, ParticipantRow};

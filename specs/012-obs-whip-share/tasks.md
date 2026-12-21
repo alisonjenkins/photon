@@ -13,14 +13,14 @@ warnings.
 
 ## Phase 1: Setup
 
-- [ ] T001 Add `whip-ingest` feature to `crates/elementium-webrtc/Cargo.toml` (off for wasm), `httparse` and `subtle` as workspace deps, `h264-reader` (research R3)
-- [ ] T002 [P] Create `crates/elementium-webrtc/fuzz/` with empty `http_head`, `slice_sniffer`, `sps` targets wired into `just fuzz`
+- [ ] T001 Add `whip-ingest` feature to `crates/photon-webrtc/Cargo.toml` (off for wasm), `httparse` and `subtle` as workspace deps, `h264-reader` (research R3)
+- [ ] T002 [P] Create `crates/photon-webrtc/fuzz/` with empty `http_head`, `slice_sniffer`, `sps` targets wired into `just fuzz`
 
 ## Phase 2: Foundational seams (blocks all stories)
 
-- [ ] T003 [P] Test: `PublishSpec` default keeps today's codec choice; dictated H.264 is refused with `CodecNotAllowed` when the room disallows it — `crates/elementium-webrtc/src/engine.rs` tests
-- [ ] T004 Implement `PublishSpec`, `MediaSession::publish_with`, `SessionError::CodecNotAllowed` in `crates/elementium-platform/src/call_media.rs`; LiveKit honours it in `engine.rs` (`publish_codec` takes the dictated codec) and announces the dictated size
-- [ ] T005 [P] Test then implement `EncodedShareSource`, `EncodedMedia`, `EncodedShareEnd` and `FakeEncodedShareSource` in `crates/elementium-platform/src/encoded_share.rs`
+- [ ] T003 [P] Test: `PublishSpec` default keeps today's codec choice; dictated H.264 is refused with `CodecNotAllowed` when the room disallows it — `crates/photon-webrtc/src/engine.rs` tests
+- [ ] T004 Implement `PublishSpec`, `MediaSession::publish_with`, `SessionError::CodecNotAllowed` in `crates/photon-platform/src/call_media.rs`; LiveKit honours it in `engine.rs` (`publish_codec` takes the dictated codec) and announces the dictated size
+- [ ] T005 [P] Test then implement `EncodedShareSource`, `EncodedMedia`, `EncodedShareEnd` and `FakeEncodedShareSource` in `crates/photon-platform/src/encoded_share.rs`
 - [ ] T006 Test then implement `ShareFeed` with `CapturedFeed` in `crates/elementium-app/src/share/feed.rs`; `ScreenShare` holds a `Box<dyn ShareFeed>`; existing share tests stay green
 
 ## Phase 3: US1 passthrough (MVP)
@@ -30,12 +30,12 @@ warnings.
 - [ ] T009 [P] [US1] Test: SDP gate accepts H.264 pm=1 + Opus, refuses others with the reason — `whip/gate.rs`
 - [ ] T010 [P] [US1] Test: SPS → size/profile for 720p/1080p/odd-crop fixtures; slice sniffer flags a B-slice — `whip/gate.rs`
 - [ ] T011 [US1] Implement `whip/gate.rs`
-- [ ] T012 [US1] Test (harness): str0m WHIP client posts an offer and streams a recorded H.264 + Opus clip; frames out of `WhipIngest` are byte-identical — `crates/elementium-webrtc/tests/whip_ingest.rs`
+- [ ] T012 [US1] Test (harness): str0m WHIP client posts an offer and streams a recorded H.264 + Opus clip; frames out of `WhipIngest` are byte-identical — `crates/photon-webrtc/tests/whip_ingest.rs`
 - [ ] T013 [US1] Implement `whip/session.rs` (ICE-lite loopback, recvonly, MediaData → EncodedMedia, non-loopback sources refused, 10 s no-media end) and `whip/mod.rs` (`WhipIngest` implements `EncodedShareSource`)
 - [ ] T014 [US1] Test then implement keyframe forwarding: writer request → one PLI within 500 ms, bursts coalesce; non-contiguous frames dropped until keyframe
 - [ ] T015 [US1] Test (fake source + fake session): `start_obs_share` publishes Screen as H.264 at the SPS size on the first keyframe, writes frames, publishes ScreenAudio for Opus, ends cleanly on each `EncodedShareEnd` — `crates/elementium-app/src/call/controls.rs`
 - [ ] T016 [US1] Implement `PassthroughFeed` and `start_obs_share`; wire `WhipIngest` at `call/real.rs` (native only)
-- [ ] T017 [US1] E2EE test: passthrough H.264 frames encrypt/decrypt against the livekit-client vectors in `elementium-e2ee::h264`
+- [ ] T017 [US1] E2EE test: passthrough H.264 frames encrypt/decrypt against the livekit-client vectors in `photon-e2ee::h264`
 - [ ] T018 [US1] Observability: spans and metrics per spec; tests assert session-state spans and the gate-refusal reason field; token never in captured logs
 
 ## Phase 4: US2 settings

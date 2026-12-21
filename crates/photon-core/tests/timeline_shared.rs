@@ -5,8 +5,8 @@
 
 mod support;
 
-use elementium_client::ListDiff;
-use elementium_client::fake::FakeClient;
+use photon_client::ListDiff;
+use photon_client::fake::FakeClient;
 use photon_api::session::{Session, SignedIn};
 use photon_api::timeline::{OutgoingMessage, OutgoingStatus, TimelineApi};
 use photon_core::FakeCore;

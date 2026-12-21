@@ -4,7 +4,7 @@
 //! `pick` shows it and reports the user closing it as `PickError::Cancelled`. A cancel is a
 //! normal outcome here, not a failure: nothing starts and the call is untouched.
 
-use elementium_platform::{
+use photon_platform::{
     PickError, PickRequest, ScreenCaptureBackend, ScreenCaptureCaps, ShareSource,
 };
 

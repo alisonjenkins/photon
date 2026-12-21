@@ -8,7 +8,7 @@
     reason = "test signals are made from small sample counts, written as the formulas read"
 )]
 
-use elementium_platform::voice::{STAGE_FRAME, STAGE_RATE};
+use photon_platform::voice::{STAGE_FRAME, STAGE_RATE};
 
 /// A fan's noise at about -40 dBFS: mostly low rumble (white noise from a fixed
 /// generator, smoothed hard) with a little hiss on top.

@@ -2,7 +2,7 @@
 
 **Satisfies**: FR-003, FR-011, FR-018, FR-018a, FR-019, FR-021, FR-022 · **Date**: 2026-11-25
 
-Every platform-specific capability is a Rust trait in one crate, `elementium-platform`,
+Every platform-specific capability is a Rust trait in one crate, `photon-platform`,
 that depends on nothing platform-specific. Each platform supplies implementations; the
 rest of the app depends only on the traits. Adding Windows or macOS is new
 implementations of these traits, with no change to callers (Alison, 2026-11-25).
@@ -24,7 +24,7 @@ are settled in the tasks, under the workspace lints.
    anywhere else in call, share or UI code.
 4. **Async where the platform is async.** Methods that can block on a portal, a picker or a
    device return futures. Futures are `Send` on native and not on wasm. This is expressed
-   with a `MaybeSend` alias in `elementium-platform`, not by duplicating the trait.
+   with a `MaybeSend` alias in `photon-platform`, not by duplicating the trait.
 5. **A declining implementation says so.** When `start` is refused (user cancelled the
    picker, permission denied) that is a variant (`Cancelled`, `PermissionDenied`), never
    an `Ok` with nothing in it (constitution II).
@@ -47,7 +47,7 @@ Enumerate and capture monitors and windows.
 
 | Platform | Implementation |
 |---|---|
-| Linux | `elementium-screen` Wayland (XDG ScreenCast portal → PipeWire) and X11 |
+| Linux | `photon-screen` Wayland (XDG ScreenCast portal → PipeWire) and X11 |
 | Web | `getDisplayMedia` through `web-sys` |
 | Steam Frame | none (`capabilities()` reports nothing available) |
 | Windows / macOS | later: Windows.Graphics.Capture / ScreenCaptureKit |
@@ -64,7 +64,7 @@ Capture the audio that goes with a share.
 
 | Platform | Implementation |
 |---|---|
-| Linux | `elementium-screen` / `elementium-media` PipeWire per-application nodes, desktop-mix fallback (spec 008) |
+| Linux | `photon-screen` / `photon-media` PipeWire per-application nodes, desktop-mix fallback (spec 008) |
 | Web | the audio track of `getDisplayMedia`, where the browser supplies one |
 | Windows / macOS | later: WASAPI process loopback / ScreenCaptureKit audio |
 
@@ -74,7 +74,7 @@ Microphone, speaker and camera enumeration, capture and playback.
 
 | Platform | Implementation |
 |---|---|
-| Linux, Steam Frame | `elementium-media` (PipeWire capture and playback) |
+| Linux, Steam Frame | `photon-media` (PipeWire capture and playback) |
 | Web | `getUserMedia` and `<audio>` / Web Audio |
 
 ### `VideoEncoderFactory` / `VideoDecoderFactory`
@@ -84,8 +84,8 @@ software fallback. The factory reports which one it chose, so diagnostics can sa
 
 | Platform | Implementation |
 |---|---|
-| Linux x86_64 | `elementium-codec`: VAAPI, then libvpx / openh264 |
-| Steam Frame (aarch64) | `elementium-codec` software first; hardware path decided in research R7 |
+| Linux x86_64 | `photon-codec`: VAAPI, then libvpx / openh264 |
+| Steam Frame (aarch64) | `photon-codec` software first; hardware path decided in research R7 |
 | Web | not used. The browser's WebRTC encodes. |
 
 ### `CallMediaBackend`
@@ -101,7 +101,7 @@ The seam between call logic (MatrixRTC, keys, participants) and the media transp
 
 | Platform | Implementation |
 |---|---|
-| Linux, Steam Frame | `elementium-webrtc` (str0m + LiveKit signalling) with `elementium-e2ee` frame encryption |
+| Linux, Steam Frame | `photon-webrtc` (str0m + LiveKit signalling) with `photon-e2ee` frame encryption |
 | Web | browser `RTCPeerConnection` + LiveKit signalling over WebSocket, frame E2EE through `RTCRtpScriptTransform` (research R6) |
 
 LiveKit's signalling protobufs (`livekit-protocol`) and the frame-encryption format are
@@ -114,7 +114,7 @@ shared by both implementations. Only the transport differs.
 
 | Platform | Implementation |
 |---|---|
-| Linux, Steam Frame | `elementium-keyring` (Secret Service, then the encrypted file backend) |
+| Linux, Steam Frame | `photon-keyring` (Secret Service, then the encrypted file backend) |
 | Web | IndexedDB, wrapped with a key the user's passphrase unlocks (research R2) |
 
 ### `XrRuntime` (headset only)

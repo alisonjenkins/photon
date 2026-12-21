@@ -3,7 +3,7 @@
 #![cfg(all(feature = "fake", not(target_arch = "wasm32")))]
 #![allow(clippy::expect_used, clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 
-use elementium_client::fake::FakeClient;
+use photon_client::fake::FakeClient;
 use photon_api::emoji::{EmojiApi, EmojiSection, EmojiVm};
 use photon_core::{Core, FakeCore, FakePort};
 

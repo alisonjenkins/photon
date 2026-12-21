@@ -66,18 +66,18 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use elementium_platform::call_media::{
+use photon_platform::call_media::{
     AudioTrackSource, FrameSlot, MediaWriter, OutboundAudioStats, OutboundVideoStats, TrackKind,
     TransportStats, VideoTrackSource,
 };
-use elementium_platform::capture::{AudioFrameSink, VideoFrameSink};
-use elementium_platform::codec::VideoCodec;
-use elementium_platform::{
+use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
+use photon_platform::codec::VideoCodec;
+use photon_platform::{
     AudioTuning, CallAudioEncoder, CallEncoders, CallVideoConfig, CallVideoEncoder, CodecImpl,
 };
-use elementium_types::audio_mix::{downmix_to_mono, downmix_to_stereo};
-use elementium_types::scaled_dimensions;
-use elementium_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia, VideoPicture};
+use photon_types::audio_mix::{downmix_to_mono, downmix_to_stereo};
+use photon_types::scaled_dimensions;
+use photon_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia, VideoPicture};
 
 use super::controls::{MediaTap, error_chain};
 use crate::camera_effect::{CameraEffectControl, CameraEffectRunner};
@@ -1590,9 +1590,9 @@ impl MediaTap for MediaPipeline {
 // Panicking on a failed setup or a missing frame is how these tests fail.
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use elementium_types::VideoFrame;
+    use photon_types::VideoFrame;
 
-    use elementium_platform::fake::{FakeCallEncoders, FakeVideoPacket};
+    use photon_platform::fake::{FakeCallEncoders, FakeVideoPacket};
 
     use super::*;
 
@@ -1941,7 +1941,7 @@ mod tests {
         fn video_encoder(
             &self,
             config: CallVideoConfig,
-        ) -> Result<Box<dyn CallVideoEncoder>, elementium_platform::codec::EncoderError> {
+        ) -> Result<Box<dyn CallVideoEncoder>, photon_platform::codec::EncoderError> {
             self.0.video_encoder(config)
         }
 
@@ -1950,7 +1950,7 @@ mod tests {
             sample_rate: u32,
             channels: u16,
             tuning: AudioTuning,
-        ) -> Result<Box<dyn CallAudioEncoder>, elementium_platform::codec::EncoderError> {
+        ) -> Result<Box<dyn CallAudioEncoder>, photon_platform::codec::EncoderError> {
             self.0.opus_encoder(sample_rate, channels, tuning)
         }
 
@@ -2022,7 +2022,7 @@ mod tests {
             &self,
             track: TrackKind,
             media: PlaintextMedia,
-        ) -> Result<(), elementium_platform::call_media::WriteError> {
+        ) -> Result<(), photon_platform::call_media::WriteError> {
             lock(&self.written).push((track, media.as_bytes().to_vec()));
             Ok(())
         }
@@ -2035,11 +2035,11 @@ mod tests {
             self.keyframe_wanted.swap(false, Ordering::Relaxed)
         }
 
-        fn video_codec(&self, _track: TrackKind) -> elementium_platform::codec::VideoCodec {
+        fn video_codec(&self, _track: TrackKind) -> photon_platform::codec::VideoCodec {
             if self.h264.load(Ordering::Relaxed) {
-                elementium_platform::codec::VideoCodec::H264
+                photon_platform::codec::VideoCodec::H264
             } else {
-                elementium_platform::codec::VideoCodec::Vp8
+                photon_platform::codec::VideoCodec::Vp8
             }
         }
     }
@@ -2183,11 +2183,11 @@ mod tests {
     /// Paints the whole luma plane one value: a stand-in for a background effect.
     struct PaintLuma(u8);
 
-    impl elementium_platform::camera_effect::FrameEffect for PaintLuma {
+    impl photon_platform::camera_effect::FrameEffect for PaintLuma {
         fn apply(
             &mut self,
             frame: &mut I420Frame,
-        ) -> Result<(), elementium_platform::camera_effect::EffectError> {
+        ) -> Result<(), photon_platform::camera_effect::EffectError> {
             frame.planes_mut().0.fill(self.0);
             Ok(())
         }
@@ -2195,13 +2195,13 @@ mod tests {
 
     struct Painting;
 
-    impl elementium_platform::camera_effect::CameraEffectBackends for Painting {
+    impl photon_platform::camera_effect::CameraEffectBackends for Painting {
         fn effect(
             &self,
-            _backdrop: &elementium_platform::camera_effect::Backdrop,
+            _backdrop: &photon_platform::camera_effect::Backdrop,
         ) -> Result<
-            Box<dyn elementium_platform::camera_effect::FrameEffect>,
-            elementium_platform::camera_effect::EffectError,
+            Box<dyn photon_platform::camera_effect::FrameEffect>,
+            photon_platform::camera_effect::EffectError,
         > {
             Ok(Box::new(PaintLuma(77)))
         }
@@ -2214,7 +2214,7 @@ mod tests {
         let _gate = bind_gate();
         let effects = Arc::new(CameraEffectControl::default());
         effects.set_backends(Arc::new(Painting));
-        effects.set(Some(elementium_platform::camera_effect::Backdrop::Blur {
+        effects.set(Some(photon_platform::camera_effect::Backdrop::Blur {
             strong: false,
         }));
         let preview = FrameSlot::default();
@@ -2244,7 +2244,7 @@ mod tests {
         let _gate = bind_gate();
         let effects = Arc::new(CameraEffectControl::default());
         effects.set_backends(Arc::new(Painting));
-        effects.set(Some(elementium_platform::camera_effect::Backdrop::Blur {
+        effects.set(Some(photon_platform::camera_effect::Backdrop::Blur {
             strong: true,
         }));
         let preview = FrameSlot::default();

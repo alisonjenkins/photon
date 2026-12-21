@@ -37,7 +37,7 @@ As a developer fixing or preventing a bug, I need to write a test that asserts a
 **Acceptance Scenarios**:
 
 1. **Given** a test harness for capturing structured log events within a single test's scope, **When** a test invokes a function that emits a tracing event, **Then** the test can assert on the event's name, level, and field values without parsing raw stdout text.
-2. **Given** the fail-open E2EE bug fixed in `elementium-webrtc` (silently sending plaintext when `encrypt_frame` returns `None`), **When** a regression test simulates that condition, **Then** the test asserts a structured "frame dropped, not sent" event was emitted (and fails today if that behavior regresses).
+2. **Given** the fail-open E2EE bug fixed in `photon-webrtc` (silently sending plaintext when `encrypt_frame` returns `None`), **When** a regression test simulates that condition, **Then** the test asserts a structured "frame dropped, not sent" event was emitted (and fails today if that behavior regresses).
 3. **Given** an existing `cargo test` run for a crate with new observability tests, **When** run inside `nix develop`, **Then** the new tests pass deterministically (no flakiness from timing/log ordering) and don't require external services.
 
 ---
@@ -48,12 +48,12 @@ As a maintainer supporting a released build, I need to change log verbosity for 
 
 **Why this priority**: Valuable for supporting real users post-fix, but the app can already be debugged locally via Stories 1–2 without this; it's the "make it substantially easier" polish layer, not the core capability.
 
-**Independent Test**: Set an env var (e.g. `RUST_LOG=elementium_webrtc=debug`) at launch and confirm only that crate's verbosity changes without a rebuild; confirm a log line from the Tauri command layer and a log line from `elementium-webrtc` for the same call share a correlation ID field with the same value.
+**Independent Test**: Set an env var (e.g. `RUST_LOG=photon_webrtc=debug`) at launch and confirm only that crate's verbosity changes without a rebuild; confirm a log line from the Tauri command layer and a log line from `photon-webrtc` for the same call share a correlation ID field with the same value.
 
 **Acceptance Scenarios**:
 
 1. **Given** the app is running, **When** launched with an env-var log filter targeting one crate/module at a `debug` level, **Then** only that crate's events increase in verbosity; other crates remain at their default level.
-2. **Given** a call spans the Tauri command layer and `elementium-webrtc`, **When** logs from both are inspected, **Then** both carry the same correlation ID for that call.
+2. **Given** a call spans the Tauri command layer and `photon-webrtc`, **When** logs from both are inspected, **Then** both carry the same correlation ID for that call.
 
 ### Edge Cases
 
@@ -66,7 +66,7 @@ As a maintainer supporting a released build, I need to change log verbosity for 
 
 ### Functional Requirements
 
-- **FR-001**: Every workspace crate that currently performs any logging (all 8: `elementium-codec`, `elementium-media`, `elementium-screen`, `elementium-webrtc`, `elementium-keyring`, `elementium-e2ee`, `elementium-types` if applicable, and `src-tauri`) MUST emit only structured log events (field-value pairs attached to a named event/span), not free-form interpolated strings, for any new or touched logging call site introduced by this feature. Existing free-form `tracing::info!("some {var}")`-style calls that already carry no meaningful fields beyond a message MAY be left as-is unless they sit on a path this feature specifically instruments (see Assumptions).
+- **FR-001**: Every workspace crate that currently performs any logging (all 8: `photon-codec`, `photon-media`, `photon-screen`, `photon-webrtc`, `photon-keyring`, `photon-e2ee`, `photon-types` if applicable, and `src-tauri`) MUST emit only structured log events (field-value pairs attached to a named event/span), not free-form interpolated strings, for any new or touched logging call site introduced by this feature. Existing free-form `tracing::info!("some {var}")`-style calls that already carry no meaningful fields beyond a message MAY be left as-is unless they sit on a path this feature specifically instruments (see Assumptions).
 - **FR-002**: Every logged operation that is part of a user-initiated flow (starting/stopping a call, capturing a device, encoding a frame, connecting to LiveKit, encrypting/decrypting with E2EE) MUST carry a correlation identifier (call ID, track ID, or session ID as appropriate) attached to its structured event/span, consistent across every crate that flow touches.
 - **FR-003**: Structured error events MUST include the error's concrete type/variant and the specific input or state that produced it, not just a generic message.
 - **FR-004**: The system MUST provide a way to capture emitted structured log events within the scope of a single automated test (in-process, no external log aggregator required) and assert on event name/level/fields.

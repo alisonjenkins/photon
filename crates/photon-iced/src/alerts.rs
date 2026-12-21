@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elementium_platform::ui_wake;
+use photon_platform::ui_wake;
 use photon_api::RoomId;
 use photon_api::sounds::SoundId;
 use photon_api::timeline::NotificationVm;

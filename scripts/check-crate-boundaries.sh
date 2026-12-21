@@ -3,7 +3,7 @@
 #
 #  - Only photon-bevy may depend on bevy (or any bevy_* crate).
 #  - photon-bevy must not depend on matrix-sdk (or matrix-sdk-*) directly; the SDK is
-#    reached through elementium-client.
+#    reached through photon-client.
 #  - photon-api and photon-core (spec 016) name no GUI toolkit: no bevy, winit, iced or wgpu.
 #  - photon-native, the native call back-end every binary wires the same way (R17, T065),
 #    names no GUI toolkit either: no bevy, winit, iced or wgpu.
@@ -13,9 +13,9 @@
 #    toolkit either: no bevy, winit, iced or wgpu.
 #  - Only GUI binaries, photon-headless, photon-native and photon-web (gui_crates below) may depend on
 #    photon-core; a GUI otherwise reaches the core through photon-api's traits.
-#  - photon-core may depend on elementium-matrixrtc and elementium-platform, but not on the
-#    concrete call back-ends elementium-webrtc, elementium-media or elementium-codec: each
-#    binary's wiring point injects those through the elementium-platform traits (R17).
+#  - photon-core may depend on photon-matrixrtc and photon-platform, but not on the
+#    concrete call back-ends photon-webrtc, photon-media or photon-codec: each
+#    binary's wiring point injects those through the photon-platform traits (R17).
 #  - Only photon-core enables photon-api's `implementor` feature, directly or by forwarding
 #    it from a feature of its own: it is what lets a crate implement the sealed PhotonCore.
 #  - The source ratchet (spec 017, FR-002): in photon-bevy and photon-iced, only the wiring
@@ -64,9 +64,9 @@ violations="$(
             $pkg.dependencies[]
             | select(
                 $pkg.name == "photon-core"
-                and (.name | IN("elementium-webrtc", "elementium-media", "elementium-codec"))
+                and (.name | IN("photon-webrtc", "photon-media", "photon-codec"))
               )
-            | "\($pkg.name) depends on \(.name) (\(.kind // "normal")); the core takes call back-ends through elementium-platform traits"
+            | "\($pkg.name) depends on \(.name) (\(.kind // "normal")); the core takes call back-ends through photon-platform traits"
           ),
           (
             $pkg.dependencies[]
@@ -134,4 +134,4 @@ if [[ -n "$violations" ]]; then
     exit 1
 fi
 
-echo "check-crate-boundaries: bevy stays in photon-bevy, matrix-sdk behind elementium-client, the core sealed to photon-core" >&2
+echo "check-crate-boundaries: bevy stays in photon-bevy, matrix-sdk behind photon-client, the core sealed to photon-core" >&2

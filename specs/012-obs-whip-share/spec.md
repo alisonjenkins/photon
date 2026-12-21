@@ -37,7 +37,7 @@ Photon already speaks WebRTC through str0m (pure Rust).
    audio becomes the **share audio** track. Other participants see an ordinary screen share.
 3. Photon does **not decode or re-encode** OBS's video or audio on the send path when the
    call accepts OBS's codecs (H.264 and Opus). Encoded frames are re-packetised, encrypted
-   with the existing per-frame E2EE (`elementium-e2ee::h264` framing), and written through
+   with the existing per-frame E2EE (`photon-e2ee::h264` framing), and written through
    the existing `MediaWriter`.
 4. Keyframe requests from the SFU reach OBS as RTCP PLI. If OBS does not answer them, the
    stream recovers at OBS's next keyframe (the setup panel recommends a 1 s keyframe
@@ -50,7 +50,7 @@ Photon already speaks WebRTC through str0m (pure Rust).
    and re-encode with the share encoder. The share card says "OBS → transcode" and why,
    because it costs what this feature exists to save. Encoding in the fallback is
    **opportunistic hardware**: it uses the best hardware encoder for the codec the call
-   needs (`elementium_codec::hardware::best_backend`, e.g. VAAPI H.264 or VP8 where the
+   needs (`photon_codec::hardware::best_backend`, e.g. VAAPI H.264 or VP8 where the
    GPU has them) and only uses software when no hardware encoder for that codec exists
    or one fails to start.
 
@@ -75,12 +75,12 @@ call, compared with the projector-window path on main at the time the plan is wr
 
 ### Seams (constitution VI)
 
-- **`EncodedShareSource`** trait (elementium-platform, alongside `ScreenCaptureBackend`):
+- **`EncodedShareSource`** trait (photon-platform, alongside `ScreenCaptureBackend`):
   a share source that yields already-encoded media. It reports its codec and size, yields
   `EncodedVideoFrame` / `EncodedAudioFrame` values, and accepts `request_keyframe()`.
   Today's share path is unchanged; the engine gains a branch that writes an encoded
   source's frames to the `MediaWriter` directly instead of running an encoder.
-- **`WhipIngest`** (new module in `elementium-webrtc`, behind a `whip-ingest` cargo
+- **`WhipIngest`** (new module in `photon-webrtc`, behind a `whip-ingest` cargo
   feature, off for wasm): the str0m-based implementation of `EncodedShareSource`. It owns a
   tiny HTTP/1.1 endpoint (POST offer → 201 + answer + `Location`, DELETE to end, PATCH
   answered 405 since trickle ICE is not needed on loopback), one str0m `Rtc` in
@@ -169,7 +169,7 @@ overlay shows the share path as "OBS → passthrough (H.264)" or "OBS → transc
 - **Keyframes.** A keyframe request on the writer produces exactly one PLI within 500 ms,
   and bursts coalesce.
 - **E2EE.** Passthrough H.264 frames encrypted by Photon decrypt with the livekit-client
-  2.21.0 vectors already used by `elementium-e2ee::h264`.
+  2.21.0 vectors already used by `photon-e2ee::h264`.
 - **Fuzzing.** HTTP request parser, H.264 depacketiser (STAP-A, FU-A), SPS parser.
 - **Manual.** Real OBS (current release) on ali-desktop into a call with Element Call in a
   browser as the receiver, checking SC-1 to SC-4.

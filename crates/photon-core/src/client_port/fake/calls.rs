@@ -9,8 +9,8 @@
 
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
-use elementium_platform::{AudioScope, BoxFuture, ShareSource};
-use elementium_types::{MediaDevice, MediaDeviceKind};
+use photon_platform::{AudioScope, BoxFuture, ShareSource};
+use photon_types::{MediaDevice, MediaDeviceKind};
 use futures_channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures_util::StreamExt as _;
 use futures_util::stream;

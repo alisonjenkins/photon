@@ -344,9 +344,9 @@ fn begin_recovery(shared: &EncryptionShared, busy: RecoveryBusy) -> bool {
 /// A recovery operation worked: it is no longer running and the status is read again.
 async fn finish_recovery(
     shared: &EncryptionShared,
-    refresh: elementium_platform::BoxFuture<
+    refresh: photon_platform::BoxFuture<
         'static,
-        Result<elementium_client::EncryptionStatus, ClientPortError>,
+        Result<photon_client::EncryptionStatus, ClientPortError>,
     >,
 ) {
     let status = refresh.await;

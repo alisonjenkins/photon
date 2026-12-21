@@ -3,9 +3,9 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elementium_keyring::PlatformSecretStore;
-use elementium_keyring::error::SecretStoreError;
-use elementium_platform::{
+use photon_keyring::PlatformSecretStore;
+use photon_keyring::error::SecretStoreError;
+use photon_platform::{
     BoxError, BoxFuture, SecretStore,
     secret::{
         SecretDeleteError, SecretGetError, SecretSetError, SecretStoreCaps, SecretStoreKind,

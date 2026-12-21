@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 use std::sync::PoisonError;
 use std::time::Duration;
 
-use elementium_platform::ui_wake;
+use photon_platform::ui_wake;
 use iced::Element;
 use iced::Subscription;
 use iced::Task;

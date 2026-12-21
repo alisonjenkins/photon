@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use elementium_platform::{SecretStore, Traced};
-use elementium_types::CorrelationId;
+use photon_platform::{SecretStore, Traced};
+use photon_types::CorrelationId;
 use photon_core::client_port::{RealPort, RealPortConfig};
 use photon_core::passphrase::VaultPort;
 use photon_core::paths;
@@ -68,7 +68,7 @@ impl std::fmt::Debug for Wired {
 /// The `IndexedDB` database the secrets are sealed in.
 #[must_use]
 pub fn secrets_database() -> String {
-    format!("{}-secrets", elementium_types::product::DATA_DIR_NAME)
+    format!("{}-secrets", photon_types::product::DATA_DIR_NAME)
 }
 
 /// The secret store, and the vault the prompt opens it through when no passphrase was given.
@@ -93,7 +93,7 @@ pub fn wire(options: Options) -> Result<Wired, WireError> {
     let real = RealPort::new(RealPortConfig {
         secrets: Arc::clone(&secrets),
         store,
-        device_name: elementium_types::product::DISPLAY_NAME.to_owned(),
+        device_name: photon_types::product::DISPLAY_NAME.to_owned(),
         session_file,
     })?;
     let port = WebClientPort::start(real);

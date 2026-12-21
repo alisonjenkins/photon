@@ -550,7 +550,7 @@ pub fn rows_carry_pictures_and_files_but_not_what_cannot_be_read() {
     }
     if let ItemBody::Event(event) = &mut hidden.body {
         event.decryption = Decryption::UnableToDecrypt {
-            reason: elementium_client::UtdReason::MissingKey,
+            reason: photon_client::UtdReason::MissingKey,
         };
     }
 

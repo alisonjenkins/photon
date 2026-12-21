@@ -15,9 +15,9 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elementium_client::{EncryptionStatus, ListDiff, Media, MediaSize, RecoveryKey, RoomSummary};
-use elementium_platform::BoxFuture;
-use elementium_platform::local_actor::{LocalActor, LocalFuture};
+use photon_client::{EncryptionStatus, ListDiff, Media, MediaSize, RecoveryKey, RoomSummary};
+use photon_platform::BoxFuture;
+use photon_platform::local_actor::{LocalActor, LocalFuture};
 
 use photon_core::client_port::{
     AccountInfo, ClientPortError, EncryptionPort, MessagesPort, OpenedRoom, PasswordSignIn,
@@ -136,7 +136,7 @@ impl WebClientPort {
             inbox.pumping.store(false, Ordering::Release);
             if found {
                 // The UI drew the frame that asked; it needs another to show these.
-                elementium_platform::ui_wake::request();
+                photon_platform::ui_wake::request();
             }
         });
         if !posted {

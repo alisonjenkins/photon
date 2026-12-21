@@ -3,7 +3,7 @@
 #![cfg(feature = "fake")]
 #![allow(clippy::expect_used, clippy::panic)]
 
-use elementium_client::fake::FakeClient;
+use photon_client::fake::FakeClient;
 use photon_api::contract::drafts::{DraftsSubject, drafts_contract};
 use photon_api::drafts::{
     DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionTarget, MentionsVm,

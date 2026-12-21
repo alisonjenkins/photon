@@ -113,7 +113,7 @@ down).
   (crates.io dependency data, checked 2026-12-14).
 - **Today's baseline**: the Bevy GUI uploads decoded I420 from the CPU (`call/picture.rs`:
   one single-channel texture, shader converts), and screen capture maps DMA-BUFs to the CPU
-  (`elementium-media` `DmaBufMapping`). So step 12 is zero-copy on the CPU side (lent, no
+  (`photon-media` `DmaBufMapping`). So step 12 is zero-copy on the CPU side (lent, no
   new allocation), and true GPU import is new work that needs new `unsafe` (wgpu-hal Vulkan
   external memory) in each GUI. Spec 011 allowed new unsafe for GPU buffer import only if
   genuinely safe.
@@ -135,7 +135,7 @@ down).
   lease on a surface:
   - **What a lease holds.** Duplicated fds (`OwnedFd`), the plane layout, the surface id
     with the decode session's generation, and a release guard. No wgpu type and no
-    `dyn`; the type lives in `elementium-types` so the decoder crates need no
+    `dyn`; the type lives in `photon-types` so the decoder crates need no
     `photon-api` dependency.
   - **Lifetime.** From hand-out until the GUI's GPU has finished reading the surface. The
     GUI drops the lease after its conversion's GPU work completes, never at submit. While
@@ -261,12 +261,12 @@ down).
 
 ## R17. Step 11 (calls): what the core may depend on, and how the app is split
 
-- **Decision.** `photon-core` may depend on `elementium-matrixrtc` and `elementium-platform`
-  (traits and types). It must not depend on the concrete back-ends `elementium-webrtc`,
-  `elementium-media` or `elementium-codec`. Each binary injects those at its single wiring
-  point (`photon-bevy/src/assembly.rs` and the matching wiring in each other binary) through the existing `elementium-platform` traits
+- **Decision.** `photon-core` may depend on `photon-matrixrtc` and `photon-platform`
+  (traits and types). It must not depend on the concrete back-ends `photon-webrtc`,
+  `photon-media` or `photon-codec`. Each binary injects those at its single wiring
+  point (`photon-bevy/src/assembly.rs` and the matching wiring in each other binary) through the existing `photon-platform` traits
   (`CallMediaBackend`, the capture and device traits). A new port trait is added only where
-  no platform trait exists. The core does not route calls through `elementium-client`.
+  no platform trait exists. The core does not route calls through `photon-client`.
   `scripts/check-crate-boundaries.sh` enforces the dependency rule.
 - **Bevy-free logic moves, Bevy glue stays.** `remote.rs`, `controls.rs` and `owner.rs`
   are split: the logic goes to the core, and the Bevy resources and messages stay in the
@@ -276,7 +276,7 @@ down).
 - **Rationale.** A second front end (iced, headless) must run a call without Bevy and
   without linking a media stack it did not choose. Traits and wire types are cheap and
   already shared with the wasm build; the back-ends are heavy, native-only and a choice per
-  binary. Keeping `elementium-client` out of the call path avoids a second route to the
+  binary. Keeping `photon-client` out of the call path avoids a second route to the
   homeserver beside the `CallAccount` and `ToDevicePort` ports the calls already use.
 - **Alternatives.** Let the core depend on the back-ends behind cargo features (rejected:
   features unify across the workspace, so a GUI that wanted no codec would still build it).
@@ -284,16 +284,16 @@ down).
   and breaks the wasm build). Leave the owner task in the app (rejected: `CallApi` could
   then only forward to Bevy).
 - **Staged, then moved (T049a).** `call/media_pipeline.rs` stayed in the app until it could
-  encode, scale, resample and decode MJPEG without `elementium-codec` or `elementium-media`.
-  It now reaches them through `elementium_platform::CallEncoders`, a port of its own rather
+  encode, scale, resample and decode MJPEG without `photon-codec` or `photon-media`.
+  It now reaches them through `photon_platform::CallEncoders`, a port of its own rather
   than the existing `VideoEncoderFactory`: the pipeline asks for a keyframe before it has the
   next picture, hands a webcam's JPEG straight to a hardware encoder when one takes it, gets
   several packets per picture, and encodes Opus. The app implements the port over the native
   codecs (`call/native_encoders.rs`) and passes it in; the pipeline lives in
   `photon_core::call::media_pipeline` on every target but wasm. Pure maths it shared with the
-  codecs (`scaled_dimensions`, the channel downmix) moved to `elementium-types`; resampling
-  stays a port method because its implementation is in `elementium-media`. Its unit tests run
-  over `elementium_platform::fake::FakeCallEncoders`; the app's `call_media_native` tests
+  codecs (`scaled_dimensions`, the channel downmix) moved to `photon-types`; resampling
+  stays a port method because its implementation is in `photon-media`. Its unit tests run
+  over `photon_platform::fake::FakeCallEncoders`; the app's `call_media_native` tests
   keep what only the real codecs show.
 - **Moved to `photon-native` (T065).** The native call stack (`RealCallBuilder`, devices,
   `native_encoders`, screen backends, stream share, the share controls and publish path)
@@ -308,8 +308,8 @@ down).
 - **Decision.** `photon-headless` moves into a crate of its own, `crates/photon-headless`,
   not into `photon-core`. It depends on `photon-core` and on the native call back-end crate
   that T065 creates. It moves after T065, so it keeps a real `--join` the whole way.
-- **Rationale.** Under R17 the core may not link `elementium-webrtc`, `elementium-media` or
-  `elementium-codec`; back-ends are injected at each binary's wiring point. A bin inside
+- **Rationale.** Under R17 the core may not link `photon-webrtc`, `photon-media` or
+  `photon-codec`; back-ends are injected at each binary's wiring point. A bin inside
   `photon-core` would make the core's package depend on them. A crate of its own is one
   more wiring point, wired the same way as the Bevy and iced apps.
 - **Alternatives.** Move the bin into `photon-core` now (rejected: breaks R17, or drops the

@@ -8,8 +8,8 @@
 use std::fmt::Write as _;
 use std::time::Duration;
 
-use elementium_platform::AudioScope;
-use elementium_platform::call_media::{
+use photon_platform::AudioScope;
+use photon_platform::call_media::{
     AudioTrackSource, CallState, InboundTrackStats, OutboundAudioStats, OutboundVideoStats,
     ParticipantId, TransportStats, VideoTrackSource,
 };

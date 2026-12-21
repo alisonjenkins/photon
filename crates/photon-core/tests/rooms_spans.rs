@@ -7,9 +7,9 @@
 
 mod support;
 
-use elementium_client::fake::FakeClient;
-use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
-use elementium_observability_test::LogCapture;
+use photon_client::fake::FakeClient;
+use photon_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_observability_test::LogCapture;
 use photon_api::rooms::{NewRoom, RoomsApi};
 use photon_core::{Core, FakeCore, FakePort};
 use support::{block_on, signed_in};
@@ -23,7 +23,7 @@ fn every_request_runs_in_its_own_span() {
     let capture = LogCapture::new();
     capture.install_global();
     let invited = RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: INVITE.to_owned(),

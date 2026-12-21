@@ -12,8 +12,8 @@
 //!   scope the backend's caps do not list, so a platform that cannot exclude our output never
 //!   offers `system_mix` and never gets asked for it.
 
-use elementium_platform::call_media::{AudioTrackSource, TrackId, TrackKind, TransportStats};
-use elementium_platform::{
+use photon_platform::call_media::{AudioTrackSource, TrackId, TrackKind, TransportStats};
+use photon_platform::{
     AudioFrameSink, AudioScope, CaptureHandle, CaptureStopError, ShareAudioBackend, ShareAudioError,
 };
 use thiserror::Error;

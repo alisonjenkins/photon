@@ -130,7 +130,7 @@ tolerable rather than resigned:
 - livekit-client stops retrying an index after `failureTolerance` (10) failures, but
   installing a key at that index clears the count, so a late key revives it. The gap is
   a gap, not a permanent loss.
-- **Our own decrypt path has no such latch at all.** `elementium-e2ee` tries every frame
+- **Our own decrypt path has no such latch at all.** `photon-e2ee` tries every frame
   against every key it holds; the only counter it keeps is for throttling the failure
   log. So "I cannot hear others" self-heals the moment the key lands, without a
   rejoin — and it is the reported symptom whose recovery we actually control.

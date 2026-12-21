@@ -5,10 +5,10 @@
 //! answers `NotBuilt` and the chain goes on without it.
 //!
 //! Decided 2026-12-21 (lane V2, replacing T014's choice): the gain stage is `sonora`'s AGC2
-//! rather than `elementium_media::auto_gain`. AGC2 lifts only what its voice detector calls
+//! rather than `photon_media::auto_gain`. AGC2 lifts only what its voice detector calls
 //! speech and ends in a limiter, so it does not pump the room's noise up between words.
 
-use elementium_platform::voice::{
+use photon_platform::voice::{
     EchoCanceller, GainControl, HighPass, NoVoiceBackends, NoiseStrength, NoiseSuppressor,
     StageError, VoiceBackends,
 };
@@ -45,7 +45,7 @@ impl VoiceBackends for NativeVoiceBackends {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "a test that panics is a failing test")]
 mod tests {
-    use elementium_platform::voice::STAGE_FRAME;
+    use photon_platform::voice::STAGE_FRAME;
 
     use super::*;
 

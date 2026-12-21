@@ -10,10 +10,10 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elementium_platform::BoxFuture;
-use elementium_platform::call_media::{MediaWriter, TrackKind, WriteError};
-use elementium_platform::encoded_share::{EncodedShareEnd, EncodedShareSource};
-use elementium_types::PlaintextMedia;
+use photon_platform::BoxFuture;
+use photon_platform::call_media::{MediaWriter, TrackKind, WriteError};
+use photon_platform::encoded_share::{EncodedShareEnd, EncodedShareSource};
+use photon_types::PlaintextMedia;
 use futures_util::future::{AbortHandle, Abortable};
 
 use super::feed::ShareFeed;
@@ -238,12 +238,12 @@ impl ShareFeed for PassthroughFeed {
 mod tests {
     use std::sync::Arc;
 
-    use elementium_platform::call_media::{
+    use photon_platform::call_media::{
         CallMediaBackend as _, MediaSession as _, MediaWriter, SfuGrant, TrackKind,
     };
-    use elementium_platform::encoded_share::{EncodedMedia, EncodedShareEnd};
-    use elementium_platform::fake::{FakeCallMedia, FakeEncodedShareSource};
-    use elementium_types::PlaintextMedia;
+    use photon_platform::encoded_share::{EncodedMedia, EncodedShareEnd};
+    use photon_platform::fake::{FakeCallMedia, FakeEncodedShareSource};
+    use photon_types::PlaintextMedia;
 
     use super::PassthroughFeed;
     use crate::share::feed::ShareFeed as _;
@@ -518,7 +518,7 @@ mod tests {
         assert!(futures_lite::future::block_on(feed.stop()).is_ok());
         futures_lite::future::block_on(pump);
         assert_eq!(
-            elementium_platform::encoded_share::EncodedShareSource::end_reason(&*source),
+            photon_platform::encoded_share::EncodedShareSource::end_reason(&*source),
             Some(EncodedShareEnd::Stopped)
         );
     }

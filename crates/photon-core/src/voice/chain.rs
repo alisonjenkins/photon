@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use elementium_platform::voice::{
+use photon_platform::voice::{
     EchoCanceller, GainControl, HighPass, NoiseStrength, NoiseSuppressor, STAGE_FRAME, StageError,
     StageKind, VoiceBackends, VoiceProbability,
 };

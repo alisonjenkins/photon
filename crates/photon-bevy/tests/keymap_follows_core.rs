@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use elementium_client::fake::FakeClient;
+use photon_client::fake::FakeClient;
 use photon_api::keymap::{Action, Key, KeyChord, KeymapApi};
 use photon_bevy::client_bridge::ClientHandle;
 use photon_bevy::client_port::FakePort;

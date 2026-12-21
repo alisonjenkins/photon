@@ -13,7 +13,7 @@ use photon_api::strings::MessageId;
 use photon_core::strings;
 
 use bevy::prelude::*;
-use elementium_client::{ItemBody, ItemContent, Media, TimelineItem};
+use photon_client::{ItemBody, ItemContent, Media, TimelineItem};
 use photon_api::UserId;
 use photon_api::drafts::MentionSpan;
 use photon_api::parts::{RowActions, RowParts};
@@ -255,7 +255,7 @@ fn mirror_row(row: &core::TimelineRow, item: Option<&TimelineItem>) -> TimelineR
 /// Collects the pieces of a core row into the app's own row.
 struct Mirror<'a> {
     /// The item the row was made from, which holds the media the core's rows name by key.
-    event: Option<&'a elementium_client::EventItem>,
+    event: Option<&'a photon_client::EventItem>,
     row: TimelineRow,
 }
 

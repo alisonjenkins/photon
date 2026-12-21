@@ -13,9 +13,9 @@
 mod call_harness;
 use call_harness::{Call, ROOM, wait_for};
 
-use elementium_matrixrtc::keys::{CallKey, EVENT_TYPE, Recipient, key_content};
-use elementium_matrixrtc::to_device::ReceivedToDevice;
-use elementium_platform::call_media::{ParticipantId, TrackKind};
+use photon_matrixrtc::keys::{CallKey, EVENT_TYPE, Recipient, key_content};
+use photon_matrixrtc::to_device::ReceivedToDevice;
+use photon_platform::call_media::{ParticipantId, TrackKind};
 use photon_core::call::controls::CallControlRequest;
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::call::state::{CallError, CallState};

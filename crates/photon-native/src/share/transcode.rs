@@ -10,11 +10,11 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elementium_platform::BoxFuture;
-use elementium_platform::call_media::{MediaWriter, TrackKind, WriteError};
-use elementium_platform::capture::VideoFrameSink;
-use elementium_platform::codec::{EncodedFrame, VideoDecoder};
-use elementium_platform::encoded_share::{EncodedShareEnd, EncodedShareSource};
+use photon_platform::BoxFuture;
+use photon_platform::call_media::{MediaWriter, TrackKind, WriteError};
+use photon_platform::capture::VideoFrameSink;
+use photon_platform::codec::{EncodedFrame, VideoDecoder};
+use photon_platform::encoded_share::{EncodedShareEnd, EncodedShareSource};
 use futures_util::future::{AbortHandle, Abortable};
 
 use super::feed::ShareFeed;
@@ -181,16 +181,16 @@ impl ShareFeed for TranscodeFeed {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use elementium_platform::VideoDecoderFactory as _;
-    use elementium_platform::call_media::{
+    use photon_platform::VideoDecoderFactory as _;
+    use photon_platform::call_media::{
         CallMediaBackend as _, MediaSession as _, SfuGrant, TrackKind,
     };
-    use elementium_platform::codec::{DecoderConfig, DecoderError, VideoCodec};
-    use elementium_platform::encoded_share::{EncodedMedia, EncodedShareEnd};
-    use elementium_platform::fake::{
+    use photon_platform::codec::{DecoderConfig, DecoderError, VideoCodec};
+    use photon_platform::encoded_share::{EncodedMedia, EncodedShareEnd};
+    use photon_platform::fake::{
         FakeCallMedia, FakeEncodedShareSource, FakeVideoDecoderFactory,
     };
-    use elementium_types::{PlaintextMedia, VideoPicture};
+    use photon_types::{PlaintextMedia, VideoPicture};
 
     use super::{TranscodeFeed, TranscodeOutputs};
     use crate::share::feed::ShareFeed as _;
@@ -331,7 +331,7 @@ mod tests {
         assert!(futures_lite::future::block_on(feed.stop()).is_ok());
         futures_lite::future::block_on(pump);
         assert_eq!(
-            elementium_platform::encoded_share::EncodedShareSource::end_reason(&*source),
+            photon_platform::encoded_share::EncodedShareSource::end_reason(&*source),
             Some(EncodedShareEnd::Stopped)
         );
     }

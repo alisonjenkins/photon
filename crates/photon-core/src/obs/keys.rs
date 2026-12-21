@@ -5,8 +5,8 @@
 
 use std::fmt::Write as _;
 
-use elementium_platform::secret::{SecretGetError, SecretStore, SecretValue};
-use elementium_platform::{BoxError, BoxFuture};
+use photon_platform::secret::{SecretGetError, SecretStore, SecretValue};
+use photon_platform::{BoxError, BoxFuture};
 
 use super::StreamKey;
 
@@ -114,7 +114,7 @@ impl<S: SecretStore + Send + Sync> StreamKeyStore for SecretStreamKeys<S> {
 
 #[cfg(test)]
 mod tests {
-    use elementium_platform::fake::FakeSecretStore;
+    use photon_platform::fake::FakeSecretStore;
 
     use super::{SecretStreamKeys, generate, load_or_make, remake};
 

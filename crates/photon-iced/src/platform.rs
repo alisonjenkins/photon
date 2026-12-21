@@ -13,8 +13,8 @@
 
 use std::sync::Arc;
 
-use elementium_platform::BoxAny;
-use elementium_platform::SecretStore;
+use photon_platform::BoxAny;
+use photon_platform::SecretStore;
 use photon_api::session::{Session, SignedOut};
 use photon_core::Core;
 use photon_core::call::presence_feed::ClientPresence;

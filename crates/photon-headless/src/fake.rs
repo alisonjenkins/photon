@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use elementium_client::fake::FakeClient;
+use photon_client::fake::FakeClient;
 use photon_core::runtime::Executor;
 use photon_core::{Core, FakePort};
 

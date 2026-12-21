@@ -3,7 +3,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use photon_bevy::session_meta::{SessionMetaError, SessionMetaFile};
-use elementium_client::{AuthKind, SessionMeta};
+use photon_client::{AuthKind, SessionMeta};
 
 fn meta() -> SessionMeta {
     SessionMeta {

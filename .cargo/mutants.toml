@@ -49,21 +49,21 @@ exclude_re = [
     # picture. The size-change and restarted-camera tests kill the `true` and operator mutants.
     "photon-iced/src/tile\\.rs:467:9: replace Textures::holds -> bool with false",
 
-    # elementium-keyring
+    # photon-keyring
     # `owned_by_current_user` has a cfg(not(unix)) body that is compiled out on Linux, so the
     # `false` mutant of that body is the same code as the Unix body here. Its Unix body is
     # killed by the ownership tests in file_backend.rs. Anchored to the line so no other mutant
     # of the function is excluded.
     "file_backend\\.rs:257:5: replace owned_by_current_user -> bool with false",
 
-    # elementium-webrtc
+    # photon-webrtc
     # Drop for LiveKitMediaSession: the only effect of this mutant is that the room is not
     # disconnected gracefully, so the SFU sees a closed socket instead of a leave. Observing that
     # needs a joined LiveKitRoom, which exists only after LiveKitRoom::connect succeeds against an
     # SFU. The offline room tests need a running livekit-server (they are #[ignore]).
     "replace <impl Drop for LiveKitMediaSession>::drop with \\(\\)",
 
-    # elementium-client
+    # photon-client
     # fake.rs (the in-memory FakeClient behind the `fake` feature) is not excluded: its sign-in,
     # session, room list, timeline and recovery behaviour is what photon-bevy's tests rely
     # on, and tests/fake.rs and tests/fake_verification.rs kill its mutants. Decided overnight,
@@ -91,7 +91,7 @@ exclude_re = [
     "to_device\\.rs:\\d+:\\d+: replace \\|= with &= in Shared::receive",
     "to_device\\.rs:\\d+:\\d+: delete ! in Shared::receive",
 
-    # elementium-codec
+    # photon-codec
     # The guard in create_encoder picks between falling back to software and returning the
     # hardware start error. Reaching it needs NegotiatedEncoder::new to fail on a hardware plan.
     # For H.264 that opens a VA display, which is real hardware and banned in tests. For VP8 the
@@ -156,7 +156,7 @@ exclude_re = [
     # filters it batches (tab_key, cards::escape_key, share_zoom::zoom_key).
     "photon-iced/src/shell\\.rs:\\d+:\\d+: replace Shell<C>::subscription -> Subscription<Message> with Subscription::from\\(Default::default\\(\\)\\)",
 
-    # elementium-media
+    # photon-media
     # device_names reads the cpal host. For VideoInput it returns an empty list without touching
     # the host, so this mutant (also an empty list) is equivalent there. For the audio kinds, an
     # empty list needs a host with no devices, which a test cannot arrange without real hardware.
@@ -172,7 +172,7 @@ exclude_re = [
     # to the line so no other mutant of the function is excluded. Decided overnight, review.
     "camera\\.rs:99:20: replace == with != in start_camera_thread",
 
-    # elementium-screen
+    # photon-screen
     # request_screencast_node awaits the XDG ScreenCast portal over D-Bus and the user's picker.
     # A test would have to open a real portal dialog, so these stubs cannot be reached in CI.
     "replace request_screencast_node -> Result<u32, CaptureStartError> with Ok\\([01]\\)",
@@ -203,19 +203,19 @@ exclude_re = [
     # no caller reads its output.
     "src/timeline\\.rs:[0-9:]+: replace <impl (fmt::)?Debug for MarkRead>::fmt",
 
-    # elementium-web
+    # photon-browser
     # Browser glue compiled only for wasm32 (research R14): cargo-mutants mutates it but the host
     # build never contains it, so every mutant "survives" untested. It is thin by rule and is
     # exercised by the browser end-to-end tests in frontend/tests/web (T153), not by cargo-mutants.
     # Inline wasm32 modules are matched by module path; whole wasm32 files are in exclude_globs.
-    "elementium-web/src/(devices|screen|call_capture)\\.rs:[0-9:]+: .*\\bbrowser::",
-    "elementium-web/src/e2ee_worker\\.rs:[0-9:]+: .*\\b(wire::|in_worker\\b)",
-    "elementium-web/src/e2ee\\.rs:[0-9:]+: .*\\b(glue::|process_js_frame\\b)",
-    "elementium-web/src/stats\\.rs:[0-9:]+: .*\\b(read_report|read_record|js_get)\\b",
-    "elementium-web/src/constraints\\.rs:[0-9:]+: .*\\bjs::",
+    "photon-browser/src/(devices|screen|call_capture)\\.rs:[0-9:]+: .*\\bbrowser::",
+    "photon-browser/src/e2ee_worker\\.rs:[0-9:]+: .*\\b(wire::|in_worker\\b)",
+    "photon-browser/src/e2ee\\.rs:[0-9:]+: .*\\b(glue::|process_js_frame\\b)",
+    "photon-browser/src/stats\\.rs:[0-9:]+: .*\\b(read_report|read_record|js_get)\\b",
+    "photon-browser/src/constraints\\.rs:[0-9:]+: .*\\bjs::",
     # Equivalent: `BackupCodecPolicy::PreferRegression` is the proto enum's 0, which is also
     # what `..Default::default()` fills in. The field is set to say the choice out loud.
-    "elementium-web/src/call_media\\.rs:[0-9:]+: delete field backup_codec_policy from struct lk::AddTrackRequest expression in add_track_request",
+    "photon-browser/src/call_media\\.rs:[0-9:]+: delete field backup_codec_policy from struct lk::AddTrackRequest expression in add_track_request",
 
     # photon-core call session: deleting the MembershipRemoved arm of track_membership leaves the
     # renewal clock set after a leave. The clock is read only while the call is Connected or
@@ -227,16 +227,16 @@ exclude_re = [
 
 # Files that are never mutated.
 exclude_globs = [
-    # elementium-web modules declared only for wasm32 (lib.rs, call_media.rs): see the
-    # elementium-web entry in exclude_re for why browser glue is not mutation-tested.
-    "crates/elementium-web/src/browser_pump.rs",
-    "crates/elementium-web/src/download.rs",
-    "crates/elementium-web/src/e2ee_attach.rs",
-    "crates/elementium-web/src/page_hook.rs",
-    "crates/elementium-web/src/secret.rs",
-    "crates/elementium-web/src/time.rs",
-    "crates/elementium-web/src/tracing_layer.rs",
-    "crates/elementium-web/src/call_media/browser.rs",
+    # photon-browser modules declared only for wasm32 (lib.rs, call_media.rs): see the
+    # photon-browser entry in exclude_re for why browser glue is not mutation-tested.
+    "crates/photon-browser/src/browser_pump.rs",
+    "crates/photon-browser/src/download.rs",
+    "crates/photon-browser/src/e2ee_attach.rs",
+    "crates/photon-browser/src/page_hook.rs",
+    "crates/photon-browser/src/secret.rs",
+    "crates/photon-browser/src/time.rs",
+    "crates/photon-browser/src/tracing_layer.rs",
+    "crates/photon-browser/src/call_media/browser.rs",
     # photon-api's contract module is test code: the generic suites that photon-core's tests
     # run against FakeCore, built only with the `contract-tests` feature. A mutant there
     # weakens a check rather than the code under test, so it is caught only if some

@@ -3,7 +3,7 @@
 
 mod support;
 
-use elementium_client::ItemBody;
+use photon_client::ItemBody;
 use iced::widget::text_editor::{Action, Edit};
 use photon_iced::composer::ComposerMsg;
 use photon_iced::shell::Message;

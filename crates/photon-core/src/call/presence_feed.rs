@@ -5,8 +5,8 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elementium_platform::BoxFuture;
-use elementium_platform::call_media::ParticipantId;
+use photon_platform::BoxFuture;
+use photon_platform::call_media::ParticipantId;
 use futures_util::future::{AbortHandle, abortable};
 
 use super::participants::{CallMemberSource, SyncParticipants};
@@ -138,7 +138,7 @@ impl PresenceWatcher {
     pub fn new(feed: Arc<dyn PresenceFeed>) -> Self {
         Self::with_on_reading(
             feed,
-            Arc::new(|_| elementium_platform::ui_wake::request()),
+            Arc::new(|_| photon_platform::ui_wake::request()),
         )
     }
 

@@ -19,7 +19,7 @@ use photon_core::runtime::{Executor, LineHandler};
 fn spawned_work_publishes_state_and_requests_a_ui_wake() {
     let wakes = Arc::new(AtomicU64::new(0));
     let hook = Arc::clone(&wakes);
-    elementium_platform::ui_wake::install(move || {
+    photon_platform::ui_wake::install(move || {
         hook.fetch_add(1, Ordering::SeqCst);
     });
 
@@ -35,7 +35,7 @@ fn spawned_work_publishes_state_and_requests_a_ui_wake() {
         .recv_timeout(Duration::from_secs(5))
         .expect("the spawned work never ran");
 
-    elementium_platform::ui_wake::uninstall();
+    photon_platform::ui_wake::uninstall();
     assert_eq!(*state.snapshot(), 7, "the state was not published");
     assert_eq!(state.version(), 1);
     assert_eq!(

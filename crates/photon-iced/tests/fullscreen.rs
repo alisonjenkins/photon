@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use elementium_types::{VideoFrame, VideoPicture};
+use photon_types::{VideoFrame, VideoPicture};
 use iced::keyboard::{self, Key, key::Named};
 use iced::{Event, event::Status, mouse, window};
 use iced_test::simulator;

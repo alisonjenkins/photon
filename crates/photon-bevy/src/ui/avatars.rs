@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
-use elementium_client::Media;
+use photon_client::Media;
 use photon_api::media::PictureSize;
 use photon_api::rooms::RoomRow;
 use photon_core::avatars::AvatarBook;

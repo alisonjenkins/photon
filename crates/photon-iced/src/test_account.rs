@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use elementium_keyring::PlatformSecretStore;
+use photon_keyring::PlatformSecretStore;
 use photon_api::session::{Session, SignedOut};
 use photon_core::Core;
 use photon_core::client_port::{RealPort, RealPortConfig};
@@ -29,7 +29,7 @@ pub enum TestAccountError {
     )]
     NoPassphrase,
     #[error("the encrypted secrets file did not open")]
-    Secrets(#[source] elementium_keyring::error::SecretStoreError),
+    Secrets(#[source] photon_keyring::error::SecretStoreError),
     #[error("this platform gives no data directory for the client's store")]
     NoDataDir,
     /// Another Photon has the store, or its lock could not be taken.
@@ -61,7 +61,7 @@ pub fn core() -> Result<(TestAccountCore, Session<SignedOut>), TestAccountError>
     let port = RealPort::new(RealPortConfig {
         secrets: Arc::new(secrets),
         store,
-        device_name: elementium_types::product::DISPLAY_NAME.to_owned(),
+        device_name: photon_types::product::DISPLAY_NAME.to_owned(),
         session_file: paths::default_session_meta_path().map(SessionMetaFile::new),
     })?;
     tracing::info!("opened the test account's secrets file");

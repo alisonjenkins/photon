@@ -32,12 +32,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use elementium_matrixrtc::sfu_grant::SfuGrantProvider;
-use elementium_platform::call_media::{CallMediaBackend, TrackKind};
-use elementium_platform::capture::{AudioFrameSink, VideoFrameSink};
-use elementium_platform::devices::{AudioDevices, CameraBackend};
-use elementium_platform::encoded_share::EncodedShareOpenError;
-use elementium_platform::{AudioScope, MaybeSend, ScreenCaptureBackend, ShareAudioBackend};
+use photon_matrixrtc::sfu_grant::SfuGrantProvider;
+use photon_platform::call_media::{CallMediaBackend, TrackKind};
+use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
+use photon_platform::devices::{AudioDevices, CameraBackend};
+use photon_platform::encoded_share::EncodedShareOpenError;
+use photon_platform::{AudioScope, MaybeSend, ScreenCaptureBackend, ShareAudioBackend};
 use photon_core::call::controls::ControlsStatus;
 use thiserror::Error;
 
@@ -483,8 +483,8 @@ where
 #[cfg(not(target_arch = "wasm32"))]
 async fn playing_streams(
     backend: &Arc<dyn ShareAudioBackend>,
-    source: &elementium_platform::ShareSource,
-) -> Vec<elementium_platform::StreamActivity> {
+    source: &photon_platform::ShareSource,
+) -> Vec<photon_platform::StreamActivity> {
     let (backend, source) = (Arc::clone(backend), source.clone());
     tokio::task::spawn_blocking(move || backend.stream_activity(&source))
         .await
@@ -496,7 +496,7 @@ async fn playing_streams(
 
 /// Why following failed, without the scope: its name holds the tab's title.
 const fn failure_label(error: &audio::ShareAudioStartError) -> &'static str {
-    use elementium_platform::ShareAudioError;
+    use photon_platform::ShareAudioError;
     match error {
         audio::ShareAudioStartError::IndicatorNotShown => "indicator_not_shown",
         audio::ShareAudioStartError::ScopeNotOffered { .. } => "scope_not_offered",
