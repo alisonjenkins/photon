@@ -318,14 +318,26 @@
         ciWebArgs = ciArgs // {
           pname = "elementium-ci-web";
           CARGO_BUILD_TARGET = "wasm32-unknown-unknown";
-          cargoExtraArgs = "--locked -p photon-bevy -p photon-iced --features photon-iced/web";
+          cargoExtraArgs = "--locked";
           # Nothing to test for the browser target here; the deps build only compiles.
           doCheck = false;
         };
-        ciWebDeps = craneLib.buildDepsOnly (ciWebArgs // { dummySrc = dummySrcWithVendor craneLib; });
-        ciWebClippy = craneLib.cargoClippy (ciWebArgs // {
+        # Two cargo runs, as `just web-check` does, never one with both packages: one run
+        # unifies their features, and photon-bevy's wgpu features make wgpu demand
+        # `Sync` window handles on wasm, which iced_wgpu's do not give (E0277). Each run
+        # keeps its own fingerprints in the one target dir, so both share the deps.
+        webPackages = [ "-p photon-bevy" "-p photon-iced --features web" ];
+        webCargo = cmd: tail: pkgs.lib.concatMapStringsSep "\n" (pkg: "cargoWithProfile ${cmd} --locked ${pkg} ${tail}") webPackages;
+        ciWebDeps = craneLib.buildDepsOnly (ciWebArgs // {
+          dummySrc = dummySrcWithVendor craneLib;
+          buildPhaseCargoCommand = webCargo "check" "";
+        });
+        # mkCargoDerivation, not cargoClippy: cargoClippy sets its own one-run command.
+        ciWebClippy = craneLib.mkCargoDerivation (ciWebArgs // {
           cargoArtifacts = ciWebDeps;
-          cargoClippyExtraArgs = "-- -D warnings -A clippy::future_not_send -A clippy::arc_with_non_send_sync";
+          pnameSuffix = "-clippy";
+          installPhaseCommand = "mkdir -p $out";
+          buildPhaseCargoCommand = webCargo "clippy" "-- -D warnings -A clippy::future_not_send -A clippy::arc_with_non_send_sync";
           doInstallCargoArtifacts = false;
         });
 
