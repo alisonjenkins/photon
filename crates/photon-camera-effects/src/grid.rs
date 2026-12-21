@@ -104,6 +104,11 @@ impl Grid {
         self.values.get(at).copied().unwrap_or(0.0)
     }
 
+    /// Every value, row by row.
+    pub fn values(&self) -> &[f32] {
+        &self.values
+    }
+
     /// The mean of every value, 0 for an empty grid.
     pub fn mean(&self) -> f32 {
         let sum: f32 = self.values.iter().sum();

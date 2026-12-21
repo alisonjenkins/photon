@@ -19,7 +19,9 @@ mod guided;
 pub mod mask;
 pub mod model;
 pub mod segmenter;
+pub mod tract;
 
 pub use compositor::{Background, CpuCompositor};
 pub use mask::Mask;
 pub use segmenter::{MaskCadence, SegmentError, Segmenter};
+pub use tract::TractSegmenter;
