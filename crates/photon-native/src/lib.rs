@@ -16,6 +16,7 @@ pub mod files;
 pub mod idle;
 pub mod links;
 pub mod logging;
+pub mod memory;
 
 #[cfg(target_os = "linux")]
 pub mod native_encoders;
