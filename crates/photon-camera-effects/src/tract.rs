@@ -18,6 +18,9 @@ use crate::segmenter::{SegmentError, Segmenter};
 type Plan = Arc<TypedRunnableModel>;
 
 /// `MediaPipe` Selfie Segmentation (landscape, 256 x 144), loaded once and run per picture.
+///
+/// A clone shares the loaded model, so each effect gets its own without loading it again.
+#[derive(Clone)]
 pub struct TractSegmenter {
     plan: Plan,
 }
