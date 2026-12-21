@@ -36,6 +36,8 @@ pub mod share;
 pub mod sounds;
 pub mod stream_share;
 #[cfg(target_os = "linux")]
+pub mod upstream;
+#[cfg(target_os = "linux")]
 pub mod voice;
 #[cfg(target_os = "linux")]
 pub mod wire;

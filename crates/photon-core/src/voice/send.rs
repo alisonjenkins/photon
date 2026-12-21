@@ -15,7 +15,7 @@ use elementium_platform::call_encode::AudioTuning;
 use elementium_platform::voice::{NoVoiceBackends, StageKind, VoiceBackends};
 use photon_api::voice::{Encoding, VoicePrefs, VoiceStages};
 
-use super::VoiceChain;
+use super::{UpstreamFinding, VoiceChain};
 
 /// What the microphone sends, from the voice choices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +74,14 @@ pub struct VoiceControl {
     state: Mutex<Control>,
     /// Bumped on every change, so the worker checks a number, not a lock, on each frame.
     version: AtomicU64,
+    /// What processes the microphone before Photon, as the platform last found it.
+    upstream: Mutex<Option<UpstreamFinding>>,
+    /// Told when `upstream` changes: the Voice page, which republishes.
+    on_upstream: Mutex<Option<UpstreamListener>>,
 }
+
+/// Called when what is upstream of the microphone changes.
+pub type UpstreamListener = Box<dyn Fn() + Send + Sync>;
 
 impl std::fmt::Debug for VoiceControl {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -93,6 +100,8 @@ impl Default for VoiceControl {
                 backends: Arc::new(NoVoiceBackends),
             }),
             version: AtomicU64::new(0),
+            upstream: Mutex::new(None),
+            on_upstream: Mutex::new(None),
         }
     }
 }
@@ -127,6 +136,45 @@ impl VoiceControl {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .voice
+    }
+
+    /// What the platform found processing the microphone before Photon (`None`: nothing).
+    /// The Voice page hears of a change and turns Photon's own copies of those stages off.
+    pub fn set_upstream(&self, finding: Option<UpstreamFinding>) {
+        let changed = {
+            let mut upstream = self.upstream.lock().unwrap_or_else(PoisonError::into_inner);
+            let changed = *upstream != finding;
+            *upstream = finding;
+            changed
+        };
+        if changed {
+            tracing::info!(upstream = ?self.upstream(), "voice.upstream");
+            if let Some(listener) = self
+                .on_upstream
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                listener();
+            }
+        }
+    }
+
+    /// What processes the microphone before Photon, as last found.
+    #[must_use]
+    pub fn upstream(&self) -> Option<UpstreamFinding> {
+        self.upstream
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Call `listener` whenever what is upstream changes; it replaces the one before.
+    pub fn on_upstream(&self, listener: UpstreamListener) {
+        *self
+            .on_upstream
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(listener);
     }
 
     fn version(&self) -> u64 {
