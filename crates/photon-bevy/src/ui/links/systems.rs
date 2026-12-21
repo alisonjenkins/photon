@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use elementium_client::{EventRef, ItemBody};
+use photon_client::{EventRef, ItemBody};
 use photon_api::links::{LinkGo, LinksApi, PermalinkFailed};
 use photon_api::{EventId, RoomId};
 

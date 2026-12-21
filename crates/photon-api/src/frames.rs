@@ -10,7 +10,7 @@
 
 use std::fmt;
 
-use elementium_types::dmabuf::{DmaBufLease, LeaseKey};
+use photon_types::dmabuf::{DmaBufLease, LeaseKey};
 
 use crate::ids::{DeviceId, UserId};
 
@@ -23,8 +23,8 @@ pub enum VideoTrack {
 
 /// Which tile a frame is for.
 ///
-/// Spec 016 names `ParticipantId` from `elementium-platform` here; photon-api may depend on
-/// `elementium-types` only, so the target is built from the contract's own ids.
+/// Spec 016 names `ParticipantId` from `photon-platform` here; photon-api may depend on
+/// `photon-types` only, so the target is built from the contract's own ids.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FrameTarget {
     pub user: UserId,
@@ -256,7 +256,7 @@ pub(crate) mod tests {
     #![allow(clippy::indexing_slicing, clippy::expect_used)]
 
     #[cfg(unix)]
-    use elementium_types::dmabuf::LeaseReturns;
+    use photon_types::dmabuf::LeaseReturns;
 
     use super::*;
 
@@ -332,7 +332,7 @@ pub(crate) mod tests {
 
     #[cfg(unix)]
     pub fn lease(returns: &LeaseReturns, surface: u32) -> GpuFrame {
-        use elementium_types::dmabuf::{DmaBufLayout, DmaBufPlane};
+        use photon_types::dmabuf::{DmaBufLayout, DmaBufPlane};
 
         let fd = std::fs::File::open("/dev/null").expect("open /dev/null");
         let lease = returns

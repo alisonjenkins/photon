@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use elementium_platform::{AudioScope, StreamActivity};
+use photon_platform::{AudioScope, StreamActivity};
 
 /// How long the followed stream may be stopped before the share moves on. Long enough to ride
 /// out the gap between two tracks of a playlist.

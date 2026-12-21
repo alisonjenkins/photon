@@ -6,12 +6,12 @@ usual "unknowns → research tasks" phase.
 
 ## Decision: Remediation order
 
-**Decision**: `elementium-codec` → `elementium-media` → `elementium-e2ee` → `elementium-keyring`
-→ `elementium-screen` → full-workspace verification.
+**Decision**: `photon-codec` → `photon-media` → `photon-e2ee` → `photon-keyring`
+→ `photon-screen` → full-workspace verification.
 
 **Rationale**: Matches spec priority (P1 codec by volume/risk, P2 the rest). Within P2, order by
-descending error count as a proxy for effort, except `elementium-e2ee` and `elementium-keyring`
-are bumped ahead of `elementium-screen` despite lower counts because they handle cryptographic
+descending error count as a proxy for effort, except `photon-e2ee` and `photon-keyring`
+are bumped ahead of `photon-screen` despite lower counts because they handle cryptographic
 key material (spec User Story 2 rationale) — correctness there outweighs volume.
 
 **Alternatives considered**: Smallest-first (screen → keyring → e2ee → media → codec) to build
@@ -50,11 +50,11 @@ earlier fixes in the same file shift later lines).
 **Alternatives considered**: Blanket `#[allow(clippy::pedantic)]` at crate root — rejected by
 spec FR-005/FR-006 (defeats the purpose of turning the lints on).
 
-## Decision: `elementium-e2ee` — concrete example already triaged this session
+## Decision: `photon-e2ee` — concrete example already triaged this session
 
-**Decision**: Use `crates/elementium-e2ee/src/lib.rs` (frame decrypt/encrypt path, ~lines
+**Decision**: Use `crates/photon-e2ee/src/lib.rs` (frame decrypt/encrypt path, ~lines
 307-450 in the baseline) as the reference pattern for the rest of the crate and as a template for
-similar frame-parsing code in `elementium-codec`/`elementium-media`:
+similar frame-parsing code in `photon-codec`/`photon-media`:
 - `Ok(None) => continue, Err(_) => continue` → merge to `Ok(None) | Err(_) => continue`
 - `let ring = match ... { Some(r) => r, None => return Ok(None) }` → `let Some(ring) = ... else { return Ok(None) }`
 - `frame[frame.len() - 1]` → `frame.last().copied()` propagated as `Option`

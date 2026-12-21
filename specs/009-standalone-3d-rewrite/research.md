@@ -48,7 +48,7 @@ Facts:
 5. **Lints**: a crate that uses Bevy builds under the workspace's deny-level clippy set.
    Every `#[allow]` Bevy's patterns force (for example, system functions with
    `needless_pass_by_value`) is listed, with a reason, for Complexity Tracking.
-6. **Video texture**: a decoded I420 frame from `elementium-codec` uploads to a texture at
+6. **Video texture**: a decoded I420 frame from `photon-codec` uploads to a texture at
    30 fps without blocking the render thread. US2 needs this for video tiles.
 
 **Spike results** (2026-11-25, phase 0a, Bevy 0.20.1 pinned as `=0.20.1`, branch
@@ -170,7 +170,7 @@ reason comment, 11 in all. Everything else was fixable in code (checked division
 `saturating_add` for `arithmetic_side_effects`). See plan.md, Complexity Tracking.
 
 **6. Video texture.** A worker thread builds a 1280x720 synthetic picture, encodes VP8 and
-decodes it with `elementium-codec` (`Vp8Encoder`, `Vp8Decoder`), converts with
+decodes it with `photon-codec` (`Vp8Encoder`, `Vp8Decoder`), converts with
 `i420_to_rgba`, and sends frames over a bounded channel (a full channel drops the frame).
 The Bevy side swaps the newest frame into an image asset.
 - Release, no vsync, load about 6: exactly 30 uploads a second every second, worker cost
@@ -225,17 +225,17 @@ Facts:
   has not run in a browser.
 - **It cannot join this workspace as the dependencies stand.** [confirmed 2026-11-25, T030]
   `matrix-sdk` 0.19.1 pulls `vodozemac` 0.11.0, which needs `base64ct ^1.8.3`.
-  `str0m-proto` 0.1.2 (from `str0m` 0.16, used by `elementium-webrtc`) needs
-  `base64ct >=1.0, <1.8`. One lockfile cannot hold both, so adding `elementium-client` to
+  `str0m-proto` 0.1.2 (from `str0m` 0.16, used by `photon-webrtc`) needs
+  `base64ct >=1.0, <1.8`. One lockfile cannot hold both, so adding `photon-client` to
   `members` fails at resolution. Options: bump `str0m` (0.26.0 is current on crates.io;
-  its API differs from 0.16 and `elementium-webrtc` would need porting), or keep
-  `elementium-client` in a separate workspace. Not decided here.
+  its API differs from 0.16 and `photon-webrtc` would need porting), or keep
+  `photon-client` in a separate workspace. Not decided here.
 - There is no native MatrixRTC module. See R3. [confirmed]
 - matrix-sdk 0.19.1 cannot resolve in the same workspace as str0m 0.16: vodozemac 0.11 needs
   `base64ct` ^1.8.3, and str0m-proto 0.1.2 needs <1.8. str0m 0.26 (str0m-proto 0.8) asks
   only for `base64ct` ^1. [confirmed 2026-11-25 by the 0c build and crates.io metadata]
   **Decision (2026-11-25)**: upgrade str0m to 0.26 (task T172) and keep one workspace,
-  rather than a separate workspace for elementium-client.
+  rather than a separate workspace for photon-client.
   **Resolved (2026-11-25, branch 009-str0m-026)**: with str0m 0.26.0 a throwaway member
   depending on `matrix-sdk = { version = "=0.19.1", default-features = false, features =
   ["e2e-encryption"] }` resolves with one `base64ct v1.8.3` and vodozemac 0.11.2, and
@@ -259,7 +259,7 @@ this is a stated limitation of FR-019, not a gap in the design.
 
 ## R3. MatrixRTC signalling: written natively in Rust (the largest new piece)
 
-**Decision**: Write a new crate, `elementium-matrixrtc`. It covers membership events,
+**Decision**: Write a new crate, `photon-matrixrtc`. It covers membership events,
 transport discovery, the LiveKit JWT exchange and per-participant key distribution, all on
 top of `matrix-sdk`. It replaces what Element Call does inside the widget today. The wire
 shapes are in [contracts/matrixrtc-wire.md](./contracts/matrixrtc-wire.md).
@@ -307,10 +307,10 @@ in the loop.
 - Waiting for upstream native support. Rejected: no timeline. If it lands, our crate's
   public API stays the same and its internals can switch over.
 
-## R4. Call media on native targets: keep `elementium-webrtc`
+## R4. Call media on native targets: keep `photon-webrtc`
 
-**Decision**: `CallMediaBackend` on native targets is `elementium-webrtc` (str0m 0.16 +
-`livekit-protocol` 0.7) with `elementium-e2ee` frame encryption, carried over unchanged
+**Decision**: `CallMediaBackend` on native targets is `photon-webrtc` (str0m 0.16 +
+`livekit-protocol` 0.7) with `photon-e2ee` frame encryption, carried over unchanged
 behind the trait. Only its error type moves to per-surface enums.
 
 **Rationale**: it already joins LiveKit, publishes and subscribes, and encrypts frames in the
@@ -329,7 +329,7 @@ Tauri tree. The fix lands in the carried-over crates, so the rewrite inherits it
 
 1. Reproduce with the existing harness (`just test-app-call*` with Element Call as far end).
 2. Add the counters in [contracts/call-diagnostics.md](./contracts/call-diagnostics.md) to
-   `elementium-webrtc` and `elementium-codec`.
+   `photon-webrtc` and `photon-codec`.
 3. Write a failing test for SC-005's threshold (constitution III).
 4. Only then pick a cause.
 
@@ -348,7 +348,7 @@ What exists, all on the carried-over crates:
 
 | Contract field | Where it is counted | State |
 |---|---|---|
-| `keyframes_encoded`, `encoder_kind` | `elementium-codec` `NegotiatedEncoder` | counted and logged at encoder creation (`video encoder created for camera`) |
+| `keyframes_encoded`, `encoder_kind` | `photon-codec` `NegotiatedEncoder` | counted and logged at encoder creation (`video encoder created for camera`) |
 | `keyframe_requests_received` / `_answered` | `peer_connection::note_keyframe_request`, `OutboundVideoCounters` | counted per track, "answered" = a keyframe written within 1 s of the first waiting request |
 | `keyframes_written`, `frames_written`, `bitrate_actual_kbps`, `fps_sent` | both write paths (`engine::handle_write_video`, `livekit::transport::write_encrypted_or_drop`) | counted on the plaintext frame before encryption |
 | `encrypt_failures`, `write_failures` | same two paths | counted |
@@ -386,7 +386,7 @@ only matters if the call is VP8), then `keyframe_requests_received` against the 
 (`keyframe-rate.spec.ts`) is **green** on the current code. By the method above that means M2
 does not reproduce on this setup, so there is nothing to diagnose yet.
 
-Setup: `ELEMENTIUM_FAKE_CAMERA=/dev/video12` (new; `crates/elementium-media/src/fake_camera.rs`)
+Setup: `ELEMENTIUM_FAKE_CAMERA=/dev/video12` (new; `crates/photon-media/src/fake_camera.rs`)
 selects exactly one source and never falls back; a missing or malformed value is an error.
 `startElementium` now refuses a video run without it. The feed was a `v4l2loopback` node
 written by `ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=30 -c:v mjpeg -pix_fmt yuvj422p
@@ -566,13 +566,13 @@ the phase concerned]:
 
 | Crate | Linux x86_64 | aarch64 (Steam Frame) | wasm32 (browser) |
 |---|---|---|---|
-| elementium-types | yes | yes | yes, expected |
-| elementium-e2ee | yes | yes | framing and crypto only; transport hook differs |
-| elementium-webrtc (str0m, tokio full, tungstenite, if-addrs) | yes | yes | **no**: needs sockets |
-| elementium-codec (libvpx, opus, openh264, VAAPI) | yes | software codecs expected; **no VAAPI** | **no** |
-| elementium-screen (PipeWire, portal, X11) | yes | not used (no share in US5) | **no** |
-| elementium-media (PipeWire, cpal) | yes | yes, if SteamOS ships PipeWire [unverified] | **no** |
-| elementium-keyring (Secret Service, file) | yes | file backend; Secret Service [unverified] | **no** |
+| photon-types | yes | yes | yes, expected |
+| photon-e2ee | yes | yes | framing and crypto only; transport hook differs |
+| photon-webrtc (str0m, tokio full, tungstenite, if-addrs) | yes | yes | **no**: needs sockets |
+| photon-codec (libvpx, opus, openh264, VAAPI) | yes | software codecs expected; **no VAAPI** | **no** |
+| photon-screen (PipeWire, portal, X11) | yes | not used (no share in US5) | **no** |
+| photon-media (PipeWire, cpal) | yes | yes, if SteamOS ships PipeWire [unverified] | **no** |
+| photon-keyring (Secret Service, file) | yes | file backend; Secret Service [unverified] | **no** |
 
 **Rationale**: the browser already has WebRTC and its own encoders. Shipping str0m to wasm is
 not possible, since it needs raw UDP. Only the transport is duplicated; signalling and frame
@@ -637,7 +637,7 @@ fall back to `.well-known` `org.matrix.msc4143.rtc_foci` (contracts/matrixrtc-wi
 
 ## R10. Platform seams: one traits crate, implementations per platform
 
-**Decision**: one crate, `elementium-platform`, holds the traits in
+**Decision**: one crate, `photon-platform`, holds the traits in
 [contracts/platform-traits.md](./contracts/platform-traits.md). The existing crates provide
 the Linux implementations. The app crate picks implementations once at startup (Alison,
 2026-11-25).
@@ -842,7 +842,7 @@ support for Bevy 0.20 is [unverified]. They can be revisited if the 3 s budget f
 - `tracing` spans and events everywhere, with `tracing-subscriber` layers. Both are
   workspace dependencies already, as is `tracing-appender` for the native log file.
 - Every boundary crate opens a span per operation. Spans carry the `CorrelationId` from
-  `elementium-types` for the app instance, session, call and track.
+  `photon-types` for the app instance, session, call and track.
 - Media-health metrics are fields on the throttled `call-diagnostics` event
   (contracts/call-diagnostics.md), not a separate metrics library. One line every 10 s
   per call is enough to graph from, and needs no exporter.
@@ -851,7 +851,7 @@ support for Bevy 0.20 is [unverified]. They can be revisited if the 3 s budget f
   that "Save diagnostics" reads (FR-026).
 - Web: a `tracing` layer that writes to the browser console. Candidate crate
   `tracing-web` **[unverified]** for current `tracing-subscriber`; checked in phase 1.
-- Tests use `elementium-observability-test`, which already captures events in memory.
+- Tests use `photon-observability-test`, which already captures events in memory.
   It gains span capture, so a test can assert a span was opened with its correlation id.
 
 **Rationale**: the stack already exists and works in this repo (spec 002). Signals as
@@ -905,7 +905,7 @@ miss a signal the log has.
 - Target: at least 80% caught per core and boundary crate.
 
 **Wasm-only code** (decided overnight, review): cargo-mutants builds and tests on the host.
-The browser build is elementium-app, elementium-client and elementium-web compiled for
+The browser build is elementium-app, photon-client and photon-browser compiled for
 wasm32-unknown-unknown. The rule is:
 
 - Logic lives in code that builds on both targets and is mutation-tested on the host.
@@ -915,7 +915,7 @@ wasm32-unknown-unknown. The rule is:
   end-to-end tests (T153), not by cargo-mutants.
 - It does need excluding (corrected 2026-11-29). cargo-mutants does not evaluate `cfg`, so
   it mutates wasm32-only code that the host build never contains, and every such mutant
-  shows as missed. elementium-web's first run had 425 of them out of 811 mutants.
+  shows as missed. photon-browser's first run had 425 of them out of 811 mutants.
   .cargo/mutants.toml excludes whole wasm32 modules by file (`exclude_globs`) and inline
   ones by module path or function name (`exclude_re`). Only a wasm32 twin that shares its
   name with a native body is anchored to its line, so the native mutants stay live.
@@ -927,20 +927,20 @@ multiplies run time by the browser start-up per mutant, and the glue has little 
 
 | Crate | Mutants | Caught | Missed | Unviable | Timeout | Caught % |
 |---|---:|---:|---:|---:|---:|---:|
-| elementium-types | 109 | 67 | 14 | 28 | 0 | 82.7 |
-| elementium-e2ee | 160 | 47 | 18 | 91 | 4 | 72.3 |
-| elementium-keyring | 62 | 10 | 13 | 39 | 0 | 43.5 |
-| elementium-observability-test | 20 | 6 | 2 | 12 | 0 | 75.0 |
-| elementium-codec | 879 | not run | | | | |
+| photon-types | 109 | 67 | 14 | 28 | 0 | 82.7 |
+| photon-e2ee | 160 | 47 | 18 | 91 | 4 | 72.3 |
+| photon-keyring | 62 | 10 | 13 | 39 | 0 | 43.5 |
+| photon-observability-test | 20 | 6 | 2 | 12 | 0 | 75.0 |
+| photon-codec | 879 | not run | | | | |
 
-- elementium-types meets the target. Its misses are small accessors such as
+- photon-types meets the target. Its misses are small accessors such as
   `I420Frame::height` and `CorrelationId::as_str`.
-- elementium-e2ee misses 13 in src/lib.rs and 5 in src/h264.rs.
-- elementium-keyring misses 6 in src/file_backend.rs (including `random_bytes` returning
+- photon-e2ee misses 13 in src/lib.rs and 5 in src/h264.rs.
+- photon-keyring misses 6 in src/file_backend.rs (including `random_bytes` returning
   zeros), 6 in src/lib.rs and 1 in src/keyring_backend.rs.
-- elementium-observability-test misses `LogCapture::install_global` and `LogCapture::clear`
+- photon-observability-test misses `LogCapture::install_global` and `LogCapture::clear`
   being replaced by no-ops.
-- elementium-codec was not run: 879 mutants is a long run. Its first checkpoint run sets
+- photon-codec was not run: 879 mutants is a long run. Its first checkpoint run sets
   its baseline.
 
 These figures are the starting point. Each story's mutation task records the new figures
@@ -951,26 +951,26 @@ survivor work):
 
 | Crate | Caught | Missed | Unviable | Timeout | Caught % |
 |---|---:|---:|---:|---:|---:|
-| elementium-platform | 60 | 8 | 215 | 0 | 88.2 |
-| elementium-observability-test | 10 | 0 | 4 | 0 | 100.0 |
-| elementium-keyring | 12 | 10 | 21 | 0 | 54.5 |
-| elementium-client | 18 | 23 | 33 | 4 | 43.9 |
-| elementium-codec | 16 | 5 | 14 | 1 | 76.2 |
-| elementium-media | 10 | 16 | 41 | 0 | 38.5 |
-| elementium-screen | 17 | 13 | 42 | 0 | 56.7 |
-| elementium-webrtc | 3 | 17 | 22 | 0 | 15.0 |
+| photon-platform | 60 | 8 | 215 | 0 | 88.2 |
+| photon-observability-test | 10 | 0 | 4 | 0 | 100.0 |
+| photon-keyring | 12 | 10 | 21 | 0 | 54.5 |
+| photon-client | 18 | 23 | 33 | 4 | 43.9 |
+| photon-codec | 16 | 5 | 14 | 1 | 76.2 |
+| photon-media | 10 | 16 | 41 | 0 | 38.5 |
+| photon-screen | 17 | 13 | 42 | 0 | 56.7 |
+| photon-webrtc | 3 | 17 | 22 | 0 | 15.0 |
 | elementium-app | 21 | 5 | 16 | 2 | 80.8 |
 
 Survivors were then killed with tests, or excluded in .cargo/mutants.toml with a reason
-(11 entries: app 1, keyring 1, webrtc 1, codec 2, media 3, screen 3). elementium-client's
+(11 entries: app 1, keyring 1, webrtc 1, codec 2, media 3, screen 3). photon-client's
 survivors are not yet worked. A confirming in-diff rerun records the after figures below.
 
-**elementium-client after** (2026-11-27, `-f` over the survivor files, `--timeout 180`,
+**photon-client after** (2026-11-27, `-f` over the survivor files, `--timeout 180`,
 53 min, on fcb24a0):
 
 | Crate | Caught | Missed | Unviable | Timeout | Caught % |
 |---|---:|---:|---:|---:|---:|
-| elementium-client | 37 | 5 | 28 | 4 | 88.1 |
+| photon-client | 37 | 5 | 28 | 4 | 88.1 |
 
 Four of the five missed were the wasm32 body of `boxed`, whose exclusion was pinned to the
 wrong line. b207a61 re-anchors it and five other line-pinned exclusions that later commits
@@ -984,15 +984,15 @@ two commits. Two survivors are left, decided overnight, review:
   A test needs a fake SDK state stream.
 
 **T154** (2026-12-01, `just mutants-diff` against fcb24a0, `--iterate`, `--features fake`
-for elementium-client):
+for photon-client):
 
 | Crate | Mutants in diff | Missed | Caught % |
 |---|---:|---:|---:|
-| elementium-web (host) | 317 viable after wasm32 exclusions | 0 | 100 |
-| elementium-client | 232 (caught, timeout or unviable) | 0 | 100 |
+| photon-browser (host) | 317 viable after wasm32 exclusions | 0 | 100 |
+| photon-client | 232 (caught, timeout or unviable) | 0 | 100 |
 
 Timeouts count as caught: the test run hangs and is stopped, so the mutant is detected.
-elementium-client's three are in to_device.rs (`send` to `Ok(())`, and `call_key` to `None`
+photon-client's three are in to_device.rs (`send` to `Ok(())`, and `call_key` to `None`
 or `!=` to `==`): each starves the key feed a test waits on. Survivors were killed with tests
 in tests/fake.rs, tests/timeline.rs, tests/call_to_device.rs and tests/verification.rs; one
 web equivalent (`backup_codec_policy`) and the log-only `delivered` flag in
@@ -1069,7 +1069,7 @@ Element Call but its MSCs are still open, and no server we can test against impl
 
 Decision (2026-11-25): **both, preferring delegated.**
 
-- Both paths sit behind one trait in crates/elementium-matrixrtc, so callers do not know
+- Both paths sit behind one trait in crates/photon-matrixrtc, so callers do not know
   which one ran (constitution VI).
 - The delegated path (MSC4533 token via the homeserver, MSC4515/MSC4519 transport
   discovery, MSC4195 delayed leave) is used when the homeserver advertises it.
@@ -1085,7 +1085,7 @@ Decision (2026-11-25): **both, preferring delegated.**
 
 **Delegated path shapes (decided overnight, review).** No capture or fixture holds these,
 and I did not check the MSC texts, so all of it is [unverified]. The code is
-crates/elementium-matrixrtc/src/sfu_grant/delegated.rs; the fake-homeserver tests pin it.
+crates/photon-matrixrtc/src/sfu_grant/delegated.rs; the fake-homeserver tests pin it.
 
 - Discovery: authenticated `GET {hs}/_matrix/client/unstable/org.matrix.msc4519/rtc/transports`,
   reply `{"rtc_transports":[{"type":"livekit","livekit_service_url":"..."}]}` (the MSC4143
@@ -1120,7 +1120,7 @@ clients without it. Decision (2026-11-25, confirmed): the product is named Photo
 `EXTENSION_NAMESPACE` is `com.alisonjenkins.photon`, the same string as the app id.
 
 - The prefix is defined once, as `EXTENSION_NAMESPACE` in
-  crates/elementium-matrixrtc/src/namespace.rs. Every extension event type and field name
+  crates/photon-matrixrtc/src/namespace.rs. Every extension event type and field name
   is built from it, so a rename is a one-line change (constitution VI).
 - A rename is free only until an extension has been sent in real rooms. After that, old
   events stay in room history and older copies of the app keep sending the old name. The

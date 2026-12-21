@@ -39,7 +39,7 @@ its dependencies have landed. Every task is one PR unless it says otherwise.
 
 ## V1: Voice chain in core
 
-- [ ] T010 [V1] `elementium-platform` traits `EchoCanceller`, `NoiseSuppressor`, `GainControl`, `HighPass`, each over 10 ms 48 kHz frames, with fakes that record calls
+- [ ] T010 [V1] `photon-platform` traits `EchoCanceller`, `NoiseSuppressor`, `GainControl`, `HighPass`, each over 10 ms 48 kHz frames, with fakes that record calls
 - [ ] T011 [V1] `photon-core/src/voice/chain.rs`: stage order (HPF, AEC, NS, AGC, gate), bypassed stages never called, 20 ms → 2×10 ms sub-framing, mid-call changes applied on the next frame; a failed stage is bypassed for the call, logged once and shown (constitution I)
 - [ ] T012 [P] [V1] Gate: manual threshold with hold and soft fade, automatic from a voice-probability input; word starts kept (first 20 ms)
 - [ ] T013 [V1] Wire the chain into `run_audio` before `AudioStage`; the microphone `AudioProfile` becomes a value built from `VoicePrefs`; Opus music mode (`Application::Audio`, 128 kbps stereo / 96 kbps mono, DTX off, FEC on); stereo skips the mono fold; republish only when the channel count changes
@@ -71,7 +71,7 @@ its dependencies have landed. Every task is one PR unless it says otherwise.
 
 ## V6 / V7: Browser
 
-- [ ] T060 [P] [V6] `elementium-web/src/devices.rs`: constraints from `VoicePrefs` instead of always true; Music and teaching sets all false and asks for stereo; `backgroundBlur` where the browser can toggle it; probe reads `getSettings()`
+- [ ] T060 [P] [V6] `photon-browser/src/devices.rs`: constraints from `VoicePrefs` instead of always true; Music and teaching sets all false and asks for stereo; `backgroundBlur` where the browser can toggle it; probe reads `getSettings()`
 - [ ] T061 [V7] Voice stages in wasm in an AudioWorklet, browser processing off underneath, browser's own as fallback (D7)
 - [ ] T062 [V7] Segmenter and compositor in wasm in a worker (after C1)
 

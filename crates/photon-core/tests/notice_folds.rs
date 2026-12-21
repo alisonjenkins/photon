@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use elementium_client::{
+use photon_client::{
     CallIntent, Decryption, EventItem, EventRef, ItemBody, ItemContent, MemberChange, RoomChange,
     SendState, Sender, TimelineItem,
 };

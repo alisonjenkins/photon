@@ -21,12 +21,12 @@
 
 use std::sync::Arc;
 
-use elementium_platform::BoxFuture;
-use elementium_platform::VideoDecoderFactory;
-use elementium_platform::call_media::{FrameSlot, MediaWriter, SessionError};
-use elementium_platform::capture::VideoFrameSink;
-use elementium_platform::codec::{DecoderConfig, DecoderError, VideoCodec};
-use elementium_platform::encoded_share::{
+use photon_platform::BoxFuture;
+use photon_platform::VideoDecoderFactory;
+use photon_platform::call_media::{FrameSlot, MediaWriter, SessionError};
+use photon_platform::capture::VideoFrameSink;
+use photon_platform::codec::{DecoderConfig, DecoderError, VideoCodec};
+use photon_platform::encoded_share::{
     EncodedShareEnd, EncodedShareOpenError, EncodedShareProvider, EncodedShareSource,
 };
 

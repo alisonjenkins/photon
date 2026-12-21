@@ -7,7 +7,7 @@ description = "The native call stack every Photon binary wires the same way (spe
 
 [features]
 # In-memory test doubles for the tests; never on by default.
-fake = ["elementium-platform/fake", "photon-core/fake"]
+fake = ["photon-platform/fake", "photon-core/fake"]
 # Synthetic camera and microphone for the test harness; never in a release build.
 test-control = []
 # Opt-in OTLP export of logs, spans and metrics (otlp/), for any native front end.
@@ -21,11 +21,11 @@ photon-voice = { workspace = true }
 photon-api = { workspace = true }
 # Encodes clipboard pixels as the PNG to upload, and shrinks the preview (clipboard.rs).
 image = { version = "0.25", default-features = false, features = ["png"] }
-elementium-platform = { workspace = true }
-elementium-types = { workspace = true }
+photon-platform = { workspace = true }
+photon-types = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
-elementium-matrixrtc = { workspace = true }
+photon-matrixrtc = { workspace = true }
 futures-util = { workspace = true }
 # Blocks on the transcoder's pump on its own thread.
 futures-lite = "2"
@@ -67,17 +67,17 @@ js-sys = "0.3.107"
 # and already in the lock through winit.
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
-elementium-client = { path = "../elementium-client" }
-elementium-keyring = { workspace = true }
-elementium-network = { workspace = true }
+photon-client = { path = "../photon-client" }
+photon-keyring = { workspace = true }
+photon-network = { workspace = true }
 # The desktop portal's file chooser for attaching a file (files.rs). async-io, not tokio: xcap
 # turns async-io on for the same ashpd, and ashpd refuses both at once.
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser"] }
-elementium-codec = { workspace = true }
-elementium-media = { workspace = true }
-elementium-screen = { workspace = true }
+photon-codec = { workspace = true }
+photon-media = { workspace = true }
+photon-screen = { workspace = true }
 # The WHIP endpoint OBS streams to (obs/provider.rs).
-elementium-webrtc = { workspace = true, features = ["whip-ingest"] }
+photon-webrtc = { workspace = true, features = ["whip-ingest"] }
 futures-channel = "0.3"
 
 [dev-dependencies]
@@ -92,7 +92,7 @@ opentelemetry_sdk = { version = "0.33", default-features = false, features = ["t
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # The in-memory secret store the OBS tests share (obs/mod.rs).
-elementium-platform = { workspace = true, features = ["fake"] }
+photon-platform = { workspace = true, features = ["fake"] }
 tempfile = "3"
 
 [lints]

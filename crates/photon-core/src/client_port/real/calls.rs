@@ -9,14 +9,14 @@ use super::*;
 use crate::client_port::CallsPort;
 
 impl CallsPort for RealPort {
-    fn call_account(&self) -> Result<elementium_client::CallAccount, ClientPortError> {
+    fn call_account(&self) -> Result<photon_client::CallAccount, ClientPortError> {
         let (client, call_keys) = self
             .inner
             .live()
             .as_ref()
             .map(|live| (live.signed_in.client.clone(), live.call_keys.clone()))
             .ok_or(ClientPortError::NotSignedIn)?;
-        elementium_client::CallAccount::from_client(&client, call_keys)
+        photon_client::CallAccount::from_client(&client, call_keys)
             .map_err(|_| ClientPortError::NotSignedIn)
     }
 }

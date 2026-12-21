@@ -14,16 +14,16 @@ use std::future::Future;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use elementium_platform::local_actor::{LocalActor, LocalFuture};
-use elementium_platform::{
+use photon_platform::local_actor::{LocalActor, LocalFuture};
+use photon_platform::{
     BoxError, BoxFuture, SecretStore,
     secret::{
         SecretDeleteError, SecretGetError, SecretSetError, SecretStoreCaps, SecretStoreKind,
         SecretValue,
     },
 };
-use elementium_web::secret::{CreateError, UnlockError, WebSecretStore};
-use elementium_web::wrap::KdfParams;
+use photon_browser::secret::{CreateError, UnlockError, WebSecretStore};
+use photon_browser::wrap::KdfParams;
 use futures_util::lock::Mutex;
 use zeroize::Zeroizing;
 

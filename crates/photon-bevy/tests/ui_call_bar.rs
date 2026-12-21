@@ -6,8 +6,8 @@
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use elementium_platform::AudioScope;
-use elementium_types::CorrelationId;
+use photon_platform::AudioScope;
+use photon_types::CorrelationId;
 use photon_api::calls::{CallPresenceVm, CallStatus, CallVm};
 use photon_api::frontend::CallView;
 use photon_api::session::{SessionState, SessionVm, UserSummary};

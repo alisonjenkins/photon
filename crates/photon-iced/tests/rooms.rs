@@ -111,7 +111,7 @@ fn a_loaded_list_and_a_quiet_room_show_no_placeholder_lines() {
 #[test]
 fn the_rail_shows_direct_messages_under_people_and_rooms_under_home() {
     let mut ana = room("!ana:example.org", "Ana");
-    ana.kind = elementium_client::RoomKind::Direct;
+    ana.kind = photon_client::RoomKind::Direct;
     let client = client()
         .with_room(room(GENERAL, "General"), Vec::new())
         .with_room(ana, Vec::new());

@@ -8,8 +8,8 @@ use std::pin::pin;
 use std::sync::{Mutex, PoisonError};
 use std::task::{Context, Poll, Waker};
 
-use elementium_client::fake::FakeClient;
-use elementium_platform::BoxFuture;
+use photon_client::fake::FakeClient;
+use photon_platform::BoxFuture;
 use photon_api::Observable;
 use photon_api::contract::session::{SessionSubject, session_contract};
 use photon_api::session::{
@@ -200,7 +200,7 @@ fn a_failure_names_its_cause_and_shows_the_text_a_user_reads() {
 
 #[test]
 fn a_failing_client_is_shown_as_text_without_its_internals() {
-    use elementium_client::fake::Operation;
+    use photon_client::fake::Operation;
 
     let client = fake_client();
     client.fail_next(Operation::SignInPassword, "secret-internal-detail");
@@ -221,7 +221,7 @@ fn a_failing_client_is_shown_as_text_without_its_internals() {
 
 #[test]
 fn a_failed_single_sign_on_hands_the_session_back_and_can_be_tried_again() {
-    use elementium_client::fake::Operation;
+    use photon_client::fake::Operation;
 
     let client = fake_client();
     client.fail_next(Operation::SignInOauth, "browser closed");
@@ -240,7 +240,7 @@ fn a_failed_single_sign_on_hands_the_session_back_and_can_be_tried_again() {
 
 #[test]
 fn a_restore_that_fails_for_another_reason_is_shown() {
-    use elementium_client::fake::Operation;
+    use photon_client::fake::Operation;
 
     let client = fake_client();
     client.fail_next(Operation::Restore, "keyring locked");
@@ -258,7 +258,7 @@ fn a_restore_that_fails_for_another_reason_is_shown() {
 
 #[test]
 fn a_failed_sign_out_still_leaves_nobody_signed_in() {
-    use elementium_client::fake::Operation;
+    use photon_client::fake::Operation;
 
     let client = fake_client();
     let (core, entry) = fake_core(&client);

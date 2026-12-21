@@ -6,8 +6,8 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
-use elementium_client::fake::FakeClient;
-use elementium_client::{ItemBody, ItemContent, TimelineItem};
+use photon_client::fake::FakeClient;
+use photon_client::{ItemBody, ItemContent, TimelineItem};
 use iced::futures::executor::block_on;
 use iced::widget::text_editor::{Action, Edit};
 use photon_api::drafts::DraftAttachment;

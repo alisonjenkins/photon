@@ -10,14 +10,14 @@ description = "Imports a decoded DMA-BUF picture into a GUI's wgpu device and co
 [target.'cfg(target_os = "linux")'.dependencies]
 photon-api = { workspace = true }
 # The VAAPI render nodes the decoder opens, to tell whether a GUI's GPU is the decoder's.
-elementium-codec = { workspace = true }
+photon-codec = { workspace = true }
 # One wgpu 30 for every GUI (Bevy and iced); `vulkan` is what `as_hal::<Vulkan>` needs.
 wgpu = { version = "=30.0.2", default-features = false, features = ["std", "wgsl", "vulkan"] }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-elementium-types = { workspace = true }
+photon-types = { workspace = true }
 # Blocks on wgpu's async adapter and device requests in the real-GPU test.
 pollster = "1"
 

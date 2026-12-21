@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use elementium_client::Media;
+use photon_client::Media;
 use photon_api::rooms::RoomRow;
 
 /// The pictures to hold: every listed room's, every person's in a listed room's call, and

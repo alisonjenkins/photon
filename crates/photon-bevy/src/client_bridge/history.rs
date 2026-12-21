@@ -132,7 +132,7 @@ mod tests {
     use std::sync::Arc;
 
     use bevy::ecs::system::RunSystemOnce;
-    use elementium_client::fake::FakeClient;
+    use photon_client::fake::FakeClient;
     use photon_api::RoomId;
     use photon_api::UserId;
     use photon_api::session::{SessionState, SessionVm, UserSummary};
@@ -159,7 +159,7 @@ mod tests {
             state: SessionState::SignedIn,
             user: Some(UserSummary {
                 user_id: UserId::new("@me:example.org"),
-                session_id: elementium_client::CorrelationId::new(),
+                session_id: photon_client::CorrelationId::new(),
             }),
         }));
         world.insert_resource(RoomOpenState::Open(OpenedRoom {

@@ -11,7 +11,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
-use elementium_types::observability::CorrelationId;
+use photon_types::observability::CorrelationId;
 use zeroize::Zeroizing;
 
 use crate::{Observable, UserId};

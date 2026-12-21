@@ -3,15 +3,15 @@
 
 mod support;
 
-use elementium_client::CallMember;
+use photon_client::CallMember;
 use photon_core::FakeCallCommand;
 use photon_iced::shell::Message;
 use support::{click, client, room, send, settle_hides, settle_shows, shell_with_port, shows};
 
 const GENERAL: &str = "!general:example.org";
 
-fn busy_room() -> elementium_client::RoomSummary {
-    elementium_client::RoomSummary {
+fn busy_room() -> photon_client::RoomSummary {
+    photon_client::RoomSummary {
         call: vec![CallMember {
             user_id: "@bob:example.org".to_owned(),
             display_name: Some("Bob".to_owned()),

@@ -10,7 +10,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::expect_used, reason = "a test that cannot set up should stop")]
 
-use elementium_types::{I420Frame, VideoFrame, VideoPicture};
+use photon_types::{I420Frame, VideoFrame, VideoPicture};
 use photon_api::frames::{
     FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture, VideoTrack,
 };

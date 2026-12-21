@@ -7,16 +7,16 @@ description = "Photon with no window and no renderer, to measure the core's RAM 
 
 [features]
 # The in-memory client (`--fake`); never on by default, so no fake ships in a release.
-fake = ["dep:elementium-client", "elementium-client/fake", "photon-core/fake"]
+fake = ["dep:photon-client", "photon-client/fake", "photon-core/fake"]
 # Opens the encrypted secrets file with the passphrase of the test harness's environment.
 test-control = ["photon-native/test-control"]
 
 [dependencies]
 photon-api = { workspace = true }
 photon-core = { workspace = true }
-elementium-platform = { workspace = true }
-elementium-network = { workspace = true }
-elementium-client = { path = "../elementium-client", optional = true }
+photon-platform = { workspace = true }
+photon-network = { workspace = true }
+photon-client = { path = "../photon-client", optional = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

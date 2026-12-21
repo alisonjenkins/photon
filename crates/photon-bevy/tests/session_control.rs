@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_client::fake::{FakeClient, Operation};
+use photon_client::fake::{FakeClient, Operation};
 use photon_api::session::{SessionApi, SessionFailure, SessionState};
 use photon_bevy::client_bridge::{ClientHandle, SessionControl, SessionShown, SignInError};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn, SsoSignIn};

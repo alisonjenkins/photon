@@ -13,7 +13,7 @@ rg -n -i "decided overnight" --glob '!.claude/**'
 ```
 
 On 2026-11-27T05:00Z this found 33 markers in 16 files. Most are in research.md (7),
-.cargo/mutants.toml (6) and crates/elementium-matrixrtc (13).
+.cargo/mutants.toml (6) and crates/photon-matrixrtc (13).
 
 ## 2. Decisions not marked in a file
 
@@ -50,10 +50,10 @@ Agents reported these in hand-backs only. Each one is a choice you may want to c
 | Web stats (T148) | Received fps is the `framesDecoded` rate, because `getStats()` has no rendered-frame counter |
 | Web stats (T148) | Outbound loss is lost over packets sent in the window. RTT falls back to the selected candidate pair when there is no receiver report |
 | Web stats (T148) | Playout underruns are `synthesizedSamplesEvents`. Overruns have no browser counter and stay empty |
-| Web stats (T148) | The output types are redefined in elementium-web, named after elementium-platform's. Not yet fed from a real `RTCPeerConnection` (T147) |
-| Web E2EE (T140) | The browser encrypts frames with `elementium-e2ee` itself, compiled to wasm32, not WebCrypto. One framing implementation for both, and WebCrypto is async, which a per-frame transform can't use |
-| Web E2EE (T140) | `elementium-e2ee` now uses `web_time::Instant` (std on native) and aes-gcm without default features. No framing or crypto change; its 55 tests pass |
-| Web E2EE (T140) | The unused `rand` was removed from `elementium-e2ee`, and `elementium-types` enables uuid's `js` feature on wasm32 (merge c419a58). Both crates now build alone for wasm32 |
+| Web stats (T148) | The output types are redefined in photon-browser, named after photon-platform's. Not yet fed from a real `RTCPeerConnection` (T147) |
+| Web E2EE (T140) | The browser encrypts frames with `photon-e2ee` itself, compiled to wasm32, not WebCrypto. One framing implementation for both, and WebCrypto is async, which a per-frame transform can't use |
+| Web E2EE (T140) | `photon-e2ee` now uses `web_time::Instant` (std on native) and aes-gcm without default features. No framing or crypto change; its 55 tests pass |
+| Web E2EE (T140) | The unused `rand` was removed from `photon-e2ee`, and `photon-types` enables uuid's `js` feature on wasm32 (merge c419a58). Both crates now build alone for wasm32 |
 | Web E2EE (T140) | The interop tests run in headless Chromium only. The transform and worker wiring (rest of T149) is not done |
 | Web tracing (T141) | The test plants a token, `Bearer`, a password and a passphrase. No message body is planted: keeping bodies out of logs rests on not logging them |
 | Web E2EE transform (T149) | Script transform first, then `createEncodedStreams`, else an Unsupported error. Detected by feature. A frame that fails to encrypt or decrypt is dropped and counted |
@@ -70,7 +70,7 @@ Agents reported these in hand-backs only. Each one is a choice you may want to c
 | Web host (T152) | Fonts: Noto Sans (Latin) plus Noto Sans CJK JP (kana and Han, so Han draws in Japanese forms), one weight each, ~10.6 MB, subset in flake.nix. Hangul is not covered (~3 MB more) |
 | Web host (T152) | `wasm-opt -Os --all-features`, and a new `[profile.web]` (opt-level s, thin LTO). The page hides Bevy's intentional "Using exceptions for control flow" error |
 | Web host (T152) | `real_client_handle` used to return `BrowserNotReady` on wasm32 because the SDK client is not `Send`, so the app exited early. It now returns a handle over the real client (`web_client.rs`). The canvas, the shipped fonts and the 12 MB wasm size are still untested in a running browser |
-| Web client handle | The `!Send` client stays on the page's thread in a `LocalActor` (`elementium-platform`); `WebClientPort` posts each call to it. The `poll_*` methods read an inbox a pump job fills, so room-list, timeline and verification updates show up one frame late. Chosen over an `unsafe impl Send` wrapper, which the codebase has no precedent for. Only the actor is unit-tested; the port is checked by `just web-check` and not yet run in a browser |
+| Web client handle | The `!Send` client stays on the page's thread in a `LocalActor` (`photon-platform`); `WebClientPort` posts each call to it. The `poll_*` methods read an inbox a pump job fills, so room-list, timeline and verification updates show up one frame late. Chosen over an `unsafe impl Send` wrapper, which the codebase has no precedent for. Only the actor is unit-tested; the port is checked by `just web-check` and not yet run in a browser |
 | Web media (T145, T146) | None of the browser media code has run: every path needs a real camera, mic or screen, which the run never opened. Only pure logic is tested (constraints, device mapping, error mapping, caps, the `ended`→`CaptureEnd` wiring) |
 | Web media (T145, T146) | Video frames come from a hidden `<video>` plus a canvas on `requestAnimationFrame`, not `MediaStreamTrackProcessor`, which Firefox lacks. A hidden tab slows it. Audio uses the deprecated `ScriptProcessorNode`; an `AudioWorklet` is the follow-up |
 | Web media (T145, T146) | A dismissed picker and a blocked permission both raise `NotAllowedError`. A message containing "by system" maps to PermissionDenied, anything else to Cancelled |
@@ -145,7 +145,7 @@ These are ticked tasks whose code exists but is not yet joined up. Ranked by how
 they block.
 
 1. A real Linux build now joins calls over the signed-in client (merge 3bb5133).
-   `ClientHttp` in `elementium-client` is the `HttpPort` adapter. It sends the access token
+   `ClientHttp` in `photon-client` is the `HttpPort` adapter. It sends the access token
    only to the homeserver's own origin. `RealCallBuilder` (`call/real.rs`) discovers the
    `LiveKit` service, tries the delegated grant then the legacy one, and polls room state
    for participants. Not yet run against a live homeserver and Element Call: that is
@@ -164,7 +164,7 @@ they block.
      captured before the join or during a reconnect are skipped and counted, not queued.
    - Receive: unchanged. The room already decodes remote Opus and plays it on the shared
      output; remote video already filled the frame slots. New: `install_null_shared_sink()`
-     in elementium-media, used when synthetic test media is on, so a test call opens no
+     in photon-media, used when synthetic test media is on, so a test call opens no
      speaker.
    - Diagnostics: `run_call` ticks the app's `DiagnosticsReporter` (every 10 s and once at
      the end), merging the pipeline's counters (captured, encoded, queue drops, write
@@ -208,7 +208,7 @@ they block.
 4. The Linux capture backends raise `CaptureEnd`: X11 after a window is unlisted for 3
    frames or capture fails for 90; Wayland when the PipeWire stream errors or drops to
    `Unconnected`, or the portal session sends `Closed` (merge 2ffae8d). The `Unconnected`
-   change is in elementium-media, so camera capture treats it as failed too (decided
+   change is in photon-media, so camera capture treats it as failed too (decided
    overnight, review). A lost D-Bus connection does not end a share. None of the Wayland
    paths has been seen against a live session. Closed on branch 009-screen-share-media
    (decided overnight, review): the share sinks feed the pipeline (gap 1), `CallControls`
@@ -236,7 +236,7 @@ they block.
 7. QR verification is only tested as Unsupported and InvalidQr. The mock homeserver has no
    cross-signing.
 8. The T121 tests were not run red before the code was written.
-9. `elementium-matrixrtc` is now a dependency of the app. Its wasm32 build was not checked.
+9. `photon-matrixrtc` is now a dependency of the app. Its wasm32 build was not checked.
 10. A browser reload still signs you out. `default_session_meta_path()` is `None` on wasm,
     so the restore stops before it reads the secret store the passphrase opens.
 11. A reconnect republishes only the camera and microphone, not a live screen share's tracks.
@@ -309,7 +309,7 @@ Merged into local `main` at a6ca941, on top of the login redesign (b495478).
   no capture-side count.
 - I reused my worktree from the first task. The 009-0b-mutants and mut-confirm worktrees
   were left in place.
-- `cargo fmt --all` fails on this machine (`elementium-screen/src/macos.rs` is missing on
+- `cargo fmt --all` fails on this machine (`photon-screen/src/macos.rs` is missing on
   Linux), and `cargo fmt -p` reformats ~50 files the change does not touch. Those
   reformats were thrown away. Worth one formatting commit on its own.
 
@@ -337,10 +337,10 @@ On branch `009-share-stereo-audio` (d74d8b1, 15026c3). Not merged yet: see 6.4.
   scale, never over. So sound in the front speakers only comes out quieter than the same
   sound in stereo: about 8 dB for 5.1 and 10 dB for 7.1. If that is too quiet, the
   alternative is less headroom plus a limiter. The scale is `headroom` in
-  `downmix_to_stereo` (elementium-media `audio_capture.rs`).
+  `downmix_to_stereo` (photon-media `audio_capture.rs`).
 - Decided overnight, review: any other channel count (3, 5, 7, 9 or more) is still folded
   to mono. Its order is not known, and a guess could swap left and right.
-- Tests: elementium-media 148 passed. The elementium-app `media_pipeline` tests (26)
+- Tests: photon-media 148 passed. The elementium-app `media_pipeline` tests (26)
   passed.
 
 ### 6.4 Morning summary

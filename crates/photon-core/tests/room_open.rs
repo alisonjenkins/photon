@@ -9,7 +9,7 @@ use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
-use elementium_client::Membership as PortMembership;
+use photon_client::Membership as PortMembership;
 use photon_api::RoomId;
 use photon_api::rooms::{RoomOpenState, RoomsApi, RoomsFailure};
 use photon_api::session::{Session, SessionApi, SignedIn};

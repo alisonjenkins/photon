@@ -7,7 +7,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use elementium_client::CallMember;
+use photon_client::CallMember;
 use iced::keyboard::Modifiers;
 use photon_api::keymap::Key;
 use photon_api::session::SessionApi;
@@ -172,7 +172,7 @@ fn tab_reaches_both_buttons_and_enter_on_cancel_keeps_the_session() {
 
 /// A shell signed in and joined to the call in General, and the port the call task reports to.
 fn in_a_call() -> (Shell<FakeCore>, photon_core::FakePort) {
-    let busy = elementium_client::RoomSummary {
+    let busy = photon_client::RoomSummary {
         call: vec![CallMember {
             user_id: "@bob:example.org".to_owned(),
             display_name: Some("Bob".to_owned()),

@@ -5,7 +5,7 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
-use elementium_platform::BoxFuture;
+use photon_platform::BoxFuture;
 use serde_json::{Map, Value};
 
 use super::*;
@@ -67,7 +67,7 @@ pub trait ProfilesPort {
     fn fetch_presence(
         &self,
         user_id: String,
-    ) -> BoxFuture<'static, Result<elementium_client::SeenPresence, ClientPortError>> {
+    ) -> BoxFuture<'static, Result<photon_client::SeenPresence, ClientPortError>> {
         let _ = user_id;
         Box::pin(async {
             Err(ClientPortError::Unsupported {
@@ -80,8 +80,8 @@ pub trait ProfilesPort {
     /// busy on a server without busy presence. Ports that cannot set presence say so.
     fn set_presence(
         &self,
-        presence: elementium_client::OwnPresence,
-    ) -> BoxFuture<'static, Result<elementium_client::OwnPresence, ClientPortError>> {
+        presence: photon_client::OwnPresence,
+    ) -> BoxFuture<'static, Result<photon_client::OwnPresence, ClientPortError>> {
         let _ = presence;
         Box::pin(async {
             Err(ClientPortError::Unsupported {
@@ -124,15 +124,15 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
 
     fn set_presence(
         &self,
-        presence: elementium_client::OwnPresence,
-    ) -> BoxFuture<'static, Result<elementium_client::OwnPresence, ClientPortError>> {
+        presence: photon_client::OwnPresence,
+    ) -> BoxFuture<'static, Result<photon_client::OwnPresence, ClientPortError>> {
         (**self).set_presence(presence)
     }
 
     fn fetch_presence(
         &self,
         user_id: String,
-    ) -> BoxFuture<'static, Result<elementium_client::SeenPresence, ClientPortError>> {
+    ) -> BoxFuture<'static, Result<photon_client::SeenPresence, ClientPortError>> {
         (**self).fetch_presence(user_id)
     }
 }

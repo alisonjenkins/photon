@@ -10,8 +10,8 @@ pub mod provider;
 
 use std::sync::Arc;
 
-use elementium_platform::SecretStore;
-use elementium_platform::encoded_share::EncodedShareProvider;
+use photon_platform::SecretStore;
+use photon_platform::encoded_share::EncodedShareProvider;
 use photon_core::obs::keys::{SecretStreamKeys, StreamKeyStore};
 use photon_core::runtime::Spawner;
 use photon_core::settings::sections::obs::ObsPage;
@@ -76,9 +76,9 @@ impl Obs {
 
 #[cfg(test)]
 mod tests {
-    use elementium_platform::SecretValue;
-    use elementium_platform::encoded_share::EncodedShareOpenError;
-    use elementium_platform::fake::FakeSecretStore;
+    use photon_platform::SecretValue;
+    use photon_platform::encoded_share::EncodedShareOpenError;
+    use photon_platform::fake::FakeSecretStore;
     use photon_api::settings::Edit;
     use photon_api::share::ObsKeyState;
     use photon_core::CallShared;

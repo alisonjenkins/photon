@@ -53,18 +53,18 @@ overflow a Rust `Vec` on every self-view frame.
 ### Seams (constitution VI)
 
 The pipelines already decode through traits. `video_pipeline.rs` and `room.rs` use
-`elementium_codec::VideoDecoder` via `NegotiatedDecoder`, and `audio_pipeline.rs` uses
+`photon_codec::VideoDecoder` via `NegotiatedDecoder`, and `audio_pipeline.rs` uses
 `OpusDecoder`. The change goes in at those seams:
 
-- `trait VideoDecoderFactory` / `trait AudioDecoderFactory` (elementium-codec): the pipelines
+- `trait VideoDecoderFactory` / `trait AudioDecoderFactory` (photon-codec): the pipelines
   ask a factory for a decoder rather than calling `NegotiatedDecoder::new` directly.
 - `SandboxedVideoDecoder` / `SandboxedOpusDecoder` implement the existing traits by forwarding
   to a `DecoderHost`. The pipelines can't tell the sandboxed and in-process decoders apart.
-- `trait DecoderSandbox` (elementium-platform) spawns and confines the child. Each OS has
+- `trait DecoderSandbox` (photon-platform) spawns and confines the child. Each OS has
   its own implementation, chosen at compile time in `platform.rs` (constitution VI keeps
   target cfgs there), and each one reports at runtime which layers it actually applied. See
   "Confinement per OS".
-- `trait DecoderTransport` (elementium-platform) carries messages and frame slots between
+- `trait DecoderTransport` (photon-platform) carries messages and frame slots between
   parent and child, so the host and the child's loop never touch an OS primitive directly.
   See "IPC".
 

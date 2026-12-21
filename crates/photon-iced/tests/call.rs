@@ -6,10 +6,10 @@
 use std::sync::Arc;
 
 #[cfg(unix)]
-use elementium_platform::call_media::{FrameSlot, SlotFrame};
+use photon_platform::call_media::{FrameSlot, SlotFrame};
 #[cfg(unix)]
-use elementium_types::dmabuf::{DmaBufLayout, DmaBufLease, DmaBufPlane, LeaseKey, LeaseReturns};
-use elementium_types::{I420Frame, VideoFrame, VideoPicture};
+use photon_types::dmabuf::{DmaBufLayout, DmaBufLease, DmaBufPlane, LeaseKey, LeaseReturns};
+use photon_types::{I420Frame, VideoFrame, VideoPicture};
 use photon_api::calls::{CallFailure, CallStatus, CallVm, ParticipantRow};
 #[cfg(unix)]
 use photon_api::frames::GpuRefusal;

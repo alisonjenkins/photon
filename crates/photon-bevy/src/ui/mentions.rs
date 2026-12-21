@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use bevy::text::{EditableText, EditableTextSystems, FontCx, LayoutCx};
-use elementium_client::Media;
+use photon_client::Media;
 use photon_api::DraftId;
 use photon_api::drafts::{DraftsApi, MentionCandidate, MentionQuery};
 

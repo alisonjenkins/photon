@@ -4,7 +4,7 @@ pub mod log_file;
 
 use std::path::PathBuf;
 
-use elementium_types::CorrelationId;
+use photon_types::CorrelationId;
 use tracing::{Dispatch, Span};
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_subscriber::EnvFilter;

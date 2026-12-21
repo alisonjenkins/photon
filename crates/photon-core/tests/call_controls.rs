@@ -14,21 +14,21 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use elementium_matrixrtc::membership_send::SendError;
-use elementium_matrixrtc::sfu_grant::{
+use photon_matrixrtc::membership_send::SendError;
+use photon_matrixrtc::sfu_grant::{
     GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError, SfuGrantProvider,
 };
-use elementium_platform::call_media::{
+use photon_platform::call_media::{
     CallMediaBackend, CallMediaCaps, ConnectError, MediaSession, SessionError, SfuGrant, TrackKind,
 };
-use elementium_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
-use elementium_platform::devices::{
+use photon_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
+use photon_platform::devices::{
     AudioDeviceError, AudioDevices, AudioDevicesCaps, AudioPlayback, CameraBackend, CameraCaps,
     CameraError,
 };
-use elementium_platform::fake::{FakeAudioDevices, FakeCallMedia, FakeCamera};
-use elementium_platform::{AudioScope, BoxFuture, MaybeSend};
-use elementium_types::MediaDevice;
+use photon_platform::fake::{FakeAudioDevices, FakeCallMedia, FakeCamera};
+use photon_platform::{AudioScope, BoxFuture, MaybeSend};
+use photon_types::MediaDevice;
 use photon_api::strings::MessageId;
 use photon_core::call::controls::{
     CallControlRequest, CallControls, ControlsError, ControlsStatus, ShareChange, ShareControl,

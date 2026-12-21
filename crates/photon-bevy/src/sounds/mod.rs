@@ -56,7 +56,7 @@ fn play(mut events: MessageReader<CoreEvent>, backend: Option<Res<SoundBackend>>
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use elementium_platform::sound::{SoundClip, SoundError, SoundOutput};
+    use photon_platform::sound::{SoundClip, SoundError, SoundOutput};
 
     use super::*;
 

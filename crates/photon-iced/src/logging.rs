@@ -6,7 +6,7 @@
 //! memory for "Save diagnostics" ([`Logging::diagnostics`]). [`Logging::endpoint`] is what the
 //! telemetry settings page shows through `SettingsApi::show_telemetry`.
 
-use elementium_types::CorrelationId;
+use photon_types::CorrelationId;
 use photon_native::diagnostics_buffer::{self, DiagnosticsBuffer};
 use photon_native::diagnostics_export::{self, CallDiagnosticsLines, call_lines_layer};
 use photon_native::logging::redacting_layer;

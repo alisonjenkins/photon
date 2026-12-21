@@ -8,8 +8,8 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use elementium_client::StoreLocation;
-use elementium_platform::SecretStore;
+use photon_client::StoreLocation;
+use photon_platform::SecretStore;
 
 use crate::client_bridge::{ClientHandle, SessionControl};
 use crate::client_port::{RealPort, RealPortConfig};
@@ -63,7 +63,7 @@ pub fn real_port_from(
     Ok(RealPort::new(RealPortConfig {
         secrets: Arc::from(secrets),
         store,
-        device_name: elementium_types::product::DISPLAY_NAME.to_owned(),
+        device_name: photon_types::product::DISPLAY_NAME.to_owned(),
         session_file,
     })?)
 }

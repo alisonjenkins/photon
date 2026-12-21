@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use elementium_client::Media;
+use photon_client::Media;
 use photon_api::media::{MediaApi, MediaFailed, MediaKey, SavedFile};
 use photon_core::download_name::safe_name;
 

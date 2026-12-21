@@ -17,14 +17,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use elementium_matrixrtc::keys::{
+use photon_matrixrtc::keys::{
     CallKey, CallKeyRing, EVENT_TYPE, KeySource, OsKeySource, Recipient, key_content,
 };
-use elementium_matrixrtc::to_device::{
+use photon_matrixrtc::to_device::{
     ReceivedToDevice, ToDeviceError, ToDeviceMessage, ToDevicePort,
 };
-use elementium_platform::BoxFuture;
-use elementium_platform::call_media::ParticipantId;
+use photon_platform::BoxFuture;
+use photon_platform::call_media::ParticipantId;
 use photon_core::call::keys::{KeyClock, KeyExchange, KeyState};
 use photon_core::call::owner::fake::FakeCallHarness;
 

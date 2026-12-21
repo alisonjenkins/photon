@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_client::fake::{FakeClient, Operation};
-use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_client::fake::{FakeClient, Operation};
+use photon_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
 use photon_api::rooms::Membership as Shown;
 use photon_bevy::client_bridge::{
     AnswerInviteRequested, ClientHandle, OpenRoomRequested, RoomOpenState, SessionControl,
@@ -33,7 +33,7 @@ const JOINED: &str = "!joined:example.org";
 
 fn room(id: &str, name: &str, membership: Membership) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

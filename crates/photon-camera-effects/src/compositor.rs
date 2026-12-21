@@ -1,6 +1,6 @@
 //! Putting a new background behind the person, on the CPU (spec 020 T072).
 
-use elementium_types::media::I420Frame;
+use photon_types::media::I420Frame;
 use photon_api::camera_effects::{BlurStrength, Rgb};
 
 use crate::grid::{Grid, Plane, Resampler, Taps, byte, lerp, real};
@@ -257,7 +257,7 @@ fn studio_yuv(Rgb { red, green, blue }: Rgb) -> [u8; 3] {
     reason = "tests build fixed, small frames and fail loudly"
 )]
 mod tests {
-    use elementium_types::media::I420Frame;
+    use photon_types::media::I420Frame;
     use photon_api::camera_effects::{BlurStrength, Rgb};
 
     use super::{Background, CpuCompositor, studio_yuv};

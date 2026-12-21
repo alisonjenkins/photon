@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use elementium_client::SyncStatus;
-use elementium_client::fake::{FakeClient, Operation};
+use photon_client::SyncStatus;
+use photon_client::fake::{FakeClient, Operation};
 use photon_bevy::client_bridge::{ClientHandle, SessionControl, SessionShown, SignOutRequested};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};
 use photon_bevy::runtime::RuntimePlugin;

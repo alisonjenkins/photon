@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use elementium_platform::sound::{SoundClip, SoundOutput};
+use photon_platform::sound::{SoundClip, SoundOutput};
 use photon_core::sounds::{SoundId, synth};
 
 /// The rendered clips and the output they play on.
@@ -64,7 +64,7 @@ fn gain(volume: u8) -> f32 {
 mod tests {
     use std::sync::Mutex;
 
-    use elementium_platform::sound::SoundError;
+    use photon_platform::sound::SoundError;
 
     use super::*;
 

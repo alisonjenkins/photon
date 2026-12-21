@@ -83,8 +83,8 @@
           ffmpeg
 
           # Screen capture
-          # elementium-screen's X11 capture links it.
-          # elementium-screen links it; gtk3 used to bring it in.
+          # photon-screen's X11 capture links it.
+          # photon-screen links it; gtk3 used to bring it in.
           libxcb
           libxrandr
           libxinerama
@@ -129,7 +129,7 @@
           # System font discovery (named fonts, CJK fallback).
           fontconfig
           libx11
-          # elementium-screen's X11 capture links it; lld adds no Nix rpath for it.
+          # photon-screen's X11 capture links it; lld adds no Nix rpath for it.
           libxcb
           libxcursor
           libxi

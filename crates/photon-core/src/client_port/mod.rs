@@ -1,6 +1,6 @@
 //! What the 3D interface asks of the Matrix client, as one small trait.
 //!
-//! `elementium-client` has a real API (free functions over `matrix-sdk`) and a separate
+//! `photon-client` has a real API (free functions over `matrix-sdk`) and a separate
 //! in-memory `FakeClient` with no trait in common. [`ClientPort`] is the seam: the UI
 //! systems talk to `Arc<dyn ClientPort>`, the app builds [`RealPort`] and the headless tests
 //! build `FakePort` (feature `fake`).
@@ -9,12 +9,12 @@
 //! `AsyncBridge` of the Bevy app to run, or, for the live room list, a
 //! non-blocking poll. Only plain data crosses the seam: no `Client`, no `SignedIn`.
 
-use elementium_client::CallAccount;
-use elementium_client::{
+use photon_client::CallAccount;
+use photon_client::{
     CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention, NewRoom, RecoveryKey,
     RoomMember, RoomSummary, SyncStatus, TimelineItem, VerificationState,
 };
-use elementium_platform::{BoxError, MaybeSend, MaybeSync};
+use photon_platform::{BoxError, MaybeSend, MaybeSync};
 
 #[cfg(feature = "fake")]
 mod fake;

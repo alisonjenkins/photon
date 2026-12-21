@@ -10,7 +10,7 @@
 )]
 
 use photon_bevy::ui::timeline::{self, RowKind};
-use elementium_client::{
+use photon_client::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, RoomChange, SendState, Sender, TimelineItem,
 };

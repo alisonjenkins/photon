@@ -63,7 +63,7 @@ features_of() {
         # The app's UI, bridge and test-control tests are behind its fake port.
         photon-bevy) echo "--features fake,test-control" ;;
         # tests/fake.rs and tests/fake_verification.rs only build with the fake client.
-        elementium-client) echo "--features fake" ;;
+        photon-client) echo "--features fake" ;;
         # Most photon-core integration tests drive the fake port; without it they do not build
         # and every mutant they would catch is reported missed.
         photon-core) echo "--features fake" ;;

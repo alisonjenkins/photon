@@ -6,13 +6,13 @@
 
 use std::sync::Arc;
 
-use elementium_platform::{UpstreamProbe, UpstreamProcessor};
+use photon_platform::{UpstreamProbe, UpstreamProcessor};
 use photon_api::Millis;
 use photon_api::voice::Upstream;
 use photon_core::voice::{UpstreamFinding, VoiceControl};
 
 /// The probe this build has: `PipeWire`'s.
-type Probe = elementium_media::upstream::PipewireUpstreamProbe;
+type Probe = photon_media::upstream::PipewireUpstreamProbe;
 
 /// The microphone name "Use Photon's anyway" keeps for the system's default input.
 pub const DEFAULT_INPUT: &str = "default";
@@ -62,7 +62,7 @@ fn processor(found: UpstreamProcessor) -> Upstream {
 #[cfg(test)]
 #[allow(clippy::panic_in_result_fn, reason = "a test that panics is a failing test")]
 mod tests {
-    use elementium_platform::{ProbeError, UpstreamFound};
+    use photon_platform::{ProbeError, UpstreamFound};
 
     use super::*;
 

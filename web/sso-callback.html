@@ -14,7 +14,7 @@
 <script>
   // The homeserver sends the sign-in pop-up here. Hand this address (the code and state in its
   // query) to the Photon page that opened the pop-up, on this origin only, and close. The page
-  // checks the origin and the state itself (elementium-client auth/page_redirect.rs).
+  // checks the origin and the state itself (photon-client auth/page_redirect.rs).
   if (window.opener && !window.opener.closed) {
     window.opener.postMessage(window.location.href, window.location.origin);
     window.close();

@@ -7,7 +7,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use elementium_client::OwnPresence;
+use photon_client::OwnPresence;
 use photon_api::Observable;
 use photon_api::profiles::{MyPresenceVm, PresenceChoice};
 

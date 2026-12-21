@@ -5,7 +5,7 @@
 //! only that part turned on. All run on the chain's 10 ms mono frame at 48 kHz, which is
 //! `sonora`'s own frame too.
 
-use elementium_platform::voice::{
+use photon_platform::voice::{
     EchoCanceller, GainControl, HighPass, STAGE_FRAME, STAGE_RATE, StageError, StageKind,
 };
 use sonora::config::{

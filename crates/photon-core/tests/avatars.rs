@@ -4,8 +4,8 @@
 
 use std::io::Cursor;
 
-use elementium_client::fake::FakeClient;
-use elementium_client::{Media, MediaSize};
+use photon_client::fake::FakeClient;
+use photon_client::{Media, MediaSize};
 use photon_api::rooms::{CallPerson, RoomRow};
 use photon_api::{RoomId, UserId};
 use photon_core::FakePort;

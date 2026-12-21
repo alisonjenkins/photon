@@ -22,7 +22,7 @@ lifecycle in order across whichever crates it touched (SC-001, SC-002).
 ## Story 2: Test-driven assertions on emitted events
 
 ```bash
-nix develop --command bash -c 'cargo test -p elementium-webrtc encrypt_frame_none_drops_not_leaks'
+nix develop --command bash -c 'cargo test -p photon-webrtc encrypt_frame_none_drops_not_leaks'
 nix develop --command bash -c 'cargo test -p elementium resample_zero_channels_logs_anomaly'
 ```
 
@@ -33,19 +33,19 @@ re-run — the test must fail.
 ## Story 3: Runtime verbosity control + cross-layer correlation
 
 ```bash
-nix develop --command bash -c 'RUST_LOG=elementium_webrtc=debug,info cargo run -p elementium 2>&1 | tee /tmp/elementium-debug.log'
-# confirm only elementium_webrtc target lines show DEBUG level:
+nix develop --command bash -c 'RUST_LOG=photon_webrtc=debug,info cargo run -p elementium 2>&1 | tee /tmp/elementium-debug.log'
+# confirm only photon_webrtc target lines show DEBUG level:
 jq -r 'select(.level == "DEBUG") | .target' /tmp/elementium-debug.log | sort -u
 ```
 
-Expected: only `elementium_webrtc::*` targets appear at DEBUG; other crates stay at their default
+Expected: only `photon_webrtc::*` targets appear at DEBUG; other crates stay at their default
 (INFO or above).
 
 ## Secret-redaction check (SC-005)
 
 ```bash
 nix develop --command bash -c 'cargo test --workspace 2>&1 | tee /tmp/full-test-run.log'
-nix develop --command bash -c 'cargo test -p elementium-e2ee -p elementium-keyring -- --nocapture 2>&1' \
+nix develop --command bash -c 'cargo test -p photon-e2ee -p photon-keyring -- --nocapture 2>&1' \
   | grep -iE 'key[_-]?material|secret[_-]?value|token[_-]?raw' \
   && echo "FAIL: possible secret leaked in log output" || echo "OK: no obvious secret leakage"
 ```

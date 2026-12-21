@@ -7,7 +7,7 @@
 mod call_harness;
 use call_harness::Call;
 
-use elementium_platform::call_media::{
+use photon_platform::call_media::{
     ParticipantId, TrackKind, UnsupportedMedia, UnsupportedReason,
 };
 use photon_api::calls::UnsupportedTrack;

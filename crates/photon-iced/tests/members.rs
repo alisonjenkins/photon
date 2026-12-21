@@ -5,7 +5,7 @@
 
 mod support;
 
-use elementium_client::RoomMember;
+use photon_client::RoomMember;
 use photon_iced::cards::CardsMsg;
 use photon_iced::shell::Message;
 use support::{USER, click, client, room, send, shell, shows};
@@ -79,7 +79,7 @@ fn the_list_shows_presence_beside_names_and_a_refresh_keeps_it_fresh() {
                 member("@bob:example.org", "Bob", 0),
             ],
         );
-    watcher.set_seen_presence("@bob:example.org", elementium_client::SeenPresence::Busy);
+    watcher.set_seen_presence("@bob:example.org", photon_client::SeenPresence::Busy);
     let server = watcher.clone();
     let mut shell = shell(watcher);
     support::sign_in(&mut shell);
@@ -94,7 +94,7 @@ fn the_list_shows_presence_beside_names_and_a_refresh_keeps_it_fresh() {
         "the list has no presence"
     );
 
-    server.set_seen_presence("@bob:example.org", elementium_client::SeenPresence::Online);
+    server.set_seen_presence("@bob:example.org", photon_client::SeenPresence::Online);
     send(&mut shell, Message::MembersPresenceRefreshed);
     assert!(
         shows(&shell, "● Online"),

@@ -23,8 +23,8 @@ use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::focus::{FocusStop, OpenPanels, UiFocus};
 use photon_bevy::ui::room_switcher::RoomSwitcher;
-use elementium_client::fake::FakeClient;
-use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_client::fake::FakeClient;
+use photon_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
 use photon_api::Frontend;
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::frontend::CallView;
@@ -36,7 +36,7 @@ const OTHER: &str = "!other:example.org";
 
 fn room(id: &str, name: &str) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

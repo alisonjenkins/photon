@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use elementium_client::fake::{FakeClient, Operation};
-use elementium_client::{
+use photon_client::fake::{FakeClient, Operation};
+use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, MentionTarget, RoomMember,
     RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
 };
@@ -38,7 +38,7 @@ const ROOM: &str = "!a:example.org";
 
 fn room(id: &str, name: &str) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -50,7 +50,7 @@ fn room(id: &str, name: &str) -> RoomSummary {
             highlights: 0,
         },
         membership: Membership::Joined,
-        kind: elementium_client::RoomKind::Room,
+        kind: photon_client::RoomKind::Room,
     }
 }
 

@@ -6,8 +6,8 @@
 #![cfg(feature = "fake")]
 #![allow(clippy::expect_used)]
 
-use elementium_client::fake::FakeClient;
-use elementium_observability_test::LogCapture;
+use photon_client::fake::FakeClient;
+use photon_observability_test::LogCapture;
 use photon_api::DraftId;
 use photon_api::drafts::{DraftEdit, DraftsApi};
 use photon_core::{Core, FakeCore, FakePort};
