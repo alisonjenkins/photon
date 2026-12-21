@@ -22,6 +22,7 @@ members = [
     "crates/photon-web",
     "crates/photon-headless",
     "crates/photon-iced",
+    "crates/photon-voice",
 ]
 # Patched third-party crates (see vendor/README.md), built as dependencies, not members.
 exclude = ["vendor"]
@@ -83,6 +84,7 @@ photon-api = { path = "crates/photon-api" }
 photon-gpu-import = { path = "crates/photon-gpu-import" }
 photon-core = { path = "crates/photon-core" }
 photon-native = { path = "crates/photon-native" }
+photon-voice = { path = "crates/photon-voice" }
 photon-web = { path = "crates/photon-web" }
 
 # Async runtime
