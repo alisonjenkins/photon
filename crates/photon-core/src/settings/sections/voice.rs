@@ -16,6 +16,7 @@ use photon_api::voice::{
 use serde::{Deserialize, Serialize};
 
 use crate::request_ui_wake;
+use crate::voice::{MicVoice, VoiceControl};
 use crate::settings::{Setting, SettingsError, SettingsService};
 
 /// The page's place in the list: just after Calls.
@@ -428,6 +429,8 @@ fn voice_edit(prefs: &VoicePrefs, row: &str, edit: &Edit) -> Result<Option<Voice
 pub struct VoicePage {
     settings: Mutex<Arc<SettingsService>>,
     vm: Observable<VoiceVm>,
+    /// What every call's microphone follows; set with each publish.
+    control: Arc<VoiceControl>,
     /// Held across read, apply, save and publish, so two edits cannot interleave.
     edit_lock: Mutex<()>,
 }
@@ -438,8 +441,11 @@ impl VoicePage {
     pub fn new(settings: Arc<SettingsService>) -> Self {
         settings.keep::<SavedVoice>();
         let prefs = settings.value::<SavedVoice>().unwrap_or_default().prefs();
+        let control = Arc::new(VoiceControl::default());
+        control.set(MicVoice::from(&prefs));
         let page = Self {
             vm: Observable::new(vm_for(prefs, false), request_ui_wake),
+            control,
             settings: Mutex::new(settings),
             edit_lock: Mutex::new(()),
         };
@@ -457,7 +463,7 @@ impl VoicePage {
         let prefs = settings.value::<SavedVoice>().unwrap_or_default().prefs();
         *self.settings.lock().unwrap_or_else(PoisonError::into_inner) = settings;
         let testing = self.vm.snapshot().testing;
-        self.vm.publish(vm_for(prefs, testing));
+        self.publish(vm_for(prefs, testing));
         self.show();
     }
 
@@ -465,6 +471,18 @@ impl VoicePage {
     #[must_use]
     pub const fn vm(&self) -> &Observable<VoiceVm> {
         &self.vm
+    }
+
+    /// What every call's microphone follows: the choices as last published.
+    #[must_use]
+    pub const fn control(&self) -> &Arc<VoiceControl> {
+        &self.control
+    }
+
+    /// Publish `vm` and point the microphones at its choices.
+    fn publish(&self, vm: VoiceVm) {
+        self.control.set(MicVoice::from(&vm.prefs));
+        self.vm.publish(vm);
     }
 
     /// See [`photon_api::voice::VoiceApi::edit_voice`].
@@ -483,7 +501,7 @@ impl VoicePage {
         }
         let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
         let saved = settings.set(&SavedVoice::from(&prefs));
-        self.vm.publish(vm_for(prefs, before.testing));
+        self.publish(vm_for(prefs, before.testing));
         drop(before);
         self.show();
         saved.map(|_| ()).map_err(|error| save_error(&error))
@@ -503,7 +521,7 @@ impl VoicePage {
         drop(vm);
         next.testing = on;
         tracing::info!(on, "voice.mic_test");
-        self.vm.publish(next);
+        self.publish(next);
         self.show();
     }
 
@@ -719,6 +737,18 @@ mod tests {
         }
         assert_eq!(voice_edit(&prefs, TEST, &Edit::Action(TEST)), Ok(None));
         assert_eq!(voice_edit(&prefs, ECHO, &Edit::Choose(0)), Err(()));
+    }
+
+    #[test]
+    fn the_microphones_follow_each_change() {
+        let page = page();
+        assert_eq!(page.control().voice(), MicVoice::default());
+        assert_eq!(page.edit(ENCODING, &Edit::Choose(1)), Ok(()));
+        assert_eq!(
+            page.control().voice(),
+            MicVoice::from(&page.vm().snapshot().prefs)
+        );
+        assert!(page.control().voice().stereo());
     }
 
     #[test]

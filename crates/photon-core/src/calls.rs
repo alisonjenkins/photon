@@ -30,6 +30,7 @@ use crate::events::Events;
 use crate::request_ui_wake;
 use crate::settings::sections::calls::CallsPage;
 use crate::sounds::call_change;
+use crate::voice::VoiceControl;
 
 /// What a running call reports beyond [`CallVm`], and how often it changed.
 #[derive(Debug, Default)]
@@ -84,6 +85,8 @@ pub struct CallShared {
     obs: Mutex<Option<ObsEndpointVm>>,
     /// The tracks the frontend's frame sink is fed from; see [`Self::show_frames`].
     pump: Mutex<FramePump>,
+    /// The voice choices every call's microphone follows.
+    voice: Arc<VoiceControl>,
 }
 
 /// The open room's call watch, and its latest reading.
@@ -116,13 +119,17 @@ impl CallShared {
     /// A service whose sounds go nowhere, for a frontend with no core of its own.
     #[must_use]
     pub fn new() -> Self {
-        Self::with_events(Arc::default(), None)
+        Self::with_events(Arc::default(), None, Arc::default())
     }
 
-    /// A service that pushes the call's join and leave sounds to `events` and tells `page`
-    /// whether a call is held.
+    /// A service that pushes the call's join and leave sounds to `events`, tells `page`
+    /// whether a call is held, and gives each call's microphone `voice` to follow.
     #[must_use]
-    pub(crate) fn with_events(events: Arc<Events>, page: Option<Arc<CallsPage>>) -> Self {
+    pub(crate) fn with_events(
+        events: Arc<Events>,
+        page: Option<Arc<CallsPage>>,
+        voice: Arc<VoiceControl>,
+    ) -> Self {
         Self {
             vm: Observable::new(CallVm::default(), request_ui_wake),
             wiring: OnceLock::new(),
@@ -134,7 +141,15 @@ impl CallShared {
             publishing: Mutex::new(()),
             obs: Mutex::new(None),
             pump: Mutex::default(),
+            voice,
         }
+    }
+
+    /// The voice choices each call's microphone follows: the media pipeline is started with
+    /// it, and the Voice page sets it.
+    #[must_use]
+    pub const fn voice(&self) -> &Arc<VoiceControl> {
+        &self.voice
     }
 
     /// Watch who is in the call of the open room through `feed`. The first feed stays.

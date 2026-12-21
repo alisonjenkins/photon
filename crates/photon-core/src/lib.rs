@@ -150,6 +150,7 @@ impl<P> Core<P> {
         let calls = Arc::new(CallShared::with_events(
             Arc::clone(&events),
             Some(Arc::clone(&calls_page)),
+            Arc::clone(voice_page.control()),
         ));
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
