@@ -5,6 +5,7 @@
 
 pub mod actions;
 pub mod calls;
+pub mod camera_effects;
 pub mod capabilities;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod contract;
@@ -35,6 +36,7 @@ pub mod strings;
 pub mod sync;
 pub mod timeline;
 pub mod vault;
+pub mod voice;
 pub mod watch_calm;
 
 pub use core_api::PhotonCore;
