@@ -10,6 +10,7 @@
 
 pub mod call_encode;
 pub mod call_media;
+pub mod camera_effect;
 pub mod capture;
 pub mod codec;
 pub mod devices;

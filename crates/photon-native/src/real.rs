@@ -56,6 +56,7 @@ use photon_core::call::owner::{CallBuilder, CallParts, fail_until_left, run_call
 use photon_core::call::participants::SyncParticipants;
 use photon_core::call::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
 use photon_core::call::state::{CallError, ReconnectPolicy};
+use photon_core::camera_effect::CameraEffectControl;
 use photon_core::client_port::ClientPort;
 use photon_core::voice::VoiceControl;
 use photon_core::CallShared;
@@ -161,6 +162,7 @@ impl CallBuilder for RealCallBuilder {
                 &service_url.livekit_service_url,
                 streams,
                 voice,
+                Arc::clone(status.camera_effects()),
             );
             let Some(parts) = parts else {
                 return fail_until_left(
@@ -209,6 +211,7 @@ fn assemble(
     livekit_service_url: &str,
     streams: Option<Arc<dyn EncodedShareProvider>>,
     voice: Arc<VoiceControl>,
+    camera_effects: Arc<CameraEffectControl>,
 ) -> Option<Parts> {
     let (incoming, feed_guard) = account.key_feed(room_id).into_parts();
     let members = account.member_watch(room_id);
@@ -279,11 +282,12 @@ fn assemble(
     // once converted rather than copying it on the way in.
     let camera_preview = FrameSlot::default();
     let screen_preview = FrameSlot::default();
-    let pipeline = match MediaPipeline::start_with_voice(
+    let pipeline = match MediaPipeline::start_with_effects(
         Arc::new(NativeCallEncoders),
         Some(camera_preview.clone()),
         Some(screen_preview.clone()),
         voice,
+        camera_effects,
     ) {
         Ok(pipeline) => Arc::new(pipeline),
         Err(error) => {

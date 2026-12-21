@@ -14,6 +14,7 @@ use photon_api::camera_effects::{
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use serde::{Deserialize, Serialize};
 
+use crate::camera_effect::{CameraEffectControl, backdrop_for};
 use crate::request_ui_wake;
 use crate::settings::{Setting, SettingsService};
 
@@ -272,6 +273,8 @@ pub struct CameraPage {
     vm: Observable<CameraEffectVm>,
     /// Held across read, apply, save and publish, so two edits cannot interleave.
     edit_lock: Mutex<()>,
+    /// What every call's camera follows: set from each published view model.
+    control: Arc<CameraEffectControl>,
 }
 
 impl CameraPage {
@@ -280,10 +283,14 @@ impl CameraPage {
     pub fn new(settings: Arc<SettingsService>) -> Self {
         settings.keep::<SavedCamera>();
         let prefs = settings.value::<SavedCamera>().unwrap_or_default().prefs();
+        let vm = vm_for(prefs, Arc::from([]));
+        let control = Arc::new(CameraEffectControl::default());
+        control.set(backdrop_for(&vm.in_effect));
         let page = Self {
-            vm: Observable::new(vm_for(prefs, Arc::from([])), request_ui_wake),
+            vm: Observable::new(vm, request_ui_wake),
             settings: Mutex::new(settings),
             edit_lock: Mutex::new(()),
+            control,
         };
         page.show();
         page
@@ -299,8 +306,20 @@ impl CameraPage {
         let prefs = settings.value::<SavedCamera>().unwrap_or_default().prefs();
         *self.settings.lock().unwrap_or_else(PoisonError::into_inner) = settings;
         let backgrounds = Arc::clone(&self.vm.snapshot().backgrounds);
-        self.vm.publish(vm_for(prefs, backgrounds));
+        self.publish(vm_for(prefs, backgrounds));
         self.show();
+    }
+
+    /// What every call's camera follows; the core gives it to [`crate::CallShared`].
+    #[must_use]
+    pub const fn control(&self) -> &Arc<CameraEffectControl> {
+        &self.control
+    }
+
+    /// Publish `vm`, and have the camera follow the effect in it.
+    fn publish(&self, vm: CameraEffectVm) {
+        self.control.set(backdrop_for(&vm.in_effect));
+        self.vm.publish(vm);
     }
 
     /// See [`photon_api::camera_effects::CameraEffectsApi::camera_effects`].
@@ -328,7 +347,7 @@ impl CameraPage {
         drop(before);
         let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
         let saved = settings.set(&SavedCamera::from(&prefs));
-        self.vm.publish(vm_for(prefs, backgrounds));
+        self.publish(vm_for(prefs, backgrounds));
         self.show();
         saved
             .map(|_| ())
@@ -404,6 +423,29 @@ mod tests {
                 });
             assert_eq!(SavedCamera::from(&prefs).prefs(), prefs, "{effect:?}");
         }
+    }
+
+    #[test]
+    fn every_calls_camera_follows_the_effect_the_page_publishes() {
+        use elementium_platform::camera_effect::Backdrop;
+
+        let page = page();
+        assert_eq!(page.control().backdrop(), None, "off by default");
+        assert_eq!(
+            page.edit_camera_effect(CameraEffectEdit::Effect(CameraEffect::Blur(
+                BlurStrength::Strong
+            ))),
+            Ok(())
+        );
+        assert_eq!(
+            page.control().backdrop(),
+            Some(Backdrop::Blur { strong: true })
+        );
+        assert_eq!(
+            page.edit_camera_effect(CameraEffectEdit::Effect(CameraEffect::Off)),
+            Ok(())
+        );
+        assert_eq!(page.control().backdrop(), None);
     }
 
     #[test]

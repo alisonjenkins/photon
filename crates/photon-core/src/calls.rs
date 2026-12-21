@@ -28,6 +28,7 @@ use crate::call::remote::RemoteMedia;
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
 use crate::call::tiles::TileTrack;
+use crate::camera_effect::CameraEffectControl;
 use crate::events::Events;
 use crate::request_ui_wake;
 use crate::settings::sections::calls::CallsPage;
@@ -89,6 +90,8 @@ pub struct CallShared {
     pump: Mutex<FramePump>,
     /// The voice choices every call's microphone follows.
     voice: Arc<VoiceControl>,
+    /// The backdrop every call's camera follows.
+    camera_effects: Arc<CameraEffectControl>,
 }
 
 /// The open room's call watch, and its latest reading.
@@ -121,16 +124,18 @@ impl CallShared {
     /// A service whose sounds go nowhere, for a frontend with no core of its own.
     #[must_use]
     pub fn new() -> Self {
-        Self::with_events(Arc::default(), None, Arc::default())
+        Self::with_events(Arc::default(), None, Arc::default(), Arc::default())
     }
 
     /// A service that pushes the call's join and leave sounds to `events`, tells `page`
-    /// whether a call is held, and gives each call's microphone `voice` to follow.
+    /// whether a call is held, and gives each call's microphone `voice` to follow and its
+    /// camera `camera_effects`.
     #[must_use]
     pub(crate) fn with_events(
         events: Arc<Events>,
         page: Option<Arc<CallsPage>>,
         voice: Arc<VoiceControl>,
+        camera_effects: Arc<CameraEffectControl>,
     ) -> Self {
         Self {
             vm: Observable::new(CallVm::default(), request_ui_wake),
@@ -144,6 +149,7 @@ impl CallShared {
             obs: Mutex::new(None),
             pump: Mutex::default(),
             voice,
+            camera_effects,
         }
     }
 
@@ -152,6 +158,13 @@ impl CallShared {
     #[must_use]
     pub const fn voice(&self) -> &Arc<VoiceControl> {
         &self.voice
+    }
+
+    /// The backdrop each call's camera follows: the media pipeline is started with it, and
+    /// the Camera page sets it.
+    #[must_use]
+    pub const fn camera_effects(&self) -> &Arc<CameraEffectControl> {
+        &self.camera_effects
     }
 
     /// Watch who is in the call of the open room through `feed`. The first feed stays.

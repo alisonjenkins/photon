@@ -80,6 +80,7 @@ use elementium_types::scaled_dimensions;
 use elementium_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia, VideoPicture};
 
 use super::controls::{MediaTap, error_chain};
+use crate::camera_effect::{CameraEffectControl, CameraEffectRunner};
 use crate::voice::{VoiceControl, VoiceProcessor};
 
 /// Opus is fed 48 kHz mono, whatever the device runs at.
@@ -466,6 +467,8 @@ struct Shared {
     encoders: Arc<dyn CallEncoders>,
     /// The voice choices the microphone follows.
     voice: Arc<VoiceControl>,
+    /// The backdrop the camera follows.
+    camera_effects: Arc<CameraEffectControl>,
     writer: Mutex<Option<Arc<dyn MediaWriter>>>,
     audio: TrackCounters,
     video: TrackCounters,
@@ -632,6 +635,8 @@ struct VideoStage {
     keyframe_pending: bool,
     keyframe_asks: u64,
     keyframe_answers: u64,
+    /// The camera's background effect; `None` for the screen, which is sent as it is.
+    effect: Option<CameraEffectRunner>,
 }
 
 /// A picture as the encoder takes it.
@@ -737,6 +742,7 @@ impl VideoStage {
             keyframe_pending: false,
             keyframe_asks: 0,
             keyframe_answers: 0,
+            effect: None,
         }
     }
 
@@ -819,6 +825,13 @@ impl VideoStage {
         }
         let size = fit(self.profile.max_size, captured.0, captured.1);
         self.picture = None;
+        if self
+            .effect
+            .as_mut()
+            .is_some_and(CameraEffectRunner::refresh)
+        {
+            return self.push_with_effect(frame, captured, size, now, preview, out);
+        }
         let picture = match frame {
             VideoPicture::Mjpeg(jpeg) => return self.push_jpeg(jpeg, size, now, preview, out),
             VideoPicture::Rgba(frame) => {
@@ -855,6 +868,60 @@ impl VideoStage {
             out.failed = 1;
             return out;
         };
+        if !self.ensure_encoder(size) {
+            out.failed = 1;
+            return out;
+        }
+        self.picture = Some(Staged::Planar(picture));
+        self.encode_last(now, out)
+    }
+
+    /// A camera picture with a background effect on (spec 020 T073): always made pixels at
+    /// the size the track sends, whatever the camera gave, so the effect runs once on what
+    /// is sent; the self-view gets the same composited picture. A camera JPEG is decoded
+    /// here, so the GPU JPEG path is only taken with no effect.
+    fn push_with_effect(
+        &mut self,
+        frame: VideoPicture,
+        captured: (u32, u32),
+        size: (u32, u32),
+        now: Instant,
+        preview: Option<&FrameSlot>,
+        mut out: Encoded<(PlaintextMedia, bool)>,
+    ) -> Encoded<(PlaintextMedia, bool)> {
+        let picture = match frame {
+            VideoPicture::Mjpeg(jpeg) => decode_to_fit(&*self.encoders, &jpeg, size),
+            VideoPicture::Rgba(frame) => {
+                let wanted = usize::try_from(frame.width)
+                    .unwrap_or(usize::MAX)
+                    .saturating_mul(usize::try_from(frame.height).unwrap_or(usize::MAX))
+                    .saturating_mul(4);
+                (frame.data.len() >= wanted)
+                    .then(|| {
+                        self.encoders
+                            .rgba_to_i420(frame.width, frame.height, &frame.data)
+                    })
+                    .and_then(|converted| {
+                        if size == captured {
+                            Some(converted)
+                        } else {
+                            self.encoders.scale_i420(&converted, size.0, size.1)
+                        }
+                    })
+            }
+            VideoPicture::I420(frame) if size == captured => Some(frame),
+            VideoPicture::I420(frame) => self.encoders.scale_i420(&frame, size.0, size.1),
+        };
+        let Some(mut picture) = picture else {
+            out.failed = 1;
+            return out;
+        };
+        if let Some(effect) = self.effect.as_mut() {
+            effect.apply(&mut picture);
+        }
+        if let Some(preview) = preview {
+            preview.put(picture.clone());
+        }
         if !self.ensure_encoder(size) {
             out.failed = 1;
             return out;
@@ -1086,9 +1153,11 @@ fn run_video(
     profile: VideoProfile,
     counters: CountersOf,
     preview: Option<&FrameSlot>,
+    effects: Option<&Arc<CameraEffectControl>>,
 ) {
     let counters = counters(shared);
     let mut stage = VideoStage::new(profile, Arc::clone(&shared.encoders));
+    stage.effect = effects.map(|control| CameraEffectRunner::new(Arc::clone(control)));
     // The newest picture not yet given to the encoder: one that came while no transport was
     // bound is sent once one is, rather than lost until the screen next changes.
     let mut unsent: Option<VideoPicture> = None;
@@ -1231,9 +1300,25 @@ impl MediaPipeline {
         screen: Option<FrameSlot>,
         voice: Arc<VoiceControl>,
     ) -> std::io::Result<Self> {
+        Self::start_with_effects(encoders, camera, screen, voice, Arc::default())
+    }
+
+    /// [`Self::start_with_voice`], with the camera following `camera_effects`, which the
+    /// core shares between every call (see [`crate::CallShared::camera_effects`]).
+    ///
+    /// # Errors
+    /// As [`Self::start`].
+    pub fn start_with_effects(
+        encoders: Arc<dyn CallEncoders>,
+        camera: Option<FrameSlot>,
+        screen: Option<FrameSlot>,
+        voice: Arc<VoiceControl>,
+        camera_effects: Arc<CameraEffectControl>,
+    ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared {
             encoders,
             voice,
+            camera_effects,
             writer: Mutex::new(None),
             audio: TrackCounters::default(),
             video: TrackCounters::default(),
@@ -1277,6 +1362,7 @@ impl MediaPipeline {
                     CAMERA_VIDEO,
                     |s| &s.video,
                     camera.as_ref(),
+                    Some(&video_shared.camera_effects),
                 );
             }),
         )?);
@@ -1291,6 +1377,7 @@ impl MediaPipeline {
                     SCREEN_VIDEO,
                     |s| &s.screen,
                     screen_preview,
+                    None,
                 );
             }),
         )?);
@@ -2090,6 +2177,94 @@ mod tests {
         assert!(
             matches!(shown, Some(VideoPicture::I420(ref f)) if (f.width(), f.height()) == (1280, 720)),
             "{shown:?}"
+        );
+    }
+
+    /// Paints the whole luma plane one value: a stand-in for a background effect.
+    struct PaintLuma(u8);
+
+    impl elementium_platform::camera_effect::FrameEffect for PaintLuma {
+        fn apply(
+            &mut self,
+            frame: &mut I420Frame,
+        ) -> Result<(), elementium_platform::camera_effect::EffectError> {
+            frame.planes_mut().0.fill(self.0);
+            Ok(())
+        }
+    }
+
+    struct Painting;
+
+    impl elementium_platform::camera_effect::CameraEffectBackends for Painting {
+        fn effect(
+            &self,
+            _backdrop: &elementium_platform::camera_effect::Backdrop,
+        ) -> Result<
+            Box<dyn elementium_platform::camera_effect::FrameEffect>,
+            elementium_platform::camera_effect::EffectError,
+        > {
+            Ok(Box::new(PaintLuma(77)))
+        }
+    }
+
+    /// With a background effect on, a camera JPEG is decoded here even where the encoder
+    /// could take it compressed, the effect runs once, and the self-view shows the result.
+    #[test]
+    fn a_camera_effect_runs_before_the_encoder_and_the_self_view_shows_it() {
+        let _gate = bind_gate();
+        let effects = Arc::new(CameraEffectControl::default());
+        effects.set_backends(Arc::new(Painting));
+        effects.set(Some(elementium_platform::camera_effect::Backdrop::Blur {
+            strong: false,
+        }));
+        let preview = FrameSlot::default();
+        let pipeline = MediaPipeline::start_with_effects(
+            fake(),
+            Some(preview.clone()),
+            None,
+            Arc::default(),
+            effects,
+        )
+        .unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+        pipeline.bind(Some(writer));
+        pipeline.video_sink()(jpeg(64, 48).into());
+        assert!(wait_for_packets(&recorder, 1), "no first packet");
+        let shown = next_shown(&preview);
+        assert!(
+            matches!(shown, Some(VideoPicture::I420(ref f)) if f.y().iter().all(|&b| b == 77)),
+            "the self-view shows the composited picture: {shown:?}"
+        );
+    }
+
+    /// The screen never gets the camera's effect.
+    #[test]
+    fn the_screen_is_sent_without_the_camera_effect() {
+        let _gate = bind_gate();
+        let effects = Arc::new(CameraEffectControl::default());
+        effects.set_backends(Arc::new(Painting));
+        effects.set(Some(elementium_platform::camera_effect::Backdrop::Blur {
+            strong: true,
+        }));
+        let preview = FrameSlot::default();
+        let pipeline = MediaPipeline::start_with_effects(
+            fake(),
+            None,
+            Some(preview.clone()),
+            Arc::default(),
+            effects,
+        )
+        .unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+        pipeline.bind(Some(writer));
+        pipeline.screen_sink()(picture(320, 240).into());
+        assert!(wait_for_packets(&recorder, 1), "no first packet");
+        let shown = next_shown(&preview);
+        assert!(
+            matches!(shown, Some(VideoPicture::Rgba(_))),
+            "the screen's own picture: {shown:?}"
         );
     }
 

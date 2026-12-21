@@ -9,6 +9,7 @@ mod api;
 pub mod avatars;
 pub mod call;
 mod calls;
+pub mod camera_effect;
 pub mod camera_upstream;
 pub mod client_port;
 pub mod download_name;
@@ -153,6 +154,7 @@ impl<P> Core<P> {
             Arc::clone(&events),
             Some(Arc::clone(&calls_page)),
             Arc::clone(voice_page.control()),
+            Arc::clone(camera_page.control()),
         ));
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
