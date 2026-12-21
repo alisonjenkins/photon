@@ -19,6 +19,7 @@
 //! - **Subscriber**: SFU → Client. SFU creates SDP offers when remote tracks appear.
 
 pub mod room;
+mod roster;
 pub mod signaling;
 pub mod transport;
 pub mod video_router;

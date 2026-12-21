@@ -246,6 +246,14 @@ pub enum E2eeError {
     /// names the one participant whose key was tried and failed.
     #[error("no known participant key decrypted this frame ({participants_tried} tried)")]
     AllKeysFailed { participants_tried: usize },
+    /// No other participant holds any key at the index the frame was sent under.
+    ///
+    /// The sender's key has not reached us yet. That is the normal state for the first
+    /// frames after someone joins or rotates their key, because media through the SFU
+    /// outruns the to-device message carrying the key. Split from [`Self::AllKeysFailed`]
+    /// so the diagnostics do not report it as a wrong or stale key.
+    #[error("no participant holds a key at index {key_index} yet")]
+    NoKeyAtIndex { key_index: u8 },
 }
 
 /// A ring of encryption keys for a single participant.
@@ -1084,9 +1092,31 @@ impl E2eeContext {
             );
         }
 
+        let frame_index = peek_key_index(frame.as_bytes()).map(KeyIndex::new);
+        if let Some(index) = frame_index
+            && !self.a_remote_key_is_held_at(index, local_identity.as_ref())?
+        {
+            return Err(E2eeError::NoKeyAtIndex {
+                key_index: index.as_wire_byte(),
+            });
+        }
         Err(E2eeError::AllKeysFailed {
             participants_tried: participants.len(),
         })
+    }
+
+    /// Whether any participant other than `local` holds a key at `index`.
+    fn a_remote_key_is_held_at(
+        &self,
+        index: KeyIndex,
+        local: Option<&ParticipantId>,
+    ) -> Result<bool, E2eeError> {
+        let inner = self.lock_read()?;
+        Ok(inner
+            .key_manager
+            .participants
+            .iter()
+            .any(|(id, ring)| Some(id) != local && ring.get_cipher(index).is_some()))
     }
 
     /// Record the SFU's server-injected-frame marker.
@@ -1913,6 +1943,38 @@ mod tests {
             matches!(result, Err(E2eeError::AllKeysFailed { participants_tried: 1 })),
             "expected AllKeysFailed when every known participant's key fails, got {result:?}"
         );
+    }
+
+    /// The dogfood case: a peer rejoins under a new key at index 1 and its media arrives
+    /// before the key does. Only our own key and the peer's old index-0 key are held, so
+    /// the frame is waiting for a key, not under a wrong one.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_frame_under_an_index_nobody_holds_yet_is_a_missing_key() {
+        let sender = E2eeContext::new(E2eeOptions::default());
+        sender.set_local_identity("carol");
+        sender.set_key("carol", 0, b"carol-old-key-material-12345678");
+        sender.set_key("carol", 1, b"carol-new-key-material-12345678");
+        let encrypted = sender
+            .encrypt_frame(
+                &PlaintextMedia::from_encoder(b"frame".to_vec()),
+                MediaKind::Audio,
+            )
+            .expect("encrypt should succeed");
+
+        let receiver = E2eeContext::new(E2eeOptions::default());
+        receiver.set_local_identity("bob");
+        receiver.set_key("bob", 1, b"bob-own-key-material-1234567890");
+        receiver.set_key("carol", 0, b"carol-old-key-material-12345678");
+        let result = receiver.decrypt_frame_any(&encrypted, MediaKind::Audio);
+        assert!(
+            matches!(result, Err(E2eeError::NoKeyAtIndex { key_index: 1 })),
+            "expected NoKeyAtIndex while the peer's new key is on its way, got {result:?}"
+        );
+
+        receiver.set_key("carol", 1, b"carol-new-key-material-12345678");
+        let result = receiver.decrypt_frame_any(&encrypted, MediaKind::Audio);
+        assert!(matches!(result, Ok(Some(_))), "decrypts once the key lands: {result:?}");
     }
 
     #[test]

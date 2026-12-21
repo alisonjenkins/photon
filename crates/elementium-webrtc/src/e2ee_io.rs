@@ -8,7 +8,7 @@
 //! silently kept the bug. Living in one place means there's only one implementation to get
 //! right and keep right.
 
-use elementium_e2ee::{E2eeContext, MediaKind as E2eeMediaKind};
+use elementium_e2ee::{E2eeContext, E2eeError, MediaKind as E2eeMediaKind};
 
 use elementium_types::{PlaintextMedia, WireMedia};
 
@@ -395,7 +395,10 @@ pub(crate) fn maybe_decrypt_event(
                     None
                 }
                 Err(e) => {
-                    track.record_decrypt_failure(DecryptFailure::BadKey);
+                    track.record_decrypt_failure(match e {
+                        E2eeError::NoKeyAtIndex { .. } => DecryptFailure::NoKey,
+                        _ => DecryptFailure::BadKey,
+                    });
                     // Throttled: one real call produced hundreds of identical lines, which
                     // buries the events either side of it. The interesting fact was never
                     // the count but that it happened at all, and which key index the sender
@@ -720,6 +723,32 @@ mod tests {
         assert!(out.is_none());
         let s = diagnostics.inbound("3").snapshot();
         assert_eq!((s.frames_received, s.frames_decrypted), (1, 0));
+        assert_eq!(
+            (s.decrypt_failures_no_key, s.decrypt_failures_bad_key),
+            (1, 0)
+        );
+    }
+
+    /// Only our own key is held when the peer's first frames arrive: that is a key still on
+    /// its way, not a wrong one.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_frame_before_its_senders_key_arrives_is_a_no_key_failure() {
+        let sender = E2eeContext::new(E2eeOptions::default());
+        sender.set_local_identity("alice");
+        sender.set_key("alice", 0, b"test-key-material-1234567890abc");
+        let encrypted = sender
+            .encrypt_frame(&vp8_plaintext(), elementium_e2ee::MediaKind::VideoVp8)
+            .expect("encrypt");
+        let receiver = E2eeContext::new(E2eeOptions::default());
+        receiver.set_local_identity("bob");
+        receiver.set_key("bob", 0, b"bob-own-key-material-1234567890");
+        let diagnostics = PcDiagnostics::default();
+
+        let out = maybe_decrypt_event(video_frame("3", encrypted), Some(&receiver), &diagnostics);
+
+        assert!(out.is_none());
+        let s = diagnostics.inbound("3").snapshot();
         assert_eq!(
             (s.decrypt_failures_no_key, s.decrypt_failures_bad_key),
             (1, 0)

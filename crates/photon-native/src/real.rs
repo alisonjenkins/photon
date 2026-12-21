@@ -57,6 +57,7 @@ use photon_core::call::participants::SyncParticipants;
 use photon_core::call::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
 use photon_core::call::state::{CallError, ReconnectPolicy};
 use photon_core::client_port::ClientPort;
+use photon_core::voice::VoiceControl;
 use photon_core::CallShared;
 
 use crate::devices::{CallAudio, CallCamera, synthetic_requested};
@@ -64,6 +65,7 @@ use crate::native_encoders::NativeCallEncoders;
 use crate::screen;
 use crate::share::control::{AppShare, CallControls, ShareControlsExt};
 use crate::stream_share::{SpawnPump, StreamShares};
+use crate::voice::NativeVoiceBackends;
 use elementium_platform::VideoDecoderFactory;
 use elementium_platform::encoded_share::EncodedShareProvider;
 
@@ -150,7 +152,15 @@ impl CallBuilder for RealCallBuilder {
                 )
                 .await;
             };
-            let parts = assemble(account, &room_id, &service_url.livekit_service_url, streams);
+            let voice = Arc::clone(status.voice());
+            voice.set_backends(Arc::new(NativeVoiceBackends));
+            let parts = assemble(
+                account,
+                &room_id,
+                &service_url.livekit_service_url,
+                streams,
+                voice,
+            );
             let Some(parts) = parts else {
                 return fail_until_left(
                     room_id,
@@ -192,6 +202,7 @@ fn assemble(
     room_id: &str,
     livekit_service_url: &str,
     streams: Option<Arc<dyn EncodedShareProvider>>,
+    voice: Arc<VoiceControl>,
 ) -> Option<Parts> {
     let (incoming, feed_guard) = account.key_feed(room_id).into_parts();
     let members = account.member_watch(room_id);
@@ -261,10 +272,11 @@ fn assemble(
     // once converted rather than copying it on the way in.
     let camera_preview = FrameSlot::default();
     let screen_preview = FrameSlot::default();
-    let pipeline = match MediaPipeline::start_with_previews(
+    let pipeline = match MediaPipeline::start_with_voice(
         Arc::new(NativeCallEncoders),
         Some(camera_preview.clone()),
         Some(screen_preview.clone()),
+        voice,
     ) {
         Ok(pipeline) => Arc::new(pipeline),
         Err(error) => {
