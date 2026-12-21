@@ -148,6 +148,18 @@ fn a_muted_microphone_shows_a_badge_in_the_pill() {
 }
 
 #[test]
+fn a_person_sending_music_shows_a_music_badge_in_the_pill() {
+    let music = call_with(ParticipantRow {
+        user: alice(),
+        speaking: false,
+        microphone_muted: false,
+        music: true,
+    });
+    assert!(shows(&music, "Music"));
+    assert!(!shows(&area(&["alice"]), "Music"));
+}
+
+#[test]
 fn a_speaking_person_keeps_their_name_and_the_look_follows_the_setting() {
     let mut area = call_with(ParticipantRow {
         user: alice(),

@@ -36,6 +36,9 @@ const AVATAR_DISC: f32 = 72.0;
 
 /// The words on a mute badge.
 pub const MUTED_LABEL: &str = "Muted";
+/// The words on the badge of a person who sends music (spec 020 D6).
+pub const MUSIC_LABEL: &str = "Music";
+const MUSIC: Color = Color::from_rgb(0.75, 0.6, 0.95);
 
 /// One tile's pieces, as [`TileVm::draw`] hands them over.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -48,6 +51,7 @@ pub struct TileChrome {
     pub screen: bool,
     pub name: String,
     pub muted: bool,
+    pub music: bool,
     pub speaking: bool,
     pub avatar: bool,
     pub notice: Option<String>,
@@ -117,6 +121,9 @@ impl TileChrome {
                     .boxed(),
             );
         }
+        if self.music {
+            pill = pill.push(text(MUSIC_LABEL).size(11).color(MUSIC).boxed());
+        }
         container(pill)
             .padding([4, 10])
             .style(|_| container::Style {
@@ -162,6 +169,10 @@ impl TileParts for TileChrome {
 
     fn mute_badge(&mut self) {
         self.muted = true;
+    }
+
+    fn music_badge(&mut self) {
+        self.music = true;
     }
 
     fn speaking(&mut self) {
@@ -262,6 +273,7 @@ mod tests {
             kind,
             speaking: false,
             microphone_muted: false,
+            music: false,
             unsupported: None,
         }
     }
@@ -270,7 +282,7 @@ mod tests {
     fn a_quiet_camera_tile_has_a_name_and_nothing_else() {
         let chrome = TileChrome::of(&vm(TileKind::Camera));
         assert_eq!(chrome.label(), "alice");
-        assert!(!chrome.muted && !chrome.speaking && !chrome.avatar);
+        assert!(!chrome.muted && !chrome.music && !chrome.speaking && !chrome.avatar);
         assert_eq!(chrome.notice, None);
     }
 
@@ -279,12 +291,26 @@ mod tests {
         let chrome = TileChrome::of(&TileVm {
             speaking: true,
             microphone_muted: true,
+            music: true,
             unsupported: Some(Arc::from("no codec")),
             ..vm(TileKind::Avatar)
         });
-        assert!(chrome.muted && chrome.speaking && chrome.avatar);
+        assert!(chrome.muted && chrome.music && chrome.speaking && chrome.avatar);
         assert_eq!(chrome.notice.as_deref(), Some("no codec"));
         assert_eq!(chrome.user, "@alice:example.org");
+    }
+
+    #[test]
+    fn a_person_sending_music_wears_the_music_badge_and_others_do_not() {
+        let pill = |music: bool| {
+            TileChrome::of(&TileVm {
+                music,
+                ..vm(TileKind::Camera)
+            })
+            .into_view::<()>(SpeakingLook::Off, None, None)
+        };
+        assert!(iced_test::simulator(pill(true)).find(MUSIC_LABEL).is_ok());
+        assert!(iced_test::simulator(pill(false)).find(MUSIC_LABEL).is_err());
     }
 
     #[test]
