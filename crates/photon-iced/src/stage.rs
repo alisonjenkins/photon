@@ -257,10 +257,14 @@ impl Stage {
 
 /// What a popped-out screen's tile shows on the stage while the picture is in its own window.
 fn popped_out<'a>() -> Element<'a, StageMsg> {
-    container(text("Popped out into its own window"))
-        .center(Length::Fill)
-        .height(TILE_HEIGHT)
-        .style(container::bordered_box)
+    container(
+        text("Popped out into its own window")
+            .size(crate::look::size::SMALL)
+            .color(crate::look::TEXT_2),
+    )
+    .center(Length::Fill)
+    .height(TILE_HEIGHT)
+    .style(crate::look::island)
         .boxed()
 }
 

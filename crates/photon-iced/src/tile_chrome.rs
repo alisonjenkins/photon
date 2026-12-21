@@ -26,11 +26,13 @@ pub type Faces = HashMap<UserId, Shown>;
 
 /// The tile's height; the picture, the card and the chrome share it.
 pub const TILE_HEIGHT: f32 = 180.0;
-const ACCENT: Color = Color::from_rgb(0.35, 0.55, 0.95);
-const LIVE: Color = Color::from_rgb(0.30, 0.78, 0.45);
-const PILL_BACKDROP: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.6);
-const CARD_BACKDROP: Color = Color::from_rgb(0.13, 0.14, 0.17);
-const EDGE: f32 = 3.0;
+const ACCENT: Color = crate::look::ACCENT;
+const LIVE: Color = crate::look::LIVE;
+const PILL_BACKDROP: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
+const CARD_BACKDROP: Color = Color::from_rgb(0.075, 0.09, 0.14);
+const EDGE: f32 = 2.0;
+/// A tile's corner radius, as a card's.
+const TILE_RADIUS: f32 = crate::look::radius::CARD;
 const GLOW_RADIUS: f32 = 12.0;
 const AVATAR_DISC: f32 = 72.0;
 
@@ -110,22 +112,22 @@ impl TileChrome {
     }
 
     fn pill<'a, M: 'a>(&self) -> Element<'a, M> {
-        let mut pill = row![dot(self.speaking), text(self.label()).size(13)]
+        let mut pill = row![dot(self.speaking), text(self.label()).size(crate::look::size::SMALL)]
             .spacing(6)
             .align_y(iced::Alignment::Center);
         if self.muted {
             pill = pill.push(
                 text(MUTED_LABEL)
-                    .size(11)
+                    .size(crate::look::size::CAPTION)
                     .color(Color::from_rgb(0.95, 0.5, 0.5))
                     .boxed(),
             );
         }
         if self.music {
-            pill = pill.push(text(MUSIC_LABEL).size(11).color(MUSIC).boxed());
+            pill = pill.push(text(MUSIC_LABEL).size(crate::look::size::CAPTION).color(MUSIC).boxed());
         }
         container(pill)
-            .padding([4, 10])
+            .padding([3, 9])
             .style(|_| container::Style {
                 background: Some(Background::Color(PILL_BACKDROP)),
                 text_color: Some(Color::WHITE),
@@ -205,6 +207,7 @@ fn backdrop<'a>() -> container::Container<'a, Space> {
 fn card_style(_: &iced::Theme) -> container::Style {
     container::Style {
         background: Some(Background::Color(CARD_BACKDROP)),
+        border: Border::default().rounded(TILE_RADIUS),
         ..container::Style::default()
     }
 }
@@ -240,12 +243,20 @@ fn notice_view<'a, M: 'a>(notice: String) -> Element<'a, M> {
 }
 
 fn edge_style(lit: bool, glow: bool) -> container::Style {
-    let mut style = container::Style::default();
+    // A quiet tile keeps a hairline edge, as a card does; a speaker's is the accent.
+    let mut style = container::Style {
+        border: Border {
+            color: crate::look::color(photon_api::style::LINE_2),
+            width: 1.0,
+            radius: TILE_RADIUS.into(),
+        },
+        ..container::Style::default()
+    };
     if lit {
         style.border = Border {
             color: ACCENT,
             width: EDGE,
-            radius: 4.0.into(),
+            radius: TILE_RADIUS.into(),
         };
     }
     if glow {
@@ -354,6 +365,10 @@ mod tests {
         assert!(style(SpeakingLook::Glow).border.width > 0.0);
         assert!(style(SpeakingLook::Edge).border.width > 0.0);
         assert_eq!(style(SpeakingLook::Edge).shadow, Shadow::default());
-        assert_eq!(style(SpeakingLook::Off).border, Border::default());
+        // Off, the tile keeps only its hairline edge.
+        let quiet = style(SpeakingLook::Off);
+        assert!((quiet.border.width - 1.0).abs() < f32::EPSILON);
+        assert_ne!(quiet.border.color, ACCENT);
+        assert_eq!(quiet.shadow, Shadow::default());
     }
 }
