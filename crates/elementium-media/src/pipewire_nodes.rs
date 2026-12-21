@@ -317,34 +317,16 @@ pub fn list_audio_sources() -> Result<Vec<PipewireAudioSource>, PipewireError> {
         .register();
 
     // Fallback bound only: the syncs below normally end the wait well before it fires.
-    let timed_out = Rc::new(Cell::new(false));
-    let timer_flag = Rc::clone(&timed_out);
-    let timer_loop = mainloop.clone();
-    let timer = mainloop.loop_().add_timer(move |_| {
-        timer_flag.set(true);
-        timer_loop.quit();
-    });
-    if let Err(e) = timer
-        .update_timer(Some(AUDIO_ENUMERATION_DEADLINE), None)
-        .into_result()
-    {
-        // Without the timer a lost sync reply would hang the mainloop forever; logged rather
-        // than propagated because the syncs still end the wait on a healthy daemon.
-        tracing::error!(
-            error = %e,
-            "failed to arm the enumeration deadline timer; this call may hang instead of \
-             returning"
-        );
-    }
+    let (_timer, timed_out) = arm_deadline(&mainloop, AUDIO_ENUMERATION_DEADLINE);
 
     // Round trip 1: once it is answered every existing global has been announced, so the
     // node globals are known and can be bound.
-    run_until_synced(&mainloop, &core, &timed_out)?;
+    run_until_synced(&mainloop, &core, &timed_out, "audio")?;
 
     // Round trip 2: node info props (`application.process.id`, `media.name`) only arrive as
     // events on a bound node proxy, so wait for those after binding.
     let bound = bind_audio_nodes(&registry, &globals);
-    run_until_synced(&mainloop, &core, &timed_out)?;
+    run_until_synced(&mainloop, &core, &timed_out, "audio")?;
     drop(bound);
 
     let sources = globals.borrow().assemble();
@@ -431,15 +413,42 @@ fn dict_to_props(dict: &pipewire::spa::utils::dict::DictRef) -> Props {
         .collect()
 }
 
+/// Quit `mainloop` once `deadline` has passed, and say so through the returned flag.
+///
+/// The timer must stay alive for as long as the deadline should hold.
+fn arm_deadline(
+    mainloop: &pipewire::main_loop::MainLoopRc,
+    deadline: Duration,
+) -> (pipewire::loop_::TimerSource<'_>, Rc<Cell<bool>>) {
+    let timed_out = Rc::new(Cell::new(false));
+    let timer_flag = Rc::clone(&timed_out);
+    let timer_loop = mainloop.clone();
+    let timer = mainloop.loop_().add_timer(move |_| {
+        timer_flag.set(true);
+        timer_loop.quit();
+    });
+    if let Err(e) = timer.update_timer(Some(deadline), None).into_result() {
+        // Without the timer a lost sync reply would hang the mainloop forever; logged rather
+        // than propagated because the syncs still end the wait on a healthy daemon.
+        tracing::error!(
+            error = %e,
+            "failed to arm the enumeration deadline timer; this call may hang instead of \
+             returning"
+        );
+    }
+    (timer, timed_out)
+}
+
 /// Send a core sync and run the mainloop until its reply (or the deadline) arrives.
 fn run_until_synced(
     mainloop: &pipewire::main_loop::MainLoopRc,
     core: &pipewire::core::CoreRc,
     timed_out: &Rc<Cell<bool>>,
+    kind: &'static str,
 ) -> Result<(), PipewireError> {
     let pending = core.sync(0).map_err(|e| {
-        tracing::error!(error = %e, "PipeWire core sync failed");
-        PipewireError::Enumerate { kind: "audio" }
+        tracing::error!(error = %e, kind, "PipeWire core sync failed");
+        PipewireError::Enumerate { kind }
     })?;
     let done = Rc::new(Cell::new(false));
     let done_flag = Rc::clone(&done);
@@ -548,9 +557,252 @@ fn audio_source_from_props(
     })
 }
 
+/// Upper bound on reading a node's formats if the sync reply never comes.
+const FORMAT_ENUMERATION_DEADLINE: Duration = Duration::from_secs(1);
+
+/// The frame sizes a video node offers, from its `EnumFormat` params.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SizeOffer {
+    /// Only these sizes; empty when none could be read.
+    Fixed(Vec<libspa::utils::Rectangle>),
+    /// At least one format takes a range of sizes.
+    Any,
+}
+
+impl SizeOffer {
+    fn merge(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Any, _) | (_, Self::Any) => Self::Any,
+            (Self::Fixed(mut a), Self::Fixed(b)) => {
+                for size in b {
+                    if !a.contains(&size) {
+                        a.push(size);
+                    }
+                }
+                Self::Fixed(a)
+            }
+        }
+    }
+
+    /// The size to ask this node for, when `target` is what the caller wants.
+    ///
+    /// `target` itself unless the node lists fixed sizes without it. A node can sit behind a
+    /// converter that claims any size, but the converter cannot scale, so a size the device
+    /// does not produce fails the link with "error set output format: -22" instead of
+    /// negotiating something else. Then: the smallest offered size that covers `target`, or
+    /// failing that the largest.
+    #[must_use]
+    pub fn size_to_ask_for(&self, target: libspa::utils::Rectangle) -> libspa::utils::Rectangle {
+        let Self::Fixed(sizes) = self else {
+            return target;
+        };
+        if sizes.is_empty() || sizes.contains(&target) {
+            return target;
+        }
+        let area =
+            |r: &libspa::utils::Rectangle| u64::from(r.width).saturating_mul(u64::from(r.height));
+        sizes
+            .iter()
+            .filter(|r| r.width >= target.width && r.height >= target.height)
+            .min_by_key(|r| area(r))
+            .or_else(|| sizes.iter().max_by_key(|r| area(r)))
+            .copied()
+            .unwrap_or(target)
+    }
+}
+
+/// The sizes one `EnumFormat` param offers.
+fn size_offer_of_format(format: &libspa::pod::Value) -> SizeOffer {
+    use libspa::pod::{ChoiceValue, Value};
+    use libspa::utils::{Choice, ChoiceEnum};
+    let Value::Object(obj) = format else {
+        return SizeOffer::Fixed(Vec::new());
+    };
+    let size = obj
+        .properties
+        .iter()
+        .find(|p| p.key == libspa::param::format::FormatProperties::VideoSize.as_raw());
+    match size.map(|p| &p.value) {
+        Some(Value::Rectangle(r)) => SizeOffer::Fixed(vec![*r]),
+        Some(Value::Choice(ChoiceValue::Rectangle(Choice(_, choice)))) => match choice {
+            ChoiceEnum::None(r) => SizeOffer::Fixed(vec![*r]),
+            ChoiceEnum::Enum {
+                default,
+                alternatives,
+            } => {
+                let mut sizes = vec![*default];
+                sizes.extend(alternatives.iter().filter(|r| *r != default));
+                SizeOffer::Fixed(sizes)
+            }
+            _ => SizeOffer::Any,
+        },
+        _ => SizeOffer::Fixed(Vec::new()),
+    }
+}
+
+/// Read the frame sizes video node `node_id` offers.
+///
+/// # Errors
+///
+/// Returns [`PipewireError`] if the daemon cannot be reached, the node cannot be bound, or
+/// its formats do not arrive before the deadline.
+pub fn offered_video_sizes(node_id: u32) -> Result<SizeOffer, PipewireError> {
+    const KIND: &str = "video formats";
+    pipewire::init();
+
+    let mainloop = pipewire::main_loop::MainLoopRc::new(None).map_err(PipewireError::Init)?;
+    let context =
+        pipewire::context::ContextRc::new(&mainloop, None).map_err(PipewireError::Init)?;
+    let core = context.connect_rc(None).map_err(PipewireError::Connect)?;
+    let registry = core.get_registry_rc().map_err(PipewireError::Connect)?;
+    let (_timer, timed_out) = arm_deadline(&mainloop, FORMAT_ENUMERATION_DEADLINE);
+
+    let global = pipewire::registry::GlobalObject::<&pipewire::spa::utils::dict::DictRef> {
+        id: node_id,
+        permissions: pipewire::permissions::PermissionFlags::empty(),
+        type_: pipewire::types::ObjectType::Node,
+        version: 0, // unused: `bind` takes the client version from `type_`
+        props: None,
+    };
+    let node = registry
+        .bind::<pipewire::node::Node, _>(&global)
+        .map_err(|e| {
+            tracing::warn!(node_id, error = %e, "failed to bind PipeWire node");
+            PipewireError::Enumerate { kind: KIND }
+        })?;
+    let offer = Rc::new(RefCell::new(SizeOffer::Fixed(Vec::new())));
+    let sink = Rc::clone(&offer);
+    let _listener = node
+        .add_listener_local()
+        .param(move |_, _, _, _, pod| {
+            let Some(pod) = pod else { return };
+            let Ok((_, format)) =
+                libspa::pod::deserialize::PodDeserializer::deserialize_any_from(pod.as_bytes())
+            else {
+                return;
+            };
+            let merged = sink
+                .replace(SizeOffer::Any)
+                .merge(size_offer_of_format(&format));
+            sink.replace(merged);
+        })
+        .register();
+    node.enum_params(0, Some(libspa::param::ParamType::EnumFormat), 0, u32::MAX);
+    run_until_synced(&mainloop, &core, &timed_out, KIND)?;
+    if timed_out.get() {
+        return Err(PipewireError::Enumerate { kind: KIND });
+    }
+    Ok(offer.replace(SizeOffer::Any))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{AudioSourceClass, is_video_source_class};
+    use super::{AudioSourceClass, SizeOffer, is_video_source_class, size_offer_of_format};
+
+    fn rect(width: u32, height: u32) -> libspa::utils::Rectangle {
+        libspa::utils::Rectangle { width, height }
+    }
+
+    /// The failure seen on a 1080p-only loopback camera: 1280x720 was asked for and the
+    /// link failed. The node's own size has to be asked for instead.
+    #[test]
+    fn a_size_the_node_does_not_list_becomes_one_it_does() {
+        let offer = SizeOffer::Fixed(vec![rect(1920, 1080)]);
+        assert_eq!(offer.size_to_ask_for(rect(1280, 720)), rect(1920, 1080));
+    }
+
+    #[test]
+    fn a_listed_size_is_asked_for_as_it_is() {
+        let offer = SizeOffer::Fixed(vec![rect(640, 480), rect(1280, 720), rect(1920, 1080)]);
+        assert_eq!(offer.size_to_ask_for(rect(1280, 720)), rect(1280, 720));
+    }
+
+    #[test]
+    fn the_smallest_size_covering_the_target_wins() {
+        let offer = SizeOffer::Fixed(vec![rect(3840, 2160), rect(640, 480), rect(1920, 1080)]);
+        assert_eq!(offer.size_to_ask_for(rect(1280, 720)), rect(1920, 1080));
+    }
+
+    #[test]
+    fn with_nothing_big_enough_the_largest_wins() {
+        let offer = SizeOffer::Fixed(vec![rect(320, 240), rect(640, 480)]);
+        assert_eq!(offer.size_to_ask_for(rect(1280, 720)), rect(640, 480));
+    }
+
+    #[test]
+    fn a_range_or_an_unread_node_keeps_the_target() {
+        assert_eq!(
+            SizeOffer::Any.size_to_ask_for(rect(1280, 720)),
+            rect(1280, 720)
+        );
+        assert_eq!(
+            SizeOffer::Fixed(Vec::new()).size_to_ask_for(rect(1280, 720)),
+            rect(1280, 720)
+        );
+    }
+
+    fn format_with_size(value: libspa::pod::Value) -> libspa::pod::Value {
+        libspa::pod::Value::Object(libspa::pod::Object {
+            type_: libspa::utils::SpaTypes::ObjectParamFormat.as_raw(),
+            id: libspa::param::ParamType::EnumFormat.as_raw(),
+            properties: vec![libspa::pod::Property {
+                key: libspa::param::format::FormatProperties::VideoSize.as_raw(),
+                flags: libspa::pod::PropertyFlags::empty(),
+                value,
+            }],
+        })
+    }
+
+    fn size_choice(
+        choice: libspa::utils::ChoiceEnum<libspa::utils::Rectangle>,
+    ) -> libspa::pod::Value {
+        libspa::pod::Value::Choice(libspa::pod::ChoiceValue::Rectangle(libspa::utils::Choice(
+            libspa::utils::ChoiceFlags::empty(),
+            choice,
+        )))
+    }
+
+    #[test]
+    fn reads_fixed_listed_and_ranged_sizes() {
+        use libspa::utils::ChoiceEnum;
+        assert_eq!(
+            size_offer_of_format(&format_with_size(libspa::pod::Value::Rectangle(rect(
+                1920, 1080
+            )))),
+            SizeOffer::Fixed(vec![rect(1920, 1080)])
+        );
+        assert_eq!(
+            size_offer_of_format(&format_with_size(size_choice(ChoiceEnum::None(rect(
+                1920, 1080
+            ))))),
+            SizeOffer::Fixed(vec![rect(1920, 1080)])
+        );
+        assert_eq!(
+            size_offer_of_format(&format_with_size(size_choice(ChoiceEnum::Enum {
+                default: rect(1280, 720),
+                alternatives: vec![rect(1280, 720), rect(640, 480)],
+            }))),
+            SizeOffer::Fixed(vec![rect(1280, 720), rect(640, 480)])
+        );
+        assert_eq!(
+            size_offer_of_format(&format_with_size(size_choice(ChoiceEnum::Range {
+                default: rect(1280, 720),
+                min: rect(160, 120),
+                max: rect(4096, 4096),
+            }))),
+            SizeOffer::Any
+        );
+    }
+
+    #[test]
+    fn a_range_anywhere_makes_every_size_possible() {
+        let fixed = SizeOffer::Fixed(vec![rect(1920, 1080)]);
+        assert_eq!(fixed.clone().merge(SizeOffer::Any), SizeOffer::Any);
+        assert_eq!(
+            fixed.merge(SizeOffer::Fixed(vec![rect(1920, 1080), rect(1280, 720)])),
+            SizeOffer::Fixed(vec![rect(1920, 1080), rect(1280, 720)])
+        );
+    }
 
     #[test]
     fn recognises_camera_and_virtual_video_sources() {
@@ -681,7 +933,11 @@ mod audio_props_tests {
         globals.nodes.push((9, stream_global()));
         globals.nodes.push((10, stream_global()));
         globals.running.insert(10);
-        let running: Vec<_> = globals.assemble().iter().map(|s| (s.node_id, s.running)).collect();
+        let running: Vec<_> = globals
+            .assemble()
+            .iter()
+            .map(|s| (s.node_id, s.running))
+            .collect();
         assert_eq!(running, [(9, false), (10, true)]);
     }
 
@@ -695,10 +951,18 @@ mod audio_props_tests {
     fn a_virtual_node_or_a_filter_half_is_a_virtual_output() {
         let mut g = stream_global();
         g.insert("node.virtual".to_owned(), "true".to_owned());
-        assert!(audio_source_from_props(9, &g, None, None).unwrap().virtual_output);
+        assert!(
+            audio_source_from_props(9, &g, None, None)
+                .unwrap()
+                .virtual_output
+        );
         let mut g = stream_global();
         g.insert("node.link-group".to_owned(), "filter-chain-1-2".to_owned());
-        assert!(audio_source_from_props(9, &g, None, None).unwrap().virtual_output);
+        assert!(
+            audio_source_from_props(9, &g, None, None)
+                .unwrap()
+                .virtual_output
+        );
     }
 
     #[test]

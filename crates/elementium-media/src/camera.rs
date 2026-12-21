@@ -14,7 +14,9 @@ use crate::device_holders::{DeviceHolder, holders_of};
 use crate::pipewire_capture::{
     CaptureRequest, DEFAULT_CAPTURE_FPS, DEFAULT_CAPTURE_SIZE, PipewireCapturer, SourceProfile,
 };
-use crate::pipewire_nodes::{PipewireError, PipewireVideoSource, list_video_sources};
+use crate::pipewire_nodes::{
+    PipewireError, PipewireVideoSource, list_video_sources, offered_video_sizes,
+};
 
 /// How long a camera thread may take to open its node before the start is reported as failed.
 const START_TIMEOUT: Duration = Duration::from_secs(5);
@@ -94,6 +96,28 @@ fn first_frame(
     None
 }
 
+/// The size to ask camera `node_id` for: the default, unless the node cannot produce it.
+fn camera_size_for(node_id: u32) -> libspa::utils::Rectangle {
+    match offered_video_sizes(node_id) {
+        Ok(offer) => {
+            let size = offer.size_to_ask_for(DEFAULT_CAPTURE_SIZE);
+            if size != DEFAULT_CAPTURE_SIZE {
+                tracing::info!(
+                    node_id,
+                    width = size.width,
+                    height = size.height,
+                    "camera does not offer the default size; asking for one it does"
+                );
+            }
+            size
+        }
+        Err(error) => {
+            tracing::warn!(node_id, %error, "could not read the camera's sizes; asking for the default");
+            DEFAULT_CAPTURE_SIZE
+        }
+    }
+}
+
 /// Open the first of `candidates` that delivers a frame, on its own thread, and pump its
 /// frames into `sink` until the handle stops.
 ///
@@ -127,11 +151,12 @@ fn start_camera_thread(
                 // there to the encoder without it ever being pixels in ordinary memory, and
                 // the call decodes it on the CPU only when it cannot (see
                 // `CapturedFrame::into_picture`).
+                let target_size = camera_size_for(node_id);
                 let capturer = match PipewireCapturer::start_with(
                     node_id,
                     CaptureRequest {
                         target_fps: DEFAULT_CAPTURE_FPS,
-                        target_size: DEFAULT_CAPTURE_SIZE,
+                        target_size,
                         target: elementium_codec::EncodeTarget::software(),
                         profile: SourceProfile::Camera,
                         deliver_mjpeg: true,
