@@ -310,6 +310,37 @@
           installPhaseCommand = "mkdir -p $out";
         });
 
+        # `just web-check` as a crane check: the browser build (cfg wasm32) clippy, on the
+        # home runner's warm store instead of the hosted `light` job. With this in `full ci`
+        # the merge train no longer waits ~23 minutes for `light`, and main pushes get the
+        # wasm check too. Its compiled dependencies are their own derivation (another
+        # target), pinned with the native ones in `ciWarmRoots`.
+        ciWebArgs = ciArgs // {
+          pname = "elementium-ci-web";
+          CARGO_BUILD_TARGET = "wasm32-unknown-unknown";
+          cargoExtraArgs = "--locked";
+          # Nothing to test for the browser target here; the deps build only compiles.
+          doCheck = false;
+        };
+        # Two cargo runs, as `just web-check` does, never one with both packages: one run
+        # unifies their features, and photon-bevy's wgpu features make wgpu demand
+        # `Sync` window handles on wasm, which iced_wgpu's do not give (E0277). Each run
+        # keeps its own fingerprints in the one target dir, so both share the deps.
+        webPackages = [ "-p photon-bevy" "-p photon-iced --features web" ];
+        webCargo = cmd: tail: pkgs.lib.concatMapStringsSep "\n" (pkg: "cargoWithProfile ${cmd} --locked ${pkg} ${tail}") webPackages;
+        ciWebDeps = craneLib.buildDepsOnly (ciWebArgs // {
+          dummySrc = dummySrcWithVendor craneLib;
+          buildPhaseCargoCommand = webCargo "check" "";
+        });
+        # mkCargoDerivation, not cargoClippy: cargoClippy sets its own one-run command.
+        ciWebClippy = craneLib.mkCargoDerivation (ciWebArgs // {
+          cargoArtifacts = ciWebDeps;
+          pnameSuffix = "-clippy";
+          installPhaseCommand = "mkdir -p $out";
+          buildPhaseCargoCommand = webCargo "clippy" "-- -D warnings -A clippy::future_not_send -A clippy::arc_with_non_send_sync";
+          doInstallCargoArtifacts = false;
+        });
+
       in {
         devShells.default = mkDevShell { toolchain = rustToolchain; };
 
@@ -318,12 +349,14 @@
           smoke = ciSmoke;
           contracts = ciContracts;
           view-contract = ciViewContract;
+          web-clippy = ciWebClippy;
         };
 
         # Pinned by CI under the host's gcroots so its auto-GC keeps the compiled
         # dependencies and the dev shell between ephemeral runners.
         packages.ciWarmRoots = pkgs.linkFarm "elementium-ci-warm-roots" [
           { name = "deps"; path = ciDeps; }
+          { name = "web-deps"; path = ciWebDeps; }
           { name = "devshell"; path = self.devShells.${system}.default.inputDerivation; }
         ];
 

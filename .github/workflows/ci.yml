@@ -2,7 +2,11 @@ name: ci
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    # No `labeled`: these checks depend only on the commit, which already passed
+    # them when it was pushed. Labelling a PR queue:ready used to re-run `light`
+    # (about 22 minutes) on the same commit, and the merge train waited for it.
+    # `full ci`, the one job a label starts, lives in full-ci.yml.
+    types: [opened, synchronize, reopened]
   push:
     branches: [main]
 
@@ -10,10 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  # A `labeled` event for any label but queue:ready gets a group of its own, so
-  # adding queue:hold (say) never cancels a full run already under way.
-  group: >-
-    ci-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'queue:ready' && format('-{0}', github.run_id) || '' }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -23,7 +24,10 @@ jobs:
   light:
     name: light (boundaries + clippy)
     runs-on: ubuntu-26.04
-    if: github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'queue:ready')
+    # Not on the merge train's PR: `full ci` builds the same clippy, native and
+    # wasm32 (flake checks clippy and web-clippy), on the home runner's warm store
+    # in a few minutes, where this job took ~23 and held every train back.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref != 'queue/train'
     timeout-minutes: 90
     steps:
       - name: Free disk space
@@ -56,7 +60,8 @@ jobs:
         run: nix develop --command bash -c 'just check-crate-boundaries && just lint'
       # The browser build compiles different code (cfg wasm32), and the Pages
       # workflow only builds it on PRs that touch web files, so a break in shared
-      # code reached main unseen. Checking it here gates every PR and the train.
+      # code reached main unseen. Checking it here gates every PR; `full ci`'s
+      # web-clippy covers the train and main.
       - name: browser (wasm32) clippy
         env:
           CARGO_BUILD_JOBS: "4"
@@ -70,7 +75,6 @@ jobs:
   deny:
     name: deny (advisories, licences, bans, sources)
     runs-on: ubuntu-26.04
-    if: github.event_name == 'push' || github.event.action != 'labeled' || github.event.label.name == 'queue:ready'
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -81,50 +85,3 @@ jobs:
         with:
           tool: cargo-deny
       - run: cargo deny --locked check
-
-  # `just ci`, the same command as locally. The merge queue lands a PR only once
-  # this job has passed on its head, so a skipped run never counts.
-  ci:
-    name: full ci
-    # Self-hosted home nix builder (ARC scale set in alisonjenkins/home-cluster,
-    # host nix-daemon + warm store). Photon is public, so fork-PR code must
-    # never reach it: the repo's fork-PR approval gate is the primary control
-    # and this `if:` is the backstop. A fork PR's change lands through a
-    # same-repo branch instead.
-    runs-on: photon-nix-builder-amd64
-    # Full CI uses a home runner only for pushes to main, for the merge train's
-    # PR (head branch queue/train), and for same-repo PRs labelled
-    # `queue:ready` by the old merge queue. Fork PRs never get here, whatever
-    # their labels or branch names.
-    if: >-
-      github.event_name == 'push' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-       (github.event.pull_request.head.ref == 'queue/train' ||
-        (contains(github.event.pull_request.labels.*.name, 'queue:ready') &&
-         (github.event.action != 'labeled' || github.event.label.name == 'queue:ready'))))
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v7
-
-      # Builds through the host's nix-daemon (mounted socket + RO store), so the
-      # dev shell comes from the warm host store instead of a fresh install.
-      - uses: alisonjenkins/setup-host-nix@v1.0.1
-        with:
-          max-jobs: 2
-          cores: 16
-
-      # The host daemon's auto-GC deletes store paths nothing roots. Root the
-      # compiled dependencies and the dev shell in the host's gcroots drop box
-      # (the host daemon sees it; a root under the pod's $TMP dangles), so the
-      # next ephemeral runner reuses them instead of rebuilding all of crates.io.
-      - name: Pin compiled deps and the dev shell against auto-GC
-        run: nix build .#ciWarmRoots --out-link /nix/var/nix/gcroots/gha/photon-ci-warm-roots || echo "::warning::could not pin compiled deps"
-
-      - name: crate boundaries
-        run: nix develop --command just check-crate-boundaries
-
-      # `just lint`, `just smoke` and `just contracts` as crane checks (flake.nix `checks`), built
-      # by the host daemon in parallel on one cached `cargoArtifacts`. Only the
-      # workspace crates recompile; nothing compiles inside this pod.
-      - name: clippy + smoke + contracts + view contract (nix)
-        run: nix build -L --no-link .#checks.x86_64-linux.clippy .#checks.x86_64-linux.smoke .#checks.x86_64-linux.contracts .#checks.x86_64-linux.view-contract

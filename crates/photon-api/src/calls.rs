@@ -9,6 +9,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::frames::FrameSink;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm};
 use crate::{Millis, Observable, RoomId, UserId, Volume};
@@ -374,6 +375,11 @@ pub trait CallApi: Sized {
     /// input; `None` when nothing is due. Starting a watch party counts as input, so its
     /// controls show for a while first.
     fn watch_activity(&self, watching: bool, input: bool, now: Millis) -> Option<Millis>;
+
+    /// Hand each video track's newest waiting frame to `sink`, and clear the tiles of tracks
+    /// that left. A new frame wakes the UI, so a frontend calls this each time it wakes; with
+    /// no call it does nothing.
+    fn show_frames(&self, sink: &mut impl FrameSink);
 }
 
 #[cfg(test)]

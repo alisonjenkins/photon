@@ -246,28 +246,33 @@ fn draw_centre_with(
 }
 
 #[test]
-fn before_iced_connects_its_device_gpu_frames_are_refused_and_handed_back() {
+fn a_gpu_frame_before_iced_connects_its_device_is_dropped_and_the_next_one_imported() {
+    let Some(gpu) = device() else {
+        eprintln!("skipping: no Vulkan device with DMA-BUF import on the decoder's GPU");
+        return;
+    };
     let mut frames = VideoFrames::default();
     let slot = FrameSlot::default();
-    let mut refused = 0;
-    let ran = decode(LUMA, 1, |frame| {
-        let shown = show_frame(&mut frames, &camera(), &slot, frame);
-        assert_eq!(
-            shown,
-            Err(Rejected::GpuRefused(GpuRefusal::NotOnThisPlatform))
-        );
-        refused += 1;
+    let mut shown = Vec::new();
+    let ran = decode(LUMA, 2, |frame| {
+        if shown.len() == 1 {
+            connect_like_the_call_area(&gpu, &frames);
+        }
+        assert!(matches!(frame, SlotFrame::Gpu(_)), "a frame was read back");
+        shown.push(show_frame(&mut frames, &camera(), &slot, frame));
     });
     if ran.is_none() {
         return;
     }
-    assert_eq!(refused, 1);
-    assert!(
-        !slot.takes_gpu_frames(),
-        "the core sends this track pictures now"
+    assert_eq!(
+        shown,
+        [Err(Rejected::GpuRefused(GpuRefusal::NotReady)), Ok(())]
     );
-    assert!(frames.picture(&camera()).is_none());
-    assert!(!frames.gpu().is_connected());
+    assert!(slot.takes_gpu_frames(), "the track stays on the GPU");
+    let counts = slot.frame_counts();
+    assert_eq!((counts.imported_gpu, counts.cpu_copied), (1, 0));
+    let picture = frames.picture(&camera()).expect("the second frame is kept");
+    assert_eq!(picture.format, PictureFormat::Gpu);
 }
 
 #[test]

@@ -528,8 +528,15 @@ impl Frontend for IcedFrontend {
             UserAction::StartDm => control("room_list.start_chat"),
             UserAction::AcceptInvite => control("invite.accept"),
             UserAction::DeclineInvite => control("invite.decline"),
-            // Typing and Enter, both in the composer's field.
-            UserAction::EditDraft | UserAction::Send => control("composer.field"),
+            // Typing and Enter in the composer's field, and Ctrl+V there with a picture on
+            // the clipboard.
+            UserAction::EditDraft | UserAction::Send | UserAction::PastePicture => {
+                control("composer.field")
+            }
+            // A row of the @mention list that opens above the composer on `@`.
+            UserAction::PickMention => control("composer.mention"),
+            // The composer's Attach button, or Ctrl+Shift+U in its field.
+            UserAction::AttachFile => control("composer.attach"),
             // A reaction chip, or a quick reaction in the message's action bar.
             UserAction::React => control("timeline.react"),
             // Reply in the message's action bar.
@@ -544,6 +551,10 @@ impl Frontend for IcedFrontend {
             UserAction::LoadOlder => control("timeline.load_older"),
             // Copy link in the message's action bar.
             UserAction::CopyPermalink => control("timeline.copy_link"),
+            // Save in the action bar of a message with a picture or file.
+            UserAction::SaveFile => control("timeline.save_file"),
+            // A message's picture, which opens the picture viewer.
+            UserAction::ViewPicture => control("timeline.picture"),
             // A link in a message, or its Open button in the message's action bar.
             UserAction::OpenLink => control("timeline.link"),
             // The button above the timeline: hides or shows the list, or opens the drawer.
@@ -558,6 +569,11 @@ impl Frontend for IcedFrontend {
             UserAction::ToggleObsShare => control("call_bar.obs_share"),
             UserAction::NextShareAudio => control("call_bar.share_audio"),
             UserAction::FollowActiveTab => control("call_bar.follow_tab"),
+            // A person's Volume button on their tile, then its slider.
+            UserAction::SetParticipantVolume => WayIn::Menu(
+                ControlId::new("call.tile_volume"),
+                ControlId::new("call.tile_volume.slider"),
+            ),
             UserAction::StartVerification => control("encryption.start_verification"),
             UserAction::AnswerVerification => control("encryption.verification_step"),
             UserAction::SetUpRecovery => control("encryption.set_up"),
@@ -568,12 +584,6 @@ impl Frontend for IcedFrontend {
             UserAction::SetPresence => control("profile.presence"),
             // The pill at the top right of a watched screen.
             UserAction::ToggleWatchChat => control("watch.chat_pill"),
-            UserAction::PickMention
-            | UserAction::AttachFile
-            | UserAction::PastePicture
-            | UserAction::SaveFile
-            | UserAction::ViewPicture
-            | UserAction::SetParticipantVolume => WayIn::declined::<NotYetBuilt>(),
             // Its shortcut, or Save on the settings' telemetry page.
             UserAction::SaveDiagnostics => WayIn::Shortcut(KeyAction::SaveDiagnostics),
             UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
@@ -585,71 +595,40 @@ impl Frontend for IcedFrontend {
 
 #[cfg(test)]
 mod tests {
-    use photon_api::frontend::Reason;
-
     use super::*;
 
     #[test]
-    fn iced_maps_what_it_draws_and_declines_the_rest_as_not_yet_built() {
-        let mapped: Vec<_> = UserAction::ALL
+    fn iced_maps_every_action() {
+        let declined: Vec<_> = UserAction::ALL
             .iter()
-            .filter(|a| !matches!(IcedFrontend::way_in(**a), WayIn::Declined(_)))
+            .filter(|a| matches!(IcedFrontend::way_in(**a), WayIn::Declined(_)))
             .map(|a| a.name())
             .collect();
+        assert!(declined.is_empty(), "{declined:?}");
         assert_eq!(
-            mapped,
-            [
-                "SignInPassword",
-                "SignInSso",
-                "CancelSignIn",
-                "SignOut",
-                "OpenRoom",
-                "NextRoom",
-                "PreviousRoom",
-                "NextUnreadRoom",
-                "PreviousUnreadRoom",
-                "OpenSwitcher",
-                "PickSpace",
-                "ToggleRoomList",
-                "CreateRoom",
-                "StartDm",
-                "AcceptInvite",
-                "DeclineInvite",
-                "EditDraft",
-                "Send",
-                "Reply",
-                "Edit",
-                "Delete",
-                "React",
-                "OpenThread",
-                "CopyPermalink",
-                "OpenLink",
-                "LoadOlder",
-                "JoinOrLeaveCall",
-                "ToggleMicrophone",
-                "ToggleCamera",
-                "PickDevice",
-                "ToggleScreenShare",
-                "ToggleObsShare",
-                "NextShareAudio",
-                "FollowActiveTab",
-                "ToggleWatchChat",
-                "OpenProfile",
-                "ToggleMemberList",
-                "SetPresence",
-                "StartVerification",
-                "AnswerVerification",
-                "SetUpRecovery",
-                "RestoreRecovery",
-                "OpenSettings",
-                "EditSetting",
-                "SaveDiagnostics",
-                "ShowShortcuts"
-            ]
+            IcedFrontend::way_in(UserAction::SaveDiagnostics),
+            WayIn::Shortcut(KeyAction::SaveDiagnostics)
         );
-        assert_eq!(
-            IcedFrontend::way_in(UserAction::AttachFile),
-            WayIn::Declined(NotYetBuilt::WHY)
-        );
+    }
+
+    #[test]
+    fn the_composer_timeline_and_tile_controls_are_the_ways_in() {
+        let control = |name| WayIn::Control(ControlId::new(name));
+        for (action, way) in [
+            (UserAction::PickMention, control("composer.mention")),
+            (UserAction::AttachFile, control("composer.attach")),
+            (UserAction::PastePicture, control("composer.field")),
+            (UserAction::SaveFile, control("timeline.save_file")),
+            (UserAction::ViewPicture, control("timeline.picture")),
+            (
+                UserAction::SetParticipantVolume,
+                WayIn::Menu(
+                    ControlId::new("call.tile_volume"),
+                    ControlId::new("call.tile_volume.slider"),
+                ),
+            ),
+        ] {
+            assert_eq!(IcedFrontend::way_in(action), way, "{}", action.name());
+        }
     }
 }

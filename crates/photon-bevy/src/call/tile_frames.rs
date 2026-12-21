@@ -5,9 +5,9 @@
 //! tile takes the newest upload for its target on the same update.
 //!
 //! A GPU frame (a DMA-BUF the decoder lends) is converted on the GUI's own device once
-//! [`TileFrames::connect_gpu`] has it, and staged as a [`GpuPicture`]. Until then, and on a
-//! GPU other than the decoder's, the sink refuses GPU frames, and the core sends the track
-//! pictures for good.
+//! [`TileFrames::connect_gpu`] has it, and staged as a [`GpuPicture`]. Until then the sink
+//! refuses GPU frames as not ready, and the core offers the track's next frame again. On a GPU
+//! other than the decoder's the refusal is for good, and the core sends the track pictures.
 
 use photon_api::frames::{FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture};
 
@@ -120,11 +120,15 @@ impl FrameSink for TileFrames {
         self.stage(target, Staged::Pixels(upload));
     }
 
-    /// Convert the frame and drop it, which hands the decoder its surface back. A refusal is
-    /// for good: the core sends the track pictures from then on.
+    /// Convert the frame and drop it, which hands the decoder its surface back. Before the
+    /// renderer's device arrives the frame is refused as not ready; any other refusal is for
+    /// good, and the core sends the track pictures from then on.
     #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
     fn show_gpu_frame(&mut self, target: &FrameTarget, frame: GpuFrame) -> GpuImport {
         match &mut self.gpu {
+            #[cfg(target_os = "linux")]
+            Gpu::Unconnected => GpuImport::Refused(GpuRefusal::NotReady),
+            #[cfg(not(target_os = "linux"))]
             Gpu::Unconnected => GpuImport::Refused(GpuRefusal::NotOnThisPlatform),
             #[cfg(target_os = "linux")]
             Gpu::Refuse(reason) => GpuImport::Refused(*reason),
@@ -238,17 +242,25 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn without_the_renderers_device_gpu_frames_are_refused_and_handed_back() {
+    fn before_the_renderers_device_arrives_gpu_frames_are_handed_back_and_the_track_kept() {
         let camera = target(VideoTrack::Camera);
         let mut frames = TileFrames::default();
         let returns = LeaseReturns::default();
         let slot = FrameSlot::default();
         let shown = show_frame(&mut frames, &camera, &slot, SlotFrame::Gpu(lease(&returns)));
-        assert_eq!(
-            shown,
-            Err(Rejected::GpuRefused(GpuRefusal::NotOnThisPlatform))
-        );
+        let linux = cfg!(target_os = "linux");
+        let reason = if linux {
+            GpuRefusal::NotReady
+        } else {
+            GpuRefusal::NotOnThisPlatform
+        };
+        assert_eq!(shown, Err(Rejected::GpuRefused(reason)));
         assert_eq!(returns.returned().count(), 1, "the surface goes back");
+        assert_eq!(
+            slot.takes_gpu_frames(),
+            linux,
+            "Linux offers the next frame to the GPU"
+        );
         assert!(frames.take(&camera).is_none());
         assert!(!frames.gpu_connected());
     }
