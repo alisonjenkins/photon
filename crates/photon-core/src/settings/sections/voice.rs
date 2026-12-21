@@ -644,6 +644,84 @@ mod tests {
     }
 
     #[test]
+    fn the_page_always_has_volume_echo_deferral_and_the_mic_test() {
+        let ids = row_ids(&page());
+        assert!(ids.contains(&VOLUME) && ids.contains(&DEFER_ECHO) && ids.contains(&TEST));
+    }
+
+    #[test]
+    fn the_noise_row_picks_each_suppressor() {
+        let page = page();
+        assert_eq!(page.edit(NOISE, &Edit::Choose(2)), Ok(()));
+        assert_eq!(page.edit(NOISE, &Edit::Choose(0)), Ok(()));
+        assert_eq!(
+            page.vm().snapshot().prefs.stages.noise,
+            NoiseSuppression::Off
+        );
+        assert_eq!(page.edit(NOISE, &Edit::Choose(1)), Ok(()));
+        assert_eq!(
+            page.vm().snapshot().prefs.stages.noise,
+            NoiseSuppression::Standard
+        );
+    }
+
+    #[test]
+    fn each_row_means_its_own_edit() {
+        let prefs = VoicePrefs::default();
+        let cases = [
+            (ECHO, Edit::Toggle(false), VoiceEdit::EchoCancel(false)),
+            (GAIN, Edit::Toggle(false), VoiceEdit::AutoGain(false)),
+            (HIGH_PASS, Edit::Toggle(false), VoiceEdit::HighPass(false)),
+            (
+                SENSITIVITY,
+                Edit::Choose(0),
+                VoiceEdit::Sensitivity(Sensitivity::Off),
+            ),
+            (
+                SENSITIVITY,
+                Edit::Choose(1),
+                VoiceEdit::Sensitivity(Sensitivity::Automatic),
+            ),
+            (
+                ENCODING,
+                Edit::Choose(0),
+                VoiceEdit::Encoding(Encoding::Speech),
+            ),
+            (
+                ENCODING,
+                Edit::Choose(1),
+                VoiceEdit::Encoding(Encoding::Music),
+            ),
+            (STEREO, Edit::Toggle(false), VoiceEdit::MusicStereo(false)),
+            (
+                VOLUME,
+                Edit::Number(40),
+                VoiceEdit::InputVolume(Volume::new(40)),
+            ),
+            (
+                VOLUME,
+                Edit::Number(400),
+                VoiceEdit::InputVolume(Volume::new(100)),
+            ),
+            (
+                DEFER_ECHO,
+                Edit::Toggle(true),
+                VoiceEdit::DeferEchoToUpstream(true),
+            ),
+            (
+                PHONE,
+                Edit::Toggle(true),
+                VoiceEdit::AppProcessingOnPhone(true),
+            ),
+        ];
+        for (row, edit, expected) in cases {
+            assert_eq!(voice_edit(&prefs, row, &edit), Ok(Some(expected)), "{row}");
+        }
+        assert_eq!(voice_edit(&prefs, TEST, &Edit::Action(TEST)), Ok(None));
+        assert_eq!(voice_edit(&prefs, ECHO, &Edit::Choose(0)), Err(()));
+    }
+
+    #[test]
     fn custom_is_listed_only_while_it_is_the_profile() {
         let page = page();
         let options = |page: &VoicePage| match &rows(&page.vm().snapshot())[0].control {

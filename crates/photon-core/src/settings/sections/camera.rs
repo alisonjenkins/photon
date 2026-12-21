@@ -440,6 +440,53 @@ mod tests {
         ));
     }
 
+    fn pictures(names: &[&str]) -> Arc<[BackgroundChoice]> {
+        names
+            .iter()
+            .map(|name| BackgroundChoice {
+                id: BackgroundId::BuiltIn((*name).into()),
+                label: (*name).into(),
+            })
+            .collect()
+    }
+
+    fn replacing(name: &str, backgrounds: Arc<[BackgroundChoice]>) -> CameraEffectVm {
+        let prefs = CameraEffectPrefs::default().apply(CameraEffectEdit::Effect(
+            CameraEffect::Replace(BackgroundId::BuiltIn(name.into())),
+        ));
+        vm_for(prefs, backgrounds)
+    }
+
+    fn picture_row(vm: &CameraEffectVm) -> Option<(usize, usize)> {
+        rows(vm)
+            .iter()
+            .find(|row| row.id == BACKGROUND)
+            .map(|row| match &row.control {
+                photon_api::settings::Control::Choice { options, selected } => {
+                    (options.len(), *selected)
+                }
+                other => panic!("the picture row is {other:?}"),
+            })
+    }
+
+    #[test]
+    fn the_picture_row_shows_only_when_there_is_a_choice_and_marks_the_chosen_one() {
+        assert_eq!(picture_row(&replacing("beach", pictures(&["beach"]))), None);
+        let two = replacing("forest", pictures(&["beach", "forest"]));
+        assert_eq!(picture_row(&two), Some((2, 1)));
+        assert_eq!(
+            picture_row(&replacing("beach", pictures(&["beach", "forest"]))),
+            Some((2, 0))
+        );
+        assert_eq!(
+            camera_edit(&two, BACKGROUND, &Edit::Choose(0)),
+            Some(CameraEffectEdit::Effect(CameraEffect::Replace(
+                BackgroundId::BuiltIn("beach".into())
+            )))
+        );
+        assert_eq!(camera_edit(&two, BACKGROUND, &Edit::Choose(2)), None);
+    }
+
     #[test]
     fn the_path_and_virtual_camera_rows_change_their_preferences() {
         let page = page();
@@ -448,5 +495,7 @@ mod tests {
         let prefs = page.vm().snapshot().prefs.clone();
         assert_eq!(prefs.path, EffectPath::Cpu);
         assert!(!prefs.skip_virtual_cameras);
+        assert_eq!(page.edit(PATH, &Edit::Choose(0)), Ok(()));
+        assert_eq!(page.vm().snapshot().prefs.path, EffectPath::Automatic);
     }
 }
