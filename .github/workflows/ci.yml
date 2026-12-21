@@ -20,15 +20,35 @@ concurrency:
 jobs:
   # Every PR push, forks included: crate boundaries and clippy on a
   # GitHub-hosted runner (free for a public repo), so feature-PR iterations
-  # never take a home runner slot.
+  # never take a home runner slot. Native and browser (wasm32) clippy run as two
+  # parallel jobs: one after the other they took ~32 minutes (2026-12-21).
   light:
-    name: light (boundaries + clippy)
+    name: ${{ matrix.name }}
     runs-on: ubuntu-26.04
     # Not on the merge train's PR: `full ci` builds the same clippy, native and
     # wasm32 (flake checks clippy and web-clippy), on the home runner's warm store
     # in a few minutes, where this job took ~23 and held every train back.
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref != 'queue/train'
+    # On main pushes it runs only to save the cargo cache PRs restore: a PR
+    # cannot write a cache other PRs can read, so before this every PR run
+    # started cold ("No cache found").
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.ref != 'queue/train')
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: native
+            name: light (boundaries + clippy)
+            run: just check-crate-boundaries && just lint
+          - check: wasm
+            name: light (browser wasm32 clippy)
+            # The browser build compiles different code (cfg wasm32), and the
+            # Pages workflow only builds it on PRs that touch web files, so a
+            # break in shared code reached main unseen. Checking it here gates
+            # every PR; `full ci`'s web-clippy covers the train and main.
+            run: just web-check
     steps:
       - name: Free disk space
         # The dev shell and a workspace clippy need more than the runner's free disk.
@@ -46,6 +66,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          # One cache per leg: they build different targets.
+          key: ${{ matrix.check }}
           # Only main writes the cache, so a PR cannot poison it for others.
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
@@ -54,18 +76,10 @@ jobs:
         run: mkdir -p element-web-dist
       # Not `just fmt-check`: `just ci` never enforced rustfmt and main is not
       # rustfmt-clean, so it would fail every PR.
-      - name: crate boundaries + clippy
+      - name: ${{ matrix.name }}
         env:
           CARGO_BUILD_JOBS: "4"
-        run: nix develop --command bash -c 'just check-crate-boundaries && just lint'
-      # The browser build compiles different code (cfg wasm32), and the Pages
-      # workflow only builds it on PRs that touch web files, so a break in shared
-      # code reached main unseen. Checking it here gates every PR; `full ci`'s
-      # web-clippy covers the train and main.
-      - name: browser (wasm32) clippy
-        env:
-          CARGO_BUILD_JOBS: "4"
-        run: nix develop --command just web-check
+        run: nix develop --command bash -c '${{ matrix.run }}'
 
   # `just deny` (deny.toml): RustSec advisories, licences, banned crates and
   # allowed sources. Reads only Cargo.lock and the manifests, so it compiles
