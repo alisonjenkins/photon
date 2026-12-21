@@ -1,0 +1,14 @@
+[package]
+name = "photon-voice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The microphone's processing back-ends (spec 020): noise suppression, echo cancellation, gain"
+
+[dependencies]
+elementium-platform = { workspace = true }
+# RNNoise, ported to Rust: the Standard noise suppressor (spec 020 D1). BSD-3-Clause.
+nnnoiseless = { version = "0.5.2", default-features = false }
+
+[lints]
+workspace = true
