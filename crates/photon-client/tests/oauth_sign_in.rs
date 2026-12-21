@@ -38,8 +38,8 @@ async fn oauth_homeserver() -> MatrixMockServer {
 const fn request(homeserver: &str) -> OAuthSignInRequest<'_> {
     OAuthSignInRequest {
         homeserver,
-        client_name: "Elementium",
-        client_uri: "https://elementium.example.org",
+        client_name: "Photon",
+        client_uri: "https://photon.example.org",
         timeout: Duration::from_secs(10),
     }
 }

@@ -24,7 +24,7 @@ fn cheap() -> KdfParams {
 }
 
 fn fresh_name(test: &str) -> String {
-    format!("elementium-test-{test}-{}", js_sys::Math::random())
+    format!("photon-test-{test}-{}", js_sys::Math::random())
 }
 
 async fn destroy(name: &str) {

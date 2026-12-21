@@ -8,7 +8,7 @@
 //!   mix is therefore the caller's to make: build a new indicator, show it, then start.
 //! - It never captures the app's own call audio, or the far end hears itself. Excluding it is
 //!   the backend's job (`ShareAudioBackend`: the application scope names one application, and
-//!   `system_mix` is documented as the mix minus Elementium's own output). The app refuses a
+//!   `system_mix` is documented as the mix minus Photon's own output). The app refuses a
 //!   scope the backend's caps do not list, so a platform that cannot exclude our output never
 //!   offers `system_mix` and never gets asked for it.
 

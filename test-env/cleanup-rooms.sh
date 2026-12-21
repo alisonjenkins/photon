@@ -2,7 +2,7 @@
 # Leave and forget every room the test participants are in.
 #
 # Each `provision.sh` creates a room, and each call test creates another, so a few runs leave
-# a client showing dozens of rooms called "Elementium call test", "joins last", "one leaves"
+# a client showing dozens of rooms called "Photon call test", "joins last", "one leaves"
 # and so on. They are harmless to the server and unreadable to a person, which makes anything
 # observed by looking at the client that much harder.
 #

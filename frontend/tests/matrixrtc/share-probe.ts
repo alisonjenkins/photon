@@ -12,7 +12,7 @@
  *
  * Both run in one frame, so they share a clock; no clock is compared across machines. What is
  * not measured: the speakers' and the monitor's own latency after the browser hands them the
- * sound and the picture. Those are the far end's hardware, not Elementium's pipeline.
+ * sound and the picture. Those are the far end's hardware, not Photon's pipeline.
  */
 import type { AudioBlock, Picture } from "./share-sync";
 import { APP_A_HZ, APP_B_HZ, BEEP_HZ, GOERTZEL_SOURCE } from "./share-sync";

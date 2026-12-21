@@ -5,7 +5,7 @@
  *
  * The application runs on a virtual display and is driven over its test control socket. Its
  * microphone is a tone ladder read from a file and its camera is a generated moving picture
- * (`ELEMENTIUM_TEST_SYNTHETIC_MEDIA`), so nothing on this machine is opened: the first test
+ * (`PHOTON_TEST_SYNTHETIC_MEDIA`), so nothing on this machine is opened: the first test
  * checks that, from `/proc`, rather than trusting it. Its screen share is the same kind of
  * thing: a generated 640x360 picture and a tone, started and stopped over the control socket.
  *
@@ -149,7 +149,7 @@ async function heardReport(
 
 test.describe.serial("the new app in a call with Element Call", () => {
   test.skip(
-    process.env["ELEMENTIUM_NATIVE_CALL"] !== "1",
+    process.env["PHOTON_NATIVE_CALL"] !== "1",
     "run with `just test-native-call`: this builds and starts the application",
   );
 
@@ -159,12 +159,12 @@ test.describe.serial("the new app in a call with Element Call", () => {
     roomId = env.room_id;
 
     // Bevy opens an output device of its own at start-up; send it to ALSA's null device.
-    const micEnv = { ...(await fakeMicEnv(LADDERS.elementium)), ...(await silentPlaybackEnv()) };
+    const micEnv = { ...(await fakeMicEnv(LADDERS.photon)), ...(await silentPlaybackEnv()) };
     const [, whoB, whoC] = await freshSessions(3);
     if (!whoB || !whoC) throw new Error("this needs two participants besides the application");
 
-    const wavB = path.join(os.tmpdir(), "elementium-peerB-ladder.wav");
-    const wavC = path.join(os.tmpdir(), "elementium-peerC-ladder.wav");
+    const wavB = path.join(os.tmpdir(), "photon-peerB-ladder.wav");
+    const wavC = path.join(os.tmpdir(), "photon-peerC-ladder.wav");
     await writeFile(wavB, ladderWav(LADDERS.peerB, { cycles: 25 }));
     await writeFile(wavC, ladderWav(LADDERS.peerC, { cycles: 25 }));
 
@@ -244,13 +244,13 @@ test.describe.serial("the new app in a call with Element Call", () => {
     const statsAfter = await inboundAudio(peerB);
     const tracks = await readProbe(peerB);
     const ours = tracks
-      .map((t) => assess(t.observations, LADDERS.elementium))
+      .map((t) => assess(t.observations, LADDERS.photon))
       .reduce((a, b) => (a.tonesSeen >= b.tonesSeen ? a : b));
     expect(
       ours.tonesSeen,
       `Element Call did not receive the application's signal:\n${describeVerdict(ours)}\n` +
         (await heardReport(tracks, statsBefore, statsAfter)),
-    ).toBe(LADDERS.elementium.tones.length);
+    ).toBe(LADDERS.photon.tones.length);
     expect(ours.orderErrors.length, describeVerdict(ours)).toBe(0);
     expect(ours.longestGapMs, describeVerdict(ours)).toBeLessThanOrEqual(MAX_GAP_MS);
   });

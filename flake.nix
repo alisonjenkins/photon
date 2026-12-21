@@ -1,5 +1,5 @@
 {
-  description = "Elementium — a 3D Matrix client in Rust with native calls and screen sharing";
+  description = "Photon — a 3D Matrix client in Rust with native calls and screen sharing";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -170,7 +170,7 @@
         # Latin Extended-A), Noto Sans CJK JP for kana and Han (face 0 of the TTC, so Han draws
         # in the Japanese forms), one weight each. Hangul is not covered: it would be a third
         # face, about 3 MB more. The unicode list is the knob if size matters more.
-        webFonts = pkgs.runCommand "elementium-web-fonts"
+        webFonts = pkgs.runCommand "photon-web-fonts"
           { nativeBuildInputs = [ pkgs.python3Packages.fonttools ]; }
           ''
             mkdir -p $out
@@ -231,7 +231,7 @@
             export PLAYWRIGHT_BROWSERS_PATH="${pkgs.playwright-driver.browsers}"
             export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
             # The fonts `just web-build` ships with the browser build.
-            export ELEMENTIUM_WEB_FONTS="${webFonts}"
+            export PHOTON_WEB_FONTS="${webFonts}"
           '' + extraHook;
         };
 
@@ -241,7 +241,7 @@
         # runner's host store keeps them between runs (`ciWarmRoots`).
         craneLib = (crane.mkLib pkgs).overrideToolchain rustToolchain;
         ciArgs = {
-          pname = "elementium-ci";
+          pname = "photon-ci";
           version = "0.1.0";
           # A git flake's `./.` holds only tracked files: no target/.
           src = ./.;
@@ -291,7 +291,7 @@
         # the same commands those checks run, on the dummy source, so the dependency
         # builds are cached here and pinned in ciWarmRoots.
         ciPackageDeps = (craneLib.buildDepsOnly (ciArgs // {
-          pname = "elementium-ci-packages";
+          pname = "photon-ci-packages";
           dummySrc = dummySrcWithVendor craneLib;
           buildPhaseCargoCommand = ''
             cargoWithProfile test --no-run --locked -p photon-bevy --features fake
@@ -345,7 +345,7 @@
         # wasm check too. Its compiled dependencies are their own derivation (another
         # target), pinned with the native ones in `ciWarmRoots`.
         ciWebArgs = ciArgs // {
-          pname = "elementium-ci-web";
+          pname = "photon-ci-web";
           CARGO_BUILD_TARGET = "wasm32-unknown-unknown";
           cargoExtraArgs = "--locked";
           # Nothing to test for the browser target here; the deps build only compiles.
@@ -383,7 +383,7 @@
 
         # Pinned by CI under the host's gcroots so its auto-GC keeps the compiled
         # dependencies and the dev shell between ephemeral runners.
-        packages.ciWarmRoots = pkgs.linkFarm "elementium-ci-warm-roots" [
+        packages.ciWarmRoots = pkgs.linkFarm "photon-ci-warm-roots" [
           { name = "deps"; path = ciDeps; }
           { name = "web-deps"; path = ciWebDeps; }
           { name = "package-deps"; path = ciPackageDeps; }
@@ -397,15 +397,15 @@
           toolchain = nightlyToolchain;
           extraPackages = [
             (pkgs.writeShellScriptBin "cargo" ''
-              exec ${nightlyToolchain}/bin/cargo --config "''${ELEMENTIUM_ROOT:?}/.cargo/nightly.toml" "$@"
+              exec ${nightlyToolchain}/bin/cargo --config "''${PHOTON_ROOT:?}/.cargo/nightly.toml" "$@"
             '')
           ];
           extraHook = ''
-            export ELEMENTIUM_ROOT="$PWD"
+            export PHOTON_ROOT="$PWD"
           '';
         };
 
-        # Run a snapshot of Elementium: `nix run`
+        # Run a snapshot of Photon: `nix run`
         #
         # A snapshot is a release build copied out of the tree, not a hermetic package.
         #
@@ -416,22 +416,29 @@
         apps.default = {
           type = "app";
           program = "${pkgs.writeShellApplication {
-            name = "elementium-snapshot";
+            name = "photon-snapshot";
             runtimeInputs = [ pkgs.coreutils ];
             text = ''
-              root="''${ELEMENTIUM_SNAPSHOTS:-$HOME/.local/share/elementium/snapshots}"
+              root="''${PHOTON_SNAPSHOTS:-$HOME/.local/share/photon/snapshots}"
+              # Snapshots taken before the rename live under the old name.
+              old_root="$HOME/.local/share/elementium/snapshots"
+              if [ -z "''${PHOTON_SNAPSHOTS:-}" ] && [ ! -e "$root/latest" ] && [ -e "$old_root/latest" ]; then
+                root="$old_root"
+              fi
               latest="$root/latest"
-              if [ ! -x "$latest/elementium" ]; then
-                echo "No Elementium snapshot found in $root." >&2
+              binary="$latest/photon"
+              [ -x "$binary" ] || binary="$latest/elementium"
+              if [ ! -x "$binary" ]; then
+                echo "No Photon snapshot found in $root." >&2
                 echo "Build one with:  nix run .#snapshot" >&2
                 exit 1
               fi
               echo "Running snapshot: $(readlink -f "$latest")" >&2
               # The snapshot is a bare, unwrapped binary: winit and wgpu open these with dlopen.
               export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath runtimeLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-              exec "$latest/elementium" "$@"
+              exec "$binary" "$@"
             '';
-          }}/bin/elementium-snapshot";
+          }}/bin/photon-snapshot";
         };
 
         # Build a new snapshot: `nix run .#snapshot`
@@ -443,15 +450,15 @@
         apps.snapshot = {
           type = "app";
           program = "${pkgs.writeShellApplication {
-            name = "elementium-take-snapshot";
+            name = "photon-take-snapshot";
             runtimeInputs = [ pkgs.coreutils pkgs.nix pkgs.git ];
             text = ''
-              repo="''${ELEMENTIUM_REPO:-$PWD}"
+              repo="''${PHOTON_REPO:-$PWD}"
               if [ ! -f "$repo/crates/photon-bevy/Cargo.toml" ]; then
-                echo "Run this from the Elementium checkout, or set ELEMENTIUM_REPO." >&2
+                echo "Run this from the Photon checkout, or set PHOTON_REPO." >&2
                 exit 1
               fi
-              root="''${ELEMENTIUM_SNAPSHOTS:-$HOME/.local/share/elementium/snapshots}"
+              root="''${PHOTON_SNAPSHOTS:-$HOME/.local/share/photon/snapshots}"
               stamp="$(date -u +%Y%m%dT%H%M%SZ)"
               rev="$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo nogit)"
               dest="$root/$stamp-$rev"
@@ -465,13 +472,13 @@
                 exit 1
               fi
               mkdir -p "$dest"
-              cp "$binary" "$dest/elementium"
+              cp "$binary" "$dest/photon"
               git -C "$repo" rev-parse HEAD > "$dest/REVISION" 2>/dev/null || true
               ln -sfn "$dest" "$root/latest"
               echo "Snapshot ready: $dest" >&2
               echo "Run it with:    nix run" >&2
             '';
-          }}/bin/elementium-take-snapshot";
+          }}/bin/photon-take-snapshot";
         };
 
         # The installable app: `nix build`, or a flake input of a Home Manager config (the Steam

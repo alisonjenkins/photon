@@ -465,7 +465,7 @@ fn decide_audio_pace(
 
 /// Whether the audio write pacer (`decide_audio_pace`) is active at all.
 ///
-/// `ELEMENTIUM_AUDIO_PACING=0` disables it, restoring today's send-immediately behaviour.
+/// `PHOTON_AUDIO_PACING=0` disables it, restoring today's send-immediately behaviour.
 /// This exists because the burst the pacer targets was only ever measured on a real 2-minute
 /// call (see `AudioSendPacing`'s docs in `peer_connection.rs`) -- there is no offline repro to
 /// validate against, so the next real call needs an easy way to A/B this change.
@@ -474,10 +474,10 @@ fn decide_audio_pace(
 fn audio_pacing_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
-        let disabled = std::env::var_os("ELEMENTIUM_AUDIO_PACING")
+        let disabled = std::env::var_os("PHOTON_AUDIO_PACING")
             .is_some_and(|v| v == std::ffi::OsStr::new("0"));
         if disabled {
-            tracing::info!("audio write pacing disabled via ELEMENTIUM_AUDIO_PACING=0");
+            tracing::info!("audio write pacing disabled via PHOTON_AUDIO_PACING=0");
         }
         !disabled
     })
@@ -2209,7 +2209,7 @@ mod audio_pace_tests {
         assert_eq!(decision, AudioPaceDecision::GiveUp);
     }
 
-    /// Rule 4: `ELEMENTIUM_AUDIO_PACING=0` disables the pacer entirely. Same inputs that
+    /// Rule 4: `PHOTON_AUDIO_PACING=0` disables the pacer entirely. Same inputs that
     /// would otherwise `Defer` must instead `Send`, as if there were no pacer at all.
     #[test]
     fn disabled_pacing_always_sends() {

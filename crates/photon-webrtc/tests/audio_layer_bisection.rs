@@ -38,7 +38,7 @@
 //! `livekit-server` and are `#[ignore]`d, like any test with external infrastructure:
 //!
 //! ```bash
-//! docker run -d --name elementium-test-livekit --network host \
+//! docker run -d --name photon-test-livekit --network host \
 //!     livekit/livekit-server --dev --bind 0.0.0.0
 //! cargo test -p photon-webrtc --test audio_layer_bisection -- --ignored --nocapture
 //! ```
@@ -485,7 +485,7 @@ async fn measure_sfu_delivery(
     capture.clear();
 
     let room_name = format!(
-        "elementium-bisect-{}",
+        "photon-bisect-{}",
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("clock")

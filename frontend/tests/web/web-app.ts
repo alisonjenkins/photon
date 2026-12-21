@@ -83,7 +83,7 @@ async function serveBuild(): Promise<http.Server> {
 
 /** The same Chromium `playwright.config.ts` uses, found the same way. */
 function chromiumPath(): string | undefined {
-  const explicit = process.env["ELEMENTIUM_CHROMIUM"];
+  const explicit = process.env["PHOTON_CHROMIUM"];
   if (explicit) return explicit;
   const root = process.env["PLAYWRIGHT_BROWSERS_PATH"];
   if (!root) return undefined;

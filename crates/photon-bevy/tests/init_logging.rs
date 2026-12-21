@@ -12,7 +12,7 @@ use bevy::log::LogPlugin;
 use photon_bevy::platform::{default_plugins, init_logging};
 use photon_types::product::DATA_DIR_NAME;
 
-const CHILD_ENV: &str = "ELEMENTIUM_INIT_LOGGING_CHILD";
+const CHILD_ENV: &str = "PHOTON_INIT_LOGGING_CHILD";
 const CHILD_TEST: &str = "init_logging_in_child";
 
 #[test]
@@ -40,7 +40,7 @@ fn init_logging_installs_the_redacting_subscriber_in_a_child_process() {
         .path()
         .join(DATA_DIR_NAME)
         .join("logs")
-        .join("elementium.log");
+        .join("photon.log");
     assert!(log.exists(), "no log file at {}", log.display());
 }
 

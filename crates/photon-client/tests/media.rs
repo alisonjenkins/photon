@@ -30,7 +30,7 @@ async fn missing_media_is_an_error_naming_the_file() {
             username: "alice",
             password: "hunter2",
         },
-        "Elementium",
+        "Photon",
         &FakeSecretStore::default(),
         &dir.path().join("store"),
     )

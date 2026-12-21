@@ -1,7 +1,7 @@
 //! `LiveKit`-compatible E2EE frame encryption for `MatrixRTC` calls.
 //!
 //! Implements the same frame format as `livekit-client`'s E2EE Worker so that
-//! Elementium can interoperate with other Element Call clients (browser, mobile).
+//! Photon can interoperate with other Element Call clients (browser, mobile).
 //!
 //! ## Frame format (after encryption)
 //!

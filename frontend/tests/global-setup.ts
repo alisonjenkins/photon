@@ -2,7 +2,7 @@
  * Bring up the local MatrixRTC stack before any test runs.
  *
  * Tests used to require a hand-started SFU, documented in a comment at the top of
- * the spec: `docker run -d --name elementium-test-livekit ...`. That is a step
+ * the spec: `docker run -d --name photon-test-livekit ...`. That is a step
  * everyone forgets once, and the failure it produces -- a websocket that never
  * connects -- looks nothing like "you forgot to start the SFU".
  *
@@ -82,7 +82,7 @@ export default async function globalSetup(): Promise<void> {
   //
   // Debug rather than release because that is the path the tests use, and cargo is a
   // no-op when nothing changed.
-  if (process.env["ELEMENTIUM_SKIP_PUBLISHER_BUILD"] !== "1") {
+  if (process.env["PHOTON_SKIP_PUBLISHER_BUILD"] !== "1") {
     console.log("[test-env] building the publishers the tests drive...");
     await run(
       "cargo",
@@ -119,7 +119,7 @@ export default async function globalSetup(): Promise<void> {
   // another, so a few runs leave a client showing dozens of identically named rooms. That
   // costs nothing on the server and makes anything observed by looking at the client much
   // harder to read.
-  if (process.env["ELEMENTIUM_SKIP_ROOM_CLEANUP"] !== "1") {
+  if (process.env["PHOTON_SKIP_ROOM_CLEANUP"] !== "1") {
     await run("./cleanup-rooms.sh", [], { cwd: TEST_ENV });
   }
 
@@ -128,7 +128,7 @@ export default async function globalSetup(): Promise<void> {
   // usual, since the faults being chased are *about* membership changes.
   // `COUNT` reaches `provision.sh`, which registers that many testers and puts them all in
   // the room. Tests that want more participants than the default three set
-  // `ELEMENTIUM_TEST_PARTICIPANTS`; without it they fall back to logging in as testers
+  // `PHOTON_TEST_PARTICIPANTS`; without it they fall back to logging in as testers
   // `provision.sh` never made, and Element Web stops those sessions at a "Verify this
   // device" dialog behind which the composer never appears -- a two-minute timeout whose
   // message says nothing about participants.
@@ -136,7 +136,7 @@ export default async function globalSetup(): Promise<void> {
     cwd: TEST_ENV,
     env: {
       ...process.env,
-      COUNT: process.env["ELEMENTIUM_TEST_PARTICIPANTS"] ?? "3",
+      COUNT: process.env["PHOTON_TEST_PARTICIPANTS"] ?? "3",
     },
   });
   await writeFile(FIXTURE, stdout);

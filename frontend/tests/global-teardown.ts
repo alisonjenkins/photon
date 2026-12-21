@@ -7,7 +7,7 @@
  *
  * Synapse's database survives in the bind mount by design: it is the slowest part to
  * rebuild, provisioning is idempotent, and nothing in it is worth protecting. Set
- * `ELEMENTIUM_WIPE_TEST_ENV=1` to remove it too.
+ * `PHOTON_WIPE_TEST_ENV=1` to remove it too.
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -35,7 +35,7 @@ export default async function globalTeardown(): Promise<void> {
   await run("docker", ["compose", "down"], { cwd: TEST_ENV });
   await rm(OWNED_MARKER, { force: true });
 
-  if (process.env["ELEMENTIUM_WIPE_TEST_ENV"] === "1") {
+  if (process.env["PHOTON_WIPE_TEST_ENV"] === "1") {
     // Through docker, because synapse writes its database as its own uid and the
     // files are not ours to delete from outside the container.
     await run("docker", [

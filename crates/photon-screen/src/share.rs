@@ -500,7 +500,7 @@ pub fn start_x11_share(_source_id: Option<&str>) -> Result<ShareSession, ShareEr
 /// `Stream/Output/Audio` node and [`PipewireAudioCapture`] connects to it alone.
 ///
 /// `system_mix` is `false`, deliberately. The only desktop mix `PipeWire` hands out is a sink's
-/// monitor, and a sink monitor carries everything routed to that sink, Elementium's own
+/// monitor, and a sink monitor carries everything routed to that sink, Photon's own
 /// playback of the far end included. Capturing it would send the call back to the people in
 /// it, which the [`ShareAudioBackend`] contract forbids, and nothing in `photon-media`
 /// can leave one stream out of a monitor. So a monitor share, or a window whose application

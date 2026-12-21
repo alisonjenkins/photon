@@ -2,8 +2,8 @@
 //! app: sign in, open a room, send text and read state (T087).
 //!
 //! It exists only when the crate's `test-control` feature is compiled in, and even then it is
-//! off unless `ELEMENTIUM_TEST_CONTROL_ADDR` names a loopback address and
-//! `ELEMENTIUM_TEST_CONTROL_TOKEN` is set. A non-loopback address is refused with a warning and
+//! off unless `PHOTON_TEST_CONTROL_ADDR` names a loopback address and
+//! `PHOTON_TEST_CONTROL_TOKEN` is set. A non-loopback address is refused with a warning and
 //! the app runs on without it.
 //!
 //! The browser build cannot listen. There the page's query string configures it instead:
@@ -78,9 +78,9 @@ use crate::ui::room_list::RoomSelection;
 use crate::ui::sign_in::{FormError, validate};
 
 /// The environment variable holding the address to listen on, such as `127.0.0.1:47123`.
-pub const ADDR_ENV: &str = "ELEMENTIUM_TEST_CONTROL_ADDR";
+pub const ADDR_ENV: &str = "PHOTON_TEST_CONTROL_ADDR";
 /// The environment variable holding the token every request must carry.
-pub const TOKEN_ENV: &str = "ELEMENTIUM_TEST_CONTROL_TOKEN";
+pub const TOKEN_ENV: &str = "PHOTON_TEST_CONTROL_TOKEN";
 
 /// The environment variable holding the secret store's passphrase.
 ///
@@ -88,7 +88,7 @@ pub const TOKEN_ENV: &str = "ELEMENTIUM_TEST_CONTROL_TOKEN";
 /// harness that signs in must set it. It is meant to be paired with a private
 /// `XDG_CONFIG_HOME` and a dead `DBUS_SESSION_BUS_ADDRESS`, so the file, not the user's
 /// keyring, holds the session.
-pub const SECRET_PASSPHRASE_ENV: &str = "ELEMENTIUM_TEST_SECRET_PASSPHRASE";
+pub const SECRET_PASSPHRASE_ENV: &str = "PHOTON_TEST_SECRET_PASSPHRASE";
 
 /// The page query parameter holding the token, in the browser build.
 pub const PAGE_TOKEN_PARAM: &str = "test_control_token";
@@ -123,11 +123,11 @@ const ECHOED_COMMAND_CHARS: usize = 32;
 /// Why the control interface could not be set up. It never stops the app.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ConfigError {
-    #[error("ELEMENTIUM_TEST_CONTROL_ADDR is not a socket address such as 127.0.0.1:47123")]
+    #[error("PHOTON_TEST_CONTROL_ADDR is not a socket address such as 127.0.0.1:47123")]
     BadAddress,
     #[error("{addr} is not a loopback address; the test control listens on loopback only")]
     NotLoopback { addr: SocketAddr },
-    #[error("ELEMENTIUM_TEST_CONTROL_TOKEN must be set and not empty to use the test control")]
+    #[error("PHOTON_TEST_CONTROL_TOKEN must be set and not empty to use the test control")]
     MissingToken,
 }
 

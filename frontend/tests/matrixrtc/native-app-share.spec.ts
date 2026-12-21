@@ -4,7 +4,7 @@
  * playing at the same time, and the audio stays within 150 ms of the picture. (T127.)
  *
  * The new desktop application (`crates/photon-bevy`) runs on a virtual display with
- * synthetic media (`ELEMENTIUM_TEST_SYNTHETIC_MEDIA`, see `call/screen.rs`), so no real screen,
+ * synthetic media (`PHOTON_TEST_SYNTHETIC_MEDIA`, see `call/screen.rs`), so no real screen,
  * window, microphone or speaker is opened. Its "desktop" has two applications playing: A, a
  * steady 880 Hz tone, and a second one at 1760 Hz. The share is A's window, so only A's audio
  * may be sent. Every 2 s the picture flashes white and a 1320 Hz beep follows within 20 ms.
@@ -21,9 +21,9 @@
  * Those stay with the manual run in quickstart section 6.
  *
  * How long the share is watched: 90 s by default, so a diagnosis run is affordable;
- * `ELEMENTIUM_SHARE_WATCH_MS=600000` is the ten minutes SC-006 names.
+ * `PHOTON_SHARE_WATCH_MS=600000` is the ten minutes SC-006 names.
  *
- * Run with `ELEMENTIUM_NATIVE_CALL=1`, as `just test-native-call` does.
+ * Run with `PHOTON_NATIVE_CALL=1`, as `just test-native-call` does.
  */
 import { expect, test, type Browser } from "@playwright/test";
 import { readFile, writeFile } from "node:fs/promises";
@@ -55,7 +55,7 @@ const HOMESERVER = "http://localhost:8008";
 const APP_USER = "tester1";
 const APP_PASSWORD = "test-password-1";
 
-const WATCH_MS = Number(process.env["ELEMENTIUM_SHARE_WATCH_MS"] ?? "90000");
+const WATCH_MS = Number(process.env["PHOTON_SHARE_WATCH_MS"] ?? "90000");
 const SAMPLE_EVERY_MS = 5_000;
 /** SC-006's bound on how far the sound may be from the picture. */
 const SYNC_LIMIT_MS = 150;
@@ -102,7 +102,7 @@ const screenStream = async () =>
 
 test.describe.serial("the new app's application share, seen from Element Call", () => {
   test.skip(
-    process.env["ELEMENTIUM_NATIVE_CALL"] !== "1",
+    process.env["PHOTON_NATIVE_CALL"] !== "1",
     "run with `just test-native-call`: this builds and starts the application",
   );
 
@@ -110,10 +110,10 @@ test.describe.serial("the new app's application share, seen from Element Call", 
     test.setTimeout(15 * 60 * 1000);
     const env = JSON.parse(await readFile(FIXTURE, "utf8")) as Fixture;
     roomId = env.room_id;
-    const micEnv = { ...(await fakeMicEnv(LADDERS.elementium)), ...(await silentPlaybackEnv()) };
+    const micEnv = { ...(await fakeMicEnv(LADDERS.photon)), ...(await silentPlaybackEnv()) };
     const [, whoB] = await freshSessions(2);
     if (!whoB) throw new Error("this needs one participant besides the application");
-    const wavB = path.join(os.tmpdir(), "elementium-share-peerB-ladder.wav");
+    const wavB = path.join(os.tmpdir(), "photon-share-peerB-ladder.wav");
     await writeFile(wavB, ladderWav(LADDERS.peerB, { cycles: 25 }));
 
     server = await startElementWeb();

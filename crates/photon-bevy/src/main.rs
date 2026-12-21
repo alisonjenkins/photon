@@ -1,4 +1,4 @@
-//! Elementium app entry point.
+//! Photon app entry point.
 
 use std::num::NonZeroU8;
 

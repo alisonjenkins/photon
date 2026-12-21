@@ -1,4 +1,4 @@
-//! Platform back-end traits for Elementium.
+//! Platform back-end traits for Photon.
 //!
 //! Every platform-specific capability is a trait here; each platform supplies
 //! implementations and the rest of the app depends only on the traits. This crate must not

@@ -1,14 +1,14 @@
 //! The microphone and camera a call opens, and the way a test keeps them off real hardware.
 //!
 //! A real build opens the signed-in user's default microphone and the first `PipeWire` camera.
-//! A test must not: it sets `ELEMENTIUM_TEST_SYNTHETIC_MEDIA=1` on an app built with the
+//! A test must not: it sets `PHOTON_TEST_SYNTHETIC_MEDIA=1` on an app built with the
 //! `test-control` feature, and then the camera is a generated moving pattern, the microphone
-//! must be a file (`ELEMENTIUM_FAKE_MIC`, played by `photon-media`) and no device is
+//! must be a file (`PHOTON_FAKE_MIC`, played by `photon-media`) and no device is
 //! enumerated. Without the feature the variable is not read at all.
 //!
 //! Decided overnight, review: the synthetic switch lives in the call's device types rather
 //! than in `platform.rs`, because a call builds its own devices (`call/real.rs`) and never
-//! uses the ones `build_backends` makes. A synthetic microphone with no `ELEMENTIUM_FAKE_MIC`
+//! uses the ones `build_backends` makes. A synthetic microphone with no `PHOTON_FAKE_MIC`
 //! fails the capture instead of falling back to the real one.
 
 use photon_media::camera::PipewireCameraBackend;
@@ -22,7 +22,7 @@ use photon_platform::devices::{
 use photon_types::MediaDevice;
 
 /// The environment variable that turns synthetic media on in a `test-control` build.
-pub const SYNTHETIC_MEDIA_ENV: &str = "ELEMENTIUM_TEST_SYNTHETIC_MEDIA";
+pub const SYNTHETIC_MEDIA_ENV: &str = "PHOTON_TEST_SYNTHETIC_MEDIA";
 
 /// Whether this process was asked for synthetic media, and is allowed to honour it.
 #[must_use]
@@ -91,12 +91,12 @@ impl AudioDevices for CallAudio {
         device_id: Option<String>,
         sink: AudioFrameSink,
     ) -> BoxFuture<'_, Result<CaptureHandle, AudioDeviceError>> {
-        // The platform capture plays `ELEMENTIUM_FAKE_MIC` instead of a device whenever it is
+        // The platform capture plays `PHOTON_FAKE_MIC` instead of a device whenever it is
         // set; refusing here when it is not is what keeps a synthetic run off the real one.
         if self.synthetic && photon_media::fake_mic::requested().is_none() {
             return Box::pin(async {
                 Err(AudioDeviceError::Backend {
-                    source: "synthetic media is on but ELEMENTIUM_FAKE_MIC is not set; \
+                    source: "synthetic media is on but PHOTON_FAKE_MIC is not set; \
                              refusing to open a real microphone"
                         .into(),
                 })

@@ -15,7 +15,7 @@ const LIMITS: LogLimits = LogLimits {
 };
 
 fn log_path(dir: &tempfile::TempDir) -> PathBuf {
-    dir.path().join("logs").join("elementium.log")
+    dir.path().join("logs").join("photon.log")
 }
 
 fn rotated(path: &Path, n: usize) -> PathBuf {

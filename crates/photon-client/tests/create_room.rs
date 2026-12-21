@@ -22,7 +22,7 @@ async fn signed_in(server: &MatrixMockServer, store: &std::path::PathBuf) -> Sig
             username: "alice",
             password: "hunter2",
         },
-        "Elementium",
+        "Photon",
         &FakeSecretStore::default(),
         store,
     )

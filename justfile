@@ -1,4 +1,4 @@
-# Elementium task runner
+# Photon task runner
 
 # List justfile targets
 list:
@@ -28,13 +28,13 @@ dev-hot endpoint="http://127.0.0.1:4318" jobs="2":
 dev-hot-follow endpoint="http://127.0.0.1:4318" jobs="2":
     FOLLOW_OTLP_ENDPOINT={{endpoint}} FOLLOW_JOBS={{jobs}} scripts/dev-hot-follow.sh
 
-# Put other people in a call and leave them there, so Elementium can join them.
+# Put other people in a call and leave them there, so Photon can join them.
 #
 # Supplies the other side of a call for trying the app by hand. Run this in one terminal and
 # `just dev` in another, sign in to the local homeserver (test-env/README.md) as tester1
 # (test-password-1) and join the call. Ctrl-C to stop.
 call-peers:
-    cd frontend && ELEMENTIUM_HOLD_PEERS=1 pnpm exec playwright test \
+    cd frontend && PHOTON_HOLD_PEERS=1 pnpm exec playwright test \
         tests/matrixrtc/peers.spec.ts --reporter=list --timeout=0 --workers=1
 
 # The new desktop application (Bevy) in a call with Element Call, on the local stack.
@@ -44,18 +44,18 @@ call-peers:
 # in Chromium, and checks audio and video both ways and the key on a join and a leave.
 #
 # NOTHING ON THIS MACHINE IS OPENED: the application's camera is a generated picture and its
-# microphone a tone file (ELEMENTIUM_TEST_SYNTHETIC_MEDIA, honoured only by a `test-control`
+# microphone a tone file (PHOTON_TEST_SYNTHETIC_MEDIA, honoured only by a `test-control`
 # build), it gets a private runtime directory so it cannot reach PipeWire, and the spec fails
 # if the process holds any /dev/video* or /dev/snd/* file.
 test-native-call:
     cargo build -p photon-bevy --features test-control
-    cd frontend && ELEMENTIUM_NATIVE_CALL=1 ELEMENTIUM_SKIP_PUBLISHER_BUILD=1 pnpm exec playwright test \
+    cd frontend && PHOTON_NATIVE_CALL=1 PHOTON_SKIP_PUBLISHER_BUILD=1 pnpm exec playwright test \
         tests/matrixrtc/native-app-call.spec.ts --reporter=list --workers=1 --retries=0
 
-# SC-005 against the new app: set ELEMENTIUM_KEYFRAME_WATCH_MS=600000 for the full ten minutes.
+# SC-005 against the new app: set PHOTON_KEYFRAME_WATCH_MS=600000 for the full ten minutes.
 test-native-keyframe-rate:
     cargo build -p photon-bevy --features test-control
-    cd frontend && ELEMENTIUM_NATIVE_CALL=1 ELEMENTIUM_SKIP_PUBLISHER_BUILD=1 ELEMENTIUM_SKIP_ROOM_CLEANUP=1 pnpm exec playwright test \
+    cd frontend && PHOTON_NATIVE_CALL=1 PHOTON_SKIP_PUBLISHER_BUILD=1 PHOTON_SKIP_ROOM_CLEANUP=1 pnpm exec playwright test \
         tests/matrixrtc/native-app-keyframe-rate.spec.ts --reporter=list --workers=1 --retries=0
 
 # Leave and forget every room the test participants are in.
@@ -206,7 +206,7 @@ web-check:
 web-build features="":
     #!/usr/bin/env bash
     set -euo pipefail
-    : "${ELEMENTIUM_WEB_FONTS:?run inside the nix dev shell: it provides the subset fonts}"
+    : "${PHOTON_WEB_FONTS:?run inside the nix dev shell: it provides the subset fonts}"
     features=()
     if [ -n "{{features}}" ]; then features=(--features "{{features}}"); fi
     cargo build --profile web -p photon-bevy --target wasm32-unknown-unknown --bin photon-bevy "${features[@]}"
@@ -218,7 +218,7 @@ web-build features="":
     # emit enabled so wasm-opt does not reject the module.
     wasm-opt -Os --all-features target/web/photon-bevy_bg.wasm -o target/web/photon-bevy_bg.wasm
     cp web/index.html web/sso-callback.html target/web/
-    cp "$ELEMENTIUM_WEB_FONTS"/* target/web/assets/fonts/
+    cp "$PHOTON_WEB_FONTS"/* target/web/assets/fonts/
     chmod -R u+w target/web
     du -h target/web/photon-bevy_bg.wasm target/web/assets/fonts/*
 
@@ -249,7 +249,7 @@ web-build-test:
 # T153: the browser build chats with Element Web (US1) and calls Element Call (US2), in Chromium.
 test-web-client:
     just web-build-test
-    cd frontend && ELEMENTIUM_WEB_CLIENT=1 ELEMENTIUM_SKIP_PUBLISHER_BUILD=1 pnpm exec playwright test \
+    cd frontend && PHOTON_WEB_CLIENT=1 PHOTON_SKIP_PUBLISHER_BUILD=1 pnpm exec playwright test \
         tests/web/web-client.spec.ts --reporter=list --workers=1 --retries=0
 
 # Format code
@@ -304,7 +304,7 @@ shell:
 
 # Turn the raw audio dumps into WAV files you can play.
 #
-# `ELEMENTIUM_AUDIO_DUMP=1` (or `touch /tmp/ELEMENTIUM_AUDIO_DUMP`, which needs no restart)
+# `PHOTON_AUDIO_DUMP=1` (or `touch /tmp/PHOTON_AUDIO_DUMP`, which needs no restart)
 # makes the capture path write headerless f32 at three points: `capture-raw` is what the
 # microphone produced, `capture-encoder-in` is the frame handed to Opus after gain and
 # resampling, and `capture-loopback` is our own encoder's output decoded back -- which is
@@ -317,7 +317,7 @@ audio-dumps:
     set -euo pipefail
     shopt -s nullglob
     found=0
-    for f in /tmp/elementium_audio_dump_*.f32le; do
+    for f in /tmp/photon_audio_dump_*.f32le; do
         found=1
         # The rate and channel count are in the name precisely so this can be automatic.
         base="$(basename "$f" .f32le)"
@@ -331,7 +331,7 @@ audio-dumps:
         echo "$(du -h "/tmp/$base.wav" | cut -f1)	/tmp/$base.wav"
     done
     if [ "$found" = 0 ]; then
-        echo "No dumps in /tmp. Set ELEMENTIUM_AUDIO_DUMP=1 or touch /tmp/ELEMENTIUM_AUDIO_DUMP, then make a call." >&2
+        echo "No dumps in /tmp. Set PHOTON_AUDIO_DUMP=1 or touch /tmp/PHOTON_AUDIO_DUMP, then make a call." >&2
     fi
 
 # Sample a running process's RSS, PSS, threads and CPU ticks as CSV every 10 s (spec 016 R11)

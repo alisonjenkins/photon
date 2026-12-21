@@ -59,7 +59,7 @@ fn main() {
                         // sees more than one MJPEG decode failure (they are ~0.5% of
                         // buffers), too few to characterise the tail of the size
                         // distribution.
-                        let secs = std::env::var("ELEMENTIUM_PROBE_SECS")
+                        let secs = std::env::var("PHOTON_PROBE_SECS")
                             .ok()
                             .and_then(|v| v.parse().ok())
                             .unwrap_or(3);
@@ -81,9 +81,9 @@ fn main() {
                                 // chromatically wrong looks identical to a healthy one in
                                 // every scalar we log.
                                 if frames == 30
-                                    && std::env::var_os("ELEMENTIUM_DUMP_FRAME").is_some()
+                                    && std::env::var_os("PHOTON_DUMP_FRAME").is_some()
                                 {
-                                    let path = format!("/tmp/elementium_frame_{}.rgba", s.node_id);
+                                    let path = format!("/tmp/photon_frame_{}.rgba", s.node_id);
                                     if let Some(planar) = f.to_planar() {
                                         let rgba = photon_codec::i420_to_rgba(&planar);
                                         match std::fs::write(&path, rgba.data) {

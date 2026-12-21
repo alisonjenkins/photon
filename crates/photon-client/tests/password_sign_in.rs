@@ -30,7 +30,7 @@ async fn sign_in_saves_a_session_that_restores_without_the_password() {
     let store = dir.path().join("store");
 
     let signed_in =
-        sign_in_with_password(&credentials(&server.uri()), "Elementium", &secrets, &store)
+        sign_in_with_password(&credentials(&server.uri()), "Photon", &secrets, &store)
             .await
             .expect("sign in");
 
@@ -57,7 +57,7 @@ async fn every_sign_in_draws_a_fresh_store_passphrase() {
     let dir = tempfile::tempdir().expect("tempdir");
     let first = sign_in_with_password(
         &credentials(&server.uri()),
-        "Elementium",
+        "Photon",
         &secrets,
         &dir.path().join("a"),
     )
@@ -65,7 +65,7 @@ async fn every_sign_in_draws_a_fresh_store_passphrase() {
     .expect("first");
     let second = sign_in_with_password(
         &credentials(&server.uri()),
-        "Elementium",
+        "Photon",
         &secrets,
         &dir.path().join("b"),
     )
@@ -85,7 +85,7 @@ async fn a_refused_password_is_rejected_and_leaves_nothing_behind() {
     let dir = tempfile::tempdir().expect("tempdir");
     let store = dir.path().join("store");
 
-    let err = sign_in_with_password(&credentials(&server.uri()), "Elementium", &secrets, &store)
+    let err = sign_in_with_password(&credentials(&server.uri()), "Photon", &secrets, &store)
         .await
         .expect_err("wrong password");
 
@@ -123,7 +123,7 @@ async fn when_the_secret_cannot_be_saved_the_new_device_is_logged_out_again() {
     let dir = tempfile::tempdir().expect("tempdir");
     let store = dir.path().join("store");
 
-    let err = sign_in_with_password(&credentials(&server.uri()), "Elementium", &secrets, &store)
+    let err = sign_in_with_password(&credentials(&server.uri()), "Photon", &secrets, &store)
         .await
         .expect_err("store is locked");
 
@@ -172,12 +172,12 @@ async fn a_sign_in_over_an_earlier_sessions_store_moves_that_store_aside() {
     let dir = tempfile::tempdir().expect("tempdir");
     let store = dir.path().join("store");
     let earlier =
-        sign_in_with_password(&credentials(&server.uri()), "Elementium", &secrets, &store)
+        sign_in_with_password(&credentials(&server.uri()), "Photon", &secrets, &store)
             .await
             .expect("earlier sign-in");
     drop(earlier);
 
-    let again = sign_in_with_password(&credentials(&server.uri()), "Elementium", &secrets, &store)
+    let again = sign_in_with_password(&credentials(&server.uri()), "Photon", &secrets, &store)
         .await
         .expect("a sign-in over the old store works");
     assert!(again.client.is_active());
@@ -206,7 +206,7 @@ async fn a_failed_sign_in_puts_the_earlier_store_back() {
 
     let server = homeserver::refusing_homeserver().await;
     let secrets = FakeSecretStore::default();
-    sign_in_with_password(&credentials(&server.uri()), "Elementium", &secrets, &store)
+    sign_in_with_password(&credentials(&server.uri()), "Photon", &secrets, &store)
         .await
         .expect_err("wrong password");
 

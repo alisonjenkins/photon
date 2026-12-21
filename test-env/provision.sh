@@ -65,7 +65,7 @@ OWNER_TOKEN=$(token_of "${USERS[0]}")
 # that has nothing to do with what it claims to check.
 ROOM=$(curl -s -X POST "$HS/_matrix/client/v3/createRoom" \
   -H "Authorization: Bearer $OWNER_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"preset":"public_chat","name":"Elementium call test",
+  -d '{"preset":"public_chat","name":"Photon call test",
        "initial_state":[{"type":"m.room.encryption","state_key":"",
                          "content":{"algorithm":"m.megolm.v1.aes-sha2"}}],
        "power_level_content_override":{"events":{

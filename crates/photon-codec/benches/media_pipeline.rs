@@ -137,7 +137,7 @@ fn stages(c: &mut Criterion) {
 
     // What the camera hands us: one MJPEG buffer per frame.
     group.bench_function("mjpeg_decode_to_rgba", |b| {
-        b.iter(|| elementium_media_decode(&jpeg));
+        b.iter(|| photon_media_decode(&jpeg));
     });
 
     // The same decode without the colour conversion. JPEG is stored as YCbCr, which is
@@ -234,7 +234,7 @@ fn whole_frame(c: &mut Criterion) {
             let _ = enc.encode(f);
         }
         b.iter(|| {
-            let (rgba, w, h) = elementium_media_decode(&jpeg).expect("decode");
+            let (rgba, w, h) = photon_media_decode(&jpeg).expect("decode");
             let _preview = halve_rgba(w, h, &rgba);
             let i420 = rgba_to_i420(w, h, &rgba);
             enc.encode(&i420)
@@ -279,7 +279,7 @@ fn decode_jpeg_as(
 ///
 /// Duplicated from `photon-media` rather than depended on: benchmarking the codec
 /// crate must not require the whole `PipeWire` stack to build.
-fn elementium_media_decode(jpeg: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+fn photon_media_decode(jpeg: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
     let options = zune_core::options::DecoderOptions::default()
         .jpeg_set_out_colorspace(zune_core::colorspace::ColorSpace::RGBA);
     let mut decoder = zune_jpeg::JpegDecoder::new_with_options(std::io::Cursor::new(jpeg), options);

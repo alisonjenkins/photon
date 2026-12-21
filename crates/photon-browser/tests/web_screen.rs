@@ -35,7 +35,7 @@ fn both_kinds_leave_the_choice_to_the_picker_and_ask_for_audio() {
     })
     .unwrap();
     assert_eq!(request.video, Some(Constraint::Bool(true)));
-    // The share must not carry Elementium's own playback back to the call (echo).
+    // The share must not carry Photon's own playback back to the call (echo).
     assert_eq!(
         request.audio.unwrap().get("suppressLocalAudioPlayback"),
         Some(&Constraint::Bool(true))

@@ -1,11 +1,11 @@
 //! The desktop log file, rolled over by size (issue #384).
 //!
-//! `elementium.log` is the file being written. When the next line would take it past
-//! [`LogLimits::max_bytes`] it becomes `elementium.log.1`, older files move up one number, and
+//! `photon.log` is the file being written. When the next line would take it past
+//! [`LogLimits::max_bytes`] it becomes `photon.log.1`, older files move up one number, and
 //! files numbered past [`LogLimits::kept`] are removed. Every file stays owner-only.
 //!
 //! A log already over the limit when the app starts was written before rotation existed. It
-//! is renamed to `elementium.log.unrotated` (or `.unrotated.1`, …) and never removed, so
+//! is renamed to `photon.log.unrotated` (or `.unrotated.1`, …) and never removed, so
 //! whoever owns it decides what to do with it.
 
 use std::ffi::OsString;
@@ -186,7 +186,7 @@ impl Write for RotatingLog {
     }
 }
 
-/// `path` with `.n` appended: `elementium.log.2`.
+/// `path` with `.n` appended: `photon.log.2`.
 fn numbered(path: &Path, n: usize) -> PathBuf {
     with_suffix(path, &format!(".{n}"))
 }

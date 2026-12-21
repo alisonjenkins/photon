@@ -114,7 +114,7 @@ fn backend() -> &'static KeyringBackend {
         keyring_core::set_default_store(store);
     });
     BACKEND.get_or_init(|| {
-        KeyringBackend::try_new_with_service("elementium-keyring-test").expect("fake keyring probe")
+        KeyringBackend::try_new_with_service("photon-keyring-test").expect("fake keyring probe")
     })
 }
 

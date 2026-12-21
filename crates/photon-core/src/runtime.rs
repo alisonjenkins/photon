@@ -85,7 +85,7 @@ impl Executor {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn new() -> std::io::Result<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
-            .thread_name("elementium-async")
+            .thread_name("photon-async")
             // One worker per core (tokio's default) is 32 threads on a big desktop, each with
             // its own malloc arena; Matrix sync and call signalling need a few.
             .worker_threads(ASYNC_WORKERS)

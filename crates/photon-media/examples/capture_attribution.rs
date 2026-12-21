@@ -405,7 +405,7 @@ fn run_screen_cycles(target: photon_codec::EncodeTarget, cycles: u32) {
     // Held open deliberately: the thing being measured is what survives *inside a running
     // process*, and process exit would clean up a leak rather than reveal it.
     println!("all cycles done; holding for 20s -- inspect now, e.g.:");
-    println!("  pw-dump | grep -c elementium-capture");
+    println!("  pw-dump | grep -c photon-capture");
     std::thread::sleep(Duration::from_secs(20));
 }
 

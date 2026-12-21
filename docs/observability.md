@@ -1,6 +1,6 @@
 # Observability & structured logging
 
-Elementium logs structured JSON to stdout via `tracing`/`tracing-subscriber`. Every log line is
+Photon logs structured JSON to stdout via `tracing`/`tracing-subscriber`. Every log line is
 one JSON object; every line carries a `correlation_id` field (inside `span`/`spans`) that groups
 all events belonging to the same logical operation.
 
@@ -9,9 +9,9 @@ all events belonging to the same logical operation.
 Pipe stdout through `jq` (or any JSON log tool):
 
 ```bash
-cargo run -p photon-bevy 2>&1 | tee /tmp/elementium.log
-jq -r 'select(.fields.correlation_id != null) | .fields.correlation_id' /tmp/elementium.log | sort -u
-jq -c --arg cid "<a-correlation_id>" 'select(.fields.correlation_id == $cid)' /tmp/elementium.log
+cargo run -p photon-bevy 2>&1 | tee /tmp/photon.log
+jq -r 'select(.fields.correlation_id != null) | .fields.correlation_id' /tmp/photon.log | sort -u
+jq -c --arg cid "<a-correlation_id>" 'select(.fields.correlation_id == $cid)' /tmp/photon.log
 ```
 
 The last command gives the full ordered timeline for one call/session/app-instance, across every

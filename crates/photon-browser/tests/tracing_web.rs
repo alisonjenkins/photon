@@ -115,7 +115,7 @@ async fn export_creates_a_blob_download_with_the_redacted_lines() {
         .as_string()
         .unwrap();
     assert!(
-        name.starts_with("elementium-diagnostics-") && name.ends_with("Z.log"),
+        name.starts_with("photon-diagnostics-") && name.ends_with("Z.log"),
         "file name: {name}"
     );
     let blob: web_sys::Blob = Reflect::get(&record, &"blob".into())

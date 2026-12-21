@@ -1366,7 +1366,7 @@ mod tests {
             .output()
             .ok()
             .filter(|out| out.status.success())?;
-        let dir = std::env::temp_dir().join("elementium-h264-test");
+        let dir = std::env::temp_dir().join("photon-h264-test");
         std::fs::create_dir_all(&dir).ok()?;
         Some(dir)
     }

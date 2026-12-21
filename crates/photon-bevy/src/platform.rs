@@ -366,7 +366,7 @@ fn init_tracing() -> Option<tracing_setup::Tracing> {
     let log_path = dirs::data_dir()?
         .join(photon_types::product::DATA_DIR_NAME)
         .join("logs")
-        .join("elementium.log");
+        .join("photon.log");
     // `RUST_LOG` overrides the default without a rebuild. Bevy's renderer is chatty below warn.
     let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "info,wgpu=warn,naga=warn".into());
     let config = TracingConfig {

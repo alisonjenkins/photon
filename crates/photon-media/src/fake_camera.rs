@@ -2,7 +2,7 @@
 //!
 //! Camera selection otherwise ranks real devices first and falls back from one source to the
 //! next, which is right for a person and wrong for a test: a call test that wants "some video"
-//! would end up on the developer's webcam. Set `ELEMENTIUM_FAKE_CAMERA` and exactly one source
+//! would end up on the developer's webcam. Set `PHOTON_FAKE_CAMERA` and exactly one source
 //! is used, with no fallback of any kind.
 //!
 //! The value is either a V4L2 device path (`/dev/video12`, typically a `v4l2loopback` node fed
@@ -14,7 +14,7 @@
 use thiserror::Error;
 
 /// The environment variable that switches this on.
-pub const ENV_VAR: &str = "ELEMENTIUM_FAKE_CAMERA";
+pub const ENV_VAR: &str = "PHOTON_FAKE_CAMERA";
 
 /// The path prefix of a V4L2 device node.
 const V4L2_PREFIX: &str = "/dev/video";
@@ -30,13 +30,13 @@ pub enum FakeCamera {
 
 #[derive(Error, Debug, PartialEq, Eq)]
 pub enum FakeCameraError {
-    #[error("ELEMENTIUM_FAKE_CAMERA is set but empty")]
+    #[error("PHOTON_FAKE_CAMERA is set but empty")]
     Empty,
-    #[error("ELEMENTIUM_FAKE_CAMERA names a path that is not a /dev/videoN node")]
+    #[error("PHOTON_FAKE_CAMERA names a path that is not a /dev/videoN node")]
     NotAVideoDevice,
-    #[error("ELEMENTIUM_FAKE_CAMERA names /dev/video{0}, which does not exist")]
+    #[error("PHOTON_FAKE_CAMERA names /dev/video{0}, which does not exist")]
     MissingDevice(u32),
-    #[error("ELEMENTIUM_FAKE_CAMERA names PipeWire source {0:?}, which is not among its sources")]
+    #[error("PHOTON_FAKE_CAMERA names PipeWire source {0:?}, which is not among its sources")]
     MissingNode(String),
 }
 

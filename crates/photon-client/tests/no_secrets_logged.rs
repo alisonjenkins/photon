@@ -113,7 +113,7 @@ async fn sign_in_restore_and_sign_out_log_no_secret() {
             username: "alice",
             password: PASSWORD,
         },
-        "Elementium",
+        "Photon",
         &keep,
         &store,
     )
@@ -147,8 +147,8 @@ async fn sign_in_restore_and_sign_out_log_no_secret() {
     let signed_in = sign_in_with_oauth(
         &OAuthSignInRequest {
             homeserver: &homeserver,
-            client_name: "Elementium",
-            client_uri: "https://elementium.example.org",
+            client_name: "Photon",
+            client_uri: "https://photon.example.org",
             timeout: std::time::Duration::from_secs(10),
         },
         |url| {

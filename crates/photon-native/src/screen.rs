@@ -2,7 +2,7 @@
 //! screen.
 //!
 //! A real build uses the platform's: the desktop portal on Wayland or X11 capture, and the
-//! `PipeWire` share audio. A test sets `ELEMENTIUM_TEST_SYNTHETIC_MEDIA=1` on an app built with
+//! `PipeWire` share audio. A test sets `PHOTON_TEST_SYNTHETIC_MEDIA=1` on an app built with
 //! the `test-control` feature (see [`crate::devices`]), and then the "screen" is a generated
 //! moving picture, its audio is a fixed tone, and no portal, monitor or audio stream is
 //! opened. Without the feature the variable is not read at all.

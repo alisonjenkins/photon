@@ -161,7 +161,7 @@ directly.
 
 ### Narrowed, 2026-08-08: it is not an exception, it is a protocol change
 
-The peer-connection trace (`ELEMENTIUM_TRACE_PC=1`) records every property read and method
+The peer-connection trace (`PHOTON_TRACE_PC=1`) records every property read and method
 call in order. Per connection, on v1.12.25:
 
 ```

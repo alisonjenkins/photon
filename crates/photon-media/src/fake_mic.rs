@@ -3,12 +3,12 @@
 //! Every audio measurement this project has is of the form "did something arrive". None of
 //! them can say whether what arrived is what was sent, and the fault they were written for --
 //! "the mic audio is bad" -- reads healthy on all of them. Answering the real question needs a
-//! *known* signal going in, and Elementium captures a real device, so until now there was no
+//! *known* signal going in, and Photon captures a real device, so until now there was no
 //! way to supply one.
 //!
 //! Chromium has had this switch for years (`--use-file-for-fake-audio-capture`) and the
 //! browser participants in our own call tests already use it. This is the same thing for the
-//! native capture path: set `ELEMENTIUM_FAKE_MIC` to a 16-bit PCM WAV and no input device is
+//! native capture path: set `PHOTON_FAKE_MIC` to a 16-bit PCM WAV and no input device is
 //! opened at all -- the file is played, on a loop, in real time, into the same channel a
 //! device would have fed.
 //!
@@ -16,7 +16,7 @@
 //!
 //! It was tried first, and measured. A `PulseAudio` null sink playing the signal, with the
 //! session's default source pointed at its monitor, did retarget ALSA's `default` -- verified
-//! by capturing through it -- and did *not* retarget Elementium, which opens the device it was
+//! by capturing through it -- and did *not* retarget Photon, which opens the device it was
 //! asked for by id rather than the default. The run that established this recorded a
 //! `capture-raw` peak of 0.0006 on one channel and exactly 0.0 on the other: a hardware
 //! microphone in a quiet room, not the monitor of a sink with a tone playing into it.
@@ -45,7 +45,7 @@ use photon_types::AudioFrame;
 use thiserror::Error;
 
 /// The environment variable that switches this on, holding a path to a WAV file.
-const ENV_VAR: &str = "ELEMENTIUM_FAKE_MIC";
+const ENV_VAR: &str = "PHOTON_FAKE_MIC";
 
 /// How much audio is delivered per callback. One Opus frame, as a real device is asked for.
 const FRAME_MS: u64 = 20;
@@ -208,7 +208,7 @@ pub fn start(path: &std::path::Path) -> Result<Started, FakeMicError> {
         channels,
         total_samples = wav.samples.len(),
         frame_samples = per_frame,
-        "ELEMENTIUM_FAKE_MIC: no microphone will be opened; this file is being played as \
+        "PHOTON_FAKE_MIC: no microphone will be opened; this file is being played as \
          capture instead"
     );
 

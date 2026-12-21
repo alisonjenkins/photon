@@ -62,7 +62,7 @@ a receiver holding RTP it cannot decrypt.
   would stop it or say so.
 
 - [x] **E3. FIXED. An environment variable can widen the plaintext header at runtime.**
-  `h264::extra_clear_bytes()` reads `ELEMENTIUM_H264_CLEAR_EXTRA` on every frame — a hot-path
+  `h264::extra_clear_bytes()` reads `PHOTON_H264_CLEAR_EXTRA` on every frame — a hot-path
   `env::var` and parse, and, more to the point, a live knob that leaves more of each frame
   unencrypted and breaks wire compatibility with a real LiveKit peer. A debug aid should not
   be reachable in a release build, and certainly not per frame.

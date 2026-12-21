@@ -1014,7 +1014,7 @@ fn run_stream(
         *pipewire::keys::MEDIA_ROLE => "Communication",
     };
 
-    let stream = match pipewire::stream::StreamRc::new(core, "elementium-capture", props) {
+    let stream = match pipewire::stream::StreamRc::new(core, "photon-capture", props) {
         Ok(s) => s,
         Err(e) => {
             report_startup_failure(ready_tx, e.to_string());

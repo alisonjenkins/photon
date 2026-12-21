@@ -67,9 +67,9 @@ export async function startElementWeb(): Promise<ElementWebServer> {
 
       // Element Web is a single-page app with hash routing, so any path that is not a real
       // file is the app itself. Without this, a reload on `#/room/...` 404s.
-      // `ELEMENTIUM_EC_DIST` swaps in another build of the embedded Element Call, so a
+      // `PHOTON_EC_DIST` swaps in another build of the embedded Element Call, so a
       // capture can target a release other than the one Element Web bundles.
-      const ecDist = process.env["ELEMENTIUM_EC_DIST"];
+      const ecDist = process.env["PHOTON_EC_DIST"];
       const ecPrefix = "/widgets/element-call/";
       let root = ecDist && pathname.startsWith(ecPrefix) ? ecDist : DIST;
       if (root === ecDist) pathname = `/${pathname.slice(ecPrefix.length)}`;

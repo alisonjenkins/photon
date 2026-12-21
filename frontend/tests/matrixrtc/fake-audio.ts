@@ -1,5 +1,5 @@
 /**
- * Give Elementium a known microphone, and quiet speakers, without touching the machine.
+ * Give Photon a known microphone, and quiet speakers, without touching the machine.
  *
  * Both are environment variables on the application's own process. Nothing here changes a
  * setting, loads a module, or leaves anything behind: if the run is killed halfway through,
@@ -7,7 +7,7 @@
  *
  * # The microphone
  *
- * `ELEMENTIUM_FAKE_MIC` points the native capture path at a WAV file instead of a device --
+ * `PHOTON_FAKE_MIC` points the native capture path at a WAV file instead of a device --
  * the same thing Chromium's `--use-file-for-fake-audio-capture` does for the browser
  * participants in these tests, and for the same reason. See `crates/photon-media/src/
  * fake_mic.rs`, including what it does not prove.
@@ -15,7 +15,7 @@
  * An earlier version of this file did it the other way: a `PulseAudio` null sink playing the
  * signal, with the session's default source pointed at its monitor. It is recorded here
  * because it looks like the obvious approach and is not. It did retarget ALSA's `default` --
- * verified by capturing through it -- and it did not retarget Elementium, which opens the
+ * verified by capturing through it -- and it did not retarget Photon, which opens the
  * device it was asked for by id. The measurement that settled it: `capture-raw` peaked at
  * 0.0006 on one channel and exactly 0.0 on the other, which is a hardware microphone in a
  * quiet room. It also reconfigured the developer's microphone and speakers for the length of
@@ -23,7 +23,7 @@
  *
  * # The speakers
  *
- * Elementium plays what it receives, and what it receives here is two continuous tone ladders.
+ * Photon plays what it receives, and what it receives here is two continuous tone ladders.
  * `ALSA_CONFIG_PATH` is per-process: pointing it at a config that includes the real one and
  * then sends *playback only* to ALSA's null device silences this one process, and leaves
  * capture -- and every other process -- untouched. Best effort: if the system ALSA config
@@ -35,16 +35,16 @@ import os from "node:os";
 import { ladderWav, type Ladder } from "./tone-ladder";
 
 /**
- * Write `ladder` to a WAV and return the environment that makes it Elementium's microphone.
+ * Write `ladder` to a WAV and return the environment that makes it Photon's microphone.
  *
  * A whole number of cycles, so the point where the file loops is also a point where the
  * signal would have moved to its next tone anyway -- a loop seam in the middle of a tone
  * would be a discontinuity the test would then have to explain away.
  */
 export async function fakeMicEnv(ladder: Ladder, cycles = 10): Promise<Record<string, string>> {
-  const wavPath = path.join(os.tmpdir(), `elementium-${ladder.name}-ladder.wav`);
+  const wavPath = path.join(os.tmpdir(), `photon-${ladder.name}-ladder.wav`);
   await writeFile(wavPath, ladderWav(ladder, { cycles }));
-  return { ELEMENTIUM_FAKE_MIC: wavPath };
+  return { PHOTON_FAKE_MIC: wavPath };
 }
 
 /**
@@ -80,7 +80,7 @@ async function systemAlsaConf(): Promise<string | null> {
 export async function silentPlaybackEnv(): Promise<Record<string, string>> {
   const conf = await systemAlsaConf();
   if (conf === null) return {};
-  const confPath = path.join(os.tmpdir(), "elementium-silent-playback.conf");
+  const confPath = path.join(os.tmpdir(), "photon-silent-playback.conf");
   await writeFile(
     confPath,
     [

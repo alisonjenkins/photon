@@ -72,7 +72,7 @@ The later connections carry almost nothing.
   25 PLIs against 1 in a clean run, as "only key frames" at the far end. Partly downstream
   of R3; worth measuring again once reconnects stop.
 
-- [x] **R5. FIXED. `ELEMENTIUM_MAX_FPS` sets it, 1..=120, default 30.** Original note: Nothing in WebRTC, VP8,
+- [x] **R5. FIXED. `PHOTON_MAX_FPS` sets it, 1..=120, default 30.** Original note: Nothing in WebRTC, VP8,
   H.264 or the SFU requires it -- `MAX_ENCODE_FPS` is ours, and the reasoning (60fps roughly
   doubles bitrate and encode cost for a difference few people see on a webcam) is sound as a
   *default* rather than as a law. The camera delivers 60. Wanted as a setting. Note the

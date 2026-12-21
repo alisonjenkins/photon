@@ -9,7 +9,7 @@ use crate::run::{Plan, run};
 
 /// The variable that carries the test harness's passphrase for the encrypted secrets file.
 #[cfg(feature = "test-control")]
-const PASSPHRASE_ENV: &str = "ELEMENTIUM_TEST_SECRET_PASSPHRASE";
+const PASSPHRASE_ENV: &str = "PHOTON_TEST_SECRET_PASSPHRASE";
 
 /// The harness's passphrase; with none, the system keyring. There is no prompt to ask for one.
 #[cfg_attr(

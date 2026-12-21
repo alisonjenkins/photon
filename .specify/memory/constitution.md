@@ -52,7 +52,7 @@ Previous report (1.3.0 -> 1.4.0)
   tasks.md T046 gains the crate-boundary check
 - Deferred: none
 -->
-# Elementium Constitution
+# Photon Constitution
 
 ## Core Principles
 
@@ -253,7 +253,7 @@ change? Can this module's job be said in one sentence without "and"?
 
 ### VII. Speak The Current Protocol; Extend It Only On Purpose
 
-Elementium is one client among many in the same rooms and calls. It is only as useful as
+Photon is one client among many in the same rooms and calls. It is only as useful as
 its interop with them, and every private variation of the protocol is a way for another
 client to fail to see us.
 

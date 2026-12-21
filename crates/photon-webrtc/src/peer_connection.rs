@@ -1199,7 +1199,7 @@ const fn str0m_codec(codec: photon_codec::VideoCodec) -> Codec {
 
 /// Log the first bytes of a video frame at the packetiser boundary, when asked.
 ///
-/// Off unless `ELEMENTIUM_FRAME_DUMP` is set, because it runs on every frame and the
+/// Off unless `PHOTON_FRAME_DUMP` is set, because it runs on every frame and the
 /// question it answers is asked rarely. It exists for one comparison that nothing else can
 /// make: our encrypted H.264 is forwarded correctly by the SFU and decoded by our own
 /// client, and rejected by Chrome's depacketiser. A wire capture cannot settle it -- SRTP
@@ -1210,7 +1210,7 @@ const fn str0m_codec(codec: photon_codec::VideoCodec) -> Codec {
 /// and livekit's clear-header prefix for a slice is 27 -- so sixteen shows which convention
 /// is in use without dumping ciphertext into a log.
 fn dump_frame_head(direction: &str, codec: &str, len: usize, bytes: &[u8]) {
-    if std::env::var_os("ELEMENTIUM_FRAME_DUMP").is_none() {
+    if std::env::var_os("PHOTON_FRAME_DUMP").is_none() {
         return;
     }
     let head: String = bytes

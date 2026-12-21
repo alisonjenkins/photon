@@ -278,7 +278,7 @@ export function usable(streams: InboundAudio[]): InboundAudio[] {
 /**
  * Record every encryption key Element Call installs, without recording any key material.
  *
- * The same interception Elementium's own bridge uses -- `Worker.prototype.postMessage` --
+ * The same interception Photon's own bridge uses -- `Worker.prototype.postMessage` --
  * because livekit constructs its E2EE worker internally and there is no handle to hook more
  * narrowly. Here it is purely observational.
  *

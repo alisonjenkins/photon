@@ -96,8 +96,8 @@ fn a_window_with_no_matching_application_carries_no_audio() {
 
 #[test]
 fn elementiums_own_stream_is_never_matched() {
-    let nodes = [app(2, "Elementium", Some(OWN_PID))];
-    let scope = scope_for_source(&window("Elementium"), &nodes, OWN_PID, None);
+    let nodes = [app(2, "Photon", Some(OWN_PID))];
+    let scope = scope_for_source(&window("Photon"), &nodes, OWN_PID, None);
     assert_eq!(scope, AudioScope::NoAudio);
 }
 

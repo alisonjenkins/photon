@@ -9,7 +9,7 @@ use crate::{BoxError, BoxFuture, MaybeSend, MaybeSync};
 pub struct ShareAudioCaps {
     /// Audio of the shared application only.
     pub application: bool,
-    /// Everything the desktop plays, minus Elementium's own output.
+    /// Everything the desktop plays, minus Photon's own output.
     pub system_mix: bool,
 }
 
@@ -58,7 +58,7 @@ pub enum ShareAudioError {
     },
 }
 
-/// Audio capture for a share. Implementations must exclude Elementium's own playback from
+/// Audio capture for a share. Implementations must exclude Photon's own playback from
 /// the capture, or the far end hears itself.
 pub trait ShareAudioBackend: MaybeSend + MaybeSync {
     fn capabilities(&self) -> ShareAudioCaps;
@@ -68,7 +68,7 @@ pub trait ShareAudioBackend: MaybeSend + MaybeSync {
 
     /// The scopes the user may switch the share of `source` to while it runs, besides
     /// [`AudioScope::NoAudio`], which is always offered. Each must pass the caps check, and
-    /// none may carry Elementium's own playback. Empty when there is nothing to choose.
+    /// none may carry Photon's own playback. Empty when there is nothing to choose.
     fn choices(&self, _source: &ShareSource) -> Vec<AudioScope> {
         Vec::new()
     }
