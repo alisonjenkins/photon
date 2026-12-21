@@ -12,8 +12,11 @@ use photon_api::camera_effects::{
     CameraEffectPrefs, CameraEffectVm, CameraEffectsEditError, EffectPath, Rgb,
 };
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use photon_platform::camera_effect::Backdrop;
+use photon_types::I420Frame;
 use serde::{Deserialize, Serialize};
 
+use crate::camera_backgrounds;
 use crate::camera_effect::{CameraEffectControl, backdrop_for};
 use crate::request_ui_wake;
 use crate::settings::{Setting, SettingsService};
@@ -275,6 +278,24 @@ pub struct CameraPage {
     edit_lock: Mutex<()>,
     /// What every call's camera follows: set from each published view model.
     control: Arc<CameraEffectControl>,
+    /// The last replacement picture loaded, so republishing the same choice neither reads
+    /// it again nor restarts the camera's effect.
+    picture: Mutex<Option<(BackgroundId, Arc<I420Frame>)>>,
+}
+
+/// The backgrounds the page offers for `prefs`: a picked picture in use first, then the
+/// built-in ones.
+fn backgrounds_for(prefs: &CameraEffectPrefs) -> Arc<[BackgroundChoice]> {
+    let picked = match &prefs.effect {
+        CameraEffect::Replace(BackgroundId::Picked(path)) => {
+            Some(camera_backgrounds::picked_choice(path))
+        }
+        _ => None,
+    };
+    picked
+        .into_iter()
+        .chain(camera_backgrounds::built_in_choices())
+        .collect()
 }
 
 impl CameraPage {
@@ -283,15 +304,17 @@ impl CameraPage {
     pub fn new(settings: Arc<SettingsService>) -> Self {
         settings.keep::<SavedCamera>();
         let prefs = settings.value::<SavedCamera>().unwrap_or_default().prefs();
-        let vm = vm_for(prefs, Arc::from([]));
-        let control = Arc::new(CameraEffectControl::default());
-        control.set(backdrop_for(&vm.in_effect));
+        let backgrounds = backgrounds_for(&prefs);
+        let vm = vm_for(prefs, backgrounds);
         let page = Self {
-            vm: Observable::new(vm, request_ui_wake),
             settings: Mutex::new(settings),
             edit_lock: Mutex::new(()),
-            control,
+            control: Arc::new(CameraEffectControl::default()),
+            picture: Mutex::new(None),
+            vm: Observable::new(vm, request_ui_wake),
         };
+        page.control
+            .set(page.backdrop(&page.vm.snapshot().in_effect));
         page.show();
         page
     }
@@ -305,7 +328,7 @@ impl CameraPage {
         settings.keep::<SavedCamera>();
         let prefs = settings.value::<SavedCamera>().unwrap_or_default().prefs();
         *self.settings.lock().unwrap_or_else(PoisonError::into_inner) = settings;
-        let backgrounds = Arc::clone(&self.vm.snapshot().backgrounds);
+        let backgrounds = backgrounds_for(&prefs);
         self.publish(vm_for(prefs, backgrounds));
         self.show();
     }
@@ -318,8 +341,37 @@ impl CameraPage {
 
     /// Publish `vm`, and have the camera follow the effect in it.
     fn publish(&self, vm: CameraEffectVm) {
-        self.control.set(backdrop_for(&vm.in_effect));
+        self.control.set(self.backdrop(&vm.in_effect));
         self.vm.publish(vm);
+    }
+
+    /// The backdrop for `effect`. A replacement picture that cannot be loaded sends the
+    /// camera as it is, logged, rather than blurring or blanking it as something else.
+    fn backdrop(&self, effect: &CameraEffect) -> Option<Backdrop> {
+        let CameraEffect::Replace(id) = effect else {
+            return backdrop_for(effect);
+        };
+        match self.picture(id) {
+            Ok(picture) => Some(Backdrop::Picture(picture)),
+            Err(error) => {
+                tracing::warn!(%error, "camera.background unavailable; the camera is sent as it is");
+                None
+            }
+        }
+    }
+
+    /// The picture `id` stands for, loaded once while it stays the choice.
+    fn picture(&self, id: &BackgroundId) -> Result<Arc<I420Frame>, CameraEffectsEditError> {
+        let mut kept = self.picture.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((kept_id, picture)) = kept.as_ref()
+            && kept_id == id
+        {
+            return Ok(Arc::clone(picture));
+        }
+        let picture = Arc::new(camera_backgrounds::load(id)?);
+        *kept = Some((id.clone(), Arc::clone(&picture)));
+        drop(kept);
+        Ok(picture)
     }
 
     /// See [`photon_api::camera_effects::CameraEffectsApi::camera_effects`].
@@ -331,8 +383,10 @@ impl CameraPage {
     /// See [`photon_api::camera_effects::CameraEffectsApi::edit_camera_effect`].
     ///
     /// # Errors
-    /// [`CameraEffectsEditError::Save`] when the choice could not be kept; it still applies
-    /// until the next start.
+    /// [`CameraEffectsEditError::PictureUnreadable`] or
+    /// [`CameraEffectsEditError::PictureTooLarge`] when a newly chosen picture cannot be used,
+    /// and nothing changes; [`CameraEffectsEditError::Save`] when the choice could not be
+    /// kept, though it still applies until the next start.
     pub fn edit_camera_effect(&self, edit: CameraEffectEdit) -> Result<(), CameraEffectsEditError> {
         let _edit = self
             .edit_lock
@@ -343,8 +397,13 @@ impl CameraPage {
         if prefs == before.prefs {
             return Ok(());
         }
-        let backgrounds = Arc::clone(&before.backgrounds);
+        if let CameraEffect::Replace(id) = &prefs.effect
+            && prefs.effect != before.prefs.effect
+        {
+            self.picture(id)?;
+        }
         drop(before);
+        let backgrounds = backgrounds_for(&prefs);
         let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
         let saved = settings.set(&SavedCamera::from(&prefs));
         self.publish(vm_for(prefs, backgrounds));
@@ -387,6 +446,7 @@ impl CameraPage {
 #[cfg(test)]
 #[allow(
     clippy::panic,
+    clippy::expect_used,
     clippy::indexing_slicing,
     reason = "a test that panics is a failing test"
 )]
@@ -459,13 +519,16 @@ mod tests {
     }
 
     #[test]
-    fn the_page_offers_blur_and_remove_and_replace_only_with_a_picture() {
+    fn the_page_offers_every_effect_with_the_built_in_backgrounds() {
         let page = page();
         let labels = |page: &CameraPage| match &rows(&page.vm().snapshot())[0].control {
             photon_api::settings::Control::Choice { options, .. } => options.clone(),
             other => panic!("the effect row is {other:?}"),
         };
-        assert_eq!(labels(&page), ["Off", "Blur", "Strong blur", "Remove"]);
+        assert_eq!(
+            labels(&page),
+            ["Off", "Blur", "Strong blur", "Remove", "Replace"]
+        );
         assert_eq!(page.edit(EFFECT, &Edit::Choose(2)), Ok(()));
         assert_eq!(
             page.vm().snapshot().in_effect,
@@ -476,10 +539,111 @@ mod tests {
             page.vm().snapshot().in_effect,
             CameraEffect::Remove(DEFAULT_REMOVE_COLOUR)
         );
+        assert_eq!(page.edit(EFFECT, &Edit::Choose(4)), Ok(()));
+        assert_eq!(
+            page.vm().snapshot().in_effect,
+            CameraEffect::Replace(BackgroundId::BuiltIn("dusk".into()))
+        );
         assert!(matches!(
-            page.edit(EFFECT, &Edit::Choose(4)),
+            page.edit(EFFECT, &Edit::Choose(5)),
             Err(SettingsEditError::UnknownRow { .. })
         ));
+    }
+
+    fn replace(page: &CameraPage, id: BackgroundId) -> Result<(), CameraEffectsEditError> {
+        page.edit_camera_effect(CameraEffectEdit::Effect(CameraEffect::Replace(id)))
+    }
+
+    fn shown_picture(page: &CameraPage) -> Option<Arc<I420Frame>> {
+        match page.control().backdrop() {
+            Some(Backdrop::Picture(picture)) => Some(picture),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_built_in_background_goes_behind_the_person_and_is_loaded_once() {
+        let page = page();
+        assert_eq!(
+            replace(&page, BackgroundId::BuiltIn("ocean".into())),
+            Ok(())
+        );
+        let first = shown_picture(&page).expect("the camera shows the picture");
+        assert_eq!((first.width(), first.height()), (640, 360));
+
+        page.use_settings(Arc::new(SettingsService::in_memory(|| {})));
+        assert_eq!(
+            replace(&page, BackgroundId::BuiltIn("ocean".into())),
+            Ok(())
+        );
+        let again = shown_picture(&page).expect("still shown");
+        assert!(
+            Arc::ptr_eq(&first, &again),
+            "the same choice is not drawn again"
+        );
+
+        assert_eq!(
+            replace(&page, BackgroundId::BuiltIn("studio".into())),
+            Ok(())
+        );
+        let studio = shown_picture(&page).expect("the new picture is shown");
+        assert!(!Arc::ptr_eq(&first, &studio));
+    }
+
+    #[test]
+    fn a_picked_picture_that_cannot_be_read_changes_nothing() {
+        let page = page();
+        assert_eq!(
+            page.edit_camera_effect(CameraEffectEdit::Effect(CameraEffect::Blur(
+                BlurStrength::Light
+            ))),
+            Ok(())
+        );
+        let error = replace(&page, BackgroundId::Picked("/no/such/picture.png".into()));
+        assert!(matches!(
+            error,
+            Err(CameraEffectsEditError::PictureUnreadable { .. })
+        ));
+        assert_eq!(
+            page.vm().snapshot().prefs.effect,
+            CameraEffect::Blur(BlurStrength::Light)
+        );
+        assert_eq!(
+            page.control().backdrop(),
+            Some(Backdrop::Blur { strong: false })
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_picked_picture_is_offered_first_and_shown() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let path = dir.path().join("beach.png");
+        image::RgbImage::from_pixel(64, 36, image::Rgb([200, 180, 120]))
+            .save(&path)
+            .expect("the picture saves");
+        let path = path.to_str().expect("a UTF-8 path");
+        let page = page();
+        assert_eq!(replace(&page, BackgroundId::Picked(path.into())), Ok(()));
+        let vm = page.vm().snapshot();
+        assert_eq!(&*vm.backgrounds[0].label, "beach.png");
+        assert_eq!(vm.backgrounds.len(), 5);
+        let shown = shown_picture(&page).expect("the camera shows the picture");
+        assert_eq!((shown.width(), shown.height()), (64, 36));
+    }
+
+    #[test]
+    fn a_saved_built_in_that_no_longer_exists_sends_the_camera_as_it_is() {
+        let settings = Arc::new(SettingsService::in_memory(|| {}));
+        let saved = SavedCamera {
+            effect: SavedEffect::Replace,
+            built_in: Some("beach".to_owned()),
+            ..SavedCamera::default()
+        };
+        settings.keep::<SavedCamera>();
+        assert!(settings.set(&saved).is_ok());
+        let page = CameraPage::new(settings);
+        assert_eq!(page.control().backdrop(), None);
     }
 
     fn pictures(names: &[&str]) -> Arc<[BackgroundChoice]> {
