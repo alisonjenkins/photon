@@ -1,0 +1,70 @@
+name: full ci
+
+# `full ci` on the self-hosted home runner, apart from ci.yml so that adding
+# the queue:ready label starts only this job. The hosted `light` and `deny`
+# checks in ci.yml depend only on the commit and are not re-run by a label.
+# The job keeps its name, so the merge train's check gate is unchanged.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A `labeled` event for any label but queue:ready gets a group of its own, so
+  # adding queue:hold (say) never cancels a full run already under way.
+  group: >-
+    full-ci-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'queue:ready' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # `just ci`, the same command as locally. The merge queue lands a PR only once
+  # this job has passed on its head, so a skipped run never counts.
+  ci:
+    name: full ci
+    # Self-hosted home nix builder (ARC scale set in alisonjenkins/home-cluster,
+    # host nix-daemon + warm store). Photon is public, so fork-PR code must
+    # never reach it: the repo's fork-PR approval gate is the primary control
+    # and this `if:` is the backstop. A fork PR's change lands through a
+    # same-repo branch instead.
+    runs-on: photon-nix-builder-amd64
+    # Full CI uses a home runner only for pushes to main, for the merge train's
+    # PR (head branch queue/train), and for same-repo PRs labelled
+    # `queue:ready` by the old merge queue. Fork PRs never get here, whatever
+    # their labels or branch names.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       (github.event.pull_request.head.ref == 'queue/train' ||
+        (contains(github.event.pull_request.labels.*.name, 'queue:ready') &&
+         (github.event.action != 'labeled' || github.event.label.name == 'queue:ready'))))
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      # Builds through the host's nix-daemon (mounted socket + RO store), so the
+      # dev shell comes from the warm host store instead of a fresh install.
+      - uses: alisonjenkins/setup-host-nix@v1.0.1
+        with:
+          max-jobs: 2
+          cores: 16
+
+      # The host daemon's auto-GC deletes store paths nothing roots. Root the
+      # compiled dependencies and the dev shell in the host's gcroots drop box
+      # (the host daemon sees it; a root under the pod's $TMP dangles), so the
+      # next ephemeral runner reuses them instead of rebuilding all of crates.io.
+      - name: Pin compiled deps and the dev shell against auto-GC
+        run: nix build .#ciWarmRoots --out-link /nix/var/nix/gcroots/gha/photon-ci-warm-roots || echo "::warning::could not pin compiled deps"
+
+      - name: crate boundaries
+        run: nix develop --command just check-crate-boundaries
+
+      # `just lint`, `just smoke` and `just contracts` as crane checks (flake.nix `checks`), built
+      # by the host daemon in parallel on one cached `cargoArtifacts`. Only the
+      # workspace crates recompile; nothing compiles inside this pod.
+      - name: clippy + smoke + contracts + view contract (nix)
+        run: nix build -L --no-link .#checks.x86_64-linux.clippy .#checks.x86_64-linux.smoke .#checks.x86_64-linux.contracts .#checks.x86_64-linux.view-contract
