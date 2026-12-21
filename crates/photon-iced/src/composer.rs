@@ -21,7 +21,7 @@ use std::sync::Arc;
 use iced::advanced::text::Position;
 use iced::keyboard::{Key, key::Named};
 use iced::widget::text_editor::{self, Action, Binding, Content, Edit, KeyPress};
-use iced::widget::{Column, Row, button, image, row, text};
+use iced::widget::{Column, Row, image, row, text};
 use iced::{Element, Length};
 use photon_api::capabilities::CanEdit;
 use photon_api::drafts::{DraftAttachment, DraftEdit, DraftVm, MentionPick, ReplyVm};
@@ -31,6 +31,7 @@ use photon_api::{DraftId, EventId};
 
 use crate::attach::{Chosen, Pasted};
 use crate::focusable_button::focusable_button;
+use crate::look;
 use crate::media::handle_of;
 use crate::shell::Message;
 
@@ -347,14 +348,20 @@ impl ComposerArea {
                 move |press| composer_keys(press, state)
             })
             .id(FIELD_ID)
+            .size(look::size::MESSAGE)
+            .padding([10, 12])
+            .style(editor_style)
             .height(Length::Shrink);
         let mut lines = Column::<Element<'_, Message>>::new().spacing(4);
         if let Some(editing) = self.editing() {
             let cancel = Message::Composer(ComposerMsg::CancelEdit);
             lines = lines.push(
                 row![
-                    text(format!("Editing: {}", editing.preview)).size(12),
-                    focusable_button(text("Cancel edit").size(12), cancel).style(button::text)
+                    text(format!("Editing: {}", editing.preview))
+                        .size(look::size::SMALL)
+                        .color(look::TEXT_2),
+                    focusable_button(text("Cancel edit").size(look::size::SMALL), cancel)
+                        .style(look::ghost)
                 ]
                 .spacing(8)
                 .boxed(),
@@ -364,8 +371,11 @@ impl ComposerArea {
             let cancel = Message::Composer(ComposerMsg::CancelReply);
             lines = lines.push(
                 row![
-                    text(reply.label.to_string()).size(12),
-                    focusable_button(text("Cancel reply").size(12), cancel).style(button::text)
+                    text(reply.label.to_string())
+                        .size(look::size::SMALL)
+                        .color(look::TEXT_2),
+                    focusable_button(text("Cancel reply").size(look::size::SMALL), cancel)
+                        .style(look::ghost)
                 ]
                 .spacing(8)
                 .boxed(),
@@ -386,15 +396,19 @@ impl ComposerArea {
             lines = lines.push(
                 pill.push(text(attachment.label()).size(12).boxed())
                     .push(
-                        focusable_button(text(REMOVE).size(12), remove)
-                            .style(button::text)
+                        focusable_button(text(REMOVE).size(look::size::SMALL), remove)
+                            .style(look::ghost)
                             .boxed(),
                     )
                     .boxed(),
             );
         }
-        let attach = focusable_button(text(ATTACH).size(12), Message::Composer(ComposerMsg::Attach))
-            .style(button::secondary);
+        let attach = focusable_button(
+            text(ATTACH).size(look::size::SMALL),
+            Message::Composer(ComposerMsg::Attach),
+        )
+        .padding([8, 12])
+        .style(look::secondary);
         let mut lines = lines.push(
             row![editor, attach]
                 .spacing(8)
@@ -402,11 +416,43 @@ impl ComposerArea {
                 .boxed(),
         );
         if self.sending {
-            lines = lines.push(text("Sending…").size(12).boxed());
+            lines = lines.push(
+                text("Sending…")
+                    .size(look::size::SMALL)
+                    .color(look::TEXT_3)
+                    .boxed(),
+            );
         } else if let Some(notice) = &self.notice {
-            lines = lines.push(text(notice.clone()).size(12).boxed());
+            lines = lines.push(
+                text(notice.clone())
+                    .size(look::size::SMALL)
+                    .color(look::TEXT_2)
+                    .boxed(),
+            );
         }
         lines.boxed()
+    }
+}
+
+/// The composer's field: the shared text field's frost and accent edge.
+fn editor_style(theme: &iced::Theme, status: text_editor::Status) -> text_editor::Style {
+    let field = look::field(
+        theme,
+        match status {
+            text_editor::Status::Active => iced::widget::text_input::Status::Active,
+            text_editor::Status::Hovered => iced::widget::text_input::Status::Hovered,
+            text_editor::Status::Focused { is_hovered } => {
+                iced::widget::text_input::Status::Focused { is_hovered }
+            }
+            text_editor::Status::Disabled => iced::widget::text_input::Status::Disabled,
+        },
+    );
+    text_editor::Style {
+        background: field.background,
+        border: field.border,
+        placeholder: field.placeholder,
+        value: field.value,
+        selection: field.selection,
     }
 }
 

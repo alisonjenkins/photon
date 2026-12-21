@@ -38,9 +38,10 @@ use photon_api::{EventId, RoomId, UserId};
 
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
+use crate::look;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::media::{FilesMsg, Pictures, Shown, Wanted};
-use crate::mentions::{DISC, disc_style, initial};
+use crate::mentions::{disc_style, initial};
 use crate::shell::Message;
 
 /// The reactions a message's action bar offers, one press each.
@@ -345,8 +346,8 @@ impl TimelineArea {
             text(DELETE_TITLE).size(18),
             text(pending.preview.to_string()),
             row![
-                focusable_button(text("Delete"), delete).style(button::danger),
-                focusable_button(text("Cancel"), cancel).style(button::secondary),
+                focusable_button(text("Delete"), delete).style(look::danger),
+                focusable_button(text("Cancel"), cancel).style(look::secondary),
             ]
             .spacing(8),
             text(DELETE_HINT).size(12),
@@ -407,8 +408,15 @@ impl TimelineArea {
             return self.thread_view(look);
         }
         let mut lines = Column::<Element<'_, Message>>::new()
-            .push(focusable_button(text("Members"), Message::OpenMembers).boxed())
-            .spacing(6);
+            .push(
+                focusable_button(
+                    text("Members").size(look::size::SMALL),
+                    Message::OpenMembers,
+                )
+                .style(look::ghost)
+                .boxed(),
+            )
+            .spacing(4);
         if vm.loading_older {
             lines = lines.push(text(LOADING_OLDER).boxed());
         } else if !vm.at_start {
@@ -416,7 +424,11 @@ impl TimelineArea {
                 lines = lines.push(text(OLDER_FAILED).boxed());
             }
             let load = Message::Timeline(TimelineMsg::LoadOlder);
-            lines = lines.push(focusable_button(text(LOAD_OLDER).size(12), load).boxed());
+            lines = lines.push(
+                focusable_button(text(LOAD_OLDER).size(look::size::SMALL), load)
+                    .style(look::ghost)
+                    .boxed(),
+            );
         }
         lines = self.push_rows(lines, &vm.rows, &vm.folds, true, look);
         if !vm.typing.is_empty() {
@@ -434,6 +446,8 @@ impl TimelineArea {
         let has_line = self.has_line();
         let rows = scrollable(lines)
             .id(scroll_id())
+            // The timeline takes the card's height, so the composer stays at its foot.
+            .height(iced::Length::Fill)
             .anchor_bottom()
             .on_scroll(move |scroll| {
                 if near_top(scroll.viewport.distance_to_end().y) {
@@ -456,7 +470,8 @@ impl TimelineArea {
         let mut lines = column![
             row![
                 text("Thread").size(16),
-                focusable_button(text(CLOSE_THREAD).size(12), back).style(button::text)
+                focusable_button(text(CLOSE_THREAD).size(look::size::SMALL), back)
+                    .style(look::ghost)
             ]
             .spacing(8)
         ]
@@ -532,16 +547,54 @@ impl TimelineArea {
             avatar: None,
             look,
             links: Vec::new(),
+            day_line: None,
+            face: None,
+            head: None,
+            toggle: None,
         };
         message.draw(&mut parts);
         let id = &message.id;
-        let mut drawn = column(parts.lines).spacing(2);
-        if parts.kind != RowKind::Message {
-            drawn = drawn.padding([0, 16]);
+        let RowLines {
+            lines,
+            kind,
+            day_line,
+            face,
+            head,
+            toggle,
+            ..
+        } = parts;
+        let mut words = Column::<Element<'_, Message>>::new()
+            .spacing(2)
+            .width(iced::Length::Fill);
+        if let Some(head) = head {
+            let head = iced::widget::Row::with_children(head)
+                .spacing(8)
+                .align_y(iced::Alignment::Center)
+                .push(iced::widget::Space::new().width(iced::Length::Fill).boxed())
+                .extend(toggle);
+            words = words.push(head.boxed());
         }
-        let mut lit = container(drawn).width(iced::Length::Fill);
+        let words = words.extend(lines);
+        let drawn: Element<'_, Message> = match (kind, face) {
+            (RowKind::Message, Some(face)) => row![face, words]
+                .spacing(10)
+                .align_y(iced::Alignment::Start)
+                .boxed(),
+            (RowKind::Message, None) => words.boxed(),
+            // A notice is set in past the messages' words, as a quiet aside.
+            _ => container(words).padding([0, 58]).boxed(),
+        };
+        let drawn = Column::<Element<'_, Message>>::new()
+            .extend(day_line)
+            .push(drawn)
+            .spacing(6);
+        let mut lit = container(drawn)
+            .width(iced::Length::Fill)
+            .padding([2, 4]);
         if message.mentions_me {
             lit = lit.style(mention_style).padding([2, 6]);
+        } else if self.bar_open(id) {
+            lit = lit.style(hovered_style);
         }
         mouse_area(lit)
             .on_enter(Message::Timeline(TimelineMsg::Hover(Arc::clone(id))))
@@ -568,7 +621,7 @@ fn fold_line(fold: &NoticeFold, open: bool) -> Element<'_, Message> {
     let summary = text(format!("{mark} {}", fold.summary))
         .size(12)
         .style(text::secondary);
-    container(focusable_button(summary, toggle).style(button::text))
+    container(focusable_button(summary, toggle).style(look::ghost))
         .padding([0, 16])
         .boxed()
 }
@@ -593,26 +646,34 @@ fn sender_avatar<'a>(
     sender_id: &UserId,
     picture: Option<&Shown>,
 ) -> Element<'a, Message> {
-    let style = disc_style(sender_id.as_str());
+    const FACE: f32 = look::space::MESSAGE_AVATAR;
+    let style = container::Style {
+        border: iced::Border::default().rounded(FACE / 2.0),
+        ..disc_style(sender_id.as_str())
+    };
     if let Some(Shown::Ready { handle, .. }) = picture {
         // Rounded as the disc is, so a picture and an initial line up.
         return image(handle.clone())
-            .width(DISC)
-            .height(DISC)
+            .width(FACE)
+            .height(FACE)
             .content_fit(iced::ContentFit::Cover)
             .border_radius(style.border.radius)
             .boxed();
     }
-    container(text(initial(sender)).size(12).color(iced::Color::WHITE))
-        .center(DISC)
-        .style(move |_| style)
-        .boxed()
+    container(
+        text(initial(sender))
+            .size(look::size::TITLE)
+            .color(iced::Color::WHITE),
+    )
+    .center(FACE)
+    .style(move |_| style)
+    .boxed()
 }
 
 /// The pill over the top of the rows, saying `words`: pressed, it jumps up to the line.
 fn new_messages_pill_button<'a>(words: String) -> Element<'a, Message> {
     let jump = Message::Timeline(TimelineMsg::JumpToNew);
-    container(focusable_button(text(words).size(12), jump).style(button::primary))
+    container(focusable_button(text(words).size(look::size::SMALL), jump).style(look::primary))
         .center_x(iced::Length::Fill)
         .padding(6)
         .boxed()
@@ -695,9 +756,11 @@ fn new_messages_rule(theme: &Theme) -> rule::Style {
 /// The line that starts a new day: its name between two rules.
 fn day_divider<'a>(day: &str) -> Element<'a, Message> {
     row![
-        rule::horizontal(1),
-        text(day.to_owned()).size(12).style(text::secondary),
-        rule::horizontal(1)
+        rule::horizontal(1).style(hairline_rule),
+        text(day.to_owned())
+            .size(look::size::SMALL)
+            .color(look::TEXT_3),
+        rule::horizontal(1).style(hairline_rule)
     ]
     .spacing(8)
     .align_y(iced::Alignment::Center)
@@ -713,16 +776,83 @@ fn mention_font() -> Font {
 }
 
 /// The tint behind a message that mentions this account.
-fn mention_style(theme: &Theme) -> container::Style {
-    let palette = theme.palette();
+fn mention_style(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(palette.primary.weak.color.scale_alpha(0.25).into()),
+        background: Some(look::ACCENT.scale_alpha(0.10).into()),
         border: iced::Border {
-            color: palette.primary.base.color,
+            color: look::ACCENT.scale_alpha(0.45),
             width: 1.0,
-            radius: 4.0.into(),
+            radius: look::radius::ROW.into(),
         },
         ..container::Style::default()
+    }
+}
+
+/// The quiet "⋯" at the end of a message's first line, which opens and closes its bar.
+fn actions_toggle<'a>(id: &Arc<str>) -> Element<'a, Message> {
+    let toggle = Message::Timeline(TimelineMsg::ToggleActions(Arc::clone(id)));
+    focusable_button(text(ACTIONS_LABEL).size(look::size::SMALL), toggle)
+        .padding([0, 6])
+        .style(look::ghost)
+        .boxed()
+}
+
+/// The faint frost behind the row under the pointer or with its bar open.
+fn hovered_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(look::color(photon_api::style::HOVER).into()),
+        border: iced::Border::default().rounded(look::radius::ROW),
+        ..container::Style::default()
+    }
+}
+
+/// A rule in the hairline colour.
+fn hairline_rule(theme: &Theme) -> rule::Style {
+    rule::Style {
+        color: look::color(photon_api::style::LINE_2),
+        ..rule::default(theme)
+    }
+}
+
+/// A sender's name: no frame, a faint frost under the pointer.
+fn bare(_theme: &Theme, status: button::Status) -> button::Style {
+    button::Style {
+        background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+            .then(|| look::color(photon_api::style::HOVER).into()),
+        border: iced::Border::default().rounded(look::radius::ROW),
+        ..button::Style::default()
+    }
+}
+
+/// A sender's avatar colour lifted towards white, so the name reads on the dark card.
+fn lighter(colour: iced::Color) -> iced::Color {
+    colour.mix(look::TEXT, 0.35)
+}
+
+/// A reaction chip: a rounded frost pill, edged in the accent when it is this account's.
+fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let frost = match status {
+            button::Status::Hovered | button::Status::Pressed => photon_api::style::BADGE,
+            button::Status::Active | button::Status::Disabled => {
+                photon_api::style::FIELD_BACKGROUND
+            }
+        };
+        let (fill, edge) = if mine {
+            (look::ACCENT.scale_alpha(0.18), look::ACCENT.scale_alpha(0.7))
+        } else {
+            (look::color(frost), look::color(photon_api::style::LINE_2))
+        };
+        button::Style {
+            background: Some(fill.into()),
+            text_color: look::TEXT,
+            border: iced::Border {
+                color: edge,
+                width: 1.0,
+                radius: 10.0.into(),
+            },
+            ..button::Style::default()
+        }
     }
 }
 
@@ -838,6 +968,14 @@ struct RowLines<'a> {
     look: Look<'a>,
     /// Where the row's links go, kept only while the bar shows; the bar offers to open them.
     links: Vec<Arc<str>>,
+    /// The day divider above the row, drawn across the whole width.
+    day_line: Option<Element<'a, Message>>,
+    /// The sender's disc, beside the row's lines.
+    face: Option<Element<'a, Message>>,
+    /// The sender's name and the time, the first line beside the disc.
+    head: Option<Vec<Element<'a, Message>>>,
+    /// The quiet button that opens and closes the row's action bar, at the head's right end.
+    toggle: Option<Element<'a, Message>>,
 }
 
 impl RowParts for RowLines<'_> {
@@ -846,7 +984,7 @@ impl RowParts for RowLines<'_> {
     }
 
     fn day(&mut self, day: &str) {
-        self.push(day_divider(day));
+        self.day_line = Some(day_divider(day));
     }
 
     fn avatar(&mut self, key: &str) {
@@ -866,23 +1004,41 @@ impl RowParts for RowLines<'_> {
             .avatar
             .as_ref()
             .and_then(|key| self.look.pictures.get(key, PictureSize::Avatar));
+        self.face = Some(sender_avatar(sender, sender_id, picture));
+        let name_colour = look::color(photon_api::style::avatar_color(sender_id.as_str()));
+        self.head = Some(vec![
+                focusable_button(
+                    text(sender.to_owned())
+                        .size(look::size::BODY)
+                        .font(mention_font())
+                        .color(lighter(name_colour)),
+                    Message::OpenProfile(sender_id.clone())
+                )
+                .padding(0)
+                .style(bare)
+                .boxed(),
+                text(time.to_owned())
+                    .size(look::size::SMALL)
+                    .color(look::TEXT_3)
+                    .boxed(),
+        ]);
+    }
+
+    fn quote(&mut self, quote: &str) {
         self.push(
             row![
-                sender_avatar(sender, sender_id, picture),
-                focusable_button(
-                    text(sender.to_owned()).size(14),
-                    Message::OpenProfile(sender_id.clone())
-                ),
-                text(time.to_owned()).size(12)
+                container(iced::widget::Space::new())
+                    .width(2)
+                    .height(16)
+                    .style(|_| container::Style::default().background(look::ACCENT)),
+                text(quote.to_owned())
+                    .size(look::size::SMALL)
+                    .color(look::TEXT_2)
             ]
             .spacing(8)
             .align_y(iced::Alignment::Center)
             .boxed(),
         );
-    }
-
-    fn quote(&mut self, quote: &str) {
-        self.push(text(quote.to_owned()).size(12).boxed());
     }
 
     fn body(
@@ -894,8 +1050,17 @@ impl RowParts for RowLines<'_> {
     ) {
         if self.kind != RowKind::Message {
             let time = self.time.as_deref().unwrap_or_default();
-            let size = if self.kind == RowKind::Call { 14 } else { 12 };
-            self.push(text(format!("{body}   {time}")).size(size).style(text::secondary).boxed());
+            let size = if self.kind == RowKind::Call {
+                look::size::MESSAGE
+            } else {
+                look::size::SMALL
+            };
+            self.push(
+                text(format!("{body}   {time}"))
+                    .size(size)
+                    .color(look::TEXT_2)
+                    .boxed(),
+            );
             return;
         }
         if self.bar_open {
@@ -905,7 +1070,13 @@ impl RowParts for RowLines<'_> {
         // A message's words can be selected with the mouse, across messages too, and copied
         // with Ctrl+C (Cmd+C on macOS): iced's own text selection (spec 017 R2).
         if mentions.is_empty() && links.is_empty() {
-            self.push(text(body.to_owned()).selectable(true).boxed());
+            self.push(
+                text(body.to_owned())
+                    .size(look::size::MESSAGE)
+                    .color(look::TEXT)
+                    .selectable(true)
+                    .boxed(),
+            );
             return;
         }
         // Each mention stands out in bold, the row itself lit when it is this account; each
@@ -923,6 +1094,8 @@ impl RowParts for RowLines<'_> {
             .collect();
         self.push(
             rich_text(spans)
+                .size(look::size::MESSAGE)
+                .color(look::TEXT)
                 .selectable(true)
                 .on_link_click(|href| Message::Timeline(TimelineMsg::OpenLink(href)))
                 .boxed(),
@@ -964,7 +1137,7 @@ impl RowParts for RowLines<'_> {
         });
         self.push(
             focusable_button(column![picture, text(name.to_string()).size(12)], open)
-                .style(button::text)
+                .style(look::ghost)
                 .boxed(),
         );
     }
@@ -981,14 +1154,11 @@ impl RowParts for RowLines<'_> {
                 event: event.clone(),
                 key: Arc::clone(&chip.key),
             });
-            // Filled when this account is one of the reactors, so pressing takes it back.
-            let style = if chip.mine {
-                button::primary
-            } else {
-                button::secondary
-            };
-            focusable_button(text(chip.label.to_string()).size(12), press)
-                .style(style)
+            // Edged in the accent when this account is one of the reactors, so pressing takes
+            // it back.
+            focusable_button(text(chip.label.to_string()).size(look::size::SMALL), press)
+                .padding([2, 8])
+                .style(chip_style(chip.mine))
                 .boxed()
         });
         self.push(row(chips).spacing(4).boxed());
@@ -997,18 +1167,34 @@ impl RowParts for RowLines<'_> {
     fn thread(&mut self, link: &ThreadLink) {
         let open = Message::Timeline(TimelineMsg::OpenThread(link.root.clone()));
         self.push(
-            focusable_button(text(link.label.to_string()).size(12), open)
-                .style(button::text)
-                .boxed(),
+            focusable_button(
+                text(link.label.to_string())
+                    .size(look::size::SMALL)
+                    .color(look::ACCENT),
+                open,
+            )
+            .padding([2, 8])
+            .style(look::secondary)
+            .boxed(),
         );
     }
 
     fn status(&mut self, status: SendStatus) {
-        self.push(text(status.label()).size(12).boxed());
+        self.push(
+            text(status.label())
+                .size(look::size::SMALL)
+                .color(look::TEXT_3)
+                .boxed(),
+        );
     }
 
     fn edited(&mut self) {
-        self.push(text("(edited)").size(12).boxed());
+        self.push(
+            text("(edited)")
+                .size(look::size::SMALL)
+                .color(look::TEXT_3)
+                .boxed(),
+        );
     }
 
     fn actions(&mut self, actions: RowActions<'_>) {
@@ -1019,10 +1205,8 @@ impl RowParts for RowLines<'_> {
         let Some(event) = actions.event_id.filter(|_| self.event.is_some()) else {
             return;
         };
-        let toggle = Message::Timeline(TimelineMsg::ToggleActions(Arc::clone(self.id)));
-        let mut bar =
-            row![focusable_button(text(ACTIONS_LABEL).size(12), toggle).style(button::text)]
-                .spacing(4);
+        self.toggle = Some(actions_toggle(self.id));
+        let mut bar = iced::widget::Row::new().spacing(2);
         if self.bar_open {
             for key in QUICK_REACTIONS {
                 let press = Message::Timeline(TimelineMsg::React {
@@ -1030,15 +1214,15 @@ impl RowParts for RowLines<'_> {
                     key: Arc::from(key),
                 });
                 bar = bar.push(
-                    focusable_button(text(key).size(12), press)
-                        .style(button::text)
+                    focusable_button(text(key).size(look::size::SMALL), press)
+                        .style(look::ghost)
                         .boxed(),
                 );
             }
             let more = Message::Timeline(TimelineMsg::PickEmoji(event.clone()));
             bar = bar.push(
                 focusable_button(text(MORE_REACTIONS).size(12), more)
-                    .style(button::text)
+                    .style(look::ghost)
                     .boxed(),
             );
             let reply = Message::Timeline(TimelineMsg::Reply {
@@ -1047,7 +1231,7 @@ impl RowParts for RowLines<'_> {
             });
             bar = bar.push(
                 focusable_button(text("Reply").size(12), reply)
-                    .style(button::text)
+                    .style(look::ghost)
                     .boxed(),
             );
             if let Some(cap) = actions.edit {
@@ -1058,14 +1242,14 @@ impl RowParts for RowLines<'_> {
                 });
                 bar = bar.push(
                     focusable_button(text("Edit").size(12), edit)
-                        .style(button::text)
+                        .style(look::ghost)
                         .boxed(),
                 );
             }
             let copy = Message::Timeline(TimelineMsg::CopyLink(event.clone()));
             bar = bar.push(
                 focusable_button(text(COPY_LINK).size(12), copy)
-                    .style(button::text)
+                    .style(look::ghost)
                     .boxed(),
             );
             // A link in the text is pressed with the pointer; these reach it from the keyboard.
@@ -1073,7 +1257,7 @@ impl RowParts for RowLines<'_> {
                 let open = Message::Timeline(TimelineMsg::OpenLink(Arc::clone(href)));
                 bar = bar.push(
                     focusable_button(text(link_label(href)).size(12), open)
-                        .style(button::text)
+                        .style(look::ghost)
                         .boxed(),
                 );
             }
@@ -1085,7 +1269,7 @@ impl RowParts for RowLines<'_> {
                 });
                 bar = bar.push(
                     focusable_button(text("Delete").size(12), ask)
-                        .style(button::text)
+                        .style(look::ghost)
                         .boxed(),
                 );
             }
@@ -1098,13 +1282,18 @@ impl RowParts for RowLines<'_> {
                     });
                     bar = bar.push(
                         focusable_button(text((self.look.say)(label)).size(12), save)
-                            .style(button::text)
+                            .style(look::ghost)
                             .boxed(),
                     );
                 }
             }
+            self.push(
+                container(bar.align_y(iced::Alignment::Center))
+                    .padding([2, 6])
+                    .style(look::raised)
+                    .boxed(),
+            );
         }
-        self.push(bar.boxed());
     }
 }
 
