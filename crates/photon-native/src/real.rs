@@ -154,6 +154,7 @@ impl CallBuilder for RealCallBuilder {
             };
             let voice = Arc::clone(status.voice());
             voice.set_backends(Arc::new(NativeVoiceBackends));
+            crate::upstream::probe_upstream(Arc::clone(&voice));
             let parts = assemble(
                 account,
                 &room_id,

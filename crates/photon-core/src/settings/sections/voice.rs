@@ -16,7 +16,7 @@ use photon_api::voice::{
 use serde::{Deserialize, Serialize};
 
 use crate::request_ui_wake;
-use crate::voice::{MicVoice, VoiceControl};
+use crate::voice::{MicVoice, UpstreamFinding, VoiceControl, in_effect, upstream_note};
 use crate::settings::{Setting, SettingsError, SettingsService};
 
 /// The page's place in the list: just after Calls.
@@ -38,6 +38,8 @@ const ENCODING: &str = "encoding";
 const STEREO: &str = "stereo";
 const VOLUME: &str = "volume";
 const DEFER_ECHO: &str = "defer_echo";
+/// What processes the microphone before Photon, with "Use Photon's anyway".
+const UPSTREAM: &str = "upstream";
 const PHONE: &str = "phone";
 /// The mic test's row and button.
 pub const TEST: &str = "test";
@@ -212,13 +214,15 @@ pub const fn added_delay(stages: &VoiceStages) -> Millis {
     }
 }
 
-/// What the page publishes for `prefs`, with no processing upstream yet (lane V4 adds it).
-const fn vm_for(prefs: VoicePrefs, testing: bool) -> VoiceVm {
+/// What the page publishes for `prefs`, given what the platform found upstream.
+fn vm_for(prefs: VoicePrefs, testing: bool, upstream: Option<&UpstreamFinding>) -> VoiceVm {
+    let upstream = upstream.map(|finding| finding.vm(&prefs));
+    let stages = in_effect(&prefs, upstream.as_ref());
     VoiceVm {
-        in_effect: prefs.stages,
-        added_delay: added_delay(&prefs.stages),
+        in_effect: stages,
+        added_delay: added_delay(&stages),
         prefs,
-        upstream: None,
+        upstream,
         level: None,
         failed_stage: None,
         testing,
@@ -263,6 +267,12 @@ pub fn rows(vm: &VoiceVm) -> Vec<Row> {
             vm.added_delay.0
         )),
     ];
+    if let Some(upstream) = &vm.upstream {
+        rows.push(
+            Row::toggle(UPSTREAM, "Use Photon's processing anyway", upstream.ignored)
+                .hint(upstream_note(upstream, prefs)),
+        );
+    }
     rows.extend(stage_rows(stages, prefs.music_stereo));
     rows.extend(preference_rows(prefs, vm.testing));
     rows
@@ -371,7 +381,12 @@ fn preference_rows(prefs: &VoicePrefs, testing: bool) -> Vec<Row> {
 
 /// The edit a page row means, given the preferences it was drawn from. `Ok(None)` is the
 /// mic test button.
-fn voice_edit(prefs: &VoicePrefs, row: &str, edit: &Edit) -> Result<Option<VoiceEdit>, ()> {
+fn voice_edit(
+    prefs: &VoicePrefs,
+    upstream: Option<&UpstreamFinding>,
+    row: &str,
+    edit: &Edit,
+) -> Result<Option<VoiceEdit>, ()> {
     let stages = prefs.stages;
     let edit = match (row, edit) {
         (PROFILE, Edit::Choose(index)) => VoiceEdit::Profile(*PROFILES.get(*index).ok_or(())?),
@@ -408,6 +423,10 @@ fn voice_edit(prefs: &VoicePrefs, row: &str, edit: &Edit) -> Result<Option<Voice
             u8::try_from((*value).clamp(0, 100)).map_err(|_| ())?,
         )),
         (DEFER_ECHO, Edit::Toggle(on)) => VoiceEdit::DeferEchoToUpstream(*on),
+        (UPSTREAM, Edit::Toggle(on)) => VoiceEdit::IgnoreUpstream {
+            device: Arc::clone(&upstream.ok_or(())?.device),
+            ignore: *on,
+        },
         (PHONE, Edit::Toggle(on)) => VoiceEdit::AppProcessingOnPhone(*on),
         (TEST, Edit::Action(TEST)) => return Ok(None),
         _ => return Err(()),
@@ -435,7 +454,7 @@ impl VoicePage {
         let control = Arc::new(VoiceControl::default());
         control.set(MicVoice::from(&prefs));
         let page = Self {
-            vm: Observable::new(vm_for(prefs, false), request_ui_wake),
+            vm: Observable::new(vm_for(prefs, false, None), request_ui_wake),
             control,
             settings: Mutex::new(settings),
             edit_lock: Mutex::new(()),
@@ -454,7 +473,7 @@ impl VoicePage {
         let prefs = settings.value::<SavedVoice>().unwrap_or_default().prefs();
         *self.settings.lock().unwrap_or_else(PoisonError::into_inner) = settings;
         let testing = self.vm.snapshot().testing;
-        self.publish(vm_for(prefs, testing));
+        self.publish(vm_for(prefs, testing, self.control.upstream().as_ref()));
         self.show();
     }
 
@@ -470,10 +489,36 @@ impl VoicePage {
         &self.control
     }
 
-    /// Publish `vm` and point the microphones at its choices.
+    /// Publish `vm` and point the microphones at the stages in effect.
     fn publish(&self, vm: VoiceVm) {
-        self.control.set(MicVoice::from(&vm.prefs));
+        self.control.set(MicVoice {
+            stages: vm.in_effect,
+            ..MicVoice::from(&vm.prefs)
+        });
         self.vm.publish(vm);
+    }
+
+    /// Republish whenever the platform finds something new upstream of the microphone.
+    pub fn follow_upstream(self: &Arc<Self>) {
+        let page = Arc::downgrade(self);
+        self.control.on_upstream(Box::new(move || {
+            if let Some(page) = page.upgrade() {
+                page.upstream_changed();
+            }
+        }));
+    }
+
+    /// What is upstream of the microphone changed: publish what is in effect now.
+    pub fn upstream_changed(&self) {
+        let _edit = self
+            .edit_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let vm = self.vm.snapshot();
+        let (prefs, testing) = (vm.prefs.clone(), vm.testing);
+        drop(vm);
+        self.publish(vm_for(prefs, testing, self.control.upstream().as_ref()));
+        self.show();
     }
 
     /// See [`photon_api::voice::VoiceApi::edit_voice`].
@@ -492,7 +537,11 @@ impl VoicePage {
         }
         let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
         let saved = settings.set(&SavedVoice::from(&prefs));
-        self.publish(vm_for(prefs, before.testing));
+        self.publish(vm_for(
+            prefs,
+            before.testing,
+            self.control.upstream().as_ref(),
+        ));
         drop(before);
         self.show();
         saved.map(|_| ()).map_err(|error| save_error(&error))
@@ -525,7 +574,7 @@ impl VoicePage {
     pub fn edit(&self, row: &str, edit: &Edit) -> Result<(), SettingsEditError> {
         let prefs = self.vm.snapshot().prefs.clone();
         let testing = self.vm.snapshot().testing;
-        match voice_edit(&prefs, row, edit) {
+        match voice_edit(&prefs, self.control.upstream().as_ref(), row, edit) {
             Err(()) => Err(SettingsEditError::UnknownRow {
                 page: PAGE.id.to_owned(),
                 row: row.to_owned(),
@@ -724,10 +773,10 @@ mod tests {
             ),
         ];
         for (row, edit, expected) in cases {
-            assert_eq!(voice_edit(&prefs, row, &edit), Ok(Some(expected)), "{row}");
+            assert_eq!(voice_edit(&prefs, None, row, &edit), Ok(Some(expected)), "{row}");
         }
-        assert_eq!(voice_edit(&prefs, TEST, &Edit::Action(TEST)), Ok(None));
-        assert_eq!(voice_edit(&prefs, ECHO, &Edit::Choose(0)), Err(()));
+        assert_eq!(voice_edit(&prefs, None, TEST, &Edit::Action(TEST)), Ok(None));
+        assert_eq!(voice_edit(&prefs, None, ECHO, &Edit::Choose(0)), Err(()));
     }
 
     #[test]
@@ -833,6 +882,58 @@ mod tests {
                 max_reduction: None
             })),
             Millis(40)
+        );
+    }
+
+    fn easy_effects() -> UpstreamFinding {
+        UpstreamFinding {
+            processor: photon_api::voice::Upstream::EasyEffects,
+            latency: None,
+            device: Arc::from("default"),
+        }
+    }
+
+    #[test]
+    fn processing_found_upstream_turns_photons_copies_off_and_says_so() {
+        let page = Arc::new(page());
+        page.follow_upstream();
+        assert!(!row_ids(&page).contains(&UPSTREAM));
+
+        page.control().set_upstream(Some(easy_effects()));
+        let vm = page.vm().snapshot();
+        assert_eq!(vm.in_effect.noise, NoiseSuppression::Off);
+        assert!(!vm.in_effect.auto_gain && !vm.in_effect.high_pass);
+        assert!(vm.in_effect.echo_cancel);
+        assert_eq!(vm.prefs, VoicePrefs::default(), "the choices themselves stay");
+        assert_eq!(vm.added_delay, Millis(0));
+        assert_eq!(page.control().voice().stages, vm.in_effect, "the microphone follows");
+        assert!(row_ids(&page).contains(&UPSTREAM));
+
+        page.control().set_upstream(None);
+        assert_eq!(page.vm().snapshot().in_effect, VoicePrefs::default().stages);
+        assert!(!row_ids(&page).contains(&UPSTREAM));
+    }
+
+    #[test]
+    fn use_photons_anyway_keeps_every_stage_on_that_microphone() {
+        let page = Arc::new(page());
+        page.follow_upstream();
+        page.control().set_upstream(Some(easy_effects()));
+        assert_eq!(page.edit(UPSTREAM, &Edit::Toggle(true)), Ok(()));
+        let vm = page.vm().snapshot();
+        assert_eq!(vm.prefs.ignore_upstream_on, [Arc::from("default")]);
+        assert!(vm.upstream.as_ref().is_some_and(|upstream| upstream.ignored));
+        assert_eq!(vm.in_effect, vm.prefs.stages);
+    }
+
+    #[test]
+    fn use_photons_anyway_needs_something_upstream() {
+        assert_eq!(
+            page().edit(UPSTREAM, &Edit::Toggle(true)),
+            Err(SettingsEditError::UnknownRow {
+                page: PAGE.id.to_owned(),
+                row: UPSTREAM.to_owned(),
+            })
         );
     }
 }

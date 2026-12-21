@@ -15,4 +15,4 @@ pub use chain::{ChainReport, VoiceChain};
 pub use gate::Gate;
 pub use reference::PlayedReference;
 pub use send::{MicVoice, VoiceControl, VoiceProcessor};
-pub use upstream::{in_effect, upstream_note, upstream_vm};
+pub use upstream::{UpstreamFinding, in_effect, upstream_note, upstream_vm};
