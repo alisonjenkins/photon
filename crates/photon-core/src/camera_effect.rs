@@ -1,0 +1,347 @@
+//! The camera's background effect in a call (spec 020 T073).
+//!
+//! The Camera page sets the backdrop in effect on a [`CameraEffectControl`], which every call
+//! shares; the camera's encode worker holds a [`CameraEffectRunner`] that catches up with it
+//! on each picture and runs the platform's effect in place, just before the encoder. With no
+//! backdrop the camera takes the path it always did, untouched. An effect that cannot be made
+//! or fails is dropped until the choice or the back-end changes, logged once, and the camera
+//! goes on as captured.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use photon_platform::camera_effect::{
+    Backdrop, CameraEffectBackends, FrameEffect, NoCameraEffects,
+};
+use photon_types::I420Frame;
+use photon_api::camera_effects::{BlurStrength, CameraEffect, Rgb};
+
+use crate::call::controls::error_chain;
+
+type Backends = Arc<dyn CameraEffectBackends + Send + Sync>;
+
+struct Control {
+    backdrop: Option<Backdrop>,
+    backends: Backends,
+}
+
+/// The backdrop every call's camera follows, and the back-end that makes it.
+pub struct CameraEffectControl {
+    state: Mutex<Control>,
+    /// Bumped on every change, so the worker checks a number, not a lock, on each picture.
+    version: AtomicU64,
+}
+
+impl std::fmt::Debug for CameraEffectControl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CameraEffectControl")
+            .field("backdrop", &self.backdrop())
+            .field("version", &self.version.load(Ordering::Acquire))
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for CameraEffectControl {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(Control {
+                backdrop: None,
+                backends: Arc::new(NoCameraEffects),
+            }),
+            version: AtomicU64::new(0),
+        }
+    }
+}
+
+impl CameraEffectControl {
+    /// Put `backdrop` behind the person from the next picture; `None` sends the camera as
+    /// it is.
+    pub fn set(&self, backdrop: Option<Backdrop>) {
+        let changed = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let changed = state.backdrop != backdrop;
+            state.backdrop = backdrop;
+            changed
+        };
+        if changed {
+            self.version.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// Make effects with `backends` from the next picture; the one running now is dropped.
+    pub fn set_backends(&self, backends: Backends) {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .backends = backends;
+        self.version.fetch_add(1, Ordering::Release);
+    }
+
+    /// The backdrop the camera follows now.
+    #[must_use]
+    pub fn backdrop(&self) -> Option<Backdrop> {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .backdrop
+            .clone()
+    }
+
+    fn version(&self) -> u64 {
+        self.version.load(Ordering::Acquire)
+    }
+
+    fn snapshot(&self) -> (Option<Backdrop>, Backends) {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        (state.backdrop.clone(), Arc::clone(&state.backends))
+    }
+}
+
+/// The backdrop `effect` stands for, where one is known without a picture to load; `None`
+/// sends the camera as it is.
+///
+/// A replacement picture is loaded by the Camera page, which sets the backdrop itself
+/// once it has the picture; until then the camera goes out as captured rather than blurred
+/// or blanked as something else.
+#[must_use]
+pub const fn backdrop_for(effect: &CameraEffect) -> Option<Backdrop> {
+    match effect {
+        CameraEffect::Off | CameraEffect::Replace(_) => None,
+        CameraEffect::Blur(strength) => Some(Backdrop::Blur {
+            strong: matches!(strength, BlurStrength::Strong),
+        }),
+        CameraEffect::Remove(Rgb { red, green, blue }) => Some(Backdrop::Colour {
+            red: *red,
+            green: *green,
+            blue: *blue,
+        }),
+    }
+}
+
+/// One camera worker's view of the control: the effect it made for the backdrop in effect.
+pub struct CameraEffectRunner {
+    control: Arc<CameraEffectControl>,
+    /// The control's version the effect was made for; `None` before the first picture.
+    seen: Option<u64>,
+    effect: Option<Box<dyn FrameEffect>>,
+}
+
+impl std::fmt::Debug for CameraEffectRunner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CameraEffectRunner")
+            .field("seen", &self.seen)
+            .field("running", &self.effect.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl CameraEffectRunner {
+    #[must_use]
+    pub const fn new(control: Arc<CameraEffectControl>) -> Self {
+        Self {
+            control,
+            seen: None,
+            effect: None,
+        }
+    }
+
+    /// Catch up with the control, and say whether an effect runs on the next picture. When
+    /// none does, the camera takes its usual path, untouched.
+    pub fn refresh(&mut self) -> bool {
+        let version = self.control.version();
+        if self.seen != Some(version) {
+            self.seen = Some(version);
+            let (backdrop, backends) = self.control.snapshot();
+            self.effect = backdrop.and_then(|backdrop| match backends.effect(&backdrop) {
+                Ok(effect) => Some(effect),
+                Err(error) => {
+                    tracing::warn!(
+                        error = %error_chain(&error),
+                        ?backdrop,
+                        "camera.effect unavailable; the camera is sent as it is"
+                    );
+                    None
+                }
+            });
+        }
+        self.effect.is_some()
+    }
+
+    /// Run the effect on `frame`, in place. One that fails is dropped until the choice
+    /// changes, and `frame` goes on as it was.
+    pub fn apply(&mut self, frame: &mut I420Frame) {
+        let Some(effect) = self.effect.as_mut() else {
+            return;
+        };
+        if let Err(error) = effect.apply(frame) {
+            tracing::warn!(
+                error = %error_chain(&error),
+                "camera.effect failed; the camera is sent as it is until the effect changes"
+            );
+            self.effect = None;
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::arithmetic_side_effects,
+    reason = "tests fail loudly"
+)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use photon_platform::camera_effect::{
+        Backdrop, CameraEffectBackends, EffectError, FrameEffect,
+    };
+    use photon_types::I420Frame;
+    use photon_api::camera_effects::{BackgroundId, BlurStrength, CameraEffect, Rgb};
+
+    use super::{CameraEffectControl, CameraEffectRunner, backdrop_for};
+
+    /// Fills the luma plane with a byte, or fails after `fail_after` pictures; counts makes.
+    struct Painter {
+        made: Arc<AtomicUsize>,
+        fail_after: Option<usize>,
+    }
+
+    struct Paint {
+        value: u8,
+        left: Option<usize>,
+    }
+
+    impl FrameEffect for Paint {
+        fn apply(&mut self, frame: &mut I420Frame) -> Result<(), EffectError> {
+            if let Some(left) = self.left.as_mut() {
+                if *left == 0 {
+                    return Err(EffectError::Backend {
+                        source: "gave up".into(),
+                    });
+                }
+                *left -= 1;
+            }
+            frame.planes_mut().0.fill(self.value);
+            Ok(())
+        }
+    }
+
+    impl CameraEffectBackends for Painter {
+        fn effect(&self, backdrop: &Backdrop) -> Result<Box<dyn FrameEffect>, EffectError> {
+            self.made.fetch_add(1, Ordering::Relaxed);
+            let value = match backdrop {
+                Backdrop::Blur { strong } => u8::from(*strong) + 1,
+                Backdrop::Colour { red, .. } => *red,
+                Backdrop::Picture(_) => 99,
+            };
+            Ok(Box::new(Paint {
+                value,
+                left: self.fail_after,
+            }))
+        }
+    }
+
+    fn frame() -> I420Frame {
+        I420Frame::from_planes(2, 2, &[50; 4], &[128], &[128], 0).expect("valid frame")
+    }
+
+    fn luma(frame: &I420Frame) -> u8 {
+        frame.y().first().copied().unwrap_or_default()
+    }
+
+    fn painted(fail_after: Option<usize>) -> (Arc<CameraEffectControl>, Arc<AtomicUsize>) {
+        let control = Arc::new(CameraEffectControl::default());
+        let made = Arc::new(AtomicUsize::new(0));
+        control.set_backends(Arc::new(Painter {
+            made: Arc::clone(&made),
+            fail_after,
+        }));
+        (control, made)
+    }
+
+    #[test]
+    fn each_effect_maps_to_its_backdrop_and_off_or_an_unloaded_picture_to_none() {
+        assert_eq!(backdrop_for(&CameraEffect::Off), None);
+        assert_eq!(
+            backdrop_for(&CameraEffect::Blur(BlurStrength::Strong)),
+            Some(Backdrop::Blur { strong: true })
+        );
+        let green = Rgb {
+            red: 0,
+            green: 200,
+            blue: 0,
+        };
+        assert_eq!(
+            backdrop_for(&CameraEffect::Remove(green)),
+            Some(Backdrop::Colour {
+                red: 0,
+                green: 200,
+                blue: 0
+            })
+        );
+        let picture = CameraEffect::Replace(BackgroundId::BuiltIn(Arc::from("beach")));
+        assert_eq!(backdrop_for(&picture), None);
+    }
+
+    #[test]
+    fn with_no_backdrop_nothing_runs_and_the_picture_is_untouched() {
+        let (control, made) = painted(None);
+        let mut runner = CameraEffectRunner::new(control);
+        assert!(!runner.refresh());
+        let mut picture = frame();
+        runner.apply(&mut picture);
+        assert_eq!(luma(&picture), 50);
+        assert_eq!(made.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_backdrop_is_made_once_and_followed_until_it_changes() {
+        let (control, made) = painted(None);
+        let mut runner = CameraEffectRunner::new(Arc::clone(&control));
+        control.set(Some(Backdrop::Colour {
+            red: 7,
+            green: 0,
+            blue: 0,
+        }));
+        for _ in 0..3 {
+            assert!(runner.refresh());
+            let mut picture = frame();
+            runner.apply(&mut picture);
+            assert_eq!(luma(&picture), 7);
+        }
+        assert_eq!(made.load(Ordering::Relaxed), 1);
+        control.set(Some(Backdrop::Blur { strong: true }));
+        assert!(runner.refresh());
+        let mut picture = frame();
+        runner.apply(&mut picture);
+        assert_eq!(luma(&picture), 2);
+        control.set(None);
+        assert!(!runner.refresh());
+    }
+
+    #[test]
+    fn a_failed_effect_is_dropped_until_the_choice_changes() {
+        let (control, made) = painted(Some(1));
+        let mut runner = CameraEffectRunner::new(Arc::clone(&control));
+        control.set(Some(Backdrop::Blur { strong: false }));
+        assert!(runner.refresh());
+        runner.apply(&mut frame());
+        let mut failed = frame();
+        runner.apply(&mut failed);
+        assert_eq!(luma(&failed), 50, "sent as it was");
+        assert!(!runner.refresh(), "dropped");
+        control.set(Some(Backdrop::Blur { strong: true }));
+        assert!(runner.refresh(), "made again for the new choice");
+        assert_eq!(made.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn with_no_back_end_the_camera_goes_on_as_it_is() {
+        let control = Arc::new(CameraEffectControl::default());
+        control.set(Some(Backdrop::Blur { strong: false }));
+        let mut runner = CameraEffectRunner::new(control);
+        assert!(!runner.refresh());
+    }
+}
