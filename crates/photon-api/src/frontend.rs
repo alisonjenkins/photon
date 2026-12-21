@@ -12,6 +12,7 @@ use std::marker::PhantomData;
 use crate::DraftId;
 use crate::actions::{UserAction, WayIn};
 use crate::calls::CallVm;
+use crate::camera_effects::CameraEffectVm;
 use crate::drafts::DraftVm;
 use crate::encryption::EncryptionVm;
 use crate::frames::{FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture};
@@ -23,6 +24,7 @@ use crate::session::SessionVm;
 use crate::settings::SettingsVm;
 use crate::share::{SharePromptVm, ShareVm};
 use crate::timeline::TimelineVm;
+use crate::voice::VoiceVm;
 
 /// Why a GUI does not draw an area. Greppable, reviewable, zero-sized.
 pub trait Reason {
@@ -285,6 +287,38 @@ impl<R: Reason> MembersView for Unsupported<R> {
     fn show_members(&mut self, _: Option<&MembersVm>) {}
 }
 
+/// The microphone's processing (spec 020): the Voice page's state for the call's microphone
+/// menu and the mic test's level. The page's rows come through [`SettingsView`].
+pub trait VoiceView {
+    /// False only on [`Unsupported`]; the core hides the feature when it is false.
+    const SUPPORTED: bool = true;
+
+    /// Show the voice choices, what is in effect and the live level.
+    fn show_voice(&mut self, voice: &VoiceVm);
+}
+
+impl<R: Reason> VoiceView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_voice(&mut self, _: &VoiceVm) {}
+}
+
+/// The camera's background effect (spec 020), for the call's camera menu. The page's rows
+/// come through [`SettingsView`].
+pub trait CameraEffectsView {
+    /// False only on [`Unsupported`]; the core hides the feature when it is false.
+    const SUPPORTED: bool = true;
+
+    /// Show the effect chosen, the one in effect and where it runs.
+    fn show_camera_effects(&mut self, effects: &CameraEffectVm);
+}
+
+impl<R: Reason> CameraEffectsView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_camera_effects(&mut self, _: &CameraEffectVm) {}
+}
+
 macro_rules! unsupported_views {
     ($($name:ident),+ $(,)?) => {$(
         impl<R: Reason> $name for Unsupported<R> {
@@ -310,6 +344,8 @@ pub trait Frontend {
     type Keymap: KeymapView;
     type Profile: ProfileView;
     type Members: MembersView;
+    type Voice: VoiceView;
+    type CameraEffects: CameraEffectsView;
 
     fn sign_in(&mut self) -> &mut Self::SignIn;
     fn room_list(&mut self) -> &mut Self::RoomList;
@@ -323,6 +359,8 @@ pub trait Frontend {
     fn keymap(&mut self) -> &mut Self::Keymap;
     fn profile(&mut self) -> &mut Self::Profile;
     fn members(&mut self) -> &mut Self::Members;
+    fn voice(&mut self) -> &mut Self::Voice;
+    fn camera_effects(&mut self) -> &mut Self::CameraEffects;
 
     /// Where this GUI's user asks for `action`. The match must name every [`UserAction`]
     /// (the GUI crates deny `clippy::wildcard_enum_match_arm`), so a new action fails to
@@ -364,6 +402,8 @@ mod tests {
             <U as KeymapView>::SUPPORTED,
             <U as ProfileView>::SUPPORTED,
             <U as MembersView>::SUPPORTED,
+            <U as VoiceView>::SUPPORTED,
+            <U as CameraEffectsView>::SUPPORTED,
         ];
         assert!(all.iter().all(|supported| !supported), "{all:?}");
     }
@@ -436,6 +476,8 @@ mod tests {
         type Keymap = Unsupported<NotYetBuilt>;
         type Profile = Unsupported<NotYetBuilt>;
         type Members = Unsupported<NotYetBuilt>;
+        type Voice = Unsupported<NotYetBuilt>;
+        type CameraEffects = Unsupported<NotYetBuilt>;
 
         unsupported_accessors!(
             sign_in: SignIn,
@@ -448,7 +490,9 @@ mod tests {
             notifications: Notifications,
             keymap: Keymap,
             profile: Profile,
-            members: Members
+            members: Members,
+            voice: Voice,
+            camera_effects: CameraEffects
         );
 
         fn call(&mut self) -> &mut RealCall {

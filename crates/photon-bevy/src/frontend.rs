@@ -21,6 +21,7 @@ use crate::share::panel::ScreenSharePanel;
 use crate::ui::composer::ComposerPanel;
 use crate::ui::keymap::panel::KeymapPanel;
 use crate::ui::members::MembersPanel;
+use crate::ui::voice::{CameraEffectsPanel, VoicePanel};
 use crate::ui::profile::ProfilePanel;
 use crate::ui::recovery::EncryptionPanel;
 use crate::ui::room_list::RoomListPanel;
@@ -43,6 +44,8 @@ pub struct BevyFrontend {
     keymap: KeymapPanel,
     profile: ProfilePanel,
     members: MembersPanel,
+    voice: VoicePanel,
+    camera_effects: CameraEffectsPanel,
 }
 
 impl BevyFrontend {
@@ -61,6 +64,8 @@ impl BevyFrontend {
             keymap: KeymapPanel::new(),
             profile: ProfilePanel::new(),
             members: MembersPanel::new(),
+            voice: VoicePanel::new(),
+            camera_effects: CameraEffectsPanel::new(),
         }
     }
 
@@ -247,6 +252,8 @@ impl Frontend for BevyFrontend {
     type Keymap = KeymapPanel;
     type Profile = ProfilePanel;
     type Members = MembersPanel;
+    type Voice = VoicePanel;
+    type CameraEffects = CameraEffectsPanel;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -294,6 +301,14 @@ impl Frontend for BevyFrontend {
 
     fn members(&mut self) -> &mut Self::Members {
         &mut self.members
+    }
+
+    fn voice(&mut self) -> &mut Self::Voice {
+        &mut self.voice
+    }
+
+    fn camera_effects(&mut self) -> &mut Self::CameraEffects {
+        &mut self.camera_effects
     }
 
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
@@ -398,8 +413,9 @@ mod way_in_tests {
 #[cfg(test)]
 mod tests {
     use photon_api::frontend::{
-        CallView, ComposerView, EncryptionView, KeymapView, MembersView, NotificationView,
-        ProfileView, RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView,
+        CallView, CameraEffectsView, ComposerView, EncryptionView, KeymapView, MembersView,
+        NotificationView, ProfileView, RoomListView, ScreenShareView, SettingsView, SignInView,
+        TimelineView, VoiceView,
     };
 
     use super::*;
@@ -425,6 +441,11 @@ mod tests {
             ("keymap", <F::Keymap as KeymapView>::SUPPORTED),
             ("profile", <F::Profile as ProfileView>::SUPPORTED),
             ("members", <F::Members as MembersView>::SUPPORTED),
+            ("voice", <F::Voice as VoiceView>::SUPPORTED),
+            (
+                "camera_effects",
+                <F::CameraEffects as CameraEffectsView>::SUPPORTED,
+            ),
         ]
         .into_iter()
         .filter_map(|(area, supported)| supported.then_some(area))
@@ -448,6 +469,8 @@ mod tests {
                 "keymap",
                 "profile",
                 "members",
+                "voice",
+                "camera_effects",
             ]
         );
     }

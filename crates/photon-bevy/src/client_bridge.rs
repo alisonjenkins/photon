@@ -40,6 +40,7 @@ mod session;
 mod start_dm;
 mod sync;
 mod typing;
+mod voice;
 
 pub use create_room::{CreateRoomBridgePlugin, CreateRoomRequested};
 pub use encryption::{
@@ -64,6 +65,7 @@ pub use start_dm::{StartDmBridgePlugin, StartDmRequested};
 pub use sync::SyncState;
 pub(crate) use sync::poll_sync;
 pub use typing::{TypingBridgePlugin, TypingState};
+pub use voice::VoiceBridgePlugin;
 
 /// The port the app talks to. `Send + Sync` because Bevy stores resources across threads.
 #[derive(Resource, Clone)]
