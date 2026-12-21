@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use iced::widget::{Space, column, container, row, shader, slider, text};
+use iced::widget::{Space, column, container, responsive, row, shader, slider, text};
 use iced::{Element, Length};
 use photon_api::calls::{ParticipantRow, SpeakingLook};
 use photon_api::frames::{FrameTarget, VideoTrack};
@@ -255,15 +255,52 @@ impl Stage {
     }
 }
 
+/// The height of a tile's picture: the stage's large tiles and its strip's, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TileSizes {
+    pub main: f32,
+    pub strip: f32,
+}
+
+/// Room under each picture for its controls (Volume, the share's buttons) and the gaps.
+const TILE_EXTRAS: f32 = 48.0;
+
+impl TileSizes {
+    /// Pictures as large as a stage of `size` allows for `count` tiles, 16:9 where the width
+    /// limits them, never smaller than [`TILE_HEIGHT`]; with a focus, the focus takes three
+    /// quarters of the width and the others share the strip beside it.
+    #[must_use]
+    pub fn fit(size: iced::Size, count: usize, focused: bool) -> Self {
+        let height_for = |width: f32, rows: usize, per: usize| {
+            let rows = f32::from(u16::try_from(rows.max(1)).unwrap_or(u16::MAX));
+            let per = f32::from(u16::try_from(per.max(1)).unwrap_or(u16::MAX));
+            let cell_width = 8.0f32.mul_add(-(per - 1.0), width) / per;
+            let cell_height = 8.0f32.mul_add(-(rows - 1.0), size.height) / rows - TILE_EXTRAS;
+            (cell_width * 9.0 / 16.0).min(cell_height).max(TILE_HEIGHT)
+        };
+        if focused {
+            let others = count.saturating_sub(1);
+            return Self {
+                main: height_for(size.width * 0.75, 1, 1),
+                strip: height_for(size.width * 0.25, others, 1),
+            };
+        }
+        let per_row = columns(count);
+        let rows = count.div_ceil(per_row.max(1));
+        let main = height_for(size.width, rows, per_row);
+        Self { main, strip: main }
+    }
+}
+
 /// What a popped-out screen's tile shows on the stage while the picture is in its own window.
-fn popped_out<'a>() -> Element<'a, StageMsg> {
+fn popped_out<'a>(height: f32) -> Element<'a, StageMsg> {
     container(
         text("Popped out into its own window")
             .size(crate::look::size::SMALL)
             .color(crate::look::TEXT_2),
     )
     .center(Length::Fill)
-    .height(TILE_HEIGHT)
+    .height(height)
     .style(crate::look::island)
         .boxed()
 }
@@ -357,7 +394,7 @@ impl Stage {
         &'a self,
         people: &'a [ParticipantRow],
         frames: &'a VideoFrames,
-        windows: &Windows,
+        windows: &'a Windows,
         faces: &Faces,
     ) -> Element<'a, StageMsg> {
         let slots = slots(people, frames.pictures().map(|(target, _)| target));
@@ -366,23 +403,41 @@ impl Stage {
         }
         let focus = self.shown_focus(&slots, people);
         let zoomable = self.zoomable(&slots, people);
-        let tile =
-            |slot: &Slot| self.tile(slot, people, frames, (windows, faces), zoomable.as_ref());
-        if let Some(focus) = focus {
-            let strip = column(slots.iter().filter(|slot| **slot != focus).map(tile))
+        let faces = faces.clone();
+        // The tiles grow to fill the stage, as large as its size allows.
+        responsive(move |size| {
+            let sizes = TileSizes::fit(size, slots.len(), focus.is_some());
+            let tile = |slot: &Slot, height: f32| {
+                self.tile(slot, people, frames, (windows, &faces), zoomable.as_ref(), height)
+            };
+            if let Some(focus) = &focus {
+                let strip = column(
+                    slots
+                        .iter()
+                        .filter(|slot| *slot != focus)
+                        .map(|slot| tile(slot, sizes.strip)),
+                )
                 .spacing(8)
                 .width(Length::FillPortion(1));
-            return row![container(tile(&focus)).width(Length::FillPortion(3)), strip]
+                return row![
+                    container(tile(focus, sizes.main)).width(Length::FillPortion(3)),
+                    strip
+                ]
                 .spacing(8)
                 .boxed();
-        }
-        let per_row = columns(slots.len());
-        column(
-            slots
-                .chunks(per_row)
-                .map(|cells| row(cells.iter().map(&tile)).spacing(8).boxed()),
-        )
-        .spacing(8)
+            }
+            let per_row = columns(slots.len());
+            container(
+                column(slots.chunks(per_row).map(|cells| {
+                    row(cells.iter().map(|slot| tile(slot, sizes.main)))
+                        .spacing(8)
+                        .boxed()
+                }))
+                .spacing(8),
+            )
+            .center(Length::Fill)
+            .boxed()
+        })
         .boxed()
     }
 
@@ -393,10 +448,11 @@ impl Stage {
         frames: &'a VideoFrames,
         (windows, faces): (&Windows, &Faces),
         zoomable: Option<&FrameTarget>,
+        height: f32,
     ) -> Element<'a, StageMsg> {
         let tile = tile_vm(slot, people);
         let picture: Option<Element<'a, StageMsg>> = match slot {
-            Slot::Video(target) if windows.is_popped(target) => Some(popped_out()),
+            Slot::Video(target) if windows.is_popped(target) => Some(popped_out(height)),
             Slot::Video(target) => frames.picture(target).map(|picture| {
                 let video = VideoTile::new(target.clone(), picture.clone(), frames.gpu().clone())
                     .mirrored(self.mirrored(target));
@@ -409,18 +465,18 @@ impl Stage {
                     );
                     shader(zoomed)
                         .width(Length::Fill)
-                        .height(TILE_HEIGHT)
+                        .height(height)
                         .boxed()
                 } else {
                     shader(video)
                         .width(Length::Fill)
-                        .height(TILE_HEIGHT)
+                        .height(height)
                         .boxed()
                 }
             }),
             Slot::Person(_) => None,
         };
-        let face = TileChrome::of(&tile).into_view(self.look, picture, faces.get(slot.user()));
+        let face = TileChrome::of(&tile).into_view(self.look, picture, faces.get(slot.user()), height);
         let mut cell = column![].spacing(4).width(Length::Fill);
         if let Slot::Video(target) = slot
             && target.track == VideoTrack::Screen
@@ -496,6 +552,18 @@ mod tests {
     use photon_api::ids::DeviceId;
 
     use super::*;
+
+    #[test]
+    fn tiles_grow_to_fill_the_stage() {
+        let one = TileSizes::fit(iced::Size::new(1600.0, 900.0), 1, false);
+        assert!(one.main > 700.0, "{one:?}");
+        let four = TileSizes::fit(iced::Size::new(1600.0, 900.0), 4, false);
+        assert!(four.main > 350.0 && four.main < one.main, "{four:?}");
+        let tiny = TileSizes::fit(iced::Size::new(100.0, 100.0), 9, false);
+        assert!(tiny.main >= TILE_HEIGHT, "{tiny:?}");
+        let focused = TileSizes::fit(iced::Size::new(1600.0, 900.0), 3, true);
+        assert!(focused.main > focused.strip, "{focused:?}");
+    }
 
     fn user(name: &str) -> UserId {
         UserId::new(format!("@{name}:example.org"))

@@ -87,13 +87,14 @@ impl TileChrome {
         look: SpeakingLook,
         face: Option<Element<'a, M>>,
         picture: Option<&Shown>,
+        height: f32,
     ) -> Element<'a, M> {
         let base: Element<'a, M> = if self.avatar {
             self.card(picture)
         } else {
             face.unwrap_or_else(|| backdrop().boxed())
         };
-        let mut layers = stack![base].width(Length::Fill).height(TILE_HEIGHT);
+        let mut layers = stack![base].width(Length::Fill).height(height);
         if let Some(notice) = self.notice.clone() {
             layers = layers.push(container(notice_view(notice)).center(Length::Fill).boxed());
         }
@@ -318,7 +319,7 @@ mod tests {
                 music,
                 ..vm(TileKind::Camera)
             })
-            .into_view::<()>(SpeakingLook::Off, None, None)
+            .into_view::<()>(SpeakingLook::Off, None, None, TILE_HEIGHT)
         };
         assert!(iced_test::simulator(pill(true)).find(MUSIC_LABEL).is_ok());
         assert!(iced_test::simulator(pill(false)).find(MUSIC_LABEL).is_err());
@@ -327,7 +328,7 @@ mod tests {
     #[test]
     fn an_avatar_card_shows_the_persons_picture_once_loaded() {
         let card = |picture: Option<&Shown>| {
-            TileChrome::of(&vm(TileKind::Avatar)).into_view::<()>(SpeakingLook::Off, None, picture)
+            TileChrome::of(&vm(TileKind::Avatar)).into_view::<()>(SpeakingLook::Off, None, picture, TILE_HEIGHT)
         };
         assert!(iced_test::simulator(card(None)).find("A").is_ok());
         let mut pictures = crate::media::Pictures::default();
