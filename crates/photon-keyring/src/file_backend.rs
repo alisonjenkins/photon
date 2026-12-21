@@ -23,7 +23,8 @@ pub struct FileBackend {
 
 impl FileBackend {
     /// Create a new file backend with the given password.
-    /// The file is created at `~/.config/Elementium/secrets.enc` (or platform equivalent).
+    /// The file is created at `~/.config/com.alisonjenkins.photon/secrets.enc` (or platform
+    /// equivalent); one left at the old `~/.config/Elementium/secrets.enc` is copied there.
     ///
     /// # Errors
     /// Returns an error if the config directory cannot be determined, the secrets
@@ -277,7 +278,35 @@ pub(crate) fn secrets_file_path() -> Result<PathBuf> {
             "could not determine config directory",
         ))
     })?;
-    Ok(config_dir.join("Elementium").join("secrets.enc"))
+    let path = config_dir
+        .join(photon_types::product::DATA_DIR_NAME)
+        .join("secrets.enc");
+    Ok(carry_forward(path, &config_dir.join("Elementium").join("secrets.enc")))
+}
+
+/// The secrets file to open: `path`, after copying `legacy` (where the file lived before the
+/// rename to Photon) to it when only `legacy` exists. The old file is kept, so a build from
+/// before the rename still opens it. If the copy fails, `legacy` is opened instead and the
+/// copy is tried again next time.
+fn carry_forward(path: PathBuf, legacy: &Path) -> PathBuf {
+    let regular_file = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file());
+    if fs::symlink_metadata(&path).is_ok() || !regular_file(legacy) {
+        return path;
+    }
+    let copied = path
+        .parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| fs::copy(legacy, &path));
+    match copied {
+        Ok(_) => {
+            tracing::info!(from = %legacy.display(), to = %path.display(), "copied the secrets file forward from its old place");
+            path
+        }
+        Err(error) => {
+            tracing::warn!(%error, from = %legacy.display(), "could not copy the secrets file forward; opening it where it is");
+            legacy.to_path_buf()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -332,6 +361,52 @@ mod tests {
         )?;
 
         Ok(())
+    }
+
+    #[test]
+    fn carry_forward_copies_a_file_left_at_the_old_place_and_keeps_it() -> Result<()> {
+        let dir = tempfile::tempdir().map_err(SecretStoreError::Io)?;
+        let legacy = dir.path().join("Elementium").join("secrets.enc");
+        fs::create_dir_all(dir.path().join("Elementium"))?;
+        fs::write(&legacy, b"sealed")?;
+        let path = dir.path().join("photon").join("secrets.enc");
+
+        let opened = carry_forward(path.clone(), &legacy);
+
+        let copied = fs::read(&path)?;
+        let kept = fs::read(&legacy)?;
+        if opened != path || copied != b"sealed" || kept != b"sealed" {
+            return Err(SecretStoreError::Io(std::io::Error::other("not carried forward")));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn carry_forward_never_overwrites_the_new_file() -> Result<()> {
+        let dir = tempfile::tempdir().map_err(SecretStoreError::Io)?;
+        let legacy = dir.path().join("old.enc");
+        let path = dir.path().join("new.enc");
+        fs::write(&legacy, b"old")?;
+        fs::write(&path, b"new")?;
+
+        let opened = carry_forward(path.clone(), &legacy);
+
+        if opened != path || fs::read(&path)? != b"new" {
+            return Err(SecretStoreError::Io(std::io::Error::other("new file replaced")));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn carry_forward_with_nothing_at_either_place_opens_the_new_path() {
+        let dir = tempfile::tempdir().ok();
+        let base = dir.as_ref().map_or_else(std::env::temp_dir, |d| d.path().to_path_buf());
+        let path = base.join("new.enc");
+
+        let opened = carry_forward(path.clone(), &base.join("old.enc"));
+
+        assert_eq!(opened, path);
+        assert!(!path.exists());
     }
 
     #[test]

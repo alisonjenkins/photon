@@ -65,6 +65,11 @@ impl AccountSession {
 
     /// The `SecretStore` key holding this account's secrets.
     fn secret_key(user_id: &str) -> String {
+        format!("photon.session.{user_id}")
+    }
+
+    /// [`Self::secret_key`] as it was before the rename to Photon.
+    fn legacy_secret_key(user_id: &str) -> String {
         format!("elementium.session.{user_id}")
     }
 
@@ -97,11 +102,13 @@ impl AccountSession {
         store: &dyn SecretStore,
     ) -> Result<Self, SessionRestoreError> {
         let user_id = meta.user_id.clone();
-        let value =
-            store
-                .get(&Self::secret_key(&user_id))
-                .await
-                .map_err(|source| match source {
+        let value = crate::legacy_keys::get(
+            store,
+            &Self::secret_key(&user_id),
+            &Self::legacy_secret_key(&user_id),
+        )
+        .await
+        .map_err(|source| match source {
                     SecretGetError::NotFound { .. } => SessionRestoreError::SecretMissing {
                         user_id: user_id.clone(),
                         source,
@@ -121,7 +128,14 @@ impl AccountSession {
     /// # Errors
     /// [`SessionSignOutError`].
     pub async fn sign_out(self, store: &dyn SecretStore) -> Result<(), SessionSignOutError> {
-        match store.delete(&Self::secret_key(&self.meta.user_id)).await {
+        let user_id = &self.meta.user_id;
+        let deleted = crate::legacy_keys::delete(
+            store,
+            &Self::secret_key(user_id),
+            &Self::legacy_secret_key(user_id),
+        )
+        .await;
+        match deleted {
             Ok(()) | Err(SecretDeleteError::NotFound { .. }) => Ok(()),
             Err(source) => Err(SessionSignOutError::Store {
                 user_id: self.meta.user_id,

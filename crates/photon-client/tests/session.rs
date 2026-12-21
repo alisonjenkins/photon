@@ -106,9 +106,49 @@ async fn secrets_are_stored_under_one_key_per_user() {
     let store = FakeSecretStore::default();
     session().save(&store).await.expect("save");
     let value = store
-        .get("elementium.session.@alice:example.org")
+        .get("photon.session.@alice:example.org")
         .await
         .expect("stored under the per-user key");
     let stored: SessionSecrets = serde_json::from_slice(value.expose()).expect("json");
     assert_eq!(stored, session().secrets);
+}
+
+#[tokio::test]
+async fn a_session_saved_before_the_rename_still_restores() {
+    use photon_platform::{SecretStore as _, SecretValue};
+    let store = FakeSecretStore::default();
+    let bytes = serde_json::to_vec(&session().secrets).expect("json");
+    store
+        .set("elementium.session.@alice:example.org", SecretValue::new(bytes))
+        .await
+        .expect("seed the old key");
+
+    let restored = AccountSession::restore(session().meta, &store)
+        .await
+        .expect("restored from the old key");
+
+    assert_eq!(restored, session());
+    store
+        .get("photon.session.@alice:example.org")
+        .await
+        .expect("copied forward to the new key");
+}
+
+#[tokio::test]
+async fn sign_out_also_deletes_a_secret_saved_before_the_rename() {
+    use photon_platform::{SecretStore as _, SecretValue};
+    let store = FakeSecretStore::default();
+    let bytes = serde_json::to_vec(&session().secrets).expect("json");
+    store
+        .set("elementium.session.@alice:example.org", SecretValue::new(bytes))
+        .await
+        .expect("seed the old key");
+    let restored = AccountSession::restore(session().meta, &store)
+        .await
+        .expect("restore");
+
+    restored.sign_out(&store).await.expect("sign out");
+
+    assert!(store.get("elementium.session.@alice:example.org").await.is_err());
+    assert!(store.get("photon.session.@alice:example.org").await.is_err());
 }

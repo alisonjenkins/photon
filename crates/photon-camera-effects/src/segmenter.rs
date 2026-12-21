@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use elementium_types::media::I420Frame;
+use photon_types::media::I420Frame;
 
 use crate::grid::{Grid, Plane};
 use crate::mask::Mask;
@@ -152,7 +152,7 @@ fn blend(kept: &Mask, fresh: Mask) -> Mask {
     reason = "tests build fixed frames and fail loudly"
 )]
 mod tests {
-    use elementium_types::media::I420Frame;
+    use photon_types::media::I420Frame;
 
     use super::{MIN_INTERVAL_US, MaskCadence, SegmentError, Segmenter};
     use crate::mask::Mask;

@@ -53,7 +53,7 @@ const ROOM_SYNC_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 const HISTORY_PAGE: u16 = 30;
 
 /// Shown to the user on the homeserver's consent page.
-const CLIENT_URI: &str = "https://github.com/alisonjenkins/elementium";
+const CLIENT_URI: &str = "https://github.com/alisonjenkins/photon";
 
 /// What [`RealPort`] needs from the platform.
 pub struct RealPortConfig {

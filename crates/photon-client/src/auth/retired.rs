@@ -109,7 +109,10 @@ mod native {
 
     /// The secret store's key for the ended session's store passphrase. One slot: a newer ended
     /// session replaces an older one whose keys were never carried over.
-    const SECRET_KEY: &str = "elementium.retired-store";
+    const SECRET_KEY: &str = "photon.retired-store";
+
+    /// [`SECRET_KEY`] as it was before the rename to Photon.
+    const LEGACY_SECRET_KEY: &str = "elementium.retired-store";
 
     /// Nothing listens here, so the ended session's client cannot reach anyone.
     const NOWHERE: &str = "http://127.0.0.1:9";
@@ -184,7 +187,7 @@ mod native {
 
     async fn forget(secrets: &dyn SecretStore, retired: &std::path::Path) {
         remove_dir(retired);
-        if let Err(error) = secrets.delete(SECRET_KEY).await {
+        if let Err(error) = crate::legacy_keys::delete(secrets, SECRET_KEY, LEGACY_SECRET_KEY).await {
             tracing::warn!(%error, "could not delete the ended session's store passphrase");
         }
     }
@@ -195,7 +198,7 @@ mod native {
         store: &StoreLocation,
     ) -> CarriedOver {
         let retired = retired_path(store);
-        let record = match secrets.get(SECRET_KEY).await {
+        let record = match crate::legacy_keys::get(secrets, SECRET_KEY, LEGACY_SECRET_KEY).await {
             Ok(value) => serde_json::from_slice::<Retired>(value.expose()).ok(),
             Err(SecretGetError::NotFound { .. }) => {
                 // A store without its passphrase can never be opened.
