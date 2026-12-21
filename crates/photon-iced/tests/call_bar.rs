@@ -117,6 +117,22 @@ fn each_control_asks_the_core_and_its_label_follows_the_answer() {
 }
 
 #[test]
+fn the_microphone_menu_picks_a_profile_and_ticks_the_one_in_use() {
+    let (mut shell, _port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
+    settle_shows(&mut shell, "\u{2713} Voice");
+    assert!(shows(&shell, "Music and teaching"));
+
+    click(&mut shell, "Music and teaching");
+    settle_shows(&mut shell, "\u{2713} Music and teaching");
+    assert!(shows(&shell, "Voice"), "Voice is no longer ticked");
+    assert!(!shows(&shell, "\u{2713} Voice"));
+}
+
+#[test]
 fn a_failed_join_says_why_and_offers_join_again() {
     let (mut shell, port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
     port.fail_next_call_join(photon_core::call::state::CallError::SfuUnreachable {
@@ -243,11 +259,17 @@ fn share_obs_waits_for_the_stream_and_stops_on_a_second_press() {
         !shows(&shell, "Share screen"),
         "one share at a time: the screen share steps aside"
     );
-    assert_eq!(port.call_commands().last(), Some(&FakeCallCommand::ShareStream));
+    assert_eq!(
+        port.call_commands().last(),
+        Some(&FakeCallCommand::ShareStream)
+    );
 
     click(&mut shell, "Waiting for OBS");
     send(&mut shell, Message::CoreChanged);
-    assert_eq!(port.call_commands().last(), Some(&FakeCallCommand::StopShare));
+    assert_eq!(
+        port.call_commands().last(),
+        Some(&FakeCallCommand::StopShare)
+    );
     assert!(shows(&shell, "Share OBS"));
     assert!(shows(&shell, "Share screen"));
 }

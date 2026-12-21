@@ -50,15 +50,6 @@ const PROFILES: [InputProfile; 4] = [
     InputProfile::Custom,
 ];
 
-const fn profile_label(profile: InputProfile) -> &'static str {
-    match profile {
-        InputProfile::Voice => "Voice",
-        InputProfile::VoiceIsolation => "Voice isolation",
-        InputProfile::MusicAndTeaching => "Music and teaching",
-        InputProfile::Custom => "Custom",
-    }
-}
-
 /// Noise suppression as the file names it.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -250,7 +241,7 @@ pub fn rows(vm: &VoiceVm) -> Vec<Row> {
         Row::choice(
             PROFILE,
             "Input profile",
-            pickable.iter().map(|profile| profile_label(*profile)),
+            pickable.iter().map(|profile| profile.label()),
             pickable.iter().position(|candidate| *candidate == profile).unwrap_or_default(),
         )
         .hint(

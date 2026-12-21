@@ -111,6 +111,7 @@ mod refresh;
 mod shortcuts;
 mod sign_out;
 mod switcher;
+mod voice;
 mod watch;
 mod zoom;
 
@@ -806,6 +807,7 @@ impl<C: PhotonCore> Shell<C> {
         match message {
             CallBarMsg::Join => return self.join_call(),
             CallBarMsg::Leave => return self.leave_call(),
+            CallBarMsg::Profile(profile) => return self.pick_profile(profile),
             CallBarMsg::ToggleMicrophone
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
@@ -846,7 +848,7 @@ impl<C: PhotonCore> Shell<C> {
                     self.core.start_stream_share(call);
                 }
             }
-            CallBarMsg::Join | CallBarMsg::Leave => {}
+            CallBarMsg::Join | CallBarMsg::Leave | CallBarMsg::Profile(_) => {}
         }
         Task::none()
     }
