@@ -349,24 +349,17 @@ fn build_stream<T: cpal::Sample + cpal::SizedSample + Into<f32>>(
     let consumer_gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     // A device that stops feeding this stream -- the two-streams-on-one-input fault this
     // module now guards against on the handover path -- produces no error and no log of its
-    // own; cpal keeps calling back, just with nothing in it. These three track how long that
-    // has been going on so it can be reported once it means something, and reset (and
-    // re-armed) the moment real samples return.
-    let zero_streak_since = std::sync::Mutex::new(None::<std::time::Instant>);
-    let zero_streak_buffers = std::sync::atomic::AtomicU64::new(0);
-    let zero_streak_reported = std::sync::atomic::AtomicBool::new(false);
+    // own; cpal keeps calling back, just with nothing in it. This tracks how long that has
+    // been going on so it can be reported once it means something.
+    let zero_streak = ZeroStreak::default();
     let stream = device
         .build_input_stream(
             *config,
             move |data: &[T], _info: &cpal::InputCallbackInfo| {
                 let samples: Vec<f32> = data.iter().map(|&s| s.into()).collect();
-                note_zero_streak(
-                    &samples,
-                    &device_id_for_zero_check,
-                    &zero_streak_since,
-                    &zero_streak_buffers,
-                    &zero_streak_reported,
-                );
+                if let Some(silence) = zero_streak.note(&samples, std::time::Instant::now()) {
+                    silence.log(&device_id_for_zero_check);
+                }
                 // A failed send means the consumer is gone while cpal keeps calling this
                 // every few milliseconds: the microphone is live and nothing is listening.
                 // Reported once — this is a real-time audio callback, and logging per frame
@@ -408,47 +401,159 @@ const ZERO_STREAK_WARN_AFTER: std::time::Duration = std::time::Duration::from_se
 /// callback delivers, not decide whether someone is speaking.
 const ZERO_SAMPLE_EPSILON: f32 = 1e-9;
 
-/// Update the running zero-sample streak for one capture callback, logging once when it has
-/// lasted long enough to mean the device stopped, not just paused between words.
+/// The running zero-sample streak of one input stream.
 ///
-/// Resets and re-arms on the first non-zero buffer, so a second stall later in the same
-/// call is still reported rather than being silenced forever by the first one.
-fn note_zero_streak(
-    samples: &[f32],
-    device_id: &str,
-    since: &std::sync::Mutex<Option<std::time::Instant>>,
-    buffers: &std::sync::atomic::AtomicU64,
-    reported: &std::sync::atomic::AtomicBool,
-) {
-    let all_zero = samples.iter().all(|s| s.abs() <= ZERO_SAMPLE_EPSILON);
-    if !all_zero {
-        if let Ok(mut guard) = since.lock() {
-            *guard = None;
+/// Exact zeros mean two different things depending on what came before them. A stream that
+/// has never delivered a non-zero sample is starved: the device is not feeding it (another
+/// capture still holds it, say), and the call will send nothing. A stream that has already
+/// carried sound and then goes to exact zeros is almost always behind a noise gate, such as
+/// the one in Easy Effects, that closed because the room went quiet. That is normal, and
+/// warning about it on every quiet spell fills the log with a fault that is not there.
+#[derive(Debug, Default)]
+struct ZeroStreak {
+    state: std::sync::Mutex<ZeroStreakState>,
+}
+
+#[derive(Debug, Default)]
+struct ZeroStreakState {
+    since: Option<std::time::Instant>,
+    buffers: u64,
+    reported: bool,
+    heard_sound: bool,
+}
+
+/// A zero-sample streak that has lasted long enough to report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Silence {
+    buffers: u64,
+    elapsed: std::time::Duration,
+    /// The stream carried sound before this streak, so a gate is the likely cause.
+    after_sound: bool,
+}
+
+impl ZeroStreak {
+    /// Fold one capture callback's samples in. Returns the streak the first time it has
+    /// lasted [`ZERO_STREAK_WARN_AFTER`], and then not again until real samples have reset it,
+    /// so a second stall later in the same call is still reported.
+    fn note(&self, samples: &[f32], now: std::time::Instant) -> Option<Silence> {
+        let Ok(mut state) = self.state.lock() else {
+            return None;
+        };
+        if samples.iter().any(|s| s.abs() > ZERO_SAMPLE_EPSILON) {
+            state.since = None;
+            state.buffers = 0;
+            state.reported = false;
+            state.heard_sound = true;
+            return None;
         }
-        buffers.store(0, std::sync::atomic::Ordering::Relaxed);
-        reported.store(false, std::sync::atomic::Ordering::Relaxed);
-        return;
+        let started = *state.since.get_or_insert(now);
+        state.buffers = state.buffers.saturating_add(1);
+        let elapsed = now.saturating_duration_since(started);
+        if elapsed < ZERO_STREAK_WARN_AFTER || state.reported {
+            return None;
+        }
+        state.reported = true;
+        Some(Silence {
+            buffers: state.buffers,
+            elapsed,
+            after_sound: state.heard_sound,
+        })
+    }
+}
+
+impl Silence {
+    /// A starved stream is a warning; silence after sound is a closed gate or a muted
+    /// source, kept at debug for whoever is chasing a silent microphone.
+    fn log(self, device_id: &str) {
+        if self.after_sound {
+            tracing::debug!(
+                device_id = %device_id,
+                zero_buffers = self.buffers,
+                streak_ms = self.elapsed.as_millis(),
+                "audio input went to exact silence after carrying sound; likely a noise gate \
+                 or a muted source"
+            );
+        } else {
+            tracing::warn!(
+                device_id = %device_id,
+                zero_buffers = self.buffers,
+                streak_ms = self.elapsed.as_millis(),
+                "audio input stream has delivered only zero samples since it opened; the \
+                 device may not be feeding this capture (e.g. another stream still holds it)"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+// Instants a few seconds apart in a test cannot overflow.
+#[allow(clippy::arithmetic_side_effects)]
+mod zero_streak_tests {
+    use super::{Silence, ZERO_STREAK_WARN_AFTER, ZeroStreak};
+    use std::time::{Duration, Instant};
+
+    const ZEROS: [f32; 4] = [0.0; 4];
+    const SOUND: [f32; 4] = [0.0, 0.1, -0.1, 0.0];
+
+    /// Feed zeros every 20 ms for `span`, returning every report.
+    fn zeros_for(streak: &ZeroStreak, start: Instant, span: Duration) -> Vec<Silence> {
+        let step = Duration::from_millis(20);
+        let mut at = start;
+        let mut reports = Vec::new();
+        while at <= start + span {
+            reports.extend(streak.note(&ZEROS, at));
+            at += step;
+        }
+        reports
     }
 
-    let Ok(mut guard) = since.lock() else {
-        return;
-    };
-    let started = *guard.get_or_insert_with(std::time::Instant::now);
-    let streak = buffers
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        .saturating_add(1);
-    let elapsed = started.elapsed();
-    if elapsed >= ZERO_STREAK_WARN_AFTER
-        && !reported.swap(true, std::sync::atomic::Ordering::Relaxed)
-    {
-        tracing::warn!(
-            device_id = %device_id,
-            zero_buffers = streak,
-            streak_ms = elapsed.as_millis(),
-            "audio input stream has delivered only zero samples for a sustained period; \
-             the device may have stopped feeding this capture (e.g. another stream still \
-             holds it)"
-        );
+    #[test]
+    fn a_stream_that_never_carried_sound_is_reported_as_starved_once() {
+        let streak = ZeroStreak::default();
+        let reports = zeros_for(&streak, Instant::now(), ZERO_STREAK_WARN_AFTER * 5);
+        assert_eq!(reports.len(), 1);
+        assert!(!reports.iter().any(|r| r.after_sound));
+        assert!(reports.iter().all(|r| r.elapsed >= ZERO_STREAK_WARN_AFTER));
+    }
+
+    #[test]
+    fn a_short_pause_is_not_reported() {
+        let streak = ZeroStreak::default();
+        let reports = zeros_for(&streak, Instant::now(), ZERO_STREAK_WARN_AFTER / 2);
+        assert!(reports.is_empty());
+    }
+
+    /// The dogfood case: speech through an Easy Effects gate, then a quiet room.
+    #[test]
+    fn a_closed_gate_after_speech_is_reported_as_after_sound() {
+        let streak = ZeroStreak::default();
+        let start = Instant::now();
+        assert_eq!(streak.note(&SOUND, start), None);
+        let reports = zeros_for(&streak, start, ZERO_STREAK_WARN_AFTER * 2);
+        assert_eq!(reports.len(), 1);
+        assert!(reports.iter().all(|r| r.after_sound));
+    }
+
+    #[test]
+    fn sound_rearms_the_report_for_the_next_streak() {
+        let streak = ZeroStreak::default();
+        let start = Instant::now();
+        assert_eq!(zeros_for(&streak, start, ZERO_STREAK_WARN_AFTER * 2).len(), 1);
+        let later = start + ZERO_STREAK_WARN_AFTER * 3;
+        assert_eq!(streak.note(&SOUND, later), None);
+        let reports = zeros_for(&streak, later, ZERO_STREAK_WARN_AFTER * 2);
+        assert_eq!(reports.len(), 1);
+        assert!(reports.iter().all(|r| r.after_sound));
+    }
+
+    #[test]
+    fn noise_just_above_zero_counts_as_sound() {
+        let streak = ZeroStreak::default();
+        let start = Instant::now();
+        zeros_for(&streak, start, ZERO_STREAK_WARN_AFTER / 2);
+        let later = start + ZERO_STREAK_WARN_AFTER;
+        assert_eq!(streak.note(&[1e-6], later), None);
+        assert_eq!(streak.note(&ZEROS, later + ZERO_STREAK_WARN_AFTER / 2), None);
     }
 }
 
