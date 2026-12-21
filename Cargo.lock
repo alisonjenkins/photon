@@ -9457,6 +9457,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "photon-api",
+ "photon-camera-effects",
  "photon-client",
  "photon-codec",
  "photon-core",
