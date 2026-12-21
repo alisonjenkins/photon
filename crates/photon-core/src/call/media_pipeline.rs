@@ -917,7 +917,7 @@ impl VideoStage {
             return out;
         };
         if let Some(effect) = self.effect.as_mut() {
-            effect.apply(&mut picture);
+            effect.apply(&mut picture, now);
         }
         if let Some(preview) = preview {
             preview.put(picture.clone());
