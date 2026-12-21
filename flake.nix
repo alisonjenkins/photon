@@ -286,7 +286,7 @@
         # smoke and ~14 min in view-contract's positive control (2026-12-21). These are
         # the same commands those checks run, on the dummy source, so the dependency
         # builds are cached here and pinned in ciWarmRoots.
-        ciPackageDeps = craneLib.buildDepsOnly (ciArgs // {
+        ciPackageDeps = (craneLib.buildDepsOnly (ciArgs // {
           pname = "elementium-ci-packages";
           dummySrc = dummySrcWithVendor craneLib;
           buildPhaseCargoCommand = ''
@@ -296,6 +296,13 @@
             cargoWithProfile check --locked -p photon-iced --features fake --lib
           '';
           doCheck = false;
+        })).overrideAttrs (_: {
+          # Start from ciDeps so crates both builds share compile once (buildDepsOnly
+          # forces cargoArtifacts to null, hence the override): 319 s instead of 464 s
+          # on ali-desktop. Clearing it before install skips crane's dedup, which would
+          # symlink files back into ciDeps; the checks' rsync then fails to chmod them.
+          cargoArtifacts = ciDeps;
+          preInstall = "cargoArtifacts=";
         });
         # `just smoke`: every photon-bevy test over the client fake, app_assembly (start the
         # app once, headless) included. Sound cannot reach a device: the sandbox has no sound
