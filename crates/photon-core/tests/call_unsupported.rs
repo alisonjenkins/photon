@@ -3,10 +3,10 @@
 #![allow(clippy::expect_used)]
 
 use photon_core::call::unsupported::{UnsupportedNotices, notice_for};
-use elementium_platform::call_media::{
+use photon_platform::call_media::{
     CallMediaBackend, ParticipantId, SfuGrant, TrackKind, UnsupportedMedia, UnsupportedReason,
 };
-use elementium_platform::fake::FakeCallMedia;
+use photon_platform::fake::FakeCallMedia;
 
 fn bob() -> ParticipantId {
     ParticipantId {

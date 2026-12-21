@@ -29,7 +29,7 @@ pub struct PciIds {
 /// sysfs, the same order the decoder tries them. `None` without one.
 #[must_use]
 pub fn decoder_gpu() -> Option<PciIds> {
-    elementium_codec::vaapi::display::RENDER_NODES
+    photon_codec::vaapi::display::RENDER_NODES
         .iter()
         .find_map(|node| {
             let name = node.rsplit('/').next()?;

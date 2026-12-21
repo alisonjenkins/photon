@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use elementium_types::{VideoFrame, VideoPicture};
+use photon_types::{VideoFrame, VideoPicture};
 use iced::advanced::widget::Operation;
 use iced::advanced::widget::operation::{Focusable, Outcome, TextInput};
 use iced::widget::shader::Program;

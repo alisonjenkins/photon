@@ -10,8 +10,8 @@ goal is very low battery draw on laptops and phones, with Photon running next to
 
 The zero-copy audit (2026-11-29, PRs #112, #120, #123, #124) removed the easy copies. What
 is left comes from one contract: every video frame that crosses a crate boundary is RGBA.
-`elementium_types::VideoFrame` is RGBA, `VideoFrameSink` takes it, and `FrameSlot` (the
-preview and tile hand-off in `elementium-platform`) holds it. Encoders and decoders work in
+`photon_types::VideoFrame` is RGBA, `VideoFrameSink` takes it, and `FrameSlot` (the
+preview and tile hand-off in `photon-platform`) holds it. Encoders and decoders work in
 I420, so a frame is converted back and forth:
 
 | Path | Today | Per 720p30 stream |
@@ -61,7 +61,7 @@ tracks) on the reference laptop, against main at the time the plan is written:
 
 ### Seams (constitution VI)
 
-- **`VideoPicture`** (elementium-types) replaces RGBA `VideoFrame` on call paths. It is an
+- **`VideoPicture`** (photon-types) replaces RGBA `VideoFrame` on call paths. It is an
   enum over where the pixels are: `Planar(SharedI420)` now, `Gpu(GpuFrameHandle)` in
   stage 3. RGBA `VideoFrame` stays for still images (avatars, attachments) only.
 - **`SharedI420`**: a cheap-to-clone handle (`Arc`) to an immutable I420 buffer with its
@@ -92,7 +92,7 @@ tracks) on the reference laptop, against main at the time the plan is written:
    when the sandbox lands. Preview and encoder share one buffer.
 3. **GPU buffers, per OS.** `GpuFrameHandle` and a `GpuFrameImport` trait per OS: Linux
    dmabuf from PipeWire into VAAPI and into wgpu; Windows DXGI; macOS IOSurface. Each needs
-   new `unsafe` in `elementium-media` or `elementium-codec` only, reviewed against the
+   new `unsafe` in `photon-media` or `photon-codec` only, reviewed against the
    memory-safety policy. Software fallback when import fails is the stage 1/2 path.
 4. **Browser (wasm).** WebCodecs `VideoFrame` maps onto `VideoPicture::Gpu`; the same tile
    material draws it. No CPU copies on the web build either.
@@ -132,7 +132,7 @@ tracks) on the reference laptop, against main at the time the plan is written:
 
 - Changing the codec the app sends (software VP8 today) is its own work item: Alison chose
   H.264 through VAAPI where available (question 1 below). The encoder already exists in
-  `elementium-codec`; switching to it is not part of stages 1 and 2.
+  `photon-codec`; switching to it is not part of stages 1 and 2.
 - Audio. Audio buffers are small; the audio allocation fixes from the audit are separate.
 - Still images (avatars, attachments), which stay RGBA.
 
@@ -141,7 +141,7 @@ tracks) on the reference laptop, against main at the time the plan is written:
 1. ~~Hardware encode?~~ Yes (Alison, 2026-11-29): calls send H.264 through VAAPI where the
    hardware supports it, with software VP8 as the fallback.
 2. ~~New `unsafe` for GPU buffer import in stage 3?~~ Yes (Alison, 2026-11-29), confined to
-   `elementium-media`/`elementium-codec`, provided it is genuinely safe for security and
+   `photon-media`/`photon-codec`, provided it is genuinely safe for security and
    reliability: every FFI boundary validates sizes, strides, fds and handles before use,
    failures fall back to the stage 1/2 path, the bounds checks are fuzzed, and each block
    carries a `SAFETY:` argument that a reviewer can check.

@@ -9,8 +9,8 @@ use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use elementium_client::fake::FakeClient;
-use elementium_client::{ItemBody, ItemContent, Media};
+use photon_client::fake::FakeClient;
+use photon_client::{ItemBody, ItemContent, Media};
 use photon_api::contract::media::{MediaSubject, Opened, media_contract};
 use photon_api::media::{MediaApi, MediaFailed, MediaKey, PictureSize, SavedFile};
 use photon_api::session::BoxFuture;
@@ -102,7 +102,7 @@ fn the_fake_core_passes_the_media_contract() {
 /// with the next unrelated frame.
 #[test]
 fn a_finished_picture_wakes_the_idle_ui() {
-    use elementium_platform::ui_wake;
+    use photon_platform::ui_wake;
     let subject = Fake::new();
     subject.serve("mxc://example.org/wake", subject.png(8, 8));
     // The hook is process-wide; a no-op one makes `wakes` count the requests that reach it.
@@ -159,7 +159,7 @@ fn a_pictures_media_is_found_in_the_open_room() {
 /// the next unrelated frame.
 #[test]
 fn a_finished_save_wakes_the_idle_ui() {
-    use elementium_platform::ui_wake;
+    use photon_platform::ui_wake;
     let subject = Fake::new();
     let _ = subject.use_downloads(Opened::default());
     subject.serve("mxc://example.org/saved", b"one".to_vec());

@@ -6,7 +6,7 @@ mod support;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elementium_client::OwnPresence;
+use photon_client::OwnPresence;
 use photon_iced::shell::Message;
 use support::{client, send, shell};
 

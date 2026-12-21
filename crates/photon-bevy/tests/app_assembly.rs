@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
-use elementium_client::fake::{FakeClient, Operation};
+use photon_client::fake::{FakeClient, Operation};
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{SessionApi, SessionState};
 use photon_bevy::assembly::{self, SetupError, build, build_logic, real_port_from};

@@ -10,9 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use elementium_platform::call_media::{FrameSlot, MediaWriter, TrackKind, WriteError};
-use elementium_platform::codec::VideoCodec;
-use elementium_types::{I420Frame, MjpegFrame, PlaintextMedia, VideoFrame, VideoPicture};
+use photon_platform::call_media::{FrameSlot, MediaWriter, TrackKind, WriteError};
+use photon_platform::codec::VideoCodec;
+use photon_types::{I420Frame, MjpegFrame, PlaintextMedia, VideoFrame, VideoPicture};
 use photon_bevy::call::controls::MediaTap;
 use photon_bevy::call::media_pipeline::MediaPipeline;
 use photon_native::native_encoders::NativeCallEncoders;
@@ -203,8 +203,8 @@ fn a_track_published_as_h264_is_sent_as_h264() {
         first.starts_with(&[0, 0, 0, 1]) || first.starts_with(&[0, 0, 1]),
         "not an Annex B stream"
     );
-    let mut decoder = elementium_codec::h264_codec::H264Decoder::new().unwrap();
-    let pictures = elementium_codec::VideoDecoder::decode(
+    let mut decoder = photon_codec::h264_codec::H264Decoder::new().unwrap();
+    let pictures = photon_codec::VideoDecoder::decode(
         &mut decoder,
         &PlaintextMedia::from_decrypted(first),
     )

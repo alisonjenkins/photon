@@ -411,7 +411,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_unsupported_call_shows_no_frames_and_refuses_gpu_ones() {
-        use elementium_types::dmabuf::LeaseReturns;
+        use photon_types::dmabuf::LeaseReturns;
 
         use crate::frames::{PixelFormat, Plane, VideoTrack};
         use crate::ids::{DeviceId, UserId};

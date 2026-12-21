@@ -14,7 +14,7 @@ mod view;
 
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
-use elementium_client::VerificationState;
+use photon_client::VerificationState;
 use photon_api::rooms::RoomRow;
 
 use crate::client_bridge::{

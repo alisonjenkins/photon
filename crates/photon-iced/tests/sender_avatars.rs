@@ -6,7 +6,7 @@ mod support;
 
 use std::io::Cursor;
 
-use elementium_client::{ItemBody, Media, TimelineItem};
+use photon_client::{ItemBody, Media, TimelineItem};
 use photon_api::media::{MediaKey, PictureSize};
 use photon_iced::media::Shown;
 use photon_iced::shell::Message;

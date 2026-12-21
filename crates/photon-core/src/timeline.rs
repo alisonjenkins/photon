@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use elementium_client::{
+use photon_client::{
     EventRef, ItemBody, ItemContent, ListDiff, Media, Mention,
     MentionTarget as ClientMentionTarget, TimelineItem, apply_diffs,
 };
@@ -536,14 +536,14 @@ pub trait TimelinePort: MessagesPort + ThreadsPort + TypingPort + ReceiptsPort {
     fn paginate_older(
         &self,
         room_id: String,
-    ) -> elementium_platform::BoxFuture<'static, Result<bool, ClientPortError>>;
+    ) -> photon_platform::BoxFuture<'static, Result<bool, ClientPortError>>;
 }
 
 impl<T: crate::client_port::ClientPort + ?Sized> TimelinePort for Arc<T> {
     fn paginate_older(
         &self,
         room_id: String,
-    ) -> elementium_platform::BoxFuture<'static, Result<bool, ClientPortError>> {
+    ) -> photon_platform::BoxFuture<'static, Result<bool, ClientPortError>> {
         crate::client_port::RoomsPort::paginate_back(&**self, room_id)
     }
 }
@@ -553,7 +553,7 @@ impl TimelinePort for crate::FakePort {
     fn paginate_older(
         &self,
         room_id: String,
-    ) -> elementium_platform::BoxFuture<'static, Result<bool, ClientPortError>> {
+    ) -> photon_platform::BoxFuture<'static, Result<bool, ClientPortError>> {
         crate::client_port::RoomsPort::paginate_back(self, room_id)
     }
 }
@@ -562,7 +562,7 @@ impl TimelinePort for crate::client_port::RealPort {
     fn paginate_older(
         &self,
         room_id: String,
-    ) -> elementium_platform::BoxFuture<'static, Result<bool, ClientPortError>> {
+    ) -> photon_platform::BoxFuture<'static, Result<bool, ClientPortError>> {
         crate::client_port::RoomsPort::paginate_back(self, room_id)
     }
 }

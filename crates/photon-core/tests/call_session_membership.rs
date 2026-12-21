@@ -13,12 +13,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use elementium_matrixrtc::http::{HttpError, HttpPort, HttpRequest, HttpResponse, Method};
-use elementium_matrixrtc::membership_send::SendError;
-use elementium_matrixrtc::sfu_grant::{
+use photon_matrixrtc::http::{HttpError, HttpPort, HttpRequest, HttpResponse, Method};
+use photon_matrixrtc::membership_send::SendError;
+use photon_matrixrtc::sfu_grant::{
     GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError, SfuGrantProvider,
 };
-use elementium_platform::fake::FakeCallMedia;
+use photon_platform::fake::FakeCallMedia;
 use photon_core::call::session::{
     CallSession, CallSessionConfig, HttpMembership, MembershipPort, SentJoin,
 };
@@ -454,7 +454,7 @@ async fn the_join_says_music_and_a_change_of_music_is_a_changed_join() {
         .and_then(|request| request.body.as_ref())
         .expect("a renewal");
     assert_eq!(
-        renewal.get(elementium_matrixrtc::namespace::music_field().as_str()),
+        renewal.get(photon_matrixrtc::namespace::music_field().as_str()),
         Some(&Value::Bool(true))
     );
 }

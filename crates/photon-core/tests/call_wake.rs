@@ -32,7 +32,7 @@ fn leaving_wakes_the_ui_and_the_woken_frame_sees_the_microphone_off() {
     shared.publish_detail(connected());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let (hook_shared, hook_seen) = (Arc::clone(&shared), Arc::clone(&seen));
-    elementium_platform::ui_wake::install(move || {
+    photon_platform::ui_wake::install(move || {
         let (_, detail) = hook_shared.detail();
         hook_seen
             .lock()
@@ -41,7 +41,7 @@ fn leaving_wakes_the_ui_and_the_woken_frame_sees_the_microphone_off() {
     });
 
     shared.publish_detail(CallDetail::default());
-    elementium_platform::ui_wake::uninstall();
+    photon_platform::ui_wake::uninstall();
 
     let seen = seen.lock().unwrap_or_else(PoisonError::into_inner).clone();
     assert_eq!(

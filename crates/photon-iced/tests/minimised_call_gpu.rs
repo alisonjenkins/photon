@@ -18,12 +18,12 @@
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use elementium_client::fake::FakeClient;
-use elementium_codec::vaapi::H264Encoder;
-use elementium_codec::vaapi::h264_decode::H264Decoder;
-use elementium_codec::video::VideoEncoder;
-use elementium_platform::call_media::{SlotFrame, TrackKind};
-use elementium_types::media::I420Frame;
+use photon_client::fake::FakeClient;
+use photon_codec::vaapi::H264Encoder;
+use photon_codec::vaapi::h264_decode::H264Decoder;
+use photon_codec::video::VideoEncoder;
+use photon_platform::call_media::{SlotFrame, TrackKind};
+use photon_types::media::I420Frame;
 use iced::advanced::renderer::Scale;
 use iced::mouse;
 use iced::wgpu;

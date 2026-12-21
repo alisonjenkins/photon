@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use elementium_platform::BoxFuture;
+use photon_platform::BoxFuture;
 use photon_api::session::SessionState;
 
 use crate::Core;

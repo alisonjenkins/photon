@@ -5,12 +5,12 @@
 
 use photon_bevy::call::diagnostics::format_line;
 use photon_bevy::logging::redact;
-use elementium_platform::AudioScope;
-use elementium_platform::call_media::{
+use photon_platform::AudioScope;
+use photon_platform::call_media::{
     AudioTrackSource, CallState, CallStats, InboundTrackStats, OutboundAudioStats,
     OutboundVideoStats, ParticipantId, TransportStats, VideoTrackSource,
 };
-use elementium_platform::codec::CodecImpl;
+use photon_platform::codec::CodecImpl;
 
 fn video(track: VideoTrackSource) -> OutboundVideoStats {
     OutboundVideoStats {
@@ -279,7 +279,7 @@ mod reporter {
     use std::time::Duration;
 
     use photon_bevy::call::diagnostics::{DiagnosticsReporter, REPORT_INTERVAL, format_line};
-    use elementium_observability_test::LogCapture;
+    use photon_observability_test::LogCapture;
 
     use super::stats;
 

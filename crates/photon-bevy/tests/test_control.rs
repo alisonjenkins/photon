@@ -17,11 +17,11 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use elementium_client::fake::{FakeClient, Operation};
-use elementium_client::{
+use photon_client::fake::{FakeClient, Operation};
+use photon_client::{
     EncryptionStatus, ListDiff, Membership, RecoveryKey, RecoveryStatus, RoomSummary, UnreadCounts,
 };
-use elementium_platform::BoxFuture;
+use photon_platform::BoxFuture;
 use futures_channel::oneshot;
 use photon_bevy::client_bridge::{
     ClientHandle, OutgoingState, RoomOpenState, SessionShown, TimelineState,
@@ -52,7 +52,7 @@ const ROOM: &str = "!a:example.org";
 
 fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -64,7 +64,7 @@ fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
             highlights: 0,
         },
         membership: Membership::Joined,
-        kind: elementium_client::RoomKind::Room,
+        kind: photon_client::RoomKind::Room,
     }
 }
 
@@ -672,7 +672,7 @@ fn recovery_commands_before_sign_in_are_refused() {
 
 #[test]
 fn decryption_has_one_short_name_per_state() {
-    use elementium_client::{Decryption, Trust, UtdReason};
+    use photon_client::{Decryption, Trust, UtdReason};
     assert_eq!(decryption_name(&Decryption::Plain), "plain");
     assert_eq!(
         decryption_name(&Decryption::Decrypted {
@@ -690,7 +690,7 @@ fn decryption_has_one_short_name_per_state() {
 
 #[test]
 fn state_reports_encryption_and_verification_as_names() {
-    use elementium_client::{
+    use photon_client::{
         BackupStatus, EncryptionStatus, OlderHistory, RecoveryStatus, VerificationState,
     };
     let client = fake();
@@ -922,14 +922,14 @@ fn submit_returns_a_oneshot(world: &mut World) -> oneshot::Receiver<Reply> {
 
 mod call {
     use super::*;
-    use elementium_matrixrtc::membership_send::SendError;
-    use elementium_matrixrtc::sfu_grant::{
+    use photon_matrixrtc::membership_send::SendError;
+    use photon_matrixrtc::sfu_grant::{
         GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError, SfuGrantProvider,
     };
-    use elementium_platform::PickError;
-    use elementium_platform::call_media::TrackKind;
-    use elementium_platform::capture::{AudioFrameSink, VideoFrameSink};
-    use elementium_platform::fake::{
+    use photon_platform::PickError;
+    use photon_platform::call_media::TrackKind;
+    use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
+    use photon_platform::fake::{
         FakeAudioDevices, FakeCallMedia, FakeCamera, FakeScreenCapture, FakeShareAudio,
     };
     use photon_bevy::call::controls::{

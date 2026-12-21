@@ -23,7 +23,7 @@ use photon_bevy::ui::layout::TIMELINE;
 use photon_bevy::ui::media::MediaCache;
 use photon_bevy::ui::save_diagnostics::SaveDiagnosticsStatus;
 use photon_bevy::ui::timeline::TimelineViewPlugin;
-use elementium_client::fake::FakeClient;
+use photon_client::fake::FakeClient;
 
 /// Wider than the panel, as a long link with no spaces lays out before it can wrap.
 const TOO_WIDE: f32 = 2000.0;

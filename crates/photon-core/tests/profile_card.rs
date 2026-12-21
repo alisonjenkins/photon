@@ -4,7 +4,7 @@
 
 mod support;
 
-use elementium_client::RoomMember;
+use photon_client::RoomMember;
 use photon_api::profiles::{Presence, ProfileCardVm, ProfileEdit, ProfileSaveFailure, ProfilesApi};
 use photon_api::rooms::RoomsApi;
 use photon_api::timeline::TimelineApi;
@@ -103,7 +103,7 @@ fn a_bad_time_zone_is_refused_without_asking_the_server() {
     let client = fake_client();
     let (core, session) = signed_in_core(&client);
     // Were the server asked, this failure would be the answer instead.
-    client.fail_always(elementium_client::fake::Operation::SaveProfile, "asked");
+    client.fail_always(photon_client::fake::Operation::SaveProfile, "asked");
     let refused =
         block_on(core.save_profile(&session, ProfileEdit::TimeZone(Some("not a zone".into()))));
     assert_eq!(refused, Err(ProfileSaveFailure::NotATimeZone));
@@ -112,7 +112,7 @@ fn a_bad_time_zone_is_refused_without_asking_the_server() {
 #[test]
 fn the_card_shows_their_presence_and_a_refresh_keeps_it_fresh_while_open() {
     let client = fake_client();
-    client.set_seen_presence(BOB, elementium_client::SeenPresence::Busy);
+    client.set_seen_presence(BOB, photon_client::SeenPresence::Busy);
     let (core, session) = signed_in_core(&client);
     let bob = core
         .parse_user_id(BOB)
@@ -122,7 +122,7 @@ fn the_card_shows_their_presence_and_a_refresh_keeps_it_fresh_while_open() {
     block_on(fetch.unwrap_or_else(|| panic!("the core fetches the profile")));
     assert_eq!(card(&core).presence, Some(Presence::DoNotDisturb));
 
-    client.set_seen_presence(BOB, elementium_client::SeenPresence::Online);
+    client.set_seen_presence(BOB, photon_client::SeenPresence::Online);
     core.set_presence_refresh(std::time::Duration::from_millis(1));
     let refresh = core
         .presence_refresh()

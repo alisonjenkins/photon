@@ -10,7 +10,7 @@ the open call, and there is nothing to fix there.
 Run the probe to see the current state of the machine:
 
 ```bash
-cargo run -p elementium-media --example camera_probe
+cargo run -p photon-media --example camera_probe
 ```
 
 On this machine it reports:

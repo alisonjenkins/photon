@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use elementium_platform::call_media::TrackKind;
+use photon_platform::call_media::TrackKind;
 
 use super::tiles::TileTrack;
 
@@ -215,7 +215,7 @@ mod tests {
     };
     use crate::call::frames::target;
     use crate::call::tiles::TileTrack;
-    use elementium_platform::call_media::{FrameSlot, ParticipantId, TrackId, TrackKind};
+    use photon_platform::call_media::{FrameSlot, ParticipantId, TrackId, TrackKind};
     use photon_api::frames::VideoTrack;
 
     fn track(id: &str, kind: TrackKind, user: Option<&str>) -> TileTrack {

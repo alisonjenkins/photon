@@ -13,7 +13,7 @@
 //! binds [`VideoTile::image`] to its material.
 
 use bevy::prelude::*;
-use elementium_platform::call_media::{FrameSlot, ParticipantId, TrackId, TrackKind};
+use photon_platform::call_media::{FrameSlot, ParticipantId, TrackId, TrackKind};
 use photon_api::Frontend;
 use photon_api::frames::FrameTarget;
 use photon_api::frontend::CallView;

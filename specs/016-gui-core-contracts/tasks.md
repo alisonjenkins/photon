@@ -45,7 +45,7 @@ closes a PR; tasks between two PR markers land together.
 
 **Blocks**: every user story except US1.
 
-- [x] T005 Create `crates/photon-api` (lib, edition 2024, workspace lints, depends only on `elementium-types`) and `crates/photon-core` (lib) in the workspace `Cargo.toml`
+- [x] T005 Create `crates/photon-api` (lib, edition 2024, workspace lints, depends only on `photon-types`) and `crates/photon-core` (lib) in the workspace `Cargo.toml`
 - [x] T006 [P] `photon-api/src/ids.rs`: `RoomId`, `EventId`, `UserId`, `DeviceId` newtypes over `Arc<str>`, constructors behind feature `implementor`; `Volume`, `Millis`, `DraftId`
 - [x] T007 [P] `photon-api/src/observable.rs`: `Observable<T>` and `ObservableList<T>` (research R4) with unit tests for version bumps, `Arc` sharing (no clone of `T`) and `ui_wake` on publish
 - [x] T008 [P] `photon-api/src/{session,rooms,timeline,drafts,encryption,calls,share,settings,sounds,keymap}.rs`: empty feature traits and view-model type stubs per data-model.md; `PhotonCore` blanket impl with `sealed::Sealed` behind `implementor`
@@ -132,8 +132,8 @@ closes a PR; tasks between two PR markers land together.
 ## Phase 7: US5 - Nothing is copied on the way to the screen (P2)
 
 - [x] T049 [US5] Step 12: tests first (dhat allocation test: no per-frame allocation in the contract; geometry validation moved to core); `FrameSink` wired in core; Bevy's `call/picture.rs` upload behind `BevyFrontend::frames()` **PR**
-- [x] T049a [US5] After T049: `elementium-platform` trait for encode, scale, resample and MJPEG decode, then move `call/media_pipeline.rs` into photon-core (it stays in the app until then, because it links `elementium-codec` and `elementium-media`, which R17 bans from the core) **PR**
-- [x] T050 [US5] Step 12b codec: VAAPI decode exports DMA-BUF (`elementium-codec`, existing FFI module, spec 011 bar: bounds checks, fuzz target, fallback); fds cross the decoder sandbox channel (spec 010). Export, bounds checks, fallback readback and a seeded property test as the fuzz target are done in process; fds crossing the sandbox channel is blocked until spec 010 builds the decoder sandbox
+- [x] T049a [US5] After T049: `photon-platform` trait for encode, scale, resample and MJPEG decode, then move `call/media_pipeline.rs` into photon-core (it stays in the app until then, because it links `photon-codec` and `photon-media`, which R17 bans from the core) **PR**
+- [x] T050 [US5] Step 12b codec: VAAPI decode exports DMA-BUF (`photon-codec`, existing FFI module, spec 011 bar: bounds checks, fuzz target, fallback); fds cross the decoder sandbox channel (spec 010). Export, bounds checks, fallback readback and a seeded property test as the fuzz target are done in process; fds crossing the sandbox channel is blocked until spec 010 builds the decoder sandbox
 - [x] T051 [US5] Step 12b Bevy: import `GpuFrame` into wgpu 30 via wgpu-hal Vulkan external memory in one `unsafe` module with `// SAFETY:`; refusal reasons for non-Vulkan; counters `frames_imported_gpu`, `frames_cpu_copied`
 - [x] T052 [US5] GPU tests on ali-desktop (RX 9070 XT): VAAPI call, `frames_cpu_copied == 0` (SC-007) **PR**
 - [x] T053 [P] [US5] Text and list zero-copy: accessors return `&str`/`Arc<str>`; 500-room list change delivers one diff and an `Arc<[T]>` (test from US5 scenario 2)

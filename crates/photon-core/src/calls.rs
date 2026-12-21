@@ -2,10 +2,10 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use elementium_platform::BoxFuture;
-use elementium_platform::call_media::TrackKind;
-use elementium_platform::share_audio::AudioScope;
-use elementium_types::MediaDevice;
+use photon_platform::BoxFuture;
+use photon_platform::call_media::TrackKind;
+use photon_platform::share_audio::AudioScope;
+use photon_types::MediaDevice;
 use futures_channel::mpsc::{self, UnboundedSender};
 use futures_channel::oneshot;
 use photon_api::calls::{
@@ -665,8 +665,8 @@ mod tests {
     use crate::call::mic_muted::MicMuted;
     use crate::call::state::{JoiningProgress, LeavingProgress, ReconnectPhase};
     use crate::call::status::CallStatus as CallStatusDetail;
-    use elementium_platform::call_media::ParticipantId;
-    use elementium_platform::{AudioScope, ShareSource};
+    use photon_platform::call_media::ParticipantId;
+    use photon_platform::{AudioScope, ShareSource};
 
     fn detail_in(room: &str) -> CallDetail {
         CallDetail {
@@ -681,11 +681,11 @@ mod tests {
 
     fn tile(participant: Option<ParticipantId>, kind: TrackKind, target: FrameTarget) -> TileTrack {
         TileTrack {
-            track_id: elementium_platform::call_media::TrackId(format!("{kind:?}")),
+            track_id: photon_platform::call_media::TrackId(format!("{kind:?}")),
             kind,
             participant,
             target,
-            slot: elementium_platform::FrameSlot::default(),
+            slot: photon_platform::FrameSlot::default(),
         }
     }
 

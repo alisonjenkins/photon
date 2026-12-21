@@ -13,7 +13,7 @@ use std::future::Future;
 use std::net::SocketAddr;
 
 use bevy::prelude::*;
-use elementium_platform::MaybeSend;
+use photon_platform::MaybeSend;
 use futures_channel::oneshot::{self, Canceled};
 
 use photon_core::runtime::{Executor, LineHandler};
@@ -68,7 +68,7 @@ impl AsyncBridge {
         self.executor.spawn(async move {
             // A dropped reply means nobody wants the result any more, so nothing changed.
             if sender.send(future.await).is_ok() {
-                elementium_platform::ui_wake::request();
+                photon_platform::ui_wake::request();
             }
         });
         Reply(receiver)

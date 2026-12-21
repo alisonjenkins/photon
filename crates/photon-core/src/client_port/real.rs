@@ -1,4 +1,4 @@
-//! [`ClientPort`](super::ClientPort) over the real `elementium-client` API.
+//! [`ClientPort`](super::ClientPort) over the real `photon-client` API.
 //!
 //! The `SignedIn` account, the sync service and the room-list stream stay inside this type;
 //! only plain data leaves it.
@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use futures_util::StreamExt;
 
-use elementium_client::{
+use photon_client::{
     CreateRoomError, EncryptionStatus, IncomingRequests, InviteError, ListDiff, Media, MediaSize,
     MembersError, NewRoom, OAuthSignInError, OAuthSignInRequest, PasswordCredentials,
     PasswordSignInError, PermalinkError, RecoveryKey, RecoveryRestoreError, RecoverySetupError,
@@ -19,7 +19,7 @@ use elementium_client::{
     retire_ended_session, room_members, sign_in_with_oauth, sign_in_with_password, sign_out,
     start_dm, verification,
 };
-use elementium_platform::{BoxFuture, SecretStore, ui_wake};
+use photon_platform::{BoxFuture, SecretStore, ui_wake};
 
 use super::latest::LatestWins;
 use super::{
@@ -87,9 +87,9 @@ struct Live {
     signed_in: SignedIn,
     watch: SessionWatch,
     sync: Arc<SyncHandle>,
-    sync_status: elementium_client::SyncStatusReceiver,
+    sync_status: photon_client::SyncStatusReceiver,
     /// Recovery and key backup changes, as the SDK reports them.
-    encryption: elementium_client::StatusWatch,
+    encryption: photon_client::StatusWatch,
     rooms: Option<RoomListUpdates>,
     timeline: Option<OpenTimeline>,
     thread: Option<OpenThread>,
@@ -97,7 +97,7 @@ struct Live {
     incoming: IncomingRequests,
     pending: VecDeque<VerificationUpdate>,
     /// Call keys from the first sync on, for calls joined later.
-    call_keys: elementium_client::CallKeyInbox,
+    call_keys: photon_client::CallKeyInbox,
     /// The runtime the session went live on, entered again when the session is dropped.
     #[cfg(not(target_arch = "wasm32"))]
     runtime: Option<tokio::runtime::Handle>,
@@ -309,7 +309,7 @@ impl Inner {
             session_id: signed_in.session_id.clone(),
         };
         // Before the first sync: a peer can send its key in that sync, before any call is open.
-        let call_keys = elementium_client::CallKeyInbox::start(&signed_in.client);
+        let call_keys = photon_client::CallKeyInbox::start(&signed_in.client);
         let sync = SyncHandle::new(signed_in.client.clone(), &signed_in.session_id)
             .await
             .map_err(|source| ClientPortError::Failed {
@@ -322,7 +322,7 @@ impl Inner {
         sync_status.mark_changed();
         let incoming = verification::incoming_requests(&signed_in.client, &signed_in.session_id);
         let encryption =
-            elementium_client::StatusWatch::start(&signed_in.client, &signed_in.session_id);
+            photon_client::StatusWatch::start(&signed_in.client, &signed_in.session_id);
         // An open still running for an earlier session must not install into this one.
         self.room_opens.cancel();
         self.thread_opens.cancel();
@@ -479,7 +479,7 @@ fn map_invite(operation: &'static str, error: InviteError) -> ClientPortError {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
-    use elementium_client::AuthKind;
+    use photon_client::AuthKind;
 
     fn meta() -> SessionMeta {
         SessionMeta {
@@ -493,7 +493,7 @@ mod tests {
 
     fn port_over(store: &std::path::Path) -> Result<RealPort, StoreLockError> {
         RealPort::new(RealPortConfig {
-            secrets: Arc::new(elementium_platform::fake::FakeSecretStore::default()),
+            secrets: Arc::new(photon_platform::fake::FakeSecretStore::default()),
             store: store.to_path_buf(),
             device_name: "Photon".to_owned(),
             session_file: None,

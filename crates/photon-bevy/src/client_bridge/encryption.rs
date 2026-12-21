@@ -10,7 +10,7 @@
 //! [`RecoveryFlow::new_key`] until the user dismisses it; nothing here logs it.
 
 use bevy::prelude::*;
-use elementium_client::{EncryptionStatus, RecoveryKey};
+use photon_client::{EncryptionStatus, RecoveryKey};
 use photon_api::encryption::{EncryptionApi, EncryptionFailure, EncryptionVm, VerifyWith};
 
 use super::session::SessionDriver;

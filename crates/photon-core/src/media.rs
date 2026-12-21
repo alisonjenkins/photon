@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use elementium_client::{Media, MediaSize};
+use photon_client::{Media, MediaSize};
 use photon_api::Observable;
 use photon_api::media::{
     MediaApi, MediaFailed, MediaKey, Picture, PictureRequest, PictureSize, PictureState, SavedFile,

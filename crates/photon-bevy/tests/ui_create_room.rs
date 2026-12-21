@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use elementium_client::fake::{FakeClient, Operation};
+use photon_client::fake::{FakeClient, Operation};
 use photon_api::rooms::{RoomPrivacy, RoomsFailure};
 use photon_bevy::client_bridge::{ClientHandle, RoomOpenState, SessionControl};
 use photon_bevy::client_port::{FakePort, Password, PasswordSignIn};

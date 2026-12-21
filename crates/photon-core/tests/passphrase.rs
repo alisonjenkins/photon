@@ -10,7 +10,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use elementium_platform::BoxFuture;
+use photon_platform::BoxFuture;
 use futures_util::FutureExt;
 use photon_core::client_port::Password;
 use photon_core::passphrase::{

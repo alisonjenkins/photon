@@ -5,9 +5,9 @@
 //! sink; nothing runs on a timer. The pump also follows the call's tiles: a track that left
 //! has its tile cleared, and a track that came back on a new slot is read from that one.
 //!
-//! [`FrameSlot`]: elementium_platform::FrameSlot
+//! [`FrameSlot`]: photon_platform::FrameSlot
 
-use elementium_platform::SlotFrame;
+use photon_platform::SlotFrame;
 use photon_api::frames::FrameSink;
 
 use super::frames::show_frame;

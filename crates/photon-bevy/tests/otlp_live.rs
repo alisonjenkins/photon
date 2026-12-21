@@ -2,8 +2,8 @@
 //!
 //! Ignored by default because it needs a collector. Run it with
 //! `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 cargo test -p photon-bevy
-//! --test otlp_live -- --ignored`, then look for `service.name=elementium` in Tempo and Loki,
-//! and `elementium_call_frames_encoded` in Prometheus. The span, the log and the line all carry
+//! --test otlp_live -- --ignored`, then look for `service.name=photon` in Tempo and Loki,
+//! and `photon_call_frames_encoded` in Prometheus. The span, the log and the line all carry
 //! a token-shaped value, which must not show up there.
 
 #![cfg(feature = "otlp")]

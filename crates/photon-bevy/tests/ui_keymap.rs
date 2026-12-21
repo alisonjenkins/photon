@@ -21,8 +21,8 @@ use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::focus::OpenPanels;
 use photon_bevy::ui::keymap::shortcuts_help::ShortcutsHelpOpen;
-use elementium_client::fake::FakeClient;
-use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_client::fake::FakeClient;
+use photon_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
 use photon_api::rooms::UnreadBadge;
 
 const USER: &str = "@tester1:example.org";
@@ -30,7 +30,7 @@ const PASSWORD: &str = "correct horse battery staple";
 
 fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

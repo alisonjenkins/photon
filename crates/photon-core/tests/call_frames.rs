@@ -7,8 +7,8 @@
 mod call_harness;
 use call_harness::Call;
 
-use elementium_platform::call_media::TrackKind;
-use elementium_types::{VideoFrame, VideoPicture};
+use photon_platform::call_media::TrackKind;
+use photon_types::{VideoFrame, VideoPicture};
 use photon_api::frames::{FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture};
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::call::tiles::TileTrack;

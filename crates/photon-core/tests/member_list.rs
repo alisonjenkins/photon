@@ -4,7 +4,7 @@
 
 mod support;
 
-use elementium_client::{RoomMember, SeenPresence};
+use photon_client::{RoomMember, SeenPresence};
 use photon_api::RoomId;
 use photon_api::members::{MemberGroup, MembersApi, MembersVm};
 use photon_api::profiles::Presence;

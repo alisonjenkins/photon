@@ -33,7 +33,7 @@ in any backend.
 
 **Language/Version**: Rust (workspace, 2024 edition idioms; strict deny-lints) + TypeScript (frontend shims)
 
-**Primary Dependencies**: `pipewire` (video capture today, audio capture new), `ashpd` (XDG portal), `str0m` (WebRTC), `livekit-protocol`, `tauri`, `openh264`/VAAPI via `elementium-codec`, `cpal` (microphone only — deliberately not extended, see research R4)
+**Primary Dependencies**: `pipewire` (video capture today, audio capture new), `ashpd` (XDG portal), `str0m` (WebRTC), `livekit-protocol`, `tauri`, `openh264`/VAAPI via `photon-codec`, `cpal` (microphone only — deliberately not extended, see research R4)
 
 **Storage**: none — all state is in-memory for the lifetime of a share
 
@@ -89,19 +89,19 @@ specs/008-screen-share-capture/
 
 ```text
 crates/
-├── elementium-webrtc/src/
+├── photon-webrtc/src/
 │   ├── engine.rs                 # IoCommand gains a MediaTrackKey  ← the load-bearing change
 │   ├── peer_connection.rs        # send mids become per-key, not one per kind
 │   └── livekit/room.rs           # already supports screen_share; called, not changed
-├── elementium-media/src/
+├── photon-media/src/
 │   ├── video_source.rs           # + screencast constructor over an existing PipeWire node
 │   ├── pipewire_capture.rs       # reused unchanged for screen video
 │   └── pipewire_audio.rs         # NEW — share audio capture (sink monitor / app node)
-├── elementium-screen/src/
+├── photon-screen/src/
 │   ├── traits.rs                 # backend selection; audio is not forced into this trait
 │   ├── wayland.rs                # already correct — wired up rather than rewritten
 │   └── x11.rs                    # parity path
-└── elementium-types/src/         # MediaTrackKey, ShareSession types
+└── photon-types/src/         # MediaTrackKey, ShareSession types
 
 src-tauri/src/commands/
 ├── media_devices.rs              # MediaState: two singleton slots → keyed map

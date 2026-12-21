@@ -32,7 +32,7 @@ per crate, `cargo clippy --workspace --all-targets` for final verification
 frontend/backend split relevant to this feature
 
 **Performance Goals**: N/A (lint remediation, not a performance feature) — must not regress
-existing hot-path performance in `elementium-codec`/`elementium-media` (audio/video encode);
+existing hot-path performance in `photon-codec`/`photon-media` (audio/video encode);
 where a safe rewrite has measurable cost, prefer a scoped justified `#[allow]` per FR-005 instead
 
 **Constraints**: Zero blanket `#[allow(...)]` at crate/module level (FR-006); every scoped
@@ -40,10 +40,10 @@ where a safe rewrite has measurable cost, prefer a scoped justified `#[allow]` p
 groups (FR-006); behavior-preserving fixes only unless a fix is a genuine bug fix, in which case
 call it out explicitly (FR-004)
 
-**Scale/Scope**: 5 crates to remediate (`elementium-codec` 228+267, `elementium-media` 104+104,
-`elementium-e2ee` 62+85, `elementium-keyring` 13+23, `elementium-screen` 12+12 lib+test errors —
-counts from the 2026-08-05 `--keep-going` baseline); 3 crates (`src-tauri`, `elementium-types`,
-`elementium-webrtc`) already clean and checked only in final verification
+**Scale/Scope**: 5 crates to remediate (`photon-codec` 228+267, `photon-media` 104+104,
+`photon-e2ee` 62+85, `photon-keyring` 13+23, `photon-screen` 12+12 lib+test errors —
+counts from the 2026-08-05 `--keep-going` baseline); 3 crates (`src-tauri`, `photon-types`,
+`photon-webrtc`) already clean and checked only in final verification
 
 ## Constitution Check
 
@@ -73,14 +73,14 @@ No `contracts/` — this feature has no external interface (API, CLI schema, wir
 ```text
 Cargo.toml                          # workspace root — [workspace.lints.clippy] already set
 crates/
-├── elementium-types/                # 0 errors — verify only
-├── elementium-codec/                # 228 lib + 267 test errors — P1
+├── photon-types/                # 0 errors — verify only
+├── photon-codec/                # 228 lib + 267 test errors — P1
 │   └── src/                        # exact file/line list captured in research.md
-├── elementium-media/                # 104 lib+test errors — P2
-├── elementium-screen/               # 12 lib+test errors — P2
-├── elementium-webrtc/               # 0 errors — verify only
-├── elementium-keyring/              # 13 lib + 23 test errors — P2
-└── elementium-e2ee/                  # 62 lib + 85 test errors — P2
+├── photon-media/                # 104 lib+test errors — P2
+├── photon-screen/               # 12 lib+test errors — P2
+├── photon-webrtc/               # 0 errors — verify only
+├── photon-keyring/              # 13 lib + 23 test errors — P2
+└── photon-e2ee/                  # 62 lib + 85 test errors — P2
     └── src/lib.rs                   # already partially triaged (see research.md)
 src-tauri/                           # 0 errors — verify only
 ```

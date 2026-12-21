@@ -9,25 +9,25 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use elementium_matrixrtc::membership_send::SendError;
-use elementium_matrixrtc::sfu_grant::{
+use photon_matrixrtc::membership_send::SendError;
+use photon_matrixrtc::sfu_grant::{
     GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError, SfuGrantProvider,
 };
-use elementium_platform::BoxFuture;
-use elementium_platform::call_media::{
+use photon_platform::BoxFuture;
+use photon_platform::call_media::{
     CallMediaBackend, CallMediaCaps, ConnectError, FrameSlot, MediaSession, PublishSpec, SfuGrant,
     TrackKind,
 };
-use elementium_platform::capture::{AudioFrameSink, VideoFrameSink};
-use elementium_platform::codec::VideoCodec;
-use elementium_platform::encoded_share::{
+use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
+use photon_platform::codec::VideoCodec;
+use photon_platform::encoded_share::{
     EncodedMedia, EncodedShareEnd, EncodedShareOpenError, EncodedShareSource as _,
 };
-use elementium_platform::fake::{
+use photon_platform::fake::{
     FakeAudioDevices, FakeCallMedia, FakeCamera, FakeEncodedShareProvider, FakeEncodedShareSource,
     FakeVideoDecoderFactory,
 };
-use elementium_types::PlaintextMedia;
+use photon_types::PlaintextMedia;
 use photon_bevy::call::controls::{CallControlRequest, CallControls, ControlsError};
 use photon_bevy::call::session::{CallSession, CallSessionConfig, MembershipPort};
 use photon_bevy::call::state::ReconnectPolicy;

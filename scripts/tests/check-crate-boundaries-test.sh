@@ -100,7 +100,7 @@ expect "iced in photon-api" fail "$(workspace iced-api \
 expect "library depends on photon-core" fail "$(workspace lib-core \
     'photon-api||' \
     "photon-core|$core_with_seal|" \
-    "elementium-client|$core|")" "elementium-client depends on photon-core"
+    "photon-client|$core|")" "photon-client depends on photon-core"
 
 expect "GUI enables implementor" fail "$(workspace gui-seal \
     'photon-api||' \

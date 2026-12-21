@@ -7,8 +7,8 @@
 
 use std::sync::Arc;
 
-use elementium_platform::{NetworkWatch, SecretStore, Traced};
-use elementium_types::CorrelationId;
+use photon_platform::{NetworkWatch, SecretStore, Traced};
+use photon_types::CorrelationId;
 use photon_core::client_port::{RealPort, RealPortConfig};
 use photon_core::paths;
 use photon_core::session_meta::SessionMetaFile;
@@ -79,7 +79,7 @@ pub fn secrets(passphrase: Option<String>, id: &CorrelationId) -> Arc<dyn Secret
 #[must_use]
 pub fn sound_player(id: &CorrelationId) -> SoundPlayer {
     SoundPlayer::new(Arc::new(Traced::new(
-        elementium_media::sound_effects::CpalSoundOutput::new(),
+        photon_media::sound_effects::CpalSoundOutput::new(),
         id.clone(),
     )))
 }
@@ -100,7 +100,7 @@ pub fn wire(options: Options) -> Result<Wired, WireError> {
 /// [`WireError::Store`] when another Photon has the store.
 pub fn wire_at(
     options: Options,
-    store: elementium_client::StoreLocation,
+    store: photon_client::StoreLocation,
     session_file: Option<SessionMetaFile>,
 ) -> Result<Wired, WireError> {
     let id = CorrelationId::default();
@@ -108,7 +108,7 @@ pub fn wire_at(
     let port = RealPort::new(RealPortConfig {
         secrets: Arc::clone(&secrets),
         store,
-        device_name: elementium_types::product::DISPLAY_NAME.to_owned(),
+        device_name: photon_types::product::DISPLAY_NAME.to_owned(),
         session_file,
     })?;
     let calls = RealCallBuilder::new(Arc::new(port.clone()));
@@ -117,7 +117,7 @@ pub fn wire_at(
         secrets,
         sounds: sound_player(&id),
         notifier: Arc::new(DesktopNotifier::new(options.on_notification_click)),
-        network: Box::new(elementium_network::OsNetworkWatch),
+        network: Box::new(photon_network::OsNetworkWatch),
         calls,
     })
 }

@@ -6,8 +6,8 @@ mod support;
 
 use std::cell::Cell;
 
-use elementium_client::RoomMember;
-use elementium_client::fake::FakeClient;
+use photon_client::RoomMember;
+use photon_client::fake::FakeClient;
 use photon_api::contract::mentions::{MentionsSubject, mentions_contract};
 use photon_api::drafts::{
     DraftEdit, DraftError, DraftVm, DraftsApi, MentionPick, MentionSpan, MentionTarget, MentionsVm,

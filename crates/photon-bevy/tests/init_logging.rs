@@ -10,7 +10,7 @@ use std::process::Command;
 
 use bevy::log::LogPlugin;
 use photon_bevy::platform::{default_plugins, init_logging};
-use elementium_types::product::DATA_DIR_NAME;
+use photon_types::product::DATA_DIR_NAME;
 
 const CHILD_ENV: &str = "ELEMENTIUM_INIT_LOGGING_CHILD";
 const CHILD_TEST: &str = "init_logging_in_child";

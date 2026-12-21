@@ -9,6 +9,7 @@ mod api;
 pub mod avatars;
 pub mod call;
 mod calls;
+pub mod camera_upstream;
 pub mod client_port;
 pub mod download_name;
 mod drafts;
@@ -90,9 +91,9 @@ fn register_core_pages(settings: &SettingsService) {
 }
 
 /// Ask the UI for a frame. The `fn()` every `Observable` of the core is built with:
-/// `photon-api` cannot name `elementium_platform::ui_wake` itself.
+/// `photon-api` cannot name `photon_platform::ui_wake` itself.
 pub fn request_ui_wake() {
-    elementium_platform::ui_wake::request();
+    photon_platform::ui_wake::request();
 }
 
 /// The core over a back-end `P` (the client port, in later steps).

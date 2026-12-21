@@ -60,7 +60,7 @@ matched the symptom; none survived contact with the source.
    `pictureId == kNoPictureId`, a complete fallback rather than an error path, and LiveKit's
    VP8 munger only reads the I/L/T/K fields when the X bit is set and gates its logic on
    `pictureIdUsed`. RFC 7741 marks it optional and both implementations mean it. Now pinned
-   by `crates/elementium-webrtc/tests/vp8_payload_descriptor.rs`.
+   by `crates/photon-webrtc/tests/vp8_payload_descriptor.rs`.
 3. **The send path generally.** Inspected directly: the payload type is chosen to permit
    fragmentation, RTP timestamps are derived from elapsed time on the 90kHz clock rather
    than from a frame counter, `writer.write()` is called exactly once per encoded frame, and

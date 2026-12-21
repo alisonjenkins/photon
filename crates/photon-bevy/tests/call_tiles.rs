@@ -18,17 +18,17 @@ use bevy::render::render_resource::TextureFormat;
 use photon_bevy::call::session::{CallSession, CallSessionConfig, MembershipPort};
 use photon_bevy::call::state::ReconnectPolicy;
 use photon_bevy::call::tiles::{TileRoster, TilesPlugin, VideoTile, tracks_of};
-use elementium_matrixrtc::membership_send::SendError;
-use elementium_matrixrtc::sfu_grant::{
+use photon_matrixrtc::membership_send::SendError;
+use photon_matrixrtc::sfu_grant::{
     GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError, SfuGrantProvider,
 };
-use elementium_platform::BoxFuture;
-use elementium_platform::call_media::{
+use photon_platform::BoxFuture;
+use photon_platform::call_media::{
     CallMediaBackend, CallMediaCaps, ConnectError, MediaSession, ParticipantId, SfuGrant, TrackId,
     TrackKind,
 };
-use elementium_platform::fake::FakeCallMedia;
-use elementium_types::VideoFrame;
+use photon_platform::fake::FakeCallMedia;
+use photon_types::VideoFrame;
 
 const NOW: Duration = Duration::ZERO;
 
@@ -340,7 +340,7 @@ async fn an_i420_picture_is_shown_without_converting_it() {
     let len = stride * 4 + uv_stride * 2 * 2;
     let planes: Vec<u8> = (0..len).map(|i| u8::try_from(i).unwrap()).collect();
     let picture =
-        elementium_types::I420Frame::from_padded(w, h, planes.clone(), stride, uv_stride, 5)
+        photon_types::I420Frame::from_padded(w, h, planes.clone(), stride, uv_stride, 5)
             .unwrap();
     assert!(fake.push_frame(&camera, picture));
     app.update();
@@ -503,7 +503,7 @@ async fn a_tile_follows_its_track_to_a_new_frame_slot() {
     let mut app = app();
     show(&mut app, &session);
 
-    let fresh = elementium_platform::FrameSlot::default();
+    let fresh = photon_platform::FrameSlot::default();
     let mut roster = tracks_of(&session, &me());
     for track in &mut roster {
         track.slot = fresh.clone();

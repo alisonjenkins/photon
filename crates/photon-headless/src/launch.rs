@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 #[cfg(feature = "fake")]
-use elementium_platform::NetworkWatch;
+use photon_platform::NetworkWatch;
 use photon_core::CallSpawn;
 use photon_core::runtime::{Executor, Spawner};
 
@@ -22,7 +22,7 @@ pub enum LaunchError {
     NoFake,
     #[cfg(feature = "fake")]
     #[error("cannot sign in to the fake client")]
-    FakeSignIn(#[source] elementium_client::fake::FakeError),
+    FakeSignIn(#[source] photon_client::fake::FakeError),
     #[cfg(not(target_os = "linux"))]
     #[error("photon-headless runs the real client on Linux only; use --fake")]
     NotLinux,
@@ -67,7 +67,7 @@ pub fn block_on<T: Send + 'static>(
 #[cfg(feature = "fake")]
 #[must_use]
 pub fn network_watch() -> Box<dyn NetworkWatch> {
-    Box::new(elementium_network::OsNetworkWatch)
+    Box::new(photon_network::OsNetworkWatch)
 }
 
 /// What starts a call task: the executor's own threads.

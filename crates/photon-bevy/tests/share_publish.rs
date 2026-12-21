@@ -7,13 +7,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use elementium_matrixrtc::membership_send::SendError;
-use elementium_matrixrtc::sfu_grant::{
+use photon_matrixrtc::membership_send::SendError;
+use photon_matrixrtc::sfu_grant::{
     GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError, SfuGrantProvider,
 };
-use elementium_platform::call_media::{SessionError, TrackKind};
-use elementium_platform::fake::{FakeCallMedia, FakeScreenCapture};
-use elementium_platform::{CaptureStartError, ShareSource, VideoFrameSink};
+use photon_platform::call_media::{SessionError, TrackKind};
+use photon_platform::fake::{FakeCallMedia, FakeScreenCapture};
+use photon_platform::{CaptureStartError, ShareSource, VideoFrameSink};
 use photon_bevy::call::session::{CallSession, CallSessionConfig, MembershipPort};
 use photon_bevy::call::state::{CallState, ReconnectPolicy};
 use photon_native::share::publish::{ScreenShare, ShareEnd, ShareStartError, ShareStopError};
@@ -77,7 +77,7 @@ fn counting_sink() -> (VideoFrameSink, Arc<AtomicUsize>) {
     (sink, frames)
 }
 
-fn screen_track(session: &Session) -> Option<&elementium_platform::call_media::TrackId> {
+fn screen_track(session: &Session) -> Option<&photon_platform::call_media::TrackId> {
     session
         .published()
         .iter()

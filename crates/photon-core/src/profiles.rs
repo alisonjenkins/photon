@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use elementium_client::SeenPresence;
+use photon_client::SeenPresence;
 use photon_api::profiles::{MutualRoom, Presence, ProfileCardVm, StatusVm};
 use photon_api::rooms::RoomRow;
 use photon_api::{Observable, RoomId, UserId};

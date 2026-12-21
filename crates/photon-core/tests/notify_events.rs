@@ -7,7 +7,7 @@ mod support;
 
 use std::sync::Arc;
 
-use elementium_client::{Membership, RoomSummary, UnreadCounts};
+use photon_client::{Membership, RoomSummary, UnreadCounts};
 use photon_api::RoomId;
 use photon_api::contract::events::Recorder;
 use photon_api::events::{Event, EventSink, EventsApi};

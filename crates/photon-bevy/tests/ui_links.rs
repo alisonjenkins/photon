@@ -14,8 +14,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use elementium_client::fake::FakeClient;
-use elementium_client::{
+use photon_client::fake::FakeClient;
+use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomSummary, SendState,
     Sender, TimelineItem, UnreadCounts,
 };
@@ -36,7 +36,7 @@ const PASSWORD: &str = "correct horse battery staple";
 
 fn room(id: &str, name: &str, membership: Membership) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -44,7 +44,7 @@ fn room(id: &str, name: &str, membership: Membership) -> RoomSummary {
         encrypted: true,
         unread: UnreadCounts::default(),
         membership,
-        kind: elementium_client::RoomKind::Room,
+        kind: photon_client::RoomKind::Room,
     }
 }
 
