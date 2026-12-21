@@ -63,8 +63,8 @@ jobs:
       - name: crate boundaries
         run: nix develop --command just check-crate-boundaries
 
-      # `just lint`, `just smoke` and `just contracts` as crane checks (flake.nix `checks`), built
+      # `just lint`, `just web-check`, `just smoke` and `just contracts` as crane checks (flake.nix `checks`), built
       # by the host daemon in parallel on one cached `cargoArtifacts`. Only the
       # workspace crates recompile; nothing compiles inside this pod.
-      - name: clippy + smoke + contracts + view contract (nix)
-        run: nix build -L --no-link .#checks.x86_64-linux.clippy .#checks.x86_64-linux.smoke .#checks.x86_64-linux.contracts .#checks.x86_64-linux.view-contract
+      - name: clippy + wasm clippy + smoke + contracts + view contract (nix)
+        run: nix build -L --no-link .#checks.x86_64-linux.clippy .#checks.x86_64-linux.web-clippy .#checks.x86_64-linux.smoke .#checks.x86_64-linux.contracts .#checks.x86_64-linux.view-contract

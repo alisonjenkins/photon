@@ -24,7 +24,10 @@ jobs:
   light:
     name: light (boundaries + clippy)
     runs-on: ubuntu-26.04
-    if: github.event_name == 'pull_request'
+    # Not on the merge train's PR: `full ci` builds the same clippy, native and
+    # wasm32 (flake checks clippy and web-clippy), on the home runner's warm store
+    # in a few minutes, where this job took ~23 and held every train back.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref != 'queue/train'
     timeout-minutes: 90
     steps:
       - name: Free disk space
@@ -57,7 +60,8 @@ jobs:
         run: nix develop --command bash -c 'just check-crate-boundaries && just lint'
       # The browser build compiles different code (cfg wasm32), and the Pages
       # workflow only builds it on PRs that touch web files, so a break in shared
-      # code reached main unseen. Checking it here gates every PR and the train.
+      # code reached main unseen. Checking it here gates every PR; `full ci`'s
+      # web-clippy covers the train and main.
       - name: browser (wasm32) clippy
         env:
           CARGO_BUILD_JOBS: "4"
