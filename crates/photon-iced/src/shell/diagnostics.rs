@@ -19,6 +19,8 @@ impl<C: PhotonCore> Shell<C> {
     /// Write the diagnostics file now, and say where it went or why it did not.
     pub(super) fn save_diagnostics(&mut self) -> Task<Message> {
         tracing::info!("saving diagnostics");
+        // The saved file then says where the memory was.
+        photon_native::memory::log_breakdown("saving diagnostics");
         self.file_notice = Some(self.diagnostics.save());
         Task::none()
     }

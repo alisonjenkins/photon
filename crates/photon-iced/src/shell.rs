@@ -684,6 +684,7 @@ impl<C: PhotonCore> Shell<C> {
             Ok(()) => tracing::info!("room list opened"),
             Err(failure) => tracing::warn!(%failure, "room list not opened"),
         }
+        photon_native::memory::log_breakdown("room list opened");
         self.drain();
         self.refresh();
         Task::none()
@@ -771,6 +772,7 @@ impl<C: PhotonCore> Shell<C> {
     fn call_left(&mut self, result: &Handoff<Call<Idle>>) -> Task<Message> {
         if let Some(call) = result.take() {
             tracing::info!("left the call");
+            photon_native::memory::log_breakdown("left the call");
             self.gui.device_picker_area().set_open(false);
             self.idle = Some(call);
         } else {
@@ -788,6 +790,7 @@ impl<C: PhotonCore> Shell<C> {
         match result.take() {
             Some(Ok(call)) => {
                 tracing::info!(room = %call.room(), "joined the call");
+                photon_native::memory::log_breakdown("joined the call");
                 self.joined = Some(call);
             }
             Some(Err(JoinFailed { call, failure })) => {
