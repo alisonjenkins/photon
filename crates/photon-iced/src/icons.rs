@@ -1,0 +1,136 @@
+//! Line icons for the controls, as SVG drawn by iced's resvg renderer.
+//!
+//! The shapes are from Lucide (ISC licence, <https://lucide.dev>), 24 × 24 with a 2 px round
+//! stroke. Each is parsed once and tinted when drawn, so one icon serves every colour.
+
+use std::sync::LazyLock;
+
+use iced::widget::svg::{self, Handle, Svg};
+use iced::{Color, Length};
+
+/// An icon in the set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Icon {
+    ChevronUp,
+    Mic,
+    MicOff,
+    MonitorUp,
+    MonitorX,
+    PhoneOff,
+    Radio,
+    Sliders,
+    Video,
+    VideoOff,
+    Volume,
+}
+
+impl Icon {
+    /// The icon's shapes, inside the shared `<svg>` wrapper.
+    const fn body(self) -> &'static str {
+        match self {
+            Self::ChevronUp => r#"<path d="m18 15-6-6-6 6"/>"#,
+            Self::Mic => {
+                r#"<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>"#
+            }
+            Self::MicOff => {
+                r#"<path d="M12 19v3"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M16.95 16.95A7 7 0 0 1 5 12v-2"/><path d="M18.89 13.23A7 7 0 0 0 19 12v-2"/><path d="m2 2 20 20"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/>"#
+            }
+            Self::MonitorUp => {
+                r#"<path d="m9 10 3-3 3 3"/><path d="M12 13V7"/><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M12 17v4"/><path d="M8 21h8"/>"#
+            }
+            Self::MonitorX => {
+                r#"<path d="m14.5 12.5-5-5"/><path d="m9.5 12.5 5-5"/><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M12 17v4"/><path d="M8 21h8"/>"#
+            }
+            Self::PhoneOff => {
+                r#"<path d="M10.1 13.9a14 14 0 0 0 3.732 2.668 1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2 18 18 0 0 1-12.728-5.272"/><path d="M22 2 2 22"/><path d="M4.76 13.582A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 .244.473"/>"#
+            }
+            Self::Radio => {
+                r#"<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>"#
+            }
+            Self::Sliders => {
+                r#"<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>"#
+            }
+            Self::Video => {
+                r#"<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>"#
+            }
+            Self::VideoOff => {
+                r#"<path d="M10.66 6H14a2 2 0 0 1 2 2v2.5l5.248-3.062A.5.5 0 0 1 22 7.87v8.196"/><path d="M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2"/><path d="m2 2 20 20"/>"#
+            }
+            Self::Volume => {
+                r#"<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/>"#
+            }
+        }
+    }
+
+    /// The whole SVG document.
+    #[must_use]
+    pub fn svg(self) -> String {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{}</svg>"#,
+            self.body()
+        )
+    }
+
+    /// Every icon, for the handles and the tests.
+    pub const ALL: [Self; 11] = [
+        Self::ChevronUp,
+        Self::Mic,
+        Self::MicOff,
+        Self::MonitorUp,
+        Self::MonitorX,
+        Self::PhoneOff,
+        Self::Radio,
+        Self::Sliders,
+        Self::Video,
+        Self::VideoOff,
+        Self::Volume,
+    ];
+
+    /// The icon's handle, made once: iced caches what it rasterises by handle.
+    fn handle(self) -> Handle {
+        static HANDLES: LazyLock<Vec<(Icon, Handle)>> = LazyLock::new(|| {
+            Icon::ALL
+                .iter()
+                .map(|icon| (*icon, Handle::from_memory(icon.svg().into_bytes())))
+                .collect()
+        });
+        HANDLES
+            .iter()
+            .find(|(icon, _)| *icon == self)
+            .map_or_else(
+                || Handle::from_memory(self.svg().into_bytes()),
+                |(_, handle)| handle.clone(),
+            )
+    }
+}
+
+/// `icon` at `size` logical pixels, tinted `color`.
+#[must_use]
+pub fn icon<'a>(icon: Icon, size: f32, color: Color) -> Svg<'a> {
+    Svg::new(icon.handle())
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .style(move |_, _| svg::Style { color: Some(color) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_is_one_well_formed_svg() {
+        for icon in Icon::ALL {
+            let svg = icon.svg();
+            assert!(svg.starts_with("<svg "), "{icon:?}");
+            assert!(svg.ends_with("</svg>"), "{icon:?}");
+            assert_eq!(svg.matches("<svg").count(), 1, "{icon:?}");
+            assert!(!icon.body().is_empty(), "{icon:?}");
+        }
+    }
+
+    #[test]
+    fn each_icon_has_its_own_shapes() {
+        let bodies: std::collections::HashSet<_> = Icon::ALL.iter().map(|i| i.body()).collect();
+        assert_eq!(bodies.len(), Icon::ALL.len());
+    }
+}

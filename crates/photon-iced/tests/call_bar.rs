@@ -5,6 +5,7 @@ mod support;
 
 use photon_client::CallMember;
 use photon_core::FakeCallCommand;
+use photon_iced::call_bar::{BACKGROUND_MENU, MICROPHONE_MENU};
 use photon_iced::shell::Message;
 use support::{click, client, room, send, settle_hides, settle_shows, shell_with_port, shows};
 
@@ -123,13 +124,50 @@ fn the_microphone_menu_picks_a_profile_and_ticks_the_one_in_use() {
     click(&mut shell, "General");
     click(&mut shell, "Join call");
     settle_shows(&mut shell, "In the call.");
+    assert!(!shows(&shell, "Music and teaching"), "the menu starts closed");
+    open_menu(&mut shell, MICROPHONE_MENU);
     settle_shows(&mut shell, "\u{2713} Voice");
     assert!(shows(&shell, "Music and teaching"));
 
     click(&mut shell, "Music and teaching");
+    assert!(!shows(&shell, "Voice"), "a pick closes the menu");
+    open_menu(&mut shell, MICROPHONE_MENU);
     settle_shows(&mut shell, "\u{2713} Music and teaching");
     assert!(shows(&shell, "Voice"), "Voice is no longer ticked");
     assert!(!shows(&shell, "\u{2713} Voice"));
+    open_menu(&mut shell, MICROPHONE_MENU);
+    assert!(!shows(&shell, "Voice"), "the caret closes its menu again");
+}
+
+#[test]
+fn the_background_menu_opens_from_the_camera_caret_and_one_menu_shows_at_a_time() {
+    let (mut shell, _port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "In the call.");
+    open_menu(&mut shell, MICROPHONE_MENU);
+    settle_shows(&mut shell, "\u{2713} Voice");
+    open_menu(&mut shell, BACKGROUND_MENU);
+    settle_shows(&mut shell, "Strong blur");
+    assert!(!shows(&shell, "\u{2713} Voice"), "the microphone menu gave way");
+    click(&mut shell, "Blur");
+    assert!(!shows(&shell, "Strong blur"), "a pick closes the menu");
+}
+
+/// Press the caret beside a control, found by its id, as a person's click would.
+fn open_menu(shell: &mut photon_iced::shell::Shell<photon_core::FakeCore>, id: &'static str) {
+    let messages: Vec<Message> = {
+        let mut ui = iced_test::simulator(shell.view());
+        assert!(
+            ui.click(iced_test::selector::id(id)).is_ok(),
+            "no caret with the id {id:?}"
+        );
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        send(shell, message);
+    }
 }
 
 #[test]

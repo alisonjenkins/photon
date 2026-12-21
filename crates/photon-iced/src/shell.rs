@@ -812,8 +812,18 @@ impl<C: PhotonCore> Shell<C> {
         match message {
             CallBarMsg::Join => return self.join_call(),
             CallBarMsg::Leave => return self.leave_call(),
-            CallBarMsg::Background(pick) => return self.pick_background(pick),
-            CallBarMsg::Profile(profile) => return self.pick_profile(profile),
+            CallBarMsg::Background(pick) => {
+                self.gui.call_area().close_bar_menu();
+                return self.pick_background(pick);
+            }
+            CallBarMsg::Menu(menu) => {
+                self.gui.call_area().toggle_bar_menu(menu);
+                return Task::none();
+            }
+            CallBarMsg::Profile(profile) => {
+                self.gui.call_area().close_bar_menu();
+                return self.pick_profile(profile);
+            }
             CallBarMsg::ToggleMicrophone
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
@@ -857,6 +867,7 @@ impl<C: PhotonCore> Shell<C> {
             CallBarMsg::Background(_)
             | CallBarMsg::Join
             | CallBarMsg::Leave
+            | CallBarMsg::Menu(_)
             | CallBarMsg::Profile(_) => {}
         }
         Task::none()

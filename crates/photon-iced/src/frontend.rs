@@ -233,12 +233,20 @@ impl IcedFrontend {
             } else {
                 column![
                     self.screen_share.view(self.call.vm()),
-                    self.call.view(&self.call_faces()),
+                    // While a call is held the tiles take the stage's height, so the bar
+                    // sits at its foot; out of a call it is a line under the composer.
+                    iced::widget::container(self.call.view(&self.call_faces()))
+                        .height(if self.call.held() {
+                            iced::Length::Fill
+                        } else {
+                            iced::Length::Shrink
+                        }),
                     call_bar::view(
                         self.call.vm(),
                         self.call_room(),
                         self.voice.shown(),
                         self.camera_effects.shown(),
+                        self.call.bar_menu(),
                     ),
                 ]
                 .spacing(8)

@@ -12,6 +12,7 @@ use photon_api::calls::{CallPrefs, CallStatus, CallVm};
 use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::frontend::CallView;
 
+use crate::call_bar::BarMenu;
 use crate::share_window;
 use crate::share_zoom::ZoomMsg;
 use crate::shell::Message;
@@ -25,6 +26,8 @@ use crate::windows::{Windows, open_size, window_title};
 /// The call as the iced GUI draws it.
 #[derive(Debug, Default)]
 pub struct CallArea {
+    /// The call bar's menu open above it, if any.
+    bar_menu: Option<BarMenu>,
     call: CallVm,
     frames: VideoFrames,
     stage: Stage,
@@ -36,6 +39,7 @@ impl CallView for CallArea {
         self.call.clone_from(call);
         if call.status == CallStatus::Idle {
             self.stage.reset();
+            self.bar_menu = None;
         }
         self.stage.set_own_camera(call.own_camera.clone());
     }
@@ -46,6 +50,22 @@ impl CallView for CallArea {
 }
 
 impl CallArea {
+    /// The call bar's menu open above it, if any.
+    #[must_use]
+    pub const fn bar_menu(&self) -> Option<BarMenu> {
+        self.bar_menu
+    }
+
+    /// Open `menu` above the call bar, or close it when it is the one open.
+    pub fn toggle_bar_menu(&mut self, menu: BarMenu) {
+        self.bar_menu = (self.bar_menu != Some(menu)).then_some(menu);
+    }
+
+    /// Close the call bar's menu.
+    pub const fn close_bar_menu(&mut self) {
+        self.bar_menu = None;
+    }
+
     /// The pictures kept for each video track.
     #[must_use]
     pub const fn video(&self) -> &VideoFrames {

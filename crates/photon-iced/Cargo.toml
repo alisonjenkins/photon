@@ -14,8 +14,9 @@ photon-platform = { workspace = true }
 # import a DMA-BUF with a DRM format modifier (0.14 is on wgpu 27, which cannot). 0.15 has no
 # release date (spec 017, research R1). Move to the 0.15 release when it ships. Its
 # `iced_wgpu` is patched in vendor/ (see vendor/README.md).
-iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734", features = ["tokio", "advanced", "image-without-codecs"] }
+iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734", features = ["tokio", "advanced", "image-without-codecs", "svg"] }
 # `image-without-codecs`: the core decodes pictures, so iced only draws the RGBA it hands over.
+# `svg`: the call controls' icons (src/icons.rs), drawn by resvg, pure Rust.
 # Lends the core's picture pixels to an iced image without copying them (media.rs).
 bytes = "1.12"
 thiserror = { workspace = true }

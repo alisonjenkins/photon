@@ -2,7 +2,7 @@
 
 use iced::Element;
 use iced::Widget as _;
-use iced::widget::{Column, container, row, text};
+use iced::widget::{Column, column, container, row, text};
 use iced::{Center, Fill};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
@@ -12,6 +12,8 @@ use photon_api::voice::{InputProfile, VoiceVm};
 
 use crate::device_picker::DevicePickerMsg;
 use crate::focusable_button::focusable_button;
+use crate::icons;
+use crate::icons::Icon;
 use crate::look;
 use crate::shell::Message;
 
@@ -35,7 +37,23 @@ pub enum CallBarMsg {
     Profile(InputProfile),
     /// Pick what goes behind the person on camera (spec 020).
     Background(BackgroundPick),
+    /// Open `BarMenu`, or close it when it is the one open.
+    Menu(BarMenu),
 }
+
+/// A menu that opens above the bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarMenu {
+    /// The camera's backgrounds.
+    Background,
+    /// The microphone's input profiles.
+    Microphone,
+}
+
+/// The ▾ beside the microphone, which opens its profiles.
+pub const MICROPHONE_MENU: &str = "call-bar-microphone-menu";
+/// The ▾ beside the camera, which opens its backgrounds.
+pub const BACKGROUND_MENU: &str = "call-bar-background-menu";
 
 /// A choice in the camera's background menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,28 +157,55 @@ pub fn profile_label(profile: InputProfile, current: InputProfile) -> String {
 /// by one read as Custom, which is not a button.
 fn profiles<'a>(voice: &VoiceVm) -> Element<'a, Message> {
     let current = voice.prefs.profile();
-    let mut menu = row![text("Microphone:").size(look::size::SMALL).color(look::TEXT_3)]
-        .spacing(8)
-        .align_y(iced::Alignment::Center);
-    for profile in InputProfile::PICKABLE {
-        menu = menu.push(
-            focusable_button(
-                text(profile_label(profile, current)).size(look::size::SMALL),
-                Message::CallBar(CallBarMsg::Profile(profile)),
+    let mut items: Vec<(String, CallBarMsg, bool)> = InputProfile::PICKABLE
+        .into_iter()
+        .map(|profile| {
+            (
+                profile_label(profile, current),
+                CallBarMsg::Profile(profile),
+                profile == current,
             )
-            .padding([3, 8])
-            .style(if profile == current {
-                look::primary
-            } else {
-                look::ghost
-            })
-            .boxed(),
-        );
+        })
+        .collect();
+    let custom = (current == InputProfile::Custom).then(|| profile_label(current, current));
+    let menu = menu_card("Microphone", std::mem::take(&mut items));
+    match custom {
+        Some(custom) => column![menu, text(custom).size(look::size::SMALL)].boxed(),
+        None => menu,
     }
-    if current == InputProfile::Custom {
-        menu = menu.push(text(profile_label(current, current)).boxed());
-    }
-    menu.boxed()
+}
+
+/// A menu above the bar: its title, then one row for each item, the chosen one lit.
+fn menu_card<'a>(title: &'a str, items: Vec<(String, CallBarMsg, bool)>) -> Element<'a, Message> {
+    let rows = items.into_iter().fold(
+        Column::<Element<'a, Message>>::new()
+            .spacing(2)
+            .push(text(title).size(look::size::CAPTION).color(look::TEXT_3).boxed()),
+        |rows, (label, message, chosen)| {
+            rows.push(
+                focusable_button(
+                    text(label).size(look::size::BODY),
+                    Message::CallBar(message),
+                )
+                .width(Fill)
+                .padding([6, 10])
+                .style(if chosen {
+                    look::selected_row
+                } else {
+                    look::plain_row
+                })
+                .boxed(),
+            )
+        },
+    );
+    container(
+        container(rows)
+            .width(220)
+            .padding(8)
+            .style(look::raised),
+    )
+    .center_x(Fill)
+    .boxed()
 }
 
 /// The background menu's buttons for `effects`, as label and pick, the chosen one ticked.
@@ -191,174 +236,232 @@ pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPi
 
 /// The camera's background menu.
 fn backgrounds<'a>(effects: &CameraEffectVm) -> Element<'a, Message> {
-    let mut menu = row![text("Background:")]
-        .spacing(8)
-        .align_y(iced::Alignment::Center);
-    for (label, pick) in background_buttons(effects) {
-        menu = menu.push(
-            focusable_button(text(label), Message::CallBar(CallBarMsg::Background(pick))).boxed(),
-        );
-    }
-    menu.boxed()
+    let items = background_buttons(effects)
+        .into_iter()
+        .map(|(label, pick)| {
+            let chosen = label.starts_with('\u{2713}');
+            (label, CallBarMsg::Background(pick), chosen)
+        })
+        .collect();
+    menu_card("Background", items)
 }
 
-/// The bar for `call`, with the presence and Join button of `open`, the room on screen, the
-/// microphone menu once the core has shown `voice`, and the background menu once it has
-/// shown `camera`.
+/// The bar for `call`, pinned to the foot of the stage.
+///
+/// `open` is the room on screen, for its presence line and Join button. The microphone menu
+/// comes once the core has shown `voice`, the background menu once it has shown `camera`;
+/// `menu` is the one open above the bar, if any.
 #[must_use]
 pub fn view<'a>(
     call: &CallVm,
     open: Option<&RoomRow>,
     voice: Option<&VoiceVm>,
     camera: Option<&CameraEffectVm>,
+    menu: Option<BarMenu>,
 ) -> Element<'a, Message> {
-    let mut bar = Column::<Element<'a, Message>>::new().spacing(4);
-    if let Some(line) = open.and_then(presence_line) {
-        bar = bar.push(
-            text(line)
-                .size(look::size::SMALL)
-                .color(look::TEXT_3)
-                .boxed(),
-        );
+    let mut bar = Column::<Element<'a, Message>>::new().spacing(6);
+    let up = is_up(&call.status);
+    if !up && let Some(line) = open.and_then(presence_line) {
+        bar = bar.push(quiet(line));
     }
     if open.is_some() && can_join(&call.status) {
-        bar = bar.push(styled("Join call", CallBarMsg::Join, Style::Primary));
-    }
-    if is_up(&call.status) {
-        let mut controls = mute_controls(call);
-        let stream = sharing_stream(call);
-        // One share at a time: each share button steps aside while the other is in use.
-        if !stream {
-            controls = controls.push(button(
-                if call.local_share.is_some() {
-                    "Stop sharing"
-                } else {
-                    "Share screen"
-                },
-                CallBarMsg::ToggleShare,
-            ));
-        }
-        if let Some(endpoint) = &call.obs_endpoint
-            && (stream || call.local_share.is_none())
-        {
-            controls = controls.push(button(obs_label(call), CallBarMsg::ToggleObsShare));
-            if call.local_share.is_none() {
-                bar = bar.push(
-                    text(obs_line(endpoint))
-                        .size(look::size::SMALL)
-                        .color(look::TEXT_3)
-                        .boxed(),
-                );
-            }
-        }
-        if call
-            .local_share
-            .as_ref()
-            .is_some_and(|share| share.audio_can_change)
-        {
-            controls = controls.push(button("Share audio", CallBarMsg::NextShareAudio));
-        }
-        if let Some(share) = &call.local_share {
-            controls = controls.push(button(
-                if share.follow_active_tab {
-                    "Stop following tab"
-                } else {
-                    "Follow active tab"
-                },
-                CallBarMsg::ToggleFollowTab,
-            ));
-        }
-        let controls = controls.push(styled("Leave", CallBarMsg::Leave, Style::End));
-        // The controls float as one pill, centred under the stage.
         bar = bar.push(
-            container(
-                container(controls)
-                    .padding([6, 10])
-                    .style(pill),
+            focusable_button(
+                text("Join call").size(look::size::BODY),
+                Message::CallBar(CallBarMsg::Join),
             )
-            .center_x(Fill)
+            .padding([8, 16])
+            .style(look::primary)
             .boxed(),
         );
-        if let Some(voice) = voice {
-            bar = bar.push(container(profiles(voice)).center_x(Fill).boxed());
-        }
-        if let Some(camera) = camera {
-            bar = bar.push(backgrounds(camera));
-        }
     }
-    bar.boxed()
-}
-
-/// The microphone, camera and device controls: each turned-off one tinted, so it shows.
-fn mute_controls<'a>(call: &CallVm) -> iced::widget::Row<Element<'a, Message>> {
-    row![
-        styled(
-            if call.mute.microphone_muted {
-                "Unmute"
+    if !up {
+        return bar.boxed();
+    }
+    let stream = sharing_stream(call);
+    if let Some(endpoint) = &call.obs_endpoint
+        && call.local_share.is_none()
+    {
+        bar = bar.push(container(quiet(obs_line(endpoint))).center_x(Fill).boxed());
+    }
+    match menu {
+        Some(BarMenu::Microphone) => bar = bar.extend(voice.map(profiles)),
+        Some(BarMenu::Background) => bar = bar.extend(camera.map(backgrounds)),
+        None => {}
+    }
+    let mut controls = row![with_menu(
+        mic(call),
+        voice.map(|_| (BarMenu::Microphone, MICROPHONE_MENU)),
+        menu,
+    )]
+    .spacing(6)
+    .align_y(Center);
+    controls = controls.push(with_menu(
+        camera_control(call),
+        camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
+        menu,
+    ));
+    // One share at a time: each share button steps aside while the other is in use.
+    if !stream {
+        controls = controls.push(if call.local_share.is_some() {
+            control(Icon::MonitorX, "Stop sharing", CallBarMsg::ToggleShare, Style::On)
+        } else {
+            control(Icon::MonitorUp, "Share screen", CallBarMsg::ToggleShare, Style::Quiet)
+        });
+    }
+    if call.obs_endpoint.is_some() && (stream || call.local_share.is_none()) {
+        let style = if stream { Style::On } else { Style::Quiet };
+        controls = controls.push(control(
+            Icon::Radio,
+            obs_label(call),
+            CallBarMsg::ToggleObsShare,
+            style,
+        ));
+    }
+    if let Some(share) = &call.local_share {
+        if share.audio_can_change {
+            controls = controls.push(control(
+                Icon::Volume,
+                "Share audio",
+                CallBarMsg::NextShareAudio,
+                Style::Quiet,
+            ));
+        }
+        controls = controls.push(control(
+            Icon::MonitorUp,
+            if share.follow_active_tab {
+                "Stop following tab"
             } else {
-                "Mute"
+                "Follow active tab"
             },
-            CallBarMsg::ToggleMicrophone,
-            if call.mute.microphone_muted {
-                Style::Off
+            CallBarMsg::ToggleFollowTab,
+            if share.follow_active_tab {
+                Style::On
             } else {
                 Style::Quiet
             },
-        ),
-        styled(
-            if call.mute.camera_on {
-                "Camera off"
-            } else {
-                "Camera on"
-            },
-            CallBarMsg::ToggleCamera,
-            if call.mute.camera_on {
-                Style::Quiet
-            } else {
-                Style::Off
-            },
-        ),
-        focusable_button(
-            text("Devices").size(look::size::BODY),
-            Message::DevicePicker(DevicePickerMsg::Open)
-        )
-        .padding(CONTROL_PADDING)
-        .style(look::secondary),
-    ]
-    .spacing(8)
-    .align_y(Center)
+        ));
+    }
+    controls = controls
+        .push(icon_button(
+            Icon::Sliders,
+            "Devices",
+            Message::DevicePicker(DevicePickerMsg::Open),
+            look::secondary,
+        ))
+        .push(control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End));
+    // The controls float as one card, centred at the foot of the stage.
+    bar.push(
+        container(container(controls).padding([6, 8]).style(look::raised))
+            .center_x(Fill)
+            .boxed(),
+    )
+    .boxed()
 }
 
-/// Room round a control's words.
-const CONTROL_PADDING: [u16; 2] = [8, 14];
+/// A quiet line of words over the bar.
+fn quiet<'a>(line: String) -> Element<'a, Message> {
+    text(line)
+        .size(look::size::SMALL)
+        .color(look::TEXT_3)
+        .boxed()
+}
+
+/// The microphone control: struck through and tinted while muted.
+fn mic<'a>(call: &CallVm) -> Element<'a, Message> {
+    if call.mute.microphone_muted {
+        control(Icon::MicOff, "Unmute", CallBarMsg::ToggleMicrophone, Style::Off)
+    } else {
+        control(Icon::Mic, "Mute", CallBarMsg::ToggleMicrophone, Style::Quiet)
+    }
+}
+
+/// The camera control: struck through and tinted while off.
+fn camera_control<'a>(call: &CallVm) -> Element<'a, Message> {
+    if call.mute.camera_on {
+        control(Icon::Video, "Camera off", CallBarMsg::ToggleCamera, Style::Quiet)
+    } else {
+        control(Icon::VideoOff, "Camera on", CallBarMsg::ToggleCamera, Style::Quiet)
+    }
+}
+
+/// `control` with the ▾ that opens its menu beside it, when it has one.
+fn with_menu<'a>(
+    control: Element<'a, Message>,
+    menu: Option<(BarMenu, &'static str)>,
+    open: Option<BarMenu>,
+) -> Element<'a, Message> {
+    let Some((menu, id)) = menu else {
+        return control;
+    };
+    let caret = focusable_button(
+        icons::icon(Icon::ChevronUp, 14.0, look::TEXT_2),
+        Message::CallBar(CallBarMsg::Menu(menu)),
+    )
+    .padding([20, 4])
+    .style(if open == Some(menu) {
+        look::selected_row
+    } else {
+        look::ghost
+    });
+    // The id lets a test find the ▾, which has no words.
+    row![control, container(caret).id(id)]
+        .spacing(1)
+        .align_y(Center)
+        .boxed()
+}
+
+/// How wide each control is, so the bar reads as one even row.
+const CONTROL_WIDTH: f32 = 84.0;
+/// An icon's size in the bar.
+const ICON_SIZE: f32 = 22.0;
 
 /// How a control in the bar is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Style {
     /// On, and nothing to warn of: a faint frost.
     Quiet,
+    /// Something going out, such as a live share: the accent, faint.
+    On,
     /// Something the user turned off, such as a muted microphone: tinted, so it shows.
     Off,
     /// Ends the call.
     End,
-    /// The one thing to press: joining.
-    Primary,
 }
 
-fn button(label: &str, message: CallBarMsg) -> Element<'_, Message> {
-    styled(label, message, Style::Quiet)
+/// A control: its icon over a caption of `label`, which is also what it does.
+fn control(icon: Icon, label: &str, message: CallBarMsg, style: Style) -> Element<'_, Message> {
+    icon_button(
+        icon,
+        label,
+        Message::CallBar(message),
+        match style {
+            Style::Quiet => look::secondary,
+            Style::On => look::selected_row,
+            Style::Off => off,
+            Style::End => look::danger,
+        },
+    )
 }
 
-fn styled(label: &str, message: CallBarMsg, style: Style) -> Element<'_, Message> {
-    let press = focusable_button(text(label).size(look::size::BODY), Message::CallBar(message))
-        .padding(CONTROL_PADDING);
-    match style {
-        Style::Quiet => press.style(look::secondary),
-        Style::Off => press.style(off),
-        Style::End => press.style(look::danger),
-        Style::Primary => press.style(look::primary),
-    }
-    .boxed()
+fn icon_button(
+    icon: Icon,
+    label: &str,
+    message: Message,
+    style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
+) -> Element<'_, Message> {
+    let face = column![
+        icons::icon(icon, ICON_SIZE, look::TEXT),
+        text(label).size(look::size::CAPTION)
+    ]
+    .spacing(4)
+    .align_x(Center)
+    .width(Fill);
+    focusable_button(face, message)
+        .width(CONTROL_WIDTH)
+        .padding([8, 4])
+        .style(style)
+        .boxed()
 }
 
 /// A control the user turned off: the danger colour, faint, so a muted microphone shows.
@@ -381,14 +484,6 @@ fn off(theme: &iced::Theme, status: iced::widget::button::Status) -> iced::widge
     }
 }
 
-/// The bar's floating card, with fully rounded ends.
-fn pill(theme: &iced::Theme) -> container::Style {
-    let raised = look::raised(theme);
-    container::Style {
-        border: raised.border.rounded(999.0),
-        ..raised
-    }
-}
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
