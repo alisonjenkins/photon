@@ -9397,6 +9397,7 @@ dependencies = [
  "opentelemetry_sdk",
  "photon-api",
  "photon-core",
+ "photon-voice",
  "regex",
  "tempfile",
  "thiserror 2.0.21",

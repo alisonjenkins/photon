@@ -12,10 +12,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use elementium_platform::call_encode::AudioTuning;
-use elementium_platform::voice::{NoVoiceBackends, StageKind, VoiceBackends};
+use elementium_platform::voice::{
+    NoVoiceBackends, STAGE_FRAME, STAGE_RATE, StageKind, VoiceBackends,
+};
 use photon_api::voice::{Encoding, VoicePrefs, VoiceStages};
 
-use super::VoiceChain;
+use super::{PlayedReference, VoiceChain};
 
 /// What the microphone sends, from the voice choices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +76,8 @@ pub struct VoiceControl {
     state: Mutex<Control>,
     /// Bumped on every change, so the worker checks a number, not a lock, on each frame.
     version: AtomicU64,
+    /// What the speakers played, kept while echo cancellation runs.
+    played: PlayedReference,
 }
 
 impl std::fmt::Debug for VoiceControl {
@@ -87,12 +91,16 @@ impl std::fmt::Debug for VoiceControl {
 
 impl Default for VoiceControl {
     fn default() -> Self {
+        let voice = MicVoice::default();
+        let played = PlayedReference::default();
+        played.want(voice.stages.echo_cancel);
         Self {
             state: Mutex::new(Control {
-                voice: MicVoice::default(),
+                voice,
                 backends: Arc::new(NoVoiceBackends),
             }),
             version: AtomicU64::new(0),
+            played,
         }
     }
 }
@@ -106,6 +114,7 @@ impl VoiceControl {
             state.voice = voice;
             changed
         };
+        self.played.want(voice.stages.echo_cancel);
         if changed {
             self.version.fetch_add(1, Ordering::Release);
         }
@@ -129,6 +138,12 @@ impl VoiceControl {
             .voice
     }
 
+    /// Where the playback thread offers what it plays, for the echo canceller.
+    #[must_use]
+    pub const fn played(&self) -> &PlayedReference {
+        &self.played
+    }
+
     fn version(&self) -> u64 {
         self.version.load(Ordering::Acquire)
     }
@@ -149,6 +164,10 @@ pub struct VoiceProcessor {
     chains: Vec<VoiceChain>,
     /// One channel's samples, reused between frames.
     side: Vec<f32>,
+    /// What was played, as taken from the control, reused between frames.
+    played_raw: Vec<f32>,
+    /// What was played, mono at 48 kHz, short of a whole stage frame.
+    far: Vec<f32>,
 }
 
 impl std::fmt::Debug for VoiceProcessor {
@@ -170,6 +189,8 @@ impl VoiceProcessor {
             backends: Arc::new(NoVoiceBackends),
             chains: Vec::new(),
             side: Vec::new(),
+            played_raw: Vec::new(),
+            far: Vec::new(),
         }
     }
 
@@ -229,6 +250,41 @@ impl VoiceProcessor {
             {
                 *sample = *processed;
             }
+        }
+    }
+
+    /// Feed the echo cancellers what the speakers played since the last frame, as the
+    /// playback thread offered it to the control. `resample` takes mono samples at the given
+    /// rate to 48 kHz.
+    pub fn hear_played(&mut self, resample: impl FnOnce(&[f32], u32) -> Vec<f32>) {
+        self.played_raw.clear();
+        let Some((rate, channels)) = self.control.played().take(&mut self.played_raw) else {
+            return;
+        };
+        let channels = usize::from(channels.max(1));
+        let mono: Vec<f32> = if channels == 1 {
+            std::mem::take(&mut self.played_raw)
+        } else {
+            #[allow(
+                clippy::cast_precision_loss,
+                clippy::as_conversions,
+                reason = "a channel count is far below f32's exact range"
+            )]
+            let share = 1.0 / channels as f32;
+            self.played_raw
+                .chunks_exact(channels)
+                .map(|frame| frame.iter().sum::<f32>() * share)
+                .collect()
+        };
+        if rate == STAGE_RATE {
+            self.far.extend_from_slice(&mono);
+        } else {
+            self.far.extend(resample(&mono, rate));
+        }
+        let whole = self.far.len().saturating_sub(self.far.len() % STAGE_FRAME);
+        if whole > 0 {
+            let far: Vec<f32> = self.far.drain(..whole).collect();
+            self.played(&far);
         }
     }
 
@@ -408,5 +464,88 @@ mod tests {
         control.set(only_high_pass());
         assert_eq!(control.version(), before.wrapping_add(1));
         assert_eq!(control.voice(), only_high_pass());
+    }
+
+    /// Backends whose only stage is an echo canceller that keeps what it was told was played.
+    #[derive(Debug, Default)]
+    struct Hears(Arc<Mutex<Vec<f32>>>);
+
+    struct Heard(Arc<Mutex<Vec<f32>>>);
+
+    impl EchoCanceller for Heard {
+        fn played(&mut self, frame: &[f32]) -> Result<(), StageError> {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend_from_slice(frame);
+            Ok(())
+        }
+
+        fn cancel(&mut self, _frame: &mut [f32]) -> Result<(), StageError> {
+            Ok(())
+        }
+    }
+
+    impl VoiceBackends for Hears {
+        fn high_pass(&self) -> Result<Box<dyn HighPass>, StageError> {
+            NoVoiceBackends.high_pass()
+        }
+
+        fn echo_canceller(&self) -> Result<Box<dyn EchoCanceller>, StageError> {
+            Ok(Box::new(Heard(Arc::clone(&self.0))))
+        }
+
+        fn noise_suppressor(
+            &self,
+            strength: NoiseStrength,
+        ) -> Result<Box<dyn NoiseSuppressor>, StageError> {
+            NoVoiceBackends.noise_suppressor(strength)
+        }
+
+        fn gain_control(&self) -> Result<Box<dyn GainControl>, StageError> {
+            NoVoiceBackends.gain_control()
+        }
+    }
+
+    #[test]
+    fn what_the_speakers_played_reaches_the_echo_canceller_as_whole_mono_frames() {
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let control = Arc::new(VoiceControl::default());
+        control.set_backends(Arc::new(Hears(Arc::clone(&heard))));
+        assert!(
+            control.played().wanted(),
+            "echo cancellation is on by default"
+        );
+        let mut processor = VoiceProcessor::new(Arc::clone(&control));
+        processor.refresh();
+        processor.process(&mut [0.0; STAGE_FRAME], 1);
+
+        // 1.5 stage frames of stereo, left 0.2 and right 0.4: one whole mono frame of 0.3
+        // goes through, the half frame waits for the next.
+        let stereo: Vec<f32> = (0..STAGE_FRAME * 3 / 2).flat_map(|_| [0.2, 0.4]).collect();
+        control.played().offer(&stereo, STAGE_RATE, 2);
+        processor.hear_played(|_, _| panic!("48 kHz needs no resampling"));
+        let first = heard.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        assert_eq!(first.len(), STAGE_FRAME);
+        assert!(first.iter().all(|s| (s - 0.3).abs() < 1e-6));
+
+        // Another output rate is resampled; with the half frame kept, a whole frame is due.
+        control.played().offer(&[0.5; 10], 44_100, 1);
+        processor.hear_played(|mono, rate| {
+            assert_eq!((mono.len(), rate), (10, 44_100));
+            vec![0.5; STAGE_FRAME / 2]
+        });
+        assert_eq!(
+            heard.lock().unwrap_or_else(PoisonError::into_inner).len(),
+            STAGE_FRAME * 2
+        );
+    }
+
+    #[test]
+    fn with_echo_cancellation_off_nothing_played_is_kept() {
+        let control = VoiceControl::default();
+        control.set(only_high_pass());
+        control.played().offer(&[0.5; 4], STAGE_RATE, 1);
+        assert_eq!(control.played().take(&mut Vec::new()), None);
     }
 }
