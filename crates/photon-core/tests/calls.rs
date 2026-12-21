@@ -87,6 +87,10 @@ impl CallApi for Fake {
     ) -> Option<photon_api::Millis> {
         self.core.watch_activity(watching, input, now)
     }
+
+    fn show_frames(&self, sink: &mut impl photon_api::frames::FrameSink) {
+        self.core.show_frames(sink);
+    }
 }
 
 impl ShareApi for Fake {
