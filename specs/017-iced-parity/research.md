@@ -53,7 +53,7 @@ Keep the picture path until that lands. The pin is its own PR; T070 made no bump
 `shader` widget can reach the `wgpu::Device` that a `hal` import needs. Until then iced keeps
 the picture path, which already works.
 
-## R2. Selectable message text (open, T037)
+## R2. Selectable message text (decided 2026-12-21, T097)
 
 Bevy has its own selection over texture-backed text (`ui/text_select.rs`). iced 0.14's
 `text` and `rich_text` widgets draw but do not select; `text_editor` selects (double-click
@@ -64,6 +64,19 @@ costs memory on long timelines); or a custom selection widget over the timeline'
 paragraphs using iced's `advanced` text API (one widget, selection across messages, as
 Bevy has). T037 measures the first on a 500-message timeline and falls back to the second
 if it costs more than a few MB.
+
+**Decision**: neither. The iced master pin (rev 1778a675, PR 750) has built-in selection:
+`text(..).selectable(true)` and `rich_text(..).selectable(true)`. The runtime
+(`UserInterface::update`) starts a selection on a left press no widget captures, runs a
+`text::select` operation over every selectable paragraph as the pointer drags (a double
+press takes words, a triple press lines), and on Ctrl+C (Cmd+C) that no widget captures
+writes `text::copy`'s result to the clipboard, paragraphs joined by line breaks. That is
+Bevy's behaviour (drag across messages, word/line presses, copy joined by lines) with no
+widget of ours and no state per row: the selection lives in each paragraph the window
+already holds, so it costs nothing on a long timeline. Message bodies (plain and with
+mentions or links) are selectable; names, times, buttons and notices are not, as in Bevy.
+The composer's editor captures Ctrl+C only when it has its own selection, so copying
+message text works while the composer is focused. Tests: `tests/select_text.rs`.
 
 ## R3. Composer text input (open, T038)
 
