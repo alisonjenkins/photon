@@ -28,6 +28,7 @@ mod invites;
 mod key_backfill;
 mod legacy_keys;
 mod media;
+mod mention_names;
 mod mentions;
 mod permalink;
 mod presence;

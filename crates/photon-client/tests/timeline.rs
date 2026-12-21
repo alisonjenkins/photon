@@ -1717,3 +1717,138 @@ async fn an_edit_keeps_the_mentions_still_in_its_text_and_pings_nobody_again() {
     );
     assert_eq!(edit["m.mentions"], serde_json::json!({}), "{edit}");
 }
+
+/// The first text message's body and mentioned texts in a room where Alice wrote Bob's bare
+/// user id, once `done` holds for the body. Bob's member event arrives by `known` or by fetch.
+async fn bare_id_mention(known: bool, done: &str) -> (Vec<String>, Vec<String>) {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:example.org");
+    let bob = user_id!("@bob:example.org");
+    let f = EventFactory::new()
+        .room(room_id)
+        .sender(user_id!("@alice:example.org"));
+    let bob_joined = || f.member(bob).display_name("Bob B");
+    server
+        .mock_get_members()
+        .ok(if known { vec![] } else { vec![bob_joined().into()] })
+        .mount()
+        .await;
+    let mut joined = JoinedRoomBuilder::new(room_id).add_timeline_event(
+        f.text_html(
+            "hi @bob:example.org!",
+            "hi <a href=\"https://matrix.to/#/@bob:example.org\">@bob:example.org</a>!",
+        )
+        .event_id(event_id!("$1")),
+    );
+    if known {
+        joined = joined.add_state_event(bob_joined());
+    }
+    let room = server.sync_room(&client, joined).await;
+    let mut handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let mut items: Vec<TimelineItem> = Vec::new();
+    let mut bodies: Vec<String> = Vec::new();
+    loop {
+        apply_diffs(&mut items, next_batch(&mut handle.updates).await).expect("fits");
+        let shown = items.iter().find_map(|item| match &item.body {
+            ItemBody::Event(event) => match &event.content {
+                ItemContent::Text { body } => Some((body.clone(), event.mentions.clone())),
+                _ => None,
+            },
+            _ => None,
+        });
+        let Some((body, mentions)) = shown else {
+            continue;
+        };
+        bodies.push(body.clone());
+        if body == done {
+            let texts = mentions
+                .iter()
+                .map(|m| body.get(m.start..m.end).expect("on the text").to_owned())
+                .collect();
+            return (bodies, texts);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_mention_written_as_a_user_id_shows_the_known_members_name() {
+    let (bodies, mentions) = bare_id_mention(true, "hi Bob B!").await;
+    assert_eq!(bodies, ["hi Bob B!"]);
+    assert_eq!(mentions, ["Bob B"]);
+}
+
+#[tokio::test]
+async fn a_mention_of_someone_not_loaded_yet_is_named_once_the_members_are_fetched() {
+    let (bodies, mentions) = bare_id_mention(false, "hi Bob B!").await;
+    assert_eq!(
+        bodies.first().map(String::as_str),
+        Some("hi @bob:example.org!")
+    );
+    assert_eq!(mentions, ["Bob B"]);
+}
+
+#[tokio::test]
+async fn an_edit_keeps_a_mention_shown_by_name_that_was_sent_as_a_user_id() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:example.org");
+    let own = client.user_id().expect("signed in").to_owned();
+    let bob = user_id!("@bob:example.org");
+    let f = EventFactory::new().room(room_id).sender(&own);
+    let original = || {
+        f.text_html(
+            "hi @bob:example.org",
+            "hi <a href=\"https://matrix.to/#/@bob:example.org\">@bob:example.org</a>",
+        )
+        .mentions(Mentions::with_user_ids([bob.to_owned()]))
+        .event_id(event_id!("$orig"))
+    };
+    server
+        .mock_room_event()
+        .match_event_id()
+        .ok(original().into())
+        .mount()
+        .await;
+    server.mock_room_state_encryption().plain().mount().await;
+    server.mock_room_send().ok(event_id!("$edit")).mount().await;
+    let room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .add_state_event(f.member(bob).display_name("Bob B"))
+                .add_timeline_event(original()),
+        )
+        .await;
+    let mut handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let mut items: Vec<TimelineItem> = Vec::new();
+    while !items
+        .iter()
+        .any(|item| matches!(&item.body, ItemBody::Event(_)))
+    {
+        apply_diffs(&mut items, next_batch(&mut handle.updates).await).expect("fits");
+    }
+
+    handle
+        .sender()
+        .edit("$orig", "hello Bob B")
+        .await
+        .expect("edit sent");
+    let mut sent = Vec::new();
+    for _ in 0..500 {
+        sent = sent_bodies(&server).await;
+        if !sent.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let edit = sent.first().expect("the edit went out");
+    assert_eq!(
+        edit["m.new_content"]["m.mentions"]["user_ids"][0], "@bob:example.org",
+        "{edit}"
+    );
+}

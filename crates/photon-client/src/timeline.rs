@@ -26,7 +26,7 @@ use tokio::sync::mpsc;
 
 use crate::media::Media;
 use crate::rooms::{TaskGuard, spawn_guarded};
-use crate::{CorrelationId, ListDiff, ListUpdates, Mention, SignedIn, TimelineError, key_backfill};
+use crate::{CorrelationId, ListDiff, ListUpdates, Mention, SignedIn, TimelineError, key_backfill, mention_names};
 
 /// One entry of a room's timeline. `id` is stable for the life of the item.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -876,12 +876,11 @@ impl TimelineHandle {
             )
         )]
         let timeline = Arc::new(timeline);
-        let own_user_id = timeline.room().own_user_id().to_owned();
         let (items, stream) = timeline.subscribe().await;
         let (tx, rx) = mpsc::unbounded_channel();
         let (key_tx, key_rx) = mpsc::unbounded_channel();
-        let task = spawn_guarded(forward_timeline(items, stream, own_user_id, tx, key_tx));
         let room = timeline.room().clone();
+        let task = spawn_guarded(forward_timeline(items, stream, room.clone(), tx, key_tx));
         let key_backfill = spawn_guarded(key_backfill::fetch_sessions(key_rx, move |id| {
             let room = room.clone();
             async move { fetch_room_key(&room, &id).await }
@@ -1212,11 +1211,13 @@ impl TimelineSender {
             .map(|mentions| mentions.user_ids.iter().cloned().collect())
             .unwrap_or_default();
         let room = message.mentions().is_some_and(|mentions| mentions.room);
-        let formatted = text
+        let links = text
             .formatted
             .as_ref()
-            .map(|formatted| formatted.body.as_str());
-        crate::mentions::kept_mentions(body, formatted, &mentioned, room)
+            .map(|formatted| crate::mentions::user_links(&formatted.body))
+            .unwrap_or_default();
+        let links = mention_names::shown_links(self.timeline.room(), body, links).await;
+        crate::mentions::kept_mentions(body, links, &mentioned, room)
     }
 
     /// Deletes (redacts) a message. The timeline shows it as deleted once the server has it.
@@ -1371,31 +1372,54 @@ async fn forward_timeline(
             matrix_sdk_ui::eyeball_im::VectorDiff<Arc<matrix_sdk_ui::timeline::TimelineItem>>,
         >,
     >,
-    own_user_id: matrix_sdk::ruma::OwnedUserId,
+    room: Room,
     tx: mpsc::UnboundedSender<Vec<ListDiff<TimelineItem>>>,
     keys: mpsc::UnboundedSender<String>,
 ) {
-    use futures_util::StreamExt as _;
+    use futures_util::future::{Fuse, FutureExt as _};
+    use futures_util::stream::StreamExt as _;
+    let own_user_id = room.own_user_id().to_owned();
+    let mut namer = mention_names::MentionNamer::new(room.clone());
+    let members = Fuse::terminated();
+    let stream = stream.fuse();
+    futures_util::pin_mut!(members, stream);
     let mut asked = key_backfill::AskedSessions::default();
     request_missing_keys(&items, &mut asked, &keys);
-    let initial = ListDiff::Reset {
+    let mut diffs = vec![ListDiff::Reset {
         values: items
             .iter()
             .map(|item| map_timeline_item(item, &own_user_id))
             .collect(),
-    };
-    if tx.send(vec![initial]).is_err() {
-        return;
-    }
-    let mut stream = std::pin::pin!(stream);
-    while let Some(batch) = stream.next().await {
-        request_missing_keys(batch.iter().flat_map(inserted_items), &mut asked, &keys);
-        let diffs = batch
-            .into_iter()
-            .map(|diff| ListDiff::from(diff.map(|item| map_timeline_item(&item, &own_user_id))))
-            .collect();
-        if tx.send(diffs).is_err() {
-            break;
+    }];
+    loop {
+        if namer.name(&mut diffs).await {
+            // In the background: messages show ids until the names are here.
+            members.set(mention_names::fetch_members(room.clone()).fuse());
         }
+        if tx.send(diffs).is_err() {
+            return;
+        }
+        diffs = loop {
+            futures_util::select! {
+                batch = stream.next() => {
+                    let Some(batch) = batch else {
+                        return;
+                    };
+                    request_missing_keys(batch.iter().flat_map(inserted_items), &mut asked, &keys);
+                    break batch
+                        .into_iter()
+                        .map(|diff| {
+                            ListDiff::from(diff.map(|item| map_timeline_item(&item, &own_user_id)))
+                        })
+                        .collect();
+                }
+                () = members => {
+                    let updates = namer.members_fetched().await;
+                    if !updates.is_empty() && tx.send(updates).is_err() {
+                        return;
+                    }
+                }
+            }
+        };
     }
 }

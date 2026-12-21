@@ -46,6 +46,51 @@ impl<T: Clone> From<VectorDiff<T>> for ListDiff<T> {
     }
 }
 
+impl<T> ListDiff<T> {
+    /// Every value this diff puts in the list, in list order.
+    pub(crate) fn values_mut(&mut self) -> std::slice::IterMut<'_, T> {
+        match self {
+            Self::Append { values } | Self::Reset { values } => values.iter_mut(),
+            Self::PushFront { value }
+            | Self::PushBack { value }
+            | Self::Insert { value, .. }
+            | Self::Set { value, .. } => std::slice::from_mut(value).iter_mut(),
+            Self::Clear
+            | Self::PopFront
+            | Self::PopBack
+            | Self::Remove { .. }
+            | Self::Truncate { .. } => [].iter_mut(),
+        }
+    }
+
+    /// The same change to a list that holds `map` of each value.
+    pub(crate) fn map_ref<U>(&self, mut map: impl FnMut(&T) -> U) -> ListDiff<U> {
+        match self {
+            Self::Append { values } => ListDiff::Append {
+                values: values.iter().map(map).collect(),
+            },
+            Self::Clear => ListDiff::Clear,
+            Self::PushFront { value } => ListDiff::PushFront { value: map(value) },
+            Self::PushBack { value } => ListDiff::PushBack { value: map(value) },
+            Self::PopFront => ListDiff::PopFront,
+            Self::PopBack => ListDiff::PopBack,
+            Self::Insert { index, value } => ListDiff::Insert {
+                index: *index,
+                value: map(value),
+            },
+            Self::Set { index, value } => ListDiff::Set {
+                index: *index,
+                value: map(value),
+            },
+            Self::Remove { index } => ListDiff::Remove { index: *index },
+            Self::Truncate { length } => ListDiff::Truncate { length: *length },
+            Self::Reset { values } => ListDiff::Reset {
+                values: values.iter().map(map).collect(),
+            },
+        }
+    }
+}
+
 /// Apply `diffs` in order to `list`.
 ///
 /// # Errors
