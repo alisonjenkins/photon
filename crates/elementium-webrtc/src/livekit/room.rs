@@ -25,6 +25,7 @@ use elementium_types::{
 
 use crate::e2ee_io::EncryptionPolicy;
 use crate::engine::IoCommand;
+use crate::livekit::roster::{Change, Roster};
 use crate::livekit::signaling::{SignalClient, SignalSender};
 use crate::livekit::transport::{Transport, TransportCommand, TransportEvent};
 use crate::livekit::video_router::RemoteVideoRouter;
@@ -687,6 +688,7 @@ impl LiveKitRoom {
         let loop_publish_state = Arc::clone(&publish_state);
         let room_is_encrypted = track_encryption != encryption::Type::None;
         let keyframe_needs = Arc::clone(&room.transport.keyframe_needs);
+        let members = Roster::knowing(room.participants.values());
         let loop_span = tracing::Span::current();
 
         tokio::spawn(
@@ -703,6 +705,7 @@ impl LiveKitRoom {
                     loop_publish_state,
                     room_is_encrypted,
                     keyframe_needs,
+                    members,
                 )
                 .await;
             }
@@ -1305,6 +1308,7 @@ async fn signal_processing_loop(
     publish_state: Arc<Mutex<PublishState>>,
     encrypted: bool,
     keyframe_needs: Arc<crate::keyframe_needs::KeyframeNeeds>,
+    mut members: Roster,
 ) {
     // Spawn a blocking task to process transport events (audio/video from subscriber PC).
     // Must be blocking because AudioPlayer (cpal) is not Send. spawn_blocking doesn't
@@ -1469,8 +1473,8 @@ async fn signal_processing_loop(
                     } else {
                         video_router.note_participant(p);
                     }
-                    if p.state == i32::from(livekit_protocol::participant_info::State::Active) {
-                        send_room_event(
+                    match members.update(p) {
+                        Some(Change::Joined) => send_room_event(
                             &event_tx,
                             RoomEvent::ParticipantJoined {
                                 room_id: room_id.clone(),
@@ -1478,18 +1482,16 @@ async fn signal_processing_loop(
                                 sid: p.sid.clone(),
                                 name: p.name.clone(),
                             },
-                        );
-                    } else if p.state
-                        == i32::from(livekit_protocol::participant_info::State::Disconnected)
-                    {
-                        send_room_event(
+                        ),
+                        Some(Change::Left) => send_room_event(
                             &event_tx,
                             RoomEvent::ParticipantLeft {
                                 room_id: room_id.clone(),
                                 identity: p.identity.clone(),
                                 sid: p.sid.clone(),
                             },
-                        );
+                        ),
+                        None => {}
                     }
                 }
                 sync_share_subscriptions(&video_router, &signal_sender);
