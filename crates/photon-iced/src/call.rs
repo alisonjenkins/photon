@@ -17,6 +17,7 @@ use crate::share_zoom::ZoomMsg;
 use crate::shell::Message;
 use crate::stage::{Slot, Stage, StageMsg, VolumeChange, slots};
 use crate::tile::GpuConnector;
+use crate::tile_chrome::Faces;
 use crate::tile_chrome::fallback_name;
 use crate::video::VideoFrames;
 use crate::windows::{Windows, open_size, window_title};
@@ -263,8 +264,9 @@ impl CallArea {
         &self.call
     }
 
+    /// The call, each avatar card showing its person's picture from `faces`.
     #[must_use]
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn view(&self, faces: &Faces) -> Element<'_, Message> {
         // One pixel, drawn first: it hands iced's device to the GPU slot before any call video
         // arrives, so the first GPU frame is not refused for lack of a device.
         let connector = shader(GpuConnector::new(self.frames.gpu().clone()))
@@ -274,7 +276,7 @@ impl CallArea {
             column![row![text(status_line(&self.call.status)), connector].spacing(4)].spacing(4);
         let stage = self
             .stage
-            .view(&self.call.participants, &self.frames, &self.windows)
+            .view(&self.call.participants, &self.frames, &self.windows, faces)
             .map(Message::Stage);
         area.push(stage.boxed()).boxed()
     }

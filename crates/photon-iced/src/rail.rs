@@ -1,6 +1,8 @@
 //! The spaces rail: the narrow column left of the room list. One button per entry, People,
 //! Home, then each top-level space, each with its unread pill; the shown entry is lit.
 //!
+//! A space with a picture shows it once loaded, and its initial until then.
+//!
 //! The core owns which entry is shown (`NavigationApi`); a press asks it to show another.
 
 use std::sync::Arc;
@@ -9,9 +11,14 @@ use iced::Widget as _;
 use iced::alignment::Vertical::Top;
 use iced::widget::{button, column, container, row, text};
 use iced::{Color, Element, Shrink};
+use photon_api::media::MediaKey;
+use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry, RailItem};
 
 use crate::focusable_button::focusable_button;
+use crate::media::Pictures;
+use crate::media::Wanted;
+use crate::media::round_picture;
 use crate::mentions::initial;
 use crate::room_list::pill_style;
 use crate::shell::Message;
@@ -28,13 +35,25 @@ impl RailArea {
         self.nav = nav;
     }
 
+    /// Each space's picture, at avatar size.
     #[must_use]
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn wanted_pictures(&self) -> Vec<Wanted> {
+        self.nav
+            .rail
+            .iter()
+            .filter_map(|item| item.avatar.as_ref())
+            .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar))
+            .collect()
+    }
+
+    /// The rail, with each space's picture from `pictures` once it has loaded.
+    #[must_use]
+    pub fn view(&self, pictures: &Pictures) -> Element<'_, Message> {
         self.nav
             .rail
             .iter()
             .fold(column![].spacing(6).width(Shrink), |rail, item| {
-                rail.push(icon(item, item.entry == self.nav.shown))
+                rail.push(icon(item, item.entry == self.nav.shown, pictures))
             })
             .boxed()
     }
@@ -51,9 +70,14 @@ fn glyph(item: &RailItem) -> String {
 
 /// One rail icon: its glyph on a button, primary when shown, with the entry's unread pill
 /// beside it (lit when the user is mentioned), or a quiet dot when only something quiet is new.
-fn icon(item: &RailItem, shown: bool) -> Element<'_, Message> {
+fn icon<'a>(item: &'a RailItem, shown: bool, pictures: &Pictures) -> Element<'a, Message> {
+    let picture = item
+        .avatar
+        .as_ref()
+        .and_then(|key| pictures.get(&MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
+    let face = round_picture(picture, ICON, text(glyph(item)).boxed());
     let press = focusable_button(
-        container(text(glyph(item))).center(ICON),
+        container(face).center(ICON),
         Message::ShowRailEntry(item.entry.clone()),
     )
     .style(if shown {
@@ -132,16 +156,40 @@ mod tests {
     #[test]
     fn the_rail_shows_people_home_and_each_space() {
         let area = area();
-        let mut ui = simulator(area.view());
+        let mut ui = simulator(area.view(&Pictures::default()));
         for glyph in ["@", "#", "W"] {
             assert!(ui.find(glyph).is_ok(), "no {glyph}");
         }
     }
 
     #[test]
+    fn a_spaces_picture_takes_the_place_of_its_initial_once_loaded() {
+        let mut area = RailArea::default();
+        area.show_nav(Arc::new(NavVm {
+            rail: Arc::from([RailItem {
+                avatar: Some(Arc::from("mxc://example.org/work")),
+                ..item(
+                    RailEntry::Space(RoomId::new("!work:example.org")),
+                    "work",
+                    RailUnread::default(),
+                )
+            }]),
+            ..NavVm::default()
+        }));
+        assert_eq!(
+            area.wanted_pictures(),
+            vec![(MediaKey::new("mxc://example.org/work"), PictureSize::Avatar)]
+        );
+        assert!(simulator(area.view(&Pictures::default())).find("W").is_ok());
+        let mut pictures = Pictures::default();
+        pictures.hold_ready("mxc://example.org/work", PictureSize::Avatar);
+        assert!(simulator(area.view(&pictures)).find("W").is_err());
+    }
+
+    #[test]
     fn a_badge_caps_its_count_and_a_quiet_entry_gets_a_dot() {
         let area = area();
-        let mut ui = simulator(area.view());
+        let mut ui = simulator(area.view(&Pictures::default()));
         assert!(ui.find("99+").is_ok());
         assert!(ui.find("•").is_ok());
     }
@@ -153,14 +201,14 @@ mod tests {
             rail: Arc::from([item(RailEntry::Home, "Home", RailUnread::default())]),
             ..NavVm::default()
         }));
-        let mut ui = simulator(area.view());
+        let mut ui = simulator(area.view(&Pictures::default()));
         assert!(ui.find("•").is_err());
     }
 
     #[test]
     fn a_press_asks_to_show_that_entry() {
         let area = area();
-        let mut ui = simulator(area.view());
+        let mut ui = simulator(area.view(&Pictures::default()));
         let _ = ui.click("W");
         let asked = ui.into_messages().any(|message| {
             matches!(&message, Message::ShowRailEntry(RailEntry::Space(id)) if id.as_str() == "!work:example.org")

@@ -29,6 +29,8 @@ use photon_api::frontend::SignInView;
 use photon_api::frontend::TimelineView;
 use photon_api::frontend::Unsupported;
 use photon_api::keymap::Action as KeyAction;
+use photon_api::media::MediaKey;
+use photon_api::media::PictureSize;
 use photon_api::navigation::NavVm;
 use photon_api::strings::StringsApi;
 
@@ -61,6 +63,7 @@ use crate::shortcuts::ShortcutsArea;
 use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
 use crate::switcher::SwitcherArea;
+use crate::tile_chrome::Faces;
 use crate::timeline::TimelineArea;
 use crate::watch::WatchArea;
 
@@ -205,8 +208,8 @@ impl IcedFrontend {
         let base = layout::arrange(Areas {
             banner: self.banner.view(),
             sign_in: self.sign_in.view(),
-            rail: self.rail.view(),
-            rooms: self.room_list.view(),
+            rail: self.rail.view(&self.pictures),
+            rooms: self.room_list.view(&self.pictures),
             // The mention list sits between the timeline and the composer it fills.
             timeline: column![self.open_room()]
                 .extend(
@@ -217,11 +220,11 @@ impl IcedFrontend {
                 .boxed(),
             composer: self.composer_unless_invited(),
             stage: self.watch.over_stage(if self.watch.calm() {
-                self.call.view()
+                self.call.view(&self.call_faces())
             } else {
                 column![
                     share::view(self.call.vm()),
-                    self.call.view(),
+                    self.call.view(&self.call_faces()),
                     call_bar::view(self.call.vm(), self.call_room()),
                 ]
                 .spacing(8)
@@ -288,13 +291,43 @@ impl IcedFrontend {
         &mut self.pictures
     }
 
-    /// The pictures the open room and the viewer show: each message picture's thumbnail,
-    /// and the viewer's full-size one.
+    /// The pictures the window shows: each message picture's thumbnail, the viewer's
+    /// full-size one, and the pictures of the rooms, spaces and people in calls on screen.
     #[must_use]
     pub fn wanted_pictures(&self) -> Vec<Wanted> {
         let mut wanted = self.timeline.wanted_pictures();
         wanted.extend(self.viewer.wanted());
+        wanted.extend(self.rail.wanted_pictures());
+        wanted.extend(self.room_list.wanted_pictures());
+        wanted.extend(
+            self.call_avatars()
+                .map(|(_, key)| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar)),
+        );
         wanted
+    }
+
+    /// The picture of each person in the call, as the room list knows it: the call itself
+    /// carries none, as in Bevy.
+    fn call_avatars(&self) -> impl Iterator<Item = (&photon_api::UserId, &Arc<str>)> {
+        let participants = &self.call.vm().participants;
+        self.room_list
+            .rows()
+            .iter()
+            .flat_map(|row| row.call.iter())
+            .filter(|person| participants.iter().any(|p| p.user == person.user))
+            .filter_map(|person| Some((&person.user, person.avatar.as_ref()?)))
+    }
+
+    /// The loaded pictures of the people in the call, for their avatar cards.
+    fn call_faces(&self) -> Faces {
+        self.call_avatars()
+            .filter_map(|(user, key)| {
+                let shown = self
+                    .pictures
+                    .get(&MediaKey::new(Arc::clone(key)), PictureSize::Avatar)?;
+                Some((user.clone(), shown.clone()))
+            })
+            .collect()
     }
 
     /// Whether a card is open in front of the window.
@@ -594,9 +627,82 @@ impl Frontend for IcedFrontend {
 
 #[cfg(test)]
 mod tests {
+    use photon_api::calls::{CallStatus, CallVm, ParticipantRow};
     use photon_api::frontend::Reason;
+    use photon_api::rooms::{CallPerson, RoomRow, RoomsVm};
+    use photon_api::strings::MessageId;
 
     use super::*;
+
+    struct Words;
+
+    impl StringsApi for Words {
+        fn text(_: MessageId) -> &'static str {
+            "?"
+        }
+    }
+
+    fn person(name: &str, avatar: Option<&str>) -> CallPerson {
+        CallPerson {
+            user: photon_api::UserId::new(format!("@{name}:example.org")),
+            name: name.into(),
+            avatar: avatar.map(Arc::from),
+        }
+    }
+
+    /// A GUI in a call with Ana, whose room lists her (with her picture) and Bo (in the
+    /// room's call but not in this one, also with a picture).
+    fn in_a_call() -> IcedFrontend {
+        let mut gui = IcedFrontend::new::<Words>();
+        let room = RoomRow {
+            call: Arc::from([
+                person("ana", Some("mxc://example.org/ana")),
+                person("bo", Some("mxc://example.org/bo")),
+                person("cy", None),
+            ]),
+            ..RoomRow::new(RoomId::new("!a:example.org"), "Standup")
+        };
+        gui.room_list.show_rooms(&[room], &RoomsVm::default());
+        gui.call.show_call(&CallVm {
+            status: CallStatus::Connected,
+            participants: ["ana", "cy"]
+                .iter()
+                .map(|name| ParticipantRow {
+                    user: photon_api::UserId::new(format!("@{name}:example.org")),
+                    speaking: false,
+                    microphone_muted: false,
+                })
+                .collect(),
+            ..CallVm::default()
+        });
+        gui
+    }
+
+    #[test]
+    fn the_window_wants_the_picture_of_each_person_in_the_call() {
+        let gui = in_a_call();
+        assert_eq!(
+            gui.wanted_pictures(),
+            [(MediaKey::new("mxc://example.org/ana"), PictureSize::Avatar)],
+            "Bo is not in this call and Cy has no picture"
+        );
+    }
+
+    #[test]
+    fn a_callers_card_shows_their_loaded_picture() {
+        let mut gui = in_a_call();
+        assert!(gui.call_faces().is_empty(), "nothing has loaded");
+        gui.pictures
+            .hold_ready("mxc://example.org/ana", PictureSize::Avatar);
+        gui.pictures
+            .hold_ready("mxc://example.org/bo", PictureSize::Avatar);
+        let faces = gui.call_faces();
+        assert_eq!(faces.len(), 1, "only Ana is in this call with a picture");
+        assert!(matches!(
+            faces.get(&photon_api::UserId::new("@ana:example.org")),
+            Some(crate::media::Shown::Ready { .. })
+        ));
+    }
 
     #[test]
     fn iced_maps_every_action_but_save_diagnostics() {

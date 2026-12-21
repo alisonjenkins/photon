@@ -108,7 +108,7 @@ fn full_screen_needs_a_picture_of_a_screen_and_an_open_main_window() {
 #[test]
 fn the_stage_offers_full_screen_for_a_screen_and_the_button_says_so() {
     let (area, _) = area(&["alice"]);
-    let mut ui = simulator(area.view());
+    let mut ui = simulator(area.view(&photon_iced::tile_chrome::Faces::default()));
     assert!(ui.click("Full screen").is_ok());
     let messages: Vec<Message> = ui.into_messages().collect();
     assert_eq!(messages, [Message::Stage(StageMsg::Fullscreen(screen()))]);
