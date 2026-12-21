@@ -56,18 +56,15 @@ pub fn upstream_note(upstream: &UpstreamVm, prefs: &VoicePrefs) -> String {
              you chose."
         );
     }
-    let echo = if prefs.defer_echo_to_upstream {
-        " and echo cancellation"
+    let off = if prefs.defer_echo_to_upstream {
+        "noise suppression, automatic gain, low cut and echo cancellation"
     } else {
-        ""
+        "noise suppression, automatic gain and low cut"
     };
     let delay = upstream
         .latency
         .map_or_else(String::new, |latency| format!(" It adds {} ms.", latency.0));
-    format!(
-        "{processor} already processes this microphone, so Photon's noise suppression, \
-         automatic gain, low cut{echo} are off.{delay}"
-    )
+    format!("{processor} already processes this microphone, so Photon's {off} are off.{delay}")
 }
 
 #[cfg(test)]
@@ -151,7 +148,7 @@ mod tests {
         assert_eq!(
             upstream_note(&found(&prefs, None), &prefs),
             "Easy Effects already processes this microphone, so Photon's noise suppression, \
-             automatic gain, low cut are off."
+             automatic gain and low cut are off."
         );
         let deferring = VoicePrefs {
             defer_echo_to_upstream: true,
