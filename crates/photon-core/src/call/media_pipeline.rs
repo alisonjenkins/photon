@@ -30,6 +30,11 @@
 //! count is folded to mono, since a guessed order could swap the sides. The microphone stays
 //! mono.
 //!
+//! Decided 2026-12-21 (spec 020 T013): the microphone follows the voice choices through
+//! [`VoiceControl`]. Each 20 ms frame goes through the voice chain just before Opus, and
+//! music is sent with Opus's audio tuning, in stereo when the microphone is and the choice
+//! allows. A change of tuning or channels rebuilds the encoder on the next frame.
+//!
 //! Decided overnight, review: a screen capture delivers a frame only when the screen changes,
 //! so a still window gives one picture and a receiver that missed it, or asks for a keyframe,
 //! would see nothing. Once the screen has delivered nothing for [`STILL_AFTER`] frame
@@ -68,13 +73,14 @@ use elementium_platform::call_media::{
 use elementium_platform::capture::{AudioFrameSink, VideoFrameSink};
 use elementium_platform::codec::VideoCodec;
 use elementium_platform::{
-    CallAudioEncoder, CallEncoders, CallVideoConfig, CallVideoEncoder, CodecImpl,
+    AudioTuning, CallAudioEncoder, CallEncoders, CallVideoConfig, CallVideoEncoder, CodecImpl,
 };
 use elementium_types::audio_mix::{downmix_to_mono, downmix_to_stereo};
 use elementium_types::scaled_dimensions;
 use elementium_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia, VideoPicture};
 
 use super::controls::{MediaTap, error_chain};
+use crate::voice::{VoiceControl, VoiceProcessor};
 
 /// Opus is fed 48 kHz mono, whatever the device runs at.
 const OPUS_RATE: u32 = 48_000;
@@ -204,18 +210,23 @@ struct AudioProfile {
     /// Send stereo when the capture is stereo or a surround layout with a known channel order
     /// (quad, 5.1, 7.1), folded to two channels; otherwise fold to mono.
     stereo: bool,
+    tuning: AudioTuning,
 }
 
+/// The microphone before the voice choices are known: speech, folded to mono. The worker
+/// follows [`VoiceControl`] from its first frame.
 const MICROPHONE_AUDIO: AudioProfile = AudioProfile {
     label: "microphone",
     track: TrackKind::Microphone,
     stereo: false,
+    tuning: AudioTuning::Voice,
 };
 
 const SCREEN_AUDIO: AudioProfile = AudioProfile {
     label: "screen audio",
     track: TrackKind::ScreenAudio,
     stereo: true,
+    tuning: AudioTuning::Voice,
 };
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -453,6 +464,8 @@ impl TrackCounters {
 
 struct Shared {
     encoders: Arc<dyn CallEncoders>,
+    /// The voice choices the microphone follows.
+    voice: Arc<VoiceControl>,
     writer: Mutex<Option<Arc<dyn MediaWriter>>>,
     audio: TrackCounters,
     video: TrackCounters,
@@ -487,7 +500,11 @@ struct AudioStage {
     encoder: Option<Box<dyn CallAudioEncoder>>,
     /// Channels of `encoder` and of `pending`.
     channels: u16,
+    /// What `encoder` is tuned for.
+    tuning: AudioTuning,
     pending: Vec<f32>,
+    /// The microphone's voice chain; `None` for share audio, which is sent as it is.
+    voice: Option<VoiceProcessor>,
 }
 
 struct Encoded<T> {
@@ -502,7 +519,17 @@ impl AudioStage {
             encoders,
             encoder: None,
             channels: 1,
+            tuning: profile.tuning,
             pending: Vec::new(),
+            voice: None,
+        }
+    }
+
+    /// The microphone: follows `control` for its stages, stereo and tuning.
+    fn microphone(control: Arc<VoiceControl>, encoders: Arc<dyn CallEncoders>) -> Self {
+        Self {
+            voice: Some(VoiceProcessor::new(control)),
+            ..Self::new(MICROPHONE_AUDIO, encoders)
         }
     }
 
@@ -511,18 +538,28 @@ impl AudioStage {
             packets: Vec::new(),
             failed: 0,
         };
+        if let Some(voice) = self.voice.as_mut() {
+            let mic = voice.refresh();
+            self.profile.stereo = mic.stereo();
+            self.profile.tuning = mic.tuning();
+        }
         let stereo = self
             .profile
             .stereo
             .then(|| downmix_to_stereo(&frame.data, frame.channels))
             .flatten();
         let channels = if stereo.is_some() { 2 } else { 1 };
-        if self.encoder.is_none() || self.channels != channels {
+        if self.encoder.is_none() || self.channels != channels || self.tuning != self.profile.tuning
+        {
             self.pending.clear();
-            match self.encoders.opus_encoder(OPUS_RATE, channels) {
+            match self
+                .encoders
+                .opus_encoder(OPUS_RATE, channels, self.profile.tuning)
+            {
                 Ok(encoder) => {
                     self.encoder = Some(encoder);
                     self.channels = channels;
+                    self.tuning = self.profile.tuning;
                 }
                 Err(error) => {
                     self.encoder = None;
@@ -552,7 +589,10 @@ impl AudioStage {
         }
         let per_frame = OPUS_FRAME_SAMPLES.saturating_mul(usize::from(channels));
         while self.pending.len() >= per_frame {
-            let data: Vec<f32> = self.pending.drain(..per_frame).collect();
+            let mut data: Vec<f32> = self.pending.drain(..per_frame).collect();
+            if let Some(voice) = self.voice.as_mut() {
+                voice.process(&mut data, channels);
+            }
             let chunk = AudioFrame {
                 sample_rate: OPUS_RATE,
                 channels,
@@ -1009,11 +1049,10 @@ type CountersOf = fn(&Shared) -> &TrackCounters;
 fn run_audio(
     queue: &DropOldest<AudioFrame>,
     shared: &Shared,
-    profile: AudioProfile,
+    mut stage: AudioStage,
     counters: CountersOf,
 ) {
     let counters = counters(shared);
-    let mut stage = AudioStage::new(profile, Arc::clone(&shared.encoders));
     while let Some(frame) = queue.pop() {
         if shared.writer().is_none() {
             bump(&counters.skipped_unbound);
@@ -1178,6 +1217,7 @@ impl MediaPipeline {
     ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared {
             encoders,
+            voice: Arc::default(),
             writer: Mutex::new(None),
             audio: TrackCounters::default(),
             video: TrackCounters::default(),
@@ -1204,7 +1244,11 @@ impl MediaPipeline {
         pipeline.workers.push(worker(
             "call-audio-encode",
             Box::new(move || {
-                run_audio(&audio, &audio_shared, MICROPHONE_AUDIO, |s| &s.audio);
+                let stage = AudioStage::microphone(
+                    Arc::clone(&audio_shared.voice),
+                    Arc::clone(&audio_shared.encoders),
+                );
+                run_audio(&audio, &audio_shared, stage, |s| &s.audio);
             }),
         )?);
         let video_shared = Arc::clone(&shared);
@@ -1237,10 +1281,18 @@ impl MediaPipeline {
         pipeline.workers.push(worker(
             "call-screen-audio-encode",
             Box::new(move || {
-                run_audio(&screen_audio, &shared, SCREEN_AUDIO, |s| &s.screen_audio);
+                let stage = AudioStage::new(SCREEN_AUDIO, Arc::clone(&shared.encoders));
+                run_audio(&screen_audio, &shared, stage, |s| &s.screen_audio);
             }),
         )?);
         Ok(pipeline)
+    }
+
+    /// The voice choices the microphone follows: set it whenever they change, and the
+    /// microphone follows from its next frame.
+    #[must_use]
+    pub fn voice(&self) -> &Arc<VoiceControl> {
+        &self.shared.voice
     }
 
     /// Where the microphone capture delivers frames. Never blocks.
@@ -1646,9 +1698,40 @@ mod tests {
         let mut screen = AudioStage::new(SCREEN_AUDIO, fake());
         assert_eq!(screen.push(&buffer(2)).packets.len(), 1);
         assert_eq!(screen.channels, 2);
-        let mut microphone = AudioStage::new(MICROPHONE_AUDIO, fake());
+        let mut microphone = AudioStage::microphone(Arc::default(), fake());
         assert_eq!(microphone.push(&buffer(2)).packets.len(), 1);
         assert_eq!(microphone.channels, 1);
+    }
+
+    #[test]
+    fn music_is_sent_in_stereo_with_music_tuning_and_a_change_rebuilds_the_encoder() {
+        use photon_api::voice::{InputProfile, VoiceStages};
+
+        let control = Arc::new(VoiceControl::default());
+        let mut microphone = AudioStage::microphone(Arc::clone(&control), fake());
+        let packet = |stage: &mut AudioStage| {
+            let out = stage.push(&buffer(2));
+            assert_eq!(out.packets.len(), 1);
+            out.packets.first().unwrap().as_bytes().to_vec()
+        };
+        assert_eq!(packet(&mut microphone), [b'A', 1], "speech is mono");
+        let music = crate::voice::MicVoice {
+            stages: VoiceStages::of(InputProfile::MusicAndTeaching).unwrap(),
+            music_stereo: true,
+        };
+        control.set(music);
+        assert_eq!(packet(&mut microphone), [b'A', 2, b'M'], "music is stereo");
+        control.set(crate::voice::MicVoice {
+            music_stereo: false,
+            ..music
+        });
+        assert_eq!(
+            packet(&mut microphone),
+            [b'A', 1, b'M'],
+            "mono music when asked"
+        );
+        control.set(crate::voice::MicVoice::default());
+        assert_eq!(packet(&mut microphone), [b'A', 1], "back to speech");
     }
 
     #[test]
@@ -1657,7 +1740,7 @@ mod tests {
             let mut screen = AudioStage::new(SCREEN_AUDIO, fake());
             assert_eq!(screen.push(&buffer(channels)).packets.len(), 1);
             assert_eq!(screen.channels, 2, "{channels}-channel share audio");
-            let mut microphone = AudioStage::new(MICROPHONE_AUDIO, fake());
+            let mut microphone = AudioStage::microphone(Arc::default(), fake());
             assert_eq!(microphone.push(&buffer(channels)).packets.len(), 1);
             assert_eq!(microphone.channels, 1, "{channels}-channel microphone");
         }
@@ -1672,7 +1755,7 @@ mod tests {
             data: vec![0.1; 480],
             timestamp_us: 0,
         };
-        let mut stage = AudioStage::new(MICROPHONE_AUDIO, fake());
+        let mut stage = AudioStage::microphone(Arc::default(), fake());
         assert_eq!(
             stage.push(&quiet_24k).packets.len(),
             1,
@@ -1763,8 +1846,9 @@ mod tests {
             &self,
             sample_rate: u32,
             channels: u16,
+            tuning: AudioTuning,
         ) -> Result<Box<dyn CallAudioEncoder>, elementium_platform::codec::EncoderError> {
-            self.0.opus_encoder(sample_rate, channels)
+            self.0.opus_encoder(sample_rate, channels, tuning)
         }
 
         fn rgba_to_i420(&self, width: u32, height: u32, rgba: &[u8]) -> I420Frame {

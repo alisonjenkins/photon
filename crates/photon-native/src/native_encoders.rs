@@ -6,8 +6,8 @@ use elementium_codec::{
 };
 use elementium_platform::codec::VideoCodec;
 use elementium_platform::{
-    CallAudioEncoder, CallEncoders, CallPacket, CallVideoConfig, CallVideoEncoder, CodecImpl,
-    EncoderError,
+    AudioTuning, CallAudioEncoder, CallEncoders, CallPacket, CallVideoConfig, CallVideoEncoder,
+    CodecImpl, EncoderError,
 };
 use elementium_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia};
 
@@ -61,9 +61,14 @@ impl CallEncoders for NativeCallEncoders {
         &self,
         sample_rate: u32,
         channels: u16,
+        tuning: AudioTuning,
     ) -> Result<Box<dyn CallAudioEncoder>, EncoderError> {
-        let encoder = OpusEncoder::with_config(sample_rate, channels, OpusEncoderConfig::default())
-            .map_err(init_error)?;
+        let config = match tuning {
+            AudioTuning::Voice => OpusEncoderConfig::default(),
+            AudioTuning::Music => OpusEncoderConfig::music(channels),
+        };
+        let encoder =
+            OpusEncoder::with_config(sample_rate, channels, config).map_err(init_error)?;
         Ok(Box::new(NativeAudioEncoder(encoder)))
     }
 
@@ -222,7 +227,9 @@ mod tests {
 
     #[test]
     fn opus_encodes_a_20_ms_frame() {
-        let mut encoder = NativeCallEncoders.opus_encoder(48_000, 1).unwrap();
+        let mut encoder = NativeCallEncoders
+            .opus_encoder(48_000, 1, AudioTuning::Voice)
+            .unwrap();
         let packet = encoder
             .encode(&AudioFrame {
                 sample_rate: 48_000,

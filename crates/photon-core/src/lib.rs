@@ -59,6 +59,7 @@ mod typing;
 mod unread;
 mod vault;
 pub mod verify_user;
+pub mod voice;
 pub mod watch_calm;
 
 use std::sync::Arc;
