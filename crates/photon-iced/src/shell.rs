@@ -97,6 +97,7 @@ use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
 mod attach;
+mod camera_effects;
 mod diagnostics;
 mod emoji_picker;
 mod fullscreen;
@@ -811,6 +812,7 @@ impl<C: PhotonCore> Shell<C> {
         match message {
             CallBarMsg::Join => return self.join_call(),
             CallBarMsg::Leave => return self.leave_call(),
+            CallBarMsg::Background(pick) => return self.pick_background(pick),
             CallBarMsg::Profile(profile) => return self.pick_profile(profile),
             CallBarMsg::ToggleMicrophone
             | CallBarMsg::ToggleCamera
@@ -852,7 +854,10 @@ impl<C: PhotonCore> Shell<C> {
                     self.core.start_stream_share(call);
                 }
             }
-            CallBarMsg::Join | CallBarMsg::Leave | CallBarMsg::Profile(_) => {}
+            CallBarMsg::Background(_)
+            | CallBarMsg::Join
+            | CallBarMsg::Leave
+            | CallBarMsg::Profile(_) => {}
         }
         Task::none()
     }

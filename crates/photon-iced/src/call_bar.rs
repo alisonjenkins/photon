@@ -4,6 +4,7 @@ use iced::Element;
 use iced::Widget as _;
 use iced::widget::{Column, row, text};
 use photon_api::calls::{CallStatus, CallVm};
+use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
 use photon_api::rooms::RoomRow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, SharedVideo};
 use photon_api::voice::{InputProfile, VoiceVm};
@@ -30,6 +31,34 @@ pub enum CallBarMsg {
     ToggleObsShare,
     /// Pick the microphone's input profile (spec 020 T015).
     Profile(InputProfile),
+    /// Pick what goes behind the person on camera (spec 020).
+    Background(BackgroundPick),
+}
+
+/// A choice in the camera's background menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackgroundPick {
+    Off,
+    Blur,
+    StrongBlur,
+    /// The background picture at this place in [`CameraEffectVm::backgrounds`].
+    Picture(usize),
+}
+
+impl BackgroundPick {
+    /// The effect this pick stands for in `effects`; `None` for a picture no longer offered.
+    #[must_use]
+    pub fn effect(self, effects: &CameraEffectVm) -> Option<CameraEffect> {
+        match self {
+            Self::Off => Some(CameraEffect::Off),
+            Self::Blur => Some(CameraEffect::Blur(BlurStrength::Light)),
+            Self::StrongBlur => Some(CameraEffect::Blur(BlurStrength::Strong)),
+            Self::Picture(index) => effects
+                .backgrounds
+                .get(index)
+                .map(|choice| CameraEffect::Replace(choice.id.clone())),
+        }
+    }
 }
 
 /// Whether the call is up, so the control bar applies. While it is joining or leaving
@@ -126,13 +155,54 @@ fn profiles<'a>(voice: &VoiceVm) -> Element<'a, Message> {
     menu.boxed()
 }
 
-/// The bar for `call`, with the presence and Join button of `open`, the room on screen, and
-/// the microphone menu once the core has shown `voice`.
+/// The background menu's buttons for `effects`, as label and pick, the chosen one ticked.
+#[must_use]
+pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPick)> {
+    let fixed = [
+        ("Off", BackgroundPick::Off),
+        ("Blur", BackgroundPick::Blur),
+        ("Strong blur", BackgroundPick::StrongBlur),
+    ];
+    let pictures = effects
+        .backgrounds
+        .iter()
+        .enumerate()
+        .map(|(index, choice)| (&*choice.label, BackgroundPick::Picture(index)));
+    fixed
+        .into_iter()
+        .chain(pictures)
+        .map(|(label, pick)| {
+            if pick.effect(effects).as_ref() == Some(&effects.prefs.effect) {
+                (format!("\u{2713} {label}"), pick)
+            } else {
+                (label.to_owned(), pick)
+            }
+        })
+        .collect()
+}
+
+/// The camera's background menu.
+fn backgrounds<'a>(effects: &CameraEffectVm) -> Element<'a, Message> {
+    let mut menu = row![text("Background:")]
+        .spacing(8)
+        .align_y(iced::Alignment::Center);
+    for (label, pick) in background_buttons(effects) {
+        menu = menu.push(
+            focusable_button(text(label), Message::CallBar(CallBarMsg::Background(pick))).boxed(),
+        );
+    }
+    menu.boxed()
+}
+
+/// The bar for `call`, with the presence and Join button of `open`, the room on screen, the
+/// microphone menu once the core has shown `voice`, and the background menu once it has
+/// shown `camera`.
 #[must_use]
 pub fn view<'a>(
     call: &CallVm,
     open: Option<&RoomRow>,
     voice: Option<&VoiceVm>,
+    camera: Option<&CameraEffectVm>,
 ) -> Element<'a, Message> {
     let mut bar = Column::<Element<'a, Message>>::new().spacing(4);
     if let Some(line) = open.and_then(presence_line) {
@@ -206,6 +276,9 @@ pub fn view<'a>(
         if let Some(voice) = voice {
             bar = bar.push(profiles(voice));
         }
+        if let Some(camera) = camera {
+            bar = bar.push(backgrounds(camera));
+        }
     }
     bar.boxed()
 }
@@ -252,6 +325,61 @@ mod tests {
             profile_label(InputProfile::MusicAndTeaching, InputProfile::Voice),
             "Music and teaching"
         );
+    }
+
+    fn camera_vm(effect: CameraEffect) -> CameraEffectVm {
+        use photon_api::camera_effects::{BackgroundChoice, BackgroundId, CameraEffectPrefs};
+        CameraEffectVm {
+            prefs: CameraEffectPrefs {
+                effect: effect.clone(),
+                ..CameraEffectPrefs::default()
+            },
+            in_effect: effect,
+            upstream: None,
+            running: None,
+            backgrounds: ["Dusk", "Ocean"]
+                .map(|label| BackgroundChoice {
+                    id: BackgroundId::BuiltIn(label.to_lowercase().into()),
+                    label: label.into(),
+                })
+                .into(),
+        }
+    }
+
+    #[test]
+    fn the_background_menu_lists_blurs_and_pictures_and_ticks_the_chosen_one() {
+        use photon_api::camera_effects::BackgroundId;
+        let vm = camera_vm(CameraEffect::Replace(BackgroundId::BuiltIn("ocean".into())));
+        let labels: Vec<String> = background_buttons(&vm)
+            .into_iter()
+            .map(|(label, _)| label)
+            .collect();
+        assert_eq!(
+            labels,
+            ["Off", "Blur", "Strong blur", "Dusk", "\u{2713} Ocean"]
+        );
+        let off = camera_vm(CameraEffect::Off);
+        assert_eq!(
+            background_buttons(&off)
+                .first()
+                .map(|(label, _)| label.as_str()),
+            Some("\u{2713} Off")
+        );
+    }
+
+    #[test]
+    fn a_pick_names_its_effect_and_a_picture_gone_names_none() {
+        use photon_api::camera_effects::BackgroundId;
+        let vm = camera_vm(CameraEffect::Off);
+        assert_eq!(
+            BackgroundPick::StrongBlur.effect(&vm),
+            Some(CameraEffect::Blur(BlurStrength::Strong))
+        );
+        assert_eq!(
+            BackgroundPick::Picture(0).effect(&vm),
+            Some(CameraEffect::Replace(BackgroundId::BuiltIn("dusk".into())))
+        );
+        assert_eq!(BackgroundPick::Picture(2).effect(&vm), None);
     }
 
     #[test]

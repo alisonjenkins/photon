@@ -234,7 +234,12 @@ impl IcedFrontend {
                 column![
                     self.screen_share.view(self.call.vm()),
                     self.call.view(&self.call_faces()),
-                    call_bar::view(self.call.vm(), self.call_room(), self.voice.shown()),
+                    call_bar::view(
+                        self.call.vm(),
+                        self.call_room(),
+                        self.voice.shown(),
+                        self.camera_effects.shown(),
+                    ),
                 ]
                 .spacing(8)
                 .boxed()
