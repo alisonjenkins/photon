@@ -119,6 +119,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [ ] T095 [US6] A GPU frame that arrives before iced has drawn the call area (window minimised when the call starts) is refused for good and that track stays on CPU pictures: let the core retry the import once the device connects, or connect the device without a draw
 - [ ] T096 [US2] [US3] Room and person pictures where iced still draws an initial: room list rows and the rail (row 12), avatar cards on call tiles (row 64), through the picture cache from T044
 - [ ] T097 [US2] Selectable message text and copy in the timeline, deciding R2 (row 37)
+- [ ] T098 [US3] Frame pump in the core: hand each remote track's `FrameSlot` frames to the frontend's `FrameSink`, woken by the slot; iced calls it (rows 59, 60), Bevy's `call/tiles.rs` moves onto it
 
 ## Phase 9: Browser and phone (US8)
 

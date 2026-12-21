@@ -99,8 +99,8 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 |---|---------|-------------|----------|------|------|
 | 57 | Call status line | `call/panel` | API | done | – |
 | 58 | Join and leave a real call | `call/owner` | API + `photon-native` | done (#679, real account #742; real call in the T058 check) | T050 |
-| 59 | Video tiles from lent pictures | `call/tiles` | API (`FrameSink`) | done | – |
-| 60 | Video tiles from imported DMA-BUF | `photon-gpu-import` (shared) | API (`show_gpu_frame`) | done | – |
+| 59 | Video tiles from lent pictures | `call/tiles` | API (`FrameSink`) | part (drawn in tests; nothing feeds remote slots to iced's sink in a real call yet, T098) | – |
+| 60 | Video tiles from imported DMA-BUF | `photon-gpu-import` (shared) | API (`show_gpu_frame`) | part (#793 import works; same missing frame feed, T098) | – |
 | 61 | Control bar: mic, camera, share, share audio, leave | `ui/call_bar` | API | done (#679) | T051 |
 | 62 | Device picker for mic and camera | `ui/device_picker` | Partial | done (#734) | T022, T052 |
 | 63 | Tile name pill, mute badge, speaking glow | `ui/stage_chrome`, `ui/mic_badge` | API (`ParticipantRow`, `CallPrefs`) | done (#733) | T053 |
