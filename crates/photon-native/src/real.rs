@@ -156,6 +156,9 @@ impl CallBuilder for RealCallBuilder {
             let voice = Arc::clone(status.voice());
             voice.set_backends(Arc::new(NativeVoiceBackends));
             crate::upstream::probe_upstream(Arc::clone(&voice));
+            status
+                .camera_effects()
+                .set_backends(crate::camera_effects::NativeCameraEffects::shared());
             let parts = assemble(
                 account,
                 &room_id,

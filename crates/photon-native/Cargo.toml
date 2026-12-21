@@ -73,6 +73,8 @@ photon-network = { workspace = true }
 # The desktop portal's file chooser for attaching a file (files.rs). async-io, not tokio: xcap
 # turns async-io on for the same ashpd, and ashpd refuses both at once.
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser"] }
+# The camera's background effect: the person model and the compositor (camera_effects.rs).
+photon-camera-effects = { workspace = true }
 photon-codec = { workspace = true }
 photon-media = { workspace = true }
 photon-screen = { workspace = true }
