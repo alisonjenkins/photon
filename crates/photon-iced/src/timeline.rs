@@ -902,8 +902,10 @@ impl RowParts for RowLines<'_> {
             self.body = Some(Arc::from(body));
             self.links = links.iter().map(|link| Arc::clone(&link.href)).collect();
         }
+        // A message's words can be selected with the mouse, across messages too, and copied
+        // with Ctrl+C (Cmd+C on macOS): iced's own text selection (spec 017 R2).
         if mentions.is_empty() && links.is_empty() {
-            self.push(text(body.to_owned()).boxed());
+            self.push(text(body.to_owned()).selectable(true).boxed());
             return;
         }
         // Each mention stands out in bold, the row itself lit when it is this account; each
@@ -921,6 +923,7 @@ impl RowParts for RowLines<'_> {
             .collect();
         self.push(
             rich_text(spans)
+                .selectable(true)
                 .on_link_click(|href| Message::Timeline(TimelineMsg::OpenLink(href)))
                 .boxed(),
         );
