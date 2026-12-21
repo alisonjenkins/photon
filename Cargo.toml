@@ -152,6 +152,15 @@ strip = "debuginfo"
 lto = "thin"
 codegen-units = 1
 
+# The desktop build Alison runs day to day (`scripts/build-iced-release.sh`). Resident memory
+# counts the program's own code pages: on the iced release, thin LTO in one codegen unit cut
+# `.text` from 95 to 82 MB and resident code from about 66 to 49 MB (spec 017 T058 follow-up).
+# Plain `--release` stays as it is, so ordinary release builds take no longer.
+[profile.dist]
+inherits = "release"
+lto = "thin"
+codegen-units = 1
+
 # Media code is unusable at `opt-level = 0`.
 #
 # `just dev` builds the dev profile, and an unoptimised pixel loop is not slow by a

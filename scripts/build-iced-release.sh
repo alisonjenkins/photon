@@ -44,8 +44,8 @@ cd "$tree"
 # inside it, before another build can empty the slot.
 # shellcheck disable=SC2016 # expanded by the inner bash
 if ! OUT="$out" nix develop -c scripts/build-slot.sh "$log" bash -c '
-    cargo build --release --locked -p photon-iced --features bin --bin photon-iced &&
-    install -m 0755 "$CARGO_TARGET_DIR/release/photon-iced" "$OUT"'; then
+    cargo build --profile dist --locked -p photon-iced --features bin --bin photon-iced &&
+    install -m 0755 "$CARGO_TARGET_DIR/dist/photon-iced" "$OUT"'; then
   echo "build failed at $sha; the last lines of $log:" >&2
   tail -n 20 "$log" >&2
   exit 1
