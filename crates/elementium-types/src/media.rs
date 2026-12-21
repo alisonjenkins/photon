@@ -308,6 +308,19 @@ impl I420Frame {
         self.data.get(start..end).unwrap_or_default()
     }
 
+    /// The Y, U and V planes to change in place, each including its row padding: read and
+    /// write them a stride at a time, as with [`I420Frame::y`].
+    pub fn planes_mut(&mut self) -> (&mut [u8], &mut [u8], &mut [u8]) {
+        let luma = self.y_stride.saturating_mul(self.rows());
+        let chroma = self.chroma_bytes();
+        let len = self.data.len();
+        let (y, rest) = self.data.split_at_mut(luma.min(len));
+        let (u, rest) = rest.split_at_mut(chroma.min(rest.len()));
+        let v_len = chroma.min(rest.len());
+        let (v, _) = rest.split_at_mut(v_len);
+        (y, u, v)
+    }
+
     /// Give up the frame's buffer: the Y, U and V planes back to back, each row padded to
     /// its plane's stride (see [`I420Frame::y_stride`] and [`I420Frame::uv_stride`]).
     ///
@@ -878,6 +891,23 @@ mod media_boundary_tests {
 )]
 mod i420_frame_tests {
     use super::I420Frame;
+
+    /// Each plane changed in place reads back through its own accessor, padding and all.
+    #[test]
+    fn planes_changed_in_place_read_back_from_the_right_plane() {
+        let mut frame =
+            I420Frame::from_padded(2, 2, vec![0; 4 * 2 + 3 * 2], 4, 3, 0).expect("valid strides");
+        {
+            let (y, u, v) = frame.planes_mut();
+            assert_eq!((y.len(), u.len(), v.len()), (8, 3, 3));
+            y.fill(1);
+            u.fill(2);
+            v.fill(3);
+        }
+        assert!(frame.y().iter().all(|&b| b == 1));
+        assert!(frame.u().iter().all(|&b| b == 2));
+        assert!(frame.v().iter().all(|&b| b == 3));
+    }
 
     /// Padded rows must be readable at the frame's own stride, not at its width.
     ///

@@ -9274,6 +9274,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "photon-camera-effects"
+version = "0.1.0"
+dependencies = [
+ "elementium-types",
+ "photon-api",
+]
+
+[[package]]
 name = "photon-core"
 version = "0.1.0"
 dependencies = [
