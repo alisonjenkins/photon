@@ -66,7 +66,7 @@ The SFU's answer mirrors it exactly, because an answer cannot introduce a codec 
 offer did not contain. So the SFU's `enabled_publish_codecs` and Element Call's
 preferences are both exonerated — neither was ever consulted.
 
-The cause is one line, `crates/elementium-webrtc/src/peer_connection.rs:159`:
+The cause is one line, `crates/photon-webrtc/src/peer_connection.rs:159`:
 
 ```rust
 RtcConfig::new().clear_codecs().enable_opus(true).enable_vp8(true)
@@ -92,7 +92,7 @@ Reading the work through before starting it turns up a fourth part the task does
 mention, and it is the one that can break other people's calls rather than ours.
 
 **E2EE frame framing is VP8-specific.** `unencrypted_header_size` in
-`elementium-e2ee` decides how much of a video frame travels in the clear by reading the
+`photon-e2ee` decides how much of a video frame travels in the clear by reading the
 VP8 frame tag: 10 bytes for a key frame, 3 for a delta. That is livekit's VP8 rule, and
 it is applied to every `MediaKind::Video` frame unconditionally. An H.264 frame has no
 VP8 frame tag; bit 0 of its first byte is part of a NAL header and means something else

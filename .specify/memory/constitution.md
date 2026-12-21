@@ -155,7 +155,7 @@ is the one that cannot be reproduced on demand, so the signal has to exist alrea
   to one file, redacted under Principle IV, so a bug report carries evidence instead of a
   description.
 - **Signals are tested.** A test asserts that the expected span, event or metric is
-  emitted, using `elementium-observability-test`. A signal nobody tests disappears in the
+  emitted, using `photon-observability-test`. A signal nobody tests disappears in the
   first refactor.
 - **Levels mean something.** `error`: something failed and the user is affected. `warn`:
   degraded, but working. `info`: lifecycle (sign-in, join, leave). `debug` and `trace`:

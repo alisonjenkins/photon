@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy::prelude::*;
-use elementium_platform::{BoxAny, NetworkWatch};
+use photon_platform::{BoxAny, NetworkWatch};
 use photon_core::network::{NetworkSettle, Settle};
 
 use crate::client_bridge::{BridgeSet, ClientHandle};
@@ -70,11 +70,11 @@ pub struct NetworkChanges {
 impl NetworkChanges {
     /// What a watch calls on a change: count it and wake the UI to look.
     #[must_use]
-    pub fn sink(&self) -> elementium_platform::NetworkChangeSink {
+    pub fn sink(&self) -> photon_platform::NetworkChangeSink {
         let heard = Arc::clone(&self.heard);
         Arc::new(move || {
             heard.fetch_add(1, Ordering::AcqRel);
-            elementium_platform::ui_wake::request();
+            photon_platform::ui_wake::request();
         })
     }
 }

@@ -16,10 +16,10 @@
     clippy::cast_sign_loss
 )]
 
-use elementium_codec::vaapi::H264Encoder;
-use elementium_codec::vaapi::h264_decode::H264Decoder;
-use elementium_codec::video::VideoEncoder;
-use elementium_types::media::I420Frame;
+use photon_codec::vaapi::H264Encoder;
+use photon_codec::vaapi::h264_decode::H264Decoder;
+use photon_codec::video::VideoEncoder;
+use photon_types::media::I420Frame;
 use photon_gpu_import::{GpuImporter, NV12, Nv12, Plane, TARGET_FORMAT, decoder_gpu};
 
 const WIDTH: u32 = 320;

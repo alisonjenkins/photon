@@ -13,13 +13,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use elementium_matrixrtc::keys::{CallKey, CallKeyRing, KeySource, Recipient};
-use elementium_matrixrtc::sfu_grant::SfuGrantProvider;
-use elementium_matrixrtc::to_device::{
+use photon_matrixrtc::keys::{CallKey, CallKeyRing, KeySource, Recipient};
+use photon_matrixrtc::sfu_grant::SfuGrantProvider;
+use photon_matrixrtc::to_device::{
     ReceivedToDevice, ToDeviceError, ToDeviceMessage, ToDevicePort,
 };
-use elementium_platform::BoxFuture;
-use elementium_platform::call_media::{CallMediaBackend, FrameKey, ParticipantId};
+use photon_platform::BoxFuture;
+use photon_platform::call_media::{CallMediaBackend, FrameKey, ParticipantId};
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::future::{Either, select};
 
@@ -39,7 +39,7 @@ pub struct KeyExchange<T> {
     pub own: ParticipantId,
     pub clock: Arc<dyn KeyClock>,
     /// Keeps the feed's source registered for as long as the call lasts.
-    pub hold: Option<elementium_platform::BoxAny>,
+    pub hold: Option<photon_platform::BoxAny>,
 }
 
 impl<T> KeyExchange<T> {
@@ -72,7 +72,7 @@ pub struct KeyState<T> {
     ring: CallKeyRing<Box<dyn KeySource>>,
     own: ParticipantId,
     clock: Arc<dyn KeyClock>,
-    _hold: Option<elementium_platform::BoxAny>,
+    _hold: Option<photon_platform::BoxAny>,
 }
 
 /// Longest one key send may take before it counts as failed. The sends run on the call's own
@@ -107,7 +107,7 @@ fn recipient(participant: &ParticipantId) -> Recipient {
 
 impl<T: ToDevicePort> KeyState<T> {
     /// Tags the exchange with the call it belongs to, for its spans.
-    pub fn tag(&mut self, call_id: elementium_types::CorrelationId) {
+    pub fn tag(&mut self, call_id: photon_types::CorrelationId) {
         self.ring.set_call_id(call_id);
     }
 

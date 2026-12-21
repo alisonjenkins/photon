@@ -4,7 +4,7 @@
 
 mod support;
 
-use elementium_client::RoomMember;
+use photon_client::RoomMember;
 use photon_api::session::{Password, PasswordSignIn};
 use photon_core::FakePort;
 use photon_core::client_port::{ClientPortError, ProfilesPort, SessionPort};

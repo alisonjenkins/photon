@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use elementium_client::RoomMember;
+use photon_client::RoomMember;
 use photon_api::drafts::{
     MENTION_ROWS, MentionCandidate, MentionQuery, MentionSpan, MentionTarget, MentionsVm,
     ROOM_MENTION,

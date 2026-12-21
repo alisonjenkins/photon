@@ -33,11 +33,11 @@ Widget API, and the existing native media work carried over.
 Worth stating so planning does not re-derive it:
 
 - The native media crates exist and work end to end for the camera path:
-  `elementium-webrtc` (WebRTC and LiveKit SFU signalling on str0m), `elementium-e2ee`
-  (LiveKit-compatible frame encryption), `elementium-codec` (encoders, including VAAPI
-  hardware encode), `elementium-screen` (PipeWire screen capture and per-application audio
-  capture, spec 008), `elementium-keyring` (OS secret storage), `elementium-media`,
-  `elementium-types`.
+  `photon-webrtc` (WebRTC and LiveKit SFU signalling on str0m), `photon-e2ee`
+  (LiveKit-compatible frame encryption), `photon-codec` (encoders, including VAAPI
+  hardware encode), `photon-screen` (PipeWire screen capture and per-application audio
+  capture, spec 008), `photon-keyring` (OS secret storage), `photon-media`,
+  `photon-types`.
 - **Outbound video is broken at the far end.** Backlog item M2
   (`specs/BACKLOG-2026-08-09-media.md`) is open: video into Elementium renders smoothly,
   video out of it shows one keyframe and then a frozen picture. The receiver asked for a

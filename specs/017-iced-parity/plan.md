@@ -29,7 +29,7 @@ finishes spec 016's goal of a GUI with no logic in it.
 
 **Primary Dependencies**: `iced` 0.14 (`tokio`, `advanced` features; `daemon` from T067),
 `iced_test` 0.14 for view tests. Existing: `photon-api`, `photon-core`, `photon-native`,
-`elementium-platform`. No new runtime dependency outside `photon-iced` except moving
+`photon-platform`. No new runtime dependency outside `photon-iced` except moving
 platform wiring into `photon-native` (R7), which adds no crate to the workspace.
 
 **Storage**: unchanged.

@@ -4218,267 +4218,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
-name = "elementium-client"
-version = "0.1.0"
-dependencies = [
- "elementium-matrixrtc",
- "elementium-observability-test",
- "elementium-platform",
- "elementium-types",
- "futures-channel",
- "futures-util",
- "getrandom 0.4.4",
- "js-sys",
- "matrix-sdk",
- "matrix-sdk-base",
- "matrix-sdk-test",
- "matrix-sdk-ui",
- "mime",
- "photon-api",
- "reqwest",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "url",
- "wasm-bindgen",
- "web-sys",
- "wiremock",
- "zeroize",
-]
-
-[[package]]
-name = "elementium-codec"
-version = "0.1.0"
-dependencies = [
- "criterion",
- "elementium-platform",
- "elementium-types",
- "env-libvpx-sys",
- "jpeg-encoder",
- "libva-sys",
- "openh264",
- "opus",
- "thiserror 2.0.21",
- "tracing",
- "tracing-subscriber",
- "vpx-encode",
- "yuv",
- "zune-core",
- "zune-jpeg",
-]
-
-[[package]]
-name = "elementium-e2ee"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "elementium-types",
- "getrandom 0.4.4",
- "hkdf",
- "serde",
- "sha2 0.11.3",
- "thiserror 2.0.21",
- "tracing",
- "web-time",
- "zeroize",
-]
-
-[[package]]
-name = "elementium-keyring"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "apple-native-keyring-store",
- "argon2",
- "dirs",
- "elementium-platform",
- "elementium-types",
- "futures-util",
- "keyring-core",
- "rand 0.10.5",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "windows-native-keyring-store",
- "zbus-secret-service-keyring-store",
- "zeroize",
-]
-
-[[package]]
-name = "elementium-matrixrtc"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "elementium-observability-test",
- "elementium-platform",
- "elementium-types",
- "getrandom 0.4.4",
- "rand 0.10.5",
- "serde_json",
- "sha2 0.11.3",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "zeroize",
-]
-
-[[package]]
-name = "elementium-media"
-version = "0.1.0"
-dependencies = [
- "ashpd",
- "cpal 0.18.2",
- "criterion",
- "elementium-codec",
- "elementium-observability-test",
- "elementium-platform",
- "elementium-types",
- "jpeg-encoder",
- "libc",
- "libspa",
- "nokhwa",
- "pipewire",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "yuv",
- "zune-core",
- "zune-jpeg",
-]
-
-[[package]]
-name = "elementium-network"
-version = "0.1.0"
-dependencies = [
- "elementium-platform",
- "netwatcher",
- "tracing",
-]
-
-[[package]]
-name = "elementium-observability-test"
-version = "0.1.0"
-dependencies = [
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "elementium-platform"
-version = "0.1.0"
-dependencies = [
- "elementium-platform",
- "elementium-types",
- "futures-channel",
- "futures-executor",
- "futures-util",
- "thiserror 2.0.21",
- "tracing",
- "tracing-subscriber",
- "zeroize",
-]
-
-[[package]]
-name = "elementium-screen"
-version = "0.1.0"
-dependencies = [
- "ashpd",
- "elementium-codec",
- "elementium-media",
- "elementium-platform",
- "elementium-types",
- "futures-util",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "xcap",
-]
-
-[[package]]
-name = "elementium-types"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "uuid",
-]
-
-[[package]]
-name = "elementium-web"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "argon2",
- "elementium-e2ee",
- "elementium-platform",
- "elementium-types",
- "futures-channel",
- "futures-util",
- "getrandom 0.4.4",
- "idb",
- "js-sys",
- "livekit-protocol",
- "prost",
- "regex",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "thiserror 2.0.21",
- "tracing",
- "tracing-subscriber",
- "tracing-web",
- "url",
- "uuid",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wasm-bindgen-test",
- "web-sys",
- "zeroize",
-]
-
-[[package]]
-name = "elementium-webrtc"
-version = "0.1.0"
-dependencies = [
- "elementium-codec",
- "elementium-e2ee",
- "elementium-media",
- "elementium-observability-test",
- "elementium-platform",
- "elementium-screen",
- "elementium-types",
- "futures-util",
- "h264-reader",
- "httparse",
- "if-addrs",
- "jsonwebtoken",
- "livekit-protocol",
- "prost",
- "rustls",
- "serde",
- "serde_json",
- "str0m",
- "subtle",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite",
- "tracing",
- "tracing-subscriber",
- "url",
-]
-
-[[package]]
 name = "elliptic-curve"
 version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9216,7 +8955,7 @@ dependencies = [
 name = "photon-api"
 version = "0.1.0"
 dependencies = [
- "elementium-types",
+ "photon-types",
  "proc-macro2",
  "syn 3.0.10",
  "trybuild",
@@ -9231,18 +8970,6 @@ dependencies = [
  "bevy_mod_openxr",
  "bevy_mod_xr",
  "dirs",
- "elementium-client",
- "elementium-codec",
- "elementium-keyring",
- "elementium-matrixrtc",
- "elementium-media",
- "elementium-network",
- "elementium-observability-test",
- "elementium-platform",
- "elementium-screen",
- "elementium-types",
- "elementium-web",
- "elementium-webrtc",
  "futures-channel",
  "futures-util",
  "image",
@@ -9252,10 +8979,22 @@ dependencies = [
  "openxr",
  "parley",
  "photon-api",
+ "photon-browser",
+ "photon-client",
+ "photon-codec",
  "photon-core",
  "photon-gpu-import",
+ "photon-keyring",
+ "photon-matrixrtc",
+ "photon-media",
  "photon-native",
+ "photon-network",
+ "photon-observability-test",
+ "photon-platform",
+ "photon-screen",
+ "photon-types",
  "photon-web",
+ "photon-webrtc",
  "regex",
  "serde",
  "serde_json",
@@ -9274,17 +9013,97 @@ dependencies = [
 ]
 
 [[package]]
+name = "photon-browser"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "futures-channel",
+ "futures-util",
+ "getrandom 0.4.4",
+ "idb",
+ "js-sys",
+ "livekit-protocol",
+ "photon-e2ee",
+ "photon-platform",
+ "photon-types",
+ "prost",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "tracing-web",
+ "url",
+ "uuid",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test",
+ "web-sys",
+ "zeroize",
+]
+
+[[package]]
+name = "photon-client"
+version = "0.1.0"
+dependencies = [
+ "futures-channel",
+ "futures-util",
+ "getrandom 0.4.4",
+ "js-sys",
+ "matrix-sdk",
+ "matrix-sdk-base",
+ "matrix-sdk-test",
+ "matrix-sdk-ui",
+ "mime",
+ "photon-api",
+ "photon-matrixrtc",
+ "photon-observability-test",
+ "photon-platform",
+ "photon-types",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "wasm-bindgen",
+ "web-sys",
+ "wiremock",
+ "zeroize",
+]
+
+[[package]]
+name = "photon-codec"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "env-libvpx-sys",
+ "jpeg-encoder",
+ "libva-sys",
+ "openh264",
+ "opus",
+ "photon-platform",
+ "photon-types",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "vpx-encode",
+ "yuv",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "photon-core"
 version = "0.1.0"
 dependencies = [
  "dhat",
  "dirs",
- "elementium-client",
- "elementium-matrixrtc",
- "elementium-observability-test",
- "elementium-platform",
- "elementium-types",
- "elementium-web",
  "emojis",
  "futures-channel",
  "futures-util",
@@ -9292,6 +9111,12 @@ dependencies = [
  "image",
  "jiff",
  "photon-api",
+ "photon-browser",
+ "photon-client",
+ "photon-matrixrtc",
+ "photon-observability-test",
+ "photon-platform",
+ "photon-types",
  "regex",
  "serde",
  "serde_json",
@@ -9309,12 +9134,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "photon-e2ee"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "getrandom 0.4.4",
+ "hkdf",
+ "photon-types",
+ "serde",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "tracing",
+ "web-time",
+ "zeroize",
+]
+
+[[package]]
 name = "photon-gpu-import"
 version = "0.1.0"
 dependencies = [
- "elementium-codec",
- "elementium-types",
  "photon-api",
+ "photon-codec",
+ "photon-types",
  "pollster",
  "thiserror 2.0.21",
  "tracing",
@@ -9325,12 +9166,12 @@ dependencies = [
 name = "photon-headless"
 version = "0.1.0"
 dependencies = [
- "elementium-client",
- "elementium-network",
- "elementium-platform",
  "photon-api",
+ "photon-client",
  "photon-core",
  "photon-native",
+ "photon-network",
+ "photon-platform",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -9343,19 +9184,19 @@ name = "photon-iced"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "elementium-client",
- "elementium-codec",
- "elementium-keyring",
- "elementium-platform",
- "elementium-types",
- "elementium-web",
  "iced",
  "iced_test",
  "image",
  "photon-api",
+ "photon-browser",
+ "photon-client",
+ "photon-codec",
  "photon-core",
  "photon-gpu-import",
+ "photon-keyring",
  "photon-native",
+ "photon-platform",
+ "photon-types",
  "photon-web",
  "serde",
  "serde_json",
@@ -9368,22 +9209,81 @@ dependencies = [
 ]
 
 [[package]]
+name = "photon-keyring"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "apple-native-keyring-store",
+ "argon2",
+ "dirs",
+ "futures-util",
+ "keyring-core",
+ "photon-platform",
+ "photon-types",
+ "rand 0.10.5",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "windows-native-keyring-store",
+ "zbus-secret-service-keyring-store",
+ "zeroize",
+]
+
+[[package]]
+name = "photon-matrixrtc"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "getrandom 0.4.4",
+ "photon-observability-test",
+ "photon-platform",
+ "photon-types",
+ "rand 0.10.5",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "zeroize",
+]
+
+[[package]]
+name = "photon-media"
+version = "0.1.0"
+dependencies = [
+ "ashpd",
+ "cpal 0.18.2",
+ "criterion",
+ "jpeg-encoder",
+ "libc",
+ "libspa",
+ "nokhwa",
+ "photon-codec",
+ "photon-observability-test",
+ "photon-platform",
+ "photon-types",
+ "pipewire",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "yuv",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "photon-native"
 version = "0.1.0"
 dependencies = [
  "arboard",
  "ashpd",
  "dirs",
- "elementium-client",
- "elementium-codec",
- "elementium-keyring",
- "elementium-matrixrtc",
- "elementium-media",
- "elementium-network",
- "elementium-platform",
- "elementium-screen",
- "elementium-types",
- "elementium-webrtc",
  "futures-channel",
  "futures-lite",
  "futures-util",
@@ -9396,7 +9296,17 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "photon-api",
+ "photon-client",
+ "photon-codec",
  "photon-core",
+ "photon-keyring",
+ "photon-matrixrtc",
+ "photon-media",
+ "photon-network",
+ "photon-platform",
+ "photon-screen",
+ "photon-types",
+ "photon-webrtc",
  "regex",
  "tempfile",
  "thiserror 2.0.21",
@@ -9412,11 +9322,70 @@ dependencies = [
 ]
 
 [[package]]
+name = "photon-network"
+version = "0.1.0"
+dependencies = [
+ "netwatcher",
+ "photon-platform",
+ "tracing",
+]
+
+[[package]]
+name = "photon-observability-test"
+version = "0.1.0"
+dependencies = [
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "photon-platform"
+version = "0.1.0"
+dependencies = [
+ "futures-channel",
+ "futures-executor",
+ "futures-util",
+ "photon-platform",
+ "photon-types",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "zeroize",
+]
+
+[[package]]
+name = "photon-screen"
+version = "0.1.0"
+dependencies = [
+ "ashpd",
+ "futures-util",
+ "photon-codec",
+ "photon-media",
+ "photon-platform",
+ "photon-types",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "xcap",
+]
+
+[[package]]
+name = "photon-types"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "photon-voice"
 version = "0.1.0"
 dependencies = [
- "elementium-platform",
  "nnnoiseless",
+ "photon-platform",
  "sonora",
 ]
 
@@ -9424,21 +9393,52 @@ dependencies = [
 name = "photon-web"
 version = "0.1.0"
 dependencies = [
- "elementium-client",
- "elementium-matrixrtc",
- "elementium-platform",
- "elementium-types",
- "elementium-web",
  "futures-channel",
  "futures-util",
+ "photon-browser",
+ "photon-client",
  "photon-core",
+ "photon-matrixrtc",
  "photon-native",
+ "photon-platform",
+ "photon-types",
  "serde_json",
  "thiserror 2.0.21",
  "tracing",
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "zeroize",
+]
+
+[[package]]
+name = "photon-webrtc"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "h264-reader",
+ "httparse",
+ "if-addrs",
+ "jsonwebtoken",
+ "livekit-protocol",
+ "photon-codec",
+ "photon-e2ee",
+ "photon-media",
+ "photon-observability-test",
+ "photon-platform",
+ "photon-screen",
+ "photon-types",
+ "prost",
+ "rustls",
+ "serde",
+ "serde_json",
+ "str0m",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "tracing-subscriber",
+ "url",
 ]
 
 [[package]]

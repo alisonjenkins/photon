@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use elementium_platform::{BoxAny, BoxFuture, NetworkWatch};
+use photon_platform::{BoxAny, BoxFuture, NetworkWatch};
 use photon_core::network::{NetworkSettle, Settle};
 use tokio::sync::Notify;
 use tokio::time::Instant;
@@ -86,7 +86,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use elementium_platform::{NetworkChangeSink, NetworkWatchError};
+    use photon_platform::{NetworkChangeSink, NetworkWatchError};
     use photon_core::network::SETTLE;
 
     use super::*;

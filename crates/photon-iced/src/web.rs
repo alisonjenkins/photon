@@ -17,11 +17,11 @@ fn main() {
     use photon_iced::shell::{Handoff, Shell};
 
     // The E2EE worker loads this same module; it only wants the transform exports.
-    if elementium_web::e2ee_worker::in_worker() {
+    if photon_browser::e2ee_worker::in_worker() {
         return;
     }
     let filter = "info,wgpu=warn,naga=warn";
-    let _tracing = elementium_web::tracing_layer::init(filter, 2_000)
+    let _tracing = photon_browser::tracing_layer::init(filter, 2_000)
         .map_err(|error| web_log(&format!("photon-iced: logging is off: {error}")));
 
     let wired = match photon_web::wire::wire(photon_web::wire::Options::default()) {

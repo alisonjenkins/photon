@@ -4,8 +4,8 @@
 //! compares it with `sonora`'s AGC2. The other stages come with lanes V2 and V3; until then
 //! they answer `NotBuilt`, and the chain goes on without them.
 
-use elementium_media::auto_gain::AutoGain;
-use elementium_platform::voice::{
+use photon_media::auto_gain::AutoGain;
+use photon_platform::voice::{
     EchoCanceller, GainControl, HighPass, NoVoiceBackends, NoiseStrength, NoiseSuppressor,
     StageError, VoiceBackends,
 };

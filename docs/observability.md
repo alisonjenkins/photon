@@ -34,18 +34,18 @@ call's `call_id`, so filter on `call_id` to follow one call.
 no rebuild required:
 
 ```bash
-RUST_LOG=elementium_webrtc=debug,info cargo run -p photon-bevy
+RUST_LOG=photon_webrtc=debug,info cargo run -p photon-bevy
 ```
 
 Default (no `RUST_LOG` set) is `info` for everything.
 
 ## Writing a test that asserts on logged behavior
 
-Use `elementium-observability-test`'s `LogCapture` (a `dev-dependency` in `elementium-webrtc`,
-`elementium-media` and `photon-bevy`) instead of asserting only on a function's return value:
+Use `photon-observability-test`'s `LogCapture` (a `dev-dependency` in `photon-webrtc`,
+`photon-media` and `photon-bevy`) instead of asserting only on a function's return value:
 
 ```rust
-use elementium_observability_test::LogCapture;
+use photon_observability_test::LogCapture;
 
 let capture = LogCapture::new();
 let result = capture.run(|| my_function_under_test(...));
@@ -54,8 +54,8 @@ let event = capture.find_event("some_event_name").expect("expected event to fire
 event.assert_field("reason", "expected_reason");
 ```
 
-See `crates/elementium-webrtc/src/e2ee_io.rs`'s `encrypt_or_drop_emits_structured_warning_when_no_key_set`
-and `crates/elementium-media/src/audio_playback.rs`'s `zero_channels_is_clamped_without_panic_and_logged`
+See `crates/photon-webrtc/src/e2ee_io.rs`'s `encrypt_or_drop_emits_structured_warning_when_no_key_set`
+and `crates/photon-media/src/audio_playback.rs`'s `zero_channels_is_clamped_without_panic_and_logged`
 for worked examples.
 
 ## Rules for new logging call sites

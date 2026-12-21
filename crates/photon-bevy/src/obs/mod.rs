@@ -28,7 +28,7 @@ use crate::ui::text_select::CopyTextRequested;
 pub fn install(
     app: &mut App,
     obs: Obs,
-) -> Arc<dyn elementium_platform::encoded_share::EncodedShareProvider> {
+) -> Arc<dyn photon_platform::encoded_share::EncodedShareProvider> {
     let provider = obs.provider();
     app.add_plugins(ObsPlugin { obs });
     provider

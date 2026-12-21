@@ -3,7 +3,7 @@
 #![cfg(feature = "fake")]
 #![allow(clippy::indexing_slicing)]
 
-use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
 use photon_api::RoomId;
 use photon_api::rooms::RoomRow;
 use photon_core::rail::{
@@ -12,7 +12,7 @@ use photon_core::rail::{
 
 fn summary(id: &str, name: &str, kind: RoomKind, unread: u64, highlights: u64) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

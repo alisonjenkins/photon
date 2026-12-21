@@ -2,7 +2,7 @@
 //! the render thread.
 //!
 //! A worker thread builds a synthetic picture, encodes it as VP8 and decodes it again with
-//! `elementium-codec`, so the frames are real decoder output in I420. It converts them to
+//! `photon-codec`, so the frames are real decoder output in I420. It converts them to
 //! RGBA and hands them over a bounded channel. The Bevy side only swaps the newest frame
 //! into an image asset, which the renderer uploads. A full channel drops the frame; it never
 //! blocks the worker or the app.
@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PresentMode;
 use bevy::winit::WinitSettings;
-use elementium_codec::{Vp8Decoder, Vp8Encoder, i420_to_rgba, rgba_to_i420};
+use photon_codec::{Vp8Decoder, Vp8Encoder, i420_to_rgba, rgba_to_i420};
 
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 720;

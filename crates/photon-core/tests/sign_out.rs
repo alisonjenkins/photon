@@ -8,8 +8,8 @@ mod support;
 
 use std::time::Duration;
 
-use elementium_client::fake::FakeClient;
-use elementium_client::{BackupStatus, EncryptionStatus, OlderHistory, RecoveryStatus};
+use photon_client::fake::FakeClient;
+use photon_client::{BackupStatus, EncryptionStatus, OlderHistory, RecoveryStatus};
 use photon_api::encryption::EncryptionApi;
 use photon_api::session::{
     Password, PasswordSignIn, SessionApi, SessionState, SignOutStage, SignOutStep, SignOutVm,

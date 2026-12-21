@@ -10,12 +10,12 @@ description = "The browser back-end every Photon GUI wires the same way (spec 01
 photon-core = { workspace = true }
 # The share controls the browser's calls use, shared with the desktop's.
 photon-native = { workspace = true }
-elementium-client = { path = "../elementium-client" }
-elementium-matrixrtc = { workspace = true }
-elementium-platform = { workspace = true }
-elementium-types = { workspace = true }
+photon-client = { path = "../photon-client" }
+photon-matrixrtc = { workspace = true }
+photon-platform = { workspace = true }
+photon-types = { workspace = true }
 # The browser's IndexedDB secret store, media and screen share.
-elementium-web = { path = "../elementium-web" }
+photon-browser = { path = "../photon-browser" }
 futures-channel = "0.3"
 # Profile fields cross the port as JSON.
 serde_json = { workspace = true }

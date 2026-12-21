@@ -51,7 +51,7 @@ impl Default for GpuJpegSwitch {
     fn default() -> Self {
         #[cfg(target_os = "linux")]
         return Self(std::sync::Arc::new(
-            elementium_codec::hardware::set_gpu_jpeg_decode_allowed,
+            photon_codec::hardware::set_gpu_jpeg_decode_allowed,
         ));
         #[cfg(not(target_os = "linux"))]
         Self(std::sync::Arc::new(|_| {}))
@@ -114,7 +114,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use bevy::ecs::message::Messages;
-    use elementium_client::fake::FakeClient;
+    use photon_client::fake::FakeClient;
     use photon_api::settings::Edit;
     use photon_core::FakePort;
 

@@ -3,7 +3,7 @@
 // RGBA pictures (`mode == 0`) are one Rgba8Unorm texture at binding 1. I420 pictures
 // (`mode == 1`) are three R8Unorm planes at bindings 1, 2 and 3, the chroma planes at half
 // size, converted here with BT.601 full range: the same coefficients as Bevy's tile shader
-// and `elementium_codec::i420_to_rgba`. Textures hold sRGB-encoded values; when the target
+// and `photon_codec::i420_to_rgba`. Textures hold sRGB-encoded values; when the target
 // is an sRGB format the result is decoded to linear, so the blend unit encodes it back.
 // GPU pictures (`mode == 2`) are one Rgba8UnormSrgb texture at binding 1, converted from
 // NV12 on the GPU; sampling decodes it to linear, so a non-sRGB target encodes it again.

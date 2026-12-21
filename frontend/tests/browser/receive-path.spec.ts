@@ -1,7 +1,7 @@
 /**
  * Measures what a *browser* makes of the audio Elementium transmits.
  *
- * The Rust-side bisection suite (`crates/elementium-webrtc/tests/audio_layer_bisection.rs`)
+ * The Rust-side bisection suite (`crates/photon-webrtc/tests/audio_layer_bisection.rs`)
  * proves our client can push audio through a real SFU to another Rust client with a
  * delivery ratio of 1.000. That leaves the production receiver entirely untested: in a real
  * call the far end is Chromium, running libwebrtc's NetEq jitter buffer and livekit's
@@ -1119,19 +1119,19 @@ test.describe("browser receive path", () => {
  * trusted by eye or by track state. Neither test below can actually run yet, and the
  * reason is the same one `specs/008-screen-share-capture/quickstart.md` gives for its own
  * Level 4 and Level 5: proving the feature requires a real capture, and a real capture on
- * this stack means `elementium_screen::start_share()` opening the XDG ScreenCast portal and
+ * this stack means `photon_screen::start_share()` opening the XDG ScreenCast portal and
  * showing a picker dialog that only a human can answer. `ashpd`'s call blocks on that
  * dialog by design -- see the identical point made in
- * `crates/elementium-media/examples/capture_attribution.rs` about its own portal call --
+ * `crates/photon-media/examples/capture_attribution.rs` about its own portal call --
  * so there is no timeout to wait out and no way to script past it from here.
  *
  * There is a second gap below the portal, independent of the dialog: every video test
  * elsewhere in this file drives the browser side with `publish_test_tone`, a Rust binary
  * that stands in for the app's sender. It does not capture a screen -- it draws a
  * checkerboard and publishes that (see `--video-h264`/`--video-vp8` in
- * `crates/elementium-webrtc/examples/publish_test_tone.rs`, sourced from
- * `MediaTrackKey::camera()`, never from `elementium_screen`). There is no equivalent
- * example that calls `elementium_screen::start_share()`, reads real frames from the
+ * `crates/photon-webrtc/examples/publish_test_tone.rs`, sourced from
+ * `MediaTrackKey::camera()`, never from `photon_screen`). There is no equivalent
+ * example that calls `photon_screen::start_share()`, reads real frames from the
  * `WaylandCapturer`, and feeds them into `LiveKitRoom::publish_video_track()` the way the
  * real `get_display_media` command now does. Writing that binary would close this gap for
  * SC-001, in the way `publish_test_tone` already does for camera video, but it lives under
@@ -1142,7 +1142,7 @@ test.describe("browser receive path", () => {
  * "write the test". What would fully unblock a CI run: that publish-side example, plus
  * either a persisted portal choice (`ashpd::desktop::PersistMode::ExplicitlyRevoked` or
  * `Persistent`, replaying a previously approved source without a dialog -- the current
- * `elementium_screen::start_share()` uses `PersistMode::DoNot`, so this would need a code
+ * `photon_screen::start_share()` uses `PersistMode::DoNot`, so this would need a code
  * change outside this suite too) or a headless/mock portal backend the harness can point
  * `XDG_DESKTOP_PORTAL_DIR`/`busctl` at instead of the real one.
  */

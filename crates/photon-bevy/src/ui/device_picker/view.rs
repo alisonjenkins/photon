@@ -193,7 +193,7 @@ fn show_when_open(
 
 #[cfg(test)]
 mod tests {
-    use elementium_types::{MediaDevice, MediaDeviceKind};
+    use photon_types::{MediaDevice, MediaDeviceKind};
 
     use super::*;
 

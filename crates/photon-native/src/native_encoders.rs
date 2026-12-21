@@ -1,25 +1,25 @@
 //! [`CallEncoders`] over this machine's codecs: libvpx, openh264 or VA-API, libopus, the
 //! SIMD colour converters and the pure-Rust JPEG decoder.
 
-use elementium_codec::{
+use photon_codec::{
     EncoderConfig, EncoderKind, NegotiatedEncoder, OpusEncoder, OpusEncoderConfig, VideoEncoder,
 };
-use elementium_platform::codec::VideoCodec;
-use elementium_platform::{
+use photon_platform::codec::VideoCodec;
+use photon_platform::{
     AudioTuning, CallAudioEncoder, CallEncoders, CallPacket, CallVideoConfig, CallVideoEncoder,
     CodecImpl, EncoderError,
 };
-use elementium_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia};
+use photon_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia};
 
 /// The codecs this build links. Stateless: every encoder it makes is its own.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NativeCallEncoders;
 
-const fn native_codec(codec: VideoCodec) -> Option<elementium_codec::VideoCodec> {
+const fn native_codec(codec: VideoCodec) -> Option<photon_codec::VideoCodec> {
     match codec {
-        VideoCodec::Vp8 => Some(elementium_codec::VideoCodec::Vp8),
-        VideoCodec::H264 => Some(elementium_codec::VideoCodec::H264),
-        VideoCodec::Av1 => Some(elementium_codec::VideoCodec::Av1),
+        VideoCodec::Vp8 => Some(photon_codec::VideoCodec::Vp8),
+        VideoCodec::H264 => Some(photon_codec::VideoCodec::H264),
+        VideoCodec::Av1 => Some(photon_codec::VideoCodec::Av1),
         VideoCodec::Vp9 => None,
     }
 }
@@ -73,19 +73,19 @@ impl CallEncoders for NativeCallEncoders {
     }
 
     fn rgba_to_i420(&self, width: u32, height: u32, rgba: &[u8]) -> I420Frame {
-        elementium_codec::rgba_to_i420(width, height, rgba)
+        photon_codec::rgba_to_i420(width, height, rgba)
     }
 
     fn scale_i420(&self, frame: &I420Frame, width: u32, height: u32) -> Option<I420Frame> {
-        elementium_codec::scale_i420(frame, width, height)
+        photon_codec::scale_i420(frame, width, height)
     }
 
     fn decode_mjpeg(&self, jpeg: &MjpegFrame) -> Option<I420Frame> {
-        elementium_media::pipewire_capture::decode_mjpeg_to_i420(jpeg.bytes())
+        photon_media::pipewire_capture::decode_mjpeg_to_i420(jpeg.bytes())
     }
 
     fn resample(&self, samples: &[f32], channels: u16, from_rate: u32, to_rate: u32) -> Vec<f32> {
-        elementium_media::audio_playback::resample_interleaved(
+        photon_media::audio_playback::resample_interleaved(
             samples, channels, from_rate, to_rate,
         )
     }
@@ -93,7 +93,7 @@ impl CallEncoders for NativeCallEncoders {
 
 struct NativeVideoEncoder(NegotiatedEncoder);
 
-fn packets(frames: Vec<elementium_codec::EncodedFrame>) -> Vec<CallPacket> {
+fn packets(frames: Vec<photon_codec::EncodedFrame>) -> Vec<CallPacket> {
     frames
         .into_iter()
         .map(|frame| CallPacket {

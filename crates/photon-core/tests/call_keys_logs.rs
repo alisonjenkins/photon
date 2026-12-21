@@ -20,9 +20,9 @@ use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use elementium_matrixrtc::keys::{CallKey, EVENT_TYPE, Recipient, key_content};
-use elementium_matrixrtc::to_device::ReceivedToDevice;
-use elementium_platform::call_media::ParticipantId;
+use photon_matrixrtc::keys::{CallKey, EVENT_TYPE, Recipient, key_content};
+use photon_matrixrtc::to_device::ReceivedToDevice;
+use photon_platform::call_media::ParticipantId;
 use photon_core::call::owner::fake::FakeCallHarness;
 use tracing_subscriber::fmt::MakeWriter;
 

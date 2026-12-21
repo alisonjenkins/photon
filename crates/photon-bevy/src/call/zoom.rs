@@ -4,7 +4,7 @@
 //! resources that hold the zoom and the share it belongs to.
 
 use bevy::prelude::*;
-use elementium_platform::call_media::TrackId;
+use photon_platform::call_media::TrackId;
 use photon_api::share_zoom::{Point, ShareZoom, View};
 
 pub use photon_api::share_zoom::{PAN_STEP, ZOOM_STEP};

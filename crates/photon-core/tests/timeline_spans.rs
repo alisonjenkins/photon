@@ -8,7 +8,7 @@
 
 mod support;
 
-use elementium_observability_test::LogCapture;
+use photon_observability_test::LogCapture;
 use photon_api::Millis;
 use photon_api::drafts::{DraftEdit, DraftsApi};
 use photon_api::timeline::{MarkRead, OutgoingMessage, TimelineApi};

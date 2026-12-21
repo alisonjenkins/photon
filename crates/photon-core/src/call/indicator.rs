@@ -4,7 +4,7 @@
 //! reports for it. The scope comes from `ShareAudioBackend::scope_for`, which is answered
 //! without capturing anything, so the user can be told before any share audio is published.
 
-use elementium_platform::{AudioScope, ShareSource};
+use photon_platform::{AudioScope, ShareSource};
 
 /// The video half: which monitor or window is on the wire.
 #[derive(Debug, Clone, PartialEq, Eq)]

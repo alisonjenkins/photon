@@ -174,7 +174,7 @@ lint:
 # The keyring tests that talk to a real Secret Service, in a throwaway D-Bus session with a fresh,
 # unlocked gnome-keyring, so your own keyring is never touched. Needs gnome-keyring and dbus.
 keyring-live:
-    dbus-run-session -- sh -c 'export HOME="$(mktemp -d)"; printf "test" | gnome-keyring-daemon --unlock --components=secrets >/dev/null && cargo test -p elementium-keyring --test secret_service_live -- --ignored'
+    dbus-run-session -- sh -c 'export HOME="$(mktemp -d)"; printf "test" | gnome-keyring-daemon --unlock --components=secrets >/dev/null && cargo test -p photon-keyring --test secret_service_live -- --ignored'
 
 # Dependency checks from deny.toml: RustSec advisories, licences, banned crates (C libraries we
 # have chosen to keep out) and allowed sources. CI runs this on every PR.

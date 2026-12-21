@@ -12,7 +12,7 @@
 
 use std::collections::HashSet;
 
-use elementium_client::{EventItem, EventRef, ItemBody, TimelineItem};
+use photon_client::{EventItem, EventRef, ItemBody, TimelineItem};
 use photon_api::EventId;
 use photon_api::timeline::{RowKind, TimelineRow};
 
@@ -144,7 +144,7 @@ pub fn line(
 #[cfg(test)]
 #[allow(clippy::indexing_slicing, clippy::expect_used)]
 mod tests {
-    use elementium_client::{
+    use photon_client::{
         Decryption, EventItem, EventRef, ItemBody, ItemContent, SendState, Sender, TimelineItem,
     };
 

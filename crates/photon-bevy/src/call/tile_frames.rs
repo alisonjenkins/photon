@@ -169,12 +169,12 @@ impl FrameSink for TileFrames {
 )]
 mod tests {
     #[cfg(unix)]
-    use elementium_platform::call_media::{FrameSlot, SlotFrame};
+    use photon_platform::call_media::{FrameSlot, SlotFrame};
     #[cfg(unix)]
-    use elementium_types::dmabuf::{
+    use photon_types::dmabuf::{
         DmaBufLayout, DmaBufLease, DmaBufPlane, LeaseKey, LeaseReturns,
     };
-    use elementium_types::{VideoFrame, VideoPicture};
+    use photon_types::{VideoFrame, VideoPicture};
     use photon_api::frames::VideoTrack;
     use photon_api::ids::{DeviceId, UserId};
     use photon_core::call::frames::show;

@@ -10,7 +10,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use elementium_client::SyncStatus;
+use photon_client::SyncStatus;
 use photon_api::Observable;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::sync::{SyncApi, SyncConnection, SyncVm};

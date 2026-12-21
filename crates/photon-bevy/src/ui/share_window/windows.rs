@@ -11,7 +11,7 @@ use bevy::input::mouse::MouseButtonInput;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use bevy::window::{CursorOptions, MonitorSelection, WindowMode, WindowRef, WindowResolution};
-use elementium_platform::call_media::TrackId;
+use photon_platform::call_media::TrackId;
 
 use super::{FULLSCREEN_KEY, ShareWindowCamera};
 use crate::call::picture::TileMaterial;
@@ -394,7 +394,7 @@ mod tests {
 mod lifecycle {
     use bevy::asset::AssetPlugin;
     use bevy::window::WindowClosed;
-    use elementium_platform::call_media::{FrameSlot, ParticipantId, TrackKind};
+    use photon_platform::call_media::{FrameSlot, ParticipantId, TrackKind};
 
     use super::*;
     use crate::call::stage::StagePlugin;

@@ -16,8 +16,8 @@ use call_wait::run_until;
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use elementium_client::fake::FakeClient;
-use elementium_platform::call_media::TrackKind;
+use photon_client::fake::FakeClient;
+use photon_platform::call_media::TrackKind;
 use photon_api::RoomId;
 use photon_api::calls::CallStatus as CallVmStatus;
 use photon_bevy::call::CallJoinRequested;

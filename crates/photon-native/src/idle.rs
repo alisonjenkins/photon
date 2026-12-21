@@ -8,7 +8,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use elementium_platform::{BoxAny, IdleWatch, ui_wake};
+use photon_platform::{BoxAny, IdleWatch, ui_wake};
 
 #[cfg(target_os = "linux")]
 mod wayland;
@@ -95,7 +95,7 @@ pub fn follow_after(watch: &dyn IdleWatch, after: Duration) -> Option<Idle> {
 #[cfg(all(test, feature = "fake"))]
 #[allow(clippy::panic, reason = "a test that panics is a failing test")]
 mod tests {
-    use elementium_platform::fake::FakeIdleWatch;
+    use photon_platform::fake::FakeIdleWatch;
 
     use super::*;
 

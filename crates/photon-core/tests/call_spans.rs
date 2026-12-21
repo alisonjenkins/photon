@@ -8,7 +8,7 @@
 
 mod support;
 
-use elementium_observability_test::LogCapture;
+use photon_observability_test::LogCapture;
 use photon_api::calls::CallApi;
 use photon_api::{RoomId, UserId, Volume};
 use photon_core::call::state::CallError;

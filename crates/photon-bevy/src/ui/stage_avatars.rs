@@ -256,7 +256,7 @@ fn show_in_a_call(
 #[cfg(test)]
 #[allow(clippy::indexing_slicing, reason = "tests index lists they just built")]
 mod tests {
-    use elementium_platform::call_media::TrackId;
+    use photon_platform::call_media::TrackId;
 
     use super::*;
     use crate::call::stage::StageSlot;

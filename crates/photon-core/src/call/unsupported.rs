@@ -8,7 +8,7 @@
 
 use photon_api::UserId;
 use photon_api::calls::{UnsupportedTrack, UnsupportedVm};
-use elementium_platform::call_media::{
+use photon_platform::call_media::{
     ParticipantId, TrackKind, UnsupportedMedia, UnsupportedReason,
 };
 

@@ -24,13 +24,13 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use elementium_matrixrtc::sfu_grant::SfuGrantProvider;
-use elementium_matrixrtc::to_device::{ReceivedToDevice, ToDevicePort};
-use elementium_platform::call_media::{
+use photon_matrixrtc::sfu_grant::SfuGrantProvider;
+use photon_matrixrtc::to_device::{ReceivedToDevice, ToDevicePort};
+use photon_platform::call_media::{
     CallMediaBackend, ParticipantId, SessionError, TrackKind, TransportStats,
 };
-use elementium_platform::devices::{AudioDevices, CameraBackend};
-use elementium_platform::{BoxFuture, MaybeSend};
+use photon_platform::devices::{AudioDevices, CameraBackend};
+use photon_platform::{BoxFuture, MaybeSend};
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt as _;
 use futures_util::future::{Either, select};

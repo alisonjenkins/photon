@@ -62,7 +62,7 @@ browser download. The same redaction test covers both.
 - No key material, tokens, SDP or signalling payload contents are logged. Key indices,
   counts, sizes and redacted URLs are fine (constitution IV).
 - Each field has a test asserting it is emitted (constitution II, through
-  `elementium-observability-test`).
+  `photon-observability-test`).
 - SC-005 is measured on the **far end**: the harness reads its own receiver's
   decoded-frame count and the PLIs it sent. Our `keyframe_requests_received` must agree
   with that count to within the window. A mismatch is itself a finding.

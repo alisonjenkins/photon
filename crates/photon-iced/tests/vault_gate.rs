@@ -6,7 +6,7 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
-use elementium_platform::BoxFuture;
+use photon_platform::BoxFuture;
 use photon_api::session::Password;
 use photon_api::vault::VaultError;
 use photon_core::passphrase::VaultPort;
@@ -70,14 +70,14 @@ impl VaultPort for FakeVault {
 }
 
 /// A client with a saved session whose rooms include General.
-fn saved_client() -> elementium_client::fake::FakeClient {
+fn saved_client() -> photon_client::fake::FakeClient {
     let client = client().with_room(room(GENERAL, "General"), Vec::new());
     let mut first = support::shell(client.clone());
     support::sign_in(&mut first);
     client
 }
 
-fn restoring(client: elementium_client::fake::FakeClient, vault: &FakeVault) -> Shell<FakeCore> {
+fn restoring(client: photon_client::fake::FakeClient, vault: &FakeVault) -> Shell<FakeCore> {
     let (core, signed_out) = Core::new(FakePort::new(client));
     let core = core.with_vault(Arc::new(vault.clone()));
     let (mut shell, task) = Shell::restoring(Arc::new(core), signed_out);

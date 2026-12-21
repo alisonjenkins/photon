@@ -5,7 +5,7 @@
 
 mod support;
 
-use elementium_platform::BoxFuture;
+use photon_platform::BoxFuture;
 use photon_api::session::{Password, PasswordSignIn, SessionApi, SessionFailure, SsoSignIn};
 use photon_core::Core;
 use photon_core::client_port::{AccountInfo, ClientPortError, SessionPort};

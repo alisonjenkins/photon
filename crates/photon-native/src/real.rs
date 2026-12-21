@@ -33,20 +33,20 @@
 
 use std::sync::Arc;
 
-use elementium_client::CallAccount;
-use elementium_matrixrtc::keys::{
+use photon_client::CallAccount;
+use photon_matrixrtc::keys::{
     CallKeyRing, DEFAULT_KEY_SWITCH_DELAY_MS, KeySource, OsKeySource,
 };
-use elementium_matrixrtc::sfu_grant::GrantRequest;
-use elementium_matrixrtc::sfu_grant::delegated::DelegatedGrant;
-use elementium_matrixrtc::sfu_grant::legacy::LegacyGrant;
-use elementium_matrixrtc::sfu_grant::select::SelectingGrant;
-use elementium_matrixrtc::transports;
-use elementium_platform::call_media::{FrameSlot, ParticipantId, TrackKind};
-use elementium_platform::capture::AudioFrameSink;
-use elementium_platform::{BoxFuture, Traced};
-use elementium_types::CorrelationId;
-use elementium_webrtc::LiveKitCallMedia;
+use photon_matrixrtc::sfu_grant::GrantRequest;
+use photon_matrixrtc::sfu_grant::delegated::DelegatedGrant;
+use photon_matrixrtc::sfu_grant::legacy::LegacyGrant;
+use photon_matrixrtc::sfu_grant::select::SelectingGrant;
+use photon_matrixrtc::transports;
+use photon_platform::call_media::{FrameSlot, ParticipantId, TrackKind};
+use photon_platform::capture::AudioFrameSink;
+use photon_platform::{BoxFuture, Traced};
+use photon_types::CorrelationId;
+use photon_webrtc::LiveKitCallMedia;
 use futures_channel::mpsc::UnboundedReceiver;
 
 use photon_core::call::controls::CallControlRequest;
@@ -66,8 +66,8 @@ use crate::screen;
 use crate::share::control::{AppShare, CallControls, ShareControlsExt};
 use crate::stream_share::{SpawnPump, StreamShares};
 use crate::voice::NativeVoiceBackends;
-use elementium_platform::VideoDecoderFactory;
-use elementium_platform::encoded_share::EncodedShareProvider;
+use photon_platform::VideoDecoderFactory;
+use photon_platform::encoded_share::EncodedShareProvider;
 
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
@@ -179,19 +179,19 @@ impl CallBuilder for RealCallBuilder {
 }
 
 type Grants = SelectingGrant<
-    DelegatedGrant<elementium_client::ClientHttp>,
-    LegacyGrant<elementium_client::ClientHttp>,
+    DelegatedGrant<photon_client::ClientHttp>,
+    LegacyGrant<photon_client::ClientHttp>,
 >;
 
 type Parts = CallParts<
     Traced<LiveKitCallMedia>,
     Grants,
-    HttpMembership<elementium_client::ClientHttp>,
+    HttpMembership<photon_client::ClientHttp>,
     Traced<CallAudio>,
     Traced<CallCamera>,
     AppShare,
-    SyncParticipants<elementium_client::CallMemberWatch>,
-    elementium_client::ClientToDevice,
+    SyncParticipants<photon_client::CallMemberWatch>,
+    photon_client::ClientToDevice,
 >;
 
 /// Everything one call runs on. Opens no device and no socket: the session and controls do that
@@ -266,7 +266,7 @@ fn assemble(
     };
     if synthetic_requested() {
         // First in the process wins; this runs before the room opens its output.
-        if !elementium_media::audio_playback::install_null_shared_sink() {
+        if !photon_media::audio_playback::install_null_shared_sink() {
             tracing::debug!("the shared audio output was already chosen by an earlier call");
         }
     }
@@ -307,7 +307,7 @@ fn assemble(
         // The fallback for a call that refuses H.264 decodes through the platform's decoder
         // factory, where the spec 010 sandbox plugs in, and re-encodes with the screen encoder.
         let decoders: Arc<dyn VideoDecoderFactory> = Arc::new(Traced::new(
-            elementium_codec::CodecFactory::new(),
+            photon_codec::CodecFactory::new(),
             id.clone(),
         ));
         controls = controls.with_stream_shares(

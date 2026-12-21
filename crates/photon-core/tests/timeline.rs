@@ -7,8 +7,8 @@ mod support;
 
 use std::cell::Cell;
 
-use elementium_client::fake::{FakeClient, Operation};
-use elementium_client::{ItemBody, ListDiff, TimelineItem};
+use photon_client::fake::{FakeClient, Operation};
+use photon_client::{ItemBody, ListDiff, TimelineItem};
 use photon_api::Millis;
 use photon_api::contract::timeline::{TimelineSubject, timeline_contract};
 use photon_api::rooms::RoomsApi;

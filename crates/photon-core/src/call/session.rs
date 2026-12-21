@@ -9,15 +9,15 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use elementium_matrixrtc::http::HttpPort;
-use elementium_matrixrtc::membership_send::{self, JoinParams, SendError};
-use elementium_matrixrtc::sfu_grant::{GrantRequest, SfuGrantProvider};
-use elementium_platform::call_media::{
+use photon_matrixrtc::http::HttpPort;
+use photon_matrixrtc::membership_send::{self, JoinParams, SendError};
+use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantProvider};
+use photon_platform::call_media::{
     CallMediaBackend, CallState as MediaCallState, FrameKey, FrameSlot, MediaSession, MediaWriter,
     ParticipantId, PublishSpec, SessionError, SfuGrant, TrackId, TrackKind, TransportStats,
 };
-use elementium_platform::{MaybeSend, MaybeSync};
-use elementium_types::CorrelationId;
+use photon_platform::{MaybeSend, MaybeSync};
+use photon_types::CorrelationId;
 use thiserror::Error;
 use tracing::Instrument as _;
 
@@ -97,7 +97,7 @@ impl SentJoin {
     }
 }
 
-/// [`MembershipPort`] over the homeserver HTTP port, using `elementium-matrixrtc`'s senders.
+/// [`MembershipPort`] over the homeserver HTTP port, using `photon-matrixrtc`'s senders.
 #[derive(Debug, Clone)]
 pub struct HttpMembership<P> {
     pub port: P,
@@ -465,10 +465,10 @@ where
     /// The tracks that arrived in a form this client cannot show since the last ask, each
     /// once; empty without a media session.
     #[must_use]
-    pub fn take_unsupported_media(&self) -> Vec<elementium_platform::call_media::UnsupportedMedia> {
+    pub fn take_unsupported_media(&self) -> Vec<photon_platform::call_media::UnsupportedMedia> {
         self.media
             .as_ref()
-            .map(elementium_platform::call_media::MediaSession::take_unsupported_media)
+            .map(photon_platform::call_media::MediaSession::take_unsupported_media)
             .unwrap_or_default()
     }
 

@@ -16,7 +16,7 @@ type. Rules that apply to every type:
 | Type | Wraps | Validation |
 | --- | --- | --- |
 | `RoomId`, `EventId`, `UserId`, `DeviceId` | `Arc<str>` | Parsed once from the SDK's typed ids in the core; constructors behind `implementor` so a GUI cannot invent one from a string |
-| `ParticipantId`, `TrackId` | existing `elementium-platform` ids | re-exported |
+| `ParticipantId`, `TrackId` | existing `photon-platform` ids | re-exported |
 | `DraftId` | enum: `Composer(RoomId)`, `SignInHomeserver`, `SignInUsername`, `SearchQuery`, `CreateRoomName` | |
 | `Volume` | `u8` 0..=100 | constructor clamps |
 | `Millis` | `u64` | |

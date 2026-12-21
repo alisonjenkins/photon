@@ -21,9 +21,9 @@ use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::device_picker::{DeviceChoice, DevicePicker};
 use photon_bevy::ui::focus::{FocusStop, OpenPanels, UiFocus};
-use elementium_client::fake::FakeClient;
-use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
-use elementium_types::{MediaDevice, MediaDeviceKind};
+use photon_client::fake::FakeClient;
+use photon_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_types::{MediaDevice, MediaDeviceKind};
 use photon_api::Frontend;
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::frontend::CallView;
@@ -64,7 +64,7 @@ fn device(id: &str, kind: MediaDeviceKind) -> MediaDevice {
 fn in_a_call() -> App {
     let client = FakeClient::new().with_account(USER, PASSWORD).with_room(
         RoomSummary {
-            powers: elementium_client::RoomPowers::default(),
+            powers: photon_client::RoomPowers::default(),
             call: Vec::new(),
             avatar: None,
             room_id: CALL_ROOM.to_owned(),

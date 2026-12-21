@@ -2,7 +2,7 @@
 //! summaries the port reports.
 #![allow(clippy::indexing_slicing)]
 
-use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
 use photon_api::RoomId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
 use photon_core::notifications::{INVITED, MENTIONED, NotificationWatch, ONE_MESSAGE, unread_line};
@@ -12,7 +12,7 @@ const RELEASES: &str = "!releases:example.org";
 
 fn joined(id: &str, notifications: u64, highlights: u64) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

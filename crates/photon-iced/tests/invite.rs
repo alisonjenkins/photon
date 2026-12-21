@@ -3,8 +3,8 @@
 
 mod support;
 
-use elementium_client::Membership;
-use elementium_client::fake::FakeClient;
+use photon_client::Membership;
+use photon_client::fake::FakeClient;
 use photon_api::RoomId;
 use photon_iced::shell::Message;
 use support::keyboard::{Key, Keyboard};
@@ -126,7 +126,7 @@ fn shift_tab_walks_the_card_backwards() {
 fn a_failed_answer_shows_why_and_keeps_the_card() {
     let client = invited_to_party();
     client.fail_next(
-        elementium_client::fake::Operation::AcceptInvite,
+        photon_client::fake::Operation::AcceptInvite,
         "the homeserver said no",
     );
     let mut shell = shell(client);

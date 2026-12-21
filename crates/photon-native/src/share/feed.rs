@@ -6,12 +6,12 @@
 //! share holds whichever feed it has as a [`ShareFeed`], so adding a kind of source is a new
 //! implementation here, not a branch in the share.
 
-use elementium_platform::{BoxFuture, CaptureHandle};
+use photon_platform::{BoxFuture, CaptureHandle};
 
 use super::publish::{ShareEnd, ShareStopError};
 
 /// One share's source of video, from the moment it is published until it stops.
-pub trait ShareFeed: elementium_platform::MaybeSend + std::fmt::Debug {
+pub trait ShareFeed: photon_platform::MaybeSend + std::fmt::Debug {
     /// Which kind of feed, for spans and the diagnostics overlay.
     fn label(&self) -> &'static str;
 
@@ -62,7 +62,7 @@ impl ShareFeed for CapturedFeed {
 
 #[cfg(test)]
 mod tests {
-    use elementium_platform::{CaptureEnd, CaptureHandle, CaptureStopError};
+    use photon_platform::{CaptureEnd, CaptureHandle, CaptureStopError};
 
     use super::{CapturedFeed, ShareFeed};
     use crate::share::publish::{ShareEnd, ShareStopError};

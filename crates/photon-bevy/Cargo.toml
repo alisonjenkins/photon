@@ -46,10 +46,10 @@ bevy = { version = "=0.20.1", default-features = false, features = [
     "tonemapping_luts",
     "zstd_rust",
 ] }
-elementium-client = { path = "../elementium-client" }
-elementium-matrixrtc = { workspace = true }
-elementium-platform = { workspace = true }
-elementium-types = { workspace = true }
+photon-client = { path = "../photon-client" }
+photon-matrixrtc = { workspace = true }
+photon-platform = { workspace = true }
+photon-types = { workspace = true }
 # The contracts; views reach the core through these.
 photon-api = { workspace = true }
 # The headless core: the executor and the client port live there (spec 016). Only a GUI binary
@@ -82,8 +82,8 @@ tempfile = "3"
 # The action-coverage suite (tests/action_coverage.rs).
 photon-api = { workspace = true, features = ["contract-tests"] }
 log = "0.4"
-elementium-codec = { workspace = true }
-elementium-observability-test = { workspace = true }
+photon-codec = { workspace = true }
+photon-observability-test = { workspace = true }
 # R1 criterion 4: the headset spike. The released bevy_mod_openxr 0.6.0 requires Bevy 0.19, so
 # this is PR #212 (Bevy 0.20, openxr 0.22) at its head commit, unreviewed and unreleased.
 # Dev-only: no shipped crate depends on it. T016 decides what the real build pins.
@@ -93,7 +93,7 @@ bevy_mod_xr = { git = "https://github.com/MaximilianHausen/bevy_oxr", rev = "e33
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Says when Wi-Fi or a VPN changes the host's network, so sync and calls reconnect at once.
-elementium-network = { workspace = true }
+photon-network = { workspace = true }
 # The async bridge (src/runtime.rs) owns a tokio runtime; wasm uses the event loop instead.
 tokio = { workspace = true }
 # The log file is native only; the browser build logs to the console (R13).
@@ -113,14 +113,14 @@ bevy = { version = "=0.20.1", default-features = false, features = ["system_font
 # The only platform back-ends that exist today. `platform.rs` builds them; other targets get
 # none until their back-end is written. Only this table names the back-end crates.
 [target.'cfg(target_os = "linux")'.dependencies]
-elementium-codec = { workspace = true }
+photon-codec = { workspace = true }
 # The DMA-BUF import shared with photon-iced (specs 011 and 017).
 photon-gpu-import = { workspace = true }
-elementium-keyring = { workspace = true }
-elementium-media = { workspace = true }
-elementium-screen = { workspace = true }
+photon-keyring = { workspace = true }
+photon-media = { workspace = true }
+photon-screen = { workspace = true }
 # `whip-ingest`: the loopback endpoint OBS streams to (spec 012).
-elementium-webrtc = { workspace = true, features = ["whip-ingest"] }
+photon-webrtc = { workspace = true, features = ["whip-ingest"] }
 
 # The browser build renders through WebGPU only, with no WebGL2 fallback (R1 criterion 3).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -129,7 +129,7 @@ photon-web = { workspace = true }
 wasm-bindgen-futures = "0.4"
 bevy = { version = "=0.20.1", default-features = false, features = ["webgpu"] }
 # The browser's secret store (IndexedDB sealed under a passphrase); `platform.rs` wires it in.
-elementium-web = { path = "../elementium-web" }
+photon-browser = { path = "../photon-browser" }
 # `localStorage` keeps the signed-in account's metadata between page loads. The Clipboard API
 # reads a pasted picture (ui/paste.rs).
 web-sys = { version = "0.3.107", features = ["Blob", "Clipboard", "ClipboardItem", "Navigator", "Storage", "Window"] }
@@ -149,9 +149,9 @@ dev = ["bevy/dynamic_linking"]
 # Dev loop only: lets `dx serve --hot-patch` (`just dev-hot`) patch edited systems into the
 # running app. Never in release, wasm or aarch64 builds.
 hot = ["bevy/hotpatching"]
-# The in-memory client stand-in (`elementium-client`'s `fake`) and the app-side port over it,
+# The in-memory client stand-in (`photon-client`'s `fake`) and the app-side port over it,
 # for headless UI tests. Never on by default, so none of it ships in a release.
-fake = ["elementium-client/fake", "elementium-platform/fake", "photon-core/fake", "photon-native/fake"]
+fake = ["photon-client/fake", "photon-platform/fake", "photon-core/fake", "photon-native/fake"]
 # The headset build (Steam Frame and other OpenXR devices). Turns back on the parts of Bevy
 # the desktop build leaves out but a headset needs: gizmos (bevy_oxr draws with them), glTF
 # and animation for controller and hand models, and gamepads.

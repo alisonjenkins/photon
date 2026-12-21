@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
 use photon_api::RoomId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
 

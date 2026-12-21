@@ -5,7 +5,7 @@
 
 mod support;
 
-use elementium_client::fake::FakeClient;
+use photon_client::fake::FakeClient;
 use photon_core::FakePort;
 use photon_core::client_port::{Password, PasswordSignIn, RoomsPort, SessionPort, SsoSignIn};
 use support::{block_on, room_summary};

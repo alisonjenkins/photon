@@ -11,11 +11,11 @@
 ## Per-crate validation (run after each crate's remediation, per FR-007)
 
 ```bash
-nix develop --command bash -c 'cargo clippy -p elementium-codec --all-targets'
-nix develop --command bash -c 'cargo test -p elementium-codec'
+nix develop --command bash -c 'cargo clippy -p photon-codec --all-targets'
+nix develop --command bash -c 'cargo test -p photon-codec'
 ```
 
-Repeat for `elementium-media`, `elementium-e2ee`, `elementium-keyring`, `elementium-screen` in
+Repeat for `photon-media`, `photon-e2ee`, `photon-keyring`, `photon-screen` in
 that priority order. Expected: exit code 0, zero errors, all tests pass (SC-001, SC-002).
 
 ## Final full-workspace validation (User Story 3 / FR-003)
@@ -26,7 +26,7 @@ nix develop --command bash -c 'cargo test --workspace'
 ```
 
 Expected: both exit 0. This also re-checks the 3 crates with a 0-error baseline
-(`src-tauri`, `elementium-types`, `elementium-webrtc`) haven't regressed.
+(`src-tauri`, `photon-types`, `photon-webrtc`) haven't regressed.
 
 ## Checking for suppression instead of fixes (SC-003)
 

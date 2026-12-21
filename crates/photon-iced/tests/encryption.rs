@@ -4,7 +4,7 @@
 
 mod support;
 
-use elementium_client::{BackupStatus, EncryptionStatus, OlderHistory, RecoveryStatus};
+use photon_client::{BackupStatus, EncryptionStatus, OlderHistory, RecoveryStatus};
 use photon_api::encryption::{
     EncryptionVm, RecoveryVm, VerificationCommand, VerificationSession, VerificationState,
     VerificationVm,

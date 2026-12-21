@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use photon_bevy::client_bridge::{ClientBridgePlugin, ClientHandle};
 use photon_bevy::client_port::FakePort;
 use photon_bevy::runtime::RuntimePlugin;
-use elementium_client::fake::FakeClient;
+use photon_client::fake::FakeClient;
 
 fn app() -> App {
     let mut app = App::new();

@@ -15,7 +15,7 @@ pub mod zoom;
 
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
-use elementium_client::Media;
+use photon_client::Media;
 use photon_api::media::PictureSize;
 
 use crate::call::zoom::ZOOM_STEP;

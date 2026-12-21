@@ -110,7 +110,7 @@ expected to be reachable — see the open question in research R4.
 
 ## CaptureSource *(existing, unchanged shape)*
 
-`{ id, name, kind: monitor | window }`. Already defined in `elementium-types` and already
+`{ id, name, kind: monitor | window }`. Already defined in `photon-types` and already
 crossing to the frontend. On Wayland this list is deliberately empty — the portal is the
 picker — and the frontend must treat empty as "ask the portal", not as "no sources".
 That distinction is currently made by accident rather than explicitly.
