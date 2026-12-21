@@ -107,6 +107,8 @@ pub struct Stage {
     zooms: HashMap<FrameTarget, ShareZoom>,
     /// Behind a cell because drawing remembers who spoke last.
     last_speaker: RefCell<Option<Slot>>,
+    /// This device's own camera preview, drawn mirrored.
+    own_camera: Option<FrameTarget>,
 }
 
 impl Stage {
@@ -197,6 +199,17 @@ impl Stage {
             look: self.look,
             ..Self::default()
         };
+    }
+
+    /// The tile of this device's own camera preview, which is drawn flipped like a mirror.
+    pub fn set_own_camera(&mut self, own_camera: Option<FrameTarget>) {
+        self.own_camera = own_camera;
+    }
+
+    /// Whether `target` is drawn flipped left to right: only this device's own camera.
+    #[must_use]
+    pub fn mirrored(&self, target: &FrameTarget) -> bool {
+        self.own_camera.as_ref() == Some(target)
     }
 
     /// How a speaking person's tile shows it.
@@ -379,7 +392,8 @@ impl Stage {
         let picture: Option<Element<'a, StageMsg>> = match slot {
             Slot::Video(target) if windows.is_popped(target) => Some(popped_out()),
             Slot::Video(target) => frames.picture(target).map(|picture| {
-                let video = VideoTile::new(target.clone(), picture.clone(), frames.gpu().clone());
+                let video = VideoTile::new(target.clone(), picture.clone(), frames.gpu().clone())
+                    .mirrored(self.mirrored(target));
                 if target.track == VideoTrack::Screen {
                     let zoomed = ZoomableTile::new(
                         video,
@@ -479,6 +493,22 @@ mod tests {
 
     fn user(name: &str) -> UserId {
         UserId::new(format!("@{name}:example.org"))
+    }
+
+    #[test]
+    fn only_the_own_camera_is_mirrored() {
+        let camera = |name: &str| FrameTarget {
+            user: user(name),
+            device: DeviceId::new("D"),
+            track: VideoTrack::Camera,
+        };
+        let mut stage = Stage::default();
+        assert!(!stage.mirrored(&camera("me")));
+        stage.set_own_camera(Some(camera("me")));
+        assert!(stage.mirrored(&camera("me")));
+        assert!(!stage.mirrored(&camera("you")));
+        stage.set_own_camera(None);
+        assert!(!stage.mirrored(&camera("me")));
     }
 
     fn person(name: &str, speaking: bool) -> ParticipantRow {

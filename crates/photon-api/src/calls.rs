@@ -9,7 +9,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::frames::FrameSink;
+use crate::frames::{FrameSink, FrameTarget};
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm};
 use crate::{Millis, Observable, RoomId, UserId, Volume};
@@ -227,6 +227,9 @@ pub struct CallVm {
     pub obs_endpoint: Option<ObsEndpointVm>,
     /// The screens other people share now, sorted by user.
     pub remote_shares: Arc<[RemoteShareVm]>,
+    /// The tile this device's own camera preview is shown on, while it sends one. GUIs draw
+    /// it flipped left to right, like a mirror; the people in the call see it unflipped.
+    pub own_camera: Option<FrameTarget>,
 }
 
 impl CallVm {

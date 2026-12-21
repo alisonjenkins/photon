@@ -37,6 +37,7 @@ impl CallView for CallArea {
         if call.status == CallStatus::Idle {
             self.stage.reset();
         }
+        self.stage.set_own_camera(call.own_camera.clone());
     }
 
     fn frames(&mut self) -> &mut impl FrameSink {

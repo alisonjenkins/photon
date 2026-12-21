@@ -15,6 +15,7 @@ use std::sync::Arc;
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::{Rectangle, Size, mouse, wgpu};
 use photon_api::frames::FrameTarget;
+use photon_api::share_zoom::Point;
 use photon_api::share_zoom::View;
 
 use crate::gpu::GpuSlot;
@@ -58,6 +59,7 @@ pub struct VideoTile {
     target: FrameTarget,
     picture: Arc<Picture>,
     gpu: GpuSlot,
+    mirrored: bool,
 }
 
 impl VideoTile {
@@ -68,20 +70,40 @@ impl VideoTile {
             target,
             picture,
             gpu,
+            mirrored: false,
         }
     }
+
+    /// Draws the picture flipped left to right when `mirrored`, as a camera preview of
+    /// oneself is shown.
+    #[must_use]
+    pub const fn mirrored(mut self, mirrored: bool) -> Self {
+        self.mirrored = mirrored;
+        self
+    }
 }
+
+/// The whole picture, flipped left to right: its left edge drawn on the tile's right.
+pub const MIRRORED: View = View {
+    min: Point::new(1.0, 0.0),
+    max: Point::new(0.0, 1.0),
+};
 
 impl<Message> shader::Program<Message> for VideoTile {
     type State = ();
     type Primitive = TilePrimitive;
 
     fn draw(&self, (): &(), _: mouse::Cursor, _: Rectangle) -> TilePrimitive {
-        TilePrimitive::new(
+        let primitive = TilePrimitive::new(
             self.target.clone(),
             Arc::clone(&self.picture),
             self.gpu.clone(),
-        )
+        );
+        if self.mirrored {
+            primitive.with_view(MIRRORED)
+        } else {
+            primitive
+        }
     }
 }
 
@@ -522,5 +544,29 @@ impl Textures {
             );
         }
         self.generation = Some(picture.generation);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The view's left, top, width and height as the shader reads them.
+    fn view_words(bytes: &[u8; 32]) -> Vec<f32> {
+        bytes
+            .chunks_exact(4)
+            .skip(4)
+            .filter_map(|word| word.try_into().ok())
+            .map(f32::from_le_bytes)
+            .collect()
+    }
+
+    #[test]
+    fn a_mirrored_tile_samples_from_the_right_edge_leftwards() {
+        let mirrored = uniform([1.0, 1.0], MIRRORED, PictureFormat::Rgba, false);
+        // The view's left is the picture's right edge, and its width runs backwards.
+        assert_eq!(view_words(&mirrored), [1.0, 0.0, -1.0, 1.0]);
+        let whole = uniform([1.0, 1.0], View::WHOLE, PictureFormat::Rgba, false);
+        assert_eq!(view_words(&whole), [0.0, 0.0, 1.0, 1.0]);
     }
 }
