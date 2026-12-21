@@ -30,7 +30,11 @@ pub fn focusable_button<'a, Message: Clone + 'a>(
         clippy::disallowed_methods,
         reason = "the one place a raw iced button is built, inside its focus wrapper"
     )]
-    let button = button(content._boxed()).on_press(message.clone());
+    // Quiet glass by default: iced's own default is a solid primary slab. A button that
+    // should draw the eye asks for `look::primary` itself.
+    let button = button(content._boxed())
+        .on_press(message.clone())
+        .style(crate::look::secondary);
     Ring {
         content: button,
         message,

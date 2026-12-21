@@ -138,6 +138,18 @@ pub fn row(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     }
 }
 
+/// A highlighted row in a picker or a list: [`row`] while selected.
+#[must_use]
+pub fn selected_row(theme: &Theme, status: button::Status) -> button::Style {
+    row(true)(theme, status)
+}
+
+/// A row in a picker or a list that is not highlighted: [`row`] while not selected.
+#[must_use]
+pub fn plain_row(theme: &Theme, status: button::Status) -> button::Style {
+    row(false)(theme, status)
+}
+
 /// A quiet control: a faint frost, brighter under the pointer.
 #[must_use]
 pub fn secondary(_theme: &Theme, status: button::Status) -> button::Style {

@@ -9,7 +9,7 @@
 use iced::Widget as _;
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, image, responsive, row, scrollable, text};
+use iced::widget::{column, container, image, responsive, row, scrollable, text};
 use iced::{Element, Fill, Size};
 use photon_api::media::{MediaKey, PictureSize};
 use photon_api::strings::MessageId;
@@ -199,14 +199,14 @@ impl ViewerArea {
             if self.neighbour(step).is_some() {
                 bar = bar.push(
                     focusable_button(text(label), say(ViewerMsg::Step(step)))
-                        .style(button::secondary)
+                        .style(crate::look::secondary)
                         .boxed(),
                 );
             }
         }
         let control = |label: &str, message: ViewerMsg| {
             focusable_button(text(label.to_owned()), say(message))
-                .style(button::secondary)
+                .style(crate::look::secondary)
                 .boxed()
         };
         bar = bar

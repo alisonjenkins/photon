@@ -340,14 +340,14 @@ fn a_caret_before_anyone_signs_in_does_nothing() {
 }
 
 #[test]
-fn the_highlighted_row_is_primary_and_the_rest_secondary() {
-    use iced::widget::button::{self, Status};
-    let theme = iced::Theme::Light;
-    let primary = button::primary(&theme, Status::Active);
-    let secondary = button::secondary(&theme, Status::Active);
-    assert_ne!(primary, secondary);
-    assert_eq!(row_style(true)(&theme, Status::Active), primary);
-    assert_eq!(row_style(false)(&theme, Status::Active), secondary);
+fn the_highlighted_row_is_lit_and_the_rest_plain() {
+    use iced::widget::button::Status;
+    let theme = photon_iced::look::theme();
+    let lit = photon_iced::look::selected_row(&theme, Status::Active);
+    let plain = photon_iced::look::plain_row(&theme, Status::Active);
+    assert_ne!(lit, plain);
+    assert_eq!(row_style(true)(&theme, Status::Active), lit);
+    assert_eq!(row_style(false)(&theme, Status::Active), plain);
 }
 
 #[test]

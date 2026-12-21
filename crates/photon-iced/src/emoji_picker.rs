@@ -177,7 +177,7 @@ impl EmojiPickerArea {
             .push(scrollable(grid).height(280).boxed())
             .push(
                 focusable_button(text(CLOSE), Message::EmojiPicker(EmojiPickerMsg::Close))
-                    .style(button::secondary)
+                    .style(crate::look::secondary)
                     .boxed(),
             );
         Some(
@@ -233,7 +233,7 @@ fn tabs<'a>(open: EmojiSection) -> Row<Element<'a, Message>> {
         .iter()
         .fold(Row::new().spacing(2), |tabs, &tab| {
             let style = if tab == open {
-                button::primary
+                crate::look::selected_row
             } else {
                 button::text
             };
