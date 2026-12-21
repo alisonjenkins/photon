@@ -59,7 +59,7 @@ impl MicVoice {
 
 struct Control {
     voice: MicVoice,
-    backends: Arc<dyn VoiceBackends>,
+    backends: Arc<dyn VoiceBackends + Send + Sync>,
 }
 
 /// The voice settings one call's microphone follows. Shared by the call and its worker.
@@ -105,7 +105,7 @@ impl VoiceControl {
     }
 
     /// Make stages with `backends` from the next frame; the stages running now are dropped.
-    pub fn set_backends(&self, backends: Arc<dyn VoiceBackends>) {
+    pub fn set_backends(&self, backends: Arc<dyn VoiceBackends + Send + Sync>) {
         self.state
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -126,7 +126,7 @@ impl VoiceControl {
         self.version.load(Ordering::Acquire)
     }
 
-    fn current(&self) -> (MicVoice, Arc<dyn VoiceBackends>) {
+    fn current(&self) -> (MicVoice, Arc<dyn VoiceBackends + Send + Sync>) {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         (state.voice, Arc::clone(&state.backends))
     }
@@ -138,7 +138,7 @@ pub struct VoiceProcessor {
     /// The control's version the chains were set for; `None` before the first frame.
     seen: Option<u64>,
     voice: MicVoice,
-    backends: Arc<dyn VoiceBackends>,
+    backends: Arc<dyn VoiceBackends + Send + Sync>,
     chains: Vec<VoiceChain>,
     /// One channel's samples, reused between frames.
     side: Vec<f32>,
@@ -197,7 +197,8 @@ impl VoiceProcessor {
     pub fn process(&mut self, interleaved: &mut [f32], channels: u16) {
         let channels = usize::from(channels.max(1));
         while self.chains.len() < channels {
-            let mut chain = VoiceChain::new(Arc::clone(&self.backends));
+            let backends: Arc<dyn VoiceBackends + Send + Sync> = Arc::clone(&self.backends);
+            let mut chain = VoiceChain::new(backends);
             chain.configure(&self.voice.stages);
             self.chains.push(chain);
         }
@@ -334,7 +335,7 @@ mod tests {
     fn each_channel_of_a_stereo_frame_runs_through_its_own_chain() {
         let control = Arc::new(VoiceControl::default());
         let backends = lift(0.5);
-        let shared: Arc<dyn VoiceBackends> = Arc::<Lift>::clone(&backends);
+        let shared: Arc<dyn VoiceBackends + Send + Sync> = Arc::<Lift>::clone(&backends);
         control.set_backends(shared);
         control.set(only_high_pass());
         let mut processor = VoiceProcessor::new(Arc::clone(&control));
