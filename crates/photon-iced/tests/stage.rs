@@ -43,7 +43,9 @@ fn click(area: &CallArea, label: &str) -> Vec<Message> {
 }
 
 fn shows(area: &CallArea, text: &str) -> bool {
-    simulator(area.view(&photon_iced::tile_chrome::Faces::default())).find(text).is_ok()
+    simulator(area.view(&photon_iced::tile_chrome::Faces::default()))
+        .find(text)
+        .is_ok()
 }
 
 fn alice() -> UserId {

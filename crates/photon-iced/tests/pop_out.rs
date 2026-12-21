@@ -58,7 +58,9 @@ fn area(tracks: &[VideoTrack]) -> CallArea {
 }
 
 fn shows(area: &CallArea, text: &str) -> bool {
-    simulator(area.view(&photon_iced::tile_chrome::Faces::default())).find(text).is_ok()
+    simulator(area.view(&photon_iced::tile_chrome::Faces::default()))
+        .find(text)
+        .is_ok()
 }
 
 fn id_of(area: &CallArea) -> window::Id {

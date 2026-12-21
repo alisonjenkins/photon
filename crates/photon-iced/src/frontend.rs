@@ -617,9 +617,82 @@ impl Frontend for IcedFrontend {
 
 #[cfg(test)]
 mod tests {
+    use photon_api::calls::{CallStatus, CallVm, ParticipantRow};
     use photon_api::frontend::Reason;
+    use photon_api::rooms::{CallPerson, RoomRow, RoomsVm};
+    use photon_api::strings::MessageId;
 
     use super::*;
+
+    struct Words;
+
+    impl StringsApi for Words {
+        fn text(_: MessageId) -> &'static str {
+            "?"
+        }
+    }
+
+    fn person(name: &str, avatar: Option<&str>) -> CallPerson {
+        CallPerson {
+            user: photon_api::UserId::new(format!("@{name}:example.org")),
+            name: name.into(),
+            avatar: avatar.map(Arc::from),
+        }
+    }
+
+    /// A GUI in a call with Ana, whose room lists her (with her picture) and Bo (in the
+    /// room's call but not in this one, also with a picture).
+    fn in_a_call() -> IcedFrontend {
+        let mut gui = IcedFrontend::new::<Words>();
+        let room = RoomRow {
+            call: Arc::from([
+                person("ana", Some("mxc://example.org/ana")),
+                person("bo", Some("mxc://example.org/bo")),
+                person("cy", None),
+            ]),
+            ..RoomRow::new(RoomId::new("!a:example.org"), "Standup")
+        };
+        gui.room_list.show_rooms(&[room], &RoomsVm::default());
+        gui.call.show_call(&CallVm {
+            status: CallStatus::Connected,
+            participants: ["ana", "cy"]
+                .iter()
+                .map(|name| ParticipantRow {
+                    user: photon_api::UserId::new(format!("@{name}:example.org")),
+                    speaking: false,
+                    microphone_muted: false,
+                })
+                .collect(),
+            ..CallVm::default()
+        });
+        gui
+    }
+
+    #[test]
+    fn the_window_wants_the_picture_of_each_person_in_the_call() {
+        let gui = in_a_call();
+        assert_eq!(
+            gui.wanted_pictures(),
+            [(MediaKey::new("mxc://example.org/ana"), PictureSize::Avatar)],
+            "Bo is not in this call and Cy has no picture"
+        );
+    }
+
+    #[test]
+    fn a_callers_card_shows_their_loaded_picture() {
+        let mut gui = in_a_call();
+        assert!(gui.call_faces().is_empty(), "nothing has loaded");
+        gui.pictures
+            .hold_ready("mxc://example.org/ana", PictureSize::Avatar);
+        gui.pictures
+            .hold_ready("mxc://example.org/bo", PictureSize::Avatar);
+        let faces = gui.call_faces();
+        assert_eq!(faces.len(), 1, "only Ana is in this call with a picture");
+        assert!(matches!(
+            faces.get(&photon_api::UserId::new("@ana:example.org")),
+            Some(crate::media::Shown::Ready { .. })
+        ));
+    }
 
     #[test]
     fn iced_maps_what_it_draws_and_declines_the_rest_as_not_yet_built() {

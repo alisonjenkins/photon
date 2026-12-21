@@ -505,7 +505,9 @@ fn a_zoom_key_in_the_call_area_zooms_the_watched_screen() {
 
     area.zoom_key(ZoomMsg::In);
     assert!(
-        simulator(area.view(&photon_iced::tile_chrome::Faces::default())).find(zoomed.clone()).is_ok(),
+        simulator(area.view(&photon_iced::tile_chrome::Faces::default()))
+            .find(zoomed.clone())
+            .is_ok(),
         "the bar does not read {zoomed} after a zoom key"
     );
 }

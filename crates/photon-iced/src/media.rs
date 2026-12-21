@@ -133,10 +133,16 @@ pub fn round_picture<'a, M: 'a>(
             .width(size)
             .height(size)
             .content_fit(iced::ContentFit::Cover)
-            .border_radius(size / 2.0)
+            .border_radius(disc_radius(size))
             .boxed(),
         _ => fallback,
     }
+}
+
+/// The corner radius that makes a square `size` across a disc.
+#[must_use]
+pub fn disc_radius(size: f32) -> f32 {
+    size / 2.0
 }
 
 /// An iced image of `picture` that shares the core's pixels: no copy.
@@ -181,5 +187,16 @@ impl Pictures {
                 shown,
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::disc_radius;
+
+    #[test]
+    fn a_disc_is_rounded_by_half_its_size() {
+        assert!((disc_radius(24.0) - 12.0).abs() < f32::EPSILON);
+        assert!((disc_radius(72.0) - 36.0).abs() < f32::EPSILON);
     }
 }
