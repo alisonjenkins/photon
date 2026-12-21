@@ -17,6 +17,8 @@ const CHECKSUM_LEN: usize = 32;
 const MAGIC: &[u8; 4] = b"ELSS";
 const FORMAT_VERSION: u8 = 1;
 /// What the verifier seals. Opening it proves the passphrase without touching a real secret.
+/// Keeps the product's old name: every browser store already sealed it, so a new value would
+/// lock existing stores out.
 const VERIFIER_PLAINTEXT: &[u8] = b"elementium-secret-store-verifier";
 const VERIFIER_AAD: &[u8] = b"verifier";
 const VALUE_AAD_PREFIX: &[u8] = b"value:";

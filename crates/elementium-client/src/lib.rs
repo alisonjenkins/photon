@@ -26,6 +26,7 @@ pub mod fake;
 mod http;
 mod invites;
 mod key_backfill;
+mod legacy_keys;
 mod media;
 mod mentions;
 mod permalink;
