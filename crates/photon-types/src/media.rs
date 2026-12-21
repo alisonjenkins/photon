@@ -270,6 +270,12 @@ impl I420Frame {
         self.timestamp_us
     }
 
+    /// Say when this picture was taken, in microseconds on its source's clock. For a picture
+    /// a decoder or converter made without one.
+    pub const fn set_timestamp_us(&mut self, timestamp_us: u64) {
+        self.timestamp_us = timestamp_us;
+    }
+
     /// Bytes per row of the Y plane, which may exceed the width.
     #[must_use]
     pub const fn y_stride(&self) -> usize {

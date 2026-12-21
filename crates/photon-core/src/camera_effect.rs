@@ -9,12 +9,13 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
+use photon_api::camera_effects::{BlurStrength, CameraEffect, Rgb};
 use photon_platform::camera_effect::{
     Backdrop, CameraEffectBackends, FrameEffect, NoCameraEffects,
 };
 use photon_types::I420Frame;
-use photon_api::camera_effects::{BlurStrength, CameraEffect, Rgb};
 
 use crate::call::controls::error_chain;
 
@@ -124,6 +125,8 @@ pub struct CameraEffectRunner {
     /// The control's version the effect was made for; `None` before the first picture.
     seen: Option<u64>,
     effect: Option<Box<dyn FrameEffect>>,
+    /// When this worker first ran an effect: the clock for pictures that carry no time.
+    started: Option<Instant>,
 }
 
 impl std::fmt::Debug for CameraEffectRunner {
@@ -142,6 +145,7 @@ impl CameraEffectRunner {
             control,
             seen: None,
             effect: None,
+            started: None,
         }
     }
 
@@ -167,12 +171,22 @@ impl CameraEffectRunner {
         self.effect.is_some()
     }
 
-    /// Run the effect on `frame`, in place. One that fails is dropped until the choice
-    /// changes, and `frame` goes on as it was.
-    pub fn apply(&mut self, frame: &mut I420Frame) {
+    /// Run the effect on `frame`, which reached the worker at `now`, in place. One that fails
+    /// is dropped until the choice changes, and `frame` goes on as it was.
+    ///
+    /// A picture decoded or converted on the way here carries no time (0). It is given the
+    /// time since this worker's first picture, so the effect can tell pictures apart: with
+    /// every picture at 0 the effect read them all as one moment and never looked for the
+    /// person again after the first (seen 2026-12-21: the mask stayed where it started).
+    pub fn apply(&mut self, frame: &mut I420Frame, now: Instant) {
         let Some(effect) = self.effect.as_mut() else {
             return;
         };
+        if frame.timestamp_us() == 0 {
+            let started = *self.started.get_or_insert(now);
+            let since = now.saturating_duration_since(started).as_micros();
+            frame.set_timestamp_us(u64::try_from(since).unwrap_or(u64::MAX));
+        }
         if let Err(error) = effect.apply(frame) {
             tracing::warn!(
                 error = %error_chain(&error),
@@ -193,12 +207,13 @@ impl CameraEffectRunner {
 mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
 
+    use photon_api::camera_effects::{BackgroundId, BlurStrength, CameraEffect, Rgb};
     use photon_platform::camera_effect::{
         Backdrop, CameraEffectBackends, EffectError, FrameEffect,
     };
     use photon_types::I420Frame;
-    use photon_api::camera_effects::{BackgroundId, BlurStrength, CameraEffect, Rgb};
 
     use super::{CameraEffectControl, CameraEffectRunner, backdrop_for};
 
@@ -285,13 +300,32 @@ mod tests {
         assert_eq!(backdrop_for(&picture), None);
     }
 
+    /// Decoded camera pictures carry no time; the runner gives them the worker's, so the
+    /// effect sees them as moments apart. A picture with its own time keeps it.
+    #[test]
+    fn a_picture_with_no_time_is_given_the_workers_clock() {
+        let (control, _) = painted(None);
+        let mut runner = CameraEffectRunner::new(Arc::clone(&control));
+        control.set(Some(Backdrop::Blur { strong: false }));
+        assert!(runner.refresh());
+        let start = Instant::now();
+        let mut first = frame();
+        runner.apply(&mut first, start);
+        let mut later = frame();
+        runner.apply(&mut later, start + Duration::from_millis(100));
+        assert_eq!((first.timestamp_us(), later.timestamp_us()), (0, 100_000));
+        let mut timed = I420Frame::from_planes(2, 2, &[50; 4], &[128], &[128], 7).expect("valid");
+        runner.apply(&mut timed, start + Duration::from_millis(200));
+        assert_eq!(timed.timestamp_us(), 7);
+    }
+
     #[test]
     fn with_no_backdrop_nothing_runs_and_the_picture_is_untouched() {
         let (control, made) = painted(None);
         let mut runner = CameraEffectRunner::new(control);
         assert!(!runner.refresh());
         let mut picture = frame();
-        runner.apply(&mut picture);
+        runner.apply(&mut picture, Instant::now());
         assert_eq!(luma(&picture), 50);
         assert_eq!(made.load(Ordering::Relaxed), 0);
     }
@@ -308,14 +342,14 @@ mod tests {
         for _ in 0..3 {
             assert!(runner.refresh());
             let mut picture = frame();
-            runner.apply(&mut picture);
+            runner.apply(&mut picture, Instant::now());
             assert_eq!(luma(&picture), 7);
         }
         assert_eq!(made.load(Ordering::Relaxed), 1);
         control.set(Some(Backdrop::Blur { strong: true }));
         assert!(runner.refresh());
         let mut picture = frame();
-        runner.apply(&mut picture);
+        runner.apply(&mut picture, Instant::now());
         assert_eq!(luma(&picture), 2);
         control.set(None);
         assert!(!runner.refresh());
@@ -327,9 +361,9 @@ mod tests {
         let mut runner = CameraEffectRunner::new(Arc::clone(&control));
         control.set(Some(Backdrop::Blur { strong: false }));
         assert!(runner.refresh());
-        runner.apply(&mut frame());
+        runner.apply(&mut frame(), Instant::now());
         let mut failed = frame();
-        runner.apply(&mut failed);
+        runner.apply(&mut failed, Instant::now());
         assert_eq!(luma(&failed), 50, "sent as it was");
         assert!(!runner.refresh(), "dropped");
         control.set(Some(Backdrop::Blur { strong: true }));
