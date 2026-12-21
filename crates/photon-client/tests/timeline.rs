@@ -525,6 +525,54 @@ async fn a_received_mention_reaches_the_timeline_as_spans_of_the_body() {
 }
 
 #[tokio::test]
+async fn a_mention_written_as_a_markdown_link_reads_as_the_name() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:example.org");
+    let f = EventFactory::new()
+        .room(room_id)
+        .sender(user_id!("@alice:example.org"));
+    let room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id).add_timeline_event(
+                f.text_html(
+                    "[@bob:example.org](https://matrix.to/#/@bob:example.org) hi",
+                    "<a href=\"https://matrix.to/#/@bob:example.org\">@bob:example.org</a> hi",
+                )
+                .event_id(event_id!("$1")),
+            ),
+        )
+        .await;
+    let mut handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let mut items: Vec<TimelineItem> = Vec::new();
+    let mut shown = None;
+    while shown.is_none() {
+        apply_diffs(&mut items, next_batch(&mut handle.updates).await).expect("fits");
+        shown = items.iter().find_map(|item| match &item.body {
+            ItemBody::Event(event) => match &event.content {
+                ItemContent::Text { body } => Some((body.clone(), event.mentions.clone())),
+                _ => None,
+            },
+            _ => None,
+        });
+    }
+
+    let (body, mentions) = shown.expect("the message arrived");
+    assert_eq!(body, "@bob:example.org hi");
+    assert_eq!(
+        mentions,
+        [Mention {
+            target: MentionTarget::User("@bob:example.org".to_owned()),
+            start: 0,
+            end: 16,
+        }]
+    );
+}
+
+#[tokio::test]
 async fn a_known_sender_profile_gives_the_avatar() {
     use matrix_sdk::ruma::mxc_uri;
 

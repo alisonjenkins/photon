@@ -8,6 +8,7 @@
 //!
 //! [user mentions]: https://spec.matrix.org/v1.17/client-server-api/#user-and-room-mentions
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use matrix_sdk::RoomMemberships;
@@ -224,6 +225,65 @@ pub fn incoming_mentions(body: &str, formatted: Option<&str>, room: bool) -> Vec
     place_mentions(body, links, room)
 }
 
+/// `body` as it reads on screen: each Markdown link to a person that `formatted` also links,
+/// such as `[Bob](https://matrix.to/#/@bob:example.org)`, is just the name.
+///
+/// Some clients write a mention that way in the plain body. The name put in is the one
+/// `formatted` shows, so [`incoming_mentions`] finds it. Links to anything else, and links
+/// `formatted` does not have (someone quoting the Markdown itself), stay as written.
+#[must_use]
+pub fn shown_body<'a>(body: &'a str, formatted: Option<&str>) -> Cow<'a, str> {
+    if !body.contains(LINK_MIDDLE) {
+        return Cow::Borrowed(body);
+    }
+    let mut people = formatted.map(user_links).unwrap_or_default();
+    let mut shown = String::with_capacity(body.len());
+    let mut at = 0;
+    for (middle, _) in body.match_indices(LINK_MIDDLE) {
+        let Some((user_id, end)) = markdown_target(body, middle) else {
+            continue;
+        };
+        let Some(next) = people.iter().position(|(person, _)| *person == user_id) else {
+            continue;
+        };
+        let before = body.get(at..middle).unwrap_or_default();
+        let name = people.get(next).map_or("", |(_, name)| name.as_str());
+        // The name may hold a `[` of its own; a label written otherwise starts at the last one.
+        let label = before
+            .strip_suffix(name)
+            .and_then(|rest| rest.strip_suffix('['))
+            .or_else(|| before.rsplit_once('[').map(|(rest, _)| rest));
+        let Some(plain) = label else {
+            continue;
+        };
+        shown.push_str(plain);
+        shown.push_str(name);
+        at = end;
+        people.remove(next);
+    }
+    if at == 0 {
+        return Cow::Borrowed(body);
+    }
+    shown.push_str(body.get(at..).unwrap_or_default());
+    Cow::Owned(shown)
+}
+
+/// What stands between the label and the address of a Markdown link.
+const LINK_MIDDLE: &str = "](";
+
+/// The person the Markdown link whose [`LINK_MIDDLE`] is at `middle` names, and where the
+/// link ends in `body`. `None` when it links to anything else.
+fn markdown_target(body: &str, middle: usize) -> Option<(OwnedUserId, usize)> {
+    let start = middle.checked_add(LINK_MIDDLE.len())?;
+    let (href, _) = body.get(start..)?.split_once(')')?;
+    let end = start.checked_add(href.len())?.checked_add(1)?;
+    let bare = href
+        .strip_prefix('<')
+        .and_then(|href| href.strip_suffix('>'))
+        .unwrap_or(href);
+    Some((user_of(bare)?, end))
+}
+
 /// Each linked person at the first free place its link text stands as a whole word in `body`,
 /// and the first free `@room` when `room`. Sorted by place.
 fn place_mentions(
@@ -291,9 +351,14 @@ fn linked_user(element: &ElementData) -> Option<OwnedUserId> {
     }
     let attrs = element.attrs.borrow();
     let href = attrs.iter().find(|attr| &*attr.name.local == "href")?;
-    let id = MatrixToUri::parse(&href.value)
+    user_of(&href.value)
+}
+
+/// The person a `matrix.to` URL or `matrix:` URI names.
+fn user_of(href: &str) -> Option<OwnedUserId> {
+    let id = MatrixToUri::parse(href)
         .map(|uri| uri.id().clone())
-        .or_else(|_| MatrixUri::parse(&href.value).map(|uri| uri.id().clone()))
+        .or_else(|_| MatrixUri::parse(href).map(|uri| uri.id().clone()))
         .ok()?;
     match id {
         MatrixId::User(user_id) => Some(user_id),
@@ -335,7 +400,7 @@ fn whole_word_places<'a>(
 mod tests {
     use matrix_sdk::ruma::{OwnedUserId, owned_user_id};
 
-    use super::{Mention, MentionTarget, incoming_mentions, kept_mentions};
+    use super::{Mention, MentionTarget, incoming_mentions, kept_mentions, shown_body};
 
     const ALICE_LINK: &str = "<a href=\"https://matrix.to/#/@alice:example.org\">Alice</a>";
     const BOB_LINK: &str = "<a href=\"https://matrix.to/#/@bob:example.org\">Bob</a>";
@@ -512,6 +577,61 @@ mod tests {
                 at("@alice:example.org", body, 0, "Alice"),
                 at("@alice:example.org", body, 5, "Alice"),
             ]
+        );
+    }
+
+    #[test]
+    fn a_markdown_link_to_a_mentioned_person_reads_as_the_name() {
+        let html = format!("{ALICE_LINK} {BOB_LINK} new episode");
+        let body = "[Alice](https://matrix.to/#/@alice:example.org) \
+                    [Bob](https://matrix.to/#/@bob:example.org) new episode";
+        let shown = shown_body(body, Some(&html));
+        assert_eq!(shown, "Alice Bob new episode");
+        assert_eq!(
+            incoming_mentions(&shown, Some(&html), false),
+            vec![
+                at("@alice:example.org", &shown, 0, "Alice"),
+                at("@bob:example.org", &shown, 0, "Bob"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_label_that_differs_from_the_formatted_name_still_reads_as_that_name() {
+        // Markdown escapes, brackets in the name, and an address in angle brackets.
+        let html = "<a href=\"https://matrix.to/#/@bob:example.org\">[x] b_b</a>!";
+        for body in [
+            "[[x] b_b](https://matrix.to/#/@bob:example.org)!",
+            "[b\\_b](<https://matrix.to/#/%40bob%3Aexample.org>)!",
+        ] {
+            assert_eq!(shown_body(body, Some(html)), "[x] b_b!", "{body}");
+        }
+    }
+
+    #[test]
+    fn markdown_that_is_not_a_mention_stays_as_written() {
+        let html = BOB_LINK;
+        for body in [
+            "[Alice](https://matrix.to/#/@alice:example.org)",
+            "[site](https://example.org)",
+            "[room](https://matrix.to/#/#room:example.org)",
+            "[Bob](https://matrix.to/#/@bob:example.org",
+            "Bob](https://matrix.to/#/@bob:example.org)",
+            "Bob",
+        ] {
+            assert_eq!(shown_body(body, Some(html)), body);
+        }
+        let quoted = "[Bob](https://matrix.to/#/@bob:example.org)";
+        assert_eq!(shown_body(quoted, None), quoted);
+    }
+
+    #[test]
+    fn only_as_many_links_as_the_formatted_body_has_read_as_names() {
+        let link = "[Bob](https://matrix.to/#/@bob:example.org)";
+        let html = format!("{BOB_LINK} <code>{link}</code>");
+        assert_eq!(
+            shown_body(&format!("{link} `{link}`"), Some(&html)),
+            format!("Bob `{link}`")
         );
     }
 }

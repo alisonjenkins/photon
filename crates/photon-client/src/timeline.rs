@@ -13,7 +13,7 @@ use matrix_sdk::room::edit::EditedContent;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::member::Change;
-use matrix_sdk::ruma::events::room::message::{MessageType, RoomMessageEventContent};
+use matrix_sdk::ruma::events::room::message::{FormattedBody, MessageType, RoomMessageEventContent};
 use matrix_sdk::ruma::{EventId, RoomId, UserId};
 use matrix_sdk_base::crypto::types::events::UtdCause;
 use matrix_sdk_ui::timeline::{
@@ -464,24 +464,30 @@ fn unsupported(event_type: impl Into<String>) -> ItemContent {
     }
 }
 
+/// A text body as it reads on screen: see [`crate::mentions::shown_body`].
+fn shown_text(body: &str, formatted: Option<&FormattedBody>) -> String {
+    let formatted = formatted.map(|formatted| formatted.body.as_str());
+    crate::mentions::shown_body(body, formatted).into_owned()
+}
+
 fn map_message(msgtype: &MessageType) -> ItemContent {
     match msgtype {
         MessageType::Text(text) => ItemContent::Text {
-            body: text.body.clone(),
+            body: shown_text(&text.body, text.formatted.as_ref()),
         },
         MessageType::Notice(notice) => ItemContent::Notice {
-            body: notice.body.clone(),
+            body: shown_text(&notice.body, notice.formatted.as_ref()),
         },
         MessageType::Emote(emote) => ItemContent::Emote {
-            body: emote.body.clone(),
+            body: shown_text(&emote.body, emote.formatted.as_ref()),
         },
         MessageType::Image(image) => {
             let info = image.info.as_deref();
             ItemContent::Image {
-                body: image
-                    .caption()
-                    .unwrap_or_else(|| image.filename())
-                    .to_owned(),
+                body: image.caption().map_or_else(
+                    || image.filename().to_owned(),
+                    |caption| shown_text(caption, image.formatted_caption()),
+                ),
                 media: Media::new(
                     image.source.clone(),
                     info.and_then(|info| info.thumbnail_source.clone()),
@@ -728,7 +734,8 @@ fn message_mentions(content: &TimelineItemContent) -> Vec<Mention> {
     };
     let formatted = formatted.as_ref().map(|formatted| formatted.body.as_str());
     let room = message.mentions().is_some_and(|mentions| mentions.room);
-    crate::mentions::incoming_mentions(body, formatted, room)
+    let body = crate::mentions::shown_body(body, formatted);
+    crate::mentions::incoming_mentions(&body, formatted, room)
 }
 
 fn map_reply(details: &InReplyToDetails) -> ReplyQuote {
