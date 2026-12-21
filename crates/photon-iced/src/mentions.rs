@@ -232,13 +232,13 @@ fn disc<'a>(user: &str, name: &str) -> Element<'a, MentionMsg> {
 /// The disc's width and height.
 pub const DISC: f32 = 24.0;
 
-/// How a row is drawn: the highlighted one as the primary button, the rest as secondary.
+/// How a row is drawn: the highlighted one lit, the rest plain.
 #[must_use]
 pub fn row_style(highlighted: bool) -> fn(&iced::Theme, button::Status) -> button::Style {
     if highlighted {
-        button::primary
+        crate::look::selected_row
     } else {
-        button::secondary
+        crate::look::plain_row
     }
 }
 

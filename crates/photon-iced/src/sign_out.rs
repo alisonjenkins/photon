@@ -110,7 +110,7 @@ impl SignOutArea {
                     focusable_button(text("Sign out"), Message::SignOut(SignOutMsg::Confirm))
                         .style(iced::widget::button::danger),
                     focusable_button(text("Cancel"), Message::SignOut(SignOutMsg::Keep))
-                        .style(iced::widget::button::secondary),
+                        .style(crate::look::secondary),
                 ]
                 .spacing(8)
                 .boxed(),

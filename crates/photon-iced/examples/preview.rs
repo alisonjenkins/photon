@@ -9,8 +9,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use elementium_client::fake::FakeClient;
-use elementium_client::{
+use photon_client::fake::FakeClient;
+use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, QuotedEvent, Reaction,
     ReplyQuote, RoomMember, RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
 };
@@ -29,7 +29,7 @@ const MINUTE_MS: u64 = 60_000;
 
 fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -41,11 +41,11 @@ fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
             highlights: 0,
         },
         membership: Membership::Joined,
-        kind: elementium_client::RoomKind::Room,
+        kind: photon_client::RoomKind::Room,
     }
 }
 
-fn with_kind(summary: RoomSummary, kind: elementium_client::RoomKind) -> RoomSummary {
+fn with_kind(summary: RoomSummary, kind: photon_client::RoomKind) -> RoomSummary {
     RoomSummary { kind, ..summary }
 }
 
@@ -58,7 +58,7 @@ const AVATARS: [(&str, [u8; 3]); 3] = [
 
 fn with_avatar(summary: RoomSummary, mxc: &str) -> RoomSummary {
     RoomSummary {
-        avatar: Some(elementium_client::Media::plain(mxc)),
+        avatar: Some(photon_client::Media::plain(mxc)),
         ..summary
     }
 }
@@ -99,7 +99,7 @@ fn message(index: u64, from: &str, body: &str) -> TimelineItem {
             },
             sender: Sender {
                 // Grace has a picture; the others keep their initials.
-                avatar: (from == "Grace").then(|| elementium_client::Media::plain(AVATARS[2].0)),
+                avatar: (from == "Grace").then(|| photon_client::Media::plain(AVATARS[2].0)),
                 user_id: format!("@{}:example.org", from.to_lowercase()),
                 display_name: Some(from.to_owned()),
             },
@@ -280,12 +280,12 @@ fn client() -> FakeClient {
         .with_room(
             RoomSummary {
                 call: vec![
-                    elementium_client::CallMember {
+                    photon_client::CallMember {
                         user_id: "@grace:example.org".to_owned(),
                         display_name: Some("Grace".to_owned()),
-                        avatar: Some(elementium_client::Media::plain(AVATARS[2].0)),
+                        avatar: Some(photon_client::Media::plain(AVATARS[2].0)),
                     },
-                    elementium_client::CallMember {
+                    photon_client::CallMember {
                         user_id: "@linus:example.org".to_owned(),
                         display_name: Some("Linus".to_owned()),
                         avatar: None,
@@ -298,21 +298,21 @@ fn client() -> FakeClient {
         .with_room(
             with_kind(
                 with_avatar(room(SPACE, "Photon", 0), AVATARS[0].0),
-                elementium_client::RoomKind::Space { children },
+                photon_client::RoomKind::Space { children },
             ),
             vec![],
         )
         .with_room(
             with_kind(
                 with_avatar(room("!sam:example.org", "Sam", 2), AVATARS[2].0),
-                elementium_client::RoomKind::Direct,
+                photon_client::RoomKind::Direct,
             ),
             vec![],
         )
         .with_room(
             with_kind(
                 room("!robin:example.org", "Robin", 0),
-                elementium_client::RoomKind::Direct,
+                photon_client::RoomKind::Direct,
             ),
             vec![],
         )

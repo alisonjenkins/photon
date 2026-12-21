@@ -6,7 +6,7 @@
 //! come from the core (`NavigationApi::switcher`); the highlight is this GUI's.
 
 use iced::Widget as _;
-use iced::widget::{button, column, container, scrollable, text};
+use iced::widget::{column, container, scrollable, text};
 use iced::{Element, Fill, Fit};
 use photon_api::RoomId;
 use photon_api::navigation::SwitcherVm;
@@ -115,9 +115,9 @@ impl SwitcherArea {
             .enumerate()
             .fold(column![].spacing(2), |rows, (at, row)| {
                 let style = if self.highlighted == Some(at) {
-                    button::primary
+                    crate::look::selected_row
                 } else {
-                    button::secondary
+                    crate::look::plain_row
                 };
                 rows.push(
                     focusable_button(
