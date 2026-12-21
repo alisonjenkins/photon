@@ -18,6 +18,8 @@ use crate::shell::Message;
 const ROOMS_ABOVE_SHARE: u16 = 38;
 /// The stage's share of a narrow window's height above the chat in a call, as Bevy's.
 const STAGE_ABOVE_SHARE: u16 = 55;
+/// The room drawer's width over a watch party's stage: the rail and a room list column.
+const WATCH_DRAWER: f32 = 380.0;
 
 /// The drawn views of every area, ready to place.
 pub struct Areas<'a> {
@@ -44,6 +46,9 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     .padding([3, 8])
     .style(look::ghost)
     .boxed();
+    if matches!(placed.stage, Some(Stage::Alone)) {
+        return watch_party(areas, toggle);
+    }
     // The spaces rail goes with the room list, as in Bevy: hidden, above or in the drawer
     // together.
     // The rail floats on the sky; the room list sits on its own island.
@@ -74,7 +79,7 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
             let over = column![toggle, rooms].spacing(8);
             (stack![chat, drawer(over.boxed())].boxed(), None)
         }
-        Rooms::Hidden | Rooms::Away => (
+        Rooms::Hidden | Rooms::Away | Rooms::Rail => (
             chat_column([toggle, areas.timeline, areas.composer], foot),
             None,
         ),
@@ -91,7 +96,6 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         .spacing(GAP)
         .height(Fill)
         .boxed(),
-        (Some(Stage::Alone), _, _) => container(stage()).width(Fill).height(Fill).boxed(),
         (Some(Stage::Above), _, _) => column![
             container(stage()).height(FillPortion(STAGE_ABOVE_SHARE)),
             container(chat).height(FillPortion(100 - STAGE_ABOVE_SHARE)),
@@ -121,6 +125,35 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         }
     };
     column![areas.banner, areas.sign_in, body, areas.settings]
+        .spacing(GAP)
+        .boxed()
+}
+
+/// A watch party: the stage fills the window beside the spaces rail, under the button that
+/// opens the room list as a drawer over the stage's left side.
+fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a, Message> {
+    let Areas {
+        banner,
+        sign_in,
+        rail,
+        rooms,
+        stage,
+        settings,
+        placed,
+        ..
+    } = areas;
+    let stage = island(stage);
+    let body: Element<'_, Message> = if matches!(placed.rooms, Rooms::Drawer) {
+        let over = column![toggle, row![rail, island(rooms)].spacing(GAP)].spacing(8);
+        let side = container(drawer(over.boxed())).width(WATCH_DRAWER);
+        stack![stage, row![side, Space::new().width(Fill)]].boxed()
+    } else {
+        row![column![toggle, rail].spacing(8).height(Fill), stage]
+            .spacing(GAP)
+            .height(Fill)
+            .boxed()
+    };
+    column![banner, sign_in, body, settings]
         .spacing(GAP)
         .boxed()
 }

@@ -1,0 +1,60 @@
+//! A watch party's layout: the stage fills the window, but the spaces rail and the button
+//! that opens the room list stay beside it, so another room's chat is one click away.
+
+use iced::Widget as _;
+use iced::widget::text;
+use iced::{Element, Size};
+use iced_test::simulator;
+use photon_iced::layout::{Areas, arrange};
+use photon_iced::panels::{PanelMsg, PanelsArea};
+use photon_iced::shell::Message;
+
+fn label(words: &str) -> Element<'_, Message> {
+    text(words).boxed()
+}
+
+fn drawn(panels: &PanelsArea) -> impl Fn(&str) -> bool + use<> {
+    let placed = panels.place_folded(true, true);
+    move |words: &str| {
+        let areas = Areas {
+            banner: label(""),
+            sign_in: label(""),
+            rail: label("the spaces rail"),
+            rooms: label("the room list"),
+            timeline: label("the chat"),
+            composer: label("the composer"),
+            stage: label("the shared screen"),
+            settings: label(""),
+            placed,
+        };
+        simulator(arrange(areas)).find(words).is_ok()
+    }
+}
+
+fn wide_call() -> PanelsArea {
+    let mut panels = PanelsArea::default();
+    panels.update(PanelMsg::Resized(Size::new(1920.0, 1080.0)), true);
+    panels.update(PanelMsg::RoomPicked, true);
+    panels
+}
+
+#[test]
+fn a_watch_party_folds_the_chat_but_keeps_the_rail_and_the_rooms_button() {
+    let shows = drawn(&wide_call());
+    assert!(shows("the shared screen"));
+    assert!(shows("the spaces rail"), "the rail went with the chat");
+    assert!(shows("Open rooms"), "nothing opens the room list");
+    assert!(!shows("the chat") && !shows("the room list"));
+}
+
+#[test]
+fn the_button_opens_the_room_list_over_the_stream_and_a_pick_folds_it_again() {
+    let mut panels = wide_call();
+    panels.update_folded(PanelMsg::ToggleRooms, true, true);
+    let shows = drawn(&panels);
+    assert!(shows("the room list") && shows("Close rooms"));
+    assert!(shows("the shared screen"), "the drawer covers only the stage's side");
+    panels.update_folded(PanelMsg::RoomPicked, true, true);
+    let shows = drawn(&panels);
+    assert!(!shows("the room list") && shows("Open rooms"));
+}

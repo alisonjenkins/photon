@@ -140,6 +140,9 @@ pub enum Rooms {
     Drawer,
     /// No column fits and the drawer is closed.
     Away,
+    /// Folded to the spaces rail beside a watch party's stage, the drawer closed: rooms stay
+    /// one click away while a screen fills the window.
+    Rail,
 }
 
 /// Where a call's stage goes.
@@ -180,13 +183,14 @@ impl Placed {
         }
     }
 
-    /// This placing with the chat and the room list folded away while `folded`, so a held
-    /// call's stage fills the window, as Bevy's `chat_fold` has it.
+    /// This placing with the chat folded away while `folded`, so a held call's stage fills
+    /// the window, as Bevy's `chat_fold` has it. The room list folds to the spaces rail, or
+    /// is the drawer while `drawer` is open, so another room's chat is never out of reach.
     #[must_use]
-    pub const fn with_chat_folded(self, folded: bool) -> Self {
+    pub const fn with_chat_folded(self, folded: bool, drawer: bool) -> Self {
         match (folded, self.stage) {
             (true, Some(_)) => Self {
-                rooms: Rooms::Away,
+                rooms: if drawer { Rooms::Drawer } else { Rooms::Rail },
                 stage: Some(Stage::Alone),
                 rooms_fit: false,
             },
@@ -316,7 +320,7 @@ pub const fn toggle_label(rooms: Rooms) -> &'static str {
     match rooms {
         Rooms::Column(_) | Rooms::Above => "Hide rooms",
         Rooms::Hidden => "Show rooms",
-        Rooms::Away => "Open rooms",
+        Rooms::Away | Rooms::Rail => "Open rooms",
         Rooms::Drawer => "Close rooms",
     }
 }
@@ -429,6 +433,12 @@ impl PanelsArea {
         place(self.size, &self.situation(in_call))
     }
 
+    /// Where everything goes now, with the chat folded away for a watch party while `folded`.
+    #[must_use]
+    pub fn place_folded(&self, in_call: bool, folded: bool) -> Placed {
+        self.place(in_call).with_chat_folded(folded, self.drawer)
+    }
+
     /// Whether the user opened the drawer, so Escape has something to close.
     #[must_use]
     pub const fn drawer_open(&self) -> bool {
@@ -443,9 +453,14 @@ impl PanelsArea {
 
     /// Apply one message; `in_call` says whether a call is held.
     pub fn update(&mut self, message: PanelMsg, in_call: bool) {
+        self.update_folded(message, in_call, false);
+    }
+
+    /// Apply one message, as [`Self::update`], while the chat is `folded` for a watch party.
+    pub fn update_folded(&mut self, message: PanelMsg, in_call: bool, folded: bool) {
         match message {
             PanelMsg::Resized(size) => self.size = size,
-            PanelMsg::ToggleRooms => self.toggle(in_call),
+            PanelMsg::ToggleRooms => self.toggle(in_call, folded),
             PanelMsg::CloseDrawer => self.drawer = false,
             PanelMsg::Grab(divider) => self.drag = Some(divider),
             PanelMsg::Moved(x) => {
@@ -465,8 +480,8 @@ impl PanelsArea {
         }
     }
 
-    fn toggle(&mut self, in_call: bool) {
-        if self.place(in_call).rooms_fit {
+    fn toggle(&mut self, in_call: bool, folded: bool) {
+        if self.place_folded(in_call, folded).rooms_fit {
             self.prefs.rooms_hidden = !self.prefs.rooms_hidden;
             self.drawer = false;
             self.save();
@@ -871,11 +886,28 @@ mod tests {
     #[test]
     fn a_folded_chat_leaves_the_stage_alone_in_a_call_only() {
         let area = PanelsArea::default();
-        let folded = area.place(true).with_chat_folded(true);
+        let folded = area.place_folded(true, true);
         assert_eq!(folded.stage, Some(Stage::Alone));
-        assert_eq!(folded.rooms, Rooms::Away);
+        assert_eq!(folded.rooms, Rooms::Rail);
         assert_eq!(folded.chat_handle(), None);
-        assert_eq!(area.place(true).with_chat_folded(false), area.place(true));
-        assert_eq!(area.place(false).with_chat_folded(true), area.place(false));
+        assert_eq!(area.place_folded(true, false), area.place(true));
+        assert_eq!(area.place_folded(false, true), area.place(false));
+    }
+
+    #[test]
+    fn a_watch_party_keeps_the_rail_and_the_button_opens_the_drawer_until_a_pick() {
+        let (mut area, saved) = area();
+        area.update(PanelMsg::Resized(WIDE), true);
+        assert!(matches!(area.place(true).rooms, Rooms::Column(_)));
+        assert_eq!(toggle_label(area.place_folded(true, true).rooms), "Open rooms");
+        area.update_folded(PanelMsg::ToggleRooms, true, true);
+        assert_eq!(area.place_folded(true, true).rooms, Rooms::Drawer);
+        assert_eq!(saves(&saved), 0, "opening the drawer is not a saved choice");
+        assert!(!area.prefs().rooms_hidden);
+        area.update_folded(PanelMsg::RoomPicked, true, true);
+        assert_eq!(area.place_folded(true, true).rooms, Rooms::Rail);
+        area.update_folded(PanelMsg::ToggleRooms, true, true);
+        area.update_folded(PanelMsg::CloseDrawer, true, true);
+        assert_eq!(area.place_folded(true, true).rooms, Rooms::Rail);
     }
 }

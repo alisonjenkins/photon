@@ -246,8 +246,7 @@ impl IcedFrontend {
             }),
             placed: self
                 .panels
-                .place(self.call.held())
-                .with_chat_folded(self.watch.chat_folded()),
+                .place_folded(self.call.held(), self.watch.chat_folded()),
             settings: if card.is_some() {
                 iced::widget::Space::new().boxed()
             } else {
@@ -480,7 +479,8 @@ impl IcedFrontend {
     /// Apply a panels message, with the call as it stands.
     pub fn panels_update(&mut self, message: crate::panels::PanelMsg) {
         let held = self.call.held();
-        self.panels.update(message, held);
+        self.panels
+            .update_folded(message, held, self.watch.chat_folded());
     }
 
     /// The sign-in area, for the form's own messages.
