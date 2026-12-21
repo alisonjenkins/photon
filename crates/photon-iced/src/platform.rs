@@ -6,18 +6,22 @@
 //! module hands those to the iced side: the notifier and sound player go into the shell's
 //! [`Alerts`] (whose click handler the notifier was made with), the call builder runs each call
 //! on the executor, and the network watch restarts sync and reconnects the call after the
-//! host's network changes. Nothing here opens the keyring, the sound output or the
-//! notification service: each starts on first use.
+//! host's network changes. Sharing from OBS (row 70) keeps its stream key in the same secret
+//! store as the session, and each call opens the WHIP endpoint the OBS page describes. Nothing
+//! here opens the sound output or the notification service: each starts on first use. The
+//! OBS page reads its stream key at once, so the call bar can show where OBS should stream.
 
 use std::sync::Arc;
 
 use elementium_platform::BoxAny;
+use elementium_platform::SecretStore;
 use photon_api::session::{Session, SignedOut};
 use photon_core::Core;
 use photon_core::call::presence_feed::ClientPresence;
 use photon_core::client_port::RealPort;
 use photon_core::runtime::Executor;
 use photon_core::session_meta::SessionMetaFile;
+use photon_native::obs::Obs;
 use photon_native::wire::{Options, WireError, Wired};
 
 use crate::alerts::Alerts;
@@ -64,11 +68,15 @@ impl RealAccount {
 pub fn open(executor: &Executor) -> Result<RealAccount, WireError> {
     let alerts = Alerts::default();
     let wired = photon_native::wire::wire(options(&alerts, None))?;
-    Ok(assemble(wired, alerts, executor))
+    let obs_secrets = Some(Arc::clone(&wired.secrets));
+    Ok(assemble(wired, alerts, executor, obs_secrets))
 }
 
 /// [`open`] over a private store and session file, with the encrypted secrets file under
 /// `passphrase` instead of the keyring, so a test touches nothing of the user's.
+///
+/// The OBS page keeps its stream key in `obs_secrets`; with none it never reads or makes one,
+/// and a share from OBS asks for setup.
 ///
 /// # Errors
 /// [`WireError::Store`] when another Photon has the store.
@@ -76,12 +84,13 @@ pub fn open_at(
     passphrase: String,
     store: std::path::PathBuf,
     session_file: Option<SessionMetaFile>,
+    obs_secrets: Option<Arc<dyn SecretStore>>,
     executor: &Executor,
 ) -> Result<RealAccount, WireError> {
     let alerts = Alerts::default();
     let wired =
         photon_native::wire::wire_at(options(&alerts, Some(passphrase)), store, session_file)?;
-    Ok(assemble(wired, alerts, executor))
+    Ok(assemble(wired, alerts, executor, obs_secrets))
 }
 
 fn options(alerts: &Alerts, secret_passphrase: Option<String>) -> Options {
@@ -92,7 +101,12 @@ fn options(alerts: &Alerts, secret_passphrase: Option<String>) -> Options {
     }
 }
 
-fn assemble(wired: Wired, alerts: Alerts, executor: &Executor) -> RealAccount {
+fn assemble(
+    wired: Wired,
+    alerts: Alerts,
+    executor: &Executor,
+    obs_secrets: Option<Arc<dyn SecretStore>>,
+) -> RealAccount {
     let Wired {
         port,
         secrets: _,
@@ -110,6 +124,10 @@ fn assemble(wired: Wired, alerts: Alerts, executor: &Executor) -> RealAccount {
         Arc::new(photon_native::files::open_with_desktop),
     );
     let core = Arc::new(core);
+    // The OBS page reads or makes its stream key now; a call opens what the page chose.
+    let obs = Obs::new(Arc::clone(core.obs()), obs_secrets);
+    obs.start(Some(executor.spawner()));
+    let calls = calls.with_stream_provider(obs.provider());
     let spawner = executor.spawner();
     core.calls()
         .wire(Arc::new(calls), Arc::new(move |task| spawner.spawn(task)));
