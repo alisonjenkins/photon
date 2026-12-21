@@ -198,18 +198,17 @@ fn push_escaped(html: &mut String, text: &str) {
     }
 }
 
-/// The mentions an edit keeps: each person linked in the message's current `formatted`
-/// body, and listed in its `mentioned` users, whose link text still stands as a whole word in
+/// The mentions an edit keeps: each person in `links`, the links of the message's current
+/// formatted body ([`user_links`]), and listed in its `mentioned` users, whose link text still stands as a whole word in
 /// `new_body`. Each link keeps at most one place, the first one not already kept. When the
 /// message mentioned the `room`, the first free `@room` in `new_body` keeps that.
 #[must_use]
 pub fn kept_mentions(
     new_body: &str,
-    formatted: Option<&str>,
+    links: Vec<(OwnedUserId, String)>,
     mentioned: &[OwnedUserId],
     room: bool,
 ) -> Vec<Mention> {
-    let links = formatted.map(user_links).unwrap_or_default();
     let mentioned_links = links
         .into_iter()
         .filter(|(user_id, _)| mentioned.contains(user_id));
@@ -405,6 +404,10 @@ mod tests {
     const ALICE_LINK: &str = "<a href=\"https://matrix.to/#/@alice:example.org\">Alice</a>";
     const BOB_LINK: &str = "<a href=\"https://matrix.to/#/@bob:example.org\">Bob</a>";
 
+    fn links(html: &str) -> Vec<(OwnedUserId, String)> {
+        super::user_links(html)
+    }
+
     fn alice() -> OwnedUserId {
         owned_user_id!("@alice:example.org")
     }
@@ -427,7 +430,7 @@ mod tests {
         let html = format!("hi {ALICE_LINK} and {BOB_LINK}");
         let body = "hello Alice and Bob!";
         assert_eq!(
-            kept_mentions(body, Some(&html), &[alice(), bob()], false),
+            kept_mentions(body, links(&html), &[alice(), bob()], false),
             vec![
                 at("@alice:example.org", body, 0, "Alice"),
                 at("@bob:example.org", body, 0, "Bob"),
@@ -440,7 +443,7 @@ mod tests {
         let html = format!("hi {ALICE_LINK} and {BOB_LINK}");
         let body = "hello Bob";
         assert_eq!(
-            kept_mentions(body, Some(&html), &[alice(), bob()], false),
+            kept_mentions(body, links(&html), &[alice(), bob()], false),
             vec![at("@bob:example.org", body, 0, "Bob")]
         );
     }
@@ -448,8 +451,8 @@ mod tests {
     #[test]
     fn a_name_inside_a_longer_word_is_not_kept() {
         let html = format!("hi {BOB_LINK}");
-        assert!(kept_mentions("hi Bobby", Some(&html), &[bob()], false).is_empty());
-        assert!(kept_mentions("hi aBob", Some(&html), &[bob()], false).is_empty());
+        assert!(kept_mentions("hi Bobby", links(&html), &[bob()], false).is_empty());
+        assert!(kept_mentions("hi aBob", links(&html), &[bob()], false).is_empty());
     }
 
     #[test]
@@ -457,14 +460,14 @@ mod tests {
         let html = format!("hi {ALICE_LINK} and {BOB_LINK}");
         let body = "hi Alice and Bob";
         assert_eq!(
-            kept_mentions(body, Some(&html), &[bob()], false),
+            kept_mentions(body, links(&html), &[bob()], false),
             vec![at("@bob:example.org", body, 0, "Bob")]
         );
     }
 
     #[test]
     fn no_formatted_body_keeps_nothing() {
-        assert!(kept_mentions("hi Bob", None, &[bob()], false).is_empty());
+        assert!(kept_mentions("hi Bob", Vec::new(), &[bob()], false).is_empty());
     }
 
     #[test]
@@ -472,7 +475,7 @@ mod tests {
         let html = format!("{BOB_LINK} and {BOB_LINK}");
         let body = "Bob, Bob";
         assert_eq!(
-            kept_mentions(body, Some(&html), &[bob()], false),
+            kept_mentions(body, links(&html), &[bob()], false),
             vec![
                 at("@bob:example.org", body, 0, "Bob"),
                 at("@bob:example.org", body, 1, "Bob"),
@@ -487,7 +490,7 @@ mod tests {
         assert_eq!(
             kept_mentions(
                 body,
-                Some(html),
+                links(html),
                 &[owned_user_id!("@zoe:example.org")],
                 false
             ),
@@ -499,7 +502,7 @@ mod tests {
     fn links_to_rooms_or_other_sites_are_not_mentions() {
         let html = "<a href=\"https://matrix.to/#/#room:example.org\">Bob</a> \
                     <a href=\"https://example.org/@bob:example.org\">Bob</a>";
-        assert!(kept_mentions("Bob Bob", Some(html), &[bob()], false).is_empty());
+        assert!(kept_mentions("Bob Bob", links(html), &[bob()], false).is_empty());
     }
 
     #[test]
@@ -507,7 +510,7 @@ mod tests {
         let html = format!("@room and {BOB_LINK}");
         let body = "hey @room, Bob";
         assert_eq!(
-            kept_mentions(body, Some(&html), &[bob()], true),
+            kept_mentions(body, links(&html), &[bob()], true),
             vec![
                 Mention {
                     target: MentionTarget::Room,
@@ -521,11 +524,11 @@ mod tests {
 
     #[test]
     fn a_room_mention_needs_the_room_marked_and_a_whole_at_room() {
-        assert!(kept_mentions("hey @room", None, &[], false).is_empty());
-        assert!(kept_mentions("hey @roomy", None, &[], true).is_empty());
-        assert!(kept_mentions("hey room", None, &[], true).is_empty());
+        assert!(kept_mentions("hey @room", Vec::new(), &[], false).is_empty());
+        assert!(kept_mentions("hey @roomy", Vec::new(), &[], true).is_empty());
+        assert!(kept_mentions("hey room", Vec::new(), &[], true).is_empty());
         assert_eq!(
-            kept_mentions("@room", None, &[], true),
+            kept_mentions("@room", Vec::new(), &[], true),
             vec![Mention {
                 target: MentionTarget::Room,
                 start: 0,
