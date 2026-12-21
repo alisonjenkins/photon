@@ -5,6 +5,7 @@
 //! listed below in alphabetical order.
 
 mod calls;
+mod camera_effects;
 mod drafts;
 mod emoji;
 mod events;
@@ -17,3 +18,5 @@ mod settings;
 mod share;
 mod sounds;
 mod strings;
+mod voice;
+

@@ -8,7 +8,24 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::Observable;
 use crate::ids::{Millis, Volume};
+
+/// What the core offers for the microphone's processing.
+pub trait VoiceApi: Sized {
+    /// The Voice page and the call's microphone menu.
+    fn voice(&self) -> &Observable<VoiceVm>;
+
+    /// Apply one change, keep it, and publish it.
+    ///
+    /// # Errors
+    /// [`VoiceEditError`] when the edit is refused (the preferences are then unchanged) or
+    /// could not be saved (it still applies until the next start).
+    fn edit_voice(&self, edit: VoiceEdit) -> Result<(), VoiceEditError>;
+
+    /// Start or stop the mic test: the live level, and hearing the processed microphone.
+    fn set_mic_test(&self, on: bool);
+}
 
 /// A level or a change of level in whole decibels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

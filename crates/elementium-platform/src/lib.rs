@@ -26,6 +26,7 @@ pub mod share_audio;
 pub mod sound;
 pub mod traced;
 pub mod ui_wake;
+pub mod voice;
 pub mod window_owner;
 pub mod xr;
 
@@ -33,7 +34,7 @@ pub mod xr;
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 pub use call_encode::{
-    CallAudioEncoder, CallEncoders, CallPacket, CallVideoConfig, CallVideoEncoder,
+    AudioTuning, CallAudioEncoder, CallEncoders, CallPacket, CallVideoConfig, CallVideoEncoder,
 };
 pub use call_media::{
     CallMediaBackend, CallMediaCaps, ConnectError, FrameCounts, FrameSlot, KeyframeRequests,
@@ -63,5 +64,9 @@ pub use share_audio::{
 };
 pub use sound::{SoundClip, SoundError, SoundOutput};
 pub use traced::Traced;
+pub use voice::{
+    EchoCanceller, GainControl, HighPass, NoVoiceBackends, NoiseStrength, NoiseSuppressor,
+    StageError, StageKind, VoiceBackends, VoiceProbability,
+};
 pub use window_owner::{NoWindowOwner, WindowOwner, WindowOwnerResolver};
 pub use xr::{XrCaps, XrError, XrEvent, XrEventSink, XrRuntime};

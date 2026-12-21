@@ -1,0 +1,817 @@
+//! The Voice page and [`VoiceApi`](photon_api::voice::VoiceApi)'s state (spec 020): the input
+//! profile, each processing stage, and the preferences around them.
+//!
+//! This page owns the voice choices: the settings screen and the call's microphone menu both
+//! edit them here, and both read the one [`VoiceVm`] it publishes.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use photon_api::Observable;
+use photon_api::ids::{Millis, Volume};
+use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use photon_api::voice::{
+    Decibels, Encoding, InputProfile, NoiseSuppression, Sensitivity, THRESHOLD_MAX, THRESHOLD_MIN,
+    VoiceEdit, VoiceEditError, VoicePrefs, VoiceStages, VoiceVm,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::request_ui_wake;
+use crate::settings::{Setting, SettingsError, SettingsService};
+
+/// The page's place in the list: just after Calls.
+pub const PAGE: PageInfo = PageInfo {
+    id: "voice",
+    title: "Voice",
+    order: 32,
+};
+
+const PROFILE: &str = "profile";
+const NOISE: &str = "noise";
+const BACKGROUND: &str = "background";
+const ECHO: &str = "echo";
+const GAIN: &str = "gain";
+const HIGH_PASS: &str = "high_pass";
+const SENSITIVITY: &str = "sensitivity";
+const THRESHOLD: &str = "threshold";
+const ENCODING: &str = "encoding";
+const STEREO: &str = "stereo";
+const VOLUME: &str = "volume";
+const DEFER_ECHO: &str = "defer_echo";
+const PHONE: &str = "phone";
+/// The mic test's row and button.
+pub const TEST: &str = "test";
+
+/// The profiles as the page lists them, [`InputProfile::Custom`] last.
+const PROFILES: [InputProfile; 4] = [
+    InputProfile::Voice,
+    InputProfile::VoiceIsolation,
+    InputProfile::MusicAndTeaching,
+    InputProfile::Custom,
+];
+
+const fn profile_label(profile: InputProfile) -> &'static str {
+    match profile {
+        InputProfile::Voice => "Voice",
+        InputProfile::VoiceIsolation => "Voice isolation",
+        InputProfile::MusicAndTeaching => "Music and teaching",
+        InputProfile::Custom => "Custom",
+    }
+}
+
+/// Noise suppression as the file names it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SavedNoise {
+    Off,
+    #[default]
+    Standard,
+    Strong,
+}
+
+/// Sensitivity as the file names it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SavedSensitivity {
+    Off,
+    #[default]
+    Automatic,
+    Manual,
+}
+
+/// The encoder's tuning as the file names it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SavedEncoding {
+    #[default]
+    Speech,
+    Music,
+}
+
+/// The default manual threshold, about a quiet voice at arm's length.
+const DEFAULT_THRESHOLD: i16 = -50;
+
+/// The voice choices in their file. Flat, so a field added later reads as its default.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[allow(clippy::struct_excessive_bools)] // A file of independent switches, one per field.
+struct SavedVoice {
+    noise: SavedNoise,
+    /// The Strong limit in dB; `None` removes all it can.
+    max_reduction: Option<i16>,
+    echo_cancel: bool,
+    auto_gain: bool,
+    high_pass: bool,
+    sensitivity: SavedSensitivity,
+    /// Kept while another sensitivity is chosen, so going back to manual restores it.
+    threshold: i16,
+    encoding: SavedEncoding,
+    input_volume: u8,
+    music_stereo: bool,
+    defer_echo_to_upstream: bool,
+    app_processing_on_phone: bool,
+    ignore_upstream_on: Vec<String>,
+}
+
+impl Default for SavedVoice {
+    fn default() -> Self {
+        Self::from(&VoicePrefs::default())
+    }
+}
+
+impl Setting for SavedVoice {
+    const KEY: &'static str = "voice";
+}
+
+impl From<&VoicePrefs> for SavedVoice {
+    fn from(prefs: &VoicePrefs) -> Self {
+        let stages = prefs.stages;
+        let (noise, max_reduction) = match stages.noise {
+            NoiseSuppression::Off => (SavedNoise::Off, None),
+            NoiseSuppression::Standard => (SavedNoise::Standard, None),
+            NoiseSuppression::Strong { max_reduction } => {
+                (SavedNoise::Strong, max_reduction.map(|limit| limit.0))
+            }
+        };
+        let (sensitivity, threshold) = match stages.sensitivity {
+            Sensitivity::Off => (SavedSensitivity::Off, DEFAULT_THRESHOLD),
+            Sensitivity::Automatic => (SavedSensitivity::Automatic, DEFAULT_THRESHOLD),
+            Sensitivity::Threshold(level) => (SavedSensitivity::Manual, level.0),
+        };
+        Self {
+            noise,
+            max_reduction,
+            echo_cancel: stages.echo_cancel,
+            auto_gain: stages.auto_gain,
+            high_pass: stages.high_pass,
+            sensitivity,
+            threshold,
+            encoding: match stages.encoding {
+                Encoding::Speech => SavedEncoding::Speech,
+                Encoding::Music => SavedEncoding::Music,
+            },
+            input_volume: prefs.input_volume.percent(),
+            music_stereo: prefs.music_stereo,
+            defer_echo_to_upstream: prefs.defer_echo_to_upstream,
+            app_processing_on_phone: prefs.app_processing_on_phone,
+            ignore_upstream_on: prefs
+                .ignore_upstream_on
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+        }
+    }
+}
+
+impl SavedVoice {
+    /// The preferences this file holds, with anything out of range brought back in.
+    fn prefs(&self) -> VoicePrefs {
+        let noise = match self.noise {
+            SavedNoise::Off => NoiseSuppression::Off,
+            SavedNoise::Standard => NoiseSuppression::Standard,
+            SavedNoise::Strong => NoiseSuppression::Strong {
+                max_reduction: self.max_reduction.map(|limit| {
+                    Decibels(limit.clamp(0, photon_api::voice::MAX_REDUCTION_LIMIT.0))
+                }),
+            },
+        };
+        let sensitivity = match self.sensitivity {
+            SavedSensitivity::Off => Sensitivity::Off,
+            SavedSensitivity::Automatic => Sensitivity::Automatic,
+            SavedSensitivity::Manual => Sensitivity::Threshold(Decibels(
+                self.threshold.clamp(THRESHOLD_MIN.0, THRESHOLD_MAX.0),
+            )),
+        };
+        let mut ignore_upstream_on: Vec<Arc<str>> = self
+            .ignore_upstream_on
+            .iter()
+            .map(|device| Arc::from(device.as_str()))
+            .collect();
+        ignore_upstream_on.sort();
+        ignore_upstream_on.dedup();
+        VoicePrefs {
+            stages: VoiceStages {
+                noise,
+                echo_cancel: self.echo_cancel,
+                auto_gain: self.auto_gain,
+                high_pass: self.high_pass,
+                sensitivity,
+                encoding: match self.encoding {
+                    SavedEncoding::Speech => Encoding::Speech,
+                    SavedEncoding::Music => Encoding::Music,
+                },
+            },
+            input_volume: Volume::new(self.input_volume),
+            music_stereo: self.music_stereo,
+            defer_echo_to_upstream: self.defer_echo_to_upstream,
+            app_processing_on_phone: self.app_processing_on_phone,
+            ignore_upstream_on,
+        }
+    }
+}
+
+/// The most delay `stages` may add (spec 020 SC-4): the noise suppressor is the only stage
+/// that looks ahead.
+#[must_use]
+pub const fn added_delay(stages: &VoiceStages) -> Millis {
+    match stages.noise {
+        NoiseSuppression::Off => Millis(0),
+        NoiseSuppression::Standard => Millis(10),
+        NoiseSuppression::Strong { .. } => Millis(40),
+    }
+}
+
+/// What the page publishes for `prefs`, with no processing upstream yet (lane V4 adds it).
+const fn vm_for(prefs: VoicePrefs, testing: bool) -> VoiceVm {
+    VoiceVm {
+        in_effect: prefs.stages,
+        added_delay: added_delay(&prefs.stages),
+        prefs,
+        upstream: None,
+        level: None,
+        failed_stage: None,
+        testing,
+    }
+}
+
+/// The rows for `vm`.
+#[must_use]
+pub fn rows(vm: &VoiceVm) -> Vec<Row> {
+    let prefs = &vm.prefs;
+    let stages = prefs.stages;
+    let profile = prefs.profile();
+    let pickable = if profile == InputProfile::Custom {
+        &PROFILES[..]
+    } else {
+        &InputProfile::PICKABLE[..]
+    };
+    let mut rows =
+        vec![
+        Row::choice(
+            PROFILE,
+            "Input profile",
+            pickable.iter().map(|profile| profile_label(*profile)),
+            pickable.iter().position(|candidate| *candidate == profile).unwrap_or_default(),
+        )
+        .hint(
+            "Voice cleans up speech. Music and teaching keeps everything a voice call would \
+             remove: held notes, breath, the room and an instrument's low end.",
+        ),
+        Row::choice(
+            NOISE,
+            "Noise suppression",
+            ["Off", "Standard", "Strong"],
+            match stages.noise {
+                NoiseSuppression::Off => 0,
+                NoiseSuppression::Standard => 1,
+                NoiseSuppression::Strong { .. } => 2,
+            },
+        )
+        .hint(format!(
+            "Standard is light on battery. Strong removes more and uses more. Adds up to {} ms.",
+            vm.added_delay.0
+        )),
+    ];
+    rows.extend(stage_rows(stages, prefs.music_stereo));
+    rows.extend(preference_rows(prefs, vm.testing));
+    rows
+}
+
+/// The rows for each stage after noise suppression, some only while they apply.
+fn stage_rows(stages: VoiceStages, music_stereo: bool) -> Vec<Row> {
+    let mut rows = Vec::new();
+    if let NoiseSuppression::Strong { max_reduction } = stages.noise {
+        rows.push(
+            Row::number(
+                BACKGROUND,
+                "Keep some background (most dB removed)",
+                max_reduction.map_or(0, |limit| i64::from(limit.0)),
+                0..=i64::from(photon_api::voice::MAX_REDUCTION_LIMIT.0),
+            )
+            .hint("0 removes all it can. A lower number keeps more of the room."),
+        );
+    }
+    rows.push(
+        Row::toggle(ECHO, "Echo cancellation", stages.echo_cancel)
+            .hint("Stops others hearing themselves when you use speakers."),
+    );
+    rows.push(
+        Row::toggle(GAIN, "Automatic gain", stages.auto_gain)
+            .hint("Lifts a quiet microphone. Off for music, where it would flatten loud and soft."),
+    );
+    rows.push(
+        Row::toggle(HIGH_PASS, "Low cut", stages.high_pass)
+            .hint("Cuts rumble below the voice. Off for music, where it would cut the low end."),
+    );
+    rows.push(Row::choice(
+        SENSITIVITY,
+        "Input sensitivity",
+        ["Always on", "Automatic", "Manual"],
+        match stages.sensitivity {
+            Sensitivity::Off => 0,
+            Sensitivity::Automatic => 1,
+            Sensitivity::Threshold(_) => 2,
+        },
+    ));
+    if let Sensitivity::Threshold(level) = stages.sensitivity {
+        rows.push(Row::number(
+            THRESHOLD,
+            "Open above (dBFS)",
+            i64::from(level.0),
+            i64::from(THRESHOLD_MIN.0)..=i64::from(THRESHOLD_MAX.0),
+        ));
+    }
+    rows.push(
+        Row::choice(
+            ENCODING,
+            "Tuned for",
+            ["Speech", "Music"],
+            match stages.encoding {
+                Encoding::Speech => 0,
+                Encoding::Music => 1,
+            },
+        )
+        .hint("Music sends more detail and never drops quiet passages."),
+    );
+    if stages.encoding == Encoding::Music {
+        rows.push(
+            Row::toggle(STEREO, "Send stereo", music_stereo)
+                .hint("When the microphone or interface is stereo."),
+        );
+    }
+    rows
+}
+
+/// The rows for what is not a stage: volume, deferring, phones and the mic test.
+fn preference_rows(prefs: &VoicePrefs, testing: bool) -> Vec<Row> {
+    let mut rows = Vec::new();
+    rows.push(Row::number(
+        VOLUME,
+        "Input volume (%)",
+        i64::from(prefs.input_volume.percent()),
+        0..=i64::from(Volume::MAX),
+    ));
+    rows.push(
+        Row::toggle(
+            DEFER_ECHO,
+            "Leave echo cancellation to other apps",
+            prefs.defer_echo_to_upstream,
+        )
+        .hint(
+            "When another app such as Easy Effects already processes the microphone, Photon \
+             turns its own processing off. Echo cancellation stays on unless this is on, \
+             because the other app cannot hear what Photon plays.",
+        ),
+    );
+    if cfg!(any(target_os = "android", target_os = "ios")) {
+        rows.push(Row::toggle(
+            PHONE,
+            "Use Photon's processing instead of the phone's",
+            prefs.app_processing_on_phone,
+        ));
+    }
+    rows.push(
+        Row::note(TEST, "Mic test")
+            .hint("Hear yourself as others will.")
+            .action(TEST, if testing { "Stop" } else { "Test" }),
+    );
+    rows
+}
+
+/// The edit a page row means, given the preferences it was drawn from. `Ok(None)` is the
+/// mic test button.
+fn voice_edit(prefs: &VoicePrefs, row: &str, edit: &Edit) -> Result<Option<VoiceEdit>, ()> {
+    let stages = prefs.stages;
+    let edit = match (row, edit) {
+        (PROFILE, Edit::Choose(index)) => VoiceEdit::Profile(*PROFILES.get(*index).ok_or(())?),
+        (NOISE, Edit::Choose(0)) => VoiceEdit::Noise(NoiseSuppression::Off),
+        (NOISE, Edit::Choose(1)) => VoiceEdit::Noise(NoiseSuppression::Standard),
+        (NOISE, Edit::Choose(2)) => VoiceEdit::Noise(NoiseSuppression::Strong {
+            max_reduction: None,
+        }),
+        (BACKGROUND, Edit::Number(value)) => VoiceEdit::Noise(NoiseSuppression::Strong {
+            max_reduction: match i16::try_from(*value) {
+                Ok(0) => None,
+                Ok(limit) => Some(Decibels(limit)),
+                Err(_) => return Err(()),
+            },
+        }),
+        (ECHO, Edit::Toggle(on)) => VoiceEdit::EchoCancel(*on),
+        (GAIN, Edit::Toggle(on)) => VoiceEdit::AutoGain(*on),
+        (HIGH_PASS, Edit::Toggle(on)) => VoiceEdit::HighPass(*on),
+        (SENSITIVITY, Edit::Choose(0)) => VoiceEdit::Sensitivity(Sensitivity::Off),
+        (SENSITIVITY, Edit::Choose(1)) => VoiceEdit::Sensitivity(Sensitivity::Automatic),
+        (SENSITIVITY, Edit::Choose(2)) => {
+            VoiceEdit::Sensitivity(Sensitivity::Threshold(match stages.sensitivity {
+                Sensitivity::Threshold(level) => level,
+                Sensitivity::Off | Sensitivity::Automatic => Decibels(DEFAULT_THRESHOLD),
+            }))
+        }
+        (THRESHOLD, Edit::Number(value)) => VoiceEdit::Sensitivity(Sensitivity::Threshold(
+            Decibels(i16::try_from(*value).map_err(|_| ())?),
+        )),
+        (ENCODING, Edit::Choose(0)) => VoiceEdit::Encoding(Encoding::Speech),
+        (ENCODING, Edit::Choose(1)) => VoiceEdit::Encoding(Encoding::Music),
+        (STEREO, Edit::Toggle(on)) => VoiceEdit::MusicStereo(*on),
+        (VOLUME, Edit::Number(value)) => VoiceEdit::InputVolume(Volume::new(
+            u8::try_from((*value).clamp(0, 100)).map_err(|_| ())?,
+        )),
+        (DEFER_ECHO, Edit::Toggle(on)) => VoiceEdit::DeferEchoToUpstream(*on),
+        (PHONE, Edit::Toggle(on)) => VoiceEdit::AppProcessingOnPhone(*on),
+        (TEST, Edit::Action(TEST)) => return Ok(None),
+        _ => return Err(()),
+    };
+    Ok(Some(edit))
+}
+
+/// Keeps the voice choices, publishes [`VoiceVm`] and shows the Voice page.
+#[derive(Debug)]
+pub struct VoicePage {
+    settings: Mutex<Arc<SettingsService>>,
+    vm: Observable<VoiceVm>,
+    /// Held across read, apply, save and publish, so two edits cannot interleave.
+    edit_lock: Mutex<()>,
+}
+
+impl VoicePage {
+    /// The page, shown at once in `settings` with the choices kept there.
+    #[must_use]
+    pub fn new(settings: Arc<SettingsService>) -> Self {
+        settings.keep::<SavedVoice>();
+        let prefs = settings.value::<SavedVoice>().unwrap_or_default().prefs();
+        let page = Self {
+            vm: Observable::new(vm_for(prefs, false), request_ui_wake),
+            settings: Mutex::new(settings),
+            edit_lock: Mutex::new(()),
+        };
+        page.show();
+        page
+    }
+
+    /// Keep the choices in `settings`, and show the page there, from now on.
+    pub fn use_settings(&self, settings: Arc<SettingsService>) {
+        let _edit = self
+            .edit_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        settings.keep::<SavedVoice>();
+        let prefs = settings.value::<SavedVoice>().unwrap_or_default().prefs();
+        *self.settings.lock().unwrap_or_else(PoisonError::into_inner) = settings;
+        let testing = self.vm.snapshot().testing;
+        self.vm.publish(vm_for(prefs, testing));
+        self.show();
+    }
+
+    /// See [`photon_api::voice::VoiceApi::voice`].
+    #[must_use]
+    pub const fn vm(&self) -> &Observable<VoiceVm> {
+        &self.vm
+    }
+
+    /// See [`photon_api::voice::VoiceApi::edit_voice`].
+    ///
+    /// # Errors
+    /// [`VoiceEditError`].
+    pub fn edit_voice(&self, edit: VoiceEdit) -> Result<(), VoiceEditError> {
+        let _edit = self
+            .edit_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let before = self.vm.snapshot();
+        let prefs = before.prefs.clone().apply(edit)?;
+        if prefs == before.prefs {
+            return Ok(());
+        }
+        let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
+        let saved = settings.set(&SavedVoice::from(&prefs));
+        self.vm.publish(vm_for(prefs, before.testing));
+        drop(before);
+        self.show();
+        saved.map(|_| ()).map_err(|error| save_error(&error))
+    }
+
+    /// See [`photon_api::voice::VoiceApi::set_mic_test`].
+    pub fn set_mic_test(&self, on: bool) {
+        let _edit = self
+            .edit_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let vm = self.vm.snapshot();
+        if vm.testing == on {
+            return;
+        }
+        let mut next = VoiceVm::clone(&vm);
+        drop(vm);
+        next.testing = on;
+        tracing::info!(on, "voice.mic_test");
+        self.vm.publish(next);
+        self.show();
+    }
+
+    /// Applies a settings-screen `edit` to `row`.
+    ///
+    /// # Errors
+    /// [`SettingsEditError::UnknownRow`] for a row or edit the page does not take,
+    /// [`SettingsEditError::Refused`] for a value out of range, and
+    /// [`SettingsEditError::Save`] when the choice could not be kept.
+    pub fn edit(&self, row: &str, edit: &Edit) -> Result<(), SettingsEditError> {
+        let prefs = self.vm.snapshot().prefs.clone();
+        let testing = self.vm.snapshot().testing;
+        match voice_edit(&prefs, row, edit) {
+            Err(()) => Err(SettingsEditError::UnknownRow {
+                page: PAGE.id.to_owned(),
+                row: row.to_owned(),
+            }),
+            Ok(None) => {
+                self.set_mic_test(!testing);
+                Ok(())
+            }
+            Ok(Some(edit)) => self.edit_voice(edit).map_err(|error| match error {
+                VoiceEditError::Save { reason } => SettingsEditError::Save {
+                    page: PAGE.id.to_owned(),
+                    reason,
+                },
+                refused @ (VoiceEditError::CustomIsNotPickable
+                | VoiceEditError::ThresholdOutOfRange { .. }
+                | VoiceEditError::MaxReductionOutOfRange { .. }) => SettingsEditError::Refused {
+                    page: PAGE.id.to_owned(),
+                    reason: refused.to_string(),
+                },
+            }),
+        }
+    }
+
+    fn show(&self) {
+        let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
+        settings.show(Page {
+            info: PAGE,
+            rows: rows(&self.vm.snapshot()),
+        });
+    }
+}
+
+fn save_error(error: &SettingsError) -> VoiceEditError {
+    VoiceEditError::Save {
+        reason: error.to_string(),
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "a test that panics is a failing test"
+)]
+mod tests {
+    use super::*;
+    use crate::settings::parse;
+
+    fn page() -> VoicePage {
+        VoicePage::new(Arc::new(SettingsService::in_memory(|| {})))
+    }
+
+    fn row_ids(page: &VoicePage) -> Vec<&'static str> {
+        rows(&page.vm().snapshot())
+            .iter()
+            .map(|row| row.id)
+            .collect()
+    }
+
+    #[test]
+    fn every_profile_and_preference_round_trips_through_the_file() {
+        for profile in InputProfile::PICKABLE {
+            let prefs = VoicePrefs::default()
+                .apply(VoiceEdit::Profile(profile))
+                .and_then(|prefs| prefs.apply(VoiceEdit::MusicStereo(false)))
+                .and_then(|prefs| prefs.apply(VoiceEdit::InputVolume(Volume::new(30))))
+                .and_then(|prefs| {
+                    prefs.apply(VoiceEdit::IgnoreUpstream {
+                        device: "mic".into(),
+                        ignore: true,
+                    })
+                });
+            let Ok(prefs) = prefs else {
+                panic!("{profile:?} was refused");
+            };
+            assert_eq!(SavedVoice::from(&prefs).prefs(), prefs, "{profile:?}");
+        }
+        let custom = VoicePrefs::default().apply(VoiceEdit::Sensitivity(Sensitivity::Threshold(
+            Decibels(-33),
+        )));
+        let Ok(custom) = custom else {
+            panic!("a manual threshold was refused");
+        };
+        assert_eq!(SavedVoice::from(&custom).prefs(), custom);
+    }
+
+    #[test]
+    fn a_hand_edited_file_is_brought_back_in_range() {
+        let saved = parse::<SavedVoice>(
+            br#"{"noise":"strong","max_reduction":500,"sensitivity":"manual","threshold":20}"#,
+        );
+        let Ok(saved) = saved else {
+            panic!("the file did not parse");
+        };
+        let stages = saved.prefs().stages;
+        assert_eq!(
+            stages.noise,
+            NoiseSuppression::Strong {
+                max_reduction: Some(photon_api::voice::MAX_REDUCTION_LIMIT)
+            }
+        );
+        assert_eq!(stages.sensitivity, Sensitivity::Threshold(THRESHOLD_MAX));
+    }
+
+    #[test]
+    fn a_missing_file_field_keeps_the_voice_default() {
+        let saved = parse::<SavedVoice>(br#"{"auto_gain":false}"#);
+        assert_eq!(
+            saved.ok().map(|saved| saved.prefs().profile()),
+            Some(InputProfile::Custom)
+        );
+        assert_eq!(SavedVoice::KEY, "voice");
+    }
+
+    #[test]
+    fn the_page_shows_only_the_rows_that_apply() {
+        let page = page();
+        let ids = row_ids(&page);
+        assert!(!ids.contains(&BACKGROUND) && !ids.contains(&THRESHOLD) && !ids.contains(&STEREO));
+        assert_eq!(page.edit(NOISE, &Edit::Choose(2)), Ok(()));
+        assert_eq!(page.edit(SENSITIVITY, &Edit::Choose(2)), Ok(()));
+        assert_eq!(page.edit(ENCODING, &Edit::Choose(1)), Ok(()));
+        let ids = row_ids(&page);
+        assert!(ids.contains(&BACKGROUND) && ids.contains(&THRESHOLD) && ids.contains(&STEREO));
+    }
+
+    #[test]
+    fn the_page_always_has_volume_echo_deferral_and_the_mic_test() {
+        let ids = row_ids(&page());
+        assert!(ids.contains(&VOLUME) && ids.contains(&DEFER_ECHO) && ids.contains(&TEST));
+    }
+
+    #[test]
+    fn the_noise_row_picks_each_suppressor() {
+        let page = page();
+        assert_eq!(page.edit(NOISE, &Edit::Choose(2)), Ok(()));
+        assert_eq!(page.edit(NOISE, &Edit::Choose(0)), Ok(()));
+        assert_eq!(
+            page.vm().snapshot().prefs.stages.noise,
+            NoiseSuppression::Off
+        );
+        assert_eq!(page.edit(NOISE, &Edit::Choose(1)), Ok(()));
+        assert_eq!(
+            page.vm().snapshot().prefs.stages.noise,
+            NoiseSuppression::Standard
+        );
+    }
+
+    #[test]
+    fn each_row_means_its_own_edit() {
+        let prefs = VoicePrefs::default();
+        let cases = [
+            (ECHO, Edit::Toggle(false), VoiceEdit::EchoCancel(false)),
+            (GAIN, Edit::Toggle(false), VoiceEdit::AutoGain(false)),
+            (HIGH_PASS, Edit::Toggle(false), VoiceEdit::HighPass(false)),
+            (
+                SENSITIVITY,
+                Edit::Choose(0),
+                VoiceEdit::Sensitivity(Sensitivity::Off),
+            ),
+            (
+                SENSITIVITY,
+                Edit::Choose(1),
+                VoiceEdit::Sensitivity(Sensitivity::Automatic),
+            ),
+            (
+                ENCODING,
+                Edit::Choose(0),
+                VoiceEdit::Encoding(Encoding::Speech),
+            ),
+            (
+                ENCODING,
+                Edit::Choose(1),
+                VoiceEdit::Encoding(Encoding::Music),
+            ),
+            (STEREO, Edit::Toggle(false), VoiceEdit::MusicStereo(false)),
+            (
+                VOLUME,
+                Edit::Number(40),
+                VoiceEdit::InputVolume(Volume::new(40)),
+            ),
+            (
+                VOLUME,
+                Edit::Number(400),
+                VoiceEdit::InputVolume(Volume::new(100)),
+            ),
+            (
+                DEFER_ECHO,
+                Edit::Toggle(true),
+                VoiceEdit::DeferEchoToUpstream(true),
+            ),
+            (
+                PHONE,
+                Edit::Toggle(true),
+                VoiceEdit::AppProcessingOnPhone(true),
+            ),
+        ];
+        for (row, edit, expected) in cases {
+            assert_eq!(voice_edit(&prefs, row, &edit), Ok(Some(expected)), "{row}");
+        }
+        assert_eq!(voice_edit(&prefs, TEST, &Edit::Action(TEST)), Ok(None));
+        assert_eq!(voice_edit(&prefs, ECHO, &Edit::Choose(0)), Err(()));
+    }
+
+    #[test]
+    fn custom_is_listed_only_while_it_is_the_profile() {
+        let page = page();
+        let options = |page: &VoicePage| match &rows(&page.vm().snapshot())[0].control {
+            photon_api::settings::Control::Choice { options, selected } => {
+                (options.len(), *selected)
+            }
+            other => panic!("the profile row is {other:?}"),
+        };
+        assert_eq!(options(&page), (3, 0));
+        assert_eq!(page.edit(GAIN, &Edit::Toggle(false)), Ok(()));
+        assert_eq!(options(&page), (4, 3));
+        assert_eq!(page.edit(PROFILE, &Edit::Choose(2)), Ok(()));
+        assert_eq!(
+            page.vm().snapshot().prefs.profile(),
+            InputProfile::MusicAndTeaching
+        );
+    }
+
+    #[test]
+    fn the_background_limit_of_zero_means_no_limit() {
+        let page = page();
+        assert_eq!(page.edit(BACKGROUND, &Edit::Number(12)), Ok(()));
+        assert_eq!(
+            page.vm().snapshot().prefs.stages.noise,
+            NoiseSuppression::Strong {
+                max_reduction: Some(Decibels(12))
+            }
+        );
+        assert_eq!(page.edit(BACKGROUND, &Edit::Number(0)), Ok(()));
+        assert_eq!(
+            page.vm().snapshot().prefs.stages.noise,
+            NoiseSuppression::Strong {
+                max_reduction: None
+            }
+        );
+    }
+
+    #[test]
+    fn going_back_to_manual_sensitivity_keeps_the_last_threshold() {
+        let page = page();
+        assert_eq!(page.edit(SENSITIVITY, &Edit::Choose(2)), Ok(()));
+        assert_eq!(page.edit(THRESHOLD, &Edit::Number(-30)), Ok(()));
+        assert_eq!(
+            page.vm().snapshot().prefs.stages.sensitivity,
+            Sensitivity::Threshold(Decibels(-30))
+        );
+    }
+
+    #[test]
+    fn a_refused_value_names_the_page_and_why() {
+        let page = page();
+        let refused = page.edit(THRESHOLD, &Edit::Number(9));
+        assert_eq!(
+            refused,
+            Err(SettingsEditError::Refused {
+                page: "voice".to_owned(),
+                reason: "a sensitivity of 9 dB is outside -100 to 0 dB".to_owned()
+            })
+        );
+        assert_eq!(
+            page.edit("nope", &Edit::Toggle(true)),
+            Err(SettingsEditError::UnknownRow {
+                page: "voice".to_owned(),
+                row: "nope".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn the_test_button_starts_and_stops_the_mic_test() {
+        let page = page();
+        assert_eq!(page.edit(TEST, &Edit::Action(TEST)), Ok(()));
+        assert!(page.vm().snapshot().testing);
+        assert_eq!(page.edit(TEST, &Edit::Action(TEST)), Ok(()));
+        assert!(!page.vm().snapshot().testing);
+    }
+
+    #[test]
+    fn the_delay_follows_the_noise_suppressor() {
+        let stages = |noise| VoiceStages {
+            noise,
+            ..VoiceStages::default()
+        };
+        assert_eq!(added_delay(&stages(NoiseSuppression::Off)), Millis(0));
+        assert_eq!(added_delay(&stages(NoiseSuppression::Standard)), Millis(10));
+        assert_eq!(
+            added_delay(&stages(NoiseSuppression::Strong {
+                max_reduction: None
+            })),
+            Millis(40)
+        );
+    }
+}

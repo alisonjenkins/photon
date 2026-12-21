@@ -2,9 +2,9 @@
 //!
 //! The frame path is the one the T012 spike measured. The decoder, on its own thread, puts
 //! each decoded picture (I420, as it decoded it) in the track's [`FrameSlot`], replacing a
-//! picture nobody took. A system on the main thread takes the newest one, if any, and has the
-//! core check it and lend it to the call view's frame sink, which copies it into the tile's
-//! `Image`; the renderer uploads that, and the tile's material converts it to RGB on the GPU
+//! picture nobody took. A system on the main thread has the core's [`FramePump`] take the
+//! newest one, if any, check it and lend it to the call view's frame sink, which copies it
+//! into the tile's `Image`; the renderer uploads that, and the tile's material converts it to RGB on the GPU
 //! (see [`super::picture`]). Nothing queues, so a render thread that falls behind skips
 //! frames, and the render thread only ever waits for a pointer swap.
 //!
@@ -13,10 +13,11 @@
 //! binds [`VideoTile::image`] to its material.
 
 use bevy::prelude::*;
-use elementium_platform::call_media::{FrameSlot, ParticipantId, SlotFrame, TrackId, TrackKind};
+use elementium_platform::call_media::{FrameSlot, ParticipantId, TrackId, TrackKind};
 use photon_api::Frontend;
 use photon_api::frames::FrameTarget;
 use photon_api::frontend::CallView;
+use photon_core::call::pump::FramePump;
 
 use super::picture::{self, PictureLayout};
 use super::tile_frames::Staged;
@@ -30,6 +31,14 @@ pub use photon_core::call::tiles::{TileTrack, tracks_of};
 /// The tracks that have a tile, local preview first.
 #[derive(Resource, Debug, Default)]
 pub struct TileRoster(Vec<TileTrack>);
+
+/// The core's frame pump, following [`TileRoster`].
+#[derive(Resource, Debug, Default)]
+pub struct TilePump {
+    pump: FramePump,
+    /// Counts roster changes, for the pump's revision.
+    roster_changes: u64,
+}
 
 impl TileRoster {
     /// Replace the roster. Bevy sees the resource as changed only when this runs, so call it
@@ -118,8 +127,6 @@ pub fn sync_tiles(
                 frames_cpu_copied = counts.cpu_copied,
                 "video tile removed"
             );
-            // A frame left waiting would flash on the tile if the track came back.
-            drop(tile.slot.take());
             commands.entity(entity).despawn();
         }
     }
@@ -158,27 +165,30 @@ pub fn sync_tiles(
 
 /// Put each tile's newest picture in its image.
 ///
+/// The core's [`FramePump`] lends each roster track's waiting frame to the call view's sink.
 /// A picture the core rejects (malformed, too large, still compressed) is dropped and logged;
 /// the tile keeps its last picture. A GPU frame the GUI refuses turns its track to pictures,
-/// through the slot.
+/// through the slot. A track that left the roster has its waiting frame dropped, so it cannot
+/// flash on the tile if the track comes back.
+// Bevy system parameters are passed by value; the scheduler fixes that signature.
+#[allow(clippy::needless_pass_by_value)]
 pub fn upload_frames(
+    roster: Res<TileRoster>,
+    mut pump: ResMut<TilePump>,
     mut tiles: Query<&mut VideoTile>,
     mut frontend: ResMut<BevyFrontend>,
     mut images: ResMut<Assets<Image>>,
     #[cfg(target_os = "linux")] mut copies: ResMut<gpu_copy::GpuTileCopies>,
 ) {
     let call = frontend.call();
+    let pump = &mut *pump;
+    if roster.is_changed() {
+        pump.roster_changes = pump.roster_changes.wrapping_add(1);
+        pump.pump
+            .follow(pump.roster_changes, roster.tracks().to_vec(), call.frames());
+    }
+    pump.pump.show(call.frames());
     for mut tile in &mut tiles {
-        let Some(frame) = tile.slot.take() else {
-            continue;
-        };
-        let on_gpu = matches!(frame, SlotFrame::Gpu(_));
-        if let Err(reason) =
-            photon_core::call::frames::show_frame(call.frames(), &tile.target, &tile.slot, frame)
-        {
-            tracing::warn!(track_id = ?tile.track_id, on_gpu, %reason, "dropped a video frame");
-            continue;
-        }
         let Some(staged) = call.tile_frames().take(&tile.target) else {
             continue;
         };
@@ -241,6 +251,7 @@ pub struct TilesPlugin;
 impl Plugin for TilesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TileRoster>()
+            .init_resource::<TilePump>()
             .init_resource::<BevyFrontend>();
         #[cfg(target_os = "linux")]
         app.init_resource::<gpu_copy::GpuTileCopies>()

@@ -15,6 +15,7 @@ use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
 use photon_api::frontend::ProfileView;
 use photon_api::frontend::RoomListView;
+use photon_api::frontend::ScreenShareView;
 use photon_api::frontend::SettingsView;
 use photon_api::frontend::SignInView;
 use photon_api::frontend::TimelineView;
@@ -109,7 +110,15 @@ impl<C: PhotonCore> Shell<C> {
         let call = self.core.call();
         let version = call.version();
         if self.shown.call.moved(version) {
-            self.gui.call().show_call(&call.snapshot());
+            let shown = call.snapshot();
+            self.gui.call().show_call(&shown);
+            // The share area draws the user's own share from what the core shows it.
+            self.gui
+                .screen_share
+                .show_share(shown.local_share.as_ref());
+            self.gui
+                .screen_share
+                .show_share_prompt(shown.share_prompt.as_ref());
             tracing::debug!(version, "showed call");
         }
     }

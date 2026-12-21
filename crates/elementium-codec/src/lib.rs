@@ -21,7 +21,7 @@ pub use codec_error::{Codec, CodecError, CodecErrorKind};
 pub use hardware::{
     CodecFactory, EncoderBackend, EncoderCapability, available_encoders, best_backend,
 };
-pub use opus_codec::{OpusDecoder, OpusEncoder, OpusEncoderConfig};
+pub use opus_codec::{OpusDecoder, OpusEncoder, OpusEncoderConfig, OpusSignal};
 pub use pixel_convert::{
     MAX_PACKED_REDUCTION, PackedLayout, PackedReducer, bgra_to_i420, halve_i420, halve_rgba,
     i420_to_rgba, packed_to_i420, packed_to_i420_reduced, rgb_to_i420, rgba_to_i420, scale_i420,
