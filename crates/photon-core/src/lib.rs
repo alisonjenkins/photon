@@ -140,6 +140,7 @@ impl<P> Core<P> {
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         let camera_page = Arc::new(settings::sections::camera::CameraPage::new(Arc::clone(&settings)));
         let voice_page = Arc::new(settings::sections::voice::VoicePage::new(Arc::clone(&settings)));
+        voice_page.follow_upstream();
         let sign_out = Arc::new(sign_out::SignOutShared::new());
         let keymap = Arc::new(keymap::KeymapShared::new(
             keymap::platform_style(),

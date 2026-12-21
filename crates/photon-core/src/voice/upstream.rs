@@ -7,8 +7,32 @@
 //! unless the person chose to defer it too (D4). "Use Photon's anyway" on a microphone keeps
 //! every stage as chosen.
 
+use std::sync::Arc;
+
 use photon_api::Millis;
 use photon_api::voice::{NoiseSuppression, Upstream, UpstreamVm, VoicePrefs, VoiceStages};
+
+/// What the platform's probe found ahead of the microphone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpstreamFinding {
+    pub processor: Upstream,
+    pub latency: Option<Millis>,
+    /// The microphone it was found on, as "Use Photon's anyway" keeps it.
+    pub device: Arc<str>,
+}
+
+impl UpstreamFinding {
+    /// What the Voice page says of this finding, given `prefs`.
+    #[must_use]
+    pub fn vm(&self, prefs: &VoicePrefs) -> UpstreamVm {
+        upstream_vm(
+            self.processor.clone(),
+            self.latency,
+            Some(&self.device),
+            prefs,
+        )
+    }
+}
 
 /// What the Voice page says of `processor`, found on `device`, given `prefs`.
 #[must_use]
