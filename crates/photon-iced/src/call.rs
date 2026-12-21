@@ -274,7 +274,16 @@ impl CallArea {
             .width(Length::Fixed(1.0))
             .height(Length::Fixed(1.0));
         let area =
-            column![row![text(status_line(&self.call.status)), connector].spacing(4)].spacing(4);
+            column![
+                row![
+                    text(status_line(&self.call.status))
+                        .size(crate::look::size::SMALL)
+                        .color(crate::look::TEXT_3),
+                    connector
+                ]
+                .spacing(4)
+            ]
+            .spacing(6);
         let stage = self
             .stage
             .view(&self.call.participants, &self.frames, &self.windows, faces)

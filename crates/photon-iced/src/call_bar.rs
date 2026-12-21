@@ -2,7 +2,8 @@
 
 use iced::Element;
 use iced::Widget as _;
-use iced::widget::{Column, row, text};
+use iced::widget::{Column, container, row, text};
+use iced::{Center, Fill};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::rooms::RoomRow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, SharedVideo};
@@ -10,6 +11,7 @@ use photon_api::voice::{InputProfile, VoiceVm};
 
 use crate::device_picker::DevicePickerMsg;
 use crate::focusable_button::focusable_button;
+use crate::look;
 use crate::shell::Message;
 
 /// What the user pressed in the bar.
@@ -108,15 +110,21 @@ pub fn profile_label(profile: InputProfile, current: InputProfile) -> String {
 /// by one read as Custom, which is not a button.
 fn profiles<'a>(voice: &VoiceVm) -> Element<'a, Message> {
     let current = voice.prefs.profile();
-    let mut menu = row![text("Microphone:")]
+    let mut menu = row![text("Microphone:").size(look::size::SMALL).color(look::TEXT_3)]
         .spacing(8)
         .align_y(iced::Alignment::Center);
     for profile in InputProfile::PICKABLE {
         menu = menu.push(
             focusable_button(
-                text(profile_label(profile, current)),
+                text(profile_label(profile, current)).size(look::size::SMALL),
                 Message::CallBar(CallBarMsg::Profile(profile)),
             )
+            .padding([3, 8])
+            .style(if profile == current {
+                look::primary
+            } else {
+                look::ghost
+            })
             .boxed(),
         );
     }
@@ -136,35 +144,18 @@ pub fn view<'a>(
 ) -> Element<'a, Message> {
     let mut bar = Column::<Element<'a, Message>>::new().spacing(4);
     if let Some(line) = open.and_then(presence_line) {
-        bar = bar.push(text(line).boxed());
+        bar = bar.push(
+            text(line)
+                .size(look::size::SMALL)
+                .color(look::TEXT_3)
+                .boxed(),
+        );
     }
     if open.is_some() && can_join(&call.status) {
-        bar = bar.push(button("Join call", CallBarMsg::Join));
+        bar = bar.push(styled("Join call", CallBarMsg::Join, Style::Primary));
     }
     if is_up(&call.status) {
-        let mut controls = row![
-            button(
-                if call.mute.microphone_muted {
-                    "Unmute"
-                } else {
-                    "Mute"
-                },
-                CallBarMsg::ToggleMicrophone
-            ),
-            button(
-                if call.mute.camera_on {
-                    "Camera off"
-                } else {
-                    "Camera on"
-                },
-                CallBarMsg::ToggleCamera
-            ),
-            focusable_button(
-                text("Devices"),
-                Message::DevicePicker(DevicePickerMsg::Open)
-            ),
-        ]
-        .spacing(8);
+        let mut controls = mute_controls(call);
         let stream = sharing_stream(call);
         // One share at a time: each share button steps aside while the other is in use.
         if !stream {
@@ -182,7 +173,12 @@ pub fn view<'a>(
         {
             controls = controls.push(button(obs_label(call), CallBarMsg::ToggleObsShare));
             if call.local_share.is_none() {
-                bar = bar.push(text(obs_line(endpoint)).boxed());
+                bar = bar.push(
+                    text(obs_line(endpoint))
+                        .size(look::size::SMALL)
+                        .color(look::TEXT_3)
+                        .boxed(),
+                );
             }
         }
         if call
@@ -202,16 +198,123 @@ pub fn view<'a>(
                 CallBarMsg::ToggleFollowTab,
             ));
         }
-        bar = bar.push(controls.push(button("Leave", CallBarMsg::Leave)).boxed());
+        let controls = controls.push(styled("Leave", CallBarMsg::Leave, Style::End));
+        // The controls float as one pill, centred under the stage.
+        bar = bar.push(
+            container(
+                container(controls)
+                    .padding([6, 10])
+                    .style(pill),
+            )
+            .center_x(Fill)
+            .boxed(),
+        );
         if let Some(voice) = voice {
-            bar = bar.push(profiles(voice));
+            bar = bar.push(container(profiles(voice)).center_x(Fill).boxed());
         }
     }
     bar.boxed()
 }
 
+/// The microphone, camera and device controls: each turned-off one tinted, so it shows.
+fn mute_controls<'a>(call: &CallVm) -> iced::widget::Row<Element<'a, Message>> {
+    row![
+        styled(
+            if call.mute.microphone_muted {
+                "Unmute"
+            } else {
+                "Mute"
+            },
+            CallBarMsg::ToggleMicrophone,
+            if call.mute.microphone_muted {
+                Style::Off
+            } else {
+                Style::Quiet
+            },
+        ),
+        styled(
+            if call.mute.camera_on {
+                "Camera off"
+            } else {
+                "Camera on"
+            },
+            CallBarMsg::ToggleCamera,
+            if call.mute.camera_on {
+                Style::Quiet
+            } else {
+                Style::Off
+            },
+        ),
+        focusable_button(
+            text("Devices").size(look::size::BODY),
+            Message::DevicePicker(DevicePickerMsg::Open)
+        )
+        .padding(CONTROL_PADDING)
+        .style(look::secondary),
+    ]
+    .spacing(8)
+    .align_y(Center)
+}
+
+/// Room round a control's words.
+const CONTROL_PADDING: [u16; 2] = [8, 14];
+
+/// How a control in the bar is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Style {
+    /// On, and nothing to warn of: a faint frost.
+    Quiet,
+    /// Something the user turned off, such as a muted microphone: tinted, so it shows.
+    Off,
+    /// Ends the call.
+    End,
+    /// The one thing to press: joining.
+    Primary,
+}
+
 fn button(label: &str, message: CallBarMsg) -> Element<'_, Message> {
-    focusable_button(text(label), Message::CallBar(message)).boxed()
+    styled(label, message, Style::Quiet)
+}
+
+fn styled(label: &str, message: CallBarMsg, style: Style) -> Element<'_, Message> {
+    let press = focusable_button(text(label).size(look::size::BODY), Message::CallBar(message))
+        .padding(CONTROL_PADDING);
+    match style {
+        Style::Quiet => press.style(look::secondary),
+        Style::Off => press.style(off),
+        Style::End => press.style(look::danger),
+        Style::Primary => press.style(look::primary),
+    }
+    .boxed()
+}
+
+/// A control the user turned off: the danger colour, faint, so a muted microphone shows.
+fn off(theme: &iced::Theme, status: iced::widget::button::Status) -> iced::widget::button::Style {
+    let quiet = look::secondary(theme, status);
+    iced::widget::button::Style {
+        background: Some(iced::Background::Color(iced::Color {
+            a: 0.22,
+            ..look::DANGER
+        })),
+        text_color: look::TEXT,
+        border: iced::Border {
+            color: iced::Color {
+                a: 0.5,
+                ..look::DANGER
+            },
+            ..quiet.border
+        },
+        ..quiet
+    }
+}
+
+/// The bar's floating card, with fully rounded ends.
+fn pill(theme: &iced::Theme) -> container::Style {
+    let raised = look::raised(theme);
+    container::Style {
+        border: raised.border.rounded(999.0),
+        ..raised
+    }
 }
 #[cfg(test)]
 mod tests {

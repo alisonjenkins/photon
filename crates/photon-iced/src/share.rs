@@ -89,10 +89,16 @@ fn offer<'a>(share: &RemoteShareVm) -> Element<'a, Message> {
     let button = focusable_button(
         text(label),
         Message::Share(ShareMsg::Watch(share.user.clone(), watch)),
-    );
-    container(row![text(line).size(20), button].spacing(16))
-        .padding(12)
-        .style(container::bordered_box)
+    )
+    .padding([6, 14])
+    .style(crate::look::primary);
+    container(
+        row![text(line).size(crate::look::size::TITLE), button]
+            .spacing(16)
+            .align_y(iced::Alignment::Center),
+    )
+    .padding(12)
+    .style(crate::look::raised)
         .boxed()
 }
 
