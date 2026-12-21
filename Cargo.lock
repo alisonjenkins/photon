@@ -9279,6 +9279,7 @@ version = "0.1.0"
 dependencies = [
  "elementium-types",
  "photon-api",
+ "sha2 0.11.3",
 ]
 
 [[package]]

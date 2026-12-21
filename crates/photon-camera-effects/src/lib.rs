@@ -17,6 +17,7 @@ pub mod compositor;
 mod grid;
 mod guided;
 pub mod mask;
+pub mod model;
 
 pub use compositor::{Background, CpuCompositor};
 pub use mask::Mask;

@@ -9,5 +9,8 @@ description = "The camera's background effects (spec 020): blur, remove and repl
 elementium-types = { workspace = true }
 photon-api = { workspace = true }
 
+[dev-dependencies]
+sha2 = "0.11"
+
 [lints]
 workspace = true
