@@ -121,6 +121,7 @@ async fn sending_only_ever_uses_the_captured_msc3401_form() {
         livekit_alias: "!r:x",
         intent: "video",
         expires_ms: 14_400_000,
+        music: false,
     };
     send_join(&port, "http://hs.test", "!r:x", &params)
         .await

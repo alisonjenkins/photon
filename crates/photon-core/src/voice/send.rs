@@ -41,10 +41,17 @@ impl From<&VoicePrefs> for MicVoice {
 }
 
 impl MicVoice {
+    /// Whether the microphone is tuned for music, which the call's membership says so others
+    /// can show a Music badge.
+    #[must_use]
+    pub const fn music(&self) -> bool {
+        matches!(self.stages.encoding, Encoding::Music)
+    }
+
     /// Whether a stereo microphone is sent in stereo rather than folded to mono.
     #[must_use]
     pub const fn stereo(&self) -> bool {
-        matches!(self.stages.encoding, Encoding::Music) && self.music_stereo
+        self.music() && self.music_stereo
     }
 
     /// How the Opus encoder is tuned.

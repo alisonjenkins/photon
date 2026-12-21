@@ -23,6 +23,7 @@ fn area(names: &[&str]) -> CallArea {
                 user: UserId::new(format!("@{name}:example.org")),
                 speaking: false,
                 microphone_muted: false,
+                music: false,
             })
             .collect::<Arc<[_]>>(),
         ..CallVm::default()
@@ -140,9 +141,22 @@ fn a_muted_microphone_shows_a_badge_in_the_pill() {
         user: alice(),
         speaking: false,
         microphone_muted: true,
+        music: false,
     });
     assert!(shows(&muted, "Muted"));
     assert!(!shows(&area(&["alice"]), "Muted"));
+}
+
+#[test]
+fn a_person_sending_music_shows_a_music_badge_in_the_pill() {
+    let music = call_with(ParticipantRow {
+        user: alice(),
+        speaking: false,
+        microphone_muted: false,
+        music: true,
+    });
+    assert!(shows(&music, "Music"));
+    assert!(!shows(&area(&["alice"]), "Music"));
 }
 
 #[test]
@@ -151,6 +165,7 @@ fn a_speaking_person_keeps_their_name_and_the_look_follows_the_setting() {
         user: alice(),
         speaking: true,
         microphone_muted: false,
+        music: false,
     });
     area.show_prefs(&photon_api::calls::CallPrefs {
         speaking: photon_api::calls::SpeakingLook::Off,

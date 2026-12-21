@@ -124,6 +124,7 @@ fn tile_vm<S: BuildHasher>(
         kind,
         speaking: false,
         microphone_muted: false,
+        music: false,
         unsupported: None,
     }
 }
@@ -153,6 +154,9 @@ impl TileParts for TilePieces {
 
     // The pill's muted badge, the speaking edge and glow follow their own resources.
     fn mute_badge(&mut self) {}
+
+    // Bevy's pill has no badges yet (no mute badge either); iced draws it.
+    fn music_badge(&mut self) {}
 
     fn speaking(&mut self) {}
 

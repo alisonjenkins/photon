@@ -254,6 +254,7 @@ fn assemble(
         intent: INTENT.to_owned(),
         expires_ms: MEMBERSHIP_EXPIRES_MS,
         sent: SentJoin::default(),
+        voice: Arc::clone(&voice),
     };
     let participants = SyncParticipants {
         source: members,

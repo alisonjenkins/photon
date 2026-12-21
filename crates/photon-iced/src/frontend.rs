@@ -690,6 +690,7 @@ mod tests {
                     user: photon_api::UserId::new(format!("@{name}:example.org")),
                     speaking: false,
                     microphone_muted: false,
+                    music: false,
                 })
                 .collect(),
             ..CallVm::default()

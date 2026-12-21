@@ -264,7 +264,8 @@ fn popped_out<'a>() -> Element<'a, StageMsg> {
         .boxed()
 }
 
-/// The tile for `slot`: a person's name, whether they speak and whether their microphone is off.
+/// The tile for `slot`: a person's name, whether they speak, whether their microphone is off
+/// and whether they send music.
 fn tile_vm(slot: &Slot, people: &[ParticipantRow]) -> TileVm {
     let user = slot.user();
     let person = people.iter().find(|person| &person.user == user);
@@ -278,6 +279,7 @@ fn tile_vm(slot: &Slot, people: &[ParticipantRow]) -> TileVm {
         },
         speaking: person.is_some_and(|person| person.speaking),
         microphone_muted: person.is_some_and(|person| person.microphone_muted),
+        music: person.is_some_and(|person| person.music),
         unsupported: None,
     }
 }
@@ -516,6 +518,7 @@ mod tests {
             user: user(name),
             speaking,
             microphone_muted: false,
+            music: false,
         }
     }
 

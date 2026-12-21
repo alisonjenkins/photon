@@ -61,6 +61,7 @@ fn membership(port: Scripted) -> HttpMembership<Scripted> {
         intent: "video".to_owned(),
         expires_ms: 14_400_000,
         sent: SentJoin::default(),
+        voice: std::sync::Arc::default(),
     }
 }
 

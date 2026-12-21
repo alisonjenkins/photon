@@ -179,6 +179,8 @@ pub struct TileVm {
     /// The person is speaking now.
     pub speaking: bool,
     pub microphone_muted: bool,
+    /// The person sends music (the Music and teaching profile), so others hear it unfiltered.
+    pub music: bool,
     /// Why the tile cannot show its media, when it cannot.
     pub unsupported: Option<Arc<str>>,
 }
@@ -191,6 +193,8 @@ pub trait TileParts {
     fn name(&mut self, name: &str);
     /// Not called unless the microphone is muted.
     fn mute_badge(&mut self);
+    /// Not called unless the person sends music (spec 020 D6).
+    fn music_badge(&mut self);
     /// Not called unless the person is speaking; the look of it is a setting.
     fn speaking(&mut self);
     /// Not called unless the tile is an avatar card.
@@ -208,12 +212,16 @@ impl TileVm {
             kind,
             speaking,
             microphone_muted,
+            music,
             unsupported,
         } = self;
         parts.tile(user, *kind);
         parts.name(name);
         if *microphone_muted {
             parts.mute_badge();
+        }
+        if *music {
+            parts.music_badge();
         }
         if *speaking {
             parts.speaking();
@@ -505,6 +513,9 @@ mod tests {
         fn mute_badge(&mut self) {
             self.0.push("mute_badge".to_owned());
         }
+        fn music_badge(&mut self) {
+            self.0.push("music_badge".to_owned());
+        }
         fn speaking(&mut self) {
             self.0.push("speaking".to_owned());
         }
@@ -523,6 +534,7 @@ mod tests {
             kind,
             speaking: false,
             microphone_muted: false,
+            music: false,
             unsupported: None,
         }
     }
@@ -546,6 +558,7 @@ mod tests {
         let full = TileVm {
             speaking: true,
             microphone_muted: true,
+            music: true,
             unsupported: Some(Arc::from("This video cannot be shown")),
             ..tile(TileKind::Avatar)
         };
@@ -555,6 +568,7 @@ mod tests {
                 "tile @alice:example.org Avatar",
                 "name Alice",
                 "mute_badge",
+                "music_badge",
                 "speaking",
                 "avatar_card",
                 "unsupported This video cannot be shown",

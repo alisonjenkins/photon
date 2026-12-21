@@ -6,6 +6,13 @@
 /// Reverse-DNS namespace of this client's extensions: `com.alisonjenkins.photon.*`.
 pub const EXTENSION_NAMESPACE: &str = "com.alisonjenkins.photon";
 
+/// The membership field that says a device is sending music (spec 020 D6): its sound is
+/// tuned for music, so others can show a badge. Other clients ignore it.
+#[must_use]
+pub fn music_field() -> String {
+    extension_name("music")
+}
+
 /// Builds an extension event type or field name: `extension_name("x")` is
 /// `com.alisonjenkins.photon.x`. This is the only place the namespace is joined to a suffix.
 #[must_use]

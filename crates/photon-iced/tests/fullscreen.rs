@@ -45,6 +45,7 @@ fn area(names: &[&str]) -> (CallArea, window::Id) {
                 user: user(name),
                 speaking: false,
                 microphone_muted: false,
+                music: false,
             })
             .collect::<Vec<_>>()
             .into(),

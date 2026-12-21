@@ -387,6 +387,7 @@ async fn sent_membership() -> Vec<Sent> {
         livekit_alias: ROOM,
         intent: "video",
         expires_ms: 14_400_000,
+        music: false,
     };
     send_join(&port, HS, ROOM, &params).await.unwrap();
     send_leave(&port, HS, ROOM, USER, DEVICE).await.unwrap();

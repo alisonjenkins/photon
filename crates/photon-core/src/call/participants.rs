@@ -33,6 +33,8 @@ pub struct Joined {
     pub epoch: JoinEpoch,
     /// The SFU identities this join may use. Sorted.
     pub identities: Vec<String>,
+    /// Its membership says it is sending music (spec 020).
+    pub music: bool,
 }
 
 /// Learns who else is in the call. The real source reads the room's call membership; it is not
@@ -136,16 +138,19 @@ fn add_joined(
     participant: &ParticipantId,
     epoch: JoinEpoch,
     identities: &[String],
+    music: bool,
 ) {
     if let Some(held) = joined.iter_mut().find(|j| j.participant == *participant) {
         held.epoch = std::mem::take(&mut held.epoch).max(epoch);
         held.identities.extend(identities.iter().cloned());
+        held.music |= music;
         return;
     }
     joined.push(Joined {
         participant: participant.clone(),
         epoch,
         identities: identities.to_vec(),
+        music,
     });
 }
 
@@ -163,13 +168,16 @@ pub fn participants_from(events: &[Value], now_ms: u64, own: &ParticipantId) -> 
         let backend_identities = member.backend_identities();
         let epoch = join_epoch(&member);
         let Membership {
-            user_id, device_id, ..
+            user_id,
+            device_id,
+            music,
+            ..
         } = member;
         let participant = ParticipantId { user_id, device_id };
         if participant == *own {
             continue;
         }
-        add_joined(&mut joined, &participant, epoch, &backend_identities);
+        add_joined(&mut joined, &participant, epoch, &backend_identities, music);
         identities.extend(
             backend_identities
                 .into_iter()
@@ -340,12 +348,14 @@ mod tests {
             &device("@alice:example.org", "DEVICE_A"),
             epoch(1),
             &["alice-sfu".to_owned()],
+            false,
         );
         add_joined(
             &mut joined,
             &device("@bob:example.org", "DEVICE_A"),
             epoch(2),
             &["bob-sfu".to_owned()],
+            true,
         );
         assert_eq!(joined.len(), 2);
         let bob = joined
@@ -353,16 +363,19 @@ mod tests {
             .find(|j| j.participant.user_id == "@bob:example.org")
             .expect("bob is listed");
         assert_eq!(bob.identities, vec!["bob-sfu".to_owned()]);
+        assert!(bob.music, "bob sends music");
+        assert!(!joined[0].music, "alice does not");
     }
 
     #[test]
     fn a_device_announced_twice_is_one_entry_with_the_later_join() {
         let mut joined = Vec::new();
         let alice = device("@alice:example.org", "DEVICE_A");
-        add_joined(&mut joined, &alice, epoch(5), &["one".to_owned()]);
-        add_joined(&mut joined, &alice, epoch(9), &["two".to_owned()]);
+        add_joined(&mut joined, &alice, epoch(5), &["one".to_owned()], false);
+        add_joined(&mut joined, &alice, epoch(9), &["two".to_owned()], true);
         assert_eq!(joined.len(), 1);
         assert_eq!(joined[0].epoch.created_ts_ms, 9);
+        assert!(joined[0].music, "either announcement says music");
         assert_eq!(
             joined[0].identities,
             vec!["one".to_owned(), "two".to_owned()]
