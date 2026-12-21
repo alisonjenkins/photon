@@ -32,30 +32,30 @@ and removes the files it no longer needs from `scripts/core-imports.allow`.
 
 ## Phase 1: Make parity compiler-checked (US1)
 
-- [ ] T001 [US1] Boundary ratchet (plan §1): in `scripts/check-crate-boundaries.sh`, fail when a GUI file outside its wiring files names `photon_core` or the client port, with today's 59 Bevy files in `scripts/core-imports.allow`; fail too when a listed file no longer needs to be listed. Test with a fixture workspace as the script's existing tests do
-- [ ] T002 [US1] `RowParts` and `TimelineRow::draw` in `photon-api/src/parts.rs` (plan §2), destructuring with no `..`; extend `scripts/check-view-traits.sh` to `*Parts` traits; Bevy's timeline row drawing moves onto it; iced's timeline uses it
-- [ ] T003 [P] [US1] `RoomRowParts` and `TileParts` the same way; Bevy's room list and tile chrome move onto them; iced's room list and tiles use them
-- [ ] T004 [US1] `UserAction`, `WayIn`, `ControlId` in `photon-api/src/actions.rs` and `Frontend::way_in` (plan §3), listing every action the feature traits offer today; Bevy maps every one; iced maps what it has and declines the rest with `NotYetBuilt`; deny `clippy::wildcard_enum_match_arm` in both GUI crates
-- [ ] T005 [US1] Action-coverage suite in `photon-api/src/contract/actions.rs`, generic over a `GuiHarness`; Bevy harness over its headless app; iced harness over `iced_test`; `FakePort` logs requests for the check (FR-005)
-- [ ] T006 [P] [US1] `just parity`: prints each GUI's declined views, parts and actions with their reasons; a test branch that adds a row part and an action shows both GUIs fail to build (SC-002, recorded in the PR)
+- [x] T001 [US1] Boundary ratchet (plan §1): in `scripts/check-crate-boundaries.sh`, fail when a GUI file outside its wiring files names `photon_core` or the client port, with today's 59 Bevy files in `scripts/core-imports.allow`; fail too when a listed file no longer needs to be listed. Test with a fixture workspace as the script's existing tests do
+- [x] T002 [US1] `RowParts` and `TimelineRow::draw` in `photon-api/src/parts.rs` (plan §2), destructuring with no `..`; extend `scripts/check-view-traits.sh` to `*Parts` traits; Bevy's timeline row drawing moves onto it; iced's timeline uses it
+- [x] T003 [P] [US1] `RoomRowParts` and `TileParts` the same way; Bevy's room list and tile chrome move onto them; iced's room list and tiles use them
+- [x] T004 [US1] `UserAction`, `WayIn`, `ControlId` in `photon-api/src/actions.rs` and `Frontend::way_in` (plan §3), listing every action the feature traits offer today; Bevy maps every one; iced maps what it has and declines the rest with `NotYetBuilt`; deny `clippy::wildcard_enum_match_arm` in both GUI crates
+- [x] T005 [US1] Action-coverage suite in `photon-api/src/contract/actions.rs`, generic over a `GuiHarness`; Bevy harness over its headless app; iced harness over `iced_test`; `FakePort` logs requests for the check (FR-005)
+- [x] T006 [P] [US1] `just parity`: prints each GUI's declined views, parts and actions with their reasons; a test branch that adds a row part and an action shows both GUIs fail to build (SC-002, recorded in the PR)
 
 ## Phase 2: Close the contract (US1)
 
 Each task: contract methods and view-model fields in `photon-api` with contract-suite
 cases, the implementation in `photon-core`, and Bevy switches.
 
-- [ ] T011 [P] [US1] Sign-out flow: `SignOutVm` with the only-keys warning (row 4)
+- [x] T011 [P] [US1] Sign-out flow: `SignOutVm` with the only-keys warning (row 4)
 - [x] T012 [P] [US1] Sync status: `SyncVm` and `restart_sync`, replacing Bevy's direct `poll_sync_status` / `restart_sync` and the `sync_retry` helper (row 6)
-- [ ] T013 [P] [US1] Encryption leftovers: `verify_user`, and the browser passphrase gate as a restore typestate (rows 8, 81)
-- [ ] T014 [P] [US1] `MediaApi`: pictures and avatars fetched and decoded in the core, shared as `Arc<[u8]>`; save and open files; replaces Bevy's `fetch_media` and the `picture`, `avatars`, `saved_file`, `download_name` helpers (rows 12, 36, 54, 56, 64)
-- [ ] T015 [P] [US1] Navigation: rail, switcher and room-step observables and actions (rows 14, 15, 16)
+- [x] T013 [P] [US1] Encryption leftovers: `verify_user`, and the browser passphrase gate as a restore typestate (rows 8, 81)
+- [x] T014 [P] [US1] `MediaApi`: pictures and avatars fetched and decoded in the core, shared as `Arc<[u8]>`; save and open files; replaces Bevy's `fetch_media` and the `picture`, `avatars`, `saved_file`, `download_name` helpers (rows 12, 36, 54, 56, 64)
+- [x] T015 [P] [US1] Navigation: rail, switcher and room-step observables and actions (rows 14, 15, 16)
 - [x] T016 [P] [US1] Reply labels inside `TimelineRow::quote` and the composer's reply state; drop the `reply_label` helper (row 33)
 - [x] T017 [P] [US1] Links: `classify_link`, `copy_permalink` (rows 38, 39)
 - [x] T018 [US1] Timeline actions still on the port: `edit` with a `CanEdit` capability, `open_thread` / `close_thread` with `ThreadVm`, `send_file` with moved `Bytes`, each with its own error enum (rows 47, 51, 52, 53)
 - [x] T019 [P] [US1] `EmojiVm`: sections, search and recent emoji as shared data; picker grid layout stays per GUI (row 49)
-- [ ] T020 [US1] Shared native wiring `photon_native::wire` (plan §5, R7): keyring, store, sound output, notifications, network watch, file chooser, clipboard, OBS endpoint, telemetry, log file, diagnostics export; Bevy and `photon-headless` call it (rows 3, 7, 89 to 92)
+- [x] T020 [US1] Shared native wiring `photon_native::wire` (plan §5, R7): keyring, store, sound output, notifications, network watch, file chooser, clipboard, OBS endpoint, telemetry, log file, diagnostics export; Bevy and `photon-headless` call it (rows 3, 7, 89 to 92)
 - [x] T021 [P] [US1] Startup error strings into the core's strings; the GPU probe stays per GUI (row 5)
-- [ ] T022 [P] [US1] Audit and finish the device picker's contract: device lists and choice in `CallVm` (row 62)
+- [x] T022 [P] [US1] Audit and finish the device picker's contract: device lists and choice in `CallVm` (row 62)
 - [X] T023 [P] [US1] OBS endpoint state on `CallVm::obs_endpoint` (it holds outside a share, so not on `ShareVm`); OBS wiring moved to `photon_native::obs`, so Bevy drops the `obs` helper import (row 70)
 - [x] T024 [P] [US1] Call presence for the open room and unsupported-media notices per tile in `CallVm` (rows 72, 73)
 - [x] T025 [P] [US1] `WatchVm` (controls calm while the mouse rests), from the `watch_calm` helper (row 76)
@@ -65,40 +65,40 @@ cases, the implementation in `photon-core`, and Bevy switches.
 
 ## Phase 3: Chat in iced (US2) - dogfood parity, part 1
 
-- [ ] T028 [US2] iced shell (plan §6): the Bevy layout's areas (rail, rooms, timeline, call stage) and a cards layer on a plain iced theme, one module and `Message` sub-enum per area; waits for spec 016's iced settings PR
+- [x] T028 [US2] iced shell (plan §6): the Bevy layout's areas (rail, rooms, timeline, call stage) and a cards layer on a plain iced theme, one module and `Message` sub-enum per area; waits for spec 016's iced settings PR
 - [x] T029 [US2] iced starts with no flags on the real account through `photon_native::wire`; the test-account and fake back-ends stay as flags (row 3)
-- [ ] T030 [P] [US2] Room list rows through `RoomRowParts`: avatars, badges, lit mentions, call people (rows 11, 12, 13)
-- [ ] T031 [P] [US2] Spaces rail (row 14)
-- [ ] T032 [P] [US2] Room switcher card and next/previous room keys (rows 15, 16)
-- [ ] T033 [P] [US2] Invite card, create-room and start-DM dialogs, reusing spec 016 T069's focusable checkbox and radio (rows 17, 18, 19)
-- [ ] T034 [US2] Timeline rows through `RowParts`: day dividers, folded notices, call rows with Join, send status, "New messages" line, read marking, older history keeping place, typing, edited mark, mention highlight, sender avatars, failure notice (rows 23 to 30, 32, 35, 36, 41)
+- [x] T030 [P] [US2] Room list rows through `RoomRowParts`: avatars, badges, lit mentions, call people (rows 11, 12, 13)
+- [x] T031 [P] [US2] Spaces rail (row 14)
+- [x] T032 [P] [US2] Room switcher card and next/previous room keys (rows 15, 16)
+- [x] T033 [P] [US2] Invite card, create-room and start-DM dialogs, reusing spec 016 T069's focusable checkbox and radio (rows 17, 18, 19)
+- [x] T034 [US2] Timeline rows through `RowParts`: day dividers, folded notices, call rows with Join, send status, "New messages" line, read marking, older history keeping place, typing, edited mark, mention highlight, sender avatars, failure notice (rows 23 to 30, 32, 35, 36, 41)
 - [x] T035 [US2] Message hover bar, reaction chips, reply (rows 33, 34, 40, 46)
-- [ ] T036 [P] [US2] Sync-lost banner (row 6)
+- [x] T036 [P] [US2] Sync-lost banner (row 6)
 - [ ] T037 [US2] Links, permalinks and selectable message text, after spiking R2 (rows 37, 38, 39)
 - [ ] T038 [US2] Composer: per-room and per-thread drafts, send, typing notices, Shift+Enter, IME, selection and clipboard, after checking R3; Alison's hand check of IME and paste (rows 42, 43, 44, 50)
-- [ ] T039 [P] [US2] Mention picker with avatars (row 45)
+- [x] T039 [P] [US2] Mention picker with avatars (row 45)
 - [x] T040 [P] [US2] Edit (and Up edits the last message), delete with its confirm card (rows 47, 48)
-- [ ] T041 [P] [US2] Emoji picker (search, sections, recent) and colour emoji font (R4) (rows 49, 93)
+- [x] T041 [P] [US2] Emoji picker (search, sections, recent) and colour emoji font (R4) (rows 49, 93)
 - [x] T042 [US2] Threads panel: open, read, answer (row 51)
-- [ ] T043 [P] [US2] Attach a file through the portal; paste a picture with preview (rows 52, 53)
-- [ ] T044 [P] [US2] Pictures in messages, image viewer with zoom, save and open files (rows 54, 55, 56)
-- [ ] T045 [US2] Every keymap shortcut, the shortcuts help card, one focus model with visible rings (rows 86, 87, 88)
+- [x] T043 [P] [US2] Attach a file through the portal; paste a picture with preview (rows 52, 53)
+- [x] T044 [P] [US2] Pictures in messages, image viewer with zoom, save and open files (rows 54, 55, 56)
+- [x] T045 [US2] Every keymap shortcut, the shortcuts help card, one focus model with visible rings (rows 86, 87, 88)
 - [ ] T046 [P] [US2] Desktop notifications (click opens the room), sound effects, save diagnostics, the sign-out card (rows 4, 89, 90, 91)
 
 ## Phase 4: Encryption in iced (US4)
 
-- [ ] T047 [P] [US4] Verification panel (this session, another user) and recovery panel (set up, key shown once, restore) (rows 80 to 83)
-- [ ] T048 [P] [US4] Browser passphrase gate (wasm build) (row 8)
+- [x] T047 [P] [US4] Verification panel (this session, another user) and recovery panel (set up, key shown once, restore) (rows 80 to 83)
+- [x] T048 [P] [US4] Browser passphrase gate (wasm build) (row 8)
 
 ## Phase 5: Calls in iced (US3) - dogfood parity, part 2
 
-- [ ] T050 [US3] Join and leave real calls through `photon-native`'s call builder from `wire` (row 58)
-- [ ] T051 [US3] Control bar (mic, camera, share, share audio, leave) and the open room's call presence with Join (rows 61, 73)
-- [ ] T052 [P] [US3] Device picker (row 62)
-- [ ] T053 [P] [US3] Tile chrome through `TileParts`: name pill, mute badge, speaking glow, avatar cards, unsupported-media notice (rows 63, 64, 72)
-- [ ] T054 [P] [US3] Grid and focused (speaker) views (row 65)
-- [ ] T055 [P] [US3] Tile menu: per-person volume, mute for me (row 66)
-- [ ] T056 [US3] Share prompt ("X is sharing, Watch"), start and stop a screen share, share audio and follow tab, what's-being-shared indicator (rows 67, 68, 69, 71)
+- [x] T050 [US3] Join and leave real calls through `photon-native`'s call builder from `wire` (row 58)
+- [x] T051 [US3] Control bar (mic, camera, share, share audio, leave) and the open room's call presence with Join (rows 61, 73)
+- [x] T052 [P] [US3] Device picker (row 62)
+- [x] T053 [P] [US3] Tile chrome through `TileParts`: name pill, mute badge, speaking glow, avatar cards, unsupported-media notice (rows 63, 64, 72)
+- [x] T054 [P] [US3] Grid and focused (speaker) views (row 65)
+- [x] T055 [P] [US3] Tile menu: per-person volume, mute for me (row 66)
+- [x] T056 [US3] Share prompt ("X is sharing, Watch"), start and stop a screen share, share audio and follow tab, what's-being-shared indicator (rows 67, 68, 69, 71)
 - [X] T057 [P] [US3] Share from OBS (row 70): call-bar button and where-to-point line; a real OBS check waits for ali-desktop
 - [ ] T058 [US2] [US3] **Dogfood parity check**, not a PR: the exploratory checklist's chat and call sections on iced with Alison's account on ali-desktop, a call with Element Call and one with Bevy, and the SC-005 measurements; results posted; this is a checkpoint, not the switch (Alison, 2026-12-18: switch only at full parity)
 
@@ -108,15 +108,18 @@ cases, the implementation in `photon-core`, and Bevy switches.
 
 ## Phase 7: Watch party (US5)
 
-- [ ] T065 [P] [US5] Chat folds while watching, new messages as cards, controls step aside when the mouse rests (rows 74, 75, 76)
-- [ ] T066 [P] [US5] Zoom into a share with wheel, keys and the zoom bar (row 77)
-- [ ] T067 [US5] Move the shell to `iced::daemon` (R5); pop a screen out into its own window; full screen (rows 78, 79)
+- [x] T065 [P] [US5] Chat folds while watching, new messages as cards, controls step aside when the mouse rests (rows 74, 75, 76)
+- [x] T066 [P] [US5] Zoom into a share with wheel, keys and the zoom bar (row 77)
+- [x] T067 [US5] Move the shell to `iced::daemon` (R5); pop a screen out into its own window; full screen (rows 78, 79)
 
 ## Phase 8: Zero-copy video in iced (US6)
 
-- [ ] T070 [US6] Spike R1, not a PR unless it lands a dependency bump: which wgpu iced's next release and development branch use, and whether a `shader` widget can reach the device for a DMA-BUF import; record the answer in research.md
+- [x] T070 [US6] Spike R1, not a PR unless it lands a dependency bump: which wgpu iced's next release and development branch use, and whether a `shader` widget can reach the device for a DMA-BUF import; record the answer in research.md
 - [x] T071 [US6] DMA-BUF import in iced's `FrameSink::show_gpu_frame`, one `unsafe` module to spec 011's bar (bounds checks, fuzzing, fallback); copy counter at zero (row 60, SC-006)
 - [ ] T095 [US6] A GPU frame that arrives before iced has drawn the call area (window minimised when the call starts) is refused for good and that track stays on CPU pictures: let the core retry the import once the device connects, or connect the device without a draw
+- [ ] T096 [US2] [US3] Room and person pictures where iced still draws an initial: room list rows and the rail (row 12), avatar cards on call tiles (row 64), through the picture cache from T044
+- [ ] T097 [US2] Selectable message text and copy in the timeline, deciding R2 (row 37)
+- [ ] T098 [US3] Frame pump in the core: hand each remote track's `FrameSlot` frames to the frontend's `FrameSink`, woken by the slot; iced calls it (rows 59, 60), Bevy's `call/tiles.rs` moves onto it
 
 ## Phase 9: Browser and phone (US8)
 
