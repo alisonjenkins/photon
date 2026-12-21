@@ -9,6 +9,9 @@ description = "The microphone's processing back-ends (spec 020): noise suppressi
 elementium-platform = { workspace = true }
 # RNNoise, ported to Rust: the Standard noise suppressor (spec 020 D1). BSD-3-Clause.
 nnnoiseless = { version = "0.5.2", default-features = false }
+# WebRTC's audio processing ported to Rust: echo cancellation (AEC3), automatic gain (AGC2) and
+# the low cut. BSD-3-Clause.
+sonora = "0.3.0"
 
 [lints]
 workspace = true
