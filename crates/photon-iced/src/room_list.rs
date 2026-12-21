@@ -1,4 +1,5 @@
-//! The room list: one button per room, in the order the core gives.
+//! The room list: one button per room, in the order the core gives, each with the room's
+//! picture (its initial until the picture loads) and the pictures of who is in its call.
 
 use iced::Widget as _;
 use std::sync::Arc;
@@ -9,6 +10,8 @@ use iced::{Background, Border, Color, Element, Fill, Font, Padding, Theme, font}
 use photon_api::capabilities::{CanEditRoom, CanModerate};
 use photon_api::frontend::RoomListView;
 use photon_api::ids::RoomId;
+use photon_api::media::MediaKey;
+use photon_api::media::PictureSize;
 use photon_api::navigation::NavVm;
 use photon_api::parts::RoomRowParts;
 use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, RoomsVm, UnreadBadge};
@@ -16,6 +19,10 @@ use photon_api::strings::MessageId;
 
 use crate::dialogs::DialogsArea;
 use crate::focusable_button::focusable_button;
+use crate::media::Pictures;
+use crate::media::Shown;
+use crate::media::Wanted;
+use crate::media::round_picture;
 use crate::mentions::{DISC, disc_style, initial};
 use crate::shell::Message;
 
@@ -71,8 +78,27 @@ impl RoomListArea {
         self.rows.iter().find(|row| row.id == *room)
     }
 
+    /// The rows the rail picks, in list order.
+    fn visible(&self) -> impl Iterator<Item = &RoomRow> {
+        self.nav.visible.iter().filter_map(|id| self.row(id))
+    }
+
+    /// The pictures the list shows: each visible room's, and each picture of who is in its
+    /// call, at avatar size.
     #[must_use]
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn wanted_pictures(&self) -> Vec<Wanted> {
+        self.visible()
+            .flat_map(|row| {
+                let people = row.call.iter().filter_map(|person| person.avatar.as_ref());
+                row.avatar.iter().chain(people)
+            })
+            .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar))
+            .collect()
+    }
+
+    /// The list, with each room's picture from `pictures` once it has loaded.
+    #[must_use]
+    pub fn view(&self, pictures: &Pictures) -> Element<'_, Message> {
         let heading = if self.nav.title.is_empty() {
             "Rooms"
         } else {
@@ -84,13 +110,10 @@ impl RoomListArea {
         } else if let Some(empty) = self.nav.empty {
             list = list.push(text((self.text)(empty)).boxed());
         }
-        for id in self.nav.visible.iter() {
-            let Some(row) = self.row(id) else {
-                continue;
-            };
+        for row in self.visible() {
             let mut pieces = RowPieces::default();
             row.draw(&mut pieces);
-            list = list.push(pieces.view());
+            list = list.push(pieces.view(pictures));
         }
         if self.state.loaded {
             list = list.push(DialogsArea::openers());
@@ -104,6 +127,8 @@ impl RoomListArea {
 struct RowPieces {
     id: Option<RoomId>,
     name: String,
+    /// The room's picture, if it has one.
+    avatar: Option<MediaKey>,
     /// The badge and the mentions, when something is new.
     unread: Option<(UnreadBadge, u32)>,
     call: Vec<CallPerson>,
@@ -118,8 +143,9 @@ impl RoomRowParts for RowPieces {
         name.clone_into(&mut self.name);
     }
 
-    // Room pictures wait on the iced picture cache (T044); the disc shows the initial.
-    fn avatar(&mut self, _uri: &str) {}
+    fn avatar(&mut self, uri: &str) {
+        self.avatar = Some(MediaKey::new(uri));
+    }
 
     fn unread(&mut self, badge: UnreadBadge, mentions: u32) {
         self.unread = Some((badge, mentions));
@@ -144,7 +170,7 @@ impl RowPieces {
     /// The row: the room's disc, its name (bold while anything is new), a live dot while a
     /// call is going, and the unread pill (lit when the user is mentioned); then who is in
     /// the call, one line each, so the user sees who they would join.
-    fn view<'a>(self) -> Element<'a, Message> {
+    fn view<'a>(self, pictures: &Pictures) -> Element<'a, Message> {
         let Some(id) = self.id.clone() else {
             return Space::new().boxed();
         };
@@ -156,7 +182,8 @@ impl RowPieces {
                 ..Font::DEFAULT
             });
         }
-        let mut line = row![disc(id.as_str(), &self.name), name]
+        let picture = self.avatar.as_ref().and_then(|key| avatar(pictures, key));
+        let mut line = row![disc(id.as_str(), &self.name, picture), name]
             .spacing(8)
             .align_y(Center);
         if !self.call.is_empty() {
@@ -189,7 +216,14 @@ impl RowPieces {
             .fold(column![].spacing(2), |people, person| {
                 people.push(
                     row![
-                        disc(person.user.as_str(), &person.name),
+                        disc(
+                            person.user.as_str(),
+                            &person.name,
+                            person
+                                .avatar
+                                .as_ref()
+                                .and_then(|key| avatar(pictures, &MediaKey::new(Arc::clone(key)))),
+                        ),
                         text(person.name.to_string()).size(13)
                     ]
                     .spacing(6)
@@ -207,13 +241,19 @@ impl RowPieces {
     }
 }
 
-/// A round disc with `name`'s initial, in the colour `id` picks.
-fn disc<'a>(id: &str, name: &str) -> Element<'a, Message> {
+/// The picture `key` at avatar size, if the window holds it.
+fn avatar<'a>(pictures: &'a Pictures, key: &MediaKey) -> Option<&'a Shown> {
+    pictures.get(key, PictureSize::Avatar)
+}
+
+/// A round disc: `picture` once it has loaded, else `name`'s initial in the colour `id` picks.
+fn disc<'a>(id: &str, name: &str, picture: Option<&Shown>) -> Element<'a, Message> {
     let style = disc_style(id);
-    container(text(initial(name)).color(Color::WHITE))
+    let letter = container(text(initial(name)).color(Color::WHITE))
         .center(DISC)
         .style(move |_| style)
-        .boxed()
+        .boxed();
+    round_picture(picture, DISC, letter)
 }
 
 fn live_dot(theme: &Theme) -> container::Style {
@@ -279,7 +319,7 @@ mod tests {
             empty: None,
             ..NavVm::default()
         }));
-        let mut ui = simulator(area.view());
+        let mut ui = simulator(area.view(&Pictures::default()));
         assert!(ui.find("Work").is_ok());
         assert!(ui.find("design").is_ok());
         assert!(ui.find("general").is_err());
@@ -293,7 +333,7 @@ mod tests {
             ..NavVm::default()
         }));
         assert!(
-            simulator(area.view())
+            simulator(area.view(&Pictures::default()))
                 .find("No rooms in this space")
                 .is_ok()
         );
@@ -306,9 +346,89 @@ mod tests {
     #[test]
     fn a_room_shows_its_name_and_its_initial() {
         let area = shown(&[row("!a:example.org", "general")]);
-        let mut ui = simulator(area.view());
+        let mut ui = simulator(area.view(&Pictures::default()));
         assert!(ui.find("general").is_ok());
         assert!(ui.find("G").is_ok());
+    }
+
+    fn pictured(id: &str, name: &str, avatar: &str) -> RoomRow {
+        RoomRow {
+            avatar: Some(Arc::from(avatar)),
+            ..row(id, name)
+        }
+    }
+
+    #[test]
+    fn a_rooms_picture_takes_the_place_of_its_initial_once_loaded() {
+        let area = shown(&[pictured("!a:example.org", "general", "mxc://example.org/g")]);
+        assert!(
+            simulator(area.view(&Pictures::default())).find("G").is_ok(),
+            "no initial while the picture is missing"
+        );
+        let mut pictures = Pictures::default();
+        pictures.hold_ready("mxc://example.org/g", PictureSize::Avatar);
+        let mut ui = simulator(area.view(&pictures));
+        assert!(
+            ui.find("G").is_err(),
+            "the initial shows over a loaded picture"
+        );
+        assert!(ui.find("general").is_ok());
+    }
+
+    #[test]
+    fn the_list_wants_each_shown_rooms_picture_and_its_callers_at_avatar_size() {
+        let mut area = shown(&[
+            RoomRow {
+                call: Arc::from([
+                    CallPerson {
+                        user: UserId::new("@ana:example.org"),
+                        name: "Ana".into(),
+                        avatar: Some(Arc::from("mxc://example.org/ana")),
+                    },
+                    CallPerson {
+                        user: UserId::new("@bo:example.org"),
+                        name: "Bo".into(),
+                        avatar: None,
+                    },
+                ]),
+                ..pictured("!a:example.org", "general", "mxc://example.org/g")
+            },
+            pictured("!b:example.org", "hidden", "mxc://example.org/h"),
+            row("!c:example.org", "plain"),
+        ]);
+        area.show_nav(Arc::new(NavVm {
+            visible: Arc::from([RoomId::new("!a:example.org"), RoomId::new("!c:example.org")]),
+            empty: None,
+            ..NavVm::default()
+        }));
+        let avatar = |key: &str| (MediaKey::new(key), PictureSize::Avatar);
+        assert_eq!(
+            area.wanted_pictures(),
+            vec![
+                avatar("mxc://example.org/g"),
+                avatar("mxc://example.org/ana")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_callers_picture_takes_the_place_of_their_initial() {
+        let area = shown(&[RoomRow {
+            call: Arc::from([CallPerson {
+                user: UserId::new("@ana:example.org"),
+                name: "Ana".into(),
+                avatar: Some(Arc::from("mxc://example.org/ana")),
+            }]),
+            ..row("!a:example.org", "Standup")
+        }]);
+        let mut pictures = Pictures::default();
+        pictures.hold_ready("mxc://example.org/ana", PictureSize::Avatar);
+        let mut ui = simulator(area.view(&pictures));
+        assert!(ui.find("Ana").is_ok());
+        assert!(
+            ui.find("A").is_err(),
+            "the initial shows over a loaded picture"
+        );
     }
 
     #[test]
@@ -317,7 +437,7 @@ mod tests {
             unread: UnreadBadge::Count(3),
             ..row("!a:example.org", "General")
         }]);
-        assert!(simulator(area.view()).find("3").is_ok());
+        assert!(simulator(area.view(&Pictures::default())).find("3").is_ok());
     }
 
     #[test]
@@ -327,7 +447,7 @@ mod tests {
             mentions: 2,
             ..row("!a:example.org", "General")
         }]);
-        assert!(simulator(area.view()).find("2").is_ok());
+        assert!(simulator(area.view(&Pictures::default())).find("2").is_ok());
     }
 
     #[test]
@@ -401,7 +521,7 @@ mod tests {
             call: people,
             ..row("!a:example.org", "Standup")
         }]);
-        let mut ui = simulator(area.view());
+        let mut ui = simulator(area.view(&Pictures::default()));
         assert!(ui.find("Ana").is_ok());
         assert!(ui.find("Bo").is_ok());
     }
@@ -412,7 +532,7 @@ mod tests {
             unread: UnreadBadge::Count(3),
             ..row("!a:example.org", "General")
         }]);
-        let mut ui = simulator(area.view());
+        let mut ui = simulator(area.view(&Pictures::default()));
         let _ = ui.click("General");
         let opened = ui.into_messages().any(
             |message| matches!(&message, Message::OpenRoom(id) if id.as_str() == "!a:example.org"),

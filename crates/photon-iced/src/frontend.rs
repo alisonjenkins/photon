@@ -29,6 +29,8 @@ use photon_api::frontend::SignInView;
 use photon_api::frontend::TimelineView;
 use photon_api::frontend::Unsupported;
 use photon_api::keymap::Action as KeyAction;
+use photon_api::media::MediaKey;
+use photon_api::media::PictureSize;
 use photon_api::navigation::NavVm;
 use photon_api::strings::StringsApi;
 
@@ -61,6 +63,7 @@ use crate::shortcuts::ShortcutsArea;
 use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
 use crate::switcher::SwitcherArea;
+use crate::tile_chrome::Faces;
 use crate::timeline::TimelineArea;
 use crate::watch::WatchArea;
 
@@ -205,8 +208,8 @@ impl IcedFrontend {
         let base = layout::arrange(Areas {
             banner: self.banner.view(),
             sign_in: self.sign_in.view(),
-            rail: self.rail.view(),
-            rooms: self.room_list.view(),
+            rail: self.rail.view(&self.pictures),
+            rooms: self.room_list.view(&self.pictures),
             // The mention list sits between the timeline and the composer it fills.
             timeline: column![self.open_room()]
                 .extend(
@@ -217,11 +220,11 @@ impl IcedFrontend {
                 .boxed(),
             composer: self.composer_unless_invited(),
             stage: self.watch.over_stage(if self.watch.calm() {
-                self.call.view()
+                self.call.view(&self.call_faces())
             } else {
                 column![
                     share::view(self.call.vm()),
-                    self.call.view(),
+                    self.call.view(&self.call_faces()),
                     call_bar::view(self.call.vm(), self.call_room()),
                 ]
                 .spacing(8)
@@ -288,13 +291,43 @@ impl IcedFrontend {
         &mut self.pictures
     }
 
-    /// The pictures the open room and the viewer show: each message picture's thumbnail,
-    /// and the viewer's full-size one.
+    /// The pictures the window shows: each message picture's thumbnail, the viewer's
+    /// full-size one, and the pictures of the rooms, spaces and people in calls on screen.
     #[must_use]
     pub fn wanted_pictures(&self) -> Vec<Wanted> {
         let mut wanted = self.timeline.wanted_pictures();
         wanted.extend(self.viewer.wanted());
+        wanted.extend(self.rail.wanted_pictures());
+        wanted.extend(self.room_list.wanted_pictures());
+        wanted.extend(
+            self.call_avatars()
+                .map(|(_, key)| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar)),
+        );
         wanted
+    }
+
+    /// The picture of each person in the call, as the room list knows it: the call itself
+    /// carries none, as in Bevy.
+    fn call_avatars(&self) -> impl Iterator<Item = (&photon_api::UserId, &Arc<str>)> {
+        let participants = &self.call.vm().participants;
+        self.room_list
+            .rows()
+            .iter()
+            .flat_map(|row| row.call.iter())
+            .filter(|person| participants.iter().any(|p| p.user == person.user))
+            .filter_map(|person| Some((&person.user, person.avatar.as_ref()?)))
+    }
+
+    /// The loaded pictures of the people in the call, for their avatar cards.
+    fn call_faces(&self) -> Faces {
+        self.call_avatars()
+            .filter_map(|(user, key)| {
+                let shown = self
+                    .pictures
+                    .get(&MediaKey::new(Arc::clone(key)), PictureSize::Avatar)?;
+                Some((user.clone(), shown.clone()))
+            })
+            .collect()
     }
 
     /// Whether a card is open in front of the window.

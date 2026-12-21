@@ -10,6 +10,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bytes::Bytes;
+use iced::Element;
+use iced::Widget as _;
+use iced::widget::image;
 use iced::widget::image::Handle;
 use photon_api::Observable;
 use photon_api::media::{
@@ -117,6 +120,25 @@ impl Pictures {
     }
 }
 
+/// `picture` as a round disc `size` across once it has loaded, else `fallback` (the initial
+/// on its colour), so a picture and an initial take the same room.
+#[must_use]
+pub fn round_picture<'a, M: 'a>(
+    picture: Option<&Shown>,
+    size: f32,
+    fallback: Element<'a, M>,
+) -> Element<'a, M> {
+    match picture {
+        Some(Shown::Ready { handle, .. }) => image(handle.clone())
+            .width(size)
+            .height(size)
+            .content_fit(iced::ContentFit::Cover)
+            .border_radius(size / 2.0)
+            .boxed(),
+        _ => fallback,
+    }
+}
+
 /// An iced image of `picture` that shares the core's pixels: no copy.
 #[must_use]
 pub fn handle_of(picture: &Picture) -> Handle {
@@ -137,5 +159,27 @@ fn shown(state: &PictureState) -> Shown {
             height: picture.height,
         },
         PictureState::Failed(failed) => Shown::Failed(failed.to_string().into()),
+    }
+}
+
+#[cfg(test)]
+impl Pictures {
+    /// Hold `picture` as loaded at `key` and `size`, as a test's window would after a load.
+    pub(crate) fn hold_ready(&mut self, key: &str, size: PictureSize) {
+        let picture = Picture {
+            width: 1,
+            height: 1,
+            rgba: Arc::from([0_u8, 0, 0, 255]),
+        };
+        let state = Arc::new(Observable::new(PictureState::Ready(picture), || {}));
+        let shown = shown(&state.snapshot());
+        self.held.insert(
+            (MediaKey::new(Arc::from(key)), size),
+            Held {
+                version: state.version(),
+                state,
+                shown,
+            },
+        );
     }
 }

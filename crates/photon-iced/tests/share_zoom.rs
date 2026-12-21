@@ -498,21 +498,21 @@ fn a_zoom_key_in_the_call_area_zooms_the_watched_screen() {
     let zoomed = ZoomMsg::In.apply(&ShareZoom::FIT).percent_label();
     assert_ne!(zoomed, ShareZoom::FIT.percent_label());
     assert!(
-        simulator(area.view())
+        simulator(area.view(&photon_iced::tile_chrome::Faces::default()))
             .find(ShareZoom::FIT.percent_label())
             .is_ok()
     );
 
     area.zoom_key(ZoomMsg::In);
     assert!(
-        simulator(area.view()).find(zoomed.clone()).is_ok(),
+        simulator(area.view(&photon_iced::tile_chrome::Faces::default())).find(zoomed.clone()).is_ok(),
         "the bar does not read {zoomed} after a zoom key"
     );
 }
 
 /// The targets a ctrl wheel zooms anywhere over the call area.
 fn wheel_zooms(area: &CallArea) -> Vec<FrameTarget> {
-    let mut ui = simulator(area.view());
+    let mut ui = simulator(area.view(&photon_iced::tile_chrome::Faces::default()));
     for y in (0..48_u16).map(|row| f32::from(row) * 16.0) {
         for x in (0..32_u16).map(|column| f32::from(column) * 32.0) {
             ui.point_at(iced::Point::new(x, y));

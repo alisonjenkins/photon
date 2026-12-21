@@ -58,7 +58,7 @@ fn area(tracks: &[VideoTrack]) -> CallArea {
 }
 
 fn shows(area: &CallArea, text: &str) -> bool {
-    simulator(area.view()).find(text).is_ok()
+    simulator(area.view(&photon_iced::tile_chrome::Faces::default())).find(text).is_ok()
 }
 
 fn id_of(area: &CallArea) -> window::Id {
@@ -101,7 +101,7 @@ fn the_stage_offers_pop_out_and_then_a_placeholder_with_bring_back() {
 #[test]
 fn the_buttons_send_their_messages() {
     let area_with = area(&[VideoTrack::Screen]);
-    let mut ui = simulator(area_with.view());
+    let mut ui = simulator(area_with.view(&photon_iced::tile_chrome::Faces::default()));
     assert!(ui.click("Pop out").is_ok());
     let messages: Vec<Message> = ui.into_messages().collect();
     assert_eq!(messages, [Message::Stage(StageMsg::PopOut(screen()))]);
