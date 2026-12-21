@@ -9440,6 +9440,7 @@ dependencies = [
  "elementium-web",
  "futures-channel",
  "futures-util",
+ "photon-api",
  "photon-core",
  "photon-native",
  "serde_json",
