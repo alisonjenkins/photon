@@ -192,9 +192,11 @@ fn lease(returns: &LeaseReturns) -> DmaBufLease {
         .expect("a two-plane lease")
 }
 
+/// Before iced has drawn the call area, its device is not connected: the frame is handed
+/// back, and on Linux the track is left on the GPU path for the next one.
 #[cfg(unix)]
 #[test]
-fn gpu_frames_are_refused_and_handed_back() {
+fn gpu_frames_before_the_device_connects_are_handed_back_and_the_track_kept() {
     let camera = target(VideoTrack::Camera);
     let mut area = CallArea::default();
     let returns = LeaseReturns::default();
@@ -205,10 +207,18 @@ fn gpu_frames_are_refused_and_handed_back() {
         &slot,
         SlotFrame::Gpu(lease(&returns)),
     );
-    assert_eq!(
-        shown,
-        Err(Rejected::GpuRefused(GpuRefusal::NotOnThisPlatform))
-    );
+    let linux = cfg!(target_os = "linux");
+    let reason = if linux {
+        GpuRefusal::NotReady
+    } else {
+        GpuRefusal::NotOnThisPlatform
+    };
+    assert_eq!(shown, Err(Rejected::GpuRefused(reason)));
     assert_eq!(returns.returned().count(), 1, "the surface goes back");
+    assert_eq!(
+        slot.takes_gpu_frames(),
+        linux,
+        "Linux offers the next frame to the GPU"
+    );
     assert!(area.video().picture(&camera).is_none());
 }
