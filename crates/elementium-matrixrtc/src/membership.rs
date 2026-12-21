@@ -97,6 +97,8 @@ pub struct Membership {
     pub transports: Vec<Transport>,
     /// `membershipID` (legacy forms) or `member.id` (sticky forms), when sent.
     pub member_id: Option<String>,
+    /// The device says it is sending music ([`crate::namespace::music_field`]).
+    pub music: bool,
 }
 
 impl Membership {
@@ -297,6 +299,11 @@ pub fn parse_member_event(ev: &StateEvent<'_>) -> Result<Parsed, MembershipError
         intent,
         transports,
         member_id,
+        music: ev
+            .content
+            .get(crate::namespace::music_field().as_str())
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     }))
 }
 

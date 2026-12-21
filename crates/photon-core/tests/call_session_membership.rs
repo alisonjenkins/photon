@@ -100,6 +100,7 @@ fn membership(answer: Answer) -> HttpMembership<Port> {
         intent: "video".to_owned(),
         expires_ms: 600_000,
         sent: SentJoin::default(),
+        voice: std::sync::Arc::default(),
     }
 }
 
@@ -296,6 +297,10 @@ impl<T: MembershipPort + Send + Sync> MembershipPort for Shared<T> {
     async fn send_renewal(&self) -> Result<(), SendError> {
         self.0.send_renewal().await
     }
+
+    fn content_changed(&self) -> bool {
+        self.0.content_changed()
+    }
 }
 
 #[tokio::test]
@@ -355,5 +360,101 @@ async fn a_refused_renewal_is_tried_again_thirty_seconds_later() {
         membership.renewals.load(Ordering::SeqCst),
         2,
         "the retry is made once the delay is over"
+    );
+}
+
+/// A membership with a lifetime whose content can change, and counts its renewals.
+struct Changing {
+    changed: std::sync::atomic::AtomicBool,
+    renewals: AtomicUsize,
+}
+
+impl MembershipPort for Changing {
+    async fn send_join(&self) -> Result<(), SendError> {
+        Ok(())
+    }
+
+    async fn send_leave(&self) -> Result<(), SendError> {
+        Ok(())
+    }
+
+    fn lifetime(&self) -> Option<Duration> {
+        Some(Duration::from_hours(1))
+    }
+
+    async fn send_renewal(&self) -> Result<(), SendError> {
+        self.renewals.fetch_add(1, Ordering::SeqCst);
+        self.changed.store(false, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn content_changed(&self) -> bool {
+        self.changed.load(Ordering::SeqCst)
+    }
+}
+
+#[tokio::test]
+async fn a_changed_join_is_sent_again_at_once_rather_than_when_due() {
+    let membership = Arc::new(Changing {
+        changed: std::sync::atomic::AtomicBool::new(false),
+        renewals: AtomicUsize::new(0),
+    });
+    let mut session = session(Shared(Arc::clone(&membership)));
+    session.join(NOW).await.unwrap();
+
+    session.renew_membership(Duration::from_mins(1)).await;
+    assert_eq!(
+        membership.renewals.load(Ordering::SeqCst),
+        0,
+        "unchanged and not due"
+    );
+
+    membership.changed.store(true, Ordering::SeqCst);
+    session.renew_membership(Duration::from_mins(2)).await;
+    assert_eq!(
+        membership.renewals.load(Ordering::SeqCst),
+        1,
+        "sent at once"
+    );
+
+    session.renew_membership(Duration::from_mins(3)).await;
+    assert_eq!(
+        membership.renewals.load(Ordering::SeqCst),
+        1,
+        "once is enough"
+    );
+}
+
+#[tokio::test]
+async fn the_join_says_music_and_a_change_of_music_is_a_changed_join() {
+    let mut membership = membership(Box::new(healthy));
+    let voice = Arc::new(photon_core::voice::VoiceControl::default());
+    membership.voice = Arc::clone(&voice);
+    assert!(!membership.content_changed(), "nothing sent yet");
+    membership.send_join().await.unwrap();
+    assert!(!membership.content_changed());
+
+    let music = photon_core::voice::MicVoice {
+        stages: photon_api::voice::VoiceStages::of(
+            photon_api::voice::InputProfile::MusicAndTeaching,
+        )
+        .expect("music has its stages"),
+        music_stereo: true,
+    };
+    voice.set(music);
+    assert!(
+        membership.content_changed(),
+        "music turned on since the join"
+    );
+    membership.send_renewal().await.unwrap();
+    assert!(!membership.content_changed(), "the renewal said so");
+    let sent = membership.port.sent();
+    let renewal = sent
+        .last()
+        .and_then(|request| request.body.as_ref())
+        .expect("a renewal");
+    assert_eq!(
+        renewal.get(elementium_matrixrtc::namespace::music_field().as_str()),
+        Some(&Value::Bool(true))
     );
 }

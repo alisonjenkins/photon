@@ -41,6 +41,7 @@ impl JoinParamsOwned {
             livekit_alias: &self.alias,
             intent: &self.intent,
             expires_ms: self.expires,
+            music: false,
         }
     }
 }
@@ -533,6 +534,7 @@ fn a_renewal_keeps_the_join_and_its_time_and_moves_the_expiry() {
     let join = owned.borrow();
     let renewal = JoinParams {
         expires_ms: join.expires_ms * 2,
+        music: false,
         ..join
     };
 
@@ -568,4 +570,34 @@ async fn the_join_time_is_its_created_ts_else_the_homeservers_stamp() {
         reqs[0].url,
         "http://localhost:8008/_matrix/client/v3/rooms/%21r%3Ax/event/%24a"
     );
+}
+
+#[test]
+fn a_device_sending_music_says_so_in_its_join_and_others_read_it() {
+    let params = JoinParams {
+        user_id: "@u:x",
+        device_id: "D",
+        livekit_service_url: "https://sfu.test",
+        livekit_alias: "!r:x",
+        intent: "video",
+        expires_ms: 14_400_000,
+        music: true,
+    };
+    let music = join_content(&params);
+    assert_eq!(
+        music[elementium_matrixrtc::namespace::music_field().as_str()],
+        json!(true)
+    );
+    assert!(joined("org.matrix.msc3401.call.member", "@u:x", &music).music);
+    let speech = join_content(&JoinParams {
+        music: false,
+        ..params
+    });
+    assert!(
+        speech
+            .get(elementium_matrixrtc::namespace::music_field().as_str())
+            .is_none(),
+        "speech sends the content other clients send"
+    );
+    assert!(!joined("org.matrix.msc3401.call.member", "@u:x", &speech).music);
 }

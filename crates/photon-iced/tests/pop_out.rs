@@ -41,6 +41,7 @@ fn area(tracks: &[VideoTrack]) -> CallArea {
             user: alice(),
             speaking: false,
             microphone_muted: false,
+            music: false,
         }]
         .into(),
         ..CallVm::default()

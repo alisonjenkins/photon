@@ -22,6 +22,7 @@ use thiserror::Error;
 use tracing::Instrument as _;
 
 use super::remote::{RemotePlayback, gain_of};
+use crate::voice::VoiceControl;
 use super::state::{
     CallAction, CallError, CallEvent, CallMachine, CallState, InvalidTransition, JoinStep,
     LeaveStep, ReconnectPolicy,
@@ -51,6 +52,12 @@ pub trait MembershipPort: MaybeSync {
     fn send_renewal(&self) -> impl Future<Output = Result<(), SendError>> + MaybeSend {
         std::future::ready(Ok(()))
     }
+
+    /// The join as it would be sent now differs from the one last sent, such as music
+    /// turned on (spec 020), so the call renews it early to tell the others.
+    fn content_changed(&self) -> bool {
+        false
+    }
 }
 
 /// How long before our membership lapses the call renews it.
@@ -73,6 +80,8 @@ struct SentRecord {
     created_ts_ms: Option<u64>,
     /// The `expires` last sent, counted from `created_ts_ms`.
     expires_ms: u64,
+    /// Whether it said this device sends music.
+    music: bool,
 }
 
 impl SentJoin {
@@ -102,10 +111,12 @@ pub struct HttpMembership<P> {
     pub expires_ms: u64,
     /// The join this sent last; start with the default.
     pub sent: SentJoin,
+    /// The voice choices, whose music setting the join carries (spec 020).
+    pub voice: Arc<VoiceControl>,
 }
 
 impl<P> HttpMembership<P> {
-    fn params(&self, expires_ms: u64) -> JoinParams<'_> {
+    fn params(&self, expires_ms: u64, music: bool) -> JoinParams<'_> {
         JoinParams {
             user_id: &self.user_id,
             device_id: &self.device_id,
@@ -113,6 +124,7 @@ impl<P> HttpMembership<P> {
             livekit_alias: &self.livekit_alias,
             intent: &self.intent,
             expires_ms,
+            music,
         }
     }
 }
@@ -131,7 +143,8 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
             // Joining still works; only peers' keys may not come until we rejoin.
             tracing::warn!(%error, "could not clear a membership an earlier run left live");
         }
-        let params = self.params(self.expires_ms);
+        let music = self.voice.voice().music();
+        let params = self.params(self.expires_ms, music);
         let event_id =
             membership_send::send_join(&self.port, &self.homeserver, &self.room_id, &params)
                 .await?;
@@ -139,6 +152,7 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
             event_id,
             created_ts_ms: None,
             expires_ms: self.expires_ms,
+            music,
         });
         Ok(())
     }
@@ -170,11 +184,12 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
             }
         };
         let expires_ms = sent.expires_ms.saturating_add(self.expires_ms);
+        let music = self.voice.voice().music();
         let event_id = membership_send::send_renewal(
             &self.port,
             &self.homeserver,
             &self.room_id,
-            &self.params(expires_ms),
+            &self.params(expires_ms, music),
             created_ts_ms,
         )
         .await?;
@@ -182,8 +197,15 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
             event_id,
             created_ts_ms: Some(created_ts_ms),
             expires_ms,
+            music,
         });
         Ok(())
+    }
+
+    fn content_changed(&self) -> bool {
+        self.sent
+            .get()
+            .is_some_and(|sent| sent.music != self.voice.voice().music())
     }
 
     async fn send_leave(&self) -> Result<(), SendError> {
@@ -337,6 +359,8 @@ pub struct CallSession<M, G, S> {
 struct Renewal {
     lapses_at: Duration,
     next_try: Duration,
+    /// Before this, a changed join waits: an attempt just failed.
+    backoff_until: Duration,
 }
 
 impl<M, G, S> CallSession<M, G, S>
@@ -943,7 +967,8 @@ where
             self.machine.state(),
             CallState::Connected | CallState::Reconnecting { .. }
         );
-        if now < renewal.next_try || !live {
+        let early = self.membership.content_changed() && now >= renewal.backoff_until;
+        if (now < renewal.next_try && !early) || !live {
             return;
         }
         let span = tracing::info_span!("call.membership.renew", call_id = %self.call_id);
@@ -953,13 +978,15 @@ where
                 self.renewal = Some(Renewal {
                     lapses_at,
                     next_try: lapses_at.saturating_sub(RENEW_AHEAD),
+                    backoff_until: Duration::ZERO,
                 });
-                tracing::info!(call_id = %self.call_id, "renewed the call membership");
+                tracing::info!(call_id = %self.call_id, early, "renewed the call membership");
             }
             Err(error) => {
                 tracing::warn!(call_id = %self.call_id, %error, "renewing the call membership failed; will retry");
                 self.renewal = Some(Renewal {
                     next_try: now.saturating_add(RENEW_RETRY),
+                    backoff_until: now.saturating_add(RENEW_RETRY),
                     ..renewal
                 });
             }
@@ -976,6 +1003,7 @@ where
                     Renewal {
                         lapses_at,
                         next_try: lapses_at.saturating_sub(RENEW_AHEAD),
+                        backoff_until: Duration::ZERO,
                     }
                 });
             }

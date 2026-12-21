@@ -9,6 +9,7 @@
 //! `expires` window.
 
 use crate::http::{HttpError, HttpPort, HttpRequest, Method};
+use crate::namespace::music_field;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 
@@ -26,6 +27,9 @@ pub struct JoinParams<'a> {
     /// `m.call.intent`, e.g. `video`.
     pub intent: &'a str,
     pub expires_ms: u64,
+    /// The device is sending music (spec 020): written as [`music_field`], left out when
+    /// false so the content stays as other clients send it.
+    pub music: bool,
 }
 
 /// Why a membership send failed. Carries the host and status, never a token or full URL.
@@ -48,7 +52,7 @@ pub fn state_key(user_id: &str, device_id: &str) -> String {
 /// The join content, field for field as captured in `A[48]` and `B[48]`.
 #[must_use]
 pub fn join_content(p: &JoinParams<'_>) -> Value {
-    json!({
+    let mut content = json!({
         "application": "m.call",
         "call_id": "",
         "scope": "m.room",
@@ -62,7 +66,13 @@ pub fn join_content(p: &JoinParams<'_>) -> Value {
             "livekit_service_url": p.livekit_service_url,
             "livekit_alias": p.livekit_alias,
         }],
-    })
+    });
+    if p.music
+        && let Some(fields) = content.as_object_mut()
+    {
+        fields.insert(music_field(), Value::Bool(true));
+    }
+    content
 }
 
 /// The leave content: empty, as captured in `A[108]` and `B[70]`.

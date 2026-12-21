@@ -651,6 +651,7 @@ fn participants_of(detail: &CallDetail) -> Arc<[ParticipantRow]> {
             user: UserId::new(device.user_id.as_str()),
             speaking: detail.speaking.user_is_speaking(&device.user_id),
             microphone_muted: detail.mic_muted.user_is_muted(&device.user_id),
+            music: detail.music.contains(&device.user_id),
         });
     }
     rows.into()
@@ -828,6 +829,7 @@ mod tests {
             user: UserId::new(user),
             speaking,
             microphone_muted,
+            music: false,
         };
         assert_eq!(
             *vm_of(&detail).participants,
@@ -837,6 +839,18 @@ mod tests {
                 row("@amy:example.org", false, true),
             ]
         );
+    }
+
+    #[test]
+    fn a_person_sending_music_is_marked_on_their_row() {
+        let mut detail = detail_in("!room:example.org");
+        detail.members = CallMembers {
+            own: Some(device("@me:example.org", "A")),
+            others: vec![device("@bob:example.org", "B")],
+        };
+        detail.music = vec!["@bob:example.org".to_owned()];
+        let music: Vec<bool> = vm_of(&detail).participants.iter().map(|row| row.music).collect();
+        assert_eq!(music, [false, true]);
     }
 
     #[test]

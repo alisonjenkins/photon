@@ -132,6 +132,8 @@ pub struct ParticipantRow {
     pub user: UserId,
     pub speaking: bool,
     pub microphone_muted: bool,
+    /// Their microphone is tuned for music (spec 020), so the GUI can show a Music badge.
+    pub music: bool,
 }
 
 /// The local controls, as they stand.

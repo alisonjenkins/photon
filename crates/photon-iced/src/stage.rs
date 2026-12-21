@@ -516,6 +516,7 @@ mod tests {
             user: user(name),
             speaking,
             microphone_muted: false,
+            music: false,
         }
     }
 

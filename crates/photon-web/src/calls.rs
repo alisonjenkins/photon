@@ -46,6 +46,7 @@ use photon_native::share::control::{AppShare, ScreenBackends, ShareControlsExt};
 use photon_core::call::controls::{CallControlRequest, CallControls};
 use photon_core::call::keys::KeyExchange;
 use photon_core::CallShared;
+use photon_core::voice::VoiceControl;
 use photon_core::call::owner::{CallBuilder, CallParts, fail_until_left, run_call};
 use photon_core::call::participants::SyncParticipants;
 use photon_core::call::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
@@ -167,6 +168,7 @@ async fn run_on_client(
         &room_id,
         &service_url.livekit_service_url,
         &capture,
+        Arc::clone(status.voice()),
     );
     capture.prepare().await;
     run_call(parts, room_id, requests, status).await;
@@ -196,6 +198,7 @@ fn assemble(
     room_id: &str,
     livekit_service_url: &str,
     capture: &CallCapture,
+    voice: Arc<VoiceControl>,
 ) -> Parts {
     let (incoming, feed_guard) = account.key_feed(room_id).into_parts();
     let members = account.member_watch(room_id);
@@ -247,6 +250,7 @@ fn assemble(
         intent: INTENT.to_owned(),
         expires_ms: MEMBERSHIP_EXPIRES_MS,
         sent: SentJoin::default(),
+        voice,
     };
     let participants = SyncParticipants {
         source: members,

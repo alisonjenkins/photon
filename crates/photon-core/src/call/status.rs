@@ -41,6 +41,9 @@ pub struct CallDetail {
     pub speaking: Speaking,
     /// Who has their microphone off.
     pub mic_muted: MicMuted,
+    /// Who is sending music (spec 020), as their membership says; this user as the Voice
+    /// page says.
+    pub music: Vec<String>,
     pub remote: RemoteMedia,
     /// The others' tracks this client cannot show, each once.
     pub unsupported: UnsupportedNotices,

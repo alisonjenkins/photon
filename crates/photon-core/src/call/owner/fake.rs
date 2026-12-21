@@ -175,6 +175,7 @@ fn joined_now(state: &HarnessState) -> Vec<Joined> {
                 member_id: None,
             },
             identities: Vec::new(),
+            music: false,
         })
         .collect()
 }

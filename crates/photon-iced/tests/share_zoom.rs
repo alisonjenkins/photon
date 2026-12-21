@@ -414,6 +414,7 @@ fn person(name: &str) -> ParticipantRow {
         user: UserId::new(format!("@{name}:example.org")),
         speaking: false,
         microphone_muted: false,
+        music: false,
     }
 }
 

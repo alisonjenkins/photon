@@ -118,6 +118,8 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
     let shown_cameras = Mutex::new(None);
     // The others' tracks that cannot be shown, gathered from the media on each tick.
     let unsupported = Mutex::new(UnsupportedNotices::default());
+    // The others sending music, as their memberships last said.
+    let music = Mutex::new(Vec::<String>::new());
     let report = |session: &CallSession<M, G, S>, controls: &CallControls<A, C, X>| {
         *shown_cameras.lock().unwrap_or_else(PoisonError::into_inner) = camera_senders(session);
         let (controls, members) = (controls.status(), members_of(session, &own));
@@ -137,6 +139,11 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
             members,
             speaking: Speaking::new(session.active_speakers()),
             mic_muted,
+            music: music_of(
+                &music.lock().unwrap_or_else(PoisonError::into_inner),
+                &own,
+                status.voice().voice().music(),
+            ),
             remote: RemoteMedia::new(others_sharing(session, &own), session.playback()),
             unsupported: unsupported
                 .lock()
@@ -191,6 +198,11 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
                         &now_joined,
                     );
                     joined = now_joined;
+                    *music.lock().unwrap_or_else(PoisonError::into_inner) = joined
+                        .iter()
+                        .filter(|join| join.music)
+                        .map(|join| join.participant.user_id.clone())
+                        .collect();
                     unsupported
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
@@ -553,6 +565,19 @@ async fn next_key(
     }
 }
 
+/// Who is sending music: the others whose membership says so, and this user when the
+/// Voice page sends music. Each user once.
+fn music_of(others: &[String], own: &ParticipantId, own_music: bool) -> Vec<String> {
+    let mut users: Vec<String> = own_music
+        .then(|| own.user_id.clone())
+        .into_iter()
+        .chain(others.iter().cloned())
+        .collect();
+    users.sort();
+    users.dedup();
+    users
+}
+
 /// The detail of a call that has just been asked for.
 #[must_use]
 pub fn joining(room_id: &str) -> CallDetail {
@@ -567,6 +592,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         members: CallMembers::default(),
         speaking: Speaking::default(),
         mic_muted: MicMuted::default(),
+        music: Vec::new(),
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
     }
@@ -846,6 +872,7 @@ pub async fn fail_until_left(
         members: CallMembers::default(),
         speaking: Speaking::default(),
         mic_muted: MicMuted::default(),
+        music: Vec::new(),
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
     });
@@ -864,7 +891,25 @@ pub async fn fail_until_left(
         members: CallMembers::default(),
         speaking: Speaking::default(),
         mic_muted: MicMuted::default(),
+        music: Vec::new(),
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
     });
+}
+
+#[cfg(test)]
+mod music_tests {
+    use super::*;
+
+    #[test]
+    fn music_lists_each_sender_once_with_this_user_when_the_voice_page_says_so() {
+        let own = ParticipantId {
+            user_id: "@me:x".to_owned(),
+            device_id: "A".to_owned(),
+        };
+        let others = ["@bob:x".to_owned(), "@me:x".to_owned()];
+        assert_eq!(music_of(&others, &own, true), ["@bob:x", "@me:x"]);
+        assert_eq!(music_of(&others[..1], &own, false), ["@bob:x"]);
+        assert!(music_of(&[], &own, false).is_empty());
+    }
 }
