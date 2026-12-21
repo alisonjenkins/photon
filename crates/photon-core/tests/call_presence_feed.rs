@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use elementium_matrixrtc::membership_send::{JoinParams, join_content};
-use elementium_platform::BoxFuture;
-use elementium_platform::call_media::ParticipantId;
+use photon_matrixrtc::membership_send::{JoinParams, join_content};
+use photon_platform::BoxFuture;
+use photon_platform::call_media::ParticipantId;
 use photon_core::call::participants::{CallMemberSource, SyncParticipants};
 use photon_core::call::presence_feed::{
     PresenceFeed, PresenceReading, PresenceWatcher, RoomParticipants,

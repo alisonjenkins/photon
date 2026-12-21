@@ -4,7 +4,7 @@
 
 mod support;
 
-use elementium_client::OwnPresence;
+use photon_client::OwnPresence;
 use photon_api::profiles::{PresenceChoice, ProfilesApi};
 use support::{block_on, fake_client, signed_in_core};
 
@@ -51,7 +51,7 @@ fn without_busy_presence_on_the_server_dnd_shows_online_and_says_so() {
 fn a_refused_presence_says_why() {
     let client = fake_client();
     let (core, session) = signed_in_core(&client);
-    client.fail_always(elementium_client::fake::Operation::SetPresence, "down");
+    client.fail_always(photon_client::fake::Operation::SetPresence, "down");
 
     block_on(core.set_presence(&session, PresenceChoice::Invisible));
 

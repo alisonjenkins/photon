@@ -1,14 +1,14 @@
-//! [`ClientPort`](super::ClientPort) over `elementium-client`'s in-memory `FakeClient`, for headless UI tests.
+//! [`ClientPort`](super::ClientPort) over `photon-client`'s in-memory `FakeClient`, for headless UI tests.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elementium_client::fake::{FakeClient, FakeError, FakeSession};
-use elementium_client::{
+use photon_client::fake::{FakeClient, FakeError, FakeSession};
+use photon_client::{
     EncryptionStatus, EventRef, ItemBody, ListDiff, Media, MediaSize, NewRoom, RecoveryKey,
     RoomMember, RoomSummary, SyncStatus, TimelineItem, VerificationState,
 };
-use elementium_platform::BoxFuture;
+use photon_platform::BoxFuture;
 
 use super::{
     AccountInfo, ClientPortError, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,

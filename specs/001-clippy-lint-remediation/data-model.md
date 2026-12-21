@@ -10,7 +10,7 @@ Represents one clippy error at a specific location, tracked to zero per crate.
 | Field | Type | Notes |
 |---|---|---|
 | crate | enum | One of the 8 workspace members |
-| file | path | e.g. `crates/elementium-e2ee/src/lib.rs` |
+| file | path | e.g. `crates/photon-e2ee/src/lib.rs` |
 | line | int | May drift as earlier fixes in the same file shift line numbers — re-run clippy per crate before fixing, don't rely on the 2026-08-05 baseline line numbers verbatim |
 | rule | string | e.g. `clippy::as_conversions` |
 | target | enum | `lib` or `test` (from `--all-targets`) |
@@ -25,10 +25,10 @@ The unit of remediation and independent verification (spec Key Entities, FR-007)
 
 | Field | Type | Notes |
 |---|---|---|
-| name | string | `elementium-codec`, `elementium-media`, `elementium-e2ee`, `elementium-keyring`, `elementium-screen`, plus `src-tauri`/`elementium-types`/`elementium-webrtc` (verify-only, 0 baseline errors) |
+| name | string | `photon-codec`, `photon-media`, `photon-e2ee`, `photon-keyring`, `photon-screen`, plus `src-tauri`/`photon-types`/`photon-webrtc` (verify-only, 0 baseline errors) |
 | baseline_lib_errors | int | From 2026-08-05 `--keep-going` run |
 | baseline_test_errors | int | From 2026-08-05 `--keep-going` run |
-| priority | enum | P1 (`elementium-codec`) \| P2 (other 4 flagged crates) \| P3 (verify-only, full workspace) |
+| priority | enum | P1 (`photon-codec`) \| P2 (other 4 flagged crates) \| P3 (verify-only, full workspace) |
 | status | enum | `not_started` → `in_progress` → `clean` (own `cargo clippy -p <name> --all-targets` exits 0 and `cargo test -p <name>` passes) |
 
 No contracts/ artifacts — no external API, wire format, or CLI schema is introduced or changed by

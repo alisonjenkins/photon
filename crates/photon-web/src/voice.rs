@@ -5,7 +5,7 @@
 //! has. So each is asked for only when the stage it stands in for is on: Music and teaching
 //! turns noise suppression and gain off, and the browser leaves the instrument alone.
 
-use elementium_web::devices::{MicChannels, MicProcessing};
+use photon_browser::devices::{MicChannels, MicProcessing};
 use photon_api::voice::{Encoding, NoiseSuppression};
 use photon_core::voice::MicVoice;
 

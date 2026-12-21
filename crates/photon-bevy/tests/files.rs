@@ -21,8 +21,8 @@ use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::files::{Downloads, FileNotice, FileOpener, SaveFileRequested};
-use elementium_client::fake::{FakeClient, Operation};
-use elementium_client::{Media, Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_client::fake::{FakeClient, Operation};
+use photon_client::{Media, Membership, RoomKind, RoomSummary, UnreadCounts};
 
 const USER: &str = "@tester1:example.org";
 const PASSWORD: &str = "correct horse battery staple";
@@ -30,7 +30,7 @@ const FILE: &str = "mxc://example.org/file";
 
 fn room() -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: "!a:example.org".to_owned(),

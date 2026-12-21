@@ -1,6 +1,6 @@
 # Contract: Rust seams
 
-## `elementium_platform::encoded_share`
+## `photon_platform::encoded_share`
 
 ```rust
 pub struct EncodedMedia {
@@ -28,7 +28,7 @@ pub trait EncodedShareSource: MaybeSend + MaybeSync {
 The fake (`FakeEncodedShareSource`) replays a list of `EncodedMedia`, can end with any
 `EncodedShareEnd`, and counts keyframe requests.
 
-## `elementium_platform::call_media`
+## `photon_platform::call_media`
 
 ```rust
 #[derive(Default)]

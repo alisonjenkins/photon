@@ -6,7 +6,7 @@ mod support;
 
 use std::sync::Arc;
 
-use elementium_client::RoomMember;
+use photon_client::RoomMember;
 use iced::keyboard::{Key as IcedKey, key::Named};
 use photon_api::drafts::{
     DraftEdit, DraftsApi, MentionCandidate, MentionPick, MentionQuery, MentionTarget, MentionsVm,

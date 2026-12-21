@@ -89,7 +89,7 @@ export default async function globalSetup(): Promise<void> {
       [
         "build",
         "-p",
-        "elementium-webrtc",
+        "photon-webrtc",
         "--example",
         "publish_test_tone",
         "--example",

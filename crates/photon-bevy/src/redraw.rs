@@ -6,7 +6,7 @@
 //! puts the event loop in Bevy's reactive mode: a frame runs only for
 //!
 //! - window input (pointer over the window, keys, resizes, focus),
-//! - a wake from work off the UI thread ([`elementium_platform::ui_wake`]: finished async
+//! - a wake from work off the UI thread ([`photon_platform::ui_wake`]: finished async
 //!   requests, sync and timeline updates, call status, video frames),
 //! - a deadline a system asked for with [`NextFrame`] (an animation, a notice that expires),
 //! - and otherwise once every [`IDLE_FRAME`], as a backstop.
@@ -21,7 +21,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::text::EditableText;
 use bevy::winit::{EventLoopProxyWrapper, UpdateMode, WinitSettings, WinitUserEvent};
-use elementium_platform::ui_wake;
+use photon_platform::ui_wake;
 
 /// The longest the app sleeps without a frame when nothing asks for one. Only a backstop for
 /// a change that forgot to wake the UI; every known source wakes it on its own.

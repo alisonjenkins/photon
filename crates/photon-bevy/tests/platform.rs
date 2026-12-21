@@ -6,9 +6,9 @@
 
 use std::process::Command;
 
-use elementium_observability_test::LogCapture;
-use elementium_platform::SecretGetError;
-use elementium_types::CorrelationId;
+use photon_observability_test::LogCapture;
+use photon_platform::SecretGetError;
+use photon_types::CorrelationId;
 use photon_bevy::platform::PlatformBackends;
 
 #[test]

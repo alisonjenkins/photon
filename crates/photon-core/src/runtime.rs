@@ -15,7 +15,7 @@ use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
-use elementium_platform::{BoxFuture, MaybeSend, MaybeSync};
+use photon_platform::{BoxFuture, MaybeSend, MaybeSync};
 use tracing::Instrument as _;
 
 /// Worker threads of the async runtime.
@@ -295,7 +295,7 @@ pub async fn sleep(duration: std::time::Duration) {
     #[cfg(not(target_arch = "wasm32"))]
     tokio::time::sleep(duration).await;
     #[cfg(target_arch = "wasm32")]
-    elementium_web::time::sleep_ms(u32::try_from(duration.as_millis()).unwrap_or(u32::MAX)).await;
+    photon_browser::time::sleep_ms(u32::try_from(duration.as_millis()).unwrap_or(u32::MAX)).await;
 }
 
 /// Milliseconds since the Unix epoch. `SystemTime::now` panics in the browser.
@@ -311,7 +311,7 @@ pub fn unix_now_ms() -> u64 {
     }
     #[cfg(target_arch = "wasm32")]
     {
-        whole_ms(elementium_web::time::unix_ms())
+        whole_ms(photon_browser::time::unix_ms())
     }
 }
 
@@ -350,10 +350,10 @@ struct BrowserClock;
 #[cfg(target_arch = "wasm32")]
 impl KeyClock for BrowserClock {
     fn now_ms(&self) -> u64 {
-        whole_ms(elementium_web::time::monotonic_ms())
+        whole_ms(photon_browser::time::monotonic_ms())
     }
 
-    fn sleep(&self, ms: u64) -> elementium_platform::BoxFuture<'static, ()> {
+    fn sleep(&self, ms: u64) -> photon_platform::BoxFuture<'static, ()> {
         Box::pin(sleep(std::time::Duration::from_millis(ms)))
     }
 }

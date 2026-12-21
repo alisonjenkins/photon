@@ -5,7 +5,7 @@
 
 mod support;
 
-use elementium_client::fake::{FakeClient, Operation};
+use photon_client::fake::{FakeClient, Operation};
 use photon_api::Observable;
 use photon_api::contract::encryption::{EncryptionSubject, encryption_contract};
 use photon_api::encryption::{

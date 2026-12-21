@@ -5,7 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
-use elementium_client::{OwnPresence, SeenPresence};
+use photon_client::{OwnPresence, SeenPresence};
 use serde_json::{Map, Value};
 
 use super::*;

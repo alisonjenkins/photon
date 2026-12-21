@@ -94,7 +94,7 @@ fn the_privacy_choice_reaches_the_request() {
 fn a_refused_create_keeps_the_card_and_what_was_typed() {
     let client = client().with_room(room(GENERAL, "General"), Vec::new());
     client.fail_next(
-        elementium_client::fake::Operation::CreateRoom,
+        photon_client::fake::Operation::CreateRoom,
         "secret detail",
     );
     let mut shell = shell(client);
@@ -273,7 +273,7 @@ fn tab_reaches_the_room_list_buttons() {
 fn reopening_the_create_card_forgets_the_last_refusal() {
     let client = client().with_room(room(GENERAL, "General"), Vec::new());
     client.fail_next(
-        elementium_client::fake::Operation::CreateRoom,
+        photon_client::fake::Operation::CreateRoom,
         "secret detail",
     );
     let mut shell = shell(client);

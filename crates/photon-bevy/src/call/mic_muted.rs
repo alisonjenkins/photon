@@ -5,7 +5,7 @@
 //! flags it muted, Photon unpublishes it, and a client that joins muted never publishes one.
 //! This device's own microphone is known from its controls, not from the SFU.
 //!
-//! [`MediaSession::microphone_senders`]: elementium_platform::call_media::MediaSession::microphone_senders
+//! [`MediaSession::microphone_senders`]: photon_platform::call_media::MediaSession::microphone_senders
 
 use bevy::prelude::*;
 

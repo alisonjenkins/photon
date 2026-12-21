@@ -8,8 +8,8 @@ use photon_bevy::share::SharePlugin;
 use photon_bevy::share::indicator::{
     AudioIndicator, ShareIndicator, ShareIndicatorState, VideoIndicator,
 };
-use elementium_platform::fake::FakeShareAudio;
-use elementium_platform::{AudioScope, ShareAudioBackend, ShareAudioCaps, ShareSource};
+use photon_platform::fake::FakeShareAudio;
+use photon_platform::{AudioScope, ShareAudioBackend, ShareAudioCaps, ShareSource};
 
 fn window() -> ShareSource {
     ShareSource::Window {
@@ -93,7 +93,7 @@ fn the_scope_is_known_without_starting_audio() {
     // A start that would be consumed if the indicator needed audio to be running.
     audio
         .start
-        .set(elementium_platform::ShareAudioError::Cancelled);
+        .set(photon_platform::ShareAudioError::Cancelled);
 
     let scope = audio.scope_for(&window());
     let _indicator = ShareIndicator::for_share(window(), scope);

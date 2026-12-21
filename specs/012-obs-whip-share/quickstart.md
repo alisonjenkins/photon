@@ -3,9 +3,9 @@
 ## Automated
 
 ```sh
-cargo test -p elementium-webrtc --features whip-ingest --test whip_ingest
+cargo test -p photon-webrtc --features whip-ingest --test whip_ingest
 cargo test -p elementium-app obs
-cargo +nightly fuzz run -O --fuzz-dir crates/elementium-webrtc/fuzz http_head -- -max_total_time=60
+cargo +nightly fuzz run -O --fuzz-dir crates/photon-webrtc/fuzz http_head -- -max_total_time=60
 ```
 
 Expected: the harness test streams a recorded H.264 + Opus clip and the fake writer

@@ -7,7 +7,7 @@ mod support;
 
 use std::sync::Arc;
 
-use elementium_platform::call_media::ParticipantId;
+use photon_platform::call_media::ParticipantId;
 use photon_api::contract::events::Recorder;
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::settings::{Edit, SettingsApi};

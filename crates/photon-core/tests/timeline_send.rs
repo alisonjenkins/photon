@@ -5,7 +5,7 @@
 
 mod support;
 
-use elementium_client::fake::Operation;
+use photon_client::fake::Operation;
 use photon_api::drafts::{MentionSpan, MentionTarget};
 use photon_api::session::{Session, SignedIn};
 use photon_api::timeline::{OutgoingMessage, OutgoingStatus, TimelineApi, TimelineError};
@@ -18,7 +18,7 @@ const ROOM: &str = "!room:example.org";
 
 fn open_room() -> (
     FakeCore,
-    elementium_client::fake::FakeClient,
+    photon_client::fake::FakeClient,
     Session<SignedIn>,
 ) {
     let client = fake_client();
@@ -64,7 +64,7 @@ fn a_thread_root_a_reply_and_mentions_reach_the_port() {
             .map(|m| (m.target.clone(), m.start, m.end))
             .collect::<Vec<_>>(),
         [(
-            elementium_client::MentionTarget::User("@bob:example.org".to_owned()),
+            photon_client::MentionTarget::User("@bob:example.org".to_owned()),
             3,
             7
         )]

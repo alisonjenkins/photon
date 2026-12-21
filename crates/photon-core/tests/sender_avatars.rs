@@ -2,7 +2,7 @@
 //! sender's profile has one. Pure functions, no port and no GUI.
 #![allow(clippy::indexing_slicing)]
 
-use elementium_client::{
+use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, SendState, Sender, TimelineItem,
 };
 use photon_core::present::rows;

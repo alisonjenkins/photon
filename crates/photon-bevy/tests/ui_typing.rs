@@ -28,8 +28,8 @@ use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::composer::{ComposerInput, input_bundle};
 use photon_bevy::ui::focus::{FocusStop, OpenPanels, UiFocus};
-use elementium_client::fake::FakeClient;
-use elementium_client::{
+use photon_client::fake::FakeClient;
+use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomSummary, SendState,
     Sender, TimelineItem, UnreadCounts,
 };
@@ -43,7 +43,7 @@ const ROOM: &str = "!a:example.org";
 
 fn client() -> FakeClient {
     let room = RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: ROOM.to_owned(),
@@ -55,7 +55,7 @@ fn client() -> FakeClient {
             highlights: 0,
         },
         membership: Membership::Joined,
-        kind: elementium_client::RoomKind::Room,
+        kind: photon_client::RoomKind::Room,
     };
     let hello = TimelineItem {
         id: "1".to_owned(),

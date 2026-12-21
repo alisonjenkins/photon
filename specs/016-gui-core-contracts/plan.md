@@ -25,12 +25,12 @@ code moves.
 pinned to 1.97.1). Return-position `impl Trait` in traits (stable since 1.75) is used for
 async contract methods.
 
-**Primary Dependencies**: existing workspace crates (`elementium-client` over matrix-sdk
-0.20, `elementium-matrixrtc`, `elementium-webrtc` with vendored str0m, `elementium-media`,
-`elementium-codec`, `elementium-platform`, `elementium-web`). New: `trybuild` (dev, compile-
+**Primary Dependencies**: existing workspace crates (`photon-client` over matrix-sdk
+0.20, `photon-matrixrtc`, `photon-webrtc` with vendored str0m, `photon-media`,
+`photon-codec`, `photon-platform`, `photon-browser`). New: `trybuild` (dev, compile-
 fail tests), `syn` (dev, the no-default-methods check). The spike adds `iced` 0.14 (wgpu
 27, while Bevy 0.20 is on wgpu 30: see research R8). No new runtime dependency in
-`photon-api` beyond `elementium-types`.
+`photon-api` beyond `photon-types`.
 
 **Storage**: unchanged (SQLite natively, IndexedDB in the browser, per-setting JSON files /
 `localStorage`).
@@ -102,7 +102,7 @@ specs/016-gui-core-contracts/
 crates/
 ├── photon-api/          # NEW. Traits, view-model types, ids, typestates, Unsupported,
 │   ├── src/             #   capability tokens, contract test suites (feature "contract-tests").
-│   │   ├── lib.rs       #   Depends only on elementium-types. No tokio, no GUI, no SDK.
+│   │   ├── lib.rs       #   Depends only on photon-types. No tokio, no GUI, no SDK.
 │   │   ├── ids.rs
 │   │   ├── observable.rs
 │   │   ├── session.rs  rooms.rs  timeline.rs  calls.rs  share.rs  settings.rs  sounds.rs
@@ -110,7 +110,7 @@ crates/
 │   │   ├── frames.rs    # FrameSink, LentPicture, GpuFrame
 │   │   └── contract/    # generic suites: rooms_contract<R: RoomsApi>(..) ...
 │   └── tests/ui/        # trybuild compile-fail cases (one per misuse, FR-019)
-├── photon-core/         # NEW. Implements photon-api over elementium-client & co.
+├── photon-core/         # NEW. Implements photon-api over photon-client & co.
 │   ├── src/             #   Owns the executor, state, call task, settings store, sounds,
 │   │   ├── runtime.rs   #   unread rules, drafts, keymap actions, strings.
 │   │   ├── client_port/ # moved from elementium-app (unchanged API, ids become newtypes)
@@ -123,8 +123,8 @@ crates/
 ├── photon-headless/     # step 1 measurement binary (R18); photon-core + photon-native, no renderer
 ├── photon-bevy/         # RENAMED from elementium-app in step 14 (views, scene, XR, adapter)
 ├── photon-iced/         # NEW in step 15 (spike): sign-in, room list, timeline, video tile
-├── elementium-client/ elementium-matrixrtc/ elementium-webrtc/ elementium-media/
-├── elementium-codec/ elementium-platform/ elementium-web/ elementium-types/ ...  # unchanged
+├── photon-client/ photon-matrixrtc/ photon-webrtc/ photon-media/
+├── photon-codec/ photon-platform/ photon-browser/ photon-types/ ...  # unchanged
 scripts/check-crate-boundaries.sh   # extended: core/api have no GUI deps; GUIs never depend
 scripts/check-view-traits.sh        #   on photon-core; NEW: no default bodies in *View traits
 ```

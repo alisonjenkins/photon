@@ -9,7 +9,7 @@ description = "Photon on iced: the spec 016 spike that tries a second GUI agains
 photon-api = { workspace = true }
 # The desktop notifier and sound player every GUI shares (spec 017, T020).
 photon-native = { workspace = true }
-elementium-platform = { workspace = true }
+photon-platform = { workspace = true }
 # iced's git master, pinned: it renders through wgpu 30, the same wgpu Bevy uses, which can
 # import a DMA-BUF with a DRM format modifier (0.14 is on wgpu 27, which cannot). 0.15 has no
 # release date (spec 017, research R1). Move to the 0.15 release when it ships. Its
@@ -25,11 +25,11 @@ serde_json = { workspace = true }
 tracing = { workspace = true }
 # For the spike bin only: the real core over one of the back-ends below.
 photon-core = { workspace = true, optional = true }
-elementium-client = { path = "../elementium-client", optional = true }
+photon-client = { path = "../photon-client", optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 # The test account's encrypted secrets file.
-elementium-keyring = { workspace = true, optional = true }
-elementium-types = { workspace = true, optional = true }
+photon-keyring = { workspace = true, optional = true }
+photon-types = { workspace = true, optional = true }
 
 # DMA-BUF import into iced's wgpu device for the call's video (T071). Empty off Linux.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -37,21 +37,21 @@ photon-gpu-import = { workspace = true }
 
 [features]
 # The bin with neither back-end; each feature below adds one.
-bin = ["dep:photon-core", "dep:tracing-subscriber", "dep:elementium-types", "photon-native/otlp"]
+bin = ["dep:photon-core", "dep:tracing-subscriber", "dep:photon-types", "photon-native/otlp"]
 # The in-memory back-end (`--fake`).
-fake = ["bin", "photon-core/fake", "dep:elementium-client", "elementium-client/fake"]
+fake = ["bin", "photon-core/fake", "dep:photon-client", "photon-client/fake"]
 # The browser build (`photon-iced-web`, spec 017 T075): the real client over photon-web.
 web = [
     "dep:photon-core",
     "dep:photon-web",
-    "dep:elementium-web",
+    "dep:photon-browser",
     "dep:web-sys",
     # The browser has no system fonts to fall back to.
     "iced/fira-sans",
 ]
 # A test account's real Matrix connection (`--test-account`), for the measuring harness only.
 # It leaves `fake` out, so a measured build carries no in-memory homeserver.
-test-account = ["bin", "dep:elementium-keyring", "dep:elementium-types"]
+test-account = ["bin", "dep:photon-keyring", "dep:photon-types"]
 
 [[bin]]
 name = "photon-iced"
@@ -63,9 +63,9 @@ path = "src/web.rs"
 required-features = ["web"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-# The browser's client, secret store and vault (photon-web), its console log (elementium-web).
+# The browser's client, secret store and vault (photon-web), its console log (photon-browser).
 photon-web = { workspace = true, optional = true }
-elementium-web = { path = "../elementium-web", optional = true }
+photon-browser = { path = "../photon-browser", optional = true }
 web-sys = { version = "0.3.107", optional = true, features = ["console"] }
 
 [dev-dependencies]
@@ -75,9 +75,9 @@ photon-api = { workspace = true, features = ["contract-tests"] }
 # Drives `view()` without a window.
 iced_test = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734" }
 photon-core = { workspace = true, features = ["fake"] }
-elementium-client = { path = "../elementium-client", features = ["fake"] }
+photon-client = { path = "../photon-client", features = ["fake"] }
 # Builds pictures and GPU leases for the call area's frame sink.
-elementium-types = { workspace = true }
+photon-types = { workspace = true }
 # Builds the pictures the fake client serves.
 image = { version = "0.25", default-features = false, features = ["png"] }
 # The Downloads folder the save tests write to.
@@ -85,7 +85,7 @@ tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Encodes and decodes a real H.264 stream, so the GPU path is tested on lent DMA-BUFs.
-elementium-codec = { workspace = true }
+photon-codec = { workspace = true }
 # A private store for the real account's wiring test.
 tempfile = "3"
 

@@ -8,7 +8,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use elementium_client::{RoomMember, SeenPresence};
+use photon_client::{RoomMember, SeenPresence};
 use photon_api::members::{MemberGroup, MemberGroupVm, MemberRow, MembersVm};
 use photon_api::profiles::Presence;
 use photon_api::{Observable, RoomId, UserId};

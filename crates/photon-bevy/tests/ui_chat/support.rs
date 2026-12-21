@@ -17,8 +17,8 @@ pub use std::time::{Duration, Instant};
 pub use bevy::input_focus::{FocusCause, InputFocus};
 pub use bevy::prelude::*;
 pub use bevy::text::EditableText;
-pub use elementium_client::fake::{FakeClient, Operation};
-pub use elementium_client::{
+pub use photon_client::fake::{FakeClient, Operation};
+pub use photon_client::{
     CallMember, Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, Membership,
     Reaction, RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
 };
@@ -54,7 +54,7 @@ pub const PASSWORD: &str = "correct horse battery staple";
 
 pub fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -66,7 +66,7 @@ pub fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
             highlights: 0,
         },
         membership: Membership::Joined,
-        kind: elementium_client::RoomKind::Room,
+        kind: photon_client::RoomKind::Room,
     }
 }
 

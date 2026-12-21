@@ -5,7 +5,7 @@
 //! It stays open for [`HOLD_FRAMES`] after the last loud frame, so it does not chop the ends
 //! of words, and then fades out over one frame rather than clicking shut.
 
-use elementium_platform::voice::{STAGE_FRAME, VoiceProbability};
+use photon_platform::voice::{STAGE_FRAME, VoiceProbability};
 use photon_api::voice::Sensitivity;
 
 /// Frames the gate stays open after the last frame that opened it: 300 ms.

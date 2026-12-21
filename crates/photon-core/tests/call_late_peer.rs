@@ -13,7 +13,7 @@ use call_harness::{Call, run_for, wait_for};
 
 use std::time::Duration;
 
-use elementium_platform::call_media::{ParticipantId, TrackKind};
+use photon_platform::call_media::{ParticipantId, TrackKind};
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::call::status::CallDetail;
 

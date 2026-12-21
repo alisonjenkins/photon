@@ -1,7 +1,7 @@
 //! A video track that should have a tile.
 
-use elementium_matrixrtc::sfu_grant::SfuGrantProvider;
-use elementium_platform::call_media::{
+use photon_matrixrtc::sfu_grant::SfuGrantProvider;
+use photon_platform::call_media::{
     CallMediaBackend, FrameSlot, ParticipantId, TrackId, TrackKind,
 };
 

@@ -21,8 +21,8 @@ use photon_bevy::frontend::BevyFrontend;
 use photon_bevy::notifications::{MENTIONED, NotificationPlugin, ShowNotification, unread_line};
 use photon_bevy::runtime::RuntimePlugin;
 use photon_bevy::ui::ChatLogicPlugin;
-use elementium_client::fake::FakeClient;
-use elementium_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
+use photon_client::fake::FakeClient;
+use photon_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
 use photon_api::events::Event;
 use photon_api::settings::{Edit, SettingsApi};
 use photon_api::sounds::SoundId;
@@ -38,7 +38,7 @@ fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
 
 fn mentioned(id: &str, name: &str, unread: u64, highlights: u64) -> RoomSummary {
     RoomSummary {
-        powers: elementium_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

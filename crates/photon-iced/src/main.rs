@@ -41,7 +41,7 @@ fn main() -> ExitCode {
 
 #[cfg(feature = "fake")]
 fn in_memory(launch: &Launch) -> ExitCode {
-    use elementium_client::fake::FakeClient;
+    use photon_client::fake::FakeClient;
     use photon_core::{Core, FakePort};
 
     let (core, signed_out) = Core::new(FakePort::new(FakeClient::new()));

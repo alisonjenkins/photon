@@ -16,12 +16,12 @@
 //! tile current and to wake the UI to notice when it is shown again; full rate resumes from
 //! the next keyframe after that.
 //!
-//! [`VideoDecoderFactory`]: elementium_platform::VideoDecoderFactory
+//! [`VideoDecoderFactory`]: photon_platform::VideoDecoderFactory
 
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
-use elementium_platform::call_media::FrameSlot;
-use elementium_platform::codec::{EncodedFrame, VideoDecoder};
+use photon_platform::call_media::FrameSlot;
+use photon_platform::codec::{EncodedFrame, VideoDecoder};
 
 /// Frames waiting for the decoder. Short: a preview behind by more than this is better off
 /// skipping to the next keyframe than catching up.
@@ -124,10 +124,10 @@ mod tests {
 
     use std::time::Duration;
 
-    use elementium_platform::VideoDecoderFactory as _;
-    use elementium_platform::call_media::FrameSlot;
-    use elementium_platform::codec::{DecoderConfig, VideoCodec};
-    use elementium_platform::fake::FakeVideoDecoderFactory;
+    use photon_platform::VideoDecoderFactory as _;
+    use photon_platform::call_media::FrameSlot;
+    use photon_platform::codec::{DecoderConfig, VideoCodec};
+    use photon_platform::fake::FakeVideoDecoderFactory;
 
     use super::SelfPreview;
 

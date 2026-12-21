@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use elementium_client::fake::FakeClient;
-use elementium_client::{Membership, RoomSummary, UnreadCounts};
+use photon_client::fake::FakeClient;
+use photon_client::{Membership, RoomSummary, UnreadCounts};
 use photon_bevy::call::controls::{CallControlMsg, CallControlRequest};
 use photon_bevy::client_bridge::{
     ClientHandle, OpenRoomRequested, RoomOpenState, SessionControl, SessionShown, SignInError,
@@ -39,7 +39,7 @@ const ROOM: &str = "!a:example.org";
 fn fake() -> FakeClient {
     FakeClient::new().with_account(USER, PASSWORD).with_room(
         RoomSummary {
-            powers: elementium_client::RoomPowers::default(),
+            powers: photon_client::RoomPowers::default(),
             call: Vec::new(),
             avatar: None,
             room_id: ROOM.to_owned(),
@@ -47,7 +47,7 @@ fn fake() -> FakeClient {
             encrypted: true,
             unread: UnreadCounts::default(),
             membership: Membership::Joined,
-            kind: elementium_client::RoomKind::Room,
+            kind: photon_client::RoomKind::Room,
         },
         vec![],
     )

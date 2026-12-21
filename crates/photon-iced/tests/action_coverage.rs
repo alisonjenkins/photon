@@ -9,8 +9,8 @@
 
 use std::sync::Arc;
 
-use elementium_client::fake::FakeClient;
-use elementium_client::{Membership, RoomSummary, UnreadCounts};
+use photon_client::fake::FakeClient;
+use photon_client::{Membership, RoomSummary, UnreadCounts};
 use photon_api::actions::{UserAction, WayIn};
 use photon_api::contract::actions::{Drive, GuiHarness, actions_contract};
 use photon_api::session::SessionApi;
@@ -39,7 +39,7 @@ impl Iced {
     fn new() -> Self {
         let client = FakeClient::new().with_account(USER, PASSWORD).with_room(
             RoomSummary {
-                powers: elementium_client::RoomPowers::default(),
+                powers: photon_client::RoomPowers::default(),
                 call: Vec::new(),
                 avatar: None,
                 room_id: ROOM.to_owned(),
@@ -47,7 +47,7 @@ impl Iced {
                 encrypted: false,
                 unread: UnreadCounts::default(),
                 membership: Membership::Joined,
-                kind: elementium_client::RoomKind::Room,
+                kind: photon_client::RoomKind::Room,
             },
             vec![],
         );

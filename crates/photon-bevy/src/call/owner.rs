@@ -222,7 +222,7 @@ fn show_call(
 pub mod fake {
     use std::sync::Arc;
 
-    use elementium_platform::BoxFuture;
+    use photon_platform::BoxFuture;
     use futures_channel::mpsc::UnboundedReceiver;
     use photon_native::share::control::AppShare;
 
@@ -239,7 +239,7 @@ pub mod fake {
     impl FakeCallHarness {
         /// A harness whose call starts with `participants` already in it.
         #[must_use]
-        pub fn new(participants: Vec<elementium_platform::call_media::ParticipantId>) -> Self {
+        pub fn new(participants: Vec<photon_platform::call_media::ParticipantId>) -> Self {
             Self(CoreHarness::new(participants))
         }
     }

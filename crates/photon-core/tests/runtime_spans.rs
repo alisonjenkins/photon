@@ -5,7 +5,7 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
-use elementium_observability_test::LogCapture;
+use photon_observability_test::LogCapture;
 use photon_core::runtime::Executor;
 
 #[test]

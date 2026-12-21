@@ -314,7 +314,7 @@ pub fn replace(image: &mut Image, upload: Upload) {
     reason = "tests build small fixed pictures"
 )]
 mod tests {
-    use elementium_types::{I420Frame, VideoFrame, VideoPicture};
+    use photon_types::{I420Frame, VideoFrame, VideoPicture};
     use photon_api::frames::{FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, VideoTrack};
     use photon_api::ids::{DeviceId, UserId};
 

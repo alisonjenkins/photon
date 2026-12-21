@@ -7,8 +7,8 @@ mod support;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elementium_client::SyncStatus;
-use elementium_client::fake::{FakeClient, Operation};
+use photon_client::SyncStatus;
+use photon_client::fake::{FakeClient, Operation};
 use photon_api::session::{Session, SessionApi, SignedIn};
 use photon_api::sync::{SyncApi, SyncConnection, SyncVm};
 use photon_core::FakeCore;
@@ -36,7 +36,7 @@ impl KeyClock for RecordingClock {
         0
     }
 
-    fn sleep(&self, ms: u64) -> elementium_platform::BoxFuture<'static, ()> {
+    fn sleep(&self, ms: u64) -> photon_platform::BoxFuture<'static, ()> {
         self.waits
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

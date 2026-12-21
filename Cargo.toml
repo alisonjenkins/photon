@@ -1,21 +1,21 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/elementium-types",
-    "crates/elementium-platform",
-    "crates/elementium-codec",
-    "crates/elementium-media",
-    "crates/elementium-screen",
-    "crates/elementium-webrtc",
-    "crates/elementium-keyring",
-    "crates/elementium-network",
-    "crates/elementium-e2ee",
-    "crates/elementium-observability-test",
-    "crates/elementium-matrixrtc",
-    "crates/elementium-client",
+    "crates/photon-types",
+    "crates/photon-platform",
+    "crates/photon-codec",
+    "crates/photon-media",
+    "crates/photon-screen",
+    "crates/photon-webrtc",
+    "crates/photon-keyring",
+    "crates/photon-network",
+    "crates/photon-e2ee",
+    "crates/photon-observability-test",
+    "crates/photon-matrixrtc",
+    "crates/photon-client",
     "crates/photon-bevy",
     "crates/photon-gpu-import",
-    "crates/elementium-web",
+    "crates/photon-browser",
     "crates/photon-api",
     "crates/photon-core",
     "crates/photon-native",
@@ -33,8 +33,8 @@ exclude = ["vendor"]
 [workspace.lints.rust]
 unused = { level = "deny", priority = -1 }
 # Memory safety: `unsafe` is refused everywhere except the FFI modules that must call C
-# (the VAAPI/libvpx bindings in elementium-codec and the DMA-BUF mapping in
-# elementium-media), which opt in with a scoped `#[allow(unsafe_code)]`. A new `unsafe`
+# (the VAAPI/libvpx bindings in photon-codec and the DMA-BUF mapping in
+# photon-media), which opt in with a scoped `#[allow(unsafe_code)]`. A new `unsafe`
 # anywhere else fails the build instead of slipping in unreviewed.
 unsafe_code = "deny"
 
@@ -70,17 +70,17 @@ repository = "https://github.com/anthropics/elementium"
 
 [workspace.dependencies]
 # Internal crates
-elementium-types = { path = "crates/elementium-types" }
-elementium-platform = { path = "crates/elementium-platform" }
-elementium-codec = { path = "crates/elementium-codec" }
-elementium-media = { path = "crates/elementium-media" }
-elementium-screen = { path = "crates/elementium-screen" }
-elementium-webrtc = { path = "crates/elementium-webrtc" }
-elementium-keyring = { path = "crates/elementium-keyring" }
-elementium-network = { path = "crates/elementium-network" }
-elementium-e2ee = { path = "crates/elementium-e2ee" }
-elementium-observability-test = { path = "crates/elementium-observability-test" }
-elementium-matrixrtc = { path = "crates/elementium-matrixrtc" }
+photon-types = { path = "crates/photon-types" }
+photon-platform = { path = "crates/photon-platform" }
+photon-codec = { path = "crates/photon-codec" }
+photon-media = { path = "crates/photon-media" }
+photon-screen = { path = "crates/photon-screen" }
+photon-webrtc = { path = "crates/photon-webrtc" }
+photon-keyring = { path = "crates/photon-keyring" }
+photon-network = { path = "crates/photon-network" }
+photon-e2ee = { path = "crates/photon-e2ee" }
+photon-observability-test = { path = "crates/photon-observability-test" }
+photon-matrixrtc = { path = "crates/photon-matrixrtc" }
 photon-api = { path = "crates/photon-api" }
 photon-camera-effects = { path = "crates/photon-camera-effects" }
 photon-gpu-import = { path = "crates/photon-gpu-import" }
@@ -129,7 +129,7 @@ openh264 = "0.9"
 
 # Camera
 # No default features: nokhwa's default `decoding` pulls in mozjpeg (C). Frames are decoded
-# in elementium-media (src/mjpeg.rs) instead.
+# in photon-media (src/mjpeg.rs) instead.
 nokhwa = { version = "0.10", default-features = false, features = ["input-native"] }
 
 # Screen capture
@@ -175,13 +175,13 @@ codegen-units = 1
 #
 # Only the crates that touch pixels and samples are optimised, so app logic, the UI
 # layer, and everything worth stepping through keep full debug behaviour.
-[profile.dev.package.elementium-codec]
+[profile.dev.package.photon-codec]
 opt-level = 3
 
-[profile.dev.package.elementium-media]
+[profile.dev.package.photon-media]
 opt-level = 3
 
-[profile.dev.package.elementium-webrtc]
+[profile.dev.package.photon-webrtc]
 opt-level = 3
 
 # Dependencies: libvpx, opus, the SIMD colour converters, str0m's crypto.

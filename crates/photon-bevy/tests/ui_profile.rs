@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use elementium_client::fake::{FakeClient, Operation};
-use elementium_client::{Membership, RoomMember, RoomSummary, UnreadCounts};
+use photon_client::fake::{FakeClient, Operation};
+use photon_client::{Membership, RoomMember, RoomSummary, UnreadCounts};
 use photon_api::profiles::PresenceChoice;
 use photon_api::profiles::ProfileDraftField;
 use photon_api::timeline::TimelineApi;
@@ -65,7 +65,7 @@ fn fake() -> FakeClient {
         .with_account(USER, PASSWORD)
         .with_room(
             RoomSummary {
-                powers: elementium_client::RoomPowers::default(),
+                powers: photon_client::RoomPowers::default(),
                 call: Vec::new(),
                 avatar: None,
                 room_id: ROOM.to_owned(),
@@ -73,7 +73,7 @@ fn fake() -> FakeClient {
                 encrypted: false,
                 unread: UnreadCounts::default(),
                 membership: Membership::Joined,
-                kind: elementium_client::RoomKind::Room,
+                kind: photon_client::RoomKind::Room,
             },
             vec![],
         )
@@ -365,7 +365,7 @@ fn picking_a_presence_sends_it_and_shows_it_as_mine() {
     );
     assert!(
         run_until(&mut app, |_| client.own_presence()
-            == Some(elementium_client::OwnPresence::Busy)),
+            == Some(photon_client::OwnPresence::Busy)),
         "the choice never reached the server"
     );
 }
@@ -386,13 +386,13 @@ fn the_desktop_going_idle_shows_away_and_coming_back_shows_online() {
     *news.lock().unwrap() = Some(true);
     assert!(
         run_until(&mut app, |_| client.own_presence()
-            == Some(elementium_client::OwnPresence::Unavailable)),
+            == Some(photon_client::OwnPresence::Unavailable)),
         "going idle never showed as away"
     );
     *news.lock().unwrap() = Some(false);
     assert!(
         run_until(&mut app, |_| client.own_presence()
-            == Some(elementium_client::OwnPresence::Online)),
+            == Some(photon_client::OwnPresence::Online)),
         "coming back never showed as online"
     );
 }

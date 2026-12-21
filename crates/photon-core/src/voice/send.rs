@@ -11,8 +11,8 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use elementium_platform::call_encode::AudioTuning;
-use elementium_platform::voice::{
+use photon_platform::call_encode::AudioTuning;
+use photon_platform::voice::{
     NoVoiceBackends, STAGE_FRAME, STAGE_RATE, StageKind, VoiceBackends,
 };
 use photon_api::voice::{Encoding, VoicePrefs, VoiceStages};
@@ -353,7 +353,7 @@ impl VoiceProcessor {
 mod tests {
     use std::sync::atomic::AtomicUsize;
 
-    use elementium_platform::voice::{
+    use photon_platform::voice::{
         EchoCanceller, GainControl, HighPass, NoiseStrength, NoiseSuppressor, StageError,
     };
     use photon_api::voice::{InputProfile, VoiceEdit};

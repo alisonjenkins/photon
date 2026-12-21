@@ -22,7 +22,7 @@ automatically. Satisfies FR-001 (structured, machine-parseable output) directly.
 
 ## Decision: Correlation ID via a `#[tracing::instrument]` span field, not a manually-threaded parameter
 
-**Decision**: Introduce a `CorrelationId` newtype (String-backed, likely in `elementium-types`
+**Decision**: Introduce a `CorrelationId` newtype (String-backed, likely in `photon-types`
 since it's already the shared-types crate all others depend on) and attach it as a *span* field —
 via `tracing::info_span!("call", correlation_id = %id)` entered at the point a call/track/session
 starts (e.g. `get_user_media`, `livekit_connect`, `e2ee_init`) — rather than passing it as an
@@ -92,7 +92,7 @@ not adopted now to minimize new dependencies per the spec's "build on what's the
 
 **Decision**: Two regression tests, matching the two real bugs fixed during feature 001's clippy
 remediation:
-1. `elementium-webrtc`: simulate `encrypt_frame` returning `None` (no key set) in the outbound
+1. `photon-webrtc`: simulate `encrypt_frame` returning `None` (no key set) in the outbound
    frame-write path (`livekit/transport.rs`'s `pc_io_loop`, `engine.rs`'s `io_loop`/
    `encrypt_or_drop`) and assert a structured "frame dropped" warning event is emitted with a
    `reason` field (e.g. `reason="no_key"` or similar) — proving the fail-open bug (silently
@@ -112,7 +112,7 @@ panic) concretely enough to serve as the template for future regression tests pe
 
 ## Decision: Secret redaction — convention + grep-based scan, not a type-system guarantee
 
-**Decision**: (a) Audit `elementium-keyring`/`elementium-e2ee`/`src-tauri/src/commands/secrets.rs`
+**Decision**: (a) Audit `photon-keyring`/`photon-e2ee`/`src-tauri/src/commands/secrets.rs`
 + `e2ee.rs` call sites that currently might construct debug/log output including secret values,
 converting them to log presence/absence or a redacted marker only (e.g. `has_key: bool` instead of
 the key bytes); (b) add a `cargo test`-driven scan step (grep-equivalent, run against captured

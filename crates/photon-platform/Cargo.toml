@@ -1,0 +1,30 @@
+[package]
+name = "photon-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Platform back-end traits (screen, audio, codec, call media, secrets, XR) with no platform-specific dependencies"
+
+[features]
+# Test doubles for every trait. Off by default so no fake ships in a release build.
+fake = []
+
+[dependencies]
+photon-types = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+# The job queue and one-shot reply of `local_actor`.
+futures-channel = "0.3"
+futures-util = { workspace = true }
+# Wipes frame keys on drop.
+zeroize = "1"
+
+[dev-dependencies]
+# Drives `local_actor`'s tests on one thread.
+futures-executor = "0.3"
+# Enables the `fake` feature for this crate's own integration tests.
+photon-platform = { workspace = true, features = ["fake"] }
+tracing-subscriber = { workspace = true }
+
+[lints]
+workspace = true

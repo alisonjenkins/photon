@@ -8,18 +8,18 @@ description = "The headless Photon core: implements the photon-api contracts (sp
 [features]
 # The core over an in-memory port, for tests and for `photon-headless --fake`. Never on by
 # default, so no fake ships in a release.
-fake = ["elementium-client/fake", "elementium-platform/fake"]
+fake = ["photon-client/fake", "photon-platform/fake"]
 
 [dependencies]
 # The only crate that enables `implementor` (scripts/check-crate-boundaries.sh enforces it).
 photon-api = { workspace = true, features = ["implementor"] }
-elementium-platform = { workspace = true }
+photon-platform = { workspace = true }
 # Call signalling and key types; the concrete media back-ends stay out (R17).
-elementium-matrixrtc = { workspace = true }
+photon-matrixrtc = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }
-elementium-client = { path = "../elementium-client" }
-elementium-types = { workspace = true }
+photon-client = { path = "../photon-client" }
+photon-types = { workspace = true }
 thiserror = { workspace = true }
 serde_json = { workspace = true }
 # Reads a file:// URI the desktop portal hands back (file_uri.rs).
@@ -53,7 +53,7 @@ getrandom = "0.4"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen-futures = "0.4"
-elementium-web = { path = "../elementium-web" }
+photon-browser = { path = "../photon-browser" }
 # `localStorage` keeps the signed-in account's metadata between page loads.
 web-sys = { version = "0.3.107", features = ["Storage", "Window"] }
 wasm-bindgen = "0.2.130"
@@ -66,10 +66,10 @@ tokio = { workspace = true, features = ["test-util"] }
 dhat = "0.3"
 
 [dev-dependencies]
-elementium-observability-test = { workspace = true }
+photon-observability-test = { workspace = true }
 tracing-subscriber = { workspace = true }
 # The call tests run over the platform fakes (`FakeCallMedia`, `FakeAudioDevices`).
-elementium-platform = { workspace = true, features = ["fake"] }
+photon-platform = { workspace = true, features = ["fake"] }
 photon-api = { workspace = true, features = ["implementor", "contract-tests"] }
 
 [lints]

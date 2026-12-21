@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle, TextEdit};
 use bevy::ui_widgets::TextInput;
-use elementium_client::{Mention, MentionTarget as ClientMentionTarget};
+use photon_client::{Mention, MentionTarget as ClientMentionTarget};
 use photon_api::{DraftId, EventId};
 use photon_api::drafts::{DraftVm, DraftsApi, MentionTarget};
 use photon_api::frontend::ComposerView;

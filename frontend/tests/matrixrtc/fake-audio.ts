@@ -9,7 +9,7 @@
  *
  * `ELEMENTIUM_FAKE_MIC` points the native capture path at a WAV file instead of a device --
  * the same thing Chromium's `--use-file-for-fake-audio-capture` does for the browser
- * participants in these tests, and for the same reason. See `crates/elementium-media/src/
+ * participants in these tests, and for the same reason. See `crates/photon-media/src/
  * fake_mic.rs`, including what it does not prove.
  *
  * An earlier version of this file did it the other way: a `PulseAudio` null sink playing the

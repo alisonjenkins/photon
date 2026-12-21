@@ -26,8 +26,8 @@ use photon_bevy::ui::ChatLogicPlugin;
 use photon_bevy::ui::focus::{FocusStop, OpenPanels, UiFocus, stops_with};
 use photon_bevy::ui::recovery::{self, RecoveryAction, RecoveryActionPicked, RecoveryInput};
 use photon_bevy::ui::verification::{self, VerificationAction};
-use elementium_client::fake::{FakeClient, Operation};
-use elementium_client::{
+use photon_client::fake::{FakeClient, Operation};
+use photon_client::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, VerificationState,
 };
 use photon_api::encryption::EncryptionFailure;

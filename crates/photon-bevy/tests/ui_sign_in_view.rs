@@ -19,7 +19,7 @@ use photon_bevy::session_meta::SessionMetaFile;
 use photon_bevy::ui::sign_in::{
     DEFAULT_SERVER, RememberedServer, SignInField, SignInFormError, SignInViewPlugin,
 };
-use elementium_client::CorrelationId;
+use photon_client::CorrelationId;
 
 fn app() -> App {
     app_remembering(RememberedServer::default())

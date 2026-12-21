@@ -5,8 +5,8 @@
 
 mod support;
 
-use elementium_client::fake::FakeClient;
-use elementium_client::{
+use photon_client::fake::FakeClient;
+use photon_client::{
     Membership as PortMembership, RoomKind as PortKind, RoomPowers, RoomSummary, UnreadCounts,
 };
 use photon_api::links::{LinkGo, LinksApi};

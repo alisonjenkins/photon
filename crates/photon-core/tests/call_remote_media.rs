@@ -12,8 +12,8 @@
 mod call_harness;
 use call_harness::Call;
 
-use elementium_platform::call_media::{ParticipantId, TrackKind};
-use elementium_platform::fake::PlaybackChange;
+use photon_platform::call_media::{ParticipantId, TrackKind};
+use photon_platform::fake::PlaybackChange;
 use photon_core::call::controls::CallControlRequest;
 use photon_core::call::owner::fake::FakeCallHarness;
 

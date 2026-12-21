@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use elementium_platform::call_media::{ParticipantId, TrackKind};
+use photon_platform::call_media::{ParticipantId, TrackKind};
 
 /// The wait before the first retry.
 pub const FIRST_RETRY: Duration = Duration::from_secs(1);

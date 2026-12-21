@@ -10,7 +10,7 @@
 
 use crate::call::members::{CallMembersRes, SpeakingRes};
 use bevy::prelude::*;
-use elementium_platform::call_media::{ParticipantId, TrackId, TrackKind};
+use photon_platform::call_media::{ParticipantId, TrackId, TrackKind};
 
 use super::focused::{Focused, focused};
 use super::members::{CallMembers, Speaking};
@@ -896,7 +896,7 @@ impl Plugin for StagePlugin {
     reason = "tests index fixed-length grids they just built"
 )]
 mod tests {
-    use elementium_platform::call_media::FrameSlot;
+    use photon_platform::call_media::FrameSlot;
 
     use super::*;
 

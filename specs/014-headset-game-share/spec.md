@@ -89,7 +89,7 @@ four-person call, compared with the same game with no share running:
 
 ### Seams (constitution VI)
 
-- **Capture:** a new `ScreenCaptureBackend` implementation in `elementium-screen`,
+- **Capture:** a new `ScreenCaptureBackend` implementation in `photon-screen`,
   `GamescopeCapture`, selected in `platform.rs` for the Steam Frame build. It lists
   gamescope PipeWire nodes (by node properties, not by name matching on a string Valve
   might change), and connects to the chosen one directly through PipeWire. If the Frame
@@ -99,7 +99,7 @@ four-person call, compared with the same game with no share running:
   variant the encoder accepts) first. This extends spec 011's dmabuf frame type. A
   shared-memory format is negotiated only if dmabuf is refused, and then the share card says
   "CPU copy".
-- **Encode:** a new `EncoderBackend::V4l2M2m` in `elementium-codec`, behind a
+- **Encode:** a new `EncoderBackend::V4l2M2m` in `photon-codec`, behind a
   `v4l2-encoder` cargo feature that only the Linux aarch64 build turns on. It uses the
   `v4l2r` crate (ChromeOS's Rust V4L2 bindings), imports the capture dmabuf on the encoder's
   OUTPUT queue (`V4L2_MEMORY_DMABUF`), and reads H.264 access units from the CAPTURE queue.

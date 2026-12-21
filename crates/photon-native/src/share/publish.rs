@@ -11,18 +11,18 @@
 
 use std::future::Future;
 
-use elementium_matrixrtc::sfu_grant::SfuGrantProvider;
+use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use std::sync::Arc;
 
-use elementium_platform::call_media::{
+use photon_platform::call_media::{
     CallMediaBackend, MediaWriter, PublishSpec, TrackId, TrackKind,
 };
-use elementium_platform::encoded_share::EncodedShareSource;
-use elementium_platform::{
+use photon_platform::encoded_share::EncodedShareSource;
+use photon_platform::{
     BoxFuture, CaptureStartError, CaptureStopError, ScreenCaptureBackend, ShareSource,
     VideoFrameSink,
 };
-use elementium_types::CorrelationId;
+use photon_types::CorrelationId;
 use thiserror::Error;
 use tracing::Instrument as _;
 
@@ -285,7 +285,7 @@ impl ScreenShare {
         transport: &mut T,
         source: Arc<dyn EncodedShareSource>,
         size: (u32, u32),
-        decoder: Box<dyn elementium_platform::codec::VideoDecoder>,
+        decoder: Box<dyn photon_platform::codec::VideoDecoder>,
         outputs: super::transcode::TranscodeOutputs,
     ) -> Result<(Self, BoxFuture<'static, ()>), ShareStartError> {
         let call_id = transport.call_id().to_string();

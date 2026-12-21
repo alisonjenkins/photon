@@ -12,7 +12,7 @@ use bevy::prelude::*;
 use bevy::text::EditableText;
 use bevy::ui::{UiSystems, UiTargetCamera};
 use bevy::ui_widgets::{Activate, Button};
-use elementium_client::Media;
+use photon_client::Media;
 
 use super::arrive::{Arrive, ArrivePlugin};
 use super::history::{kept_from_bottom, near_top, prepended};

@@ -55,8 +55,8 @@ caller) but this must be verified for whatever JSON layer is chosen; existing `c
 deny-level config (from feature 001) must remain clean throughout
 
 **Scale/Scope**: Touches `src-tauri/src/main.rs` (subscriber setup) plus the call/capture/encode/
-E2EE/keyring code paths across `elementium-media` (capture), `elementium-codec` (encode),
-`elementium-webrtc` (engine/transport), `elementium-e2ee` (encrypt/decrypt), `elementium-keyring`
+E2EE/keyring code paths across `photon-media` (capture), `photon-codec` (encode),
+`photon-webrtc` (engine/transport), `photon-e2ee` (encrypt/decrypt), `photon-keyring`
 (secret access — presence/absence only per FR-007), and `src-tauri/src/commands/*` (the Tauri
 command layer entry points where call/track/session IDs originate or arrive from the frontend).
 Does not require a full-codebase logging audit (spec Assumptions) — establishes the pattern on
@@ -100,13 +100,13 @@ src-tauri/
     ├── e2ee.rs                     # key set/clear events -> presence-only logging (no key material)
     └── secrets.rs                  # keyring access -> presence-only logging (no secret values)
 crates/
-├── elementium-media/src/           # capture start/stop/failure events, correlation ID propagated in
-├── elementium-codec/src/           # encode/decode error events (already touched by feature 001's lint fixes)
-├── elementium-webrtc/src/          # engine/transport lifecycle events, correlation ID origin point for calls
-├── elementium-e2ee/src/            # encrypt/decrypt frame-drop and lock-poison events (already has the
+├── photon-media/src/           # capture start/stop/failure events, correlation ID propagated in
+├── photon-codec/src/           # encode/decode error events (already touched by feature 001's lint fixes)
+├── photon-webrtc/src/          # engine/transport lifecycle events, correlation ID origin point for calls
+├── photon-e2ee/src/            # encrypt/decrypt frame-drop and lock-poison events (already has the
 │                                    # fail-open bug fix from feature 001 to regression-test here)
-├── elementium-keyring/src/         # secret access presence/absence events only
-└── elementium-types/src/           # possibly: shared CorrelationId/SessionId newtype if one doesn't exist
+├── photon-keyring/src/         # secret access presence/absence events only
+└── photon-types/src/           # possibly: shared CorrelationId/SessionId newtype if one doesn't exist
 ```
 
 **Structure Decision**: Existing workspace layout unchanged. Work lands crate-by-crate similar to
@@ -114,7 +114,7 @@ feature 001, but each crate's change here is additive (new spans/fields on exist
 rather than a lint-fix sweep, so commits are organized by capability (subscriber/JSON layer →
 correlation ID plumbing → test-capture fixture → regression tests → redaction audit) rather than
 strictly by crate, since correlation ID plumbing inherently crosses crate boundaries in one
-logical change per flow (e.g. "camera capture correlation ID" touches both `elementium-media` and
+logical change per flow (e.g. "camera capture correlation ID" touches both `photon-media` and
 `src-tauri/src/commands/media_devices.rs` together).
 
 ## Complexity Tracking

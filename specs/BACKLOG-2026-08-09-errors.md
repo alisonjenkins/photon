@@ -13,9 +13,9 @@ any of those 28, and none of them can be walked back to a cause.
 
 | enum | String variants | sources |
 |---|---:|---:|
-| `WebRtcError` (elementium-webrtc/src/error.rs) | 7 | 0 |
-| `ElementiumError` (elementium-types) | 5 | 1 |
-| `SecretStoreError` (elementium-keyring) | 4 | 2 |
+| `WebRtcError` (photon-webrtc/src/error.rs) | 7 | 0 |
+| `ElementiumError` (photon-types) | 5 | 1 |
+| `SecretStoreError` (photon-keyring) | 4 | 2 |
 | `PipewireError`, `ShareError` | 3 each | 0 |
 | `CaptureError`, `OpusError` | 2 each | 0 |
 | `CameraError`, `E2eeError` | 1 each | 0 |
@@ -104,7 +104,7 @@ the opposite mistake.
   compiled per platform so the ambiguity is theoretical. Recorded so the judgement is
   visible rather than an oversight, and so it can be revisited if a build ever carries both.
 
-- [ ] **X13. Two conditions in `elementium-keyring` are fallible only to satisfy lints.**
+- [ ] **X13. Two conditions in `photon-keyring` are fallible only to satisfy lints.**
   `file_backend.rs:91,124` construct an AES cipher from a key whose length is fixed at 32
   bytes by construction, and `:134` checks a sum of small constants for `usize` overflow.
   Both defensible defensive coding against `arithmetic_side_effects` and the library's own
