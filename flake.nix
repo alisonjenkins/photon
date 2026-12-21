@@ -218,6 +218,10 @@
               };
             })}"
             export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath runtimeLibs}:$LD_LIBRARY_PATH"
+            # The same libraries, plus libEGL for wgpu's GL fallback, for a binary that has
+            # to start outside this shell: scripts/add-runtime-rpath.sh writes them into its
+            # RUNPATH, since winit and wgpu open them with dlopen.
+            export PHOTON_RUNTIME_RPATH="${pkgs.lib.makeLibraryPath (runtimeLibs ++ [ pkgs.libGL ])}"
             # A binary built with `--features dev` links Bevy as a dylib, and that dylib
             # needs the toolchain's own std dylib. `cargo run` sets this up; a binary
             # started directly does not.
