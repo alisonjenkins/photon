@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Photon on iced: the spec 016 spike that tries a second GUI against the same core"
+# Two bins: `cargo run -p photon-iced --features bin` runs the desktop one.
+default-run = "photon-iced"
 
 [dependencies]
 photon-api = { workspace = true }
