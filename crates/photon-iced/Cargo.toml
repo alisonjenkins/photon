@@ -99,3 +99,7 @@ required-features = ["bin"]
 
 [lints]
 workspace = true
+
+[[example]]
+name = "preview"
+required-features = ["fake"]

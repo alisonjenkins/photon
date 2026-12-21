@@ -1,0 +1,342 @@
+//! Photon's look in iced: the theme and the shared styles, from `photon_api::style` (T091).
+//!
+//! The look is direction B, "floating islands": each column is a frosted glass card with a
+//! hairline edge, floating with a small gap over the starfield ([`crate::backdrop`]), with one
+//! blue-violet accent and a dense type scale. Bevy draws the same tokens.
+
+use iced::theme::palette::{Background as Shades, Pair, Palette, Seed};
+use iced::widget::{button, container, text_input};
+use iced::{Background, Border, Color, Shadow, Theme, Vector};
+use photon_api::style as tokens;
+use photon_api::style::Rgba;
+
+pub use photon_api::style::radius;
+pub use photon_api::style::size;
+pub use photon_api::style::space;
+
+/// A shared design token as an iced colour.
+pub const fn color(rgba: Rgba) -> Color {
+    Color {
+        r: rgba.r,
+        g: rgba.g,
+        b: rgba.b,
+        a: rgba.a,
+    }
+}
+
+/// `top` over `under`, as the eye sees it: for the theme's opaque stand-ins of the glass.
+fn over(top: Rgba, under: Rgba) -> Color {
+    let mix = |t: f32, u: f32| t.mul_add(top.a, u * (1.0 - top.a));
+    Color::from_rgb(mix(top.r, under.r), mix(top.g, under.g), mix(top.b, under.b))
+}
+
+/// Main text.
+pub const TEXT: Color = color(tokens::TEXT);
+/// Secondary text.
+pub const TEXT_2: Color = color(tokens::TEXT_2);
+/// The quietest text: times, hints, headings.
+pub const TEXT_3: Color = color(tokens::TEXT_3);
+/// The accent.
+pub const ACCENT: Color = color(tokens::ACCENT);
+/// Something live.
+pub const LIVE: Color = color(tokens::LIVE);
+/// Something that ends or destroys.
+pub const DANGER: Color = color(tokens::DANGER);
+
+/// Photon's iced theme: dark, the accent as primary. Widgets this module does not style
+/// (scrollbars, pickers, sliders, toggles) take their colours from it.
+#[must_use]
+pub fn theme() -> Theme {
+    let seed = Seed {
+        background: over(tokens::CARD_BACKGROUND, tokens::BACKDROP),
+        text: TEXT,
+        primary: color(tokens::PRIMARY_BUTTON),
+        success: LIVE,
+        warning: Color::from_rgb(0.96, 0.70, 0.26),
+        danger: DANGER,
+    };
+    Theme::custom_with_fn("Photon", seed, |seed| {
+        let mut palette = Palette::generate(seed);
+        // Raised surfaces (pickers, menus, scrollbar rails) a frost lighter than the card.
+        palette.background = Shades {
+            weak: Pair::new(over(tokens::FIELD_BACKGROUND, tokens::CARD_BACKGROUND), TEXT),
+            ..palette.background
+        };
+        palette
+    })
+}
+
+/// The window behind the backdrop: the night sky.
+#[must_use]
+pub const fn window(_theme: &Theme) -> iced::theme::Style {
+    iced::theme::Style {
+        background_color: color(tokens::BACKDROP),
+        text_color: TEXT,
+    }
+}
+
+/// A floating island: the frosted glass card each column sits on.
+#[must_use]
+pub fn island(_theme: &Theme) -> container::Style {
+    container::Style {
+        text_color: Some(TEXT),
+        background: Some(Background::Color(color(tokens::CARD_BACKGROUND))),
+        border: Border {
+            color: color(tokens::LINE_2),
+            width: 1.0,
+            radius: radius::CARD.into(),
+        },
+        shadow: Shadow {
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.35),
+            offset: Vector::new(0.0, 6.0),
+            blur_radius: 18.0,
+        },
+        ..container::Style::default()
+    }
+}
+
+/// A card over the others, such as a dialog: an island that stands out a little more.
+#[must_use]
+pub fn raised(theme: &Theme) -> container::Style {
+    let island = island(theme);
+    container::Style {
+        background: Some(Background::Color(over(
+            tokens::CARD_BACKGROUND.with_alpha(0.96),
+            tokens::BACKDROP,
+        ))),
+        shadow: Shadow {
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.55),
+            offset: Vector::new(0.0, 12.0),
+            blur_radius: 32.0,
+        },
+        ..island
+    }
+}
+
+/// A list row's button: clear until hovered, the faint accent while `selected`.
+pub fn row(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let fill = match (selected, status) {
+            (true, _) => Some(tokens::SELECTED_ROW),
+            (false, button::Status::Hovered | button::Status::Pressed) => Some(tokens::HOVER),
+            (false, button::Status::Active | button::Status::Disabled) => None,
+        };
+        button::Style {
+            background: fill.map(|fill| Background::Color(color(fill))),
+            text_color: if selected { TEXT } else { TEXT_2 },
+            border: Border {
+                color: if selected {
+                    color(tokens::SELECTED_GLOW)
+                } else {
+                    Color::TRANSPARENT
+                },
+                width: 1.0,
+                radius: radius::ROW.into(),
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+/// A quiet control: a faint frost, brighter under the pointer.
+#[must_use]
+pub fn secondary(_theme: &Theme, status: button::Status) -> button::Style {
+    let fill = match status {
+        button::Status::Hovered | button::Status::Pressed => tokens::BADGE,
+        button::Status::Active | button::Status::Disabled => tokens::SECONDARY_BUTTON,
+    };
+    button::Style {
+        background: Some(Background::Color(color(fill))),
+        text_color: if status == button::Status::Disabled {
+            TEXT_3
+        } else {
+            TEXT
+        },
+        border: Border {
+            color: color(tokens::LINE_2),
+            width: 1.0,
+            radius: radius::CONTROL.into(),
+        },
+        ..button::Style::default()
+    }
+}
+
+/// The one control that should draw the eye: the accent gradient's blue.
+#[must_use]
+pub fn primary(_theme: &Theme, status: button::Status) -> button::Style {
+    let base = color(tokens::PRIMARY_BUTTON);
+    let fill = match status {
+        button::Status::Hovered => lighten(base, 0.08),
+        button::Status::Pressed => lighten(base, -0.06),
+        button::Status::Active => base,
+        button::Status::Disabled => fade(base, 0.4),
+    };
+    button::Style {
+        background: Some(Background::Color(fill)),
+        text_color: Color::WHITE,
+        border: Border::default().rounded(radius::CONTROL),
+        ..button::Style::default()
+    }
+}
+
+/// A control that ends something, such as leaving a call.
+#[must_use]
+pub fn danger(_theme: &Theme, status: button::Status) -> button::Style {
+    let fill = match status {
+        button::Status::Hovered => lighten(DANGER, 0.08),
+        button::Status::Pressed => lighten(DANGER, -0.06),
+        button::Status::Active => DANGER,
+        button::Status::Disabled => fade(DANGER, 0.4),
+    };
+    button::Style {
+        background: Some(Background::Color(fill)),
+        text_color: Color::WHITE,
+        border: Border::default().rounded(radius::CONTROL),
+        ..button::Style::default()
+    }
+}
+
+/// A button with no frame, only its text: links, toggles in a heading.
+#[must_use]
+pub fn ghost(_theme: &Theme, status: button::Status) -> button::Style {
+    button::Style {
+        background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+            .then(|| Background::Color(color(tokens::HOVER))),
+        text_color: match status {
+            button::Status::Hovered | button::Status::Pressed => TEXT,
+            button::Status::Active => TEXT_2,
+            button::Status::Disabled => TEXT_3,
+        },
+        border: Border::default().rounded(radius::ROW),
+        ..button::Style::default()
+    }
+}
+
+/// A text field: a faint frost on the card, its edge the accent while focused.
+#[must_use]
+pub fn field(_theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let edge = match status {
+        text_input::Status::Focused { .. } => fade(ACCENT, 0.6),
+        text_input::Status::Hovered => fade(color(tokens::LINE_2), 1.6),
+        text_input::Status::Active | text_input::Status::Disabled => color(tokens::LINE_2),
+    };
+    text_input::Style {
+        background: Background::Color(color(tokens::FIELD_BACKGROUND)),
+        border: Border {
+            color: edge,
+            width: 1.0,
+            radius: radius::CONTROL.into(),
+        },
+        placeholder: TEXT_3,
+        value: TEXT,
+        selection: fade(ACCENT, 0.35),
+    }
+}
+
+/// A hairline between areas of one card.
+#[must_use]
+pub fn hairline(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(color(tokens::LINE))),
+        ..container::Style::default()
+    }
+}
+
+/// `base` with its alpha times `factor`.
+const fn fade(base: Color, factor: f32) -> Color {
+    Color {
+        a: base.a * factor,
+        ..base
+    }
+}
+
+/// `base` lighter by `amount` (darker when negative), keeping its alpha.
+fn lighten(base: Color, amount: f32) -> Color {
+    let shift = |channel: f32| (channel + amount).clamp(0.0, 1.0);
+    Color {
+        r: shift(base.r),
+        g: shift(base.g),
+        b: shift(base.b),
+        a: base.a,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokens_convert_channel_for_channel() {
+        assert_eq!(
+            color(Rgba::new(0.1, 0.2, 0.3, 0.4)),
+            Color::from_rgba(0.1, 0.2, 0.3, 0.4)
+        );
+    }
+
+    #[test]
+    fn the_theme_is_dark_with_the_accent_as_primary() {
+        let theme = theme();
+        let palette = theme.palette();
+        assert!(palette.is_dark);
+        assert_eq!(palette.primary.base.color, color(tokens::PRIMARY_BUTTON));
+        assert_eq!(palette.background.base.text, TEXT);
+    }
+
+    #[test]
+    fn a_selected_row_is_lit_and_a_plain_one_only_under_the_pointer() {
+        let theme = theme();
+        let lit = row(true)(&theme, button::Status::Active);
+        assert_eq!(
+            lit.background,
+            Some(Background::Color(color(tokens::SELECTED_ROW)))
+        );
+        let plain = row(false)(&theme, button::Status::Active);
+        assert_eq!(plain.background, None);
+        let hovered = row(false)(&theme, button::Status::Hovered);
+        assert_eq!(
+            hovered.background,
+            Some(Background::Color(color(tokens::HOVER)))
+        );
+        assert_eq!(lit.text_color, TEXT);
+        assert_eq!(plain.text_color, TEXT_2);
+    }
+
+    #[test]
+    fn an_island_is_the_rounded_frosted_card() {
+        let style = island(&theme());
+        assert_eq!(
+            style.background,
+            Some(Background::Color(color(tokens::CARD_BACKGROUND)))
+        );
+        assert_eq!(
+            style.border,
+            Border {
+                color: color(tokens::LINE_2),
+                width: 1.0,
+                radius: radius::CARD.into(),
+            }
+        );
+    }
+
+    #[test]
+    fn a_focused_field_edges_in_the_accent() {
+        let theme = theme();
+        let focused = field(&theme, text_input::Status::Focused { is_hovered: false });
+        let idle = field(&theme, text_input::Status::Active);
+        assert_ne!(focused.border.color, idle.border.color);
+        assert_eq!(idle.placeholder, TEXT_3);
+    }
+
+    #[test]
+    fn button_states_move_their_fill() {
+        let theme = theme();
+        for style in [primary, danger, secondary] {
+            let active = style(&theme, button::Status::Active).background;
+            let hovered = style(&theme, button::Status::Hovered).background;
+            assert_ne!(active, hovered);
+        }
+        assert_eq!(ghost(&theme, button::Status::Active).background, None);
+        assert_eq!(lighten(Color::WHITE, 0.5), Color::WHITE);
+        assert_eq!(lighten(Color::BLACK, -0.5), Color::BLACK);
+    }
+}

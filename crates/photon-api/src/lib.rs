@@ -33,6 +33,7 @@ pub mod share;
 pub mod share_zoom;
 pub mod sounds;
 pub mod strings;
+pub mod style;
 pub mod sync;
 pub mod timeline;
 pub mod vault;

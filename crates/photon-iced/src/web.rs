@@ -56,6 +56,8 @@ fn main() {
         Shell::view,
     )
     .title("Photon")
+    .theme(photon_iced::look::theme())
+    .style(|_, theme| photon_iced::look::window(theme))
     .subscription(Shell::subscription)
     .run();
     if let Err(error) = result {

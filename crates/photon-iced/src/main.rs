@@ -218,6 +218,8 @@ where
         Shell::view_of,
     )
     .title(Shell::title)
+    .theme(photon_iced::look::theme())
+    .style(|_, theme| photon_iced::look::window(theme))
     .subscription(move |shell| {
         let wakes = shell.subscription();
         match exit_after {
