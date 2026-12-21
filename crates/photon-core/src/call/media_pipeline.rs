@@ -1215,9 +1215,23 @@ impl MediaPipeline {
         camera: Option<FrameSlot>,
         screen: Option<FrameSlot>,
     ) -> std::io::Result<Self> {
+        Self::start_with_voice(encoders, camera, screen, Arc::default())
+    }
+
+    /// [`Self::start_with_previews`], with the microphone following `voice`, which the
+    /// core shares between every call (see [`crate::CallShared::voice`]).
+    ///
+    /// # Errors
+    /// As [`Self::start`].
+    pub fn start_with_voice(
+        encoders: Arc<dyn CallEncoders>,
+        camera: Option<FrameSlot>,
+        screen: Option<FrameSlot>,
+        voice: Arc<VoiceControl>,
+    ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared {
             encoders,
-            voice: Arc::default(),
+            voice,
             writer: Mutex::new(None),
             audio: TrackCounters::default(),
             video: TrackCounters::default(),
