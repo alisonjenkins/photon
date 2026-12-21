@@ -54,7 +54,7 @@ async fn sign_in_opens_a_span_with_the_session_id() {
                 username: "alice",
                 password: "hunter2",
             },
-            "Elementium",
+            "Photon",
             &secrets,
             &dir.path().join(attempt),
         )

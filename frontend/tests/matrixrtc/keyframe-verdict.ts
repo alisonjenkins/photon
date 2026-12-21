@@ -7,7 +7,7 @@
  * end's own `getStats` inbound-rtp report, which is the far end's evidence, not ours.
  */
 
-/** One reading of the far end's inbound-rtp stats for Elementium's video stream. */
+/** One reading of the far end's inbound-rtp stats for Photon's video stream. */
 export interface FarEndSample {
   /** Milliseconds since the stream was first seen. */
   atMs: number;

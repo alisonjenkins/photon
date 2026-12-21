@@ -21,7 +21,7 @@ async fn signed_in(
             username: "alice",
             password: "hunter2",
         },
-        "Elementium",
+        "Photon",
         &FakeSecretStore::default(),
         store,
     )

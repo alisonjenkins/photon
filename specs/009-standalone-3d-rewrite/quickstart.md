@@ -103,7 +103,7 @@ contracts/matrixrtc-wire.md.
 |---|---|
 | US1 | Desktop app: sign in as `tester1`, open a room, send and receive, verify against a second session, restore from recovery key. SC-002–SC-004. |
 | US2 | `just call-peers` puts Element Call peers in a room. Join from the new app, run 10 minutes, read far-end keyframe requests (SC-005). |
-| US3 | Share one application window with audio to an Element Call peer; check the indicator names scope before audio is published; 10 minutes for SC-006. Automated with a synthetic window: `ELEMENTIUM_SHARE_WATCH_MS=600000` and `native-app-share.spec.ts` (T127, see overnight-review section 2); the platform's per-application audio filter is only checked by hand. |
+| US3 | Share one application window with audio to an Element Call peer; check the indicator names scope before audio is published; 10 minutes for SC-006. Automated with a synthetic window: `PHOTON_SHARE_WATCH_MS=600000` and `native-app-share.spec.ts` (T127, see overnight-review section 2); the platform's per-application audio filter is only checked by hand. |
 | US4 | wasm build in Chromium and Firefox; same US1 and US2 checks; share shows "audio unavailable" where the browser supplies none. |
 | US5 | Monado first, then Steam Frame hardware (manual): US1 and US2 at native refresh rate. |
 
@@ -117,7 +117,7 @@ nix develop --command python3 test-env/measure-us1.py     # stack, 200 rooms, 5 
 The script starts the local stack, runs `ROOMS=200 test-env/provision.sh`, and drives the
 release app over the test-control socket. Every launch gets `HOME` and the XDG directories in
 `target/timing-run/` and a dead D-Bus address, so the real keyring and data are never touched;
-`ELEMENTIUM_TEST_SECRET_PASSPHRASE` (test-control builds only) unlocks the encrypted-file secret
+`PHOTON_TEST_SECRET_PASSPHRASE` (test-control builds only) unlocks the encrypted-file secret
 store. It runs the app on XWayland with `MESA_VK_WSI_PRESENT_MODE=immediate`: with vsync a window
 the compositor is not showing answers one control command per second.
 
@@ -206,8 +206,8 @@ and build profile, load average 35 at the start (other builds running).
 
 ```bash
 # from the repo root; the test-env stack is started if it is not up
-cd frontend && ELEMENTIUM_KEYFRAME_WATCH_MS=600000 ELEMENTIUM_NATIVE_CALL=1 \
-  ELEMENTIUM_SKIP_PUBLISHER_BUILD=1 ELEMENTIUM_SKIP_ROOM_CLEANUP=1 pnpm exec playwright test \
+cd frontend && PHOTON_KEYFRAME_WATCH_MS=600000 PHOTON_NATIVE_CALL=1 \
+  PHOTON_SKIP_PUBLISHER_BUILD=1 PHOTON_SKIP_ROOM_CLEANUP=1 pnpm exec playwright test \
   tests/matrixrtc/native-app-keyframe-rate.spec.ts --reporter=list --workers=1 --retries=0
 ```
 

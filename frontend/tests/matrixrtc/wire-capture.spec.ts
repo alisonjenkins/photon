@@ -3,12 +3,12 @@
  *
  * Not an assertion suite: it exists to produce the redacted capture that becomes the
  * fixtures for `elementium-matrixrtc` (specs/009 T027). It fails only if the call itself
- * does not happen. The output directory is `ELEMENTIUM_CAPTURE_OUT`, default
+ * does not happen. The output directory is `PHOTON_CAPTURE_OUT`, default
  * `target/wire-capture`; nothing is written into the source tree by this test.
  *
  * Which Element Call is captured is whatever Element Web's widget URL serves. Set
- * `ELEMENTIUM_EC_DIST` to a built embedded Element Call to serve that instead of the one
- * bundled with Element Web, and `ELEMENTIUM_EC_VERSION` to record what it is in the output.
+ * `PHOTON_EC_DIST` to a built embedded Element Call to serve that instead of the one
+ * bundled with Element Web, and `PHOTON_EC_VERSION` to record what it is in the output.
  */
 import { test, expect } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -25,7 +25,7 @@ import { attachWireCapture, type WireCapture } from "./wire-capture";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../../..");
-const OUT = process.env["ELEMENTIUM_CAPTURE_OUT"] ?? path.join(REPO, "target/wire-capture");
+const OUT = process.env["PHOTON_CAPTURE_OUT"] ?? path.join(REPO, "target/wire-capture");
 
 let server: ElementWebServer | null = null;
 
@@ -93,7 +93,7 @@ test("capture a join, a second join and a leave", async ({ browser }) => {
 
     await mkdir(OUT, { recursive: true });
     const meta = {
-      element_call_version: process.env["ELEMENTIUM_EC_VERSION"] ?? "bundled-with-element-web",
+      element_call_version: process.env["PHOTON_EC_VERSION"] ?? "bundled-with-element-web",
       captured_at: new Date().toISOString(),
       room: "<room>",
     };

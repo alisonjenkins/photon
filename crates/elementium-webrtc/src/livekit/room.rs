@@ -91,7 +91,7 @@ pub enum RoomEvent {
     /// The SFU has told us which codec its subscribers are taking.
     ///
     /// `encrypted` travels with it because the answer is not the same in both cases: our
-    /// H.264 under E2EE is decoded by another Elementium peer and by two browsers talking
+    /// H.264 under E2EE is decoded by another Photon peer and by two browsers talking
     /// to each other, but not by a browser receiving from us. Acting on this event without
     /// knowing whether the room is encrypted would swap a working stream for a black tile.
     PublishCodecChanged {

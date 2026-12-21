@@ -8,12 +8,12 @@
 //!
 //! What is left is a comparison of what each *sender* hands to its packetiser. Running this
 //! against a browser publisher recovers libwebrtc's side of that -- str0m depacketises the
-//! stream back into frames, and `ELEMENTIUM_FRAME_DUMP` prints the head of each one. Run
+//! stream back into frames, and `PHOTON_FRAME_DUMP` prints the head of each one. Run
 //! `publish_test_tone --video-h264` with the same variable set and the two byte strings sit
 //! side by side.
 //!
 //! ```bash
-//! ELEMENTIUM_FRAME_DUMP=1 subscribe_frame_dump --room <name> --seconds 20 [--key-hex <hex>]
+//! PHOTON_FRAME_DUMP=1 subscribe_frame_dump --room <name> --seconds 20 [--key-hex <hex>]
 //! ```
 //!
 //! `--key-hex` only decides whether this client announces itself as encrypted; the dump
@@ -142,8 +142,8 @@ async fn main() {
     .expect("connect to the SFU");
 
     println!("SUBSCRIBED");
-    if std::env::var_os("ELEMENTIUM_FRAME_DUMP").is_none() {
-        println!("(set ELEMENTIUM_FRAME_DUMP=1 to print the head of each arriving frame)");
+    if std::env::var_os("PHOTON_FRAME_DUMP").is_none() {
+        println!("(set PHOTON_FRAME_DUMP=1 to print the head of each arriving frame)");
     }
 
     tokio::time::sleep(Duration::from_secs(seconds)).await;

@@ -119,7 +119,7 @@ async function untilState(
 const SKIP_REASON = "run with `just test-web-client`: this needs the browser build with test control";
 
 test.describe.serial("the browser build in an encrypted room with Element Web", () => {
-  test.skip(process.env["ELEMENTIUM_WEB_CLIENT"] !== "1", SKIP_REASON);
+  test.skip(process.env["PHOTON_WEB_CLIENT"] !== "1", SKIP_REASON);
 
   let app: WebApp;
   let roomId: string;
@@ -185,7 +185,7 @@ test.describe.serial("the browser build in an encrypted room with Element Web", 
 });
 
 test.describe.serial("the browser build in a call with Element Call", () => {
-  test.skip(process.env["ELEMENTIUM_WEB_CLIENT"] !== "1", SKIP_REASON);
+  test.skip(process.env["PHOTON_WEB_CLIENT"] !== "1", SKIP_REASON);
 
   let app: WebApp;
   let roomId: string;
@@ -199,9 +199,9 @@ test.describe.serial("the browser build in a call with Element Call", () => {
     const [, who] = await freshSessions(2);
     if (!who) throw new Error("this needs a participant besides the application");
 
-    const appWav = path.join(os.tmpdir(), "elementium-web-app-ladder.wav");
-    const peerWav = path.join(os.tmpdir(), "elementium-web-peer-ladder.wav");
-    await writeFile(appWav, ladderWav(LADDERS.elementium, { cycles: 25 }));
+    const appWav = path.join(os.tmpdir(), "photon-web-app-ladder.wav");
+    const peerWav = path.join(os.tmpdir(), "photon-web-peer-ladder.wav");
+    await writeFile(appWav, ladderWav(LADDERS.photon, { cycles: 25 }));
     await writeFile(peerWav, ladderWav(LADDERS.peerB, { cycles: 25 }));
 
     server = await startElementWeb();
@@ -261,9 +261,9 @@ test.describe.serial("the browser build in a call with Element Call", () => {
     await wait(LISTEN_MS);
     const tracks = await readProbe(peer);
     const ours = tracks
-      .map((t) => assess(t.observations, LADDERS.elementium))
+      .map((t) => assess(t.observations, LADDERS.photon))
       .reduce((a, b) => (a.tonesSeen >= b.tonesSeen ? a : b));
-    expect(ours.tonesSeen, describeVerdict(ours)).toBe(LADDERS.elementium.tones.length);
+    expect(ours.tonesSeen, describeVerdict(ours)).toBe(LADDERS.photon.tones.length);
     expect(ours.orderErrors.length, describeVerdict(ours)).toBe(0);
     expect(ours.longestGapMs, describeVerdict(ours)).toBeLessThanOrEqual(MAX_GAP_MS);
   });

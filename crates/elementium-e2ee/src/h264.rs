@@ -47,21 +47,21 @@ pub fn unencrypted_bytes(frame: &[u8]) -> Option<usize> {
     None
 }
 
-/// The most extra clear bytes `ELEMENTIUM_H264_CLEAR_EXTRA` may ask for.
+/// The most extra clear bytes `PHOTON_H264_CLEAR_EXTRA` may ask for.
 ///
 /// The knob exists to find where a receiver stops reading the slice header, not to hand a
 /// diagnostic run an unbounded amount of plaintext. Nothing upstream capped it before; this
 /// is a guess at "far more than a slice header could plausibly need", not a measured limit.
 const MAX_CLEAR_EXTRA_BYTES: usize = 64;
 
-/// The outcome of reading `ELEMENTIUM_H264_CLEAR_EXTRA`: the value to use, and a line to
+/// The outcome of reading `PHOTON_H264_CLEAR_EXTRA`: the value to use, and a line to
 /// log once if the environment needs explaining -- unset or valid-and-zero warrant nothing.
 struct ClearExtraOutcome {
     bytes: usize,
     warning: Option<String>,
 }
 
-/// Parse and bound `ELEMENTIUM_H264_CLEAR_EXTRA`'s raw value.
+/// Parse and bound `PHOTON_H264_CLEAR_EXTRA`'s raw value.
 ///
 /// Split out from the process-environment read so the parsing and bounding can be tested
 /// directly: mutating `std::env` from a test races every other test in the same binary, and
@@ -89,7 +89,7 @@ fn parse_extra_clear_bytes(raw: Option<&str>) -> ClearExtraOutcome {
         Ok(requested) if requested <= MAX_CLEAR_EXTRA_BYTES => ClearExtraOutcome {
             bytes: requested,
             warning: Some(format!(
-                "ELEMENTIUM_H264_CLEAR_EXTRA={requested} is widening every outgoing H.264 \
+                "PHOTON_H264_CLEAR_EXTRA={requested} is widening every outgoing H.264 \
                  frame's plaintext header by {requested} bytes beyond livekit's framing; a \
                  real livekit peer will not be able to decrypt this stream"
             )),
@@ -97,14 +97,14 @@ fn parse_extra_clear_bytes(raw: Option<&str>) -> ClearExtraOutcome {
         Ok(requested) => ClearExtraOutcome {
             bytes: MAX_CLEAR_EXTRA_BYTES,
             warning: Some(format!(
-                "ELEMENTIUM_H264_CLEAR_EXTRA={requested} exceeds the {MAX_CLEAR_EXTRA_BYTES}-\
+                "PHOTON_H264_CLEAR_EXTRA={requested} exceeds the {MAX_CLEAR_EXTRA_BYTES}-\
                  byte cap; using {MAX_CLEAR_EXTRA_BYTES} instead of the requested value"
             )),
         },
         Err(_) => ClearExtraOutcome {
             bytes: 0,
             warning: Some(format!(
-                "ELEMENTIUM_H264_CLEAR_EXTRA={trimmed:?} is not a byte count; ignoring it and \
+                "PHOTON_H264_CLEAR_EXTRA={trimmed:?} is not a byte count; ignoring it and \
                  leaving the clear header at its normal size"
             )),
         },
@@ -130,13 +130,13 @@ fn extra_clear_bytes() -> usize {
         // and "set to bytes that are not UTF-8" into the same `None`, and for a switch that
         // decides how much plaintext goes on the wire, "we ignored what you set" has to be
         // something the log says rather than something a reader infers from silence.
-        let raw = std::env::var_os("ELEMENTIUM_H264_CLEAR_EXTRA");
+        let raw = std::env::var_os("PHOTON_H264_CLEAR_EXTRA");
         let text = raw.as_ref().and_then(|value| {
             let text = value.to_str();
             if text.is_none() {
                 tracing::warn!(
                     value = ?value,
-                    "ELEMENTIUM_H264_CLEAR_EXTRA is not valid UTF-8; ignoring it and keeping \
+                    "PHOTON_H264_CLEAR_EXTRA is not valid UTF-8; ignoring it and keeping \
                      livekit's framing"
                 );
             }
@@ -441,7 +441,7 @@ mod tests {
             assert_eq!(bytes, 5);
             // A nonzero value must warn; module-level `unwrap_used` allow covers this.
             let warning = warning.unwrap();
-            assert!(warning.contains("ELEMENTIUM_H264_CLEAR_EXTRA=5"));
+            assert!(warning.contains("PHOTON_H264_CLEAR_EXTRA=5"));
             assert!(warning.contains('5'));
         }
 

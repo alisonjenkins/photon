@@ -6,7 +6,7 @@
  * - **In the browser.** An `AnalyserNode` on each inbound `MediaStreamTrack`, sampled every
  *   40ms. This is the far end: what it reports is what a person in the call would have heard,
  *   after decryption, decoding and the jitter buffer.
- * - **In Elementium.** `ELEMENTIUM_AUDIO_DUMP` writes the decoded PCM of every inbound track
+ * - **In Photon.** `PHOTON_AUDIO_DUMP` writes the decoded PCM of every inbound track
  *   to `/tmp` as raw f32; those files are read here and put through the same measurement. The
  *   near end cannot be observed any other way -- it is a Tauri webview with a native WebRTC
  *   stack, and Playwright cannot reach inside it.
@@ -59,7 +59,7 @@ export async function launchTonePublisher(wavPath: string): Promise<Browser> {
 
 /** The same Chromium `playwright.config.ts` uses, found the same way. */
 function chromiumPath(): string | undefined {
-  const explicit = process.env["ELEMENTIUM_CHROMIUM"];
+  const explicit = process.env["PHOTON_CHROMIUM"];
   if (explicit) return explicit;
   const root = process.env["PLAYWRIGHT_BROWSERS_PATH"];
   if (!root) return undefined;
@@ -275,11 +275,11 @@ export async function readProbe(p: Participant): Promise<TrackObservations[]> {
  *
  * `/tmp` literally, not `os.tmpdir()`: the Rust side has `/tmp` hard-coded, and this suite
  * runs inside a nix shell, which sets `TMPDIR` to a private directory. Reading the dumps from
- * `os.tmpdir()` found nothing at all and reported it as "Elementium decoded no inbound audio"
+ * `os.tmpdir()` found nothing at all and reported it as "Photon decoded no inbound audio"
  * -- an absent measurement dressed up as a result.
  */
 const DUMP_DIR = "/tmp";
-const DUMP_NAME = /^elementium_audio_dump_(.+)_(\d+)hz_(\d+)ch\.f32le$/;
+const DUMP_NAME = /^photon_audio_dump_(.+)_(\d+)hz_(\d+)ch\.f32le$/;
 
 /**
  * Remove dumps from earlier runs.
@@ -295,7 +295,7 @@ export async function clearDumps(): Promise<number> {
   return ours.length;
 }
 
-/** One of Elementium's dumps, measured. */
+/** One of Photon's dumps, measured. */
 export interface DumpMeasurement {
   /** `capture-raw`, `capture-encoder-in`, `capture-loopback`, or `{pc_id}-{mid}`. */
   key: string;
@@ -305,7 +305,7 @@ export interface DumpMeasurement {
   observations: Observation[];
 }
 
-/** Every dump Elementium has written, put through the same measurement as the far end. */
+/** Every dump Photon has written, put through the same measurement as the far end. */
 export async function readDumps(): Promise<DumpMeasurement[]> {
   const out: DumpMeasurement[] = [];
   for (const name of await readdir(DUMP_DIR)) {

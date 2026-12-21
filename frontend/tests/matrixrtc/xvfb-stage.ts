@@ -1,5 +1,5 @@
 /**
- * Put something worth capturing on the virtual display Elementium is running on.
+ * Put something worth capturing on the virtual display Photon is running on.
  *
  * A screen share is only testable if there is a screen. `just app-join` runs the application
  * under `xvfb-run`, whose display starts as an empty root window: capture it and the far end
@@ -112,7 +112,7 @@ export async function newXvfb(before: XvfbDisplay[], timeoutMs: number): Promise
  */
 const STAGE_HTML = `<!doctype html>
 <meta charset="utf-8">
-<title>Elementium screen-share stage</title>
+<title>Photon screen-share stage</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #101010; }
   #bar { position: absolute; top: 0; bottom: 0; width: 12%; background: #ff2d55; }
@@ -126,7 +126,7 @@ const STAGE_HTML = `<!doctype html>
 
 /** Locate the Chromium binary the way `playwright.config.ts` does. */
 function chromiumPath(): string | undefined {
-  const explicit = process.env["ELEMENTIUM_CHROMIUM"];
+  const explicit = process.env["PHOTON_CHROMIUM"];
   if (explicit) return explicit;
   const root = process.env["PLAYWRIGHT_BROWSERS_PATH"];
   if (!root) return undefined;
@@ -148,7 +148,7 @@ export interface Stage {
  * capture sees. Its own window is on the virtual display, so nothing appears on the real one.
  */
 export async function startStage(display: XvfbDisplay): Promise<Stage> {
-  const file = path.join(tmpdir(), `elementium-stage-${process.pid}.html`);
+  const file = path.join(tmpdir(), `photon-stage-${process.pid}.html`);
   writeFileSync(file, STAGE_HTML, "utf8");
 
   const env: Record<string, string> = {

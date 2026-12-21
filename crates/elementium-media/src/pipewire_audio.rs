@@ -233,7 +233,7 @@ fn run_stream(
     };
 
     let props = capture_props(kind);
-    let stream = match pipewire::stream::StreamRc::new(core, "elementium-audio-capture", props) {
+    let stream = match pipewire::stream::StreamRc::new(core, "photon-audio-capture", props) {
         Ok(s) => s,
         Err(e) => {
             let _ = ready_tx.send(Err(e.to_string()));

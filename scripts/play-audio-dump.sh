@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Wrap the raw PCM dumps written when ELEMENTIUM_AUDIO_DUMP is enabled as .wav files,
+# Wrap the raw PCM dumps written when PHOTON_AUDIO_DUMP is enabled as .wav files,
 # and report their levels.
 #
 # The dumps are headerless little-endian f32, so sample rate and channel count are not in
@@ -14,8 +14,8 @@
 #   scripts/play-audio-dump.sh <file>     # convert one
 set -euo pipefail
 
-RATE="${ELEMENTIUM_DUMP_RATE:-48000}"
-CHANNELS="${ELEMENTIUM_DUMP_CHANNELS:-2}"
+RATE="${PHOTON_DUMP_RATE:-48000}"
+CHANNELS="${PHOTON_DUMP_CHANNELS:-2}"
 
 python3 - "$RATE" "$CHANNELS" "$@" <<'PY'
 import array, math, struct, sys, glob, os
@@ -24,10 +24,10 @@ rate = int(sys.argv[1])
 channels = int(sys.argv[2])
 args = sys.argv[3:]
 
-paths = args if args else sorted(glob.glob("/tmp/elementium_audio_dump_*.f32le"))
+paths = args if args else sorted(glob.glob("/tmp/photon_audio_dump_*.f32le"))
 if not paths:
     print("No dumps found. Enable capture and reproduce:", file=sys.stderr)
-    print("  touch /tmp/ELEMENTIUM_AUDIO_DUMP   # then restart the app", file=sys.stderr)
+    print("  touch /tmp/PHOTON_AUDIO_DUMP   # then restart the app", file=sys.stderr)
     sys.exit(1)
 
 if not args:

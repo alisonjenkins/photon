@@ -37,7 +37,7 @@ brief stall anywhere becomes a burst.
   boundary, deliberately minimal: it acts only when there is a backlog, never delays a frame
   that is already late — re-timing a late frame onto the grid only makes it later — and
   gives up and flushes if the backlog grows, because holding one is worse than a burst.
-  `ELEMENTIUM_AUDIO_PACING=0` disables it, because this cannot be validated offline and the
+  `PHOTON_AUDIO_PACING=0` disables it, because this cannot be validated offline and the
   next call should be able to compare.
 
 - [x] **A2. FIXED. A device that does not open at 44.1 or 48 kHz is handed to Opus unresampled.**

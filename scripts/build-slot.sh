@@ -23,7 +23,7 @@
 # Env:   BUILD_SLOTS (3), BUILD_TARGET_ROOT ($HOME/.cache/photon-targets),
 #        BUILD_TARGET_MAX_GB (25), BUILD_MIN_RAM_GB (12), BUILD_MIN_FREE_GB (40),
 #        BUILD_HARD_FREE_GB (15), BUILD_KILL_FREE_MB (1536),
-#        BUILD_SLOT_DIR (lock directory, default $XDG_RUNTIME_DIR/elementium-build-slots)
+#        BUILD_SLOT_DIR (lock directory, default $XDG_RUNTIME_DIR/photon-build-slots)
 set -uo pipefail
 
 [ $# -ge 2 ] || { echo "usage: $0 <log> <cmd...>" >&2; exit 2; }
@@ -38,7 +38,7 @@ min_ram_gb=${BUILD_MIN_RAM_GB:-12}
 min_free_gb=${BUILD_MIN_FREE_GB:-40}
 hard_free_gb=${BUILD_HARD_FREE_GB:-15}
 kill_free_mb=${BUILD_KILL_FREE_MB:-1536}
-slot_dir=${BUILD_SLOT_DIR:-${XDG_RUNTIME_DIR:-/tmp}/elementium-build-slots}
+slot_dir=${BUILD_SLOT_DIR:-${XDG_RUNTIME_DIR:-/tmp}/photon-build-slots}
 mkdir -p "$slot_dir"
 
 note() { echo "build-slot: $* $(date -u +%FT%TZ)" >>"$log"; }

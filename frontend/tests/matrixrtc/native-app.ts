@@ -8,9 +8,9 @@
  *
  * # What keeps this off the machine's hardware
  *
- * The application is started with `ELEMENTIUM_TEST_SYNTHETIC_MEDIA=1` (honoured only by a
+ * The application is started with `PHOTON_TEST_SYNTHETIC_MEDIA=1` (honoured only by a
  * build with the `test-control` feature): its camera is a generated picture and its
- * microphone must be the WAV named by `ELEMENTIUM_FAKE_MIC`. On top of that the process gets a
+ * microphone must be the WAV named by `PHOTON_FAKE_MIC`. On top of that the process gets a
  * private `XDG_RUNTIME_DIR`, so it cannot reach this session's PipeWire or PulseAudio sockets,
  * and no Wayland variables, so its window opens on Xvfb and nowhere else. The launcher then
  * *checks*: `openDeviceHandles` lists any `/dev/video*` or ALSA capture device the process
@@ -99,7 +99,7 @@ function applicationPids(marker: string): number[] {
 }
 
 export interface StartOptions {
-  /** Extra environment for the application, e.g. `ELEMENTIUM_FAKE_MIC`. */
+  /** Extra environment for the application, e.g. `PHOTON_FAKE_MIC`. */
   env: Record<string, string>;
 }
 
@@ -139,10 +139,10 @@ export async function startNativeApp(options: StartOptions): Promise<NativeApp> 
   };
 
   const appEnv: Record<string, string> = {
-    ELEMENTIUM_TEST_CONTROL_ADDR: `127.0.0.1:${port}`,
-    ELEMENTIUM_TEST_CONTROL_TOKEN: token,
-    ELEMENTIUM_TEST_SECRET_PASSPHRASE: randomBytes(12).toString("hex"),
-    ELEMENTIUM_TEST_SYNTHETIC_MEDIA: "1",
+    PHOTON_TEST_CONTROL_ADDR: `127.0.0.1:${port}`,
+    PHOTON_TEST_CONTROL_TOKEN: token,
+    PHOTON_TEST_SECRET_PASSPHRASE: randomBytes(12).toString("hex"),
+    PHOTON_TEST_SYNTHETIC_MEDIA: "1",
     XDG_DATA_HOME: path.join(profile, "data"),
     XDG_CONFIG_HOME: path.join(profile, "config"),
     XDG_CACHE_HOME: path.join(profile, "cache"),
@@ -153,7 +153,7 @@ export async function startNativeApp(options: StartOptions): Promise<NativeApp> 
     // Xvfb has no DRI3, so a hardware Vulkan driver cannot present to it; lavapipe (software
     // Vulkan) can, and keeps the real GPU out of it. NixOS puts the driver files here.
     VK_DRIVER_FILES:
-      process.env["ELEMENTIUM_VULKAN_ICD"] ?? "/run/opengl-driver/share/vulkan/icd.d/lvp_icd.x86_64.json",
+      process.env["PHOTON_VULKAN_ICD"] ?? "/run/opengl-driver/share/vulkan/icd.d/lvp_icd.x86_64.json",
     VK_LOADER_LAYERS_DISABLE: "~implicit~",
     RUST_LOG: "info,wgpu=warn,naga=warn,elementium_webrtc=debug",
     ...options.env,
@@ -179,7 +179,7 @@ export async function startNativeApp(options: StartOptions): Promise<NativeApp> 
   console.log(`  [native-app] log: ${logPath}`);
 
   // The JSON log file is the event source: stderr's format is for people.
-  const appLog = path.join(profile, "data", DATA_DIR_NAME, "logs", "elementium.log");
+  const appLog = path.join(profile, "data", DATA_DIR_NAME, "logs", "photon.log");
   let offset = 0;
   let pending = "";
   let polling = true;

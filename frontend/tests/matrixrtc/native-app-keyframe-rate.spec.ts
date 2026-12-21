@@ -2,7 +2,7 @@
  * Does the far end keep asking the new application for keyframes? (SC-005, T117,
  * specs/009-standalone-3d-rewrite.)
  *
- *     ELEMENTIUM_KEYFRAME_WATCH_MS=600000 just test-native-keyframe-rate
+ *     PHOTON_KEYFRAME_WATCH_MS=600000 just test-native-keyframe-rate
  *
  * The measurement is `keyframe-rate.spec.ts`'s: the far end's own `getStats` inbound-rtp
  * `pliCount` and `framesDecoded`, judged by `keyframe-verdict.ts`. Only the sender differs: the
@@ -32,8 +32,8 @@ const APP_PASSWORD = "test-password-1";
 
 /** How long the far end may take to decode a first frame after the application joins. */
 const FIRST_FRAME_MS = 150_000;
-/** SC-005 is a ten-minute call; `ELEMENTIUM_KEYFRAME_WATCH_MS=600000` is the full criterion. */
-const WATCH_MS = Number(process.env["ELEMENTIUM_KEYFRAME_WATCH_MS"] ?? "120000");
+/** SC-005 is a ten-minute call; `PHOTON_KEYFRAME_WATCH_MS=600000` is the full criterion. */
+const WATCH_MS = Number(process.env["PHOTON_KEYFRAME_WATCH_MS"] ?? "120000");
 const SAMPLE_EVERY_MS = 1000;
 
 interface Fixture {
@@ -77,18 +77,18 @@ async function readInbound(p: Participant): Promise<InboundReading | undefined> 
 
 test.describe.serial("the far end's keyframe requests to the new app", () => {
   test.skip(
-    process.env["ELEMENTIUM_NATIVE_CALL"] !== "1",
+    process.env["PHOTON_NATIVE_CALL"] !== "1",
     "run with `just test-native-keyframe-rate`: this builds and starts the application",
   );
 
   test.beforeAll(async () => {
     test.setTimeout(15 * 60 * 1000);
     const env = JSON.parse(await readFile(FIXTURE, "utf8")) as Fixture;
-    const micEnv = { ...(await fakeMicEnv(LADDERS.elementium)), ...(await silentPlaybackEnv()) };
+    const micEnv = { ...(await fakeMicEnv(LADDERS.photon)), ...(await silentPlaybackEnv()) };
     const [, whoFar] = await freshSessions(2);
     if (!whoFar) throw new Error("this needs one participant besides the application");
 
-    const wav = path.join(os.tmpdir(), "elementium-keyframe-far-ladder.wav");
+    const wav = path.join(os.tmpdir(), "photon-keyframe-far-ladder.wav");
     await writeFile(wav, ladderWav(LADDERS.peerB, { cycles: 25 }));
     server = await startElementWeb();
     browserFar = await launchTonePublisher(wav);

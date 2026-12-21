@@ -70,11 +70,11 @@ const TONE_MS = 400;
 /**
  * The three signals in play: one per participant, so a receiver can tell them apart.
  *
- * Elementium takes the lowest ladder because it is the one transmitted through a real capture
+ * Photon takes the lowest ladder because it is the one transmitted through a real capture
  * device and a real encoder, and the low end is where a resampling fault shows first.
  */
 export const LADDERS = {
-  elementium: { name: "elementium", tones: everyThird(0), toneMs: TONE_MS },
+  photon: { name: "photon", tones: everyThird(0), toneMs: TONE_MS },
   peerB: { name: "peerB", tones: everyThird(1), toneMs: TONE_MS },
   peerC: { name: "peerC", tones: everyThird(2), toneMs: TONE_MS },
 } as const satisfies Record<string, Ladder>;
@@ -385,8 +385,8 @@ export function ladderWav(
  * Observe a block of PCM the way a browser's `AnalyserNode` observes a live stream.
  *
  * The same shape of measurement, so one implementation of [`assess`] judges both the far end
- * (a real analyser, in a real browser, on a live track) and Elementium's own inbound audio
- * (raw f32 written to disk by `ELEMENTIUM_AUDIO_DUMP`). Two analyses that disagreed about
+ * (a real analyser, in a real browser, on a live track) and Photon's own inbound audio
+ * (raw f32 written to disk by `PHOTON_AUDIO_DUMP`). Two analyses that disagreed about
  * what counts as a gap would be two tests, not one measurement from two ends.
  *
  * `floorDb` is the median across the candidate frequencies rather than a true spectral floor:

@@ -11,7 +11,7 @@ const RTC_TRANSPORTS_PATH: &str = "/_matrix/client/unstable/org.matrix.msc4143/r
 const RTC_TRANSPORTS_KEY: &str = "rtc_transports";
 const WELL_KNOWN_PATH: &str = "/.well-known/matrix/client";
 const WELL_KNOWN_KEY: &str = "org.matrix.msc4143.rtc_foci";
-/// The only transport type Elementium uses. Others are logged and skipped.
+/// The only transport type Photon uses. Others are logged and skipped.
 const LIVEKIT: &str = "livekit";
 
 /// A `LiveKit` service the homeserver advertises for `MatrixRTC`.

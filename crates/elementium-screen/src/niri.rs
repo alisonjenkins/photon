@@ -400,7 +400,7 @@ mod tests {
     #[test]
     fn owner_of_reads_both_replies_from_a_socket() {
         let dir =
-            std::env::temp_dir().join(format!("elementium-niri-test-{}-owner", std::process::id()));
+            std::env::temp_dir().join(format!("photon-niri-test-{}-owner", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create test socket directory");
         let socket = dir.join("niri.sock");

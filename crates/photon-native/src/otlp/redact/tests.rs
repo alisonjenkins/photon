@@ -71,7 +71,7 @@ fn log_body_and_attributes_reach_the_exporter_redacted() {
     // Read inside the scope: dropping the subscriber drops the provider, and the in-memory
     // exporter empties itself when its provider shuts down.
     let logs = tracing::subscriber::with_default(subscriber, || {
-        tracing::warn!(target: "elementium_test", session = TOKEN, "refresh with {TOKEN} failed");
+        tracing::warn!(target: "photon_test", session = TOKEN, "refresh with {TOKEN} failed");
         exporter.get_emitted_logs().expect("logs are readable")
     });
     let record = &logs.first().expect("one record was exported").record;
@@ -93,7 +93,7 @@ fn log_body_and_attributes_reach_the_exporter_redacted() {
     );
     assert_eq!(
         record.target().map(AsRef::as_ref),
-        Some("elementium_test"),
+        Some("photon_test"),
         "target survives the rebuild"
     );
 }

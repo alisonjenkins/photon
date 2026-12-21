@@ -262,7 +262,7 @@ impl AudioCapturer {
                 tracing::error!(
                     error = %e,
                     path = %path.display(),
-                    "ELEMENTIUM_FAKE_MIC is set but unusable; refusing to open a real \
+                    "PHOTON_FAKE_MIC is set but unusable; refusing to open a real \
                      microphone in its place"
                 );
                 Err(CaptureError::NoDevice)

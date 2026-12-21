@@ -10,7 +10,7 @@
 //! cargo run --release -p elementium-media --example preview_probe
 //! ```
 //!
-//! Writes `/tmp/elementium_preview_probe_<n>_<W>x<H>.rgba`.
+//! Writes `/tmp/photon_preview_probe_<n>_<W>x<H>.rgba`.
 
 #![allow(
     clippy::print_stdout,
@@ -79,7 +79,7 @@ fn main() {
         }
 
         if frames.is_multiple_of(60) {
-            let path = format!("/tmp/elementium_preview_probe_{frames}_{width}x{height}.rgba");
+            let path = format!("/tmp/photon_preview_probe_{frames}_{width}x{height}.rgba");
             std::fs::write(&path, &rgba).expect("write dump");
             println!(
                 "wrote {path} ({} bytes, source {}x{})",

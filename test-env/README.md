@@ -111,7 +111,7 @@ through a real Element Call: joining in sequence, one leaving, and hanging up an
 calling again. All of them pass, so neither reported fault is Element Call and Matrix
 alone on this stack.
 
-Elementium itself is a native application, not a page, so Playwright drives it
+Photon itself is a native application, not a page, so Playwright drives it
 through its test control instead. By hand, the other side is supplied:
 
 ```sh
@@ -120,7 +120,7 @@ just dev             # in another terminal; sign in as tester1 and join
 ```
 
 While it holds, each participant reports what it can hear and whose keys it holds, so
-"did Elementium's key ever arrive" is answerable from the other side.
+"did Photon's key ever arrive" is answerable from the other side.
 
 ## The same thing, with nobody watching
 

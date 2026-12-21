@@ -15,7 +15,7 @@ use photon_core::paths;
 use photon_core::session_meta::SessionMetaFile;
 
 /// The variable that carries the test passphrase for the encrypted secrets file.
-pub const PASSPHRASE_ENV: &str = "ELEMENTIUM_TEST_SECRET_PASSPHRASE";
+pub const PASSPHRASE_ENV: &str = "PHOTON_TEST_SECRET_PASSPHRASE";
 
 /// The core over the test account's real client.
 pub type TestAccountCore = Core<RealPort>;

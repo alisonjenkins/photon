@@ -1,8 +1,8 @@
 /**
- * Put other people in a call and leave them there, so Elementium can join them.
+ * Put other people in a call and leave them there, so Photon can join them.
  *
  * Every scenario Element Call is tested with here passes, which means the one configuration
- * the fault has actually been seen in is the one not covered: Elementium as a participant.
+ * the fault has actually been seen in is the one not covered: Photon as a participant.
  * That cannot be driven from Playwright -- it is a Tauri application with a native WebRTC
  * stack -- so instead this supplies the other side and waits.
  *
@@ -27,9 +27,9 @@ const HOLD_MS = 2 * 60 * 60 * 1000;
 /** How often to report what the participants can hear. */
 const REPORT_EVERY_MS = 15_000;
 
-test("hold a call open for Elementium to join", async ({ browser }) => {
+test("hold a call open for Photon to join", async ({ browser }) => {
   test.skip(
-    process.env["ELEMENTIUM_HOLD_PEERS"] !== "1",
+    process.env["PHOTON_HOLD_PEERS"] !== "1",
     "run with `just call-peers`; this never ends on its own",
   );
   test.setTimeout(HOLD_MS + 60_000);
@@ -39,7 +39,7 @@ test("hold a call open for Elementium to join", async ({ browser }) => {
     participants: Credentials[];
   };
 
-  // Everyone except the first: `tester1` is left free for whoever is driving Elementium, and
+  // Everyone except the first: `tester1` is left free for whoever is driving Photon, and
   // two clients logged in as the same user with different devices is a different situation
   // from two people, which is not the one being set up.
   // Fresh logins, not the fixture's tokens. Those name one device per user for the whole
@@ -72,7 +72,7 @@ test("hold a call open for Elementium to join", async ({ browser }) => {
   console.log("  │ own fake microphone -- that one is a pulsed beep, so a gap in it means");
   console.log("  │ nothing. With a solid tone, any gap you hear is real.");
   console.log("  │");
-  console.log("  │ Below, each line is what these participants can hear. If Elementium");
+  console.log("  │ Below, each line is what these participants can hear. If Photon");
   console.log("  │ publishes audio they can use, the count goes up when it joins.");
   console.log("  └─────────────────────────────────────────────────────────────");
 
@@ -82,7 +82,7 @@ test("hold a call open for Elementium to join", async ({ browser }) => {
     for (const p of joined) {
       const streams = await inboundAudio(p);
       const keys = await keysInstalled(p);
-      // Key senders rather than key count: the question when Elementium joins is whether its
+      // Key senders rather than key count: the question when Photon joins is whether its
       // key ever arrives, and that is answered by whose keys are present, not how many.
       const senders = [...new Set(keys.map((k) => k.participantIdentity))].sort();
       console.log(

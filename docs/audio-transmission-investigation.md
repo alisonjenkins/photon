@@ -11,7 +11,7 @@ historical.
 Remote peers hear the local user as "robotic", "breaking up", and latterly
 "barely any of my audio gets through — I heard a tiny bit of me speaking".
 Confirmed by the user joining the same call from a second device and hearing
-themselves, so the fault is in what Elementium transmits or in how the far end
+themselves, so the fault is in what Photon transmits or in how the far end
 reconstructs it, not in one peer's playback.
 
 ## What is measured clean
@@ -156,7 +156,7 @@ clean — we continue encoding, encrypting and writing to the socket throughout.
 Rust layers (1–3 hermetic, 4–5 need the SFU):
 
 ```bash
-docker run -d --name elementium-test-livekit --network host \
+docker run -d --name photon-test-livekit --network host \
     livekit/livekit-server --dev --bind 0.0.0.0
 cargo test -p elementium-webrtc --test audio_layer_bisection -- --ignored --test-threads=1
 ```
@@ -171,5 +171,5 @@ PUBLISHER_LOG=info pnpm exec playwright test -g "plain Opus"   # with publisher 
 The SFU's own logs are the third source of truth and were decisive several times:
 
 ```bash
-docker logs elementium-test-livekit 2>&1 | grep "<room-name>"
+docker logs photon-test-livekit 2>&1 | grep "<room-name>"
 ```

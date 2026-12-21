@@ -58,7 +58,7 @@ The bar here is feature 003's, not "the app starts".
 nix develop -c just call-peers
 
 # Terminal B — Elementium joins the same call:
-ELEMENTIUM_AUTOJOIN_VIDEO=0 nix develop -c just app-join
+PHOTON_AUTOJOIN_VIDEO=0 nix develop -c just app-join
 ```
 
 **Expect**, from `/tmp/elementium.log` and terminal A:
@@ -71,7 +71,7 @@ ELEMENTIUM_AUTOJOIN_VIDEO=0 nix develop -c just app-join
 | E2EE | Zero decrypt failures; `E2EE key decrypted its first frame` with `waited_ms` well under 5000 |
 | The peers | `hears 2/2 streams` for the whole call |
 
-`ELEMENTIUM_AUTOJOIN_VIDEO=0` keeps the webcam shut. Element Call acquires devices in its
+`PHOTON_AUTOJOIN_VIDEO=0` keeps the webcam shut. Element Call acquires devices in its
 lobby before any control exists, so this is the only way to decline it.
 
 Stop the peers with `pkill -f "peers[.]spec"` — with the brackets, or it matches its own

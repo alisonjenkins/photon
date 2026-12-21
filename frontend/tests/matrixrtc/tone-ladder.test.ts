@@ -76,10 +76,10 @@ suite("goertzelPower", () => {
 
 suite("assess", () => {
   test("an undamaged ladder reports every tone, in order, with no gap", () => {
-    const pcm = pcmOf(ladderWav(LADDERS.elementium, { cycles: 3 }));
-    const verdict = assess(observe(pcm), LADDERS.elementium);
+    const pcm = pcmOf(ladderWav(LADDERS.photon, { cycles: 3 }));
+    const verdict = assess(observe(pcm), LADDERS.photon);
 
-    expect(verdict.tonesSeen, describe(verdict)).toBe(LADDERS.elementium.tones.length);
+    expect(verdict.tonesSeen, describe(verdict)).toBe(LADDERS.photon.tones.length);
     expect(verdict.missing).toEqual([]);
     expect(verdict.orderErrors, describe(verdict)).toEqual([]);
     // One analysis window (40ms) may straddle each tone boundary and be discarded; two of
@@ -90,14 +90,14 @@ suite("assess", () => {
   });
 
   test("a hole cut out of the middle is reported as a gap of that length", () => {
-    const pcm = pcmOf(ladderWav(LADDERS.elementium, { cycles: 3 }));
+    const pcm = pcmOf(ladderWav(LADDERS.photon, { cycles: 3 }));
     // 600ms of silence starting one and a half tones in, which also removes a whole tone
     // slot -- exactly what a stalled jitter buffer does.
     const from = Math.round(0.6 * RATE);
     const to = Math.round(1.2 * RATE);
     pcm.fill(0, from, to);
 
-    const verdict = assess(observe(pcm), LADDERS.elementium);
+    const verdict = assess(observe(pcm), LADDERS.photon);
     expect(verdict.longestGapMs, describe(verdict)).toBeGreaterThan(500);
     expect(verdict.longestGapMs, describe(verdict)).toBeLessThan(750);
     expect(verdict.longestGapAtMs, describe(verdict)).toBeGreaterThan(500);
@@ -106,21 +106,21 @@ suite("assess", () => {
   test("the cycle played backwards is reported as out of order, not as missing", () => {
     const backwards: Ladder = {
       name: "backwards",
-      tones: [...LADDERS.elementium.tones].reverse(),
-      toneMs: LADDERS.elementium.toneMs,
+      tones: [...LADDERS.photon.tones].reverse(),
+      toneMs: LADDERS.photon.toneMs,
     };
     const pcm = pcmOf(ladderWav(backwards, { cycles: 3 }));
-    const verdict = assess(observe(pcm), LADDERS.elementium);
+    const verdict = assess(observe(pcm), LADDERS.photon);
 
     // Every tone is still present -- "was there audio in every band" cannot see this at all.
-    expect(verdict.tonesSeen).toBe(LADDERS.elementium.tones.length);
+    expect(verdict.tonesSeen).toBe(LADDERS.photon.tones.length);
     expect(verdict.missing).toEqual([]);
     // Every transition is wrong, which is the whole point of transmitting a sequence.
     expect(verdict.orderErrors.length, describe(verdict)).toBeGreaterThan(10);
   });
 
   test("silence is not mistaken for a signal", () => {
-    const verdict = assess(observe(new Float32Array(RATE * 2)), LADDERS.elementium);
+    const verdict = assess(observe(new Float32Array(RATE * 2)), LADDERS.photon);
     expect(verdict.tonesSeen).toBe(0);
     expect(verdict.runs).toEqual([]);
   });
@@ -134,7 +134,7 @@ suite("assess", () => {
       seed = (seed * 1103515245 + 12345) & 0x7fffffff;
       pcm[i] = (seed / 0x3fffffff - 1) * 0.3;
     }
-    const verdict = assess(observe(pcm), LADDERS.elementium);
+    const verdict = assess(observe(pcm), LADDERS.photon);
     expect(verdict.coverage, describe(verdict)).toBeLessThan(0.1);
   });
 });
@@ -151,8 +151,8 @@ suite("identify", () => {
 
 suite("toneIndex", () => {
   test("accepts a peak a little off and rejects one far off", () => {
-    const first = LADDERS.elementium.tones[0] as number;
-    expect(toneIndex(LADDERS.elementium, first + 10)).toBe(0);
-    expect(toneIndex(LADDERS.elementium, first + 60)).toBeNull();
+    const first = LADDERS.photon.tones[0] as number;
+    expect(toneIndex(LADDERS.photon, first + 10)).toBe(0);
+    expect(toneIndex(LADDERS.photon, first + 60)).toBeNull();
   });
 });

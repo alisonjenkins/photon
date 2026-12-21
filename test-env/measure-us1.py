@@ -145,11 +145,11 @@ class App:
             XDG_DATA_HOME=str(root / "data"),
             XDG_CONFIG_HOME=str(root / "config"),
             XDG_CACHE_HOME=str(root / "cache"),
-            ELEMENTIUM_TEST_CONTROL_ADDR=f"127.0.0.1:{self.port}",
-            ELEMENTIUM_TEST_CONTROL_TOKEN=self.token,
+            PHOTON_TEST_CONTROL_ADDR=f"127.0.0.1:{self.port}",
+            PHOTON_TEST_CONTROL_TOKEN=self.token,
             # Unlocks the encrypted-file secret store; with the dead bus above the file, under
             # the private XDG_CONFIG_HOME, is the only store the app can reach.
-            ELEMENTIUM_TEST_SECRET_PASSPHRASE=PASSPHRASE,
+            PHOTON_TEST_SECRET_PASSPHRASE=PASSPHRASE,
         )
         self.log = open(root / f"app-{tag}.log", "wb")
         self.started = time.monotonic()
@@ -277,7 +277,7 @@ def restored(binary, work, creds, rooms, n):
         first.cmd("sign_in", homeserver=HS, user=creds["user"], password=creds["password"])
         if wait_rooms(first, rooms, ROOM_LIST_WAIT) is None:
             raise RuntimeError("seed sign-in never produced the room list")
-        if not (root / "config" / "Elementium" / "secrets.enc").exists():
+        if not (root / "config" / "Photon" / "secrets.enc").exists():
             raise RuntimeError("session secrets did not land in the private encrypted file")
     finally:
         first.stop()

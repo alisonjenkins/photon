@@ -218,7 +218,7 @@ impl VideoSource {
         }
     }
 
-    /// Start the one camera `ELEMENTIUM_FAKE_CAMERA` named, and no other.
+    /// Start the one camera `PHOTON_FAKE_CAMERA` named, and no other.
     fn start_fake(
         fake: &crate::fake_camera::FakeCamera,
         width: Option<u32>,
@@ -227,13 +227,13 @@ impl VideoSource {
         target: elementium_codec::EncodeTarget,
     ) -> Result<Self, String> {
         use crate::fake_camera::{FakeCamera, require_device};
-        tracing::info!(camera = ?fake, "ELEMENTIUM_FAKE_CAMERA is set; no other camera will be opened");
+        tracing::info!(camera = ?fake, "PHOTON_FAKE_CAMERA is set; no other camera will be opened");
         match fake {
             FakeCamera::V4l2Index(index) => {
                 require_device(*index).map_err(|e| e.to_string())?;
                 CameraCapturer::start_with_index(*index, width, height)
                     .map(Self::V4l2)
-                    .map_err(|e| format!("ELEMENTIUM_FAKE_CAMERA /dev/video{index}: {e}"))
+                    .map_err(|e| format!("PHOTON_FAKE_CAMERA /dev/video{index}: {e}"))
             }
             FakeCamera::PipewireNode(name) => start_pipewire(
                 target_fps,

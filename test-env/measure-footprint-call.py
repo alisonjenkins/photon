@@ -11,7 +11,7 @@ started by `just call-peers`'s spec). The measured binary publishes a tone file 
 Sound safety. Nothing may reach the machine's sound hardware:
 - the app and the Chromium participants each run with a private HOME / XDG_* / XDG_RUNTIME_DIR
   under a temp dir, and DBUS_SESSION_BUS_ADDRESS, PULSE_SERVER and PIPEWIRE_REMOTE unset;
-- the app's mic is a WAV (ELEMENTIUM_FAKE_MIC, synthetic media on) and its ALSA playback goes
+- the app's mic is a WAV (PHOTON_FAKE_MIC, synthetic media on) and its ALSA playback goes
   to the null device (ALSA_CONFIG_PATH, as in frontend/tests/matrixrtc/fake-audio.ts);
 - Chromium runs with --mute-audio and fake devices (frontend/playwright.config.ts);
 - before sampling and every SND_CHECK_S seconds, /proc/<pid>/fd of the app and of every process
@@ -143,10 +143,10 @@ def start_peers(base, work, log_path):
     """The call-peers spec, under a private environment and its own session."""
     root = work / "peers"
     env = scrub(idle.private_env(base, root, "unused"))
-    env.pop("ELEMENTIUM_TEST_SECRET_PASSPHRASE", None)
+    env.pop("PHOTON_TEST_SECRET_PASSPHRASE", None)
     env.pop("VK_ICD_FILENAMES", None)
-    env.update(ELEMENTIUM_HOLD_PEERS="1", ELEMENTIUM_SKIP_PUBLISHER_BUILD="1",
-               ELEMENTIUM_SKIP_ROOM_CLEANUP="1")
+    env.update(PHOTON_HOLD_PEERS="1", PHOTON_SKIP_PUBLISHER_BUILD="1",
+               PHOTON_SKIP_ROOM_CLEANUP="1")
     logf = open(log_path, "wb")
     proc = subprocess.Popen(
         ["pnpm", "exec", "playwright", "test", "tests/matrixrtc/peers.spec.ts",
@@ -178,7 +178,7 @@ def peers_hear(log_path):
 
 
 def call_env(env, wav, alsa_conf):
-    env.update(ELEMENTIUM_TEST_SYNTHETIC_MEDIA="1", ELEMENTIUM_FAKE_MIC=str(wav),
+    env.update(PHOTON_TEST_SYNTHETIC_MEDIA="1", PHOTON_FAKE_MIC=str(wav),
                ALSA_CONFIG_PATH=str(alsa_conf))
     return scrub(env)
 
@@ -369,7 +369,7 @@ def main():
         finally:
             idle.stop(proc, logf)
             xvfb.stop()
-        if not (seed / "config" / "Elementium" / "secrets.enc").exists():
+        if not (seed / "config" / "Photon" / "secrets.enc").exists():
             raise SystemExit("session secrets did not land in the private encrypted file")
 
         result = {"measured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

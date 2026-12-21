@@ -7,7 +7,7 @@
  * Four scenarios: three participants joining in sequence, one leaving, and hanging up and
  * calling again. All work, with keys arriving and audio decoding. Whatever produces the
  * reported symptom is therefore not Element Call and Matrix alone on this stack -- which
- * leaves Elementium as a participant, or something about a real homeserver that this one
+ * leaves Photon as a participant, or something about a real homeserver that this one
  * does not reproduce.
  *
  * One scenario did fail, and it was this harness: reusing an access token and device id in a

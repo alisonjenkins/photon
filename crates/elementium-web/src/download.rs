@@ -15,12 +15,12 @@ pub enum DownloadError {
     Link(JsValue),
 }
 
-/// The file name for a save made at the UTC time given: `elementium-diagnostics-<time>.log`,
+/// The file name for a save made at the UTC time given: `photon-diagnostics-<time>.log`,
 /// the same shape the native export uses.
 #[must_use]
 pub fn file_name(date: &Date) -> String {
     format!(
-        "elementium-diagnostics-{:04}{:02}{:02}T{:02}{:02}{:02}Z.log",
+        "photon-diagnostics-{:04}{:02}{:02}T{:02}{:02}{:02}Z.log",
         date.get_utc_full_year(),
         date.get_utc_month().saturating_add(1),
         date.get_utc_date(),

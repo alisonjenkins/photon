@@ -1,5 +1,5 @@
 /**
- * Reconcile the frames Elementium encoded against the frames the far end decoded.
+ * Reconcile the frames Photon encoded against the frames the far end decoded.
  *
  * The existing call test asserts the far end's decode *rate* is above a floor. That is
  * necessary and weak: a stream losing a fifth of its frames passes it. The live fault it was
@@ -106,7 +106,7 @@ export interface RenderedTrack {
  * Attribution by resolution is a guess: two people can send the same size. The receiving
  * `MediaStreamTrack.id` is not a guess -- it appears in `getStats` as `trackIdentifier` and on
  * the `<video>` the tile is showing -- and the tile carries the sender's display name. So
- * "this SSRC is Elementium's camera" becomes something read off the far end's own screen
+ * "this SSRC is Photon's camera" becomes something read off the far end's own screen
  * rather than inferred.
  */
 export async function renderedTracks(p: Participant): Promise<RenderedTrack[]> {
@@ -138,7 +138,7 @@ export async function renderedTracks(p: Participant): Promise<RenderedTrack[]> {
   }) as Promise<RenderedTrack[]>;
 }
 
-/** One `outbound video` report from Elementium, in frames rather than packets. */
+/** One `outbound video` report from Photon, in frames rather than packets. */
 export interface OutboundSample {
   /** Milliseconds since the application started, from the log reader. */
   at: number;
@@ -182,7 +182,7 @@ export const latestOutbound = (a: ElementiumApp, trackId: string): OutboundSampl
   );
 
 /**
- * Every video pipeline Elementium has started, newest first, as `(trackId, source, size)`.
+ * Every video pipeline Photon has started, newest first, as `(trackId, source, size)`.
  *
  * `video pipeline started` is emitted once per pipeline with the capture size and which kind
  * of source it is -- `camera`, `x11` or `screencast`. That is how the camera track and the
@@ -235,7 +235,7 @@ export async function nextOutboundReport(
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(
-    `Elementium published no new "outbound video" report within ${timeoutMs}ms ` +
+    `Photon published no new "outbound video" report within ${timeoutMs}ms ` +
       `(last captured=${start?.captured ?? "none"}). The report is emitted every 300 captured ` +
       `frames, so this means capture itself has stopped.`,
   );
@@ -260,7 +260,7 @@ export const BOUNDARY_FRAMES = 10;
  * the bug.
  *
  * Two per cent. On this loopback stack the honest expectation is zero: nothing is lossy
- * between Elementium and the SFU and the SFU and a browser on the same machine, so any
+ * between Photon and the SFU and the SFU and a browser on the same machine, so any
  * sustained shortfall is a fault in the pipeline rather than the network. Two per cent leaves
  * room for a frame in flight at a boundary and for a scheduler hiccup on a busy CI machine,
  * and is still an order of magnitude tighter than "a fifth of frames vanished" -- the case the

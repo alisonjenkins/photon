@@ -216,7 +216,7 @@ collected here because they were all found in the same session.
   the page asks for, so there is correctly nothing to uplift and the branch is never entered.
 
   Blocked on the camera, not on the code. Verification is one run:
-  `ELEMENTIUM_CAPTURE_RESOLUTION=1920x1080 just test-app-call-video`, expecting
+  `PHOTON_CAPTURE_RESOLUTION=1920x1080 just test-app-call-video`, expecting
   `camera capture 1920x1080` and a line reading `sfu_kbps=1700 applied_kbps=3825`. Checked
   again 2026-08-10T18:00Z: `/dev/video7` is held by an Element Desktop electron process
   (`fuser` shows it mmap'd, nearly four hours), and PipeWire negotiates one format per device
@@ -288,7 +288,7 @@ collected here because they were all found in the same session.
 
 - [x] **M10. A requested capture size was honoured or not depending on who else had the
   camera.** Two runs of the same test, same code, same camera, same
-  `ELEMENTIUM_CAPTURE_RESOLUTION=1920x1080`, negotiating 1920x1080 on one and 1280x720 on the
+  `PHOTON_CAPTURE_RESOLUTION=1920x1080`, negotiating 1920x1080 on one and 1280x720 on the
   next. Misdiagnosed twice on the way -- a raw-format race, then first-pipeline pinning --
   before `pw-dump` showed a browser holding the camera and PipeWire negotiating **one format
   per device, shared across every client**. Whoever opens it first decides, and the second
@@ -314,7 +314,7 @@ collected here because they were all found in the same session.
   setting wins outright when one is set, logged whenever it overrides a different page
   ask, otherwise the page's constraint behaves exactly as before. Clamped honestly by
   `clamp_encode_fps_setting`, to the same `MAX_ENCODE_FPS_CEILING` the removed
-  `ELEMENTIUM_MAX_FPS` was held to.
+  `PHOTON_MAX_FPS` was held to.
 
   Reaches the second, capture-side limiter noted in the ask (`pipewire_capture` halving a
   60fps camera before the encoder ever sees a frame) for every pipeline that *starts*

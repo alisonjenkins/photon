@@ -11,7 +11,7 @@
 # sends to its viewers.
 set -euo pipefail
 
-SFU=elementium-test-livekit-stack
+SFU=photon-test-livekit-stack
 
 mode=$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$SFU")
 if [ "$mode" = "host" ]; then

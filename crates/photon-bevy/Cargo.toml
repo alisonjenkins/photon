@@ -157,7 +157,7 @@ fake = ["elementium-client/fake", "elementium-platform/fake", "photon-core/fake"
 # and animation for controller and hand models, and gamepads.
 xr = ["bevy/bevy_gizmos", "bevy/bevy_gizmos_render", "bevy/bevy_gltf", "bevy/bevy_animation", "bevy/gltf_animation", "bevy/bevy_gilrs"]
 # A TCP control interface for an external test harness (test_control.rs). Off unless this
-# feature is built in and ELEMENTIUM_TEST_CONTROL_ADDR is set; never in a release build.
+# feature is built in and PHOTON_TEST_CONTROL_ADDR is set; never in a release build.
 test-control = ["photon-native/test-control"]
 
 [lints]

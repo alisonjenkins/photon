@@ -65,7 +65,7 @@ impl Lcg {
     }
 }
 
-/// The keyframe shape `ELEMENTIUM_FRAME_DUMP` showed on the wire: SPS (`67 42 c0 ...`),
+/// The keyframe shape `PHOTON_FRAME_DUMP` showed on the wire: SPS (`67 42 c0 ...`),
 /// PPS, then a slice NAL. `first_payload_byte` is the first byte of slice data after the
 /// NAL header -- a real encoder's first slice starts with `first_mb_in_slice = 0`, whose
 /// Exp-Golomb coding pins the top bit, hence `0x9a`-style values in the dumps.

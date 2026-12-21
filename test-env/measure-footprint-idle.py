@@ -92,7 +92,7 @@ def private_env(base, root, passphrase):
         XDG_STATE_HOME=str(dirs["state"]),
         XDG_RUNTIME_DIR=str(dirs["run"]),
         DBUS_SESSION_BUS_ADDRESS=f"unix:path={root}/no-bus",
-        ELEMENTIUM_TEST_SECRET_PASSPHRASE=passphrase,
+        PHOTON_TEST_SECRET_PASSPHRASE=passphrase,
         XDG_SESSION_TYPE="x11",
         # Xvfb has no DRI3, so a hardware Vulkan driver cannot present to it: software lavapipe.
         VK_ICD_FILENAMES=os.environ.get("LVP_ICD", "/run/opengl-driver/share/vulkan/icd.d/lvp_icd.x86_64.json"),
@@ -120,8 +120,8 @@ def start(binary, env, root, tag, control=None, args=()):
     """Launch one binary; `control` is (port, token) for the Bevy app."""
     env = dict(env)
     if control:
-        env["ELEMENTIUM_TEST_CONTROL_ADDR"] = f"127.0.0.1:{control[0]}"
-        env["ELEMENTIUM_TEST_CONTROL_TOKEN"] = control[1]
+        env["PHOTON_TEST_CONTROL_ADDR"] = f"127.0.0.1:{control[0]}"
+        env["PHOTON_TEST_CONTROL_TOKEN"] = control[1]
     logf = open(root / f"{tag}.log", "wb")
     proc = subprocess.Popen([str(binary), *args], env=env, stdout=logf, stderr=subprocess.STDOUT)
     return proc, logf
@@ -420,7 +420,7 @@ def main():
         finally:
             stop(proc, logf)
             xvfb.stop()
-        if not (seed / "config" / "Elementium" / "secrets.enc").exists():
+        if not (seed / "config" / "Photon" / "secrets.enc").exists():
             raise SystemExit("session secrets did not land in the private encrypted file")
 
         result = {"measured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

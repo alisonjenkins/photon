@@ -16,7 +16,7 @@ services:
   # into a flaky one.
   synapse:
     image: matrixdotorg/synapse:latest
-    container_name: elementium-test-synapse
+    container_name: photon-test-synapse
     network_mode: host
     environment:
       SYNAPSE_SERVER_NAME: localhost
@@ -40,7 +40,7 @@ services:
   # `http://localhost:8008` to clients, to `public_baseurl` and to `.well-known`.
   rtc-transports:
     image: nginx:alpine
-    container_name: elementium-test-rtc-transports
+    container_name: photon-test-rtc-transports
     network_mode: host
     volumes:
       - ./rtc-transports.conf:/etc/nginx/conf.d/default.conf:ro
@@ -51,7 +51,7 @@ services:
   # lk-jwt-service is configured with below.
   livekit:
     image: livekit/livekit-server:latest
-    container_name: elementium-test-livekit-stack
+    container_name: photon-test-livekit-stack
     # On a compose bridge rather than the host's network, so loss can be added to this one
     # container's own network namespace (see `test-env/netem.sh`) without touching a host
     # interface. Everything is published on loopback only, and the advertised address is
@@ -67,7 +67,7 @@ services:
   # call cannot authenticate to the SFU at all.
   lk-jwt:
     image: ghcr.io/element-hq/lk-jwt-service:latest
-    container_name: elementium-test-lk-jwt
+    container_name: photon-test-lk-jwt
     network_mode: host
     environment:
       LIVEKIT_URL: ws://localhost:7880

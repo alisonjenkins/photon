@@ -111,11 +111,11 @@ fn the_file_name_is_the_utc_time_in_iso_8601_basic_form() {
     // 2026-11-26T14:03:22Z
     assert_eq!(
         file_name(at(1_795_701_802)),
-        "elementium-diagnostics-20261126T140322Z.log"
+        "photon-diagnostics-20261126T140322Z.log"
     );
     assert_eq!(
         file_name(SystemTime::UNIX_EPOCH),
-        "elementium-diagnostics-19700101T000000Z.log"
+        "photon-diagnostics-19700101T000000Z.log"
     );
 }
 
@@ -133,7 +133,7 @@ fn the_file_name_date_is_right_across_century_and_leap_day_boundaries() {
     ] {
         assert_eq!(
             file_name(at(days * DAY)),
-            format!("elementium-diagnostics-{date}T000000Z.log"),
+            format!("photon-diagnostics-{date}T000000Z.log"),
             "{days} days after the epoch"
         );
     }

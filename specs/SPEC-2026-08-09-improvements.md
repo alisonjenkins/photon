@@ -240,7 +240,7 @@ worth knowing before anyone tries to negotiate VP9.
 
 Requested directly, mid-call, having watched the frame rate be bad with no way to change it.
 
-Two mechanisms exist and neither is reachable: `ELEMENTIUM_MAX_FPS` needs a shell and a
+Two mechanisms exist and neither is reachable: `PHOTON_MAX_FPS` needs a shell and a
 restart, and the page's own `frameRate` constraint only started reaching the backend today —
 before the `camelCase` fix it arrived as `None` for the life of the project, so the encoder
 has always run at the compiled-in 30 regardless of what anything asked for.

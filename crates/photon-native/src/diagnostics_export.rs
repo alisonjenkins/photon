@@ -136,7 +136,7 @@ pub enum ExportError {
 
 const SECS_PER_DAY: u64 = 86_400;
 
-/// The file name for a save made at `now`: `elementium-diagnostics-<UTC time>.log`.
+/// The file name for a save made at `now`: `photon-diagnostics-<UTC time>.log`.
 #[must_use]
 pub fn file_name(now: SystemTime) -> String {
     let secs = now
@@ -146,7 +146,7 @@ pub fn file_name(now: SystemTime) -> String {
     let in_day = secs % SECS_PER_DAY;
     let (hour, minute, second) = (in_day / 3600, in_day % 3600 / 60, in_day % 60);
     format!(
-        "elementium-diagnostics-{year:04}{month:02}{day:02}T{hour:02}{minute:02}{second:02}Z.log"
+        "photon-diagnostics-{year:04}{month:02}{day:02}T{hour:02}{minute:02}{second:02}Z.log"
     )
 }
 

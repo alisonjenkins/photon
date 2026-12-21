@@ -11,7 +11,7 @@
 //! Requires a local `livekit-server` in dev mode:
 //!
 //! ```bash
-//! docker run -d --name elementium-test-livekit --network host \
+//! docker run -d --name photon-test-livekit --network host \
 //!     livekit/livekit-server --dev --bind 0.0.0.0
 //! ```
 //!
@@ -158,7 +158,7 @@ async fn audio_survives_real_publish_subscribe_round_trip() {
     capture.install_global();
 
     let room_name = format!(
-        "elementium-test-{}",
+        "photon-test-{}",
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("clock")
@@ -277,7 +277,7 @@ async fn encrypted_h264_survives_our_own_publish_subscribe_round_trip() {
     capture.install_global();
 
     let room_name = format!(
-        "elementium-h264-{}",
+        "photon-h264-{}",
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("clock")
@@ -466,7 +466,7 @@ async fn published_sources(room: &str, identity: &str) -> Vec<String> {
 async fn a_stopped_screen_share_leaves_the_sfu_and_can_start_again() {
     silence_speakers();
     let room_name = format!(
-        "elementium-unpublish-{}",
+        "photon-unpublish-{}",
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("clock")
@@ -571,7 +571,7 @@ fn decoded_pictures(room: &LiveKitRoom) -> u64 {
 async fn watching_an_unwatched_share_brings_its_pictures() {
     silence_speakers();
     let room_name = format!(
-        "elementium-watch-{}",
+        "photon-watch-{}",
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("clock")

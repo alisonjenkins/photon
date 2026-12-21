@@ -7,7 +7,7 @@
 //! to disk so they can be inspected/played back directly instead of guessed at from
 //! aggregate numbers.
 //!
-//! Disabled unless the `ELEMENTIUM_AUDIO_DUMP` environment variable is set (to any value),
+//! Disabled unless the `PHOTON_AUDIO_DUMP` environment variable is set (to any value),
 //! so it costs nothing in normal operation.
 
 use std::collections::HashMap;
@@ -81,9 +81,9 @@ fn enabled() -> bool {
     *ENABLED.get_or_init(|| {
         // Marker file, checked in addition to the env var, so capture can be turned on
         // for a remotely-launched process without needing to touch its launch
-        // environment -- `touch /tmp/ELEMENTIUM_AUDIO_DUMP` before the next repro.
-        std::env::var_os("ELEMENTIUM_AUDIO_DUMP").is_some()
-            || std::path::Path::new("/tmp/ELEMENTIUM_AUDIO_DUMP").exists()
+        // environment -- `touch /tmp/PHOTON_AUDIO_DUMP` before the next repro.
+        std::env::var_os("PHOTON_AUDIO_DUMP").is_some()
+            || std::path::Path::new("/tmp/PHOTON_AUDIO_DUMP").exists()
     })
 }
 
@@ -115,10 +115,10 @@ fn registry() -> &'static Mutex<HashMap<String, DumpState>> {
 
 /// Append `samples` (interleaved f32, as decoded) to this stream's dump file.
 ///
-/// No-op unless `ELEMENTIUM_AUDIO_DUMP` is set. `stream_key` should uniquely identify the
+/// No-op unless `PHOTON_AUDIO_DUMP` is set. `stream_key` should uniquely identify the
 /// track (e.g. `"{pc_id}-{mid}"`) so concurrent tracks land in separate files. Writes raw
 /// little-endian f32 samples with no container/header -- load with an explicit format
-/// spec, e.g. `ffplay -f f32le -ar 48000 -ac 2 /tmp/elementium_audio_dump_<key>.f32le` or
+/// spec, e.g. `ffplay -f f32le -ar 48000 -ac 2 /tmp/photon_audio_dump_<key>.f32le` or
 /// `numpy.fromfile(path, dtype='<f4')`.
 pub fn maybe_dump(stream_key: &str, sample_rate: u32, channels: u16, samples: &[f32]) {
     if !enabled() {
@@ -133,7 +133,7 @@ pub fn maybe_dump(stream_key: &str, sample_rate: u32, channels: u16, samples: &[
         // handle a lock-poisoning error from.
         tracing::error!(
             stream_key,
-            "ELEMENTIUM_AUDIO_DUMP: dump registry lock is poisoned; no further audio will be \
+            "PHOTON_AUDIO_DUMP: dump registry lock is poisoned; no further audio will be \
              captured to disk"
         );
         return;
@@ -149,7 +149,7 @@ pub fn maybe_dump(stream_key: &str, sample_rate: u32, channels: u16, samples: &[
             // was taken to investigate. `just audio-dumps` converts these to WAV by parsing
             // exactly this filename.
             let path = format!(
-                "/tmp/elementium_audio_dump_{stream_key}_{sample_rate}hz_{channels}ch.f32le"
+                "/tmp/photon_audio_dump_{stream_key}_{sample_rate}hz_{channels}ch.f32le"
             );
             match create_private(&path) {
                 Ok(file) => {
@@ -158,7 +158,7 @@ pub fn maybe_dump(stream_key: &str, sample_rate: u32, channels: u16, samples: &[
                         path,
                         sample_rate,
                         channels,
-                        "ELEMENTIUM_AUDIO_DUMP: capturing decoded audio to raw f32le file"
+                        "PHOTON_AUDIO_DUMP: capturing decoded audio to raw f32le file"
                     );
                     v.insert(DumpState {
                         writer: BufWriter::new(file),
@@ -172,7 +172,7 @@ pub fn maybe_dump(stream_key: &str, sample_rate: u32, channels: u16, samples: &[
                         stream_key,
                         path,
                         error = %e,
-                        "ELEMENTIUM_AUDIO_DUMP: failed to create dump file (it must not \
+                        "PHOTON_AUDIO_DUMP: failed to create dump file (it must not \
                          already exist -- remove the previous one to record again)"
                     );
                     return;
@@ -186,7 +186,7 @@ pub fn maybe_dump(stream_key: &str, sample_rate: u32, channels: u16, samples: &[
             state.capped_logged = true;
             tracing::info!(
                 stream_key,
-                "ELEMENTIUM_AUDIO_DUMP: capture cap reached, no longer writing this stream"
+                "PHOTON_AUDIO_DUMP: capture cap reached, no longer writing this stream"
             );
         }
         return;
@@ -208,7 +208,7 @@ pub fn maybe_dump(stream_key: &str, sample_rate: u32, channels: u16, samples: &[
                         stream_key,
                         error = %e,
                         write_errors = state.write_errors,
-                        "ELEMENTIUM_AUDIO_DUMP: failed to write a sample to the dump file"
+                        "PHOTON_AUDIO_DUMP: failed to write a sample to the dump file"
                     );
                 }
             }

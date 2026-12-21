@@ -346,7 +346,7 @@ def main():
         finally:
             idle.stop(proc, logf)
             sway.stop()
-        if not (seed / "config" / "Elementium" / "secrets.enc").exists():
+        if not (seed / "config" / "Photon" / "secrets.enc").exists():
             raise SystemExit("session secrets did not land in the private encrypted file")
         shutil.rmtree(seed / "sway-run", ignore_errors=True)
 

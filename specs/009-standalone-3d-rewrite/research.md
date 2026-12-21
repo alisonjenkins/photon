@@ -365,7 +365,7 @@ connection ends (`final_report=true`). In a LiveKit call there are two peer conn
 Baseline (T017): **not measured.** The harness (`just test-app-call-video`) opens a camera.
 v4l2loopback devices exist (`/dev/video10`-`13`), but PipeWire also lists a real webcam as a
 video source, the application ranks real cameras above loopbacks, and it has no
-camera-override switch, so a live run would open the real webcam. `ELEMENTIUM_FAKE_MIC`
+camera-override switch, so a live run would open the real webcam. `PHOTON_FAKE_MIC`
 covers the microphone only. Needs Alison's OK to use the real camera, or an application
 switch that selects a loopback device. The worktree also lacks `element-web-dist`, which the
 application build needs.
@@ -386,7 +386,7 @@ only matters if the call is VP8), then `keyframe_requests_received` against the 
 (`keyframe-rate.spec.ts`) is **green** on the current code. By the method above that means M2
 does not reproduce on this setup, so there is nothing to diagnose yet.
 
-Setup: `ELEMENTIUM_FAKE_CAMERA=/dev/video12` (new; `crates/elementium-media/src/fake_camera.rs`)
+Setup: `PHOTON_FAKE_CAMERA=/dev/video12` (new; `crates/elementium-media/src/fake_camera.rs`)
 selects exactly one source and never falls back; a missing or malformed value is an error.
 `startElementium` now refuses a video run without it. The feed was a `v4l2loopback` node
 written by `ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=30 -c:v mjpeg -pix_fmt yuvj422p
@@ -444,7 +444,7 @@ only lightly (no loss), so this says nothing yet about behaviour under loss.
 
 ### M2 under motion, 3 receivers, no loss (2026-11-25, str0m 0.26)
 
-`keyframe-rate.spec.ts` now takes `ELEMENTIUM_KEYFRAME_FAR=N` and judges each receiver on its
+`keyframe-rate.spec.ts` now takes `PHOTON_KEYFRAME_FAR=N` and judges each receiver on its
 own. Three far participants, MJPEG feed with motion and temporal noise (ffmpeg filters only,
 1280x720 at 30 fps). **Loss was not simulated**: the SFU container uses `network_mode: host`
 and has no `NET_ADMIN`, so `tc netem` in it would act on the host's interfaces; skipped.

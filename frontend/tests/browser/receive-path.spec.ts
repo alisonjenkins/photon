@@ -1,5 +1,5 @@
 /**
- * Measures what a *browser* makes of the audio Elementium transmits.
+ * Measures what a *browser* makes of the audio Photon transmits.
  *
  * The Rust-side bisection suite (`crates/elementium-webrtc/tests/audio_layer_bisection.rs`)
  * proves our client can push audio through a real SFU to another Rust client with a
@@ -333,7 +333,7 @@ async function measure(
   keyDelayMs = 0,
   opts: { badFrames?: number; defaultTolerance?: boolean } = {},
 ): Promise<{ stats: InboundStats; sent: number | null; errors: string[] }> {
-  const roomName = `elementium-recv-${Date.now()}`;
+  const roomName = `photon-recv-${Date.now()}`;
   // Printed so a run can be correlated with the SFU's own logs, which are the only place
   // the server's view of publication and subscription is visible.
   console.log(`  room: ${roomName}`);
@@ -476,7 +476,7 @@ async function measureVideo(
   // they decrypt.
   receiverEncrypted = encrypted,
 ): Promise<VideoStats> {
-  const roomName = `elementium-${codec}-${Date.now()}`;
+  const roomName = `photon-${codec}-${Date.now()}`;
   console.log(`  room: ${roomName}`);
   const server = await startPageServer();
 
@@ -729,7 +729,7 @@ test.describe("browser receive path", () => {
    * exists rather than a Rust round trip through our own code.
    */
   test("H.264 video we encrypt is decrypted by livekit's worker", async ({ page }) => {
-    const roomName = `elementium-h264-${Date.now()}`;
+    const roomName = `photon-h264-${Date.now()}`;
     console.log(`  room: ${roomName}`);
     const server = await startPageServer();
 
@@ -891,7 +891,7 @@ test.describe("browser receive path", () => {
    * than a bug to chase.
    */
   test("control: browser to browser, H.264 under E2EE", async ({ browser }) => {
-    const roomName = `elementium-b2b-h264-${Date.now()}`;
+    const roomName = `photon-b2b-h264-${Date.now()}`;
     console.log(`  room: ${roomName}`);
     const server = await startPageServer();
     const ctx = await browser.newContext();
@@ -1035,7 +1035,7 @@ test.describe("browser receive path", () => {
   // same way, the flake is in livekit's subscribe path or the environment, and the other
   // tests' failures say nothing about our code.
   test("control: browser to browser through the SFU", async ({ browser }) => {
-    const roomName = `elementium-control-${Date.now()}`;
+    const roomName = `photon-control-${Date.now()}`;
     console.log(`  room: ${roomName}`);
     const server = await startPageServer();
     const ctx = await browser.newContext();
@@ -1186,7 +1186,7 @@ test.describe("screen share (spec 008)", () => {
     // only then does the 45s publish and 30s measured window begin.
     test.setTimeout(420_000);
 
-    const roomName = `elementium-screenshare-${Date.now()}`;
+    const roomName = `photon-screenshare-${Date.now()}`;
     console.log(`  room: ${roomName}`);
     const server = await startPageServer();
 
@@ -1301,7 +1301,7 @@ test.describe("screen share (spec 008)", () => {
     );
     test.setTimeout(420_000);
 
-    const roomName = `elementium-screenshare-audio-${Date.now()}`;
+    const roomName = `photon-screenshare-audio-${Date.now()}`;
     console.log(`  room: ${roomName}`);
     const server = await startPageServer();
 
@@ -1479,7 +1479,7 @@ test.describe("screen share (spec 008)", () => {
     );
     test.setTimeout(420_000);
 
-    const roomName = `elementium-mic-independence-${Date.now()}`;
+    const roomName = `photon-mic-independence-${Date.now()}`;
     console.log(`  room: ${roomName}`);
     const server = await startPageServer();
     page.on("pageerror", (e) => console.log(`  [page:error] ${e.message}`));

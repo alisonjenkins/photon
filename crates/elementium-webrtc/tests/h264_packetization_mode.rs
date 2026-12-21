@@ -4,7 +4,7 @@
 //! SFU and decoded fine by our own Rust client, but Chrome never assembles a frame --
 //! `packetsReceived` climbs, `framesReceived` stays 0, PLIs pile up. The RTP headers are
 //! right and the Annex B bytes handed to the packetiser are the same shape libwebrtc hands
-//! its own packetiser (verified with `ELEMENTIUM_FRAME_DUMP=1`). That leaves exactly one
+//! its own packetiser (verified with `PHOTON_FRAME_DUMP=1`). That leaves exactly one
 //! layer: how str0m turns that Annex B frame into RTP packets, and whether that shape is
 //! legal under the `packetization-mode` we actually negotiate.
 //!
@@ -62,7 +62,7 @@ fn first_byte(packets: &[Vec<u8>], index: usize) -> Option<u8> {
 
 /// Build an Annex B frame: SPS, PPS, then an IDR slice `slice_payload_len` bytes long
 /// (not counting the NAL header byte), each separated by a 4-byte start code -- the exact
-/// shape `ELEMENTIUM_FRAME_DUMP` showed for our 1577-byte outbound keyframes ("begins with
+/// shape `PHOTON_FRAME_DUMP` showed for our 1577-byte outbound keyframes ("begins with
 /// SPS and evidently contains more than one NAL").
 fn annexb_keyframe(slice_payload_len: usize) -> Vec<u8> {
     let start_code = [0x00, 0x00, 0x00, 0x01];
