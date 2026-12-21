@@ -173,7 +173,12 @@ impl CallBuilder for RealCallBuilder {
                 )
                 .await;
             };
+            let played = Arc::clone(status.voice());
+            elementium_media::playback_tap::set(Some(Arc::new(move |samples, rate, channels| {
+                played.played().offer(samples, rate, channels);
+            })));
             run_call(parts, room_id, requests, status).await;
+            elementium_media::playback_tap::set(None);
         })
     }
 }

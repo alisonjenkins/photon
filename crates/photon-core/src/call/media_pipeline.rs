@@ -542,6 +542,8 @@ impl AudioStage {
             let mic = voice.refresh();
             self.profile.stereo = mic.stereo();
             self.profile.tuning = mic.tuning();
+            let encoders = &self.encoders;
+            voice.hear_played(|mono, rate| encoders.resample(mono, 1, rate, OPUS_RATE));
         }
         let stereo = self
             .profile
