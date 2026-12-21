@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-20
 
-**Status**: Draft, waiting on Alison's decisions (see Decisions)
+**Status**: Decided (Alison answered D1–D10 on PR 856, 2026-12-21); ready for the lanes
 
 **Input**: Alison, 2026-12-20: "Can we add camera effects like background removal /
 replacement? Also we need things like AI noise cancellation and stuff too that can give way
@@ -66,7 +66,8 @@ it with a picture. Every mainstream call app has this.
      high-pass on, sensitivity automatic.
    - **Voice isolation**: as Voice, with noise suppression Strong.
    - **Music and teaching**: noise suppression off, AGC off, high-pass off, gate off, echo
-     cancellation off (see D3), stereo when the input is stereo, Opus in music mode
+     cancellation **on** with an opt-out toggle (D3), stereo when the input is stereo (a
+     preference, D5), Opus in music mode
      (`Application::Audio`, 128 kbps stereo / 96 kbps mono, DTX off, FEC kept).
    - **Custom**: whatever the person set.
 2. **Individual controls** (all on the Voice page, and the profile on the call's mic menu):
@@ -97,12 +98,14 @@ it with a picture. Every mainstream call app has this.
      device);
    - shows the chain's added latency where the OS reports it (PipeWire node latency), so
      "my audio is late" points at the right stage.
-   Echo cancellation is handled separately (D4), because an upstream processor usually has
-   no reference of what Photon is playing.
+   Echo cancellation is handled separately (D4): by default Photon keeps its own echo
+   cancellation on, because an upstream processor usually has no reference of what Photon
+   is playing; a preference, "Defer echo cancellation to upstream processing", turns it
+   off too.
 6. **Nothing changes for receivers.** Processing is applied only to what this person sends.
    Photon never applies noise suppression to audio it receives.
 7. **A visible "Music" badge** on the sender's mic chip in calls while Music and teaching is
-   on (D6), so the other side knows why a fan is audible.
+   on (D6, decided yes), so the other side knows why a fan is audible.
 
 ### Camera
 
@@ -209,7 +212,8 @@ what, and how late is it?":
   `isPortraitEffectActive` / `isStudioLightActive` for the camera.
 - **Windows:** the endpoint's active audio effects (Voice Focus / Studio Effects) and the
   camera's Studio Effects state. To confirm (R7).
-- **Android / iOS:** the OS voice processing Photon itself requests (D8).
+- **Android / iOS:** the OS voice processing Photon itself requests (D8: OS by default, a
+  preference switches to Photon's own).
 - **Browser:** the track's `getSettings()` for `noiseSuppression`, `echoCancellation`,
   `autoGainControl`, and `backgroundBlur` where the browser exposes it (Chrome on Windows
   can toggle it; on macOS and ChromeOS it can only be read).
@@ -221,7 +225,7 @@ never on a timer.
 
 **Segmentation model:** MediaPipe Selfie Segmentation (Apache-2.0, about 106 K parameters,
 447 KB as float ONNX, input 256x144 landscape). Run by `tract` on the CPU, or by `burn`
-with its `wgpu` backend on the GPU (D2). Not chosen: Robust Video Matting (GPL-3.0),
+with its `wgpu` backend on the GPU (D2: both paths are built). Not chosen: Robust Video Matting (GPL-3.0),
 `ort` (C++).
 
 Costs are kept down by:
@@ -244,7 +248,8 @@ Costs are kept down by:
   to VAAPI for scaling and encoding. Self-view reads the same composited texture. This adds
   a VAAPI export and a wgpu-to-VAAPI import that do not exist yet; both are new `unsafe` of
   the kind Alison approved for spec 011 stage 3 (bounds-checked, fuzzed, with a fallback to
-  the CPU path), and both need her yes for this use (D2).
+  the CPU path). Alison approved both paths on 2026-12-21 (D2); the rules above still bind
+  the new `unsafe`.
 
 When the effect is Off, neither path exists: the camera goes straight to the encoder as
 today.
@@ -308,15 +313,19 @@ Strong suppression or camera effects entirely; a fake of each trait serves the c
   `voiceIsolation` where offered). Music and teaching sets all of them false and asks for
   stereo. Camera effects: the browser's own `backgroundBlur` where it can be toggled;
   `Unsupported` otherwise.
-- Later (D7): run `nnnoiseless` and the segmenter in wasm (an AudioWorklet and a worker),
-  so the browser matches the desktop.
+- Stage 2 (D7, decided: build our own): run the same Rust stages compiled to wasm
+  (`nnnoiseless`, `sonora`, and the segmenter in an AudioWorklet and a worker), reusing the
+  desktop code, so the browser matches the desktop. The browser's own processing is then
+  switched off under Photon's stages (all constraints false), and stays only as the
+  fallback where the wasm stages cannot run.
 
 ### Phones and the Steam Frame
 
 Phones have DSP voice processing that costs less battery than anything Photon can run on
 the CPU. On Android and iOS, Voice and Voice isolation ask the OS for its processing
 (Android's voice-communication source and effects; iOS's voice-processing I/O unit), and
-Photon's own stages stay off unless the person picks them (D8). Music and teaching asks the
+Photon's own stages stay off unless the person picks them in a preference, "Use Photon's
+voice processing instead of the phone's" (D8). Music and teaching asks the
 OS for unprocessed input (Android's `UNPROCESSED` source; iOS measurement mode). The Steam
 Frame is a Linux arm64 build and gets the Linux behaviour; Strong is measured there before
 it is offered.
@@ -326,21 +335,22 @@ it is offered.
 - Alison's camera-fanout serves decoded YUY2 on v4l2loopback nodes, and has a planned MJPEG
   slot (video16 "Webcam MJPEG - Photon") for PR 298's GPU path. A camera effect on a YUY2
   node uses the CPU path (the picture is already decoded, so there is nothing to save on the
-  GPU decode side; the GPU compositor can still be used if D2 says yes). On the MJPEG node,
+  GPU decode side; the GPU compositor is still used when it is available, D2). On the MJPEG node,
   the GPU path keeps the zero-copy chain.
 - Because these are v4l2loopback nodes, the probe sees them as virtual cameras and defaults
   the effect to Off with the note. That is the right default when OBS (with a background
-  removal filter) is the source, and a one-click override when it is not (D9).
+  removal filter) is the source, and a one-click override when it is not. D9 makes this a
+  preference, "Skip camera effects on virtual cameras", on by default.
 - OBS shares via WHIP (spec 012) are never touched: effects are for the camera only.
 
 ### Security (memory safety first)
 
 - Pure-Rust back-ends only in the default build. New `unsafe` is limited to what the chosen
-  crates already contain (counted in R1–R4 and listed in the PR) and, if D2 says yes, the
-  GPU path's DMA-BUF export/import, under spec 011's rules (bounds checks, fuzzing,
+  crates already contain (counted in R1–R4 and listed in the PR) and the
+  GPU path's (D2) DMA-BUF export/import, under spec 011's rules (bounds checks, fuzzing,
   fallback).
 - Models are bundled and checked by hash at load; Photon never downloads a model at run
-  time (D10 if size forces a download).
+  time; if a model's size ever forces a download, that comes back to Alison first.
 - All processing is local. No audio or video leaves the device except the call's own
   encrypted tracks.
 
@@ -390,14 +400,15 @@ Each lane is small PRs off main, no stacking, new files over edits to shared fil
 | **V3** | Strong: DeepFilterNet 3 via `tract`, attenuation limit, measured against SC-3/SC-4 | V2 |
 | **V4** | Upstream probe: Linux (Easy Effects, filter chain, NoiseTorch, latency), then macOS, Windows; per-device override | V0 (can run beside V1–V3) |
 | **V5** | Mic test with "Hear myself" and the live meter, outside a call | V1 |
-| **V6** | Browser: constraints from settings, Music and teaching constraints, `backgroundBlur` | V0 |
+| **V6** | Browser stage 1: constraints from settings, Music and teaching constraints, `backgroundBlur` | V0 |
+| **V7** | Browser stage 2: the voice stages and the segmenter compiled to wasm (AudioWorklet + worker), browser processing off underneath (D7) | V2, C1 |
 | **C1** | Camera effects on the CPU path: segmenter via `tract`, mask cadence and smoothing, blur/remove/replace compositor, self-view, built-in backgrounds, picked picture | V0 |
 | **C2** | Camera upstream probe (virtual cameras, macOS/Windows system effects) | V0 (beside C1) |
-| **C3** | GPU path: VAAPI export, wgpu compositor, VAAPI import, fallback to CPU (needs D2) | C1 |
+| **C3** | GPU path: VAAPI export, wgpu compositor, VAAPI import, fallback to CPU; a preference picks GPU or CPU (D2) | C1 |
 | **P1** | Phones: OS voice processing and unprocessed input; Strong only if SC-3 holds | V1, phone builds |
 | **M** | Measurements for SC-1 to SC-8 on ali-desktop, a laptop and the Steam Frame; "Music" badge if D6 says yes | V3, C1 |
 
-V0 first; then V1, V4, V6, C1 and C2 can run in parallel.
+V0 first; then V1, V4, V6, C1 and C2 can run in parallel. Task-level plan: `tasks.md`.
 
 ## Research to do before the lanes start
 
@@ -427,32 +438,25 @@ V0 first; then V1, V4, V6, C1 and C2 can run in parallel.
   next to the picture, like spec 019's side by side).
 - Push-to-talk (its own spec).
 
-## Decisions for Alison
+## Decisions (Alison, PR 856 review, 2026-12-21)
 
-- **D1 Strong noise suppression engine.** DeepFilterNet 3 via `tract` (recommended: pure
-  Rust, best quality, about 40 ms delay to confirm, tens of MB while on), or ship only
-  Standard (RNNoise) for now.
-- **D2 Camera GPU path.** Start with the CPU path everywhere and add the GPU path (new
-  DMA-BUF export/import `unsafe`, as in spec 011 stage 3) once C1 is measured
-  (recommended), or CPU only.
-- **D3 Echo cancellation in Music and teaching.** Off by default (recommended: it can eat
-  sustained notes; with headphones it is not needed), with the toggle still there for a
-  tutor on speakers. Or on by default.
-- **D4 Echo cancellation when Easy Effects is upstream.** Keep Photon's echo cancellation
-  on (recommended: Easy Effects has no reference of what Photon plays, so it cannot cancel
-  call echo well), or defer it too.
-- **D5 Stereo in Music and teaching.** Send stereo when the input is stereo (recommended),
-  which may republish the mic track when switching mid-call, or mono always.
-- **D6 "Music" badge.** Show a small badge on the sender's mic chip for others in the call
-  (recommended; Photon-only, sent as a namespaced field in the call membership, ignored by
-  other clients), or keep it local.
-- **D7 Browser.** Stage 1 uses the browser's own processing with our settings
-  (recommended); wasm noise suppression and camera effects later. Or build the wasm stages
-  now.
-- **D8 Phones.** Use the OS's voice processing for Voice and Voice isolation (recommended:
-  cheapest on battery), or always run Photon's own.
-- **D9 Virtual cameras.** Default camera effects to Off on virtual cameras such as
-  camera-fanout and OBS's (recommended), or treat them like any camera.
-- **D10 Default profile and defaults.** Voice (echo cancel on, Standard, AGC on,
-  automatic sensitivity) for new users (recommended). Strong is opt-in because of its
-  cost and delay.
+- **D1 Strong noise suppression engine.** Build both: RNNoise (`nnnoiseless`) and
+  DeepFilterNet 3 (`tract`), with a preference for which to use, defaulting to the lighter
+  one (RNNoise). In the controls this is Standard (default) and Strong.
+- **D2 Camera GPU path.** Build both the CPU path and the GPU path (new DMA-BUF
+  export/import `unsafe` under spec 011's rules). The GPU path is used where it works,
+  with the CPU path as the fallback.
+- **D3 Echo cancellation in Music and teaching.** On by default, with an opt-out toggle.
+- **D4 Echo cancellation when Easy Effects is upstream.** A preference. Default: keep
+  Photon's echo cancellation on.
+- **D5 Stereo in Music and teaching.** A preference. Default: stereo when the input is
+  stereo.
+- **D6 "Music" badge.** Yes: shown to others in the call (Photon-only namespaced field in
+  the call membership, ignored by other clients).
+- **D7 Browser.** Build our own wasm stages now, reusing the desktop code; the browser's
+  own processing is only the fallback.
+- **D8 Phones.** Use the OS's voice processing by default, with a preference to use
+  Photon's own.
+- **D9 Virtual cameras.** A preference. Default: camera effects off on virtual cameras.
+- **D10 Defaults.** Voice profile for new users (echo cancel on, Standard, AGC on,
+  automatic sensitivity); Strong is opt-in.
