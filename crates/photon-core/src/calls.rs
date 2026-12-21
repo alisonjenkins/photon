@@ -3,6 +3,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use elementium_platform::BoxFuture;
+use elementium_platform::call_media::TrackKind;
 use elementium_platform::share_audio::AudioScope;
 use elementium_types::MediaDevice;
 use futures_channel::mpsc::{self, UnboundedSender};
@@ -11,7 +12,7 @@ use photon_api::calls::{
     CallDevice, CallFailure, CallPresenceVm, CallStatus, CallVm, DevicesVm, MuteVm,
     ParticipantRow,
 };
-use photon_api::frames::FrameSink;
+use photon_api::frames::{FrameSink, FrameTarget};
 use photon_api::share::{
     ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
 };
@@ -26,6 +27,7 @@ use crate::call::pump::FramePump;
 use crate::call::remote::RemoteMedia;
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
+use crate::call::tiles::TileTrack;
 use crate::events::Events;
 use crate::request_ui_wake;
 use crate::settings::sections::calls::CallsPage;
@@ -504,7 +506,16 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         unsupported: detail.unsupported.vms().into(),
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
+        own_camera: own_camera_of(&detail.tiles),
     }
+}
+
+/// The tile of this device's own camera preview, if it sends one.
+fn own_camera_of(tiles: &[TileTrack]) -> Option<FrameTarget> {
+    tiles
+        .iter()
+        .find(|tile| tile.participant.is_none() && tile.kind == TrackKind::Camera)
+        .map(|tile| tile.target.clone())
 }
 
 /// The screens other people share, each with whether this user watches it.
@@ -665,6 +676,35 @@ mod tests {
             },
             ..CallDetail::default()
         }
+    }
+
+    fn tile(participant: Option<ParticipantId>, kind: TrackKind, target: FrameTarget) -> TileTrack {
+        TileTrack {
+            track_id: elementium_platform::call_media::TrackId(format!("{kind:?}")),
+            kind,
+            participant,
+            target,
+            slot: elementium_platform::FrameSlot::default(),
+        }
+    }
+
+    #[test]
+    fn the_own_camera_is_the_local_camera_tile_only() {
+        use photon_api::frames::VideoTrack;
+        let own = crate::call::frames::target(&device("@me:x", "PC"), VideoTrack::Camera);
+        let own_screen = crate::call::frames::target(&device("@me:x", "PC"), VideoTrack::Screen);
+        let theirs = crate::call::frames::target(&device("@you:x", "PHONE"), VideoTrack::Camera);
+        let mut detail = detail_in("!r:x");
+        detail.tiles = vec![
+            tile(Some(device("@you:x", "PHONE")), TrackKind::Camera, theirs),
+            tile(None, TrackKind::Screen, own_screen),
+            tile(None, TrackKind::Camera, own.clone()),
+        ];
+        assert_eq!(vm_of(&detail).own_camera, Some(own));
+        detail
+            .tiles
+            .retain(|tile| tile.kind == TrackKind::Screen || tile.participant.is_some());
+        assert_eq!(vm_of(&detail).own_camera, None);
     }
 
     fn device(user: &str, device: &str) -> ParticipantId {
