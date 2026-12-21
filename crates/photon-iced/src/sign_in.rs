@@ -4,12 +4,13 @@
 //! text being typed, which no other part of Photon needs until the form is sent.
 
 use iced::Widget as _;
-use iced::widget::{column, text, text_input};
+use iced::widget::{column, container, text, text_input};
 use iced::{Element, Fit};
 use photon_api::frontend::SignInView;
 use photon_api::session::{Password, PasswordSignIn, SessionState, SessionVm, SsoSignIn};
 
 use crate::focusable_button::focusable_button;
+use crate::look;
 use crate::shell::Message;
 
 /// A text field of the form.
@@ -100,7 +101,10 @@ impl SignInArea {
                     .user
                     .as_ref()
                     .map_or_else(String::new, |user| user.user_id.to_string());
-                text(format!("Signed in as {who}")).boxed()
+                text(format!("Signed in as {who}"))
+                    .size(look::size::SMALL)
+                    .color(look::TEXT_3)
+                    .boxed()
             }
             SessionState::SigningIn => text("Signing in…").boxed(),
             SessionState::SigningOut => text("Signing out…").boxed(),
@@ -111,25 +115,58 @@ impl SignInArea {
 
     fn form(&self, failure: Option<String>) -> Element<'_, Message> {
         let mut form = column![
-            text("Homeserver"),
+            text("Sign in to your homeserver")
+                .size(look::size::TITLE)
+                .color(look::TEXT_2),
+            label("Homeserver"),
             text_input("example.org", &self.homeserver)
-                .on_input(|value| Message::SignIn(Field::Homeserver, value)),
-            text("Username"),
+                .on_input(|value| Message::SignIn(Field::Homeserver, value))
+                .padding(8)
+                .style(look::field),
+            label("Username"),
             text_input("@you:example.org", &self.username)
-                .on_input(|value| Message::SignIn(Field::Username, value)),
-            text("Password"),
+                .on_input(|value| Message::SignIn(Field::Username, value))
+                .padding(8)
+                .style(look::field),
+            label("Password"),
             text_input("", self.password.expose())
                 .secure(true)
                 .on_input(|value| Message::SignIn(Field::Password, value))
-                .on_submit(Message::SubmitSignIn),
-            focusable_button("Sign in", Message::SubmitSignIn),
-            focusable_button("Sign in with SSO", Message::SubmitSso),
+                .on_submit(Message::SubmitSignIn)
+                .padding(8)
+                .style(look::field),
+            focusable_button(
+                container(text("Sign in")).center_x(iced::Fill),
+                Message::SubmitSignIn
+            )
+            .width(iced::Fill)
+            .padding(8)
+            .style(look::primary),
+            focusable_button(
+                container(text("Sign in with SSO")).center_x(iced::Fill),
+                Message::SubmitSso
+            )
+            .width(iced::Fill)
+            .padding(8)
+            .style(look::secondary),
         ]
-        .spacing(6)
+        .spacing(8)
         .width(Fit.max(360));
         if let Some(failure) = failure {
-            form = form.push(text(failure).boxed());
+            form = form.push(text(failure).color(look::DANGER).boxed());
         }
-        form.boxed()
+        container(
+            container(form)
+                .padding(24)
+                .style(look::raised),
+        )
+        .center_x(iced::Fill)
+        .padding([24, 0])
+        .boxed()
     }
+}
+
+/// A field's label over it.
+fn label(words: &str) -> iced::widget::Text<'_> {
+    text(words).size(look::size::SMALL).color(look::TEXT_2)
 }

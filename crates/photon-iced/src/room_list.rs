@@ -16,14 +16,17 @@ use photon_api::navigation::NavVm;
 use photon_api::parts::RoomRowParts;
 use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, RoomsVm, UnreadBadge};
 use photon_api::strings::MessageId;
+use photon_api::style;
 
 use crate::dialogs::DialogsArea;
 use crate::focusable_button::focusable_button;
 use crate::media::Pictures;
 use crate::media::Shown;
 use crate::media::Wanted;
+use crate::look;
+use crate::media::disc_radius;
 use crate::media::round_picture;
-use crate::mentions::{DISC, disc_style, initial};
+use crate::mentions::{disc_style, initial};
 use crate::shell::Message;
 
 /// The room list as the iced GUI draws it: the rooms of the rail entry the core shows.
@@ -104,11 +107,18 @@ impl RoomListArea {
         } else {
             &self.nav.title
         };
-        let mut list = column![text(heading).size(18)].spacing(4).width(iced::Fill);
+        let heading = container(
+            text(heading)
+                .size(look::size::TITLE)
+                .font(semibold())
+                .color(look::TEXT),
+        )
+        .padding([6, 8]);
+        let mut list = column![heading.boxed()].spacing(2).width(iced::Fill);
         if let Some(failure) = &self.state.list_failure {
-            list = list.push(text(failure.to_string()).boxed());
+            list = list.push(quiet(failure.to_string()));
         } else if let Some(empty) = self.nav.empty {
-            list = list.push(text((self.text)(empty)).boxed());
+            list = list.push(quiet((self.text)(empty).to_owned()));
         }
         for row in self.visible() {
             let mut pieces = RowPieces::default();
@@ -116,7 +126,11 @@ impl RoomListArea {
             list = list.push(pieces.view(pictures));
         }
         if self.state.loaded {
-            list = list.push(DialogsArea::openers());
+            list = list.push(
+                container(DialogsArea::openers())
+                    .padding(Padding::ZERO.top(look::space::CARD_PADDING))
+                    .boxed(),
+            );
         }
         scrollable(list).boxed()
     }
@@ -175,16 +189,20 @@ impl RowPieces {
             return Space::new().boxed();
         };
         let mentioned = self.mentioned();
-        let mut name = text(self.name.clone()).width(Fill);
+        let mut name = text(self.name.clone())
+            .size(look::size::BODY)
+            .width(Fill)
+            .color(look::TEXT_2);
         if self.unread.is_some() {
-            name = name.font(Font {
+            name = name.color(look::TEXT).font(Font {
                 weight: font::Weight::Bold,
                 ..Font::DEFAULT
             });
         }
         let picture = self.avatar.as_ref().and_then(|key| avatar(pictures, key));
-        let mut line = row![disc(id.as_str(), &self.name, picture), name]
+        let mut line = row![disc(id.as_str(), &self.name, picture, ROW_DISC), name]
             .spacing(8)
+            .height(look::space::ROW)
             .align_y(Center);
         if !self.call.is_empty() {
             line = line.push(
@@ -200,13 +218,16 @@ impl RowPieces {
             .and_then(|(badge, mentions)| badge.pill(mentions))
         {
             line = line.push(
-                container(text(pill).size(12).color(Color::WHITE))
+                container(text(pill).size(look::size::CAPTION).color(Color::WHITE))
                     .padding([1, 6])
                     .style(move |theme| pill_style(theme, mentioned))
                     .boxed(),
             );
         }
-        let button = focusable_button(line, Message::OpenRoom(id)).width(Fill);
+        let button = focusable_button(line, Message::OpenRoom(id))
+            .width(Fill)
+            .padding([0, 6])
+            .style(look::row(false));
         if self.call.is_empty() {
             return button.boxed();
         }
@@ -223,8 +244,11 @@ impl RowPieces {
                                 .avatar
                                 .as_ref()
                                 .and_then(|key| avatar(pictures, &MediaKey::new(Arc::clone(key)))),
+                            CALLER_DISC,
                         ),
-                        text(person.name.to_string()).size(13)
+                        text(person.name.to_string())
+                            .size(look::size::SMALL)
+                            .color(look::TEXT_2)
                     ]
                     .spacing(6)
                     .align_y(Center),
@@ -234,7 +258,7 @@ impl RowPieces {
             button,
             container(people)
                 .padding([2, 0])
-                .padding(Padding::ZERO.left(40))
+                .padding(Padding::ZERO.left(34))
         ]
         .spacing(2)
         .boxed()
@@ -246,14 +270,43 @@ fn avatar<'a>(pictures: &'a Pictures, key: &MediaKey) -> Option<&'a Shown> {
     pictures.get(key, PictureSize::Avatar)
 }
 
-/// A round disc: `picture` once it has loaded, else `name`'s initial in the colour `id` picks.
-fn disc<'a>(id: &str, name: &str, picture: Option<&Shown>) -> Element<'a, Message> {
-    let style = disc_style(id);
-    let letter = container(text(initial(name)).color(Color::WHITE))
-        .center(DISC)
-        .style(move |_| style)
-        .boxed();
-    round_picture(picture, DISC, letter)
+/// A round disc `size` across: `picture` once it has loaded, else `name`'s initial in the
+/// colour `id` picks.
+fn disc<'a>(id: &str, name: &str, picture: Option<&Shown>, size: f32) -> Element<'a, Message> {
+    let style = container::Style {
+        border: Border::default().rounded(disc_radius(size)),
+        ..disc_style(id)
+    };
+    let letter = container(
+        text(initial(name))
+            .size(size * 0.55)
+            .font(semibold())
+            .color(Color::WHITE),
+    )
+    .center(size)
+    .style(move |_| style)
+    .boxed();
+    round_picture(picture, size, letter)
+}
+
+/// A room's disc in its row.
+const ROW_DISC: f32 = look::space::LIST_AVATAR;
+/// The disc of someone in a room's call, under its row.
+const CALLER_DISC: f32 = 16.0;
+
+/// The weight of headings and avatar letters.
+const fn semibold() -> Font {
+    Font {
+        weight: font::Weight::Semibold,
+        ..Font::DEFAULT
+    }
+}
+
+/// A quiet line in the list, such as why it is empty.
+fn quiet<'a>(line: String) -> Element<'a, Message> {
+    container(text(line).size(look::size::SMALL).color(look::TEXT_3))
+        .padding([4, 8])
+        .boxed()
 }
 
 fn live_dot(theme: &Theme) -> container::Style {
@@ -264,15 +317,14 @@ fn live_dot(theme: &Theme) -> container::Style {
     }
 }
 
-/// The unread pill: the theme's danger colour when the user is mentioned, else its primary.
-/// The rail's pills look the same.
+/// The unread pill: a quiet frost, lit pink when the user is mentioned. The rail's pills look
+/// the same.
 #[must_use]
-pub fn pill_style(theme: &Theme, mentioned: bool) -> container::Style {
-    let palette = theme.palette();
+pub fn pill_style(_theme: &Theme, mentioned: bool) -> container::Style {
     let fill = if mentioned {
-        palette.danger.base.color
+        look::color(style::MENTION_BADGE)
     } else {
-        palette.primary.base.color
+        look::color(style::BADGE)
     };
     container::Style {
         background: Some(Background::Color(fill)),
@@ -475,18 +527,17 @@ mod tests {
     }
 
     #[test]
-    fn the_pill_is_rounded_and_takes_the_danger_colour_for_a_mention() {
+    fn the_pill_is_rounded_and_lit_for_a_mention() {
         let theme = Theme::Light;
-        let palette = theme.palette();
         let quiet = pill_style(&theme, false);
         let lit = pill_style(&theme, true);
         assert_eq!(
             quiet.background,
-            Some(Background::Color(palette.primary.base.color))
+            Some(Background::Color(look::color(style::BADGE)))
         );
         assert_eq!(
             lit.background,
-            Some(Background::Color(palette.danger.base.color))
+            Some(Background::Color(look::color(style::MENTION_BADGE)))
         );
         assert_eq!(lit.border, Border::default().rounded(8.0));
     }

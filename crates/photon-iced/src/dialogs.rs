@@ -155,12 +155,28 @@ impl DialogsArea {
     #[must_use]
     pub fn openers() -> Element<'static, Message> {
         column![
-            focusable_button(text("New room"), dialog(DialogMsg::OpenCreateRoom)).width(iced::Fill),
-            focusable_button(text("Start chat"), dialog(DialogMsg::OpenStartDm)).width(iced::Fill),
+            opener("New room", DialogMsg::OpenCreateRoom),
+            opener("Start chat", DialogMsg::OpenStartDm),
         ]
-        .spacing(4)
+        .spacing(2)
         .boxed()
     }
+}
+
+/// A quiet row under the room list that opens a dialog: a `+` and its `label`.
+fn opener(label: &'static str, message: DialogMsg) -> Element<'static, Message> {
+    let line = iced::widget::row![
+        text("+").size(crate::look::size::TITLE).color(crate::look::TEXT_3),
+        text(label).size(crate::look::size::BODY),
+    ]
+    .spacing(10)
+    .height(crate::look::space::ROW)
+    .align_y(iced::Alignment::Center);
+    focusable_button(line, dialog(message))
+        .width(iced::Fill)
+        .padding([0, 10])
+        .style(crate::look::ghost)
+        .boxed()
 }
 
 const fn dialog(message: DialogMsg) -> Message {
