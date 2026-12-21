@@ -51,6 +51,7 @@ pub mod tile_chrome;
 pub mod timeline;
 pub mod vault_gate;
 pub mod video;
+pub mod voice;
 pub mod watch;
 pub mod windows;
 

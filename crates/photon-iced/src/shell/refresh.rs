@@ -10,6 +10,7 @@ use photon_api::Frontend;
 use photon_api::PhotonCore;
 use photon_api::encryption::direct_person;
 use photon_api::frontend::CallView;
+use photon_api::frontend::CameraEffectsView;
 use photon_api::frontend::EncryptionView;
 use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
@@ -19,6 +20,7 @@ use photon_api::frontend::ScreenShareView;
 use photon_api::frontend::SettingsView;
 use photon_api::frontend::SignInView;
 use photon_api::frontend::TimelineView;
+use photon_api::frontend::VoiceView;
 use photon_api::rooms::RoomOpenState;
 
 use super::Held;
@@ -31,6 +33,7 @@ use super::Shell;
 pub(super) struct Shown {
     call: Seen,
     call_prefs: Seen,
+    camera_effects: Seen,
     encryption: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
@@ -49,6 +52,7 @@ pub(super) struct Shown {
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
+    voice: Seen,
     /// The timeline's version, for the watch party's message cards.
     watch: Seen,
 }
@@ -88,6 +92,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call();
         self.show_call_frames();
         self.show_call_prefs();
+        self.show_camera_effects();
         self.show_encryption();
         self.show_keymap();
         self.show_members();
@@ -102,6 +107,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_switcher();
         self.show_timeline();
         self.show_vault();
+        self.show_voice();
         self.show_watch();
         self.gui.pictures().settle();
     }
@@ -134,6 +140,15 @@ impl<C: PhotonCore> Shell<C> {
         let prefs = self.core.call_prefs();
         if self.shown.call_prefs.moved(prefs.version()) {
             self.gui.call().show_prefs(&prefs.snapshot());
+        }
+    }
+
+    fn show_camera_effects(&mut self) {
+        let effects = self.core.camera_effects();
+        if self.shown.camera_effects.moved(effects.version()) {
+            self.gui
+                .camera_effects()
+                .show_camera_effects(&effects.snapshot());
         }
     }
 
@@ -283,6 +298,13 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.vault.moved(version) {
             self.gate.show_vault(&vault.snapshot());
             tracing::debug!(version, "showed the passphrase gate");
+        }
+    }
+
+    fn show_voice(&mut self) {
+        let voice = self.core.voice();
+        if self.shown.voice.moved(voice.version()) {
+            self.gui.voice().show_voice(&voice.snapshot());
         }
     }
 

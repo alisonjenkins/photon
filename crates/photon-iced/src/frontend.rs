@@ -15,6 +15,7 @@ use photon_api::actions::ControlId;
 use photon_api::actions::UserAction;
 use photon_api::actions::WayIn;
 use photon_api::frontend::CallView;
+use photon_api::frontend::CameraEffectsView;
 use photon_api::frontend::ComposerView;
 use photon_api::frontend::EncryptionView;
 use photon_api::frontend::KeymapView;
@@ -27,6 +28,7 @@ use photon_api::frontend::ScreenShareView;
 use photon_api::frontend::SettingsView;
 use photon_api::frontend::SignInView;
 use photon_api::frontend::TimelineView;
+use photon_api::frontend::VoiceView;
 use photon_api::keymap::Action as KeyAction;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
@@ -64,6 +66,8 @@ use crate::sign_out::SignOutArea;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
 use crate::timeline::TimelineArea;
+use crate::voice::CameraEffectsArea;
+use crate::voice::VoiceArea;
 use crate::watch::WatchArea;
 
 /// The iced GUI: the latest view-model of every area it draws, for `view()` to render.
@@ -75,6 +79,7 @@ use crate::watch::WatchArea;
 pub struct IcedFrontend {
     pub(crate) banner: BannerArea,
     pub(crate) call: CallArea,
+    pub(crate) camera_effects: CameraEffectsArea,
     pub(crate) composer: ComposerArea,
     pub(crate) devices: DevicePickerArea,
     pub(crate) dialogs: DialogsArea,
@@ -105,6 +110,7 @@ pub struct IcedFrontend {
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
     pub(crate) viewer: ViewerArea,
+    pub(crate) voice: VoiceArea,
     pub(crate) watch: WatchArea,
 }
 
@@ -115,6 +121,7 @@ impl IcedFrontend {
         Self {
             banner: BannerArea::default(),
             call: CallArea::default(),
+            camera_effects: CameraEffectsArea::default(),
             composer: ComposerArea::default(),
             devices: DevicePickerArea::default(),
             dialogs: DialogsArea::default(),
@@ -138,6 +145,7 @@ impl IcedFrontend {
             switcher: SwitcherArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
+            voice: VoiceArea::default(),
             watch: WatchArea::default(),
         }
     }
@@ -190,6 +198,11 @@ impl IcedFrontend {
             (
                 "Members",
                 <<Self as Frontend>::Members as MembersView>::SUPPORTED,
+            ),
+            ("Voice", <<Self as Frontend>::Voice as VoiceView>::SUPPORTED),
+            (
+                "Camera effects",
+                <<Self as Frontend>::CameraEffects as CameraEffectsView>::SUPPORTED,
             ),
         ]
         .into_iter()
@@ -490,6 +503,8 @@ impl Frontend for IcedFrontend {
     type Keymap = ShortcutsArea;
     type Profile = ProfileArea;
     type Members = MembersArea;
+    type Voice = VoiceArea;
+    type CameraEffects = CameraEffectsArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -537,6 +552,14 @@ impl Frontend for IcedFrontend {
 
     fn members(&mut self) -> &mut Self::Members {
         &mut self.members
+    }
+
+    fn voice(&mut self) -> &mut Self::Voice {
+        &mut self.voice
+    }
+
+    fn camera_effects(&mut self) -> &mut Self::CameraEffects {
+        &mut self.camera_effects
     }
 
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.

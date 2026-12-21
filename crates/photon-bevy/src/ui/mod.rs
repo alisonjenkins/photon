@@ -60,13 +60,14 @@ pub mod tile_menu;
 pub mod timeline;
 pub mod typing;
 pub mod verification;
+pub mod voice;
 pub mod watch_idle;
 pub mod wheel_scroll;
 
 use crate::client_bridge::{
     ClientBridgePlugin, CreateRoomBridgePlugin, EncryptionBridgePlugin, HistoryBridgePlugin,
     InviteBridgePlugin, MembersBridgePlugin, PresenceBridgePlugin, ProfileBridgePlugin,
-    ReadReceiptBridgePlugin, StartDmBridgePlugin, TypingBridgePlugin,
+    ReadReceiptBridgePlugin, StartDmBridgePlugin, TypingBridgePlugin, VoiceBridgePlugin,
 };
 use attach::AttachPlugin;
 use avatars::AvatarsPlugin;
@@ -157,6 +158,7 @@ impl PluginGroup for ChatLogicFeatures {
             .add(links::LinksPlugin)
             .add(MediaPlugin)
             .add(MembersBridgePlugin)
+            .add(VoiceBridgePlugin)
             .add(MembersPlugin)
             .add(MentionsPlugin)
             .add(PassphrasePlugin)
