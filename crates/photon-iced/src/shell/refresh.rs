@@ -86,6 +86,7 @@ impl<C: PhotonCore> Shell<C> {
     #[tracing::instrument(name = "iced.refresh", skip_all)]
     pub(super) fn refresh(&mut self) {
         self.show_call();
+        self.show_call_frames();
         self.show_call_prefs();
         self.show_encryption();
         self.show_keymap();
@@ -120,6 +121,12 @@ impl<C: PhotonCore> Shell<C> {
                 .show_share_prompt(shown.share_prompt.as_ref());
             tracing::debug!(version, "showed call");
         }
+    }
+
+    /// Hand the call's newest video frames to the call area. Not gated on a version: a new
+    /// frame wakes the UI without moving any view-model.
+    fn show_call_frames(&mut self) {
+        self.core.show_frames(self.gui.call().frames());
     }
 
     /// Copy the call settings into the call area when they changed.

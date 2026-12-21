@@ -12,6 +12,7 @@ pub mod mic_muted;
 pub mod owner;
 pub mod participants;
 pub mod presence_feed;
+pub mod pump;
 pub mod remote;
 pub mod session;
 pub mod state;
