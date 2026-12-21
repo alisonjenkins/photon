@@ -23,7 +23,7 @@ use photon_iced::call::CallArea;
 use photon_iced::video::PictureFormat;
 
 fn shows(area: &CallArea, text: &str) -> bool {
-    let mut ui = iced_test::simulator(area.view());
+    let mut ui = iced_test::simulator(area.view(&photon_iced::tile_chrome::Faces::default()));
     ui.find(text).is_ok()
 }
 

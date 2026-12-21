@@ -2,10 +2,13 @@
 //!
 //! The name pill sits bottom left with its
 //! mute badge and speaking dot, the edge and glow while the person speaks, the card for a person
-//! with no camera, and the notice for media that cannot be shown.
+//! with no camera (their picture once loaded, else their initial), and the notice for media that
+//! cannot be shown.
 //!
 //! [`TileChrome`] implements [`TileParts`]: [`TileVm::draw`] fills it, and [`TileChrome::view`]
 //! lays the pieces over the tile's picture.
+
+use std::collections::HashMap;
 
 use iced::Widget as _;
 use iced::widget::{Space, column, container, row, stack, text};
@@ -14,7 +17,12 @@ use photon_api::calls::SpeakingLook;
 use photon_api::ids::UserId;
 use photon_api::parts::{TileKind, TileParts, TileVm};
 
+use crate::media::Shown;
+use crate::media::round_picture;
 use crate::mentions::{disc_style, initial};
+
+/// Each person's picture, as far as it has loaded, for their avatar card.
+pub type Faces = HashMap<UserId, Shown>;
 
 /// The tile's height; the picture, the card and the chrome share it.
 pub const TILE_HEIGHT: f32 = 180.0;
@@ -64,16 +72,18 @@ impl TileChrome {
         }
     }
 
-    /// The tile: `face` (the picture) or a plain backdrop, the avatar card when this is one,
-    /// and the pill and notice over it, inside the speaking edge.
+    /// The tile: `face` (the picture) or a plain backdrop, the avatar card when this is one
+    /// (showing `picture`, the person's own, once it has loaded), and the pill and notice over
+    /// it, inside the speaking edge.
     #[must_use]
     pub fn into_view<'a, M: 'a>(
         self,
         look: SpeakingLook,
         face: Option<Element<'a, M>>,
+        picture: Option<&Shown>,
     ) -> Element<'a, M> {
         let base: Element<'a, M> = if self.avatar {
-            self.card()
+            self.card(picture)
         } else {
             face.unwrap_or_else(|| backdrop().boxed())
         };
@@ -118,8 +128,9 @@ impl TileChrome {
             .boxed()
     }
 
-    /// The card of a person with no camera: their initial on their colour.
-    fn card<'a, M: 'a>(&self) -> Element<'a, M> {
+    /// The card of a person with no camera: their picture, or their initial on their colour
+    /// until it has loaded.
+    fn card<'a, M: 'a>(&self, picture: Option<&Shown>) -> Element<'a, M> {
         let style = disc_style(&self.user);
         let letter = container(
             text(initial(&self.name))
@@ -131,7 +142,8 @@ impl TileChrome {
             border: style.border.rounded(AVATAR_DISC / 2.0),
             ..style
         });
-        container(column![letter].align_x(iced::Alignment::Center))
+        let face = round_picture(picture, AVATAR_DISC, letter.boxed());
+        container(column![face].align_x(iced::Alignment::Center))
             .center(Length::Fill)
             .style(card_style)
             .boxed()
@@ -239,6 +251,8 @@ fn edge_style(lit: bool, glow: bool) -> container::Style {
 mod tests {
     use std::sync::Arc;
 
+    use photon_api::media::PictureSize;
+
     use super::*;
 
     fn vm(kind: TileKind) -> TileVm {
@@ -271,6 +285,27 @@ mod tests {
         assert!(chrome.muted && chrome.speaking && chrome.avatar);
         assert_eq!(chrome.notice.as_deref(), Some("no codec"));
         assert_eq!(chrome.user, "@alice:example.org");
+    }
+
+    #[test]
+    fn an_avatar_card_shows_the_persons_picture_once_loaded() {
+        let card = |picture: Option<&Shown>| {
+            TileChrome::of(&vm(TileKind::Avatar)).into_view::<()>(SpeakingLook::Off, None, picture)
+        };
+        assert!(iced_test::simulator(card(None)).find("A").is_ok());
+        let mut pictures = crate::media::Pictures::default();
+        pictures.hold_ready("mxc://example.org/alice", PictureSize::Avatar);
+        let picture = pictures.get(
+            &photon_api::media::MediaKey::new("mxc://example.org/alice"),
+            PictureSize::Avatar,
+        );
+        assert!(matches!(picture, Some(Shown::Ready { .. })));
+        let mut ui = iced_test::simulator(card(picture));
+        assert!(
+            ui.find("A").is_err(),
+            "the initial shows over a loaded picture"
+        );
+        assert!(ui.find("alice").is_ok(), "the name pill stays");
     }
 
     #[test]
