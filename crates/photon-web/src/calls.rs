@@ -53,6 +53,8 @@ use photon_core::call::session::{CallSession, CallSessionConfig, HttpMembership,
 use photon_core::call::state::{CallError, ReconnectPolicy};
 use photon_core::client_port::{CallsPort, RealPort};
 
+use crate::voice::mic_processing;
+
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
 
@@ -163,6 +165,7 @@ async fn run_on_client(
         .await;
     };
     let capture = CallCapture::default();
+    capture.set_microphone_processing(mic_processing(status.voice().voice()));
     let parts = assemble(
         account,
         &room_id,

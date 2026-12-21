@@ -10,6 +10,7 @@
 //! - [`secrets`] is the `IndexedDB` secret store sealed under a passphrase, and the vault the
 //!   passphrase gate opens it through.
 //! - [`calls::WebCallBuilder`] runs a call on the client's thread over the browser's media.
+//! - [`voice`] turns the voice choices into the browser's own microphone processing.
 //! - [`wire`] puts them together over the default store.
 //!
 //! The crate is empty on every target but `wasm32`.
@@ -19,4 +20,5 @@
 pub mod calls;
 pub mod client;
 pub mod secrets;
+pub mod voice;
 pub mod wire;
