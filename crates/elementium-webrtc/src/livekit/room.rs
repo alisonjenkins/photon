@@ -1314,9 +1314,19 @@ async fn signal_processing_loop(
     let rid = room_id.clone();
     let evt = event_tx.clone();
     let transport_events_span = tracing::Span::current();
+    // The subscriber's diagnostics, where decoded inbound audio is counted; taken once
+    // here so the media thread does not lock the connection per frame.
+    let diagnostics = subscriber.lock().ok().map(|pc| Arc::clone(&pc.diagnostics));
     tokio::task::spawn_blocking(move || {
         let _guard = transport_events_span.enter();
-        process_transport_events(&transport_event_rx, &router, &rid, &evt, &keyframe_needs);
+        process_transport_events(
+            &transport_event_rx,
+            &router,
+            &rid,
+            &evt,
+            &keyframe_needs,
+            diagnostics.as_deref(),
+        );
     });
 
     // Process signaling messages
@@ -1633,6 +1643,19 @@ fn apply_gain(samples: &mut [f32], gain: f32) {
     }
 }
 
+/// Count one decoded inbound audio frame in the call diagnostics, where the periodic
+/// `inbound_audio` line reads it. The frame was counted as received on arrival, before
+/// decryption, by the transport.
+fn count_decoded_audio(
+    diagnostics: Option<&crate::video_pipeline::PcDiagnostics>,
+    mid: &str,
+    decoded: bool,
+) {
+    if decoded && let Some(diagnostics) = diagnostics {
+        diagnostics.inbound_audio(mid).record_decoded();
+    }
+}
+
 /// Decode one inbound subscriber Opus packet and play it at `gain` times its level. Returns
 /// the updated decoded-frame counter.
 ///
@@ -1850,6 +1873,7 @@ fn process_transport_events(
     room_id: &str,
     event_tx: &mpsc::UnboundedSender<RoomEvent>,
     keyframe_needs: &crate::keyframe_needs::KeyframeNeeds,
+    diagnostics: Option<&crate::video_pipeline::PcDiagnostics>,
 ) {
     let mut decoders = MidDecoders::default();
     // Process-wide shared output stream, not a stream of its own -- see
@@ -1903,7 +1927,9 @@ fn process_transport_events(
                     video_router.audio_gain(&mid),
                     decoded_audio_count,
                 );
-                video_router.count_inbound(&mid, false, decoded_audio_count > before);
+                let decoded = decoded_audio_count > before;
+                video_router.count_inbound(&mid, false, decoded);
+                count_decoded_audio(diagnostics, &mid, decoded);
             }
             Some(TransportEvent::SubscriberEvent(PcEvent::VideoData {
                 mid,
@@ -2619,5 +2645,21 @@ mod failed_peer_connection_tests {
         ));
         report_failed_peer_connection(&connected, "lk-test", &tx);
         assert!(rx.try_recv().is_err());
+    }
+}
+
+#[cfg(test)]
+mod decoded_audio_count_tests {
+    use super::count_decoded_audio;
+    use crate::video_pipeline::PcDiagnostics;
+
+    #[test]
+    fn a_decoded_frame_is_counted_and_a_failed_one_is_not() {
+        let diagnostics = PcDiagnostics::default();
+        count_decoded_audio(Some(&diagnostics), "aud", true);
+        count_decoded_audio(Some(&diagnostics), "aud", false);
+        count_decoded_audio(Some(&diagnostics), "aud", true);
+        count_decoded_audio(None, "aud", true);
+        assert_eq!(diagnostics.inbound_audio("aud").snapshot().frames_decoded, 2);
     }
 }

@@ -733,7 +733,10 @@ fn log_and_decrypt_event(
     e2ee: Option<&E2eeContext>,
     inbound_audio_count: &mut u64,
 ) -> Option<PcEvent> {
-    if let PcEvent::AudioData { ref data, .. } = event {
+    if let PcEvent::AudioData { ref mid, ref data, .. } = event {
+        // Counted on arrival, before decryption, as inbound video is: a frame that then
+        // fails to decrypt was still received, and the gap is what says so.
+        pc.diagnostics.inbound_audio(mid).record_received();
         *inbound_audio_count = inbound_audio_count.saturating_add(1);
         if inbound_audio_count.is_multiple_of(100) {
             tracing::debug!(
@@ -957,6 +960,14 @@ mod publish_loop_tests {
         drop(pc);
 
         assert_eq!(count, 1);
+        let received = handle
+            .lock()
+            .expect("pc lock")
+            .diagnostics
+            .inbound_audio("aud")
+            .snapshot()
+            .frames_received;
+        assert_eq!(received, 1, "the call diagnostics count the frame as received");
         assert!(
             matches!(&out, PcEvent::AudioData { mid, contiguous: true, .. } if mid == "aud"),
             "{out:?}"
