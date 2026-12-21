@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use elementium_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia};
 
 use crate::call_encode::{
-    CallAudioEncoder, CallEncoders, CallPacket, CallVideoConfig, CallVideoEncoder,
+    AudioTuning, CallAudioEncoder, CallEncoders, CallPacket, CallVideoConfig, CallVideoEncoder,
 };
 use crate::codec::{CodecImpl, EncoderError, VideoCodec};
 
@@ -18,6 +18,8 @@ use crate::codec::{CodecImpl, EncoderError, VideoCodec};
 const VIDEO_TAG: u8 = b'V';
 /// The first byte of every packet the fake Opus encoder makes.
 const AUDIO_TAG: u8 = b'A';
+/// The last byte of a packet from a fake Opus encoder tuned for music.
+const MUSIC_TAG: u8 = b'M';
 const JPEG_START: [u8; 2] = [0xFF, 0xD8];
 const JPEG_END: [u8; 2] = [0xFF, 0xD9];
 /// Mid-grey, in every plane: a flat picture.
@@ -148,13 +150,14 @@ impl CallEncoders for FakeCallEncoders {
         &self,
         _sample_rate: u32,
         channels: u16,
+        tuning: AudioTuning,
     ) -> Result<Box<dyn CallAudioEncoder>, EncoderError> {
         if channels == 0 {
             return Err(EncoderError::Init {
                 source: "an Opus encoder needs at least one channel".into(),
             });
         }
-        Ok(Box::new(FakeAudioEncoder { channels }))
+        Ok(Box::new(FakeAudioEncoder { channels, tuning }))
     }
 
     fn rgba_to_i420(&self, width: u32, height: u32, _rgba: &[u8]) -> I420Frame {
@@ -249,6 +252,7 @@ impl CallVideoEncoder for FakeVideoEncoder {
 
 struct FakeAudioEncoder {
     channels: u16,
+    tuning: AudioTuning,
 }
 
 impl CallAudioEncoder for FakeAudioEncoder {
@@ -265,7 +269,11 @@ impl CallAudioEncoder for FakeAudioEncoder {
             });
         }
         let channels = u8::try_from(self.channels).unwrap_or(u8::MAX);
-        Ok(PlaintextMedia::from_encoder(vec![AUDIO_TAG, channels]))
+        let packet = match self.tuning {
+            AudioTuning::Voice => vec![AUDIO_TAG, channels],
+            AudioTuning::Music => vec![AUDIO_TAG, channels, MUSIC_TAG],
+        };
+        Ok(PlaintextMedia::from_encoder(packet))
     }
 }
 
@@ -359,7 +367,9 @@ mod tests {
     #[test]
     fn an_audio_frame_of_the_wrong_channel_count_is_an_error() {
         let encoders = FakeCallEncoders::new();
-        let mut encoder = encoders.opus_encoder(48_000, 2).unwrap();
+        let mut encoder = encoders
+            .opus_encoder(48_000, 2, AudioTuning::Voice)
+            .unwrap();
         let frame = |channels| AudioFrame {
             sample_rate: 48_000,
             channels,
@@ -368,5 +378,22 @@ mod tests {
         };
         assert!(encoder.encode(&frame(2)).is_ok());
         assert!(encoder.encode(&frame(1)).is_err());
+    }
+
+    #[test]
+    fn a_music_tuned_packet_is_marked_as_music() {
+        let encoders = FakeCallEncoders::new();
+        let frame = AudioFrame {
+            sample_rate: 48_000,
+            channels: 1,
+            data: vec![0.0; 960],
+            timestamp_us: 0,
+        };
+        let packet = |tuning| {
+            let mut encoder = encoders.opus_encoder(48_000, 1, tuning).unwrap();
+            encoder.encode(&frame).unwrap().as_bytes().to_vec()
+        };
+        assert_eq!(packet(AudioTuning::Voice), [AUDIO_TAG, 1]);
+        assert_eq!(packet(AudioTuning::Music), [AUDIO_TAG, 1, MUSIC_TAG]);
     }
 }

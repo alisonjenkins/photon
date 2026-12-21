@@ -34,7 +34,7 @@ pub mod xr;
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 pub use call_encode::{
-    CallAudioEncoder, CallEncoders, CallPacket, CallVideoConfig, CallVideoEncoder,
+    AudioTuning, CallAudioEncoder, CallEncoders, CallPacket, CallVideoConfig, CallVideoEncoder,
 };
 pub use call_media::{
     CallMediaBackend, CallMediaCaps, ConnectError, FrameCounts, FrameSlot, KeyframeRequests,

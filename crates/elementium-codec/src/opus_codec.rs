@@ -46,6 +46,33 @@ pub struct OpusEncoderConfig {
     /// This is only the *starting* value. Once RTCP receiver reports arrive, the real
     /// measured loss replaces it via [`OpusEncoder::set_expected_packet_loss`].
     pub expected_packet_loss_perc: u8,
+    /// What the encoder is tuned for. DTX stays off in both: libopus leaves it off unless
+    /// asked, and music must never be cut in its quiet passages.
+    pub signal: OpusSignal,
+}
+
+/// What an [`OpusEncoder`] is tuned for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OpusSignal {
+    /// Speech: libopus's `VoIP` application, which favours intelligibility.
+    #[default]
+    Voice,
+    /// Music and teaching: libopus's audio application, which keeps the whole signal,
+    /// tones and quiet passages included.
+    Music,
+}
+
+impl OpusEncoderConfig {
+    /// The tuning for music and teaching (spec 020): the audio application at 128 kbps for
+    /// stereo and 96 kbps for mono, FEC kept on.
+    #[must_use]
+    pub fn music(channels: u16) -> Self {
+        Self {
+            bitrate_bps: if channels >= 2 { 128_000 } else { 96_000 },
+            signal: OpusSignal::Music,
+            ..Self::default()
+        }
+    }
 }
 
 impl Default for OpusEncoderConfig {
@@ -60,7 +87,15 @@ impl Default for OpusEncoderConfig {
             // encoding; 10% is the usual WebRTC starting point when no RTCP-derived loss
             // estimate is being fed back into the encoder (we have none yet).
             expected_packet_loss_perc: 10,
+            signal: OpusSignal::Voice,
         }
+    }
+}
+
+const fn application(signal: OpusSignal) -> opus::Application {
+    match signal {
+        OpusSignal::Voice => opus::Application::Voip,
+        OpusSignal::Music => opus::Application::Audio,
     }
 }
 
@@ -107,7 +142,7 @@ impl OpusEncoder {
         };
 
         let mut encoder =
-            opus::Encoder::new(sample_rate, ch, opus::Application::Voip).map_err(|e| {
+            opus::Encoder::new(sample_rate, ch, application(config.signal)).map_err(|e| {
                 tracing::error!(
                     sample_rate,
                     channels,
@@ -149,6 +184,7 @@ impl OpusEncoder {
             bitrate_bps = config.bitrate_bps,
             inband_fec = config.inband_fec,
             expected_packet_loss_perc = config.expected_packet_loss_perc,
+            signal = ?config.signal,
             "Opus encoder configured"
         );
 
@@ -948,6 +984,25 @@ mod encoder_tuning_tests {
         (0..frames)
             .map(|_| encoder.encode(&frame).expect("encode succeeds").len())
             .collect()
+    }
+
+    #[test]
+    fn music_is_the_audio_application_at_a_music_bitrate_with_fec() {
+        let stereo = OpusEncoderConfig::music(2);
+        assert_eq!(stereo.signal, OpusSignal::Music);
+        assert_eq!(stereo.bitrate_bps, 128_000);
+        assert!(stereo.inband_fec);
+        assert_eq!(OpusEncoderConfig::music(1).bitrate_bps, 96_000);
+        assert_eq!(OpusEncoderConfig::default().signal, OpusSignal::Voice);
+        assert_eq!(application(OpusSignal::Music), opus::Application::Audio);
+        assert_eq!(application(OpusSignal::Voice), opus::Application::Voip);
+    }
+
+    #[test]
+    fn music_tuning_spends_more_on_each_frame_than_voice() {
+        let voice: usize = encode_run(OpusEncoderConfig::default(), 40).iter().sum();
+        let music: usize = encode_run(OpusEncoderConfig::music(2), 40).iter().sum();
+        assert!(music > voice, "music {music} bytes, voice {voice} bytes");
     }
 
     /// The real defect: FEC is negotiated (`useinbandfec=1` on every Opus line of a live

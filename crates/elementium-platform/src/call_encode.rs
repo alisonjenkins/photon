@@ -26,6 +26,17 @@ pub struct CallVideoConfig {
     pub max_framerate: u32,
 }
 
+/// What an Opus encoder is tuned for (spec 020).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AudioTuning {
+    /// Speech: the `VoIP` application at a call's speech bitrate.
+    #[default]
+    Voice,
+    /// Music and teaching: the audio application at a music bitrate, nothing cut in quiet
+    /// passages.
+    Music,
+}
+
 /// One encoded video packet, ready for the transport.
 #[derive(Debug)]
 pub struct CallPacket {
@@ -47,7 +58,7 @@ pub trait CallEncoders: Send + Sync {
         config: CallVideoConfig,
     ) -> Result<Box<dyn CallVideoEncoder>, EncoderError>;
 
-    /// An Opus encoder for `channels` (1 or 2) at `sample_rate`.
+    /// An Opus encoder for `channels` (1 or 2) at `sample_rate`, tuned for `tuning`.
     ///
     /// # Errors
     ///
@@ -56,6 +67,7 @@ pub trait CallEncoders: Send + Sync {
         &self,
         sample_rate: u32,
         channels: u16,
+        tuning: AudioTuning,
     ) -> Result<Box<dyn CallAudioEncoder>, EncoderError>;
 
     /// `rgba` (`width` x `height`, 4 bytes a pixel, at least that long) as I420.

@@ -7,6 +7,8 @@
 
 mod chain;
 mod gate;
+mod send;
 
 pub use chain::{ChainReport, VoiceChain};
 pub use gate::Gate;
+pub use send::{MicVoice, VoiceControl, VoiceProcessor};
