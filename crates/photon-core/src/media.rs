@@ -106,8 +106,20 @@ const fn limits(size: PictureSize) -> Limits {
     }
 }
 
-/// Run `work` off the calling thread, and wake the UI once it is done. `None` when it
-/// panicked.
+/// How many decodes and file writes run at once.
+///
+/// A room list asks for every room's picture together: with no bound, 300 rooms started
+/// about 200 blocking threads at once. Each thread can get its own malloc arena, and the
+/// arenas keep their memory after the threads end (about 30 MB more resident memory on a
+/// 4-core machine, more with more cores). Two at a time still decodes an avatar in well
+/// under a frame each.
+pub const OFF_THREAD_SLOTS: usize = 2;
+
+#[cfg(not(target_arch = "wasm32"))]
+static OFF_THREAD: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(OFF_THREAD_SLOTS);
+
+/// Run `work` off the calling thread, at most [`OFF_THREAD_SLOTS`] at once, and wake the UI
+/// once it is done. `None` when it panicked.
 #[cfg_attr(
     target_arch = "wasm32",
     allow(
@@ -119,6 +131,8 @@ async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static
     #[cfg(not(target_arch = "wasm32"))]
     {
         if tokio::runtime::Handle::try_current().is_ok() {
+            // The semaphore is never closed, so this always gets a permit.
+            let _slot = OFF_THREAD.acquire().await.ok();
             return tokio::task::spawn_blocking(work).await.ok();
         }
     }
@@ -290,5 +304,48 @@ impl<P: MessagesPort> MediaApi for Core<P> {
                 cause: error.to_string().into(),
             }
         })
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use super::{OFF_THREAD_SLOTS, off_thread};
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn many_pictures_at_once_decode_a_few_at_a_time() {
+        let running = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let jobs: Vec<_> = (0..24)
+            .map(|job| {
+                let running = Arc::clone(&running);
+                let most = Arc::clone(&most);
+                tokio::spawn(off_thread(move || {
+                    let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                    most.fetch_max(now, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(5));
+                    running.fetch_sub(1, Ordering::SeqCst);
+                    job
+                }))
+            })
+            .collect();
+        let mut done = Vec::new();
+        for job in jobs {
+            done.push(job.await.ok().flatten());
+        }
+
+        assert_eq!(
+            done,
+            (0..24).map(Some).collect::<Vec<_>>(),
+            "every job ran once"
+        );
+        let most = most.load(Ordering::SeqCst);
+        assert!(
+            (1..=OFF_THREAD_SLOTS).contains(&most),
+            "{most} ran at once; at most {OFF_THREAD_SLOTS} may"
+        );
     }
 }
