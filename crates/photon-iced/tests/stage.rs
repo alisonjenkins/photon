@@ -32,7 +32,7 @@ fn area(names: &[&str]) -> CallArea {
 
 fn click(area: &CallArea, label: &str) -> Vec<Message> {
     let messages: Vec<Message> = {
-        let mut ui = simulator(area.view());
+        let mut ui = simulator(area.view(&photon_iced::tile_chrome::Faces::default()));
         assert!(
             ui.click(label).is_ok(),
             "nothing to click labelled {label:?}"
@@ -43,7 +43,9 @@ fn click(area: &CallArea, label: &str) -> Vec<Message> {
 }
 
 fn shows(area: &CallArea, text: &str) -> bool {
-    simulator(area.view()).find(text).is_ok()
+    simulator(area.view(&photon_iced::tile_chrome::Faces::default()))
+        .find(text)
+        .is_ok()
 }
 
 fn alice() -> UserId {
@@ -53,7 +55,7 @@ fn alice() -> UserId {
 #[test]
 fn each_person_without_video_gets_a_cell_with_a_volume_button() {
     let area = area(&["alice", "bob"]);
-    let mut ui = simulator(area.view());
+    let mut ui = simulator(area.view(&photon_iced::tile_chrome::Faces::default()));
     assert!(ui.find("bob").is_ok());
     assert!(ui.find("Volume").is_ok());
 }

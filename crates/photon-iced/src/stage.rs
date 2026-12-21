@@ -21,6 +21,7 @@ use crate::focusable_button::focusable_button;
 use crate::share_window::{self, BRING_BACK};
 use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
 use crate::tile::VideoTile;
+use crate::tile_chrome::Faces;
 use crate::tile_chrome::{TILE_HEIGHT, TileChrome, fallback_name};
 use crate::video::VideoFrames;
 use crate::windows::Windows;
@@ -331,12 +332,14 @@ pub fn speaker_slot(
 }
 
 impl Stage {
-    /// The stage for the call: the grid, or the focus with the rest in a strip.
+    /// The stage for the call: the grid, or the focus with the rest in a strip. An avatar card
+    /// shows its person's picture from `faces`.
     pub fn view<'a>(
         &'a self,
         people: &'a [ParticipantRow],
         frames: &'a VideoFrames,
         windows: &Windows,
+        faces: &Faces,
     ) -> Element<'a, StageMsg> {
         let slots = slots(people, frames.pictures().map(|(target, _)| target));
         if slots.is_empty() {
@@ -344,7 +347,8 @@ impl Stage {
         }
         let focus = self.shown_focus(&slots, people);
         let zoomable = self.zoomable(&slots, people);
-        let tile = |slot: &Slot| self.tile(slot, people, frames, windows, zoomable.as_ref());
+        let tile =
+            |slot: &Slot| self.tile(slot, people, frames, (windows, faces), zoomable.as_ref());
         if let Some(focus) = focus {
             let strip = column(slots.iter().filter(|slot| **slot != focus).map(tile))
                 .spacing(8)
@@ -368,7 +372,7 @@ impl Stage {
         slot: &Slot,
         people: &[ParticipantRow],
         frames: &'a VideoFrames,
-        windows: &Windows,
+        (windows, faces): (&Windows, &Faces),
         zoomable: Option<&FrameTarget>,
     ) -> Element<'a, StageMsg> {
         let tile = tile_vm(slot, people);
@@ -396,7 +400,7 @@ impl Stage {
             }),
             Slot::Person(_) => None,
         };
-        let face = TileChrome::of(&tile).into_view(self.look, picture);
+        let face = TileChrome::of(&tile).into_view(self.look, picture, faces.get(slot.user()));
         let mut cell = column![].spacing(4).width(Length::Fill);
         if let Slot::Video(target) = slot
             && target.track == VideoTrack::Screen

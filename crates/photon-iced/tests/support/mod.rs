@@ -75,6 +75,15 @@ fn call_spawn() -> CallSpawn {
 /// [`Message::PresenceRefreshed`] or [`Message::MembersPresenceRefreshed`] itself to refresh
 /// again.
 pub fn run(shell: &mut Shell<FakeCore>, task: Task<Message>) {
+    run_tasks(shell, task);
+    // The core's wake hook is not installed in a test; deliver its wake by hand, and run what
+    // it starts (such as a picture's load), as iced would.
+    let wake = shell.update(Message::CoreChanged);
+    run_tasks(shell, wake);
+}
+
+/// Run `task` and every task its messages start, with no wake after.
+fn run_tasks(shell: &mut Shell<FakeCore>, task: Task<Message>) {
     let runtime = tokio::runtime::Runtime::new().expect("a tokio runtime");
     let mut pending = vec![task];
     while let Some(task) = pending.pop() {
@@ -100,8 +109,6 @@ pub fn run(shell: &mut Shell<FakeCore>, task: Task<Message>) {
             }
         }
     }
-    // The core's wake hook is not installed in a test; deliver its wake by hand.
-    let _ = shell.update(Message::CoreChanged);
 }
 
 /// Send `message` and run whatever it starts.
