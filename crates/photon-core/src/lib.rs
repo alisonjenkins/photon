@@ -9,6 +9,7 @@ mod api;
 pub mod avatars;
 pub mod call;
 mod calls;
+pub mod camera_backgrounds;
 pub mod camera_effect;
 pub mod camera_upstream;
 pub mod client_port;
