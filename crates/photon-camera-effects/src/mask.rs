@@ -21,8 +21,18 @@ impl Mask {
     /// pixel: a mask that disagrees with its size cannot say where anything is.
     #[must_use]
     pub fn new(width: u32, height: u32, alpha: Vec<u8>) -> Option<Self> {
-        let width = usize::try_from(width).ok().filter(|&w| w > 0)?;
-        let height = usize::try_from(height).ok().filter(|&h| h > 0)?;
+        Self::from_parts(
+            usize::try_from(width).ok()?,
+            usize::try_from(height).ok()?,
+            alpha,
+        )
+    }
+
+    /// [`Mask::new`], for sizes already in pixels.
+    pub(crate) fn from_parts(width: usize, height: usize, alpha: Vec<u8>) -> Option<Self> {
+        if width == 0 || height == 0 {
+            return None;
+        }
         (width.checked_mul(height)? == alpha.len()).then_some(Self {
             width,
             height,
