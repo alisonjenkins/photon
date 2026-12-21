@@ -8,6 +8,13 @@ description = "The camera's background effects (spec 020): blur, remove and repl
 [dependencies]
 photon-types = { workspace = true }
 photon-api = { workspace = true }
+# Runs the vendored ONNX model: pure Rust, no `unsafe` of ours, builds for wasm too.
+# MIT/Apache-2.0.
+tract-onnx = "0.23.12"
+
+# tract draws random numbers through getrandom, which needs telling how in the browser.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [dev-dependencies]
 sha2 = "0.11"
