@@ -1,0 +1,12 @@
+//! The microphone's processing chain (spec 020): which stages run, in what order, on each
+//! frame the microphone sends, and the gate that decides when it is let through.
+//!
+//! The chain makes a stage only when it is turned on and drops it when it is turned off, so
+//! a stage that is off costs nothing. A stage that fails is left out for the rest of the
+//! chain's life and the audio goes on without it.
+
+mod chain;
+mod gate;
+
+pub use chain::{ChainReport, VoiceChain};
+pub use gate::Gate;
