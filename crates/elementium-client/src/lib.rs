@@ -155,6 +155,36 @@ pub(crate) const fn encryption_settings() -> EncryptionSettings {
     }
 }
 
+/// The most connections each of the SDK's four `SQLite` stores keeps open.
+///
+/// The SDK default is four per physical core (64 on a 16-core desktop), each with its own
+/// page cache, for each of the state, crypto, event cache and media stores. A client syncs
+/// from one task, so a few connections are enough.
+pub const STORE_CONNECTIONS: usize = 4;
+
+/// Each connection's page cache, in bytes: the SDK's low-memory setting (its default is
+/// 2 MB).
+pub const STORE_CACHE_BYTES: u32 = 500_000;
+
+/// How large each store's write-ahead journal may stay, in bytes: the SDK's low-memory
+/// setting (its default is 10 MB).
+pub const STORE_JOURNAL_BYTES: u32 = 2_000_000;
+
+/// How the `SQLite` stores at `store` open: encrypted under `passphrase`, with
+/// [`STORE_CONNECTIONS`] connections and [`STORE_CACHE_BYTES`] of cache each.
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub fn store_config(
+    store: impl AsRef<std::path::Path>,
+    passphrase: Option<&str>,
+) -> matrix_sdk::SqliteStoreConfig {
+    matrix_sdk::SqliteStoreConfig::new(store)
+        .pool_max_size(STORE_CONNECTIONS)
+        .cache_size(STORE_CACHE_BYTES)
+        .journal_size_limit(STORE_JOURNAL_BYTES)
+        .passphrase(passphrase)
+}
+
 /// [`build_client`] with the store encrypted under `passphrase`.
 #[cfg_attr(
     target_arch = "wasm32",
@@ -176,7 +206,10 @@ pub(crate) async fn build_client_with_passphrase(
         .with_encryption_settings(encryption_settings())
         .with_threading_support(threading_support());
     #[cfg(not(target_arch = "wasm32"))]
-    let builder = builder.sqlite_store(store, passphrase);
+    let builder = builder.sqlite_store_with_config_and_cache_path(
+        store_config(store, passphrase),
+        None::<&std::path::Path>,
+    );
     #[cfg(target_arch = "wasm32")]
     let builder = builder.indexeddb_store(store, passphrase);
     builder.build().await.map_err(|source| ClientError::Build {
@@ -188,6 +221,26 @@ pub(crate) async fn build_client_with_passphrase(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn stores_keep_a_few_small_connections_whatever_the_core_count() {
+        let config = format!("{:?}", store_config("/tmp/store", Some("secret")));
+
+        assert!(
+            config.contains(&format!("max_size: {STORE_CONNECTIONS}")),
+            "pool not capped: {config}"
+        );
+        assert!(
+            config.contains(&format!("cache_size: {STORE_CACHE_BYTES}")),
+            "cache not set: {config}"
+        );
+        assert!(
+            config.contains(&format!("journal_size_limit: {STORE_JOURNAL_BYTES}")),
+            "journal not set: {config}"
+        );
+        assert!(!config.contains("secret"), "the passphrase is printed");
+    }
 
     /// SC-004: with the SDK default a restored session never downloads the backup's room keys.
     /// The behaviour itself (all 20 events readable) is measured by `test-env/measure-us1.py`;
