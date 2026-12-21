@@ -9046,6 +9046,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "photon-camera-effects"
+version = "0.1.0"
+dependencies = [
+ "photon-api",
+ "photon-types",
+]
+
+[[package]]
 name = "photon-client"
 version = "0.1.0"
 dependencies = [
@@ -9306,6 +9314,7 @@ dependencies = [
  "photon-platform",
  "photon-screen",
  "photon-types",
+ "photon-voice",
  "photon-webrtc",
  "regex",
  "tempfile",
@@ -9395,6 +9404,7 @@ version = "0.1.0"
 dependencies = [
  "futures-channel",
  "futures-util",
+ "photon-api",
  "photon-browser",
  "photon-client",
  "photon-core",

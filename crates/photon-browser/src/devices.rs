@@ -69,16 +69,63 @@ const CAMERA_WIDTH: f64 = 1280.0;
 const CAMERA_HEIGHT: f64 = 720.0;
 const CAMERA_FRAME_RATE: f64 = 30.0;
 
-/// Ask for a microphone: `device_id`, or the browser default.
+/// The browser's own processing to ask for on a microphone (spec 020 T060).
+///
+/// Until Photon's own voice stages run in the browser (lane V7), the browser's are the only
+/// processing a browser call has, so these follow the voice choices: Music and teaching turns
+/// them all off, so an instrument is not cleaned away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MicProcessing {
+    pub echo_cancellation: bool,
+    pub noise_suppression: bool,
+    pub auto_gain_control: bool,
+    pub channels: MicChannels,
+}
+
+/// How many channels to ask a microphone for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MicChannels {
+    /// Whatever the browser opens, folded to mono later: a voice call.
+    Any,
+    /// Two if the microphone has them, for music sent in stereo.
+    Stereo,
+}
+
+impl Default for MicProcessing {
+    /// A voice call: all the browser's processing, in mono.
+    fn default() -> Self {
+        Self {
+            echo_cancellation: true,
+            noise_suppression: true,
+            auto_gain_control: true,
+            channels: MicChannels::Any,
+        }
+    }
+}
+
+/// Ask for a microphone, `device_id` or the browser default, processed as `processing` says.
 #[must_use]
-pub fn microphone_constraints(device_id: Option<&str>) -> StreamRequest {
+pub fn microphone_constraints(device_id: Option<&str>, processing: MicProcessing) -> StreamRequest {
     let mut entries = Vec::new();
     if let Some(device) = device_constraint(device_id) {
         entries.push(("deviceId", device));
     }
-    entries.push(("echoCancellation", Constraint::Bool(true)));
-    entries.push(("noiseSuppression", Constraint::Bool(true)));
-    entries.push(("autoGainControl", Constraint::Bool(true)));
+    entries.push((
+        "echoCancellation",
+        Constraint::Bool(processing.echo_cancellation),
+    ));
+    entries.push((
+        "noiseSuppression",
+        Constraint::Bool(processing.noise_suppression),
+    ));
+    entries.push((
+        "autoGainControl",
+        Constraint::Bool(processing.auto_gain_control),
+    ));
+    if processing.channels == MicChannels::Stereo {
+        // `ideal`, so a mono microphone still opens.
+        entries.push(("channelCount", Constraint::ideal(2.0)));
+    }
     StreamRequest {
         audio: Some(Constraint::Map(entries)),
         video: None,
@@ -212,8 +259,8 @@ mod browser {
     };
 
     use super::{
-        RawDeviceInfo, audio_caps, audio_error, camera_caps, camera_constraints, camera_error,
-        map_devices, microphone_constraints,
+        MicProcessing, RawDeviceInfo, audio_caps, audio_error, camera_caps, camera_constraints,
+        camera_error, map_devices, microphone_constraints,
     };
     use crate::browser_pump::{
         capture_handle, dom_error_parts, play_audio, pump_audio, pump_video, track_channels,
@@ -332,7 +379,8 @@ mod browser {
                 };
                 let devices =
                     media_devices().ok_or(AudioDeviceError::Unsupported { direction: "input" })?;
-                let request = microphone_constraints(device_id.as_deref());
+                let request =
+                    microphone_constraints(device_id.as_deref(), MicProcessing::default());
                 let stream = get_user_media(&devices, &request).await.map_err(failed)?;
                 let tracks: Vec<_> = stream
                     .get_audio_tracks()

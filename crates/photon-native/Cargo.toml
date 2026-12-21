@@ -15,6 +15,8 @@ otlp = ["dep:opentelemetry", "dep:opentelemetry_sdk", "dep:opentelemetry-otlp", 
 
 [dependencies]
 photon-core = { workspace = true }
+# The microphone's processing stages (spec 020 V2).
+photon-voice = { workspace = true }
 # The preview a pasted picture carries is the contract's `Picture` (clipboard.rs).
 photon-api = { workspace = true }
 # Encodes clipboard pixels as the PNG to upload, and shrinks the preview (clipboard.rs).

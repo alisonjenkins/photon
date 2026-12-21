@@ -7,6 +7,8 @@ description = "The browser back-end every Photon GUI wires the same way (spec 01
 
 # Everything here runs in the browser only; on other targets the crate is empty.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# The voice choices, read to ask the browser for its microphone processing.
+photon-api = { workspace = true }
 photon-core = { workspace = true }
 # The share controls the browser's calls use, shared with the desktop's.
 photon-native = { workspace = true }

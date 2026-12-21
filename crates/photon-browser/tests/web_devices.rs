@@ -7,8 +7,8 @@ use photon_platform::{AudioDeviceError, AudioDevicesCaps, CameraCaps, CameraErro
 use photon_types::MediaDeviceKind;
 use photon_browser::constraints::Constraint;
 use photon_browser::devices::{
-    RawDeviceInfo, audio_caps, audio_error, camera_caps, camera_constraints, camera_error,
-    map_devices, microphone_constraints,
+    MicChannels, MicProcessing, RawDeviceInfo, audio_caps, audio_error, camera_caps,
+    camera_constraints, camera_error, map_devices, microphone_constraints,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -83,7 +83,7 @@ fn unknown_device_kinds_are_ignored() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn microphone_request_pins_the_device_and_asks_for_no_video() {
-    let request = microphone_constraints(Some("m2"));
+    let request = microphone_constraints(Some("m2"), MicProcessing::default());
     assert!(request.video.is_none());
     let audio = request.audio.unwrap();
     let device = audio.get("deviceId").unwrap();
@@ -96,11 +96,42 @@ fn microphone_request_pins_the_device_and_asks_for_no_video() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn microphone_request_asks_the_browser_for_only_the_processing_chosen() {
+    let voice = microphone_constraints(None, MicProcessing::default())
+        .audio
+        .unwrap();
+    assert!(
+        voice.get("channelCount").is_none(),
+        "a voice call stays mono"
+    );
+
+    let music = MicProcessing {
+        echo_cancellation: true,
+        noise_suppression: false,
+        auto_gain_control: false,
+        channels: MicChannels::Stereo,
+    };
+    let audio = microphone_constraints(None, music).audio.unwrap();
+    assert_eq!(audio.get("echoCancellation"), Some(&Constraint::Bool(true)));
+    assert_eq!(
+        audio.get("noiseSuppression"),
+        Some(&Constraint::Bool(false))
+    );
+    assert_eq!(audio.get("autoGainControl"), Some(&Constraint::Bool(false)));
+    assert_eq!(audio.get("channelCount"), Some(&Constraint::ideal(2.0)));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn microphone_request_without_a_device_leaves_the_choice_to_the_browser() {
-    let audio = microphone_constraints(None).audio.unwrap();
+    let audio = microphone_constraints(None, MicProcessing::default())
+        .audio
+        .unwrap();
     assert!(audio.get("deviceId").is_none());
     // An id the browser reported empty (before permission) is not a device either.
-    let audio = microphone_constraints(Some("")).audio.unwrap();
+    let audio = microphone_constraints(Some(""), MicProcessing::default())
+        .audio
+        .unwrap();
     assert!(audio.get("deviceId").is_none());
 }
 

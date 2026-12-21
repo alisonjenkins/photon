@@ -1084,6 +1084,7 @@ fn build_output_stream(
     // tracks' frames (which must be summed) -- see `mix_tracks_into`.
     let mut tracks: TrackQueues = TrackQueues::new();
     let jitter = JitterConfig::for_stream(config.sample_rate, config.channels);
+    let (rate, channels) = (config.sample_rate, config.channels);
 
     let stream = device
         .build_output_stream(
@@ -1099,6 +1100,7 @@ fn build_output_stream(
                     track.push(frame.data, &jitter);
                 }
                 mix_tracks_into(output, &mut tracks, &jitter);
+                crate::playback_tap::offer(output, rate, channels);
             },
             err_fn,
             None,

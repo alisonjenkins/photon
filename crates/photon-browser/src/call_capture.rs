@@ -134,6 +134,7 @@ pub use browser::CallCapture;
 mod browser {
     #![allow(clippy::future_not_send)]
 
+    use std::cell::Cell;
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -152,8 +153,8 @@ mod browser {
     use crate::call_media::TrackProvider;
     use crate::constraints::StreamRequest;
     use crate::devices::{
-        WebAudioDevices, WebCamera, audio_error, camera_constraints, camera_error, get_user_media,
-        media_devices, microphone_constraints,
+        MicProcessing, WebAudioDevices, WebCamera, audio_error, camera_constraints, camera_error,
+        get_user_media, media_devices, microphone_constraints,
     };
 
     type Store = Rc<Tracks>;
@@ -207,6 +208,8 @@ mod browser {
         store: Store,
         audio: WebAudioDevices,
         camera: WebCamera,
+        /// The browser's processing each microphone opened from now on asks for.
+        microphone: Rc<Cell<MicProcessing>>,
     }
 
     impl std::fmt::Debug for CallCapture {
@@ -216,6 +219,11 @@ mod browser {
     }
 
     impl CallCapture {
+        /// Ask for `processing` on every microphone opened from now on (spec 020 T060).
+        pub fn set_microphone_processing(&self, processing: MicProcessing) {
+            self.microphone.set(processing);
+        }
+
         /// Opens the default microphone and camera before join, so the join can publish them.
         /// One prompt for both; if that fails (no camera, say), each is asked for alone, so one
         /// missing device does not cost the other. A device that will not open is logged and
@@ -226,7 +234,7 @@ mod browser {
                 return;
             };
             let both = StreamRequest {
-                audio: microphone_constraints(None).audio,
+                audio: microphone_constraints(None, self.microphone.get()).audio,
                 video: camera_constraints(None).video,
             };
             if let Ok(stream) = get_user_media(&devices, &both).await {
@@ -235,7 +243,10 @@ mod browser {
                 return;
             }
             for (kind, request) in [
-                (TrackKind::Microphone, microphone_constraints(None)),
+                (
+                    TrackKind::Microphone,
+                    microphone_constraints(None, self.microphone.get()),
+                ),
                 (TrackKind::Camera, camera_constraints(None)),
             ] {
                 match get_user_media(&devices, &request).await {
@@ -343,7 +354,7 @@ mod browser {
             _sink: AudioFrameSink,
         ) -> BoxFuture<'_, Result<CaptureHandle, AudioDeviceError>> {
             Box::pin(async move {
-                let request = microphone_constraints(device_id.as_deref());
+                let request = microphone_constraints(device_id.as_deref(), self.microphone.get());
                 self.capture(TrackKind::Microphone, device_id.as_deref(), request, None)
                     .await
                     .map_err(|error| {
