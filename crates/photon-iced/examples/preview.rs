@@ -1,0 +1,400 @@
+//! A preview of the iced GUI on made-up data, for screenshots of the look (spec 017, T094).
+//!
+//! Signs in to the in-memory homeserver, which holds the same rooms, messages and people as
+//! Bevy's `preview_chat`, and opens General. `PREVIEW_MANY_ROOMS=1` adds more rooms than the
+//! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
+//!
+//! `cargo run -p photon-iced --features fake --example preview`
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use elementium_client::fake::FakeClient;
+use elementium_client::{
+    Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, QuotedEvent, Reaction,
+    ReplyQuote, RoomMember, RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
+};
+use iced::Task;
+use photon_api::RoomId;
+use photon_core::{Core, FakePort};
+use photon_iced::shell::{Message, Shell};
+use photon_iced::sign_in::Field;
+
+const USER: &str = "@preview:example.org";
+const PASSWORD: &str = "preview";
+
+/// A minute apart, from a fixed start, so the preview looks the same every run.
+const START_MS: u64 = 1_700_000_000_000;
+const MINUTE_MS: u64 = 60_000;
+
+fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
+    RoomSummary {
+        powers: elementium_client::RoomPowers::default(),
+        call: Vec::new(),
+        avatar: None,
+        room_id: id.to_owned(),
+        display_name: name.to_owned(),
+        encrypted: true,
+        unread: UnreadCounts {
+            messages: 0,
+            notifications: unread,
+            highlights: 0,
+        },
+        membership: Membership::Joined,
+        kind: elementium_client::RoomKind::Room,
+    }
+}
+
+fn with_kind(summary: RoomSummary, kind: elementium_client::RoomKind) -> RoomSummary {
+    RoomSummary { kind, ..summary }
+}
+
+/// The pictures some preview rooms carry, as `(mxc, base colour)`.
+const AVATARS: [(&str, [u8; 3]); 3] = [
+    ("mxc://example.org/space-avatar", [120, 90, 255]),
+    ("mxc://example.org/design-avatar", [255, 140, 60]),
+    ("mxc://example.org/sam-avatar", [40, 190, 150]),
+];
+
+fn with_avatar(summary: RoomSummary, mxc: &str) -> RoomSummary {
+    RoomSummary {
+        avatar: Some(elementium_client::Media::plain(mxc)),
+        ..summary
+    }
+}
+
+/// A square picture of soft rings in `colour`, so a picture is easy to tell from an initial.
+fn avatar_bytes(colour: [u8; 3]) -> Vec<u8> {
+    let image = image::RgbaImage::from_fn(128, 128, |x, y| {
+        let (dx, dy) = (x.abs_diff(64), y.abs_diff(64));
+        let ring = (dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)) / 96) % 2;
+        let [r, g, b] = colour.map(|c| {
+            if ring == 0 {
+                c
+            } else {
+                (c / 2).saturating_add(40)
+            }
+        });
+        image::Rgba([r, g, b, 255])
+    });
+    let mut bytes = Vec::new();
+    if let Err(error) = image.write_to(
+        &mut std::io::Cursor::new(&mut bytes),
+        image::ImageFormat::Png,
+    ) {
+        tracing::warn!(%error, "preview avatar not encoded");
+    }
+    bytes
+}
+
+/// The space the preview opens on: it holds the first three rooms.
+const SPACE: &str = "!photon:example.org";
+
+fn message(index: u64, from: &str, body: &str) -> TimelineItem {
+    TimelineItem {
+        id: index.to_string(),
+        body: ItemBody::Event(Box::new(EventItem {
+            event_ref: EventRef::Remote {
+                event_id: format!("$preview{index}"),
+            },
+            sender: Sender {
+                // Grace has a picture; the others keep their initials.
+                avatar: (from == "Grace").then(|| elementium_client::Media::plain(AVATARS[2].0)),
+                user_id: format!("@{}:example.org", from.to_lowercase()),
+                display_name: Some(from.to_owned()),
+            },
+            timestamp_ms: START_MS.saturating_add(index.saturating_mul(MINUTE_MS)),
+            content: ItemContent::Text {
+                body: body.to_owned(),
+            },
+            decryption: Decryption::Plain,
+            send_state: Some(SendState::Sent),
+            thread_root: None,
+            thread_replies: 0,
+            in_reply_to: None,
+            reactions: Vec::new(),
+            edited: false,
+            highlighted: false,
+            mentions: Vec::new(),
+        })),
+    }
+}
+
+/// The message that starts the room's thread, and its replies.
+const THREAD_ROOT: u64 = 5;
+const THREAD_REPLIES: [(&str, &str); 2] = [
+    ("Linus", "I can do three, I'll bring the headset."),
+    ("Ada", "Three works. I'll share my screen."),
+];
+
+/// A reply in the room, and the message it answers.
+const REPLY: u64 = 7;
+const REPLIED_TO: u64 = 4;
+
+/// The message that carries reactions, one of them this account's.
+const REACTED: u64 = 4;
+
+/// A message shown as edited.
+const EDITED: u64 = 6;
+
+fn reactions() -> Vec<Reaction> {
+    [
+        ("🎉", 3, true),
+        ("👍", 2, false),
+        ("😂", 1, false),
+        ("❤️", 1, false),
+    ]
+    .into_iter()
+    .map(|(key, count, mine)| Reaction {
+        key: key.to_owned(),
+        count,
+        mine,
+    })
+    .collect()
+}
+
+fn quote_of(index: u64) -> ReplyQuote {
+    let quoted = conversation_line(index);
+    ReplyQuote {
+        event_id: format!("$preview{index}"),
+        quoted: quoted.map(|(from, body)| QuotedEvent {
+            sender: Sender {
+                avatar: None,
+                user_id: format!("@{}:example.org", from.to_lowercase()),
+                display_name: Some(from.to_owned()),
+            },
+            content: ItemContent::Text {
+                body: body.to_owned(),
+            },
+        }),
+    }
+}
+
+/// Who said the room's message at `index`, and what.
+fn conversation_line(index: u64) -> Option<(&'static str, &'static str)> {
+    (index == REPLIED_TO).then_some((
+        "Linus",
+        "Screen sharing with audio worked first time for me, which is a pleasant surprise \
+         after last week.",
+    ))
+}
+
+fn in_thread(mut item: TimelineItem) -> TimelineItem {
+    if let ItemBody::Event(event) = &mut item.body {
+        event.thread_root = Some(format!("$preview{THREAD_ROOT}"));
+    }
+    item
+}
+
+fn conversation() -> Vec<TimelineItem> {
+    let day = TimelineItem {
+        id: "day".to_owned(),
+        body: ItemBody::DateDivider {
+            timestamp_ms: START_MS,
+        },
+    };
+    let messages = [
+        ("Ada", "Morning! Is the new build up yet?"),
+        ("Grace", "Yes, it went out an hour ago."),
+        ("Ada", "Nice. The panels look much better with the glass."),
+        (
+            "Linus",
+            "Screen sharing with audio worked first time for me, which is a pleasant surprise \
+             after last week.",
+        ),
+        ("Grace", "Shall we try a call later?"),
+        ("Ada", "Sounds good, after lunch."),
+        ("Grace", "Same here, mine came through clean."),
+    ]
+    .into_iter()
+    .zip(1_u64..)
+    .map(|((from, body), index)| {
+        let mut item = message(index, from, body);
+        if let ItemBody::Event(event) = &mut item.body {
+            if index == THREAD_ROOT {
+                event.thread_replies = u32::try_from(THREAD_REPLIES.len()).unwrap_or(u32::MAX);
+            }
+            if index == REPLY {
+                event.in_reply_to = Some(quote_of(REPLIED_TO));
+            }
+            if index == REACTED {
+                event.reactions = reactions();
+            }
+            event.edited = index == EDITED;
+        }
+        item
+    });
+    let replies = THREAD_REPLIES
+        .into_iter()
+        .zip(20_u64..)
+        .map(|((from, body), index)| in_thread(message(index, from, body)));
+    std::iter::once(day)
+        .chain(messages)
+        .chain(replies)
+        .collect()
+}
+
+
+/// The extra rooms `PREVIEW_MANY_ROOMS` puts in the space, more than the list has room for.
+const MANY_ROOMS: [&str; 10] = [
+    "Gaming",
+    "Art",
+    "Hermes",
+    "Music",
+    "Videos",
+    "Food",
+    "Watching Stuff",
+    "Funny",
+    "Advocacy",
+    "Last room",
+];
+
+fn many_room_id(name: &str) -> String {
+    format!("!{}:example.org", name.to_lowercase().replace(' ', "-"))
+}
+
+fn client() -> FakeClient {
+    let many = std::env::var_os("PREVIEW_MANY_ROOMS").is_some();
+    let extra: &[&str] = if many { &MANY_ROOMS } else { &[] };
+    let mut children = vec![
+        "!general:example.org".to_owned(),
+        "!design:example.org".to_owned(),
+        "!releases:example.org".to_owned(),
+        "!calls:example.org".to_owned(),
+    ];
+    children.extend(extra.iter().map(|name| many_room_id(name)));
+    let client = extra.iter().fold(FakeClient::new(), |client, name| {
+        client.with_room(room(&many_room_id(name), name, 0), vec![])
+    });
+    client
+        .with_account(USER, PASSWORD)
+        .with_room(room("!general:example.org", "General", 0), conversation())
+        .with_members("!general:example.org", general_members())
+        .with_profile("@ada:example.org", ada_profile())
+        .with_room(
+            with_avatar(room("!design:example.org", "Design", 4), AVATARS[1].0),
+            vec![],
+        )
+        .with_room(room("!releases:example.org", "Releases", 0), vec![])
+        .with_room(room("!random:example.org", "Random", 12), vec![])
+        .with_room(
+            RoomSummary {
+                call: vec![
+                    elementium_client::CallMember {
+                        user_id: "@grace:example.org".to_owned(),
+                        display_name: Some("Grace".to_owned()),
+                        avatar: Some(elementium_client::Media::plain(AVATARS[2].0)),
+                    },
+                    elementium_client::CallMember {
+                        user_id: "@linus:example.org".to_owned(),
+                        display_name: Some("Linus".to_owned()),
+                        avatar: None,
+                    },
+                ],
+                ..room("!calls:example.org", "Call testing", 0)
+            },
+            vec![],
+        )
+        .with_room(
+            with_kind(
+                with_avatar(room(SPACE, "Photon", 0), AVATARS[0].0),
+                elementium_client::RoomKind::Space { children },
+            ),
+            vec![],
+        )
+        .with_room(
+            with_kind(
+                with_avatar(room("!sam:example.org", "Sam", 2), AVATARS[2].0),
+                elementium_client::RoomKind::Direct,
+            ),
+            vec![],
+        )
+        .with_room(
+            with_kind(
+                room("!robin:example.org", "Robin", 0),
+                elementium_client::RoomKind::Direct,
+            ),
+            vec![],
+        )
+}
+
+/// What Ada's profile holds, so `PREVIEW_PROFILE` shows every field the card draws.
+fn ada_profile() -> serde_json::Map<String, serde_json::Value> {
+    [
+        ("displayname", serde_json::json!("Ada")),
+        (
+            "org.matrix.msc4426.status",
+            serde_json::json!({ "emoji": "🎧", "text": "listening" }),
+        ),
+        (
+            "com.alisonjenkins.photon.about",
+            serde_json::json!("Writes the release notes. Ask me about the build."),
+        ),
+        ("m.tz", serde_json::json!("Europe/London")),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_owned(), value))
+    .collect()
+}
+
+/// Who is in General, for the `@` mention list.
+fn general_members() -> Vec<RoomMember> {
+    [
+        (USER, Some("Preview")),
+        ("@ada:example.org", Some("Ada")),
+        ("@grace:example.org", Some("Grace")),
+        ("@linus:example.org", Some("Linus")),
+        ("@robin:example.org", Some("Robin")),
+        ("@alexandra:example.org", Some("Alexandra Hale")),
+        ("@quiet:example.org", None),
+    ]
+    .into_iter()
+    .map(|(user_id, name)| RoomMember {
+        power_level: 0,
+        user_id: user_id.to_owned(),
+        display_name: name.map(ToOwned::to_owned),
+        // Grace has a picture, as in the timeline; the others keep their initials.
+        avatar: (user_id == "@grace:example.org").then(|| AVATARS[2].0.to_owned()),
+    })
+    .collect()
+}
+
+fn main() -> iced::Result {
+    let client = client();
+    for (mxc, colour) in AVATARS {
+        client.set_media(mxc, avatar_bytes(colour));
+    }
+    let (core, signed_out) = Core::new(FakePort::new(client));
+    let core = Arc::new(core);
+    let signed_out = photon_iced::shell::Handoff::new(signed_out);
+    let room = std::env::var("PREVIEW_ROOM").unwrap_or_else(|_| "!general:example.org".to_owned());
+    iced::daemon(
+        move || {
+            let session = signed_out.take();
+            let mut shell = session.map_or_else(
+                || Shell::without_session(Arc::clone(&core)),
+                |session| Shell::new(Arc::clone(&core), session),
+            );
+            let open = shell.open_main();
+            let room = RoomId::new(room.as_str());
+            let sign_in = Task::batch([
+                Task::done(Message::SignIn(Field::Homeserver, "example.org".to_owned())),
+                Task::done(Message::SignIn(Field::Username, USER.to_owned())),
+                Task::done(Message::SignIn(Field::Password, PASSWORD.to_owned())),
+            ])
+            .chain(Task::done(Message::SubmitSignIn))
+            .chain(Task::perform(
+                tokio::time::sleep(Duration::from_secs(2)),
+                move |()| Message::OpenRoom(room),
+            ));
+            (shell, Task::batch([open, sign_in]))
+        },
+        Shell::update,
+        Shell::view_of,
+    )
+    .title(Shell::title)
+    .theme(photon_iced::look::theme())
+    .style(|_, theme| photon_iced::look::window(theme))
+    .subscription(Shell::subscription)
+    .run()
+}

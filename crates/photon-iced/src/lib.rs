@@ -4,6 +4,7 @@
 
 pub mod alerts;
 pub mod attach;
+pub mod backdrop;
 pub mod banner;
 pub mod call;
 pub mod call_bar;
@@ -24,6 +25,7 @@ pub mod inert;
 pub mod invite;
 pub mod launch;
 pub mod layout;
+pub mod look;
 pub mod media;
 #[cfg(all(feature = "bin", not(target_arch = "wasm32")))]
 pub mod logging;

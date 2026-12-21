@@ -7,65 +7,59 @@
 use bevy::prelude::*;
 use bevy::text::FontWeight;
 pub use photon_api::rooms::badge_text;
+pub use photon_api::style::initial;
+use photon_api::style as tokens;
+use photon_api::style::Rgba;
+
+/// A shared design token as a Bevy colour.
+#[must_use]
+pub const fn token(rgba: Rgba) -> Color {
+    Color::srgba(rgba.r, rgba.g, rgba.b, rgba.a)
+}
 
 /// Main text.
-pub const TEXT: Color = Color::srgb(0.906, 0.922, 0.953);
+pub const TEXT: Color = token(tokens::TEXT);
 /// Secondary text: room names that have nothing new, labels.
-pub const TEXT_2: Color = Color::srgb(0.604, 0.639, 0.710);
+pub const TEXT_2: Color = token(tokens::TEXT_2);
 /// Quietest text: section headings, times, hints.
-pub const TEXT_3: Color = Color::srgb(0.420, 0.451, 0.522);
+pub const TEXT_3: Color = token(tokens::TEXT_3);
 /// A hairline between areas of one card.
-pub const LINE: Color = Color::srgba(1.0, 1.0, 1.0, 0.07);
+pub const LINE: Color = token(tokens::LINE);
 /// A card's or a field's edge.
-pub const LINE_2: Color = Color::srgba(1.0, 1.0, 1.0, 0.12);
+pub const LINE_2: Color = token(tokens::LINE_2);
 /// The accent, a soft blue, and the violet its gradient runs to.
-pub const ACCENT: Color = Color::srgb(0.416, 0.659, 1.0);
-pub const ACCENT_2: Color = Color::srgb(0.541, 0.490, 1.0);
+pub const ACCENT: Color = token(tokens::ACCENT);
+pub const ACCENT_2: Color = token(tokens::ACCENT_2);
 /// Something live, such as a call going on.
-pub const LIVE: Color = Color::srgb(0.239, 0.863, 0.592);
+pub const LIVE: Color = token(tokens::LIVE);
 /// A row under the pointer.
-pub const HOVER: Color = Color::srgba(1.0, 1.0, 1.0, 0.05);
+pub const HOVER: Color = token(tokens::HOVER);
 
 /// A field's fill: a faint frost on the card.
-pub const FIELD_BACKGROUND: Color = Color::srgba(1.0, 1.0, 1.0, 0.045);
+pub const FIELD_BACKGROUND: Color = token(tokens::FIELD_BACKGROUND);
 /// The frosted card; the backdrop shows through it.
-pub const CARD_BACKGROUND: Color = Color::srgba(0.063, 0.078, 0.125, 0.78);
+pub const CARD_BACKGROUND: Color = token(tokens::CARD_BACKGROUND);
 /// A card's edge.
 pub const EDGE_COLOR: Color = LINE_2;
 /// A primary button: deep enough for white text on it.
-pub const PRIMARY_BUTTON: Color = Color::srgb(0.25, 0.47, 0.95);
-pub const SECONDARY_BUTTON: Color = Color::srgba(1.0, 1.0, 1.0, 0.06);
+pub const PRIMARY_BUTTON: Color = token(tokens::PRIMARY_BUTTON);
+pub const SECONDARY_BUTTON: Color = token(tokens::SECONDARY_BUTTON);
 /// A selected row: the accent, faint.
-pub const SELECTED_ROW: Color = Color::srgba(0.416, 0.659, 1.0, 0.14);
+pub const SELECTED_ROW: Color = token(tokens::SELECTED_ROW);
 /// A selected row's edge: the accent, a little stronger.
-pub const SELECTED_GLOW: Color = Color::srgba(0.416, 0.659, 1.0, 0.22);
+pub const SELECTED_GLOW: Color = token(tokens::SELECTED_GLOW);
 /// Quieter text: labels, times, notices.
 pub const MUTED_TEXT: Color = TEXT_2;
 /// An unread count's pill.
-pub const BADGE: Color = Color::srgba(1.0, 1.0, 1.0, 0.14);
+pub const BADGE: Color = token(tokens::BADGE);
 /// An unread count that mentions the user.
-pub const MENTION_BADGE: Color = Color::srgb(1.0, 0.361, 0.541);
+pub const MENTION_BADGE: Color = token(tokens::MENTION_BADGE);
 
 /// The type scale, in pixels, with each panel drawn a pixel for a window pixel.
-pub mod size {
-    /// Section headings, badges.
-    pub const CAPTION: f32 = 10.5;
-    /// Times, hints, secondary lines.
-    pub const SMALL: f32 = 12.0;
-    /// Rows and controls.
-    pub const BODY: f32 = 13.5;
-    /// Message text, a touch larger to read at length.
-    pub const MESSAGE: f32 = 14.0;
-    /// A panel's heading.
-    pub const TITLE: f32 = 15.0;
-}
+pub use photon_api::style::size;
 
 /// Corner radii, in pixels.
-pub mod radius {
-    pub const CARD: f32 = 12.0;
-    pub const CONTROL: f32 = 8.0;
-    pub const ROW: f32 = 6.0;
-}
+pub use photon_api::style::radius;
 
 /// The UI's sans-serif face at `size` pixels and `weight`.
 #[must_use]
@@ -86,16 +80,6 @@ pub fn accent_gradient() -> BackgroundGradient {
         ColorStop::auto(ACCENT_2),
     ]))
 }
-
-/// Avatar fills, picked by a stable hash so a room or person keeps its colour.
-const AVATAR_COLORS: [Color; 6] = [
-    Color::srgb(0.25, 0.47, 0.95),
-    Color::srgb(0.13, 0.66, 0.72),
-    Color::srgb(0.55, 0.36, 0.92),
-    Color::srgb(0.86, 0.42, 0.33),
-    Color::srgb(0.27, 0.65, 0.42),
-    Color::srgb(0.82, 0.58, 0.18),
-];
 
 /// Round a card's corners and edge it, for a root node filling a glass panel.
 ///
@@ -133,24 +117,7 @@ pub fn rounded(node: Node, radius: f32) -> (Node, BorderColor) {
 /// The avatar fill for a room or user id. The same id always gets the same colour.
 #[must_use]
 pub fn avatar_color(id: &str) -> Color {
-    // FNV-1a: tiny, stable across runs and platforms, unlike the std hasher.
-    let hash = id.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
-        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
-    });
-    let index = usize::try_from(hash)
-        .unwrap_or_default()
-        .checked_rem(AVATAR_COLORS.len())
-        .unwrap_or_default();
-    AVATAR_COLORS.get(index).copied().unwrap_or(PRIMARY_BUTTON)
-}
-
-/// The letter on an avatar: the name's first letter or digit, upper case, skipping the `#`
-/// or `@` that room aliases and user ids start with. `?` when there is none.
-#[must_use]
-pub fn initial(name: &str) -> String {
-    name.chars()
-        .find(|c| c.is_alphanumeric())
-        .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect())
+    token(tokens::avatar_color(id))
 }
 
 #[cfg(test)]
@@ -158,26 +125,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_id_keeps_its_avatar_colour_and_ids_spread_over_the_palette() {
-        assert_eq!(
-            avatar_color("!a:example.org"),
-            avatar_color("!a:example.org")
-        );
-        let used: std::collections::HashSet<_> = (0..60)
-            .map(|n| format!("!room{n}:example.org"))
-            .map(|id| AVATAR_COLORS.iter().position(|c| *c == avatar_color(&id)))
-            .collect();
-        assert_eq!(used.len(), AVATAR_COLORS.len(), "{used:?}");
-    }
-
-    #[test]
-    fn the_initial_is_the_first_letter_upper_cased() {
-        assert_eq!(initial("general"), "G");
-        assert_eq!(initial("#releases:example.org"), "R");
-        assert_eq!(initial("@ada:example.org"), "A");
-        assert_eq!(initial("7 wonders"), "7");
-        assert_eq!(initial("élan"), "É");
-        assert_eq!(initial("  #"), "?");
+    fn colours_come_from_the_shared_tokens() {
+        assert_eq!(TEXT, Color::srgba(tokens::TEXT.r, tokens::TEXT.g, tokens::TEXT.b, 1.0));
+        assert_eq!(avatar_color("!a:example.org"), token(tokens::avatar_color("!a:example.org")));
     }
 
     #[test]

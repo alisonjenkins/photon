@@ -18,7 +18,6 @@ use iced::Subscription;
 use iced::Task;
 use iced::Widget as _;
 use iced::time::Instant;
-use iced::widget::column;
 use iced::widget::text;
 use iced::window;
 use photon_api::DraftId;
@@ -72,9 +71,11 @@ use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
 use crate::image_viewer::ViewerMsg;
 use crate::image_viewer::viewer_key;
+use crate::look;
 use crate::media::FilesMsg;
 use crate::mentions::MentionMsg;
 use crate::panels;
+use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::profile::ProfileMsg;
 use crate::settings::SettingsMsg;
@@ -1601,7 +1602,13 @@ impl<C: PhotonCore> Shell<C> {
 
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
-        let mut lines = column![text("Photon").size(24)].spacing(8).padding(16);
+        let mut lines = iced::widget::Column::<Element<'_, Message>>::new()
+            .spacing(GAP)
+            .padding(GAP);
+        // Signed in, the islands need no heading: the window's title names the app.
+        if !matches!(self.session, Held::SignedIn(_)) {
+            lines = lines.push(text("Photon").size(look::size::DISPLAY).color(look::TEXT).boxed());
+        }
         if let Some(notice) = self.notice {
             lines = lines.push(text(notice).boxed());
         }
@@ -1610,13 +1617,13 @@ impl<C: PhotonCore> Shell<C> {
         }
         // Until the gate opens, the prompt is the whole window.
         if self.guarded.is_some() {
-            return lines.push(self.gate.view()).boxed();
+            return on_sky(lines.push(self.gate.view()).boxed());
         }
         lines = lines.push(self.gui.view());
         for area in self.gui.unbuilt() {
             lines = lines.push(text(format!("{area}: {}", NotYetBuilt::WHY)).boxed());
         }
-        lines.boxed()
+        on_sky(lines.boxed())
     }
 
     /// A message each time the core asks the UI to wake, and one for each Tab press. The room list and timeline need no
@@ -1666,6 +1673,11 @@ impl<C: PhotonCore> Shell<C> {
             self.core.pump();
         }
     }
+}
+
+/// `content` over the night sky.
+fn on_sky(content: Element<'_, Message>) -> Element<'_, Message> {
+    iced::widget::stack![crate::backdrop::sky(), content].boxed()
 }
 
 /// A gate step's result as a message.

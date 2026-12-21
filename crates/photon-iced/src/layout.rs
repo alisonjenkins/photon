@@ -9,6 +9,8 @@ use iced::widget::{Row, Space, column, container, mouse_area, opaque, row, stack
 use iced::{Element, Fill, FillPortion};
 
 use crate::focusable_button::focusable_button;
+use crate::look;
+use crate::look::space;
 use crate::panels::{Divider, GAP, PanelMsg, Placed, Rooms, Stage, toggle_label};
 use crate::shell::Message;
 
@@ -42,7 +44,11 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     .boxed();
     // The spaces rail goes with the room list, as in Bevy: hidden, above or in the drawer
     // together.
-    let rooms: Element<'_, Message> = row![areas.rail, areas.rooms].spacing(8).width(Fill).boxed();
+    // The rail floats on the sky; the room list sits on its own island.
+    let rooms: Element<'_, Message> = row![areas.rail, island(areas.rooms)]
+        .spacing(GAP)
+        .width(Fill)
+        .boxed();
     // Out of a call the call area (its status line and the join button) sits under the
     // composer; while one is held it is the stage, placed beside or above the chat.
     let (stage, foot) = if placed.stage.is_some() {
@@ -50,16 +56,19 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     } else {
         (None, Some(areas.stage))
     };
-    let stage = || or_space(stage);
+    let stage = || island(or_space(stage));
     // The button heads the chat, as Bevy's header button does; while the drawer covers the
     // chat it heads the drawer instead, so it is never under it.
     let (chat, rooms): (Element<'_, Message>, Option<Element<'_, Message>>) = match placed.rooms {
         Rooms::Drawer => {
-            let chat = column![areas.timeline, areas.composer]
-                .extend(foot)
-                .spacing(8)
-                .width(Fill)
-                .height(Fill);
+            let chat = island(
+                column![areas.timeline, areas.composer]
+                    .extend(foot)
+                    .spacing(8)
+                    .width(Fill)
+                    .height(Fill)
+                    .boxed(),
+            );
             let over = column![toggle, rooms].spacing(8);
             (stack![chat, drawer(over.boxed())].boxed(), None)
         }
@@ -110,7 +119,7 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         }
     };
     column![areas.banner, areas.sign_in, body, areas.settings]
-        .spacing(8)
+        .spacing(GAP)
         .boxed()
 }
 
@@ -125,11 +134,23 @@ fn chat_column<'a>(
     parts: [Element<'a, Message>; 3],
     foot: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    iced::widget::Column::with_children(parts)
-        .extend(foot)
-        .spacing(8)
+    island(
+        iced::widget::Column::with_children(parts)
+            .extend(foot)
+            .spacing(8)
+            .width(Fill)
+            .height(Fill)
+            .boxed(),
+    )
+}
+
+/// `content` on a floating island: the frosted card each column sits on.
+fn island(content: Element<'_, Message>) -> Element<'_, Message> {
+    container(content)
+        .padding(space::CARD_PADDING)
         .width(Fill)
         .height(Fill)
+        .style(look::island)
         .boxed()
 }
 
@@ -139,8 +160,8 @@ fn drawer(rooms: Element<'_, Message>) -> Element<'_, Message> {
         container(rooms)
             .width(Fill)
             .height(Fill)
-            .padding(8)
-            .style(container::bordered_box),
+            .padding(space::CARD_PADDING)
+            .style(look::raised),
     )
     .boxed()
 }
