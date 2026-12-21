@@ -145,7 +145,13 @@ impl SettingsArea {
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         if !self.open {
-            return focusable_button(text("Settings"), settings(SettingsMsg::Toggle)).boxed();
+            return focusable_button(
+                text("Settings").size(crate::look::size::SMALL),
+                settings(SettingsMsg::Toggle),
+            )
+            .padding([4, 10])
+            .style(crate::look::secondary)
+            .boxed();
         }
         let shown = self.shown_page();
         let tabs = self

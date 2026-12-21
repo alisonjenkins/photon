@@ -32,6 +32,23 @@ impl BannerArea {
     pub fn view(&self) -> Element<'_, Message> {
         self.line
             .as_deref()
-            .map_or_else(|| Space::new().boxed(), |line| text(line).boxed())
+            .map_or_else(
+                || Space::new().boxed(),
+                |line| {
+                    iced::widget::container(text(line).size(crate::look::size::SMALL))
+                        .padding([6, 12])
+                        .width(iced::Fill)
+                        .style(|_| iced::widget::container::Style {
+                            text_color: Some(crate::look::TEXT),
+                            background: Some(iced::Background::Color(iced::Color {
+                                a: 0.22,
+                                ..crate::look::DANGER
+                            })),
+                            border: iced::Border::default().rounded(crate::look::radius::CONTROL),
+                            ..iced::widget::container::Style::default()
+                        })
+                        .boxed()
+                },
+            )
     }
 }

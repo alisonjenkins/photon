@@ -38,9 +38,11 @@ pub struct Areas<'a> {
 pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     let placed = areas.placed;
     let toggle: Element<'_, Message> = focusable_button(
-        text(toggle_label(placed.rooms)),
+        text(toggle_label(placed.rooms)).size(look::size::SMALL),
         panel(PanelMsg::ToggleRooms),
     )
+    .padding([3, 8])
+    .style(look::ghost)
     .boxed();
     // The spaces rail goes with the room list, as in Bevy: hidden, above or in the drawer
     // together.

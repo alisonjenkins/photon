@@ -10,12 +10,14 @@ use std::sync::Arc;
 use iced::Widget as _;
 use iced::alignment::Vertical::Top;
 use iced::widget::{button, column, container, row, text};
-use iced::{Color, Element, Shrink};
+use iced::{Background, Border, Color, Element, Shrink, Theme};
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry, RailItem};
+use photon_api::style;
 
 use crate::focusable_button::focusable_button;
+use crate::look;
 use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::media::round_picture;
@@ -75,23 +77,27 @@ fn icon<'a>(item: &'a RailItem, shown: bool, pictures: &Pictures) -> Element<'a,
         .avatar
         .as_ref()
         .and_then(|key| pictures.get(&MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
-    let face = round_picture(picture, ICON, text(glyph(item)).boxed());
+    let face = round_picture(
+        picture,
+        FACE,
+        text(glyph(item))
+            .size(look::size::TITLE)
+            .color(if shown { look::TEXT } else { look::TEXT_2 })
+            .boxed(),
+    );
     let press = focusable_button(
         container(face).center(ICON),
         Message::ShowRailEntry(item.entry.clone()),
     )
-    .style(if shown {
-        button::primary
-    } else {
-        button::secondary
-    });
+    .padding(0)
+    .style(move |theme, status| icon_style(theme, status, shown));
     let unread = item.unread;
     let mark: Element<'_, Message> = match u64::from(unread.count) {
-        0 if unread.unread => container(text("•").size(14)).boxed(),
+        0 if unread.unread => container(text("•").size(14).color(look::TEXT_2)).boxed(),
         0 => iced::widget::Space::new().width(PILL).boxed(),
         count => container(
             text(photon_api::rooms::badge_text(count).unwrap_or_default())
-                .size(11)
+                .size(look::size::CAPTION)
                 .color(Color::WHITE),
         )
         .padding([0, 4])
@@ -103,6 +109,31 @@ fn icon<'a>(item: &'a RailItem, shown: bool, pictures: &Pictures) -> Element<'a,
 
 /// An icon's width and height.
 const ICON: f32 = 36.0;
+/// A space's picture inside its icon.
+const FACE: f32 = 28.0;
+
+/// An icon: a rounded square of frost, lit with the accent while its entry is shown.
+fn icon_style(theme: &Theme, status: button::Status, shown: bool) -> button::Style {
+    let base = look::secondary(theme, status);
+    if !shown {
+        return button::Style {
+            border: Border {
+                radius: look::radius::CARD.into(),
+                ..base.border
+            },
+            ..base
+        };
+    }
+    button::Style {
+        background: Some(Background::Color(look::color(style::SELECTED_ROW))),
+        border: Border {
+            color: look::ACCENT,
+            width: 1.5,
+            radius: look::radius::CARD.into(),
+        },
+        ..base
+    }
+}
 /// The room the pill takes, so icons line up when one has none.
 const PILL: f32 = 16.0;
 
