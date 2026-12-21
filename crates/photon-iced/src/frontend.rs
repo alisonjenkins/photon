@@ -1,6 +1,6 @@
 //! The iced GUI as a `photon_api::Frontend`.
 //!
-//! Each spike task replaces one area's `Unsupported<NotYetBuilt>` here with the real view.
+//! Every area is drawn; an action the GUI does not offer yet is declined in `way_in`.
 
 // One item per `use` line, not brace groups: rustfmt re-wraps a whole group when one name
 // is added, so two lanes adding imports here used to collide. Add a line in sorted order.
@@ -27,7 +27,6 @@ use photon_api::frontend::ScreenShareView;
 use photon_api::frontend::SettingsView;
 use photon_api::frontend::SignInView;
 use photon_api::frontend::TimelineView;
-use photon_api::frontend::Unsupported;
 use photon_api::keymap::Action as KeyAction;
 use photon_api::navigation::NavVm;
 use photon_api::strings::StringsApi;
@@ -55,7 +54,7 @@ use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
-use crate::share;
+use crate::share::ShareArea;
 use crate::shell::Message;
 use crate::shortcuts::ShortcutsArea;
 use crate::sign_in::SignInArea;
@@ -63,9 +62,6 @@ use crate::sign_out::SignOutArea;
 use crate::switcher::SwitcherArea;
 use crate::timeline::TimelineArea;
 use crate::watch::WatchArea;
-
-/// An area the iced GUI does not draw yet.
-type Unbuilt = Unsupported<NotYetBuilt>;
 
 /// The iced GUI: the latest view-model of every area it draws, for `view()` to render.
 ///
@@ -97,7 +93,8 @@ pub struct IcedFrontend {
     pub(crate) room_list: RoomListArea,
     /// The core's on-screen text.
     pub(crate) say: Words,
-    pub(crate) screen_share: Unbuilt,
+    /// The user's own share and its prompt; other people's shares come from the call.
+    pub(crate) screen_share: ShareArea,
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
@@ -131,7 +128,7 @@ impl IcedFrontend {
             rail: RailArea::default(),
             room_list: RoomListArea::new(S::text),
             say: S::text,
-            screen_share: Unbuilt::default(),
+            screen_share: ShareArea::default(),
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
@@ -220,7 +217,7 @@ impl IcedFrontend {
                 self.call.view()
             } else {
                 column![
-                    share::view(self.call.vm()),
+                    self.screen_share.view(self.call.vm()),
                     self.call.view(),
                     call_bar::view(self.call.vm(), self.call_room()),
                 ]
@@ -454,7 +451,7 @@ impl Frontend for IcedFrontend {
     type Composer = ComposerArea;
     type Encryption = EncryptionArea;
     type Call = CallArea;
-    type ScreenShare = Unbuilt;
+    type ScreenShare = ShareArea;
     type Settings = SettingsArea;
     type Notifications = NoticesArea;
     type Keymap = ShortcutsArea;
@@ -649,5 +646,19 @@ mod tests {
             IcedFrontend::way_in(UserAction::AttachFile),
             WayIn::Declined(NotYetBuilt::WHY)
         );
+    }
+
+    #[test]
+    fn every_area_is_drawn_and_the_trait_hands_out_the_drawn_share_area() {
+        struct NoWords;
+        impl StringsApi for NoWords {
+            fn text(_: photon_api::strings::MessageId) -> &'static str {
+                ""
+            }
+        }
+        let mut gui = IcedFrontend::new::<NoWords>();
+        assert!(gui.unbuilt().is_empty(), "{:?}", gui.unbuilt());
+        let through_trait: *const ShareArea = Frontend::screen_share(&mut gui);
+        assert!(std::ptr::eq(through_trait, &raw const gui.screen_share));
     }
 }

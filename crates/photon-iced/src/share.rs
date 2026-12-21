@@ -1,11 +1,16 @@
-//! Screen shares in a call: the prompt that names a person sharing with its Watch button, what
-//! the user's own share sends, and why a share is not live (parity rows 67 and 71).
+//! Screen shares in a call (parity rows 67 to 71): the prompt that names a person sharing with
+//! its Watch button, what the user's own share sends, and why a share is not live.
+//!
+//! [`ShareArea`] is the GUI's `ScreenShareView`: it keeps the user's own share and its prompt
+//! as the core last showed them. Starting, stopping, the share's audio and "Follow active tab"
+//! are the call bar's buttons and shortcuts ([`crate::call_bar`]).
 
 use iced::Element;
 use iced::Widget as _;
 use iced::widget::{column, container, row, text};
 use photon_api::UserId;
 use photon_api::calls::CallVm;
+use photon_api::frontend::ScreenShareView;
 use photon_api::share::{RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo};
 
 use crate::focusable_button::focusable_button;
@@ -18,21 +23,52 @@ pub enum ShareMsg {
     Watch(UserId, bool),
 }
 
-/// The share area for `call`: a card for each share to watch, the state of the user's own
-/// share, or nothing at all.
-#[must_use]
-pub fn view<'a>(call: &CallVm) -> Element<'a, Message> {
-    let mut area = column![].spacing(8);
-    for share in call.remote_shares.iter() {
-        area = area.push(offer(share));
+/// The screen-share area: the user's own share and why it is not live, as the core showed them.
+#[derive(Debug, Default)]
+pub struct ShareArea {
+    prompt: Option<SharePromptVm>,
+    share: Option<ShareVm>,
+}
+
+impl ShareArea {
+    /// The user's own live share, as last shown; `None` while nothing is shared.
+    #[must_use]
+    pub const fn shown_share(&self) -> Option<&ShareVm> {
+        self.share.as_ref()
     }
-    if let Some(line) = call.share_prompt.as_ref().map(prompt_line) {
-        area = area.push(text(line).boxed());
+
+    /// Why the user's share is not live, as last shown; `None` when there is nothing to say.
+    #[must_use]
+    pub const fn shown_prompt(&self) -> Option<&SharePromptVm> {
+        self.prompt.as_ref()
     }
-    if let Some(share) = &call.local_share {
-        area = area.push(text(indicator_line(share)).boxed());
+
+    /// A card for each of `call`'s shares to watch, why the user's share is not live, and what
+    /// it sends: or nothing at all.
+    #[must_use]
+    pub fn view<'a>(&self, call: &CallVm) -> Element<'a, Message> {
+        let mut area = column![].spacing(8);
+        for share in call.remote_shares.iter() {
+            area = area.push(offer(share));
+        }
+        if let Some(line) = self.prompt.as_ref().map(prompt_line) {
+            area = area.push(text(line).boxed());
+        }
+        if let Some(share) = &self.share {
+            area = area.push(text(indicator_line(share)).boxed());
+        }
+        area.boxed()
     }
-    area.boxed()
+}
+
+impl ScreenShareView for ShareArea {
+    fn show_share(&mut self, share: Option<&ShareVm>) {
+        self.share = share.cloned();
+    }
+
+    fn show_share_prompt(&mut self, prompt: Option<&SharePromptVm>) {
+        self.prompt = prompt.copied();
+    }
 }
 
 /// A card above the stage, because a new share must not be missed.
@@ -95,6 +131,8 @@ pub fn indicator_line(share: &ShareVm) -> String {
 
 #[cfg(test)]
 mod tests {
+    use iced_test::simulator;
+
     use super::*;
 
     fn share(audio: SharedAudio) -> ShareVm {
@@ -123,5 +161,44 @@ mod tests {
             prompt_line(&SharePromptVm::WaitingForStream),
             prompt_line(&SharePromptVm::StartFailed)
         );
+    }
+
+    #[test]
+    fn the_area_keeps_and_draws_what_it_was_shown_until_cleared() {
+        let mut area = ShareArea::default();
+        let call = CallVm::default();
+        let live = share(SharedAudio::SystemMix);
+        area.show_share(Some(&live));
+        area.show_share_prompt(Some(&SharePromptVm::StartFailed));
+        assert_eq!(area.shown_share(), Some(&live));
+        assert_eq!(area.shown_prompt(), Some(&SharePromptVm::StartFailed));
+        {
+            let mut ui = simulator(area.view(&call));
+            assert!(ui.find(indicator_line(&live).as_str()).is_ok());
+            assert!(ui.find(prompt_line(&SharePromptVm::StartFailed)).is_ok());
+        }
+        area.show_share(None);
+        area.show_share_prompt(None);
+        assert_eq!(area.shown_share(), None);
+        assert_eq!(area.shown_prompt(), None);
+        let mut ui = simulator(area.view(&call));
+        assert!(ui.find(indicator_line(&live).as_str()).is_err());
+        assert!(ui.find(prompt_line(&SharePromptVm::StartFailed)).is_err());
+    }
+
+    #[test]
+    fn another_persons_share_comes_from_the_call() {
+        let area = ShareArea::default();
+        let call = CallVm {
+            remote_shares: vec![RemoteShareVm {
+                user: UserId::new("@bob:example.org"),
+                watching: false,
+            }]
+            .into(),
+            ..CallVm::default()
+        };
+        let mut ui = simulator(area.view(&call));
+        assert!(ui.find("@bob:example.org is sharing their screen").is_ok());
+        assert!(ui.find("Watch").is_ok());
     }
 }
