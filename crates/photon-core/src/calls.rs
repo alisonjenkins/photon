@@ -11,6 +11,7 @@ use photon_api::calls::{
     CallDevice, CallFailure, CallPresenceVm, CallStatus, CallVm, DevicesVm, MuteVm,
     ParticipantRow,
 };
+use photon_api::frames::FrameSink;
 use photon_api::share::{
     ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
 };
@@ -21,6 +22,7 @@ use crate::call::controls::{CallControlRequest, ControlsStatus};
 use crate::call::indicator::{AudioIndicator, VideoIndicator};
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::presence_feed::{PresenceFeed, PresenceReading, PresenceWatcher};
+use crate::call::pump::FramePump;
 use crate::call::remote::RemoteMedia;
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
@@ -80,6 +82,8 @@ pub struct CallShared {
     /// Where OBS is pointed, as the OBS page last said. Its lock is held across a publish so
     /// the call's writes and the page's cannot leave an older one on screen.
     obs: Mutex<Option<ObsEndpointVm>>,
+    /// The tracks the frontend's frame sink is fed from; see [`Self::show_frames`].
+    pump: Mutex<FramePump>,
 }
 
 /// The open room's call watch, and its latest reading.
@@ -129,6 +133,7 @@ impl CallShared {
             presence: Mutex::default(),
             publishing: Mutex::new(()),
             obs: Mutex::new(None),
+            pump: Mutex::default(),
         }
     }
 
@@ -308,6 +313,22 @@ impl CallShared {
     pub fn detail(&self) -> (u64, CallDetail) {
         let slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         (slot.revision, slot.detail.clone())
+    }
+
+    /// Lend each video track's newest waiting frame to `sink`, and clear the tiles of tracks
+    /// that left. A new frame asks the UI for a frame, so a frontend calls this each time it
+    /// wakes; with no call it does next to nothing.
+    pub fn show_frames(&self, sink: &mut impl FrameSink) {
+        let mut pump = lock(&self.pump);
+        let moved = {
+            let slot = lock(&self.detail);
+            (pump.revision() != Some(slot.revision))
+                .then(|| (slot.revision, slot.detail.tiles.clone()))
+        };
+        if let Some((revision, tracks)) = moved {
+            pump.follow(revision, tracks, sink);
+        }
+        pump.show(sink);
     }
 
     pub const fn vm(&self) -> &Observable<CallVm> {
