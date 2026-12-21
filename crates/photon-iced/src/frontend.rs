@@ -19,7 +19,6 @@ use photon_api::frontend::ComposerView;
 use photon_api::frontend::EncryptionView;
 use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
-use photon_api::frontend::NotYetBuilt;
 use photon_api::frontend::NotificationView;
 use photon_api::frontend::ProfileView;
 use photon_api::frontend::RoomListView;
@@ -614,7 +613,8 @@ impl Frontend for IcedFrontend {
             UserAction::SetPresence => control("profile.presence"),
             // The pill at the top right of a watched screen.
             UserAction::ToggleWatchChat => control("watch.chat_pill"),
-            UserAction::SaveDiagnostics => WayIn::declined::<NotYetBuilt>(),
+            // Its shortcut, or Save on the settings' telemetry page.
+            UserAction::SaveDiagnostics => WayIn::Shortcut(KeyAction::SaveDiagnostics),
             UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
             // Its shortcut, or Sign out on the settings' account page.
             UserAction::SignOut => WayIn::Shortcut(KeyAction::SignOut),
@@ -625,7 +625,6 @@ impl Frontend for IcedFrontend {
 #[cfg(test)]
 mod tests {
     use photon_api::calls::{CallStatus, CallVm, ParticipantRow};
-    use photon_api::frontend::Reason;
     use photon_api::rooms::{CallPerson, RoomRow, RoomsVm};
     use photon_api::strings::MessageId;
 
@@ -702,16 +701,16 @@ mod tests {
     }
 
     #[test]
-    fn iced_maps_every_action_but_save_diagnostics() {
+    fn iced_maps_every_action() {
         let declined: Vec<_> = UserAction::ALL
             .iter()
             .filter(|a| matches!(IcedFrontend::way_in(**a), WayIn::Declined(_)))
             .map(|a| a.name())
             .collect();
-        assert_eq!(declined, ["SaveDiagnostics"]);
+        assert!(declined.is_empty(), "{declined:?}");
         assert_eq!(
             IcedFrontend::way_in(UserAction::SaveDiagnostics),
-            WayIn::Declined(NotYetBuilt::WHY)
+            WayIn::Shortcut(KeyAction::SaveDiagnostics)
         );
     }
 

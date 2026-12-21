@@ -2,10 +2,13 @@
 //!
 //! Lines go to the console redacted ([`photon_native::logging`], constitution IV) and, when
 //! the run sets `OTEL_EXPORTER_OTLP_ENDPOINT`, to the same opt-in OTLP export Bevy uses
-//! ([`photon_native::otlp`]). [`Logging::endpoint`] is what the telemetry settings page shows
-//! through `SettingsApi::show_telemetry`.
+//! ([`photon_native::otlp`]). The recent redacted lines and call diagnostics are also kept in
+//! memory for "Save diagnostics" ([`Logging::diagnostics`]). [`Logging::endpoint`] is what the
+//! telemetry settings page shows through `SettingsApi::show_telemetry`.
 
 use elementium_types::CorrelationId;
+use photon_native::diagnostics_buffer::{self, DiagnosticsBuffer};
+use photon_native::diagnostics_export::{self, CallDiagnosticsLines, call_lines_layer};
 use photon_native::logging::redacting_layer;
 use photon_native::otlp::{self, Otlp};
 use tracing::Subscriber;
@@ -14,14 +17,21 @@ use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::{EnvFilter, filter::ParseError};
 
+use crate::diagnostics::Diagnostics;
+
 /// The filter when `RUST_LOG` names none. The renderer is chatty below warn.
 pub const DEFAULT_FILTER: &str = "info,wgpu=warn,naga=warn,cosmic_text=warn";
+
+/// Log lines kept for "Save diagnostics", as Bevy keeps (FR-026).
+pub const DIAGNOSTICS_LINES: usize = 2_000;
 
 /// The running log. Keep it for the life of the process: dropping it flushes and stops the
 /// export.
 #[derive(Debug, Default)]
 pub struct Logging {
     otlp: Option<Otlp>,
+    /// The recent lines "Save diagnostics" writes; `None` when logging was set up elsewhere.
+    kept: Option<(DiagnosticsBuffer, CallDiagnosticsLines)>,
 }
 
 impl Logging {
@@ -30,6 +40,32 @@ impl Logging {
     pub fn endpoint(&self) -> Option<&str> {
         self.otlp.as_ref().map(Otlp::endpoint)
     }
+
+    /// What "Save diagnostics" writes, to the platform's diagnostics folder. It saves nothing
+    /// when this run keeps no lines.
+    #[must_use]
+    pub fn diagnostics(&self) -> Diagnostics {
+        self.kept
+            .as_ref()
+            .map_or_else(Diagnostics::default, |(log, calls)| {
+                Diagnostics::new(log.clone(), calls.clone(), diagnostics_export::default_dir())
+            })
+    }
+}
+
+/// `subscriber` that also keeps its redacted lines in `log` and the call diagnostics lines in
+/// `calls`, for "Save diagnostics".
+pub fn keeping<S>(
+    subscriber: S,
+    log: &DiagnosticsBuffer,
+    calls: &CallDiagnosticsLines,
+) -> impl Subscriber + for<'a> LookupSpan<'a> + Send + Sync
+where
+    S: Subscriber + for<'a> LookupSpan<'a> + Send + Sync,
+{
+    subscriber
+        .with(diagnostics_buffer::layer(log))
+        .with(call_lines_layer(calls))
 }
 
 /// The subscriber: `filter` (`EnvFilter` syntax), then `otlp`'s layers when there is an
@@ -63,16 +99,24 @@ pub fn start() -> Logging {
     };
     let asked = std::env::var("RUST_LOG").ok();
     let filter = asked.as_deref().unwrap_or(DEFAULT_FILTER);
+    let (log, calls) = (
+        DiagnosticsBuffer::new(DIAGNOSTICS_LINES),
+        CallDiagnosticsLines::default(),
+    );
     let installed = match subscriber(filter, otlp.as_ref(), std::io::stderr) {
-        Ok(subscriber) => tracing::subscriber::set_global_default(subscriber),
+        Ok(subscriber) => {
+            tracing::subscriber::set_global_default(keeping(subscriber, &log, &calls))
+        }
         Err(error) => {
             eprintln!(
                 "photon-iced: RUST_LOG {filter:?} is not valid ({error}); using {DEFAULT_FILTER:?}"
             );
-            subscriber(DEFAULT_FILTER, otlp.as_ref(), std::io::stderr)
-                .map_or(Ok(()), tracing::subscriber::set_global_default)
+            subscriber(DEFAULT_FILTER, otlp.as_ref(), std::io::stderr).map_or(Ok(()), |subscriber| {
+                tracing::subscriber::set_global_default(keeping(subscriber, &log, &calls))
+            })
         }
     };
+    let installed_ok = installed.is_ok();
     if let Err(error) = installed {
         eprintln!("photon-iced: logging was already set up: {error}");
     }
@@ -89,5 +133,8 @@ pub fn start() -> Logging {
             );
         }
     }
-    Logging { otlp }
+    Logging {
+        otlp,
+        kept: installed_ok.then_some((log, calls)),
+    }
 }
