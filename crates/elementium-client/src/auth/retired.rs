@@ -270,7 +270,10 @@ mod native {
     async fn open_retired(record: &Retired, retired: &std::path::Path) -> Result<Client, String> {
         let client = Client::builder()
             .homeserver_url(NOWHERE)
-            .sqlite_store(retired, Some(&passphrase_text(&record.store_passphrase)))
+            .sqlite_store_with_config_and_cache_path(
+                crate::store_config(retired, Some(&passphrase_text(&record.store_passphrase))),
+                None::<&std::path::Path>,
+            )
             .build()
             .await
             .map_err(|error| format!("open: {error}"))?;
