@@ -7,6 +7,7 @@
 
 use photon_client::FoundRoom;
 use photon_client::RoomDetails;
+use photon_client::RoomEdit;
 
 use super::*;
 use crate::client_port::RoomsPort;
@@ -22,6 +23,23 @@ impl RoomsPort for FakePort {
                 .members(&room_id)
                 .await
                 .map_err(|error| map_error("Reading the room's members", error))
+        })
+    }
+
+    fn edit_room(
+        &self,
+        room_id: String,
+        edit: RoomEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("edit_room");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            client
+                .edit_room(&room_id, edit)
+                .await
+                .map_err(|error| map_error("Changing the room", error))?;
+            report_room_list(&client, &diffs, "Changing the room").await
         })
     }
 

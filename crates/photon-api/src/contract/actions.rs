@@ -78,6 +78,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::DeleteUnsent => Ok("delete_unsent"),
         UserAction::JoinRoom => Ok("join_room"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
+        UserAction::EditRoom => Ok("edit_room"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
         | UserAction::OpenSettings
@@ -314,7 +315,8 @@ mod tests {
                 UserAction::DeleteUnsent,
                 UserAction::AnswerCall,
                 UserAction::DeclineCall,
-                UserAction::ToggleRoomInfo
+                UserAction::ToggleRoomInfo,
+                UserAction::EditRoom
             ]
         );
         assert!(

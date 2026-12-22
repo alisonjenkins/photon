@@ -9,6 +9,7 @@ use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
+use crate::edit_room::EditRoomApi;
 use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
@@ -53,6 +54,7 @@ pub trait PhotonCore:
     + NavigationApi
     + TimelineApi
     + DraftsApi
+    + EditRoomApi
     + EncryptionApi
     + CallApi
     + CameraEffectsApi
@@ -86,6 +88,7 @@ impl<T> PhotonCore for T where
         + NavigationApi
         + TimelineApi
         + DraftsApi
+        + EditRoomApi
         + EncryptionApi
         + CallApi
     + CameraEffectsApi

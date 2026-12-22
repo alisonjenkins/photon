@@ -12,6 +12,7 @@ pub mod contract;
 mod core_api;
 pub mod device_check;
 pub mod drafts;
+pub mod edit_room;
 pub mod emoji;
 pub mod encryption;
 pub mod events;

@@ -7,10 +7,15 @@
 
 use std::sync::Arc;
 
+use crate::edit_room::{RoomEditFailure, RoomEditPowers};
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{Observable, RoomId};
 
 /// The open room panel.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one independent fact about the room or the panel, not a state"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoomInfoVm {
     pub room: RoomId,
@@ -29,6 +34,12 @@ pub struct RoomInfoVm {
     pub loading: bool,
     /// The room could not be read; the panel shows what it had.
     pub failed: bool,
+    /// What this account may change; nothing until the room is read.
+    pub may: RoomEditPowers,
+    /// A change is being saved.
+    pub saving: bool,
+    /// Why the last change was not saved.
+    pub save_failure: Option<RoomEditFailure>,
 }
 
 impl RoomInfoVm {
@@ -88,6 +99,9 @@ mod tests {
             direct: false,
             loading: true,
             failed: false,
+            may: RoomEditPowers::default(),
+            saving: false,
+            save_failure: None,
         }
     }
 
