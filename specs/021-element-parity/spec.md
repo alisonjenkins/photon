@@ -8,10 +8,11 @@
 
 **Input**: Alison, 2026-12-22: "please audit the latest Element code and look for features it has
 that we do not and create a plan to bring us up to parity." The audit is
-https://claude.ai/artifact/NUn3zwdPWyLKs4NNrafSDF; its 58 gaps are in [parity.md](parity.md).
+https://claude.ai/artifact/NUn3zwdPWyLKs4NNrafSDF; its 58 gaps are in [parity.md](parity.md),
+with M21 added the same day.
 
 Spec 015 already describes much of the list and is still its spec. This one adds the stories no
-spec covers, one table for all 58, and the order.
+spec covers, one table for all of them, and the order.
 
 ## Decisions
 
@@ -23,6 +24,9 @@ spec covers, one table for all 58, and the order.
   does not build while it declines an action or leaves an area undrawn. So a branch adds the
   action first, and its build errors list the screens still to draw. The core call and its iced
   screen land in the same PR.
+- **Custom emoji and sticker packs are in** (Alison, 2026-12-22: "yes but we should be careful how
+  those are implemented"). They were left out at first. S15 and FR-007 to FR-011 say what careful
+  means, and they are built after M1, M8 and M15.
 - **Left out**: the list at the end of [parity.md](parity.md).
 - Spec 015's fixed decisions apply here too: event driven, nothing new drawn while idle, pure
   Rust preferred, remote media decoded only in the sandbox.
@@ -148,6 +152,29 @@ protocol. The phase of each part is in [parity.md](parity.md).
 1. I can choose a light look, a compact layout, a 12 or 24 hour clock, and whether joins and
    leaves show.
 
+### S15 - Custom emoji and sticker packs (M21)
+
+Follows [MSC2545](https://github.com/matrix-org/matrix-spec-proposals/pull/2545) (image packs),
+merged in 2026. Checked against another client that has it, since Element does not.
+
+1. **Given** a message with a custom emoji, **Then** it is drawn at the size of the text, with its
+   name on hover and to screen readers. Until it loads, or if it is refused, its name shows.
+2. **When** I type `:` or open the picker in a room, **Then** I am offered the emoji of that room,
+   its space and the packs I turned on everywhere. Two with one name are shown with their packs, and
+   a typed `:name:` never turns into a custom emoji without my choosing it.
+3. **When** I pick a sticker, **Then** it is sent as a sticker that other clients show.
+4. **Given** I have the power in a room, **When** I open its emoji settings, **Then** I can make a
+   pack, and add, rename and remove its pictures. Before my first upload, and the first time I send
+   one in an encrypted room, I am told that these pictures are not encrypted and that the server can
+   see them.
+5. **Given** a pack from another room, **Then** it is used elsewhere only after I turn it on, and I
+   can turn it off again in one step.
+6. **Given** a picture I do not want to see, **When** I hide it, or its pack, **Then** its name shows
+   in its place everywhere. "Hide media from people I don't share a chat with" (S9) covers custom
+   emoji and stickers too.
+7. **Given** "Load custom emoji in encrypted rooms" is off, **Then** none is fetched there and names
+   show, because each fetch hints to the server what a message holds.
+
 ### Edge Cases
 
 - The homeserver lacks a feature (delayed events, authenticated media, QR sign-in, reporting): the
@@ -168,6 +195,21 @@ protocol. The phase of each part is in [parity.md](parity.md).
 - **FR-005**: Settings Matrix keeps on the server (notification modes, ignored people, media
   previews, marked unread, favourites) MUST use the events Element uses, so both agree.
 - **FR-006**: Nothing here may add work while idle.
+- **FR-007**: Photon MUST load a custom emoji only from an `mxc:` address, through the user's own
+  homeserver. Any other address MUST NOT be fetched.
+- **FR-008**: Custom emoji and stickers MUST be treated as hostile input. The format is told from
+  the bytes and is PNG, JPEG, WebP or GIF, never SVG. Download size, picture size, decode memory,
+  frame count, and pictures per message and per pack are all capped, well below the caps for photos.
+  Over a cap, the name shows. The caps are set in the plan, tested at their edges, and the pack and
+  message parsers are fuzzed.
+- **FR-009**: One picture MUST be fetched and decoded once however often it appears, only when it is
+  near the view, into a cache with a fixed memory ceiling that counts towards Photon's memory
+  target.
+- **FR-010**: Animation MUST stop when the window is unfocused or the picture is out of view, and
+  MUST follow the setting to play animations.
+- **FR-011**: A pack MUST NOT reach a room by itself: following the chain of parent spaces is
+  capped and safe against loops, and a pack in one room changes nothing in another until the user
+  turns it on.
 
 ## Success Criteria *(mandatory)*
 
@@ -183,3 +225,5 @@ protocol. The phase of each part is in [parity.md](parity.md).
   before C3 starts. C2 needs a second homeserver with its own media server, which `test-env` can
   provide.
 - Element X is not covered by the survey.
+- Custom pictures as reactions are not part of MSC2545 and their own proposal (MSC4027) is
+  still open, so S15 leaves them out. Such a reaction shows its name, when it carries one.

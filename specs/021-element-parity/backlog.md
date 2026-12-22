@@ -243,7 +243,7 @@ table. At most five per row.
 | M7 | Remembered volume | Element +12: [web#18466](https://github.com/element-hq/element-web/issues/18466), [meta#2623](https://github.com/element-hq/element-meta/issues/2623), [web#23638](https://github.com/element-hq/element-web/issues/23638) |
 | M7 | Stream video while it downloads | Element +6: [x-android#6436](https://github.com/element-hq/element-x-android/issues/6436), [meta#3221](https://github.com/element-hq/element-meta/issues/3221), [meta#2636](https://github.com/element-hq/element-meta/issues/2636) |
 | M8 | Search and send GIFs from the composer | Element +126: [meta#321](https://github.com/element-hq/element-meta/issues/321), [x-android#4125](https://github.com/element-hq/element-x-android/issues/4125); [Discord](https://piunikaweb.com/2026/01/14/discord-gif-search-change-tenor-api-shutdown/); [Zoom](https://services.gvsu.edu/TDClient/60/Portal/KB/Article/18850/Zoom-Chat-Compose-with-Formatting-Add-Files-and-More); [Teams](https://support.microsoft.com/office/send-an-emoji-gif-or-sticker-in-teams-174248c9-e64d-4de1-9f41-3199cc0751ad) |
-| M8 | Send stickers (packs stay left out) | Element +84: [x-android#4162](https://github.com/element-hq/element-x-android/issues/4162), [meta#3277](https://github.com/element-hq/element-meta/issues/3277), [meta#3289](https://github.com/element-hq/element-meta/issues/3289); [Discord](https://discord.com/blog/unleash-your-creativity-with-stickers-on-discord); [Teams](https://support.microsoft.com/office/send-an-emoji-gif-or-sticker-in-teams-174248c9-e64d-4de1-9f41-3199cc0751ad) |
+| M8 | Send stickers | Element +84: [x-android#4162](https://github.com/element-hq/element-x-android/issues/4162), [meta#3277](https://github.com/element-hq/element-meta/issues/3277), [meta#3289](https://github.com/element-hq/element-meta/issues/3289); [Discord](https://discord.com/blog/unleash-your-creativity-with-stickers-on-discord); [Teams](https://support.microsoft.com/office/send-an-emoji-gif-or-sticker-in-teams-174248c9-e64d-4de1-9f41-3199cc0751ad) |
 | M8 | Animate only while the window is focused | Element +0: [web#18811](https://github.com/element-hq/element-web/issues/18811) |
 | M9 | Polls that allow several choices | Element +63: [meta#2694](https://github.com/element-hq/element-meta/issues/2694) |
 | M9 | See who voted for each answer | Element +37: [meta#2234](https://github.com/element-hq/element-meta/issues/2234), [web#28488](https://github.com/element-hq/element-web/issues/28488) |
@@ -343,11 +343,11 @@ table. At most five per row.
 ## Left out, but in demand
 
 These are on the Left out list of parity.md. They have notable votes or other apps offer them. They
-stay left out unless the owner decides otherwise.
+stay left out unless the owner decides otherwise. Custom emoji and sticker packs led this list and
+moved into the plan on 2026-12-22, as M21.
 
 | Feature | Demand | Notes |
 |---|---|---|
-| Custom emoji and sticker packs | Element +343: [meta#339](https://github.com/element-hq/element-meta/issues/339), [x-android#4162](https://github.com/element-hq/element-x-android/issues/4162), [x-ios#2219](https://github.com/element-hq/element-x-ios/issues/2219); [Discord](https://support.discord.com/hc/en-us/articles/360041139231); [Teams](https://support.microsoft.com/en-us/teams/chat/use-custom-emoji-in-microsoft-teams) | MSC2545 image packs |
 | Widgets, whiteboards and games inside calls | Element +80: [meta#1319](https://github.com/element-hq/element-meta/issues/1319), [meta#3099](https://github.com/element-hq/element-meta/issues/3099), [web#18929](https://github.com/element-hq/element-web/issues/18929); [Discord](https://docs.discord.com/developers/platform/activities); [Zoom](https://www.bu.edu/tech/?p=155199); [Teams](https://learn.microsoft.com/microsoftteams/manage-chat-sensitive-meetings) |  |
 | Location sharing and live location | Element +27: [x-android#2434](https://github.com/element-hq/element-x-android/issues/2434), [web#20994](https://github.com/element-hq/element-web/issues/20994) |  |
 | Maths (LaTeX) rendering | Element +18: [x-android#2638](https://github.com/element-hq/element-x-android/issues/2638), [web#17326](https://github.com/element-hq/element-web/issues/17326), [x-ios#3454](https://github.com/element-hq/element-x-ios/issues/3454) |  |
@@ -364,11 +364,12 @@ staying quiet on other devices while one is active
 
 ## Demand for planned rows
 
-The 15 rows of parity.md with the most thumbs up, counting both the issues that ask for the row
+The 16 rows of parity.md with the most thumbs up, counting both the issues that ask for the row
 itself and those that ask for its extras. Each issue is counted once per row.
 
 | Row | Missing in Photon | Element votes | Issues |
 |---|---|---|---|
+| M21 | Custom emoji and sticker packs | 343 | 4 |
 | M3 | Start a thread, list a room’s threads, see unread threads everywhere | 237 | 25 |
 | M8 | Animated GIFs and stickers | 216 | 9 |
 | R7 | Notifications per room, account defaults, keywords | 206 | 21 |

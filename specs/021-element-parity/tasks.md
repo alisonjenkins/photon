@@ -81,3 +81,7 @@ Four lanes, one thread each. Tasks inside a lane are in order unless marked `[P]
 The rows of [parity.md](parity.md) with that phase, broken into tasks here when Phase 1 is close
 to done. Order for Phase 2: R7, A1, M11, A3 first; M6 and M7 wait for the decoder sandbox
 (spec 010), which is not built yet.
+
+M21 comes after M1, M8 and M15, in this order, each safe to ship alone: show custom emoji and
+stickers from others with every limit of FR-007 to FR-010; then pick and send them; then make and
+manage packs. Its caps need a plan first.

@@ -52,6 +52,7 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 | M18 | Strip location data from photos before sending (Labs in Element) | Not offered | S | 3 | S5 | – |
 | M19 | Export a chat | None | M | 3 | S8 | – |
 | M20 | Jump to a date (Labs in Element) | None | S | 3 | S8 | – |
+| M21 | Custom emoji and sticker packs (Element does not have them; added 2026-12-22) | None | L | 3 | S15 | – |
 
 ## Rooms and people
 
@@ -99,4 +100,4 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 
 Not planned, and not counted above: widgets, integration managers and Jitsi rooms; legacy
 one-to-one calls and the dial pad (spec 009); identity servers; usage analytics, surveys and work
-modules; location sharing and maps; maths, a PDF viewer, chat effects and custom emoji packs.
+modules; location sharing and maps; maths, a PDF viewer and chat effects.
