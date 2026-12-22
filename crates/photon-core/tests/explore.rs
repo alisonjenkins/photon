@@ -21,6 +21,7 @@ fn public(name: &str) -> ListedRoom {
         topic: None,
         avatar: None,
         people: 3,
+        via: Vec::new(),
     }
 }
 
@@ -118,4 +119,41 @@ fn closing_or_signing_out_drops_a_page_on_its_way() {
     block_on(core.browse_rooms(&session, ""));
     let _signing_out = core.sign_out(session);
     assert!(core.exploring().snapshot().is_none());
+}
+
+const CLUB: &str = "!club:example.org";
+
+#[test]
+fn a_space_lists_the_rooms_the_account_is_not_in_with_the_servers_to_join_them_through() {
+    let far = ListedRoom {
+        via: vec!["far.org".to_owned()],
+        ..public("far")
+    };
+    let mut club = room_summary(CLUB);
+    club.kind = photon_client::RoomKind::Space {
+        children: Vec::new(),
+    };
+    club.display_name = "Club".to_owned();
+    let client = fake_client()
+        .with_room(room_summary("!games:example.org"), Vec::new())
+        .with_room(club, Vec::new())
+        .with_space_rooms(CLUB, vec![public("games"), far, public("near")]);
+    let (core, session) = signed_in_core(&client);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+
+    let games = photon_api::RoomId::new("!games:example.org");
+    assert!(core.explore_space(&session, games).is_none(), "not a space");
+
+    let read = core.explore_space(&session, photon_api::RoomId::new(CLUB));
+    block_on(read.expect("the space is listed"));
+    assert_eq!(list(&core).space.as_deref(), Some("Club"));
+    assert_eq!(names(&core), ["far"]);
+    assert_eq!(
+        &*list(&core).rooms[0].address,
+        "https://matrix.to/#/!far:example.org?via=far.org"
+    );
+    block_on(core.more_rooms(&session).expect("there is more"));
+    assert_eq!(names(&core), ["far", "near"]);
+    assert_eq!(&*list(&core).rooms[1].address, "#near:example.org");
 }

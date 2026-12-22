@@ -19,6 +19,7 @@ fn public(name: &str) -> ListedRoom {
         topic: None,
         avatar: None,
         people: 3,
+        via: Vec::new(),
     }
 }
 
@@ -84,4 +85,26 @@ fn a_search_that_finds_nothing_says_so() {
     let mut shell = browsing();
     search(&mut shell, "zebra");
     assert!(shows(&shell, "No public rooms were found."));
+}
+
+#[test]
+fn a_spaces_other_rooms_open_from_its_room_list() {
+    let mut club = room("!club:example.org", "Club");
+    club.kind = photon_client::RoomKind::Space {
+        children: Vec::new(),
+    };
+    let client = client()
+        .with_room(club, Vec::new())
+        .with_space_rooms("!club:example.org", vec![public("gardens")]);
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, "More rooms in this space"), "Home is no space");
+
+    let club = photon_api::RoomId::new("!club:example.org");
+    let club = photon_api::navigation::RailEntry::Space(club);
+    send(&mut shell, Message::ShowRailEntry(club));
+    click(&mut shell, "More rooms in this space");
+    assert!(shows(&shell, "Rooms in Club") && shows(&shell, "gardens"));
+    assert!(!shows(&shell, "Search"), "a space's rooms have no search");
 }
