@@ -14,8 +14,8 @@ use photon_matrixrtc::membership_send::{self, JoinParams, SendError};
 use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantProvider};
 use photon_platform::call_media::{
     CallMediaBackend, CallState as MediaCallState, CameraView, FrameKey, FrameSlot, MediaSession,
-    MediaWriter, MissingSfu, ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant, TrackId,
-    TrackKind, TransportStats,
+    MediaWriter, MissingSfu, ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant,
+    TrackId, TrackKind, TransportStats,
 };
 use photon_platform::{MaybeSend, MaybeSync};
 use photon_types::CorrelationId;
