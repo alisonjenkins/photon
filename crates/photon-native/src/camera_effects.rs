@@ -12,7 +12,9 @@ use photon_api::camera_effects::{BlurStrength, Rgb};
 use photon_camera_effects::{
     Background, CpuCompositor, MaskCadence, SegmentError, TractSegmenter, cover,
 };
-use photon_platform::camera_effect::{Backdrop, CameraEffectBackends, EffectError, FrameEffect};
+use photon_platform::camera_effect::{
+    Backdrop, CameraEffectBackends, EffectError, FrameEffect, InFront,
+};
 use photon_types::I420Frame;
 
 /// Makes the camera's effects, loading the model once.
@@ -45,9 +47,14 @@ impl NativeCameraEffects {
 }
 
 impl CameraEffectBackends for NativeCameraEffects {
-    fn effect(&self, backdrop: &Backdrop) -> Result<Box<dyn FrameEffect>, EffectError> {
+    fn effect(
+        &self,
+        backdrop: &Backdrop,
+        in_front: InFront,
+    ) -> Result<Box<dyn FrameEffect>, EffectError> {
+        let everyone = in_front == InFront::Everyone;
         Ok(Box::new(NativeEffect {
-            cadence: MaskCadence::new(self.segmenter()?),
+            cadence: MaskCadence::new(self.segmenter()?).keeping_everyone(everyone),
             compositor: CpuCompositor::new(),
             backdrop: backdrop.clone(),
             fitted: None,
@@ -138,7 +145,7 @@ mod tests {
             },
             Backdrop::Picture(picture),
         ] {
-            let mut effect = backends.effect(&backdrop).unwrap();
+            let mut effect = backends.effect(&backdrop, InFront::Nearest).unwrap();
             let mut frame = flat(90, 320, 180);
             effect.apply(&mut frame).unwrap();
             assert_eq!((frame.width(), frame.height()), (320, 180));
@@ -212,11 +219,14 @@ mod tests {
     fn an_empty_room_replaced_with_a_colour_becomes_that_colour() {
         let backends = NativeCameraEffects::default();
         let mut effect = backends
-            .effect(&Backdrop::Colour {
-                red: 255,
-                green: 255,
-                blue: 255,
-            })
+            .effect(
+                &Backdrop::Colour {
+                    red: 255,
+                    green: 255,
+                    blue: 255,
+                },
+                InFront::Nearest,
+            )
             .unwrap();
         let mut frame = flat(60, 320, 180);
         effect.apply(&mut frame).unwrap();

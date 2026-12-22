@@ -12,7 +12,7 @@ use photon_api::camera_effects::{
     CameraEffectPrefs, CameraEffectVm, CameraEffectsEditError, EffectPath, Rgb,
 };
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
-use photon_platform::camera_effect::Backdrop;
+use photon_platform::camera_effect::{Backdrop, InFront};
 use photon_types::I420Frame;
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +31,7 @@ pub const PAGE: PageInfo = PageInfo {
 const EFFECT: &str = "effect";
 const BACKGROUND: &str = "background";
 const PATH: &str = "path";
+const KEEP_OTHERS: &str = "keep_others";
 const SKIP_VIRTUAL: &str = "skip_virtual";
 
 /// The colour a removed background becomes unless the person picks another: a dark neutral
@@ -65,6 +66,7 @@ struct SavedCamera {
     /// A picked picture's path, kept while another effect is chosen.
     picked: Option<String>,
     cpu_only: bool,
+    keep_others: bool,
     skip_virtual_cameras: bool,
     effects_anyway_on: Vec<String>,
 }
@@ -91,6 +93,7 @@ impl From<&CameraEffectPrefs> for SavedCamera {
             built_in: None,
             picked: None,
             cpu_only: prefs.path == EffectPath::Cpu,
+            keep_others: prefs.keep_others,
             skip_virtual_cameras: prefs.skip_virtual_cameras,
             effects_anyway_on: prefs
                 .effects_anyway_on
@@ -152,6 +155,7 @@ impl SavedCamera {
             } else {
                 EffectPath::Automatic
             },
+            keep_others: self.keep_others,
             skip_virtual_cameras: self.skip_virtual_cameras,
             effects_anyway_on,
         }
@@ -229,6 +233,14 @@ pub fn rows(vm: &CameraEffectVm) -> Vec<Row> {
         ));
     }
     rows.push(
+        Row::toggle(
+            KEEP_OTHERS,
+            "Keep other people in the picture",
+            prefs.keep_others,
+        )
+        .hint("Off, someone passing behind you is covered along with the room."),
+    );
+    rows.push(
         Row::choice(
             PATH,
             "Run effects on",
@@ -264,6 +276,7 @@ fn camera_edit(vm: &CameraEffectVm, row: &str, edit: &Edit) -> Option<CameraEffe
             .map(|choice| CameraEffectEdit::Effect(CameraEffect::Replace(choice.id.clone()))),
         (PATH, Edit::Choose(0)) => Some(CameraEffectEdit::Path(EffectPath::Automatic)),
         (PATH, Edit::Choose(1)) => Some(CameraEffectEdit::Path(EffectPath::Cpu)),
+        (KEEP_OTHERS, Edit::Toggle(on)) => Some(CameraEffectEdit::KeepOthers(*on)),
         (SKIP_VIRTUAL, Edit::Toggle(on)) => Some(CameraEffectEdit::SkipVirtualCameras(*on)),
         _ => None,
     }
@@ -313,8 +326,7 @@ impl CameraPage {
             picture: Mutex::new(None),
             vm: Observable::new(vm, request_ui_wake),
         };
-        page.control
-            .set(page.backdrop(&page.vm.snapshot().in_effect));
+        page.follow(&page.vm.snapshot());
         page.show();
         page
     }
@@ -341,8 +353,17 @@ impl CameraPage {
 
     /// Publish `vm`, and have the camera follow the effect in it.
     fn publish(&self, vm: CameraEffectVm) {
-        self.control.set(self.backdrop(&vm.in_effect));
+        self.follow(&vm);
         self.vm.publish(vm);
+    }
+
+    fn follow(&self, vm: &CameraEffectVm) {
+        self.control.set_in_front(if vm.prefs.keep_others {
+            InFront::Everyone
+        } else {
+            InFront::Nearest
+        });
+        self.control.set(self.backdrop(&vm.in_effect));
     }
 
     /// The backdrop for `effect`. A replacement picture that cannot be loaded sends the
@@ -476,6 +497,7 @@ mod tests {
             let prefs = CameraEffectPrefs::default()
                 .apply(CameraEffectEdit::Effect(effect.clone()))
                 .apply(CameraEffectEdit::Path(EffectPath::Cpu))
+                .apply(CameraEffectEdit::KeepOthers(true))
                 .apply(CameraEffectEdit::SkipVirtualCameras(false))
                 .apply(CameraEffectEdit::EffectsAnyway {
                     camera: "obs".into(),
@@ -506,6 +528,17 @@ mod tests {
             Ok(())
         );
         assert_eq!(page.control().backdrop(), None);
+    }
+
+    #[test]
+    fn other_people_are_covered_until_the_page_says_to_keep_them() {
+        let settings = Arc::new(SettingsService::in_memory(|| {}));
+        let page = CameraPage::new(Arc::clone(&settings));
+        assert_eq!(page.control().in_front(), InFront::Nearest);
+        assert_eq!(page.edit(KEEP_OTHERS, &Edit::Toggle(true)), Ok(()));
+        assert_eq!(page.control().in_front(), InFront::Everyone);
+        let next_run = CameraPage::new(settings);
+        assert_eq!(next_run.control().in_front(), InFront::Everyone);
     }
 
     #[test]

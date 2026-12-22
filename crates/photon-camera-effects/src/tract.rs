@@ -10,7 +10,7 @@ use tract_onnx::prelude::{
     TypedRunnableModel, tvec,
 };
 
-use crate::grid::{Grid, Plane, byte};
+use crate::grid::{Grid, Plane, byte, real};
 use crate::mask::Mask;
 use crate::model::{INPUT_HEIGHT, INPUT_WIDTH, SELFIE_LANDSCAPE_ONNX};
 use crate::segmenter::{SegmentError, Segmenter};
@@ -111,8 +111,40 @@ impl Segmenter for TractSegmenter {
     }
 }
 
+/// How bright, out of 255, the brighter parts of what the model sees should be. It learned
+/// from well-lit pictures: in a dim room it doubts the person's outline, takes furniture for
+/// part of them, and misses anyone further back.
+///
+/// Two thirds of full, because a picture lit about as well as that is best left alone: more
+/// brightening changes the masks of good pictures for the worse.
+const WELL_LIT: f32 = 166.0;
+
+/// The share of the picture that may be brighter than [`WELL_LIT`], so that a lit window or
+/// screen does not make a dim room count as bright.
+const BRIGHTER_SHARE: usize = 10;
+
+/// The most a dim picture is brightened: beyond this it is mostly the camera's noise.
+const MOST_GAIN: f32 = 6.0;
+
+/// What to multiply a picture by for the model to see it well lit: never less than 1.
+fn gain(luma: &Grid) -> f32 {
+    let mut counts = [0usize; 256];
+    for &value in luma.values() {
+        if let Some(count) = counts.get_mut(usize::from(byte(value))) {
+            *count = count.saturating_add(1);
+        }
+    }
+    let mut left = luma.values().len() / BRIGHTER_SHARE;
+    let bright = counts.iter().rposition(|&count| {
+        let there = count > left;
+        left = left.saturating_sub(count);
+        there
+    });
+    (WELL_LIT / real(bright.unwrap_or(0).max(1))).clamp(1.0, MOST_GAIN)
+}
+
 /// `frame` shrunk to `width` x `height` as the model takes it: red, green and blue planes
-/// one after the other, each 0..1, from studio-range BT.601.
+/// one after the other, each 0..1, from studio-range BT.601, a dim picture brightened.
 fn rgb_planes(frame: &I420Frame, width: usize, height: usize) -> Vec<f32> {
     let luma_size = (size(frame.width()), size(frame.height()));
     let chroma_size = (luma_size.0.div_ceil(2), luma_size.1.div_ceil(2));
@@ -139,7 +171,8 @@ fn rgb_planes(frame: &I420Frame, width: usize, height: usize) -> Vec<f32> {
         .zip(&u, |l, u| l - 0.392 * (u - 128.0))
         .zip(&v, |g, v| g - 0.813 * (v - 128.0));
     let blue = luma.zip(&u, |l, u| l + 2.017 * (u - 128.0));
-    let unit = |grid: Grid| grid.map(|c| (c / 255.0).clamp(0.0, 1.0));
+    let scale = gain(&luma) / 255.0;
+    let unit = |grid: Grid| grid.map(|c| (c * scale).clamp(0.0, 1.0));
     let mut out = Vec::with_capacity(width.saturating_mul(height).saturating_mul(3));
     for grid in [unit(red), unit(green), unit(blue)] {
         out.extend(grid.values());
@@ -163,6 +196,7 @@ mod tests {
     use photon_types::media::I420Frame;
 
     use super::TractSegmenter;
+    use crate::grid::byte;
     use crate::segmenter::Segmenter;
 
     fn flat(width: u32, height: u32, y: u8) -> I420Frame {
@@ -232,13 +266,65 @@ mod tests {
         assert!(iou >= 0.85, "IoU {iou:.3}");
     }
 
+    /// `frame` as a camera in a dim room sees it, `share` as bright.
+    fn dimmed(frame: &I420Frame, share: f32) -> I420Frame {
+        let dim = |plane: &[u8], black: f32| -> Vec<u8> {
+            let dim = |&v: &u8| byte((f32::from(v) - black) * share + black);
+            plane.iter().map(dim).collect()
+        };
+        let (y, u, v) = (
+            dim(frame.y(), 16.0),
+            dim(frame.u(), 128.0),
+            dim(frame.v(), 128.0),
+        );
+        I420Frame::from_planes(frame.width(), frame.height(), &y, &u, &v, 0).expect("valid frame")
+    }
+
+    #[test]
+    fn a_person_in_a_dim_room_is_found_as_in_a_bright_one() {
+        let (frame, _) = silhouette();
+        let mut segmenter = TractSegmenter::load().expect("the model loads");
+        let bright = segmenter.segment(&frame).expect("runs");
+        let dim = segmenter.segment(&dimmed(&frame, 0.2)).expect("runs");
+        let pairs = bright.alpha().iter().zip(dim.alpha());
+        let total: f64 = pairs.map(|(&a, &b)| f64::from(a.abs_diff(b))).sum();
+        let mean = total / bright.alpha().len() as f64;
+        assert!(mean < 1.5, "the masks differ by {mean:.2} on average");
+    }
+
+    #[test]
+    fn only_a_dim_picture_is_brightened_and_never_without_limit() {
+        let grid = |lit: usize, rest: f32| {
+            let value = |x, _| if x < lit { 250.0 } else { rest };
+            super::gain(&crate::grid::Grid::from_fn(100, 1, value))
+        };
+        assert!((grid(0, 230.0) - 1.0).abs() < 1e-6, "already bright");
+        assert!(
+            (grid(0, 83.0) - 2.0).abs() < 1e-6,
+            "half as bright as it should be"
+        );
+        assert!(
+            (grid(8, 83.0) - 2.0).abs() < 1e-6,
+            "a lit window does not count"
+        );
+        assert!((grid(20, 83.0) - 1.0).abs() < 1e-6, "a lit fifth does");
+        assert!(
+            (grid(0, 0.0) - 6.0).abs() < 1e-6,
+            "black stays within the limit"
+        );
+    }
+
     /// An empty grey wall has nobody in it.
     #[test]
     fn an_empty_wall_is_background() {
         let mut segmenter = TractSegmenter::load().expect("the model loads");
-        let mask = segmenter.segment(&flat(640, 360, 150)).expect("runs");
-        let mean =
-            mask.alpha().iter().map(|&a| f64::from(a)).sum::<f64>() / mask.alpha().len() as f64;
-        assert!(mean < 64.0, "mean alpha {mean}");
+        for brightness in [150, 40, 18] {
+            let mask = segmenter
+                .segment(&flat(640, 360, brightness))
+                .expect("runs");
+            let mean =
+                mask.alpha().iter().map(|&a| f64::from(a)).sum::<f64>() / mask.alpha().len() as f64;
+            assert!(mean < 64.0, "mean alpha {mean} at {brightness}");
+        }
     }
 }

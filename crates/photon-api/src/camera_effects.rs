@@ -84,6 +84,9 @@ pub enum RunningPath {
 pub struct CameraEffectPrefs {
     pub effect: CameraEffect,
     pub path: EffectPath,
+    /// Keep everyone the camera sees. Off by default: someone passing behind the person is
+    /// covered with the rest of the room.
+    pub keep_others: bool,
     /// Leave virtual cameras (OBS, v4l2loopback) alone, since they are usually processed
     /// already (D9). On by default.
     pub skip_virtual_cameras: bool,
@@ -97,6 +100,7 @@ impl Default for CameraEffectPrefs {
         Self {
             effect: CameraEffect::Off,
             path: EffectPath::Automatic,
+            keep_others: false,
             skip_virtual_cameras: true,
             effects_anyway_on: Vec::new(),
         }
@@ -111,6 +115,7 @@ impl CameraEffectPrefs {
         match edit {
             CameraEffectEdit::Effect(effect) => self.effect = effect,
             CameraEffectEdit::Path(path) => self.path = path,
+            CameraEffectEdit::KeepOthers(on) => self.keep_others = on,
             CameraEffectEdit::SkipVirtualCameras(on) => self.skip_virtual_cameras = on,
             CameraEffectEdit::EffectsAnyway { camera, on } => {
                 self.effects_anyway_on.retain(|kept| *kept != camera);
@@ -129,6 +134,8 @@ impl CameraEffectPrefs {
 pub enum CameraEffectEdit {
     Effect(CameraEffect),
     Path(EffectPath),
+    /// Keep other people in the picture, or cover them with the background.
+    KeepOthers(bool),
     SkipVirtualCameras(bool),
     /// "Use Photon's anyway" on a camera that would otherwise be skipped, or back.
     EffectsAnyway {
@@ -203,6 +210,7 @@ mod tests {
         let prefs = CameraEffectPrefs::default();
         assert_eq!(prefs.effect, CameraEffect::Off);
         assert_eq!(prefs.path, EffectPath::Automatic);
+        assert!(!prefs.keep_others);
         assert!(prefs.skip_virtual_cameras);
         assert!(prefs.effects_anyway_on.is_empty());
     }

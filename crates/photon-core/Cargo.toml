@@ -37,7 +37,7 @@ web-time = "1"
 regex = "1"
 # Cuts a formatted message's HTML into tags and text (formatted.rs). Already in the lock
 # through matrix-sdk.
-html5ever = "0.39"
+html5ever = "0.40"
 # The emoji table the picker searches and lists (emoji.rs). Already in the lock through
 # matrix-sdk-ui.
 emojis = "0.9.1"

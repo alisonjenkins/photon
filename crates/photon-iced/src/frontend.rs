@@ -468,7 +468,14 @@ impl IcedFrontend {
         if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
             return iced::widget::Space::new().boxed();
         }
-        self.composer.view()
+        self.composer.view(self.suggesting())
+    }
+
+    /// A suggestion list is open above the composer, so the field hands it the keys that move
+    /// through it, accept and close. A new list adds itself here.
+    #[must_use]
+    pub fn suggesting(&self) -> bool {
+        self.mentions.is_open()
     }
 
     /// The device picker, for its own messages.

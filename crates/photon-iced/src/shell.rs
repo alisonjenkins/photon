@@ -50,6 +50,7 @@ use photon_api::session::SignedIn;
 use photon_api::session::SignedOut;
 use photon_api::session::SignedOutAgain;
 use photon_api::timeline::TimelineError;
+use photon_api::timeline::TimelineRow;
 use photon_api::vault::VaultSlot;
 
 use crate::IcedFrontend;
@@ -97,6 +98,7 @@ use crate::sign_in::Field;
 use crate::sign_out::SignOutMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
+use crate::suggestions::SuggestionKey;
 use crate::switcher::SwitcherMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
@@ -131,6 +133,7 @@ mod search;
 mod shortcuts;
 mod side;
 mod sign_out;
+mod suggestions;
 mod switcher;
 mod unsent;
 mod visibility;
@@ -287,6 +290,8 @@ pub enum Message {
     SubmitSignIn,
     /// Sign in through the homeserver's single sign-on, in the user's browser.
     SubmitSso,
+    /// A key the composer hands to its open suggestion list.
+    Suggestion(SuggestionKey),
     /// The room switcher card.
     Switcher(SwitcherMsg),
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
@@ -666,6 +671,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::StepRoom(step) => self.step_room(step),
             Message::SubmitSignIn => self.submit_sign_in(),
             Message::SubmitSso => self.submit_sso(),
+            Message::Suggestion(key) => self.suggestion(key),
             Message::Switcher(message) => self.switcher(message),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
@@ -1227,6 +1233,7 @@ impl<C: PhotonCore> Shell<C> {
         tracing::info!("editing a message");
         let editing = Editing {
             event,
+            body: body.into(),
             cap,
             preview: composer::preview(body),
         };
@@ -1492,7 +1499,8 @@ impl<C: PhotonCore> Shell<C> {
             tracing::warn!("mention pick refused: the list changed under it");
         }
         self.refresh();
-        Task::none()
+        // A click on a row, or Tab to it, took the focus; writing goes on in the field.
+        iced::widget::operation::focus(composer::FIELD_ID)
     }
 
     /// Hold `session`, open the room list and read the encryption status.
@@ -1864,6 +1872,20 @@ impl<C: PhotonCore> Shell<C> {
         if composer.draft() != Some(&id) {
             composer.point_at(&id, &self.core.draft(&id));
             self.show_reply_of(&id);
+        }
+    }
+
+    /// End the edit under way when `rows` say its message can no longer be edited: it was
+    /// deleted, here or on another device. A message `rows` do not hold may still be there.
+    fn end_edit_of_deleted(&mut self, rows: &[TimelineRow]) {
+        let deleted = self.gui.composer_area().editing().is_some_and(|editing| {
+            rows.iter()
+                .any(|row| row.event_id.as_ref() == Some(&editing.event) && row.edit.is_none())
+        });
+        if deleted {
+            tracing::info!("the message being edited was deleted; ending the edit");
+            let edits = self.gui.composer_area().edited_deleted();
+            self.apply_draft_edits(edits);
         }
     }
 

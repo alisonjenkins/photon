@@ -70,6 +70,8 @@ const THUMB: (usize, usize) = (16, 9);
 #[derive(Debug)]
 pub struct MaskCadence<S> {
     segmenter: S,
+    /// Whether people behind the nearest one are kept too.
+    everyone: bool,
     kept: Option<Mask>,
     /// Whether the last run hardly changed `kept`.
     settled: bool,
@@ -81,11 +83,20 @@ impl<S: Segmenter> MaskCadence<S> {
     pub const fn new(segmenter: S) -> Self {
         Self {
             segmenter,
+            everyone: false,
             kept: None,
             settled: true,
             last_run_us: None,
             thumbnail: None,
         }
+    }
+
+    /// Keep everyone the segmenter finds, rather than the nearest person and anyone about as
+    /// large beside them.
+    #[must_use]
+    pub const fn keeping_everyone(mut self, everyone: bool) -> Self {
+        self.everyone = everyone;
+        self
     }
 
     /// The mask to composite `frame` with, running the segmenter first if it is due: never
@@ -104,6 +115,11 @@ impl<S: Segmenter> MaskCadence<S> {
             // Decided before blending: the other way round, a person who moves is only 60%
             // there after one run, and would be taken for doubtful and appear late.
             let fresh = decided(self.segmenter.segment(frame)?);
+            let fresh = if self.everyone {
+                fresh
+            } else {
+                fresh.nearest()
+            };
             let blended = match &self.kept {
                 Some(kept) => blend(kept, fresh),
                 None => fresh,
@@ -312,6 +328,25 @@ mod tests {
             .expect("valid frame");
         cadence.mask_for(&moved).expect("runs");
         assert_eq!(cadence.segmenter.runs, 2);
+    }
+
+    /// Finds a person across eight pixels and another across one.
+    struct Two;
+
+    impl Segmenter for Two {
+        fn segment(&mut self, _frame: &I420Frame) -> Result<Mask, SegmentError> {
+            let alpha = [255, 0, 255, 255, 255, 255, 255, 255, 255, 255].to_vec();
+            Ok(Mask::new(10, 1, alpha).expect("valid mask"))
+        }
+    }
+
+    #[test]
+    fn someone_behind_is_shown_only_when_everyone_is_kept() {
+        for (everyone, shown) in [(false, 0), (true, 255)] {
+            let mut cadence = MaskCadence::new(Two).keeping_everyone(everyone);
+            let mask = cadence.mask_for(&frame(50, 0)).expect("runs");
+            assert_eq!(alpha(mask), shown);
+        }
     }
 
     #[test]

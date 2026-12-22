@@ -6,19 +6,21 @@ mod support;
 
 use std::sync::Arc;
 
-use photon_client::RoomMember;
-use iced::keyboard::{Key as IcedKey, key::Named};
+use iced::widget::text_editor::{Action, Edit};
 use photon_api::drafts::{
     DraftEdit, DraftsApi, MentionCandidate, MentionPick, MentionQuery, MentionTarget, MentionsVm,
     ROOM_MENTION,
 };
 use photon_api::{DraftId, RoomId, UserId};
+use photon_client::RoomMember;
+use photon_core::FakeCore;
+use photon_iced::composer::{ComposerMsg, FIELD_ID};
 use photon_iced::mentions::{
     DISC, MentionMsg, MentionPicker, avatar_color, disc_style, initial, row_style,
 };
-use photon_iced::shell::Message;
+use photon_iced::shell::{Message, Shell};
 use support::keyboard::{Key, Keyboard};
-use support::{client, room, run, send, shell, shows};
+use support::{click, client, room, run, send, shell, shows};
 
 const GENERAL: &str = "!general:example.org";
 
@@ -189,25 +191,6 @@ fn escape_closes_the_list_until_the_next_at() {
     });
     picker.show(&later);
     assert!(picker.is_open(), "a new @ did not reopen the list");
-}
-
-#[test]
-fn the_composer_hands_over_up_down_enter_and_escape_only_while_open() {
-    let picker = picker(&two());
-    let keys = [
-        (Named::ArrowUp, Some(MentionMsg::Up)),
-        (Named::ArrowDown, Some(MentionMsg::Down)),
-        (Named::Enter, Some(MentionMsg::PickHighlighted)),
-        (Named::Escape, Some(MentionMsg::Dismiss)),
-        (Named::Tab, None),
-        (Named::Space, None),
-    ];
-    for (key, wanted) in keys {
-        assert_eq!(picker.key(&IcedKey::Named(key)), wanted, "{key:?}");
-    }
-    assert_eq!(picker.key(&IcedKey::Character("a".into())), None);
-    let shut = MentionPicker::default();
-    assert_eq!(shut.key(&IcedKey::Named(Named::Enter)), None);
 }
 
 #[test]
@@ -389,4 +372,81 @@ fn the_whole_room_has_a_row_with_its_hint_and_no_disc() {
         picker.update(MentionMsg::PickHighlighted),
         Some((draft(), MentionTarget::Room))
     );
+}
+
+/// A signed-in shell with General open and `@al` typed in its composer, which offers Alan and
+/// Alma, and a keyboard whose focus is in the field.
+fn typing_al() -> (Shell<FakeCore>, Keyboard, DraftId) {
+    let members = [("@alan:example.org", "Alan"), ("@alma:example.org", "Alma")]
+        .map(|(user, name)| RoomMember {
+            power_level: 0,
+            user_id: user.to_owned(),
+            display_name: Some(name.to_owned()),
+            avatar: None,
+        })
+        .to_vec();
+    let client = client()
+        .with_room(room(GENERAL, "General"), Vec::new())
+        .with_members(GENERAL, members);
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    type_text(&mut shell, "@al");
+    assert!(shows(&shell, "@alan:example.org"), "the list is not open");
+    let mut keys = Keyboard::new();
+    keys.focus(shell.view(), FIELD_ID);
+    let id = shell.core().composer_draft_id(GENERAL, None);
+    (shell, keys, id)
+}
+
+fn type_text(shell: &mut Shell<FakeCore>, text: &str) {
+    for c in text.chars() {
+        let edit = Action::Edit(Edit::Insert(c));
+        send(shell, Message::Composer(ComposerMsg::Edit(edit)));
+    }
+}
+
+/// Press `key` in the window and run what it starts.
+fn press(shell: &mut Shell<FakeCore>, keys: &mut Keyboard, key: Key) {
+    for message in keys.press(shell.view(), key) {
+        send(shell, message);
+    }
+}
+
+fn text(shell: &Shell<FakeCore>, id: &DraftId) -> String {
+    shell.core().draft(id).text.to_string()
+}
+
+#[test]
+fn tab_or_enter_in_the_field_accepts_the_highlighted_name() {
+    for key in [Key::Tab, Key::Enter] {
+        let (mut shell, mut keys, id) = typing_al();
+        press(&mut shell, &mut keys, key);
+        assert_eq!(text(&shell, &id), "Alan ", "{key:?} did not accept");
+        assert!(!shows(&shell, "@alan:example.org"), "the list stayed open");
+        press(&mut shell, &mut keys, Key::Enter);
+        assert_eq!(text(&shell, &id), "", "Enter after {key:?} did not send");
+    }
+}
+
+#[test]
+fn the_arrows_choose_which_name_is_accepted() {
+    for (arrow, name) in [(Key::Down, "Alma "), (Key::Up, "Alma ")] {
+        let (mut shell, mut keys, id) = typing_al();
+        press(&mut shell, &mut keys, arrow);
+        press(&mut shell, &mut keys, Key::Tab);
+        assert_eq!(text(&shell, &id), name, "after {arrow:?}");
+    }
+}
+
+#[test]
+fn escape_closes_the_list_and_enter_then_sends_what_was_typed() {
+    let (mut shell, mut keys, id) = typing_al();
+    press(&mut shell, &mut keys, Key::Escape);
+    assert!(!shows(&shell, "@alan:example.org"), "the list stayed open");
+    assert_eq!(text(&shell, &id), "@al", "Escape changed the text");
+    press(&mut shell, &mut keys, Key::Enter);
+    assert_eq!(text(&shell, &id), "", "Enter did not send");
 }

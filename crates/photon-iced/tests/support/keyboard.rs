@@ -2,10 +2,12 @@
 //! between them, as it does in a running window.
 
 use iced::{Element, Size, Theme};
+use iced_test::core::event;
+use iced_test::core::keyboard::key::Named;
 use iced_test::core::mouse;
 use iced_test::core::renderer::{self, Headless};
 use iced_test::core::shell;
-use iced_test::core::widget::operation::{Operation, Outcome};
+use iced_test::core::widget::operation::{Operation, Outcome, focusable};
 use iced_test::core::{Font, keyboard, window};
 use iced_test::runtime::UserInterface;
 use iced_test::runtime::user_interface::{self, Cache};
@@ -26,6 +28,24 @@ pub enum Key {
     ShiftTab,
     Enter,
     Space,
+    Up,
+    Down,
+    Escape,
+}
+
+impl Key {
+    /// The key itself, and the modifiers held with it.
+    const fn named(self) -> (Named, keyboard::Modifiers) {
+        match self {
+            Self::Tab => (Named::Tab, keyboard::Modifiers::empty()),
+            Self::ShiftTab => (Named::Tab, keyboard::Modifiers::SHIFT),
+            Self::Enter => (Named::Enter, keyboard::Modifiers::empty()),
+            Self::Space => (Named::Space, keyboard::Modifiers::empty()),
+            Self::Up => (Named::ArrowUp, keyboard::Modifiers::empty()),
+            Self::Down => (Named::ArrowDown, keyboard::Modifiers::empty()),
+            Self::Escape => (Named::Escape, keyboard::Modifiers::empty()),
+        }
+    }
 }
 
 impl Keyboard {
@@ -45,7 +65,7 @@ impl Keyboard {
     }
 
     /// Press `key` on `view` and return the messages the widgets published. Tab and Shift+Tab
-    /// run iced's focus operations, as the shell does when no widget takes the key.
+    /// that no widget takes run iced's focus operations, as the shell does.
     pub fn press<M>(&mut self, view: Element<'_, M, Theme, Renderer>, key: Key) -> Vec<M> {
         let mut ui = UserInterface::build(
             view,
@@ -54,32 +74,49 @@ impl Keyboard {
             &mut self.renderer,
         );
         let mut messages = shell::Bus::new();
+        let (named, modifiers) = key.named();
+        let mut pressed = simulator::press_key(named, None);
+        if let iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            modifiers: held, ..
+        }) = &mut pressed
+        {
+            *held = modifiers;
+        }
+        let (_, statuses) = ui.update(
+            &window::Headless,
+            &shell::Waker::noop(),
+            &[pressed, simulator::release_key(named)],
+            mouse::Cursor::Unavailable,
+            &mut self.renderer,
+            &mut messages,
+        );
+        let taken = statuses.first() == Some(&event::Status::Captured);
         match key {
-            Key::Tab => self.operate(&mut ui, Box::new(photon_iced::near_rows::focus_next())),
-            Key::ShiftTab => {
+            Key::Tab if !taken => {
+                self.operate(&mut ui, Box::new(photon_iced::near_rows::focus_next()));
+            }
+            Key::ShiftTab if !taken => {
                 self.operate(&mut ui, Box::new(photon_iced::near_rows::focus_previous()));
             }
-            Key::Enter | Key::Space => {
-                let named = if matches!(key, Key::Enter) {
-                    keyboard::key::Named::Enter
-                } else {
-                    keyboard::key::Named::Space
-                };
-                let _ = ui.update(
-                    &window::Headless,
-                    &shell::Waker::noop(),
-                    &[
-                        simulator::press_key(named, None),
-                        simulator::release_key(named),
-                    ],
-                    mouse::Cursor::Unavailable,
-                    &mut self.renderer,
-                    &mut messages,
-                );
-            }
+            _ => {}
         }
         self.cache = Some(ui.into_cache());
         messages.into_iter().collect()
+    }
+
+    /// Move the focus to the widget with this id, as `iced::widget::operation::focus` does.
+    pub fn focus<M>(&mut self, view: Element<'_, M, Theme, Renderer>, id: &'static str) {
+        let mut ui = UserInterface::build(
+            view,
+            Size::new(800.0, 600.0),
+            self.cache.take().unwrap_or_default(),
+            &mut self.renderer,
+        );
+        self.operate(
+            &mut ui,
+            Box::new(focusable::focus(iced_test::core::widget::Id::new(id))),
+        );
+        self.cache = Some(ui.into_cache());
     }
 
     /// The mouse cursor `view` asks for with the pointer at `position`.

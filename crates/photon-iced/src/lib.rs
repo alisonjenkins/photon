@@ -59,6 +59,7 @@ pub mod sign_out;
 pub mod side;
 pub mod sign_in;
 pub mod stage;
+pub mod suggestions;
 pub mod switcher;
 #[cfg(feature = "test-account")]
 pub mod test_account;
