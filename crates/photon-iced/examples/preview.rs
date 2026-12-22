@@ -391,7 +391,7 @@ fn camera_call(calls: &Arc<CallShared>, rate: u32) -> std::io::Result<()> {
             let pictures: Vec<_> = (0..16_u8).filter_map(camera_picture).collect();
             // Each camera has its own rhythm: the second's pictures come half way between the
             // first's, which costs the most frames.
-            let half = gap / 2;
+            let half = gap.checked_div(2).unwrap_or(gap);
             for (at, picture) in pictures.iter().flat_map(|p| [p, p]).cycle().enumerate() {
                 let cameras = calls.detail().1.tiles;
                 let cameras = cameras.iter().filter(|tile| tile.kind == TrackKind::Camera);
