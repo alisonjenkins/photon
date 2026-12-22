@@ -331,13 +331,17 @@
         });
         # `just prove-view-contract`: a contract change must break every GUI at compile time
         # (SC-004). The script edits photon-api in its own copy of the source and checks again.
-        ciViewContract = craneLib.mkCargoDerivation (ciArgs // {
+        # Two halves built at once: one after the other the cases took 3.5 of `full ci`'s
+        # 5 minutes (2026-12-22).
+        ciViewContractPart = part: craneLib.mkCargoDerivation (ciArgs // {
           cargoArtifacts = ciPackageDeps;
-          pnameSuffix = "-view-contract";
-          buildPhaseCargoCommand = "bash scripts/prove-view-contract.sh";
+          pnameSuffix = "-view-contract-${toString part}";
+          buildPhaseCargoCommand = "bash scripts/prove-view-contract.sh --part ${toString part}/2";
           doInstallCargoArtifacts = false;
           installPhaseCommand = "mkdir -p $out";
         });
+        ciViewContract = pkgs.linkFarm "photon-ci-view-contract"
+          (map (part: { name = toString part; path = ciViewContractPart part; }) [ 1 2 ]);
 
         # `just web-check` as a crane check: the browser build (cfg wasm32) clippy, on the
         # home runner's warm store instead of the hosted `light` job. With this in `full ci`
