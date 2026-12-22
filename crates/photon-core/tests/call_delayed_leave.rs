@@ -7,6 +7,7 @@
     clippy::expect_used,
     clippy::indexing_slicing,
     clippy::panic,
+    clippy::significant_drop_tightening,
     clippy::unwrap_used,
     reason = "tests over small made-up values that should stop on anything unexpected"
 )]
@@ -169,7 +170,6 @@ impl HttpPort for Homeserver {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
         assert!(request.authenticated, "{}", request.url);
         // One request at a time, start to end.
-        #[expect(clippy::significant_drop_tightening, reason = "held for the whole request")]
         let mut state = self.state();
         if state.offline {
             return Err(HttpError {
