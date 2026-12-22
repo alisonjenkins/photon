@@ -32,6 +32,16 @@ pub struct FrameTarget {
     pub track: VideoTrack,
 }
 
+/// How a video tile stands on screen, as the GUI last drew it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TileSight {
+    /// Pictures come for it and none is drawn: its window is hidden, or something else has its
+    /// place on screen.
+    Hidden,
+    /// Its picture is drawn this large, in physical pixels.
+    Drawn { width: u32, height: u32 },
+}
+
 /// How the planes of a [`LentPicture`] are laid out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PixelFormat {

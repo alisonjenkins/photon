@@ -17,6 +17,8 @@ use photon_api::calls::Idle;
 use photon_api::calls::JoinFailed;
 use photon_api::calls::Joined;
 use photon_api::frames::FrameSink;
+use photon_api::frames::FrameTarget;
+use photon_api::frames::TileSight;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
@@ -38,6 +40,10 @@ impl<P: CallsPort> CallApi for Core<P> {
 
     fn show_frames(&self, sink: &mut impl FrameSink) {
         self.calls.show_frames(sink);
+    }
+
+    fn show_tile_sights(&self, sights: &[(FrameTarget, TileSight)]) {
+        self.calls.show_tile_sights(sights);
     }
 
     fn idle_call(&self) -> Call<Idle> {

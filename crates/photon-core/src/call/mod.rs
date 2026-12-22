@@ -15,6 +15,7 @@ pub mod presence_feed;
 pub mod pump;
 pub mod remote;
 pub mod session;
+pub mod sights;
 pub mod state;
 pub mod status;
 pub mod tiles;

@@ -396,7 +396,10 @@ fn camera_call(calls: &Arc<CallShared>, rate: u32) -> std::io::Result<()> {
                 let cameras = calls.detail().1.tiles;
                 let cameras = cameras.iter().filter(|tile| tile.kind == TrackKind::Camera);
                 for (_, tile) in cameras.enumerate().filter(|(index, _)| index % 2 == at % 2) {
-                    tile.slot.put(picture.clone());
+                    // A camera nobody sees is paused, and sends nothing until it is seen.
+                    if tile.slot.is_watched() {
+                        tile.slot.put(picture.clone());
+                    }
                 }
                 std::thread::sleep(half);
             }

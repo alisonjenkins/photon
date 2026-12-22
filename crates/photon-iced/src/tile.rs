@@ -20,6 +20,7 @@ use photon_api::share_zoom::View;
 
 use crate::gpu::GpuSlot;
 use crate::video::{Picture, PictureFormat};
+use crate::visibility::TileSights;
 
 /// The tile's WGSL source.
 pub const SHADER: &str = include_str!("tile.wgsl");
@@ -53,6 +54,21 @@ pub fn fit(width: u32, height: u32, bounds: Size) -> [f32; 2] {
     }
 }
 
+/// The physical pixels a picture fills: `scale` (from [`fit`]) of a tile of `bounds` logical
+/// pixels, on a display of `scale_factor`.
+#[must_use]
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a float to integer cast saturates, and a tile's side is small and positive"
+)]
+pub fn drawn_size(scale: [f32; 2], bounds: Size, scale_factor: f32) -> (u32, u32) {
+    let side = |scale: f32, side: f32| (scale * side * scale_factor).round() as u32;
+    let [x, y] = scale;
+    (side(x, bounds.width), side(y, bounds.height))
+}
+
 /// The shader widget's program for one track's tile.
 #[derive(Debug)]
 pub struct VideoTile {
@@ -60,6 +76,7 @@ pub struct VideoTile {
     picture: Arc<Picture>,
     gpu: GpuSlot,
     mirrored: bool,
+    sights: Option<TileSights>,
 }
 
 impl VideoTile {
@@ -71,7 +88,15 @@ impl VideoTile {
             picture,
             gpu,
             mirrored: false,
+            sights: None,
         }
+    }
+
+    /// Notes each draw in `sights`, so the camera of a tile that is not drawn can rest.
+    #[must_use]
+    pub fn seen_by(mut self, sights: &TileSights) -> Self {
+        self.sights = Some(sights.clone());
+        self
     }
 
     /// Draws the picture flipped left to right when `mirrored`, as a camera preview of
@@ -94,11 +119,12 @@ impl<Message> shader::Program<Message> for VideoTile {
     type Primitive = TilePrimitive;
 
     fn draw(&self, (): &(), _: mouse::Cursor, _: Rectangle) -> TilePrimitive {
-        let primitive = TilePrimitive::new(
+        let mut primitive = TilePrimitive::new(
             self.target.clone(),
             Arc::clone(&self.picture),
             self.gpu.clone(),
         );
+        primitive.sights.clone_from(&self.sights);
         if self.mirrored {
             primitive.with_view(MIRRORED)
         } else {
@@ -173,6 +199,7 @@ pub struct TilePrimitive {
     picture: Arc<Picture>,
     gpu: GpuSlot,
     view: View,
+    sights: Option<TileSights>,
 }
 
 impl TilePrimitive {
@@ -185,6 +212,7 @@ impl TilePrimitive {
             picture,
             gpu,
             view: View::WHOLE,
+            sights: None,
         }
     }
 
@@ -205,13 +233,17 @@ impl Primitive for TilePrimitive {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         bounds: &Rectangle,
-        _viewport: &Viewport,
+        viewport: &Viewport,
     ) {
         let picture = &*self.picture;
         let scale = fit(picture.width, picture.height, bounds.size());
         if scale == [0.0, 0.0] {
             pipeline.tiles.remove(&self.target);
             return;
+        }
+        if let Some(sights) = &self.sights {
+            let (width, height) = drawn_size(scale, bounds.size(), viewport.scale_factor());
+            sights.drawn(&self.target, width, height);
         }
         // The converted texture the slot keeps; the next frame overwrites it in place.
         let gpu = match picture.format {

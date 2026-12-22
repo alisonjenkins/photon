@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use photon_platform::BoxFuture;
-use photon_platform::call_media::TrackKind;
+use photon_platform::call_media::{CameraView, ParticipantId, TrackKind};
 use photon_platform::share_audio::AudioScope;
 use photon_types::MediaDevice;
 use futures_channel::mpsc::{self, UnboundedSender};
@@ -12,7 +12,7 @@ use photon_api::calls::{
     CallDevice, CallFailure, CallPresenceVm, CallStatus, CallVm, DevicesVm, MuteVm,
     ParticipantRow,
 };
-use photon_api::frames::{FrameSink, FrameTarget};
+use photon_api::frames::{FrameSink, FrameTarget, TileSight};
 use photon_api::share::{
     ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
 };
@@ -25,6 +25,7 @@ use crate::call::owner::{CallBuilder, joining};
 use crate::call::presence_feed::{PresenceFeed, PresenceReading, PresenceWatcher};
 use crate::call::pump::FramePump;
 use crate::call::remote::RemoteMedia;
+use crate::call::sights::{camera_views, hidden_tiles};
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
 use crate::call::tiles::TileTrack;
@@ -88,6 +89,8 @@ pub struct CallShared {
     obs: Mutex<Option<ObsEndpointVm>>,
     /// The tracks the frontend's frame sink is fed from; see [`Self::show_frames`].
     pump: Mutex<FramePump>,
+    /// What the running call was last told is needed of each camera.
+    camera_views: Mutex<Vec<(ParticipantId, CameraView)>>,
     /// The voice choices every call's microphone follows.
     voice: Arc<VoiceControl>,
     /// The backdrop every call's camera follows.
@@ -148,6 +151,7 @@ impl CallShared {
             publishing: Mutex::new(()),
             obs: Mutex::new(None),
             pump: Mutex::default(),
+            camera_views: Mutex::default(),
             voice,
             camera_effects,
         }
@@ -361,6 +365,22 @@ impl CallShared {
         pump.show(sink);
     }
 
+    /// How the frontend's tiles stand on screen: the running call receives of each remote
+    /// camera only what its tile needs, and a preview nobody sees rests.
+    pub fn show_tile_sights(&self, sights: &[(FrameTarget, TileSight)]) {
+        let mut pump = lock(&self.pump);
+        pump.set_hidden(hidden_tiles(sights));
+        let views = camera_views(sights.iter().filter(|(target, _)| !pump.is_own(target)));
+        drop(pump);
+        let mut shown = lock(&self.camera_views);
+        if *shown == views {
+            return;
+        }
+        shown.clone_from(&views);
+        drop(shown);
+        self.send(CallControlRequest::SetCameraViews(views));
+    }
+
     pub const fn vm(&self) -> &Observable<CallVm> {
         &self.vm
     }
@@ -412,6 +432,8 @@ impl CallShared {
         task.requests = Some(requests);
         task.connected = connected;
         drop(task);
+        // The new call starts with every camera in full.
+        lock(&self.camera_views).clear();
         tracing::info!(room, "call task starting");
         self.publish_detail(joining(room));
         let run = wiring

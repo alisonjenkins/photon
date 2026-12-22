@@ -113,6 +113,7 @@ mod refresh;
 mod shortcuts;
 mod sign_out;
 mod switcher;
+mod visibility;
 mod voice;
 mod watch;
 mod zoom;

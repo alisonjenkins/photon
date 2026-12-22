@@ -105,6 +105,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_settings();
         self.show_sign_out();
         self.show_switcher();
+        self.show_tile_sights();
         self.show_timeline();
         self.show_vault();
         self.show_voice();

@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use photon_matrixrtc::keys::{CallKeyRing, KeySource, OsKeySource};
 use photon_matrixrtc::to_device::{ToDeviceError, ToDeviceMessage, ToDevicePort};
 use photon_platform::call_media::{
+    CameraView,
     CallMediaBackend, CallMediaCaps, CallState, ConnectError, FrameKey, FrameSlot, MediaSession,
     SessionError, SfuGrant, TrackId, TransportStats, UnsupportedMedia,
 };
@@ -368,6 +369,13 @@ impl MediaSession for RecordingSession {
                 gain,
             });
         self.inner.set_share_volume(user_id, gain);
+    }
+
+    fn set_camera_views(&self, views: Vec<(ParticipantId, CameraView)>) {
+        lock(&self.state)
+            .playback
+            .push(PlaybackChange::CameraViews(views.clone()));
+        self.inner.set_camera_views(views);
     }
 }
 

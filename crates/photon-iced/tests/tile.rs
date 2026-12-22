@@ -17,7 +17,7 @@ use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::ids::{DeviceId, UserId};
 use photon_api::share_zoom::{Point, View};
 use photon_iced::gpu::GpuSlot;
-use photon_iced::tile::{SHADER, TilePipeline, TilePrimitive, fit};
+use photon_iced::tile::{SHADER, TilePipeline, TilePrimitive, drawn_size, fit};
 use photon_iced::video::{Picture, PictureFormat};
 
 const SIDE: u32 = 8;
@@ -47,6 +47,16 @@ fn a_picture_fills_a_tile_of_its_own_shape() {
 fn a_wide_picture_is_letterboxed_and_a_tall_one_pillarboxed() {
     assert_fits(fit(200, 100, Size::new(100.0, 100.0)), [1.0, 0.5]);
     assert_fits(fit(100, 200, Size::new(100.0, 100.0)), [0.5, 1.0]);
+}
+
+#[test]
+fn a_picture_is_measured_in_the_displays_own_pixels() {
+    let bounds = Size::new(320.0, 320.0);
+    assert_eq!(
+        drawn_size(fit(1280, 720, bounds), bounds, 1.5),
+        (480, 270),
+        "without the letterbox bars, at the display's scale"
+    );
 }
 
 #[test]

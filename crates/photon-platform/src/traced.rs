@@ -14,6 +14,7 @@ use tracing::{Instrument, Span};
 
 use crate::BoxFuture;
 use crate::call_media::{
+    CameraView,
     CallMediaBackend, CallMediaCaps, ConnectError, FrameKey, FrameSlot, MediaSession,
     ParticipantId, PublishSpec, SessionError, SfuGrant, TrackId, TrackKind, TransportStats,
     UnsupportedMedia,
@@ -378,6 +379,11 @@ impl<B: MediaSession> MediaSession for Traced<B> {
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         tracing::debug!(user_id, gain, "call.set_share_volume");
         self.inner.set_share_volume(user_id, gain);
+    }
+
+    fn set_camera_views(&self, views: Vec<(ParticipantId, CameraView)>) {
+        tracing::debug!(cameras = views.len(), "call.set_camera_views");
+        self.inner.set_camera_views(views);
     }
 
     fn on_sfu(&self, participant: &ParticipantId) -> Option<bool> {

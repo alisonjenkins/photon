@@ -214,6 +214,8 @@ pub struct CallStats {
     pub keys_sent: u64,
     pub keys_received: u64,
     pub reconnects: u64,
+    /// Remote cameras the SFU was asked not to send now, because nobody can see them.
+    pub cameras_paused: u32,
 }
 
 /// Everything one structured diagnostics line reports for a call.
@@ -394,6 +396,18 @@ impl FrameSlot {
             cpu_copied: self.0.cpu_copied.load(Ordering::Relaxed),
         }
     }
+}
+
+/// How much of a remote camera this client needs, from how its tile stands on screen.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CameraView {
+    /// As the sender sends it.
+    #[default]
+    Full,
+    /// No larger than this many pixels, where the sender offers a smaller version.
+    Within { width: u32, height: u32 },
+    /// Nobody can see it: nothing need be received.
+    Hidden,
 }
 
 /// Why a participant's media cannot be shown.
@@ -645,6 +659,11 @@ pub trait MediaSession: MaybeSend + MaybeSync {
     /// 0 is silent, 1 as sent. Until set, a share plays at 1 once heard.
     fn set_share_volume(&self, _user_id: &str, _gain: f32) {}
 
+    /// How much of each remote camera is needed, replacing any said before; a camera not named
+    /// is needed in full. A transport that can asks the far end to send no more than that.
+    /// Audio is never touched.
+    fn set_camera_views(&self, _views: Vec<(ParticipantId, CameraView)>) {}
+
     /// Whether `participant` is in the SFU room now: `Some(false)` once the SFU reports them
     /// gone, `None` when the transport does not track who is present.
     fn on_sfu(&self, _participant: &ParticipantId) -> Option<bool> {
@@ -733,6 +752,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
 
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         (**self).set_share_volume(user_id, gain);
+    }
+
+    fn set_camera_views(&self, views: Vec<(ParticipantId, CameraView)>) {
+        (**self).set_camera_views(views);
     }
 
     fn on_sfu(&self, participant: &ParticipantId) -> Option<bool> {

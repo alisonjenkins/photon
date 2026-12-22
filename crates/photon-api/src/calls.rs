@@ -9,7 +9,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::frames::{FrameSink, FrameTarget};
+use crate::frames::{FrameSink, FrameTarget, TileSight};
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm};
 use crate::{Millis, Observable, RoomId, UserId, Volume};
@@ -385,6 +385,12 @@ pub trait CallApi: Sized {
     /// that left. A new frame wakes the UI, so a frontend calls this each time it wakes; with
     /// no call it does nothing.
     fn show_frames(&self, sink: &mut impl FrameSink);
+
+    /// Say how every tile with a picture stands on screen, replacing what was said before, so
+    /// that a camera nobody can see is not received and a small one is received small. A tile
+    /// not named counts as in full view; a GUI that never calls this gets every camera whole.
+    /// Sound is not affected.
+    fn show_tile_sights(&self, sights: &[(FrameTarget, TileSight)]);
 }
 
 #[cfg(test)]
