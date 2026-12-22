@@ -62,6 +62,8 @@ pub enum Operation {
     RoomName,
     LeaveRoom,
     FindPeople,
+    EventContext,
+    PaginateForward,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -731,6 +733,60 @@ impl FakeClient {
             items,
             reached_start,
         })
+    }
+
+    /// Every item of `room_id`'s timeline, those paging back has not revealed too, oldest first,
+    /// and the root of the thread `event_id` replies in: what a timeline opened around that event
+    /// is a part of.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added, [`FakeError::UnknownEvent`] for
+    /// an event it does not have.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn event_context(
+        &self,
+        room_id: &str,
+        event_id: &str,
+    ) -> Result<(Vec<TimelineItem>, Option<String>), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::EventContext)?;
+        Self::signed_in(&state, Operation::EventContext)?;
+        let shown = state
+            .timelines
+            .get(room_id)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            })?;
+        let hidden = state.history.get(room_id).into_iter().flatten();
+        let all = hidden.chain(shown);
+        let thread_root = all
+            .clone()
+            .find_map(|item| match &item.body {
+                ItemBody::Event(event) => {
+                    matches!(&event.event_ref, EventRef::Remote { event_id: id } if id == event_id)
+                        .then(|| event.thread_root.clone())
+                }
+                _ => None,
+            })
+            .ok_or_else(|| FakeError::UnknownEvent {
+                room_id: room_id.to_owned(),
+                event_id: event_id.to_owned(),
+            })?;
+        let in_room = |item: &&TimelineItem| {
+            !matches!(&item.body, ItemBody::Event(event) if event.thread_root.is_some())
+        };
+        Ok((all.filter(in_room).cloned().collect(), thread_root))
+    }
+
+    /// Fails as [`Operation::PaginateForward`] was scripted to; the port keeps which items a
+    /// timeline opened around an event shows.
+    ///
+    /// # Errors
+    /// The scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn paginate_forward(&self) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::PaginateForward)
     }
 
     /// Append a text message from the signed-in user, already `Sent`.

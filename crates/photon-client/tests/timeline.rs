@@ -20,7 +20,8 @@ use matrix_sdk::ThreadingSupport;
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::{event_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::{
-    MatrixMockServer, RoomMessagesResponseTemplate, RoomRelationsResponseTemplate,
+    MatrixMockServer, RoomContextResponseTemplate, RoomMessagesResponseTemplate,
+    RoomRelationsResponseTemplate,
 };
 use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
 use matrix_sdk_ui::eyeball_im::VectorDiff;
@@ -2077,4 +2078,151 @@ async fn an_edit_keeps_a_mention_shown_by_name_that_was_sent_as_a_user_id() {
         edit["m.new_content"]["m.mentions"]["user_ids"][0], "@bob:example.org",
         "{edit}"
     );
+}
+
+/// The bodies of the texts in `items`, in order.
+fn texts(items: &[TimelineItem]) -> Vec<String> {
+    items
+        .iter()
+        .filter_map(|item| match &item.body {
+            ItemBody::Event(event) => match &event.content {
+                ItemContent::Text { body } => Some(body.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_timeline_opened_at_an_event_shows_it_among_its_neighbours_and_pages_on() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:example.org");
+    let f = EventFactory::new()
+        .room(room_id)
+        .sender(user_id!("@alice:example.org"));
+    server.sync_joined_room(&client, room_id).await;
+    let target = f
+        .text_msg("target")
+        .event_id(event_id!("$target"))
+        .into_event();
+    server
+        .mock_room_event()
+        .match_event_id()
+        .ok(target.clone())
+        .mount()
+        .await;
+    server
+        .mock_room_event_context()
+        .match_event_id()
+        .ok(RoomContextResponseTemplate::new(target)
+            .events_before(vec![f.text_msg("before").event_id(event_id!("$before")).into_event()])
+            .events_after(vec![f.text_msg("after").event_id(event_id!("$after")).into_event()])
+            .start("older")
+            .end("newer"))
+        .mount()
+        .await;
+    server
+        .mock_room_messages()
+        .match_from("newer")
+        .ok(RoomMessagesResponseTemplate::default()
+            .events(vec![f.text_msg("newest").event_id(event_id!("$newest"))]))
+        .mock_once()
+        .mount()
+        .await;
+    let signed_in = signed_in(client);
+
+    let (mut handle, thread_root) = TimelineHandle::open_at(
+        &signed_in,
+        room_id.as_str(),
+        "$target",
+        &signed_in.session_id,
+    )
+    .await
+    .expect("opens");
+
+    assert_eq!(thread_root, None);
+    let mut items: Vec<TimelineItem> = Vec::new();
+    apply_diffs(&mut items, next_batch(&mut handle.updates).await).expect("fits");
+    assert_eq!(texts(&items), ["before", "target", "after"]);
+
+    let reached_end = handle.pager().paginate_forward(10).await.expect("pages");
+    assert!(reached_end, "the last page has no token for more");
+    while texts(&items).len() < 4 {
+        apply_diffs(&mut items, next_batch(&mut handle.updates).await).expect("fits");
+    }
+    assert_eq!(texts(&items), ["before", "target", "after", "newest"]);
+}
+
+#[tokio::test]
+async fn a_timeline_opened_at_a_thread_reply_is_around_the_threads_root() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:example.org");
+    let f = EventFactory::new()
+        .room(room_id)
+        .sender(user_id!("@alice:example.org"));
+    server.sync_joined_room(&client, room_id).await;
+    let reply = f
+        .text_msg("reply")
+        .event_id(event_id!("$reply"))
+        .in_thread(event_id!("$root"), event_id!("$root"));
+    server
+        .mock_room_event()
+        .match_event_id()
+        .ok(reply.into_event())
+        .mount()
+        .await;
+    server
+        .mock_room_event_context()
+        .match_event_id()
+        .ok(RoomContextResponseTemplate::new(
+            f.text_msg("root").event_id(event_id!("$root")).into_event(),
+        ))
+        .mount()
+        .await;
+    let signed_in = signed_in(client);
+
+    let (mut handle, thread_root) = TimelineHandle::open_at(
+        &signed_in,
+        room_id.as_str(),
+        "$reply",
+        &signed_in.session_id,
+    )
+    .await
+    .expect("opens");
+
+    assert_eq!(thread_root.as_deref(), Some("$root"));
+    let mut items: Vec<TimelineItem> = Vec::new();
+    apply_diffs(&mut items, next_batch(&mut handle.updates).await).expect("fits");
+    assert_eq!(texts(&items), ["root"]);
+}
+
+#[tokio::test]
+async fn a_timeline_is_not_opened_at_an_event_the_homeserver_does_not_give() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:example.org");
+    server.sync_joined_room(&client, room_id).await;
+    let signed_in = signed_in(client);
+    let open = async |event_id: &str| {
+        TimelineHandle::open_at(
+            &signed_in,
+            room_id.as_str(),
+            event_id,
+            &signed_in.session_id,
+        )
+        .await
+        .map(drop)
+    };
+
+    assert!(matches!(
+        open("$nowhere").await,
+        Err(TimelineError::FindEvent { .. })
+    ));
+    assert!(matches!(
+        open("not an event").await,
+        Err(TimelineError::InvalidEventId { .. })
+    ));
 }

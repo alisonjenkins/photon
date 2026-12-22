@@ -286,7 +286,7 @@ impl RoomsShared {
 
     /// Start a request to open `room`: it is now the newest, and the state reads `Opening`, or
     /// `Invited` when the list shows the account invited (the second value).
-    fn begin_open(&self, room: &RoomId) -> (u64, bool) {
+    pub fn begin_open(&self, room: &RoomId) -> (u64, bool) {
         let mut state = self.lock();
         state.open_seq = state.open_seq.saturating_add(1);
         if state.missed.remove(room.as_str()) {
@@ -306,7 +306,7 @@ impl RoomsShared {
 
     /// Record how request `seq` ended, unless a newer request replaced it, or the port
     /// dropped it for one ([`RoomsFailure::Superseded`]): that one reports next.
-    fn end_open(&self, seq: u64, room: &RoomId, result: &Result<RoomId, RoomsFailure>) {
+    pub fn end_open(&self, seq: u64, room: &RoomId, result: &Result<RoomId, RoomsFailure>) {
         let mut state = self.lock();
         if state.open_seq != seq || matches!(result, Err(RoomsFailure::Superseded)) {
             return;

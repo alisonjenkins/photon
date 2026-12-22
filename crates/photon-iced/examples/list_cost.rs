@@ -43,6 +43,7 @@ fn message(at: usize) -> TimelineRow {
         day: None,
         thread: None,
         quote: None,
+        quoted: None,
         reactions: Arc::from([]),
         edited: false,
         edit: None,

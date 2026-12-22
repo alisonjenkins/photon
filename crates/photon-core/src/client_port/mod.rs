@@ -70,7 +70,19 @@ pub struct OpenedRoom {
 pub struct TimelineUpdate {
     /// The room the diffs belong to, so a batch that outlives a room switch is not misapplied.
     pub room_id: String,
+    /// The event the timeline was opened around with [`RoomsPort::open_room_at`]; `None` for the
+    /// live timeline. A room's two timelines hold different items, so their diffs must not mix.
+    pub around: Option<String>,
     pub diffs: Vec<ListDiff<TimelineItem>>,
+}
+
+/// A room opened around one of its events with [`RoomsPort::open_room_at`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenedAt {
+    pub room_id: String,
+    /// The root of the thread the event replies in. The timeline is then around the root, as a
+    /// room's timeline leaves thread replies out.
+    pub thread_root: Option<String>,
 }
 
 /// Who else is typing in the open room, by display name; empty when nobody is.

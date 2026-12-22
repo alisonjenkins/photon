@@ -11,7 +11,7 @@ use photon_client::{
 use photon_platform::BoxFuture;
 
 use super::{
-    AccountInfo, ClientPortError, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
+    AccountInfo, ClientPortError, OpenedAt, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
     ThreadUpdate, TimelineUpdate, TypingUpdate, VerificationCommand, VerificationUpdate,
 };
 mod calls;
@@ -55,6 +55,11 @@ pub struct FakePort {
 #[derive(Debug, Default)]
 struct OpenTimeline {
     room_id: Option<String>,
+    /// The event it was opened around, which makes it a window on the room's items that stays
+    /// as it is until paged; `None` for the live timeline.
+    around: Option<String>,
+    /// The items in that window, by their index in all of the room's.
+    window: std::ops::Range<usize>,
     diffs: VecDeque<Vec<ListDiff<TimelineItem>>>,
 }
 
@@ -156,6 +161,7 @@ fn account(session: FakeSession) -> AccountInfo {
 fn push_own_echo(timeline: &Mutex<OpenTimeline>, room_id: &str, echo: Option<TimelineItem>) {
     let mut open = timeline.lock().unwrap_or_else(PoisonError::into_inner);
     if open.room_id.as_deref() == Some(room_id)
+        && open.around.is_none()
         && let Some(value) = echo
     {
         open.diffs.push_back(vec![ListDiff::PushBack { value }]);
@@ -170,7 +176,7 @@ fn push_changed_event(
     event_id: &str,
 ) {
     let mut open = timeline.lock().unwrap_or_else(PoisonError::into_inner);
-    if open.room_id.as_deref() != Some(room_id) {
+    if open.room_id.as_deref() != Some(room_id) || open.around.is_some() {
         return;
     }
     let changed = items.into_iter().enumerate().find(|(_, item)| {
@@ -235,7 +241,7 @@ impl FakePort {
         let values = self.client.open_timeline(room_id).await.map_err(failed)?;
         {
             let mut open = self.timeline.lock().unwrap_or_else(PoisonError::into_inner);
-            if open.room_id.as_deref() == Some(room_id) {
+            if open.room_id.as_deref() == Some(room_id) && open.around.is_none() {
                 open.diffs.push_back(vec![ListDiff::Reset { values }]);
             }
         }
@@ -271,7 +277,7 @@ impl FakePort {
 
     fn push_root_change(&self, room_id: &str, root: &str, items: &[TimelineItem]) {
         let mut open = self.timeline.lock().unwrap_or_else(PoisonError::into_inner);
-        if open.room_id.as_deref() != Some(room_id) {
+        if open.room_id.as_deref() != Some(room_id) || open.around.is_some() {
             return;
         }
         let found = items.iter().enumerate().find(|(_, item)| {

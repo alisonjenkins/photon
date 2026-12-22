@@ -648,6 +648,10 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool) -> TimelineRow {
             .in_reply_to
             .as_ref()
             .map(|quote| quote_text(quote).into()),
+        quoted: event
+            .in_reply_to
+            .as_ref()
+            .map(|quote| EventId::new(quote.event_id.as_str())),
         reactions: event.reactions.iter().map(chip).collect(),
         edited: event.edited,
         edit: is_editable(event).then(CanEdit::granted),

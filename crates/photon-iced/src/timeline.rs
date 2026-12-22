@@ -41,6 +41,10 @@ use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::image_viewer::{ViewerMsg, fit_within};
+use crate::jump;
+use crate::jump::JumpMsg;
+use crate::jump::Land;
+use crate::jump::Landing;
 use crate::media::{FilesMsg, Pictures, Shown, Wanted};
 use crate::mentions::{disc_style, initial};
 use crate::near_rows::NearRows;
@@ -223,6 +227,8 @@ pub struct TimelineArea {
     /// The room's rows as lines, and the open thread's.
     lines: Lines,
     thread_lines: Lines,
+    /// The rows still to scroll to.
+    landing: Landing,
     /// Counts the timelines shown, so each one still near its top asks for older history.
     shown: u64,
 }
@@ -307,13 +313,65 @@ impl Lines {
 impl TimelineView for TimelineArea {
     fn show_timeline(&mut self, timeline: &TimelineVm) {
         self.lines.show(&self.timeline.rows, &timeline.rows);
+        self.landing.follow(&self.timeline, timeline);
         self.timeline.clone_from(timeline);
         self.shown = self.shown.wrapping_add(1);
+        self.open_landing_fold();
         self.place_lines();
     }
 }
 
 impl TimelineArea {
+    /// Open the fold that holds the row to scroll to, or there would be nothing to scroll to.
+    fn open_landing_fold(&mut self) {
+        let Some(target) = self.landing.target(false) else {
+            return;
+        };
+        let rows = &self.timeline.rows;
+        let Some(at) = rows
+            .iter()
+            .position(|row| row.event_id.as_ref() == Some(target))
+        else {
+            return;
+        };
+        let holds = |fold: &&NoticeFold| {
+            rows.iter()
+                .position(|row| row.id == fold.first)
+                .is_some_and(|first| (first..first.saturating_add(fold.len)).contains(&at))
+        };
+        if let Some(fold) = self.timeline.folds.iter().find(holds) {
+            self.open_folds.insert(Arc::clone(&fold.first));
+        }
+    }
+
+    /// The scroll that is due, once its row is among those drawn.
+    #[must_use]
+    pub fn landing(&self) -> Option<Land> {
+        let in_thread = self.thread_root().is_some();
+        let rows = if in_thread {
+            &self.thread.rows
+        } else {
+            &self.timeline.rows
+        };
+        let target = self.landing.target(in_thread)?;
+        rows.iter()
+            .any(|row| row.event_id.as_ref() == Some(target))
+            .then(|| self.landing.due(in_thread))?
+    }
+
+    /// The scroll that was due is done.
+    pub fn landed(&mut self) {
+        let in_thread = self.thread_root().is_some();
+        self.landing.landed(in_thread);
+    }
+
+    /// Newer messages are asked for: the newest row now stays in view when they come.
+    pub fn keep_newest(&mut self) {
+        let mut newest = self.timeline.rows.iter().rev();
+        self.landing
+            .keep(newest.find_map(|row| row.event_id.clone()));
+    }
+
     /// Show `thread`, the core's open thread.
     pub fn show_thread(&mut self, thread: &ThreadVm) {
         self.thread_lines.show(&self.thread.rows, &thread.rows);
@@ -593,6 +651,9 @@ impl TimelineArea {
         if let Some(failure) = vm.failure {
             lines = lines.push(text(failure.to_string()).boxed());
         }
+        if let Some(past) = vm.past {
+            lines = lines.push(jump::newer_line(past));
+        }
         // Anchored at the bottom: the newest message shows, and older history loaded above
         // leaves the rows in view where they were.
         let has_line = self.has_line();
@@ -602,10 +663,11 @@ impl TimelineArea {
             .height(iced::Length::Fill)
             .anchor_bottom()
             .on_scroll(move |_| has_line.then_some(Message::Timeline(TimelineMsg::PlaceLine)));
-        match self.pill() {
-            Some(words) => stack![rows.boxed(), new_messages_pill_button(words)].boxed(),
-            None => rows.boxed(),
+        let pills = [self.pill().map(new_messages_pill_button), jump::pill(vm)];
+        if pills.iter().all(Option::is_none) {
+            return rows.boxed();
         }
+        stack(std::iter::once(rows.boxed()).chain(pills.into_iter().flatten())).boxed()
     }
 
     /// The line above the oldest row: older history is on its way, or could not be loaded.
@@ -659,7 +721,7 @@ impl TimelineArea {
         }
         // A thread's messages are read and answered; acting on them is the room's (as in Bevy).
         lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, false, look);
-        scrollable(lines).boxed()
+        scrollable(lines).id(jump::thread_scroll_id()).boxed()
     }
 
     /// Add `of_rows`, the lines of `rows`, with action bars when `acts`.
@@ -685,10 +747,13 @@ impl TimelineArea {
                 _ => placed,
             })
             .collect();
-        let mark = of_rows
-            .placed
-            .iter()
-            .position(|&(line, _)| line == Line::New);
+        // The row to scroll to is found by the mark; the "New messages" line has it otherwise.
+        let target = self.landing.target(!acts).and_then(|target| {
+            let is_target = |row: &TimelineRow| row.event_id.as_ref() == Some(target);
+            rows.iter().position(is_target)
+        });
+        let marked = target.map_or(Line::New, Line::Row);
+        let mark = of_rows.placed.iter().position(|&(line, _)| line == marked);
         let build = move |at: usize| {
             let drawn = match line(at) {
                 Some(Line::New) => Some(new_messages_line()),
@@ -795,7 +860,9 @@ impl TimelineArea {
         let mut lit = container(drawn)
             .width(iced::Length::Fill)
             .padding([2, 4]);
-        if message.mentions_me {
+        if jump::is_target(&self.timeline, message.event_id.as_ref()) {
+            lit = lit.style(jump::target_style).padding([2, 6]);
+        } else if message.mentions_me {
             lit = lit.style(mention_style).padding([2, 6]);
         } else if self.bar_open(id) {
             lit = lit.style(hovered_style);
@@ -889,16 +956,27 @@ pub struct LineSpot {
     /// The offset, from the bottom as the timeline is anchored there, that brings the line
     /// into view near the top.
     pub jump: f32,
+    /// The height of the view, and of all it scrolls over.
+    pub view: f32,
+    pub content: f32,
+    /// How far below the top of the content the line is, less a small margin.
+    pub from_top: f32,
 }
 
 /// Find the "New messages" line in the room's timeline: `None` when it is not drawn.
 #[must_use]
 pub fn line_spot() -> impl Operation<Option<LineSpot>> {
-    FindLine::default()
+    marked_spot(scroll_id())
 }
 
-#[derive(Default)]
+/// Find the marked row ([`NearRows::mark`]) of the list that `scroll` scrolls.
+#[must_use]
+pub fn marked_spot(scroll: iced::widget::Id) -> impl Operation<Option<LineSpot>> {
+    FindLine::within(scroll)
+}
+
 struct FindLine {
+    scroll: iced::widget::Id,
     /// The timeline's viewport height and its content's height.
     sizes: Option<(f32, f32)>,
     /// Where the timeline's content starts.
@@ -907,6 +985,18 @@ struct FindLine {
     in_view: Option<Rectangle>,
     /// The line's bounds and the part of the content in view, both in content position.
     line: Option<(Rectangle, Rectangle)>,
+}
+
+impl FindLine {
+    const fn within(scroll: iced::widget::Id) -> Self {
+        Self {
+            scroll,
+            sizes: None,
+            content_top: None,
+            in_view: None,
+            line: None,
+        }
+    }
 }
 
 impl Operation<Option<LineSpot>> for FindLine {
@@ -922,13 +1012,13 @@ impl Operation<Option<LineSpot>> for FindLine {
         _translation: Vector,
         _state: &mut dyn operation::Scrollable,
     ) {
-        if id == Some(&scroll_id()) {
+        if id == Some(&self.scroll) {
             self.sizes = Some((bounds.height, content.height));
         }
     }
 
     fn container(&mut self, id: Option<&iced::widget::Id>, bounds: Rectangle, viewport: &Rectangle) {
-        if id == Some(&scroll_id()) {
+        if id == Some(&self.scroll) {
             self.content_top = Some(bounds.y);
             self.in_view = Some(*viewport);
         }
@@ -953,6 +1043,9 @@ impl Operation<Option<LineSpot>> for FindLine {
                 LineSpot {
                     above: line.y + line.height <= in_view.y,
                     jump: ((content - view).max(0.0) - from_top).max(0.0),
+                    view,
+                    content,
+                    from_top,
                 }
             },
         );
@@ -1250,21 +1343,25 @@ impl RowParts for RowLines<'_> {
         ]);
     }
 
-    fn quote(&mut self, quote: &str) {
-        self.push(
-            row![
-                container(iced::widget::Space::new())
-                    .width(2)
-                    .height(16)
-                    .style(|_| container::Style::default().background(look::ACCENT)),
-                text(quote.to_owned())
-                    .size(look::size::SMALL)
-                    .color(look::TEXT_2)
-            ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center)
-            .boxed(),
-        );
+    fn quote(&mut self, quote: &str, quoted: Option<&EventId>) {
+        let line = row![
+            container(iced::widget::Space::new())
+                .width(2)
+                .height(16)
+                .style(|_| container::Style::default().background(look::ACCENT)),
+            text(quote.to_owned())
+                .size(look::size::SMALL)
+                .color(look::TEXT_2)
+        ]
+        .spacing(8)
+        .align_y(iced::Alignment::Center);
+        self.push(match quoted {
+            Some(event) => {
+                let go = Message::Jump(JumpMsg::ShowMessage(event.clone()));
+                focusable_button(line, go).padding(0).style(bare).boxed()
+            }
+            None => line.boxed(),
+        });
     }
 
     fn body(
@@ -1543,7 +1640,7 @@ impl<'a> RowLines<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use iced_test::simulator;
@@ -1552,7 +1649,7 @@ mod tests {
 
     use super::*;
 
-    fn row_with(quote: &str, edited: bool) -> TimelineRow {
+    pub fn row_with(quote: &str, edited: bool) -> TimelineRow {
         TimelineRow {
             id: Arc::from("a"),
             event_id: None,
@@ -1565,6 +1662,7 @@ mod tests {
             day: None,
             thread: None,
             quote: Some(Arc::from(quote)),
+            quoted: Some(EventId::new("$asked")),
             reactions: Arc::from([]),
             edited,
             edit: None,
@@ -1970,7 +2068,7 @@ mod tests {
 
     /// How tall everything in `ui`'s timeline is.
     fn content_height(ui: &mut Ui<'_>) -> f32 {
-        let mut finder = FindLine::default();
+        let mut finder = FindLine::within(scroll_id());
         ui.operate(&mut operation::black_box(&mut finder));
         finder.sizes.map_or(0.0, |(_, content)| content)
     }

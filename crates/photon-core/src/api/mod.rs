@@ -10,6 +10,7 @@ mod device_check;
 mod drafts;
 mod emoji;
 mod events;
+mod jump;
 mod keymap;
 mod leave;
 mod links;

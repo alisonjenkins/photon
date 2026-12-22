@@ -23,7 +23,7 @@ use photon_platform::{BoxFuture, SecretStore, ui_wake};
 
 use super::latest::LatestWins;
 use super::{
-    AccountInfo, ClientPortError, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
+    AccountInfo, ClientPortError, OpenedAt, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
     ThreadUpdate, TimelineUpdate, TypingUpdate, VerificationCommand, VerificationUpdate, cause,
 };
 use crate::session_meta::SessionMetaFile;
@@ -71,6 +71,8 @@ pub struct RealPortConfig {
 /// The room whose timeline is open. Replacing it drops the old handle and stops its task.
 struct OpenTimeline {
     room_id: String,
+    /// The event it was opened around; `None` for the live timeline.
+    around: Option<String>,
     handle: TimelineHandle,
     sender: TimelineSender,
     typing: TypingWatch,

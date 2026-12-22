@@ -73,6 +73,7 @@ use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
 use crate::image_viewer::ViewerMsg;
 use crate::image_viewer::viewer_key;
+use crate::jump::JumpMsg;
 use crate::leave::LeaveMsg;
 use crate::look;
 use crate::media::FilesMsg;
@@ -108,6 +109,7 @@ mod emoji_picker;
 mod fullscreen;
 mod idle;
 use idle::IdleNews;
+mod jump;
 mod leave;
 mod links;
 mod members;
@@ -131,6 +133,7 @@ mod zoom;
 
 pub use fullscreen::input_event;
 pub use fullscreen::window_key;
+pub use jump::MESSAGE_NOT_FOUND;
 pub use links::LINK_NOT_OPENED;
 pub use links::LINK_REFUSED;
 pub use links::PERMALINK_FAILED;
@@ -202,6 +205,8 @@ pub enum Message {
     Input(window::Id, Instant),
     /// An invite answer ended, or could not.
     InviteAnswered(Result<(), RoomsFailure>),
+    /// Something about going to one message, or back to the newest.
+    Jump(JumpMsg),
     /// Something about leaving a room: its card, or a step that ended.
     Leave(LeaveMsg),
     /// A refresh of the member list's presences ended: show it and start the next.
@@ -608,6 +613,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Gate(message) => self.gate_message(message),
             Message::Input(id, at) => self.input(id, at),
             Message::InviteAnswered(result) => self.invite_answered(&result),
+            Message::Jump(message) => self.jump(message),
             Message::Leave(message) => self.leave(message),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
@@ -805,6 +811,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.mark_read());
         tasks.push(self.load_pictures());
         tasks.push(self.place_line());
+        tasks.push(self.land());
         Task::batch(tasks)
     }
 
@@ -1263,7 +1270,13 @@ impl<C: PhotonCore> Shell<C> {
             self.core.send(session, message)
         });
         self.gui.composer_area().sending();
-        let send = async move {
+        // What was sent shows among the newest messages, unless it is in the open thread.
+        let latest = if self.gui.timeline_area().thread_root().is_none() {
+            self.show_latest()
+        } else {
+            Task::none()
+        };
+        let sending = async move {
             if let Some(file) = file {
                 file.await.map_err(|failed| failed.to_string())?;
             }
@@ -1272,7 +1285,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             Ok(())
         };
-        Task::perform(send, move |result| {
+        let sent = Task::perform(sending, move |result| {
             Message::Composer(ComposerMsg::Sent {
                 draft: draft.clone(),
                 text: Arc::clone(&text),
@@ -1280,7 +1293,8 @@ impl<C: PhotonCore> Shell<C> {
                 attached,
                 result,
             })
-        })
+        });
+        Task::batch([sent, latest])
     }
 
     /// Tell the open room whether this account is typing, when the core says that is due.
