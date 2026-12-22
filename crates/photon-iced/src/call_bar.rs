@@ -2,7 +2,7 @@
 
 use iced::Element;
 use iced::Widget as _;
-use iced::widget::{Column, column, container, row, text};
+use iced::widget::{Column, column, container, popover, row, text, tooltip};
 use iced::{Center, Fill};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
@@ -39,6 +39,8 @@ pub enum CallBarMsg {
     Background(BackgroundPick),
     /// Open `BarMenu`, or close it when it is the one open.
     Menu(BarMenu),
+    /// Close the open menu: a click outside it, or on the ▾ that opened it.
+    CloseMenu,
 }
 
 /// A menu that opens above the bar.
@@ -198,14 +200,11 @@ fn menu_card<'a>(title: &'a str, items: Vec<(String, CallBarMsg, bool)>) -> Elem
             )
         },
     );
-    container(
-        container(rows)
-            .width(220)
-            .padding(8)
-            .style(look::raised),
-    )
-    .center_x(Fill)
-    .boxed()
+    container(rows)
+        .width(220)
+        .padding(8)
+        .style(look::raised)
+        .boxed()
 }
 
 /// The background menu's buttons for `effects`, as label and pick, the chosen one ticked.
@@ -284,22 +283,18 @@ pub fn view<'a>(
     {
         bar = bar.push(container(quiet(obs_line(endpoint))).center_x(Fill).boxed());
     }
-    match menu {
-        Some(BarMenu::Microphone) => bar = bar.extend(voice.map(profiles)),
-        Some(BarMenu::Background) => bar = bar.extend(camera.map(backgrounds)),
-        None => {}
-    }
+    let open_card = |which: BarMenu| open_card(which, menu, voice, camera);
     let mut controls = row![with_menu(
         mic(call),
         voice.map(|_| (BarMenu::Microphone, MICROPHONE_MENU)),
-        menu,
+        open_card(BarMenu::Microphone),
     )]
     .spacing(6)
     .align_y(Center);
     controls = controls.push(with_menu(
         camera_control(call),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
-        menu,
+        open_card(BarMenu::Background),
     ));
     // One share at a time: each share button steps aside while the other is in use.
     if !stream {
@@ -352,11 +347,31 @@ pub fn view<'a>(
         .push(control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End));
     // The controls float as one card, centred at the foot of the stage.
     bar.push(
-        container(container(controls).padding([6, 8]).style(look::raised))
-            .center_x(Fill)
-            .boxed(),
+        container(
+            container(controls)
+                .height(BAR_HEIGHT)
+                .padding(BAR_PADDING)
+                .align_y(Center)
+                .style(look::raised),
+        )
+        .center_x(Fill)
+        .boxed(),
     )
     .boxed()
+}
+
+/// The card of the `which` menu while it is the `open` one.
+fn open_card<'a>(
+    which: BarMenu,
+    open: Option<BarMenu>,
+    voice: Option<&VoiceVm>,
+    camera: Option<&CameraEffectVm>,
+) -> Option<Element<'a, Message>> {
+    match (open == Some(which), which) {
+        (true, BarMenu::Microphone) => voice.map(profiles),
+        (true, BarMenu::Background) => camera.map(backgrounds),
+        (false, _) => None,
+    }
 }
 
 /// A quiet line of words over the bar.
@@ -367,45 +382,72 @@ fn quiet<'a>(line: String) -> Element<'a, Message> {
         .boxed()
 }
 
-/// The microphone control: struck through and tinted while muted.
+/// The microphone control, named for the device and its state, so the ▾ beside it reads as
+/// the microphone's settings: struck through and tinted while muted. What a press does is
+/// its tooltip.
 fn mic<'a>(call: &CallVm) -> Element<'a, Message> {
+    let toggle = CallBarMsg::ToggleMicrophone;
     if call.mute.microphone_muted {
-        control(Icon::MicOff, "Unmute", CallBarMsg::ToggleMicrophone, Style::Off)
+        hint(control(Icon::MicOff, "Muted", toggle, Style::Off), "Unmute")
     } else {
-        control(Icon::Mic, "Mute", CallBarMsg::ToggleMicrophone, Style::Quiet)
+        hint(control(Icon::Mic, "Mic", toggle, Style::Quiet), "Mute")
     }
 }
 
-/// The camera control: struck through and tinted while off.
+/// The camera control, named for the device and its state like [`mic`]: struck through
+/// while off.
 fn camera_control<'a>(call: &CallVm) -> Element<'a, Message> {
+    let toggle = CallBarMsg::ToggleCamera;
     if call.mute.camera_on {
-        control(Icon::Video, "Camera off", CallBarMsg::ToggleCamera, Style::Quiet)
+        hint(control(Icon::Video, "Camera", toggle, Style::Quiet), "Turn camera off")
     } else {
-        control(Icon::VideoOff, "Camera on", CallBarMsg::ToggleCamera, Style::Quiet)
+        hint(control(Icon::VideoOff, "Camera off", toggle, Style::Quiet), "Turn camera on")
     }
 }
 
-/// `control` with the ▾ that opens its menu beside it, when it has one.
+/// `control` with `words` in a tooltip above it while the pointer rests on it.
+fn hint<'a>(control: Element<'a, Message>, words: &'a str) -> Element<'a, Message> {
+    tooltip(
+        control,
+        container(text(words).size(look::size::SMALL))
+            .padding([4, 8])
+            .style(look::raised),
+    )
+    .position(tooltip::Position::Top)
+    .gap(6)
+    .boxed()
+}
+
+/// `control` with the ▾ that opens its menu beside it, when it has one; `card` is that
+/// menu while it is open, floating right above the ▾ so the pointer barely moves. A click
+/// outside it, or on the ▾ again, closes it.
 fn with_menu<'a>(
     control: Element<'a, Message>,
     menu: Option<(BarMenu, &'static str)>,
-    open: Option<BarMenu>,
+    card: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let Some((menu, id)) = menu else {
         return control;
     };
+    let open = card.is_some();
     let caret = focusable_button(
         icons::icon(Icon::ChevronUp, 14.0, look::TEXT_2),
-        Message::CallBar(CallBarMsg::Menu(menu)),
+        // The click that lands on the ▾ of an open menu also counts as outside it, so both
+        // close: a toggle here would open it again.
+        Message::CallBar(if open {
+            CallBarMsg::CloseMenu
+        } else {
+            CallBarMsg::Menu(menu)
+        }),
     )
     .padding([20, 4])
-    .style(if open == Some(menu) {
-        look::selected_row
-    } else {
-        look::ghost
-    });
+    .style(if open { look::selected_row } else { look::ghost });
     // The id lets a test find the ▾, which has no words.
-    row![control, container(caret).id(id)]
+    let caret = popover(container(caret).id(id), card)
+        .position(iced::widget::popover::Position::Top)
+        .gap(MENU_GAP)
+        .on_close(Message::CallBar(CallBarMsg::CloseMenu));
+    row![control, caret]
         .spacing(1)
         .align_y(Center)
         .boxed()
@@ -413,6 +455,11 @@ fn with_menu<'a>(
 
 /// How wide each control is, so the bar reads as one even row.
 const CONTROL_WIDTH: f32 = 84.0;
+/// The bar's card: its controls' height and its padding, so it keeps one height.
+const BAR_HEIGHT: f32 = 76.0;
+const BAR_PADDING: [f32; 2] = [6.0, 8.0];
+/// The room between an open menu and its ▾.
+const MENU_GAP: f32 = 6.0;
 /// An icon's size in the bar.
 const ICON_SIZE: f32 = 22.0;
 

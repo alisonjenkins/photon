@@ -816,6 +816,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.pick_background(pick);
             }
+            CallBarMsg::CloseMenu => {
+                self.gui.call_area().close_bar_menu();
+                return Task::none();
+            }
             CallBarMsg::Menu(menu) => {
                 self.gui.call_area().toggle_bar_menu(menu);
                 return Task::none();
@@ -867,6 +871,7 @@ impl<C: PhotonCore> Shell<C> {
             CallBarMsg::Background(_)
             | CallBarMsg::Join
             | CallBarMsg::Leave
+            | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
             | CallBarMsg::Profile(_) => {}
         }

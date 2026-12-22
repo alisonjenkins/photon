@@ -231,7 +231,7 @@ impl IcedFrontend {
             stage: self.watch.over_stage(if self.watch.calm() {
                 self.call.view(&self.call_faces())
             } else {
-                column![
+                let stage = column![
                     self.screen_share.view(self.call.vm()),
                     // While a call is held the tiles take the stage's height, so the bar
                     // sits at its foot; out of a call it is a line under the composer.
@@ -249,8 +249,8 @@ impl IcedFrontend {
                         self.call.bar_menu(),
                     ),
                 ]
-                .spacing(8)
-                .boxed()
+                .spacing(8);
+                stage.boxed()
             }),
             placed: self
                 .panels

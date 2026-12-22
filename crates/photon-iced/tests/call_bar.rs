@@ -53,7 +53,7 @@ fn joining_shows_the_control_bar_and_leaving_takes_it_away() {
 
     click(&mut shell, "Join call");
     settle_shows(&mut shell, "In the call.");
-    for control in ["Mute", "Camera on", "Share screen", "Leave"] {
+    for control in ["Mic", "Camera off", "Share screen", "Leave"] {
         assert!(shows(&shell, control), "no {control:?} control");
     }
     assert!(!shows(&shell, "Join call"), "joined, so Join goes");
@@ -72,20 +72,22 @@ fn joining_shows_the_control_bar_and_leaving_takes_it_away() {
 }
 
 #[test]
-fn each_control_asks_the_core_and_its_label_follows_the_answer() {
+fn each_control_asks_the_core_and_its_state_follows_the_answer() {
     let (mut shell, port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
     support::sign_in(&mut shell);
     click(&mut shell, "General");
     click(&mut shell, "Join call");
     settle_shows(&mut shell, "In the call.");
 
-    click(&mut shell, "Mute");
-    settle_shows(&mut shell, "Unmute");
-    click(&mut shell, "Unmute");
-    settle_shows(&mut shell, "Mute");
+    // Each control is named for its device and says its state; a press flips the state.
+    click(&mut shell, "Mic");
+    settle_shows(&mut shell, "Muted");
+    click(&mut shell, "Muted");
+    settle_shows(&mut shell, "Mic");
 
-    click(&mut shell, "Camera on");
-    settle_shows(&mut shell, "Camera off");
+    click(&mut shell, "Camera off");
+    settle_shows(&mut shell, "Camera");
+    assert!(!shows(&shell, "Camera off"));
 
     assert!(!shows(&shell, "Share audio"), "nothing is shared yet");
     click(&mut shell, "Share screen");
@@ -351,4 +353,54 @@ fn turning_obs_off_in_settings_takes_the_button_away() {
     assert!(!shows(&shell, "Share OBS"));
     assert!(!shows(&shell, "OBS: making a stream key…"));
     assert!(shows(&shell, "Share screen"));
+}
+
+#[test]
+fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
+    use iced::widget::{column, container, text};
+    use iced::{Fill, Size, Widget as _};
+    use iced_test::simulator::Simulator;
+    use photon_api::calls::{CallStatus, CallVm};
+    use photon_api::camera_effects::{CameraEffect, CameraEffectPrefs, CameraEffectVm};
+    use photon_iced::call_bar::{self, BarMenu};
+
+    let call = CallVm {
+        status: CallStatus::Connected,
+        ..CallVm::default()
+    };
+    let camera = CameraEffectVm {
+        prefs: CameraEffectPrefs::default(),
+        in_effect: CameraEffect::Off,
+        upstream: None,
+        running: None,
+        backgrounds: std::sync::Arc::from([]),
+    };
+    let place = |menu: Option<BarMenu>| {
+        let stage = column![
+            container(text("a tile")).center(Fill),
+            call_bar::view(&call, None, None, Some(&camera), menu),
+        ]
+        .boxed();
+        let mut ui =
+            Simulator::with_size(iced::Settings::default(), Size::new(1000.0, 700.0), stage);
+        let tile = ui.find("a tile").map(|found| found.bounds()).ok();
+        let caption = ui.find("Mic").map(|found| found.bounds()).ok();
+        let caret = ui
+            .find(iced_test::selector::id(BACKGROUND_MENU))
+            .map(|found| found.bounds())
+            .ok();
+        let blur = ui.find("Strong blur").map(|found| found.bounds()).ok();
+        (tile, caption, caret, blur)
+    };
+    let (tile, caption, _, shut) = place(None);
+    assert!(tile.is_some() && caption.is_some() && shut.is_none());
+    let (open_tile, open_caption, caret, blur) = place(Some(BarMenu::Background));
+    assert_eq!(open_tile, tile, "the menu moved the tile");
+    assert_eq!(open_caption, caption, "the menu moved the bar");
+    // The menu opens right above the ▾ that opened it, not somewhere else on the stage.
+    assert!(
+        caret.zip(blur).is_some_and(|(caret, blur)| blur.y < caret.y
+            && (caret.x - blur.x).abs() < 260.0),
+        "the menu is not right above its caret: {blur:?} vs {caret:?}"
+    );
 }
