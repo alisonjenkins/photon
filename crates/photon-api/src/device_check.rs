@@ -8,8 +8,9 @@ use std::sync::Arc;
 
 use crate::calls::{CallDevice, DeviceKind};
 use crate::frames::{FrameTarget, VideoTrack};
+use crate::ids::stand_ins;
 use crate::strings::MessageId;
-use crate::{DeviceId, Observable, RoomId, UserId};
+use crate::{Observable, RoomId};
 
 /// Stands in for the user and device of [`preview`]; no Matrix user has this name.
 const PREVIEW: &str = "device-check";
@@ -18,9 +19,10 @@ const PREVIEW: &str = "device-check";
 /// [`CallApi::show_frames`](crate::calls::CallApi::show_frames), like those of a call.
 #[must_use]
 pub fn preview() -> FrameTarget {
+    let (user, device) = stand_ins(PREVIEW);
     FrameTarget {
-        user: UserId::new(PREVIEW),
-        device: DeviceId::new(PREVIEW),
+        user,
+        device,
         track: VideoTrack::Camera,
     }
 }
