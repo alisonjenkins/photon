@@ -814,3 +814,52 @@ async fn a_server_with_no_secure_address_is_missing_at_once() {
     let gone = missing("away.test", MissingSfuReason::Insecure, vec![carol]);
     assert_eq!(call.missing_sfus(), [gone]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_new_track_takes_no_live_one_away() {
+    let world = world();
+    let call = world.call().await;
+    call.set_participant_sfus(everyone());
+    pass(MOMENT).await;
+    let mut tracks = Vec::new();
+    for (who, kind) in [
+        (carol(), TrackKind::Camera),
+        (carol(), TrackKind::Screen),
+        (dave(), TrackKind::Camera),
+    ] {
+        tracks.push(call.subscribe(who, kind).await.expect("they are there"));
+    }
+    for track in &tracks {
+        assert!(call.frame_slot(track).is_some(), "{track:?}");
+    }
+}
+
+/// How many seconds after [`AWAY`] is lost it is joined again, when it had been up for `up`
+/// after a minute of refusing us.
+async fn back_after(up: Duration) -> u64 {
+    let world = world();
+    world.at(AWAY, |sfu| sfu.refuse = true);
+    let call = world.call().await;
+    call.set_participant_sfus(everyone());
+    pass(Duration::from_secs(62)).await;
+    world.at(AWAY, |sfu| sfu.refuse = false);
+    while world.at(AWAY, |sfu| sfu.joins) == 0 {
+        pass(Duration::from_secs(1)).await;
+    }
+    pass(up).await;
+    world.at(AWAY, |sfu| sfu.epoch += 1);
+    let mut seconds = 0;
+    while world.at(AWAY, |sfu| sfu.joins) == 1 {
+        pass(Duration::from_secs(1)).await;
+        seconds += 1;
+    }
+    seconds
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_a_server_that_stayed_up_is_joined_again_soon() {
+    let steady = back_after(Duration::from_secs(40)).await;
+    assert!(steady <= 3, "{steady} s after a long time up");
+    let flapping = back_after(Duration::from_secs(5)).await;
+    assert!(flapping >= 29, "{flapping} s after a short time up");
+}

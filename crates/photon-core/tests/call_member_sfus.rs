@@ -7,6 +7,7 @@
 mod call_harness;
 use call_harness::{Call, wait_for};
 
+use photon_api::UserId;
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_platform::call_media::{
     MissingSfu, MissingSfuReason, ParticipantId, SfuAddress, TrackKind,
@@ -78,8 +79,16 @@ fn a_call_says_which_servers_it_cannot_join_and_when_it_can_again() {
     }]);
     assert!(wait_for(|| !told().is_empty()));
     let servers = told();
-    assert_eq!(&*servers[0].server, "away.test");
-    assert_eq!(servers[0].people[0].as_str(), "@carol:away.test");
+    let named: Vec<_> = servers
+        .iter()
+        .map(|server| {
+            (
+                &*server.server,
+                server.people.iter().map(UserId::as_str).collect(),
+            )
+        })
+        .collect::<Vec<(&str, Vec<&str>)>>();
+    assert_eq!(named, [("away.test", vec!["@carol:away.test"])]);
 
     harness.set_missing_sfus(Vec::new());
     assert!(wait_for(|| told().is_empty()));
