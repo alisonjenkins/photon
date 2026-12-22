@@ -62,3 +62,23 @@ fn someone_who_moves_to_another_server_is_subscribed_to_again() {
     assert!(wait_for(|| camera_subscribes(&harness) == 2));
     assert_eq!(harness.told_sfus(), vec![(carol(), at("far.test"))]);
 }
+
+#[test]
+fn someone_who_moves_to_another_server_disturbs_nobody_else() {
+    let bob = ParticipantId {
+        user_id: "@bob:home.test".to_owned(),
+        device_id: "DEV".to_owned(),
+    };
+    let harness = FakeCallHarness::new(vec![bob.clone(), carol()]);
+    harness.set_sfu(&carol(), at("away.test"));
+    let _call = Call::connected(&harness);
+    assert!(wait_for(|| camera_subscribes(&harness) == 1));
+    harness.set_sfu(&carol(), at("far.test"));
+    assert!(wait_for(|| camera_subscribes(&harness) == 2));
+    let bobs = harness
+        .subscribed()
+        .iter()
+        .filter(|(who, kind)| *who == bob && *kind == TrackKind::Camera)
+        .count();
+    assert_eq!(bobs, 1);
+}
