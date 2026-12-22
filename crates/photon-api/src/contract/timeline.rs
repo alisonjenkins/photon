@@ -5,8 +5,8 @@ use super::{Contract, Failures, expect_eq};
 use crate::Millis;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::timeline::{
-    Attachment, EditFailed, FileToSend, MarkRead, OutgoingMessage, SendFileFailed, ThreadFailed,
-    TimelineApi, TimelineError, TimelineRow,
+    Attachment, EditFailed, FileToSend, MarkRead, NotSentReason, OutgoingMessage, SendFileFailed,
+    SendStatus, ThreadFailed, TimelineApi, TimelineError, TimelineRow, Unsent,
 };
 
 /// A core to test, plus what a suite needs that the contract cannot say: a way to run a
@@ -38,6 +38,8 @@ pub trait TimelineSubject: TimelineApi {
     fn open_room_with_thread(&self, root: &str, replies: &[&str]) -> String;
     /// Make the client refuse the next thread it is asked to open.
     fn refuse_next_thread(&self);
+    /// Make the homeserver refuse the next message or file for its size, which leaves it unsent.
+    fn refuse_next_send(&self);
 }
 
 /// Run the checks every `TimelineApi` must pass, each on its own `make()`.
@@ -62,6 +64,10 @@ fn suite<C: TimelineSubject>() -> Contract<C> {
         .check("a_sent_message_shows_as_a_row", send_shows_a_row)
         .check("a_sent_file_shows_as_a_row", send_file_shows_a_row)
         .check("a_file_needs_an_open_room", send_file_needs_a_room)
+        .check("a_failed_send_says_why", failed_send_says_why)
+        .check("a_failed_send_can_be_retried", failed_send_retried)
+        .check("a_failed_send_can_be_deleted", failed_send_deleted)
+        .check("a_failed_file_can_be_retried", failed_file_retried)
         .check("typing_names_are_published", typing_is_published)
         .check("a_receipt_is_sent_once_per_latest_event", receipt_once)
         .check("older_history_is_paged_in_front", older_in_front)
@@ -237,6 +243,85 @@ fn send_file_needs_a_room<C: TimelineSubject>(subject: &C) -> Result<(), String>
         &subject.block_on(subject.send_file(&session, notes())),
         &Err(SendFileFailed::NoRoomOpen),
     )
+}
+
+fn unsent_rows(rows: &[TimelineRow]) -> Vec<Unsent> {
+    rows.iter()
+        .filter_map(|row| match &row.status {
+            Some(SendStatus::NotSent(unsent)) => Some(unsent.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The one message the open room shows unsent.
+fn the_unsent<C: TimelineSubject>(subject: &C) -> Result<Unsent, String> {
+    subject.pump();
+    match unsent_rows(&subject.timeline().snapshot().rows).as_slice() {
+        [one] => Ok(one.clone()),
+        other => Err(format!("expected one unsent row, got {other:?}")),
+    }
+}
+
+/// Say "too long", which the homeserver refuses, in a room that says "one".
+fn send_refused<C: TimelineSubject>(subject: &C) -> Result<(Session<SignedIn>, Unsent), String> {
+    show(subject, &["one"], &[]);
+    let session = subject.signed_in();
+    subject.refuse_next_send();
+    subject
+        .block_on(subject.send(&session, OutgoingMessage::text("too long")))
+        .map_err(|error| format!("the message was not queued: {error}"))?;
+    let unsent = the_unsent(subject)?;
+    Ok((session, unsent))
+}
+
+fn failed_send_says_why<C: TimelineSubject>(subject: &C) -> Result<(), String> {
+    let (_, unsent) = send_refused(subject)?;
+    expect_eq("reason", &unsent.reason, &NotSentReason::TooLarge)
+}
+
+fn failed_send_retried<C: TimelineSubject>(subject: &C) -> Result<(), String> {
+    let (session, unsent) = send_refused(subject)?;
+    subject
+        .block_on(subject.retry_send(&session, &unsent.message))
+        .map_err(|error| format!("retry_send failed: {error}"))?;
+    subject.pump();
+    let vm = subject.timeline().snapshot();
+    expect_eq("unsent", &unsent_rows(&vm.rows), &Vec::new())?;
+    expect_eq("bodies", &bodies(&vm.rows), &vec!["one", "too long"])?;
+    expect_eq(
+        "a second retry",
+        &subject
+            .block_on(subject.retry_send(&session, &unsent.message))
+            .is_err(),
+        &true,
+    )
+}
+
+fn failed_send_deleted<C: TimelineSubject>(subject: &C) -> Result<(), String> {
+    let (session, unsent) = send_refused(subject)?;
+    subject
+        .block_on(subject.delete_unsent(&session, &unsent.message))
+        .map_err(|error| format!("delete_unsent failed: {error}"))?;
+    subject.pump();
+    let vm = subject.timeline().snapshot();
+    expect_eq("bodies", &bodies(&vm.rows), &vec!["one"])
+}
+
+fn failed_file_retried<C: TimelineSubject>(subject: &C) -> Result<(), String> {
+    show(subject, &["one"], &[]);
+    let session = subject.signed_in();
+    subject.refuse_next_send();
+    // Whether the file's own future fails is the client's to say; the row is what counts.
+    let _ = subject.block_on(subject.send_file(&session, notes()));
+    let unsent = the_unsent(subject)?;
+    subject
+        .block_on(subject.retry_send(&session, &unsent.message))
+        .map_err(|error| format!("retry_send failed: {error}"))?;
+    subject.pump();
+    let vm = subject.timeline().snapshot();
+    expect_eq("unsent", &unsent_rows(&vm.rows), &Vec::new())?;
+    expect_eq("row count", &vm.rows.len(), &2)
 }
 
 fn typing_is_published<C: TimelineSubject>(subject: &C) -> Result<(), String> {
