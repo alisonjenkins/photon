@@ -1,9 +1,9 @@
 # Working in parallel lanes without merge conflicts
 
 Many lanes (threads, people) land PRs on `main` at once through the merge train. A PR that
-conflicts drops out of the train, has to merge `main`, and re-runs full CI, which costs about
-an hour each time. Most conflicts came from a few shared spots that every lane edited, so the
-layout and these rules keep lanes on different lines.
+conflicts drops out of the train, has to merge `main`, and waits for its checks again. Most
+conflicts came from a few shared spots that every lane edited, so the layout and these rules
+keep lanes on different lines.
 
 ## Rules for every PR
 
