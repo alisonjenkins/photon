@@ -9,7 +9,7 @@ use call_harness::Call;
 
 use photon_platform::call_media::TrackKind;
 use photon_types::{VideoFrame, VideoPicture};
-use photon_api::frames::{FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture};
+use photon_api::frames::{CpuPicture, FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal};
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::call::tiles::TileTrack;
 
@@ -23,7 +23,7 @@ struct Recorder {
 impl FrameSink for Recorder {
     type Gpu = ();
 
-    fn show_picture(&mut self, target: &FrameTarget, picture: LentPicture<'_>) {
+    fn show_picture(&mut self, target: &FrameTarget, picture: CpuPicture) {
         self.shown
             .push((target.clone(), picture.width(), picture.height()));
     }

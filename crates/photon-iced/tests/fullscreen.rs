@@ -58,7 +58,7 @@ fn area(names: &[&str]) -> (CallArea, window::Id) {
             data: vec![0; 16 * 9 * 4],
             timestamp_us: 0,
         });
-        show(area.frames(), &screen_of(name), &picture).expect("a valid picture");
+        show(area.frames(), &screen_of(name), picture).expect("a valid picture");
     }
     let main = window::Id::unique();
     area.set_main_window(main);

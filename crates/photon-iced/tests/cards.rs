@@ -61,23 +61,24 @@ fn dismissing_with_no_card_open_does_nothing() {
 }
 
 #[test]
-fn the_settings_button_shares_the_top_line_so_no_row_comes_and_goes() {
-    // Under a card the window behind is inert; the button stays in the line over everything
-    // rather than in a row of its own that the card took away and moved everything with.
+fn the_settings_button_shares_the_room_list_buttons_row_so_it_takes_no_height() {
+    // Signed in, nothing sits over the panels: the Settings button heads the chat beside
+    // the room list's button, in a row that is there anyway.
     let mut shell = shell(support::client());
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
     let mut ui = iced_test::simulator(shell.view());
     let button = ui.find("Settings").map(|found| found.bounds()).ok();
-    let who = ui
-        .find("Signed in as @alice:example.org")
+    let toggle = ui
+        .find("Hide rooms")
+        .or_else(|_| ui.find("Show rooms"))
         .map(|found| found.bounds())
         .ok();
     assert!(
-        button.zip(who).is_some_and(|(button, who)| {
+        button.zip(toggle).is_some_and(|(button, toggle)| {
             let middle = button.center_y();
-            who.y <= middle && middle <= who.y + who.height
+            toggle.y <= middle && middle <= toggle.y + toggle.height
         }),
-        "the Settings button is not on the signed-in line: {button:?} vs {who:?}"
+        "the Settings button is not on the room list button's row: {button:?} vs {toggle:?}"
     );
 }

@@ -15,6 +15,7 @@ use std::sync::Arc;
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::{Rectangle, Size, mouse, wgpu};
 use photon_api::frames::FrameTarget;
+use photon_api::frames::Plane;
 use photon_api::share_zoom::Point;
 use photon_api::share_zoom::View;
 
@@ -517,27 +518,29 @@ impl Textures {
                 return;
             }
         };
-        for (plane, data) in self.planes.iter().zip(&picture.planes) {
-            let size = plane.size();
+        let Some(planes) = picture.planes() else {
+            return;
+        };
+        for (texture, plane) in self.planes.iter().zip(planes.iter()) {
+            let size = texture.size();
             let row = size.width.saturating_mul(bytes_per_texel);
-            let needed = u64::from(row)
-                .checked_mul(u64::from(size.height))
-                .and_then(|needed| usize::try_from(needed).ok());
-            if needed.is_none_or(|needed| data.len() < needed) {
+            let Some(stride) = upload_stride(plane, row, size.height) else {
                 tracing::warn!(
-                    len = data.len(),
+                    len = plane.data.len(),
+                    stride = plane.stride,
                     width = size.width,
                     height = size.height,
                     "video picture plane is shorter than its texture; not drawn"
                 );
                 return;
-            }
+            };
+            // The rows keep the decoder's padding: wgpu steps over it.
             queue.write_texture(
-                plane.as_image_copy(),
-                data,
+                texture.as_image_copy(),
+                plane.data,
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(row),
+                    bytes_per_row: Some(stride),
                     rows_per_image: Some(size.height),
                 },
                 size,
@@ -547,9 +550,35 @@ impl Textures {
     }
 }
 
+/// The distance between `plane`'s rows, if it holds `rows` rows of `row` bytes at that
+/// distance. The last row need not be padded.
+fn upload_stride(plane: &Plane<'_>, row: u32, rows: u32) -> Option<u32> {
+    let stride = u32::try_from(plane.stride).ok()?;
+    if stride < row {
+        return None;
+    }
+    let needed = u64::from(stride)
+        .checked_mul(u64::from(rows.saturating_sub(1)))?
+        .checked_add(u64::from(row))?;
+    (u64::try_from(plane.data.len()).ok()? >= needed).then_some(stride)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plane_is_uploaded_at_its_own_stride_only_when_every_row_is_there() {
+        let data = [0; 14];
+        let stride_of = |len, stride| {
+            data.get(..len)
+                .and_then(|data| upload_stride(&Plane { data, stride }, 6, 2))
+        };
+        assert_eq!(stride_of(14, 8), Some(8), "the last row has no padding");
+        assert_eq!(stride_of(13, 8), None, "the last row is a byte short");
+        assert_eq!(stride_of(12, 6), Some(6), "no padding at all");
+        assert_eq!(stride_of(14, 5), None, "rows closer than they are long");
+    }
 
     /// The view's left, top, width and height as the shader reads them.
     fn view_words(bytes: &[u8; 32]) -> Vec<f32> {

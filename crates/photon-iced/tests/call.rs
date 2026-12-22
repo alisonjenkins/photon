@@ -20,7 +20,7 @@ use photon_core::call::frames::show;
 #[cfg(unix)]
 use photon_core::call::frames::{Rejected, show_frame};
 use photon_iced::call::CallArea;
-use photon_iced::video::PictureFormat;
+use photon_iced::video::{Picture, PictureFormat};
 
 fn shows(area: &CallArea, text: &str) -> bool {
     let mut ui = iced_test::simulator(area.view(&photon_iced::tile_chrome::Faces::default()));
@@ -40,6 +40,16 @@ fn target(track: VideoTrack) -> FrameTarget {
         device: DeviceId::new("BOBPHONE"),
         track,
     }
+}
+
+/// Each plane's bytes and stride.
+fn planes(picture: &Picture) -> Vec<(Vec<u8>, usize)> {
+    picture
+        .planes()
+        .expect("a CPU picture has planes")
+        .iter()
+        .map(|plane| (plane.data.to_vec(), plane.stride))
+        .collect()
 }
 
 #[test]
@@ -90,16 +100,16 @@ fn an_rgba_picture_is_kept_for_its_track() {
         data: vec![1, 2, 3, 4, 5, 6, 7, 8],
         timestamp_us: 0,
     });
-    show(area.frames(), &camera, &picture).expect("a 2x1 RGBA picture is valid");
+    show(area.frames(), &camera, picture).expect("a 2x1 RGBA picture is valid");
 
     let kept = area.video().picture(&camera).expect("the picture is kept");
     assert_eq!((kept.width, kept.height), (2, 1));
     assert_eq!(kept.format, PictureFormat::Rgba);
-    assert_eq!(kept.planes, [vec![1, 2, 3, 4, 5, 6, 7, 8]]);
+    assert_eq!(planes(kept), [(vec![1, 2, 3, 4, 5, 6, 7, 8], 8)]);
 }
 
 #[test]
-fn a_padded_i420_picture_is_kept_without_its_padding() {
+fn a_padded_i420_picture_is_kept_in_the_decoders_buffer() {
     let camera = target(VideoTrack::Camera);
     let mut area = CallArea::default();
     // 2x2: Y rows padded to 4 bytes, U and V rows (1 byte each) padded to 3.
@@ -109,12 +119,26 @@ fn a_padded_i420_picture_is_kept_without_its_padding() {
         20, 0, 0, // U
         30, 0, 0, // V
     ];
+    let decoded = data.as_ptr();
     let frame = I420Frame::from_padded(2, 2, data, 4, 3, 0).expect("a valid padded frame");
-    show(area.frames(), &camera, &VideoPicture::I420(frame)).expect("the picture is valid");
+    show(area.frames(), &camera, VideoPicture::I420(frame)).expect("the picture is valid");
 
     let kept = area.video().picture(&camera).expect("the picture is kept");
     assert_eq!(kept.format, PictureFormat::I420);
-    assert_eq!(kept.planes, [vec![10, 11, 12, 13], vec![20], vec![30]]);
+    assert_eq!(
+        planes(kept),
+        [
+            (vec![10, 11, 0, 0, 12, 13, 0, 0], 4),
+            (vec![20, 0, 0], 3),
+            (vec![30, 0, 0], 3),
+        ]
+    );
+    let luma = kept.planes().and_then(|planes| planes.first().copied());
+    assert_eq!(
+        luma.map(|plane| plane.data.as_ptr()),
+        Some(decoded),
+        "no copy between the decoder and the tile"
+    );
 }
 
 #[test]
@@ -130,19 +154,19 @@ fn a_newer_picture_replaces_the_last_and_tracks_stay_apart() {
             timestamp_us: 0,
         })
     };
-    show(area.frames(), &camera, &rgba(1)).expect("valid");
+    show(area.frames(), &camera, rgba(1)).expect("valid");
     let first = area.video().picture(&camera).expect("kept").generation;
-    show(area.frames(), &camera, &rgba(2)).expect("valid");
-    show(area.frames(), &screen, &rgba(9)).expect("valid");
+    show(area.frames(), &camera, rgba(2)).expect("valid");
+    show(area.frames(), &screen, rgba(9)).expect("valid");
 
     let camera_kept = area.video().picture(&camera).expect("kept");
-    assert_eq!(camera_kept.planes, [vec![2; 4]]);
+    assert_eq!(planes(camera_kept), [(vec![2; 4], 4)]);
     assert_ne!(
         camera_kept.generation, first,
         "the renderer must see a new picture"
     );
     let screen_kept = area.video().picture(&screen).expect("kept");
-    assert_eq!(screen_kept.planes, [vec![9; 4]]);
+    assert_eq!(planes(screen_kept), [(vec![9; 4], 4)]);
 }
 
 #[test]
@@ -155,7 +179,7 @@ fn clearing_a_track_forgets_its_picture() {
         data: vec![7; 4],
         timestamp_us: 0,
     });
-    show(area.frames(), &camera, &picture).expect("valid");
+    show(area.frames(), &camera, picture).expect("valid");
     photon_api::frames::FrameSink::clear(area.frames(), &camera);
     assert!(area.video().picture(&camera).is_none());
 }

@@ -11,8 +11,9 @@ use std::fmt::Write as _;
 
 use crate::actions::{UserAction, WayIn};
 use crate::frontend::{
-    CallView, ComposerView, EncryptionView, Frontend, KeymapView, NotificationView, ProfileView,
-    RoomListView, ScreenShareView, SettingsView, SignInView, TimelineView,
+    CallView, CameraEffectsView, ComposerView, EncryptionView, Frontend, KeymapView, MembersView,
+    NotificationView, ProfileView, RoomListView, ScreenShareView, SettingsView, SignInView,
+    TimelineView, VoiceView,
 };
 
 /// One view or action a GUI does not offer, and why.
@@ -47,6 +48,12 @@ pub fn declined_views<F: Frontend>() -> Vec<Declined> {
         ),
         view::<F::Keymap>("Keymap", <F::Keymap as KeymapView>::SUPPORTED),
         view::<F::Profile>("Profile", <F::Profile as ProfileView>::SUPPORTED),
+        view::<F::Members>("Members", <F::Members as MembersView>::SUPPORTED),
+        view::<F::Voice>("Voice", <F::Voice as VoiceView>::SUPPORTED),
+        view::<F::CameraEffects>(
+            "Camera effects",
+            <F::CameraEffects as CameraEffectsView>::SUPPORTED,
+        ),
     ];
     views.into_iter().flatten().collect()
 }

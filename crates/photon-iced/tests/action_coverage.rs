@@ -126,6 +126,7 @@ impl GuiHarness for Iced {
         Ok(())
     }
 
+    #[deny(clippy::wildcard_enum_match_arm)]
     fn perform(&mut self, action: UserAction, _: WayIn) -> Result<Drive, String> {
         match action {
             UserAction::SignInPassword => {
@@ -137,7 +138,62 @@ impl GuiHarness for Iced {
                 self.click("Sign in with SSO")?;
             }
             UserAction::OpenRoom => self.send(Message::OpenRoom(RoomId::new(ROOM)))?,
-            _ => return Ok(Drive::NotDriven("the iced harness does not drive it yet")),
+            // Named one by one: a new action does not build here until the harness drives it.
+            UserAction::CancelSignIn
+            | UserAction::SignOut
+            | UserAction::UnlockStore
+            | UserAction::ForgetSavedSignIn
+            | UserAction::NextRoom
+            | UserAction::PreviousRoom
+            | UserAction::NextUnreadRoom
+            | UserAction::PreviousUnreadRoom
+            | UserAction::OpenSwitcher
+            | UserAction::PickSpace
+            | UserAction::ToggleRoomList
+            | UserAction::CreateRoom
+            | UserAction::StartDm
+            | UserAction::AcceptInvite
+            | UserAction::DeclineInvite
+            | UserAction::EditDraft
+            | UserAction::PickMention
+            | UserAction::Send
+            | UserAction::Reply
+            | UserAction::Edit
+            | UserAction::Delete
+            | UserAction::React
+            | UserAction::OpenThread
+            | UserAction::AttachFile
+            | UserAction::PastePicture
+            | UserAction::SaveFile
+            | UserAction::ViewPicture
+            | UserAction::CopyPermalink
+            | UserAction::OpenLink
+            | UserAction::LoadOlder
+            | UserAction::JoinOrLeaveCall
+            | UserAction::ToggleMicrophone
+            | UserAction::ToggleCamera
+            | UserAction::PickDevice
+            | UserAction::ToggleScreenShare
+            | UserAction::ToggleObsShare
+            | UserAction::NextShareAudio
+            | UserAction::FollowActiveTab
+            | UserAction::ToggleWatchChat
+            | UserAction::WatchShare
+            | UserAction::SetParticipantVolume
+            | UserAction::OpenProfile
+            | UserAction::EditProfile
+            | UserAction::ToggleMemberList
+            | UserAction::SetPresence
+            | UserAction::StartVerification
+            | UserAction::AnswerVerification
+            | UserAction::SetUpRecovery
+            | UserAction::RestoreRecovery
+            | UserAction::OpenSettings
+            | UserAction::EditSetting
+            | UserAction::SaveDiagnostics
+            | UserAction::ShowShortcuts => {
+                return Ok(Drive::NotDriven("the iced harness does not drive it yet"));
+            }
         }
         Ok(Drive::Done)
     }
