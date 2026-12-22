@@ -11,7 +11,9 @@ use std::task::{Context, Poll, Waker};
 use photon_client::fake::{FakeClient, Operation};
 use photon_client::{CallMember, Media, RoomPowers, UnreadCounts};
 use photon_client::{Membership as PortMembership, RoomKind as PortKind, RoomSummary};
+use photon_api::contract::leave::leave_contract;
 use photon_api::contract::rooms::{RoomsSubject, rooms_contract};
+use photon_api::leave::{LeaveApi, LeaveVm};
 use photon_api::rooms::{
     CallPerson, Membership, NewRoom, RoomKind, RoomOpenState, RoomRow, RoomsApi, RoomsFailure,
     RoomsVm, UnreadBadge,
@@ -156,6 +158,27 @@ impl RoomsApi for Subject {
     }
 }
 
+impl LeaveApi for Subject {
+    fn leaving(&self) -> &Observable<Option<LeaveVm>> {
+        self.0.leaving()
+    }
+
+    fn ask_leave(&self, s: &Session<SignedIn>, room: RoomId) -> Option<BoxFuture<()>> {
+        self.0.ask_leave(s, room)
+    }
+
+    fn confirm_leave(
+        &self,
+        s: &Session<SignedIn>,
+    ) -> Option<BoxFuture<Result<RoomId, RoomsFailure>>> {
+        self.0.confirm_leave(s)
+    }
+
+    fn keep_room(&self) {
+        self.0.keep_room();
+    }
+}
+
 impl RoomsSubject for Subject {
     fn block_on<T>(&self, future: BoxFuture<T>) -> T {
         block_on(future)
@@ -191,6 +214,16 @@ impl RoomsSubject for Subject {
 #[test]
 fn the_fake_core_passes_the_rooms_contract() {
     let result = rooms_contract(|| Subject::new(core_over(&seeded())));
+    assert!(
+        result.is_ok(),
+        "{}",
+        result.err().map(|f| f.to_string()).unwrap_or_default()
+    );
+}
+
+#[test]
+fn the_fake_core_passes_the_leave_contract() {
+    let result = leave_contract(|| Subject::new(core_over(&seeded())));
     assert!(
         result.is_ok(),
         "{}",

@@ -45,7 +45,7 @@ fn suite<C: RoomsSubject>() -> Contract<C> {
         .check("text_that_is_not_a_room_id_is_refused", parse_refused)
 }
 
-fn open_list<C: RoomsSubject>(subject: &C, session: &Session<SignedIn>) -> Result<(), String> {
+pub(super) fn open_list<C: RoomsSubject>(subject: &C, session: &Session<SignedIn>) -> Result<(), String> {
     subject
         .block_on(subject.start_room_list(session))
         .map_err(|failure| format!("the list did not open: {failure}"))?;

@@ -27,6 +27,7 @@ pub mod fake;
 mod http;
 mod invites;
 mod key_backfill;
+mod leave;
 mod legacy_keys;
 mod markdown;
 mod media;
@@ -67,6 +68,7 @@ pub use error::{
 };
 pub use http::{CallAccount, CallAccountError, ClientHttp};
 pub use invites::{InviteError, accept_invite, decline_invite};
+pub use leave::{LeaveError, leave_room};
 pub use media::{Media, MediaError, MediaSize, fetch_media};
 pub use mentions::{
     MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,

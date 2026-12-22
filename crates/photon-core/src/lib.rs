@@ -22,6 +22,7 @@ mod encryption;
 mod events;
 pub mod file_uri;
 pub mod keymap;
+mod leave;
 pub mod links;
 pub mod local_time;
 pub mod media;
@@ -134,6 +135,7 @@ pub struct Core<P> {
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     keymap: Arc<keymap::KeymapShared>,
+    leave: Arc<leave::LeaveShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
@@ -215,6 +217,7 @@ impl<P> Core<P> {
             calls_page,
             camera_page,
             keymap,
+            leave: Arc::new(leave::LeaveShared::new()),
             voice_page,
             #[cfg(target_os = "linux")]
             obs_page,

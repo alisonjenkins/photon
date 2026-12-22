@@ -67,6 +67,10 @@ impl RoomsPort for WebClientPort {
             port.decline_invite(room_id)
         })
     }
+
+    fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Leaving the room", move |port| port.leave_room(room_id))
+    }
 }
 
 // Profiles ride in this slice, not a file of their own: scripts/core-imports.allow only

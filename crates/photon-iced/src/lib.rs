@@ -27,6 +27,7 @@ pub mod inert;
 pub mod invite;
 pub mod launch;
 pub mod layout;
+pub mod leave;
 pub mod look;
 pub mod media;
 #[cfg(all(feature = "bin", not(target_arch = "wasm32")))]

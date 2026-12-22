@@ -389,6 +389,11 @@ impl TimelineShared {
         self.lock().room.clone()
     }
 
+    /// Whether `room`'s timeline is the one shown.
+    pub fn shows(&self, room: &RoomId) -> bool {
+        self.lock().room.as_deref() == Some(room.as_str())
+    }
+
     /// The user can or cannot see the app now. Losing focus with no line showing moves the
     /// line after the newest message.
     pub fn focus_changed(&self, focused: bool) {

@@ -353,7 +353,8 @@ impl Frontend for BevyFrontend {
             UserAction::EditDraft => control("composer.field"),
             UserAction::PickMention => control("composer.mention"),
             UserAction::Send => control("composer.send"),
-            UserAction::RetrySend
+            UserAction::LeaveRoom
+            | UserAction::RetrySend
             | UserAction::DeleteUnsent
             | UserAction::AnswerCall
             | UserAction::DeclineCall

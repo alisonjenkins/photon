@@ -95,6 +95,16 @@ pub trait RoomsPort {
         })
     }
 
+    /// Leave the joined room `room_id`. It leaves the list through [`Self::poll_room_list`].
+    fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Leaving a room",
+            })
+        })
+    }
+
     /// The joined members of `room_id`, to offer when the user types `@`. Ports that cannot
     /// list them return none.
     fn room_members(
@@ -148,6 +158,10 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn decline_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).decline_invite(room_id)
+    }
+
+    fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).leave_room(room_id)
     }
 
     fn room_members(
