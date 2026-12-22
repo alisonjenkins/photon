@@ -219,9 +219,7 @@ fn a_call_notice_right_after_another_from_the_same_sender_is_one_call() {
             event(
                 id,
                 from,
-                ItemContent::CallNotice {
-                    intent: CallIntent::Video,
-                },
+                ItemContent::call_notice(CallIntent::Video),
             ),
         )
     };
@@ -637,9 +635,7 @@ fn call(id: &str, from: &str, at_ms: u64) -> TimelineItem {
     let mut notice = event(
         id,
         from,
-        ItemContent::CallNotice {
-            intent: CallIntent::Video,
-        },
+        ItemContent::call_notice(CallIntent::Video),
     );
     notice.timestamp_ms = at_ms;
     item(id, notice)

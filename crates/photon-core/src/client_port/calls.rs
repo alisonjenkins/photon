@@ -7,6 +7,7 @@
 
 use super::*;
 use photon_client::CallAlert;
+use photon_client::CallIntent;
 use photon_platform::BoxFuture;
 
 /// What a call needs from the account.
@@ -30,6 +31,20 @@ pub trait CallsPort {
         None
     }
 
+    /// Tell `room_id` that this account started the call it is now in: it rings in a chat
+    /// between two people and notifies in a larger room. Nothing is sent before it is polled.
+    fn announce_call(
+        &self,
+        _room_id: String,
+        _intent: CallIntent,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Ringing the others",
+            })
+        })
+    }
+
     /// Tell `room_id` that this account declines the call `notification_id` rang for.
     fn decline_call(
         &self,
@@ -51,6 +66,14 @@ impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
 
     fn poll_call_alert(&self) -> Option<CallAlert> {
         (**self).poll_call_alert()
+    }
+
+    fn announce_call(
+        &self,
+        room_id: String,
+        intent: CallIntent,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).announce_call(room_id, intent)
     }
 
     fn decline_call(
