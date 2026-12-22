@@ -9,7 +9,7 @@
 //! refuses GPU frames as not ready, and the core offers the track's next frame again. On a GPU
 //! other than the decoder's the refusal is for good, and the core sends the track pictures.
 
-use photon_api::frames::{FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture};
+use photon_api::frames::{CpuPicture, FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal};
 
 use super::picture::{self, Upload};
 #[cfg(target_os = "linux")]
@@ -109,7 +109,7 @@ impl TileFrames {
 impl FrameSink for TileFrames {
     type Gpu = ();
 
-    fn show_picture(&mut self, target: &FrameTarget, picture: LentPicture<'_>) {
+    fn show_picture(&mut self, target: &FrameTarget, picture: CpuPicture) {
         let upload = match picture::pack(&picture) {
             Ok(upload) => upload,
             Err(reason) => {
@@ -276,9 +276,9 @@ mod tests {
     fn a_tile_takes_the_newest_picture_for_its_target_once() {
         let (camera, screen) = (target(VideoTrack::Camera), target(VideoTrack::Screen));
         let mut frames = TileFrames::default();
-        show(&mut frames, &camera, &rgba(1)).unwrap();
-        show(&mut frames, &camera, &rgba(2)).unwrap();
-        show(&mut frames, &screen, &rgba(3)).unwrap();
+        show(&mut frames, &camera, rgba(1)).unwrap();
+        show(&mut frames, &camera, rgba(2)).unwrap();
+        show(&mut frames, &screen, rgba(3)).unwrap();
         assert_eq!(pixels(frames.take(&camera)), vec![2; 16]);
         assert!(frames.take(&camera).is_none(), "a picture is taken once");
         assert_eq!(pixels(frames.take(&screen)), vec![3; 16]);
@@ -288,7 +288,7 @@ mod tests {
     fn a_cleared_target_has_nothing_waiting() {
         let camera = target(VideoTrack::Camera);
         let mut frames = TileFrames::default();
-        show(&mut frames, &camera, &rgba(1)).unwrap();
+        show(&mut frames, &camera, rgba(1)).unwrap();
         frames.clear(&camera);
         assert!(frames.take(&camera).is_none());
     }

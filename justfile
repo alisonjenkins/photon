@@ -22,9 +22,9 @@ dev-hot endpoint="http://127.0.0.1:4318" jobs="2":
         OTEL_EXPORTER_OTLP_ENDPOINT={{endpoint}} \
         dx serve --hot-patch --platform linux -p photon-bevy --bin photon-bevy --features hot
 
-# As dev-hot, and keeps following main: each PR the merge queue lands is patched into the
-# running app when it only edits system bodies, and restarts it otherwise, waiting until any
-# call has ended. Prints one `event=update` line per change. See scripts/dev-hot-follow.sh.
+# Runs the desktop client (photon-iced) and keeps it on main: each PR the merge queue lands is
+# built while the app runs, which then restarts into it, waiting until any call has ended.
+# Prints one `event=update` line per change. See scripts/dev-hot-follow.sh.
 dev-hot-follow endpoint="http://127.0.0.1:4318" jobs="2":
     FOLLOW_OTLP_ENDPOINT={{endpoint}} FOLLOW_JOBS={{jobs}} scripts/dev-hot-follow.sh
 

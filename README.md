@@ -19,7 +19,8 @@ just test        # the workspace tests
 just             # every other recipe
 ```
 
-`just dev-hot` runs it with hot patching.
+`just dev-hot` runs the Bevy GUI with hot patching. `just dev-hot-follow` runs the desktop client,
+`photon-iced`, and rebuilds and restarts it as `main` moves.
 
 ## Layout
 

@@ -316,6 +316,8 @@ impl Frontend for BevyFrontend {
     fn way_in(action: UserAction) -> WayIn {
         let control = |name| WayIn::Control(ControlId::new(name));
         match action {
+            UserAction::UnlockStore => control("passphrase.submit"),
+            UserAction::ForgetSavedSignIn => control("passphrase.forget"),
             UserAction::SignInPassword => control("sign_in.password"),
             UserAction::SignInSso => control("sign_in.sso"),
             UserAction::CancelSignIn => control("sign_in.cancel"),
@@ -356,11 +358,13 @@ impl Frontend for BevyFrontend {
             UserAction::NextShareAudio => WayIn::Shortcut(Chord::ToggleShareAudio),
             UserAction::FollowActiveTab => WayIn::Shortcut(Chord::FollowActiveTab),
             UserAction::ToggleWatchChat => WayIn::Shortcut(Chord::ToggleWatchChat),
+            UserAction::WatchShare => control("call.watch_share"),
             UserAction::SetParticipantVolume => WayIn::Menu(
                 ControlId::new("call.tile_menu"),
                 ControlId::new("call.tile_menu.volume"),
             ),
             UserAction::OpenProfile => control("timeline.sender"),
+            UserAction::EditProfile => control("profile.save"),
             UserAction::ToggleMemberList => control("timeline.members"),
             UserAction::SetPresence => control("profile.presence"),
             UserAction::StartVerification => WayIn::Shortcut(Chord::VerifyDevice),
@@ -379,19 +383,19 @@ impl Frontend for BevyFrontend {
 mod way_in_tests {
     use std::collections::HashSet;
 
+    use photon_api::frontend::{Reason, VrOnly};
     use photon_api::keymap::Action as Chord;
 
     use super::*;
 
+    /// Bevy is the VR GUI: it may leave a new flat-window feature to the desktop client
+    /// (photon-iced), but for no other reason.
     #[test]
-    fn bevy_declines_no_action() {
+    fn bevy_declines_an_action_only_because_it_is_for_vr() {
         for action in UserAction::ALL {
-            let way = BevyFrontend::way_in(*action);
-            assert!(
-                !matches!(way, WayIn::Declined(_)),
-                "{} is declined",
-                action.name()
-            );
+            if let WayIn::Declined(why) = BevyFrontend::way_in(*action) {
+                assert_eq!(why, VrOnly::WHY, "{}", action.name());
+            }
         }
     }
 

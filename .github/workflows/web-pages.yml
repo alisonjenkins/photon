@@ -35,6 +35,11 @@ concurrency:
 jobs:
   build:
     name: build the browser app
+    # Not on the merge train's PR: a PR that touches these files already built
+    # it on its own head, `full ci` checks the browser code on the train, and
+    # the train waited about 20 minutes for this release build (2026-12-22).
+    # The push to main builds the merged result before it deploys.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.ref != 'queue/train'
     # GitHub-hosted (free for a public repo), so it never takes a home
     # runner slot.
     runs-on: ubuntu-26.04

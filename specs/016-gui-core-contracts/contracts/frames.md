@@ -4,7 +4,8 @@
 pub trait FrameSink {
     /// The GUI's own GPU context; never a type from photon-api.
     type Gpu;
-    fn show_picture(&mut self, target: &FrameTarget, picture: LentPicture<'_>);
+    /// The GUI owns `picture`, the decoder's own buffer.
+    fn show_picture(&mut self, target: &FrameTarget, picture: CpuPicture);
     /// Hardware path. Required: a GUI must import the buffer on its own device or refuse
     /// with a named reason. On a refusal the core counts it and sends `show_picture`
     /// frames for this track from then on. The GUI owns `frame`, a lease on a decoder
@@ -18,8 +19,9 @@ pub trait FrameSink {
   (`NoExternalMemory`, `UnsupportedModifier`, `NotOnThisPlatform`, `UnsupportedFormat`,
   `BadLayout`, `GpuTimeout`). There is no bare
   boolean, so skipping GPU import is visible in code and in telemetry.
-- CPU pictures are lent for one call (FR-020): a GUI that wants to keep one uploads it
-  during the call. A `GpuFrame` is a lease instead (R8): duplicated DMA-BUF fds, the
+- A `CpuPicture` is moved to the GUI: the decoder's own buffer, planes at the decoder's
+  strides, so keeping one until the renderer uploads it copies nothing (FR-020). A
+  `GpuFrame` is a lease instead (R8): duplicated DMA-BUF fds, the
   layout and the decoder surface's `LeaseKey`. The decoder will not reuse the surface until
   the frame is dropped, so a GUI holds it until the GPU has read the buffer and may key an
   import cache on `key()`.

@@ -114,7 +114,7 @@ fn main() -> ExitCode {
         track: VideoTrack::Camera,
     };
     let mut frames = TileFrames::default();
-    photon_core::call::frames::show(&mut frames, &tile, &VideoPicture::I420(frame))
+    photon_core::call::frames::show(&mut frames, &tile, VideoPicture::I420(frame))
         .expect("the core accepts the test picture");
     let upload = match frames.take(&tile) {
         Some(Staged::Pixels(upload)) => Some(upload),

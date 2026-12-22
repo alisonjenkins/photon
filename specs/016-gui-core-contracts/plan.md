@@ -107,7 +107,7 @@ crates/
 │   │   ├── observable.rs
 │   │   ├── session.rs  rooms.rs  timeline.rs  calls.rs  share.rs  settings.rs  sounds.rs
 │   │   ├── frontend.rs  # Frontend + *View traits + Unsupported<R>
-│   │   ├── frames.rs    # FrameSink, LentPicture, GpuFrame
+│   │   ├── frames.rs    # FrameSink, CpuPicture, GpuFrame
 │   │   └── contract/    # generic suites: rooms_contract<R: RoomsApi>(..) ...
 │   └── tests/ui/        # trybuild compile-fail cases (one per misuse, FR-019)
 ├── photon-core/         # NEW. Implements photon-api over photon-client & co.

@@ -95,7 +95,7 @@ level. Actions that need one take `&Cap` as an argument.
 
 | Type | Fields | Lifetime |
 | --- | --- | --- |
-| `LentPicture<'a>` | `format: PixelFormat { I420, Nv12, Rgba }`, `width`, `height`, planes `&'a [u8]` with strides | one `FrameSink::show` call |
+| `CpuPicture` | `format: PixelFormat { I420, Nv12, Rgba }`, `width`, `height`, planes borrowed from it as `&[u8]` with strides | until the GUI drops it |
 | `GpuFrame` (Linux) | a `DmaBufLease`: owned dup'd fds, `fourcc`, `modifier`, per-plane offset and stride, `width`, `height`, `LeaseKey` | until the GUI drops it after its GPU work; the decoder skips the surface meanwhile |
 | `FrameTarget` | `ParticipantId` + `TrackKind` | |
 
