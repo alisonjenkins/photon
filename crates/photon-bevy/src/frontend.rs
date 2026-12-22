@@ -346,7 +346,10 @@ impl Frontend for BevyFrontend {
             UserAction::EditDraft => control("composer.field"),
             UserAction::PickMention => control("composer.mention"),
             UserAction::Send => control("composer.send"),
-            UserAction::RetrySend | UserAction::DeleteUnsent => WayIn::declined::<VrOnly>(),
+            UserAction::RetrySend
+            | UserAction::DeleteUnsent
+            | UserAction::AnswerCall
+            | UserAction::DeclineCall => WayIn::declined::<VrOnly>(),
             UserAction::Reply => control("timeline.reply"),
             UserAction::Edit => control("timeline.edit"),
             UserAction::Delete => control("timeline.delete"),
@@ -360,7 +363,6 @@ impl Frontend for BevyFrontend {
             UserAction::OpenLink => control("timeline.link"),
             UserAction::LoadOlder => control("timeline.load_older"),
             UserAction::JoinOrLeaveCall => WayIn::Shortcut(Chord::JoinOrLeaveCall),
-            UserAction::AnswerCall | UserAction::DeclineCall => WayIn::declined::<VrOnly>(),
             UserAction::ToggleMicrophone => WayIn::Shortcut(Chord::ToggleMicrophone),
             UserAction::ToggleCamera => WayIn::Shortcut(Chord::ToggleCamera),
             UserAction::PickDevice => WayIn::Shortcut(Chord::DevicePicker),
