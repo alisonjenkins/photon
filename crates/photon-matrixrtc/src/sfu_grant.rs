@@ -6,6 +6,7 @@
 
 pub mod delegated;
 pub mod legacy;
+pub mod remote;
 pub mod select;
 
 use std::fmt;

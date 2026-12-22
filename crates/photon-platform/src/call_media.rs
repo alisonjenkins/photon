@@ -42,6 +42,20 @@ pub struct ParticipantId {
     pub device_id: String,
 }
 
+/// Where a call member publishes their media, as their membership announces it. A homeserver
+/// runs its own media server, so members of different homeservers name different ones.
+///
+/// Everything here is text another person wrote: check it before connecting anywhere.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SfuAddress {
+    /// The service that trades a Matrix `OpenID` token for the SFU's (`livekit_service_url`).
+    pub service_url: Option<String>,
+    /// The SFU itself (`url`), whose token our own homeserver asks for (MSC4195).
+    pub url: Option<String>,
+    /// The homeserver that runs the SFU.
+    pub server_name: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TrackKind {
     Camera,
