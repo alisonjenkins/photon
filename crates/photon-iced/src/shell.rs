@@ -111,6 +111,7 @@ mod presence;
 mod receipts;
 mod refresh;
 mod shortcuts;
+mod side;
 mod sign_out;
 mod switcher;
 mod voice;
@@ -583,7 +584,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
-            Message::OpenMembers => self.open_members(),
+            Message::OpenMembers => self.toggle_members(),
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
             Message::Panels(message) => self.panels(message),
@@ -998,16 +999,16 @@ impl<C: PhotonCore> Shell<C> {
             let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
         } else if self.gui.profile_area().is_open() {
             return self.profile_changed(true);
-        } else if self.gui.members_area().is_open() {
-            return self.members_changed(true);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
         } else if self.gui.emoji.is_open() {
             self.gui.emoji.close();
         } else if self.gui.panels().drawer_open() {
             self.gui.panels_update(PanelMsg::CloseDrawer);
-        } else {
+        } else if self.gui.timeline_area().delete_card().is_some() {
             let _ = self.gui.timeline_area().update(TimelineMsg::CancelDelete);
+        } else {
+            return self.close_side();
         }
         Task::none()
     }
@@ -1440,7 +1441,8 @@ impl<C: PhotonCore> Shell<C> {
         self.core.show_room(Some(room.as_str()));
         self.gui.show_open_room(room.clone());
         tracing::info!(%room, "opening room");
-        Task::perform(self.core.open_room(session, room), Message::RoomOpened)
+        let opened = Task::perform(self.core.open_room(session, room), Message::RoomOpened);
+        Task::batch([opened, self.follow_side()])
     }
 
     /// Show the profile card as the core now has it, closing it first when `close` is set.

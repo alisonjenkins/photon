@@ -183,6 +183,19 @@ impl Placed {
         }
     }
 
+    /// How wide the chat's column is in a window `window_width` wide; nothing while the chat is
+    /// folded away.
+    #[must_use]
+    pub fn chat_column(&self, window_width: f32) -> f32 {
+        let inner = window_width - MARGINS;
+        match (self.stage, self.rooms) {
+            (Some(Stage::Alone), _) => 0.0,
+            (Some(Stage::Beside { chat_width }), _) => chat_width,
+            (None, Rooms::Column(rooms)) => inner - rooms - GAP,
+            (None | Some(Stage::Above), _) => inner,
+        }
+    }
+
     /// This placing with the chat folded away while `folded`, so a held call's stage fills
     /// the window, as Bevy's `chat_fold` has it. The room list folds to the spaces rail, or
     /// is the drawer while `drawer` is open, so another room's chat is never out of reach.
@@ -439,6 +452,12 @@ impl PanelsArea {
         self.place(in_call).with_chat_folded(folded, self.drawer)
     }
 
+    /// Whether the side panel fits beside the chat as `placed`, rather than covering it.
+    #[must_use]
+    pub fn side_fits(&self, placed: &Placed) -> bool {
+        crate::side::fits(placed.chat_column(self.size.width))
+    }
+
     /// Whether the user opened the drawer, so Escape has something to close.
     #[must_use]
     pub const fn drawer_open(&self) -> bool {
@@ -518,6 +537,37 @@ mod tests {
             room_open: true,
             in_call,
         }
+    }
+
+    #[test]
+    fn the_chat_column_is_what_the_rooms_and_the_stage_leave() {
+        let placed = |rooms, stage| Placed {
+            rooms,
+            stage,
+            rooms_fit: true,
+        };
+        let beside = Some(Stage::Beside { chat_width: 400.0 });
+        for (at, want) in [
+            (placed(Rooms::Column(300.0), None), 658.0),
+            (placed(Rooms::Hidden, None), 968.0),
+            (placed(Rooms::Above, None), 968.0),
+            (placed(Rooms::Column(300.0), beside), 400.0),
+            (placed(Rooms::Away, Some(Stage::Above)), 968.0),
+            (placed(Rooms::Rail, Some(Stage::Alone)), 0.0),
+        ] {
+            let got = at.chat_column(1000.0);
+            assert!((got - want).abs() < 0.01, "{at:?}: {got}, not {want}");
+        }
+    }
+
+    #[test]
+    fn the_side_panel_fits_once_the_chat_keeps_its_least_width() {
+        let least = 2.0f32.mul_add(
+            crate::look::space::CARD_PADDING,
+            CHAT_MIN + GAP + crate::side::WIDTH,
+        );
+        assert!(crate::side::fits(least));
+        assert!(!crate::side::fits(least - 1.0));
     }
 
     #[test]

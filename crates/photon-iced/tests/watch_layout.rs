@@ -23,6 +23,7 @@ fn drawn(panels: &PanelsArea) -> impl Fn(&str) -> bool + use<> {
             rooms: label("the room list"),
             timeline: label("the chat"),
             composer: label("the composer"),
+            side: None,
             stage: label("the shared screen"),
             settings: label(""),
             placed,
