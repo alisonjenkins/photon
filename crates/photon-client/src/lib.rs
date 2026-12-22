@@ -27,6 +27,7 @@ mod http;
 mod invites;
 mod key_backfill;
 mod legacy_keys;
+mod markdown;
 mod media;
 mod mention_names;
 mod mentions;
