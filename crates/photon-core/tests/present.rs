@@ -4,11 +4,14 @@
 
 use photon_client::{
     CallIntent, Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, MemberChange,
-    Mention, NameChange, Reaction, ReplyQuote, RoomChange, SendState, Sender, TimelineItem,
+    Mention, NameChange, Reaction, ReplyQuote, RoomChange, SendFailure, SendState, Sender,
+    TimelineItem,
 };
-use photon_api::UserId;
+use photon_api::{UnsentId, UserId};
 use photon_api::drafts::MentionSpan;
-use photon_api::timeline::{Attachment, ReactionChip, RowKind, SendStatus};
+use photon_api::timeline::{
+    Attachment, NotSentReason, ReactionChip, RowKind, SendStatus, Unsent,
+};
 use photon_core::present::{
     RowCache, format_day, format_time, preview, rows, rows_for, rows_reusing,
 };
@@ -139,11 +142,20 @@ fn only_the_users_own_delivered_messages_can_be_deleted() {
 #[test]
 fn a_failed_send_says_not_sent() {
     let mut failed = text("a", "alice", "x");
+    failed.event_ref = EventRef::LocalEcho {
+        transaction_id: "t1".to_owned(),
+    };
     failed.send_state = Some(SendState::Failed {
-        error: "offline".to_owned(),
+        reason: SendFailure::Unreachable,
     });
     let rows = rows(&[item("a", failed)]);
-    assert_eq!(rows[0].status.map(SendStatus::label), Some("not sent"));
+    assert_eq!(
+        rows[0].status,
+        Some(SendStatus::NotSent(Unsent {
+            message: UnsentId::new("t1"),
+            reason: NotSentReason::Unreachable,
+        }))
+    );
 }
 
 #[test]

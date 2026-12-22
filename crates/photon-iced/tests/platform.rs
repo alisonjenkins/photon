@@ -10,6 +10,9 @@ use std::time::Instant;
 use photon_platform::SecretStore;
 use photon_platform::SecretValue;
 use photon_platform::fake::FakeSecretStore;
+use photon_api::settings::Control;
+use photon_api::settings::Edit;
+use photon_api::settings::SettingsApi as _;
 use photon_api::share::ObsKeyState;
 use photon_core::runtime::Executor;
 use photon_iced::platform::{RealAccount, open_at};
@@ -34,6 +37,7 @@ fn open_with(
         "test-passphrase".to_owned(),
         dir.path().join("store"),
         None,
+        Some(dir.path().join("kept")),
         obs_secrets,
         executor,
     )
@@ -134,6 +138,38 @@ fn notices_and_sounds_go_to_the_desktop() {
         alerts.contains("notifier: true") && alerts.contains("sounds: true"),
         "{alerts}"
     );
+}
+
+/// The window forgot every setting when it closed: nothing named a place to keep them.
+#[test]
+fn settings_hold_until_the_next_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let executor = Executor::new().unwrap();
+    let first = open(&dir, &executor).unwrap();
+    assert!(sounds_on(&first));
+    let core = &first.core;
+    core.edit_setting("sounds", "enabled", Edit::Toggle(false))
+        .unwrap();
+    drop(first);
+
+    let files: Vec<_> = std::fs::read_dir(dir.path().join("kept"))
+        .unwrap()
+        .collect();
+    assert_eq!(files.len(), 1, "one file for the one setting changed");
+    // A second folder, because the first store may still be closing.
+    let next = tempfile::tempdir().unwrap();
+    std::fs::rename(dir.path().join("kept"), next.path().join("kept")).unwrap();
+    assert!(!sounds_on(&open(&next, &executor).unwrap()));
+}
+
+fn sounds_on(account: &RealAccount) -> bool {
+    let settings = account.core.settings().snapshot();
+    settings
+        .pages
+        .iter()
+        .find(|page| page.info.id == "sounds")
+        .and_then(|page| page.rows.iter().find(|row| row.id == "enabled"))
+        .is_some_and(|row| matches!(row.control, Control::Toggle(true)))
 }
 
 #[test]

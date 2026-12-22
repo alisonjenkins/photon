@@ -346,6 +346,7 @@ impl Frontend for BevyFrontend {
             UserAction::EditDraft => control("composer.field"),
             UserAction::PickMention => control("composer.mention"),
             UserAction::Send => control("composer.send"),
+            UserAction::RetrySend | UserAction::DeleteUnsent => WayIn::declined::<VrOnly>(),
             UserAction::Reply => control("timeline.reply"),
             UserAction::Edit => control("timeline.edit"),
             UserAction::Delete => control("timeline.delete"),
@@ -393,7 +394,7 @@ impl Frontend for BevyFrontend {
 mod way_in_tests {
     use std::collections::HashSet;
 
-    use photon_api::frontend::{Reason, VrOnly};
+    use photon_api::frontend::Reason;
     use photon_api::keymap::Action as Chord;
 
     use super::*;

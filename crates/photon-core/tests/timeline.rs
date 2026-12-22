@@ -72,6 +72,20 @@ impl TimelineApi for Fake {
     ) -> BoxFuture<Result<(), photon_api::timeline::SendFileFailed>> {
         self.core.send_file(session, file)
     }
+    fn retry_send(
+        &self,
+        session: &Session<SignedIn>,
+        message: &photon_api::UnsentId,
+    ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
+        self.core.retry_send(session, message)
+    }
+    fn delete_unsent(
+        &self,
+        session: &Session<SignedIn>,
+        message: &photon_api::UnsentId,
+    ) -> BoxFuture<Result<(), photon_api::timeline::TimelineError>> {
+        self.core.delete_unsent(session, message)
+    }
     fn redact(
         &self,
         session: &Session<SignedIn>,
@@ -222,6 +236,11 @@ impl TimelineSubject for Fake {
         let _ = self.client.clone().with_room(room_summary(&id), items);
         block_on(self.core.port().open_room(id.clone())).expect("the room opens");
         id
+    }
+
+    fn refuse_next_send(&self) {
+        self.client
+            .leave_next_unsent(photon_client::SendFailure::TooLarge);
     }
 
     fn refuse_next_thread(&self) {

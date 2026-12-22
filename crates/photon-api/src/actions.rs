@@ -82,6 +82,10 @@ user_actions! {
     PickMention,
     /// Send the draft.
     Send,
+    /// Try to send a message again after its send failed.
+    RetrySend,
+    /// Drop a message whose send failed, so it is never sent.
+    DeleteUnsent,
     /// Reply to a message.
     Reply,
     /// Edit a sent message.

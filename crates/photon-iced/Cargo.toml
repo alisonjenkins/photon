@@ -103,6 +103,12 @@ required-features = ["bin"]
 [lints]
 workspace = true
 
+# What the window costs in a call, on a load that is the same every run
+# (`scripts/measure-call-load.sh`).
+[[example]]
+name = "call_load"
+required-features = ["fake"]
+
 [[example]]
 name = "preview"
 required-features = ["fake"]

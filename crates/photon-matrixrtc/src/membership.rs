@@ -6,6 +6,7 @@
 //! type for all four event types, with the wire form kept in [`Membership::form`].
 
 use base64::Engine as _;
+use photon_platform::call_media::SfuAddress;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
@@ -26,7 +27,10 @@ pub const MEMBERSHIP_EVENT_TYPES: [&str; 4] = [
     RTC_TYPE,
     RTC_STABLE_TYPE,
 ];
+/// The `LiveKit` transport type of earlier MSC4195 drafts, which Element Call still sends.
 const LIVEKIT: &str = "livekit";
+/// The transport type of the accepted MSC4195.
+const LIVEKIT_STABLE: &str = "m.livekit";
 
 /// Which event type a membership arrived as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +83,20 @@ pub struct Transport {
     /// The SFU itself (`url`): a client that names it joins `LiveKit` under a hashed
     /// identity, see [`rtc_identity`].
     pub url: Option<String>,
+    /// The homeserver that runs the SFU at `url`; the member's own when absent.
+    pub server_name: Option<String>,
+}
+
+impl Transport {
+    fn is_livekit(&self) -> bool {
+        self.kind == LIVEKIT || self.kind == LIVEKIT_STABLE
+    }
+}
+
+/// The homeserver a user id belongs to: everything after its first colon.
+#[must_use]
+pub fn server_name_of(user_id: &str) -> &str {
+    user_id.split_once(':').map_or("", |(_, server)| server)
 }
 
 /// One device's membership in the call.
@@ -116,10 +134,32 @@ impl Membership {
         self.expires_at_ms().is_some_and(|end| now_ms >= end)
     }
 
-    /// The first `livekit` transport, the only kind we can join.
+    /// The `LiveKit` transport this member publishes on, by the matrix-js-sdk rule
+    /// (`selectLivekitTransport`): the first `m.livekit` one, else the first `livekit` one.
+    /// `LiveKit` is the only kind we can join.
     #[must_use]
     pub fn livekit_transport(&self) -> Option<&Transport> {
-        self.transports.iter().find(|t| t.kind == LIVEKIT)
+        self.transports
+            .iter()
+            .find(|t| t.kind == LIVEKIT_STABLE)
+            .or_else(|| self.transports.iter().find(|t| t.kind == LIVEKIT))
+    }
+
+    /// Where this member publishes. `None` when no transport says how to get there.
+    #[must_use]
+    pub fn sfu_address(&self) -> Option<SfuAddress> {
+        let transport = self.livekit_transport()?;
+        if transport.service_url.is_none() && transport.url.is_none() {
+            return None;
+        }
+        Some(SfuAddress {
+            service_url: transport.service_url.clone(),
+            url: transport.url.clone(),
+            server_name: transport
+                .server_name
+                .clone()
+                .unwrap_or_else(|| server_name_of(&self.user_id).to_owned()),
+        })
     }
 
     /// The `LiveKit` identities this device may join under, by the matrix-js-sdk rule
@@ -130,7 +170,7 @@ impl Membership {
     #[must_use]
     pub fn backend_identities(&self) -> Vec<String> {
         let plain = format!("{}:{}", self.user_id, self.device_id);
-        let livekit = || self.transports.iter().filter(|t| t.kind == LIVEKIT);
+        let livekit = || self.transports.iter().filter(|t| t.is_livekit());
         let mut identities = Vec::new();
         if livekit().any(|t| t.url.is_some()) {
             let member_id = match self.form {
@@ -230,6 +270,7 @@ fn transports(list: Option<&Value>) -> Vec<Transport> {
                 service_url: str_field(t, "livekit_service_url"),
                 alias: str_field(t, "livekit_alias"),
                 url: str_field(t, "url"),
+                server_name: str_field(t, "server_name"),
             })
         })
         .collect()

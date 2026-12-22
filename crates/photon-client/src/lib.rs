@@ -42,6 +42,7 @@ mod session_watch;
 mod timeline;
 mod to_device;
 mod typing;
+mod unsent;
 pub mod verification;
 
 pub use attachment::{content_type, is_image};
@@ -97,6 +98,7 @@ pub use timeline::{
 };
 pub use to_device::{CallKeyFeed, CallKeyInbox, ClientToDevice, FeedGuard};
 pub use typing::TypingWatch;
+pub use unsent::SendFailure;
 pub use verification::{
     IncomingRequests, StateStream, VerificationHandle, VerificationState, direct_target,
 };
