@@ -53,7 +53,8 @@ pub use auth::{
     retire_ended_session, sign_in_with_oauth, sign_in_with_password, sign_out,
 };
 pub use call_alerts::{
-    CallAlert, CallAlerts, CallNotification, DeclineCallError, decline_call,
+    AnnounceCallError, CallAlert, CallAlerts, CallNotification, DeclineCallError, announce_call,
+    decline_call,
 };
 pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
