@@ -263,7 +263,7 @@ fn the_viewer_stays_open_as_messages_arrive_and_closes_when_its_picture_goes() {
     // Ask to delete the dog, then look at it again while the delete goes through.
     send(
         &mut shell,
-        Message::Timeline(TimelineMsg::ToggleActions(Arc::from("p2"))),
+        Message::Timeline(TimelineMsg::ToggleMenu(Arc::from("p2"))),
     );
     click(&mut shell, "Delete");
     assert!(shows(&shell, DELETE_TITLE), "no delete card");
@@ -366,7 +366,7 @@ fn the_action_bar_saves_and_opens_a_messages_file() {
     let (folder, opened) = downloads(&shell);
     send(
         &mut shell,
-        Message::Timeline(TimelineMsg::ToggleActions(Arc::from("f1"))),
+        Message::Timeline(TimelineMsg::ToggleMenu(Arc::from("f1"))),
     );
     click(&mut shell, "Save");
     assert!(

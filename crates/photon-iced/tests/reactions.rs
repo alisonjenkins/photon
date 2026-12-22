@@ -61,12 +61,15 @@ fn tab_reaches_the_action_bar_and_enter_opens_it() {
     }
     assert!(toggled, "Tab never reached the message's action bar button");
 
-    let _ = keys.press(shell.view(), Key::Tab);
+    // Focus stays on the "⋯" as the bar opens before it, so Shift+Tab steps back into it.
+    for _ in 0..2 {
+        let _ = keys.press(shell.view(), Key::ShiftTab);
+    }
     let reacted = keys.press(shell.view(), Key::Space);
     assert!(
         reacted
             .iter()
-            .any(|m| matches!(m, Message::Timeline(TimelineMsg::React { .. }))),
-        "the next Tab stop is not a quick reaction: {reacted:?}"
+            .any(|m| matches!(m, Message::Timeline(TimelineMsg::PickEmoji(_)))),
+        "two stops back from the bar's \"⋯\" is not its +: {reacted:?}"
     );
 }
