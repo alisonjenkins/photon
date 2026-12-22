@@ -49,6 +49,7 @@ pub(super) struct Shown {
     people: Seen,
     profile: Seen,
     ringing: Seen,
+    room_info: Seen,
     /// How many rows the room list last had, so a change of count is logged once.
     room_rows: Seen<usize>,
     /// The room list's and the rooms view-model's versions.
@@ -112,6 +113,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_people();
         self.show_profile();
         self.show_ringing();
+        self.show_room_info();
         self.show_rooms();
         self.show_session();
         self.show_settings();
@@ -273,6 +275,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.ringing.moved(version) {
             self.gui.ringing().show_ringing(&ringing.snapshot());
             tracing::debug!(version, "showed ringing calls");
+        }
+    }
+
+    fn show_room_info(&mut self) {
+        let panel = self.core.room_info();
+        let version = panel.version();
+        if self.shown.room_info.moved(version) {
+            self.gui.room_info.show(panel.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the room panel");
         }
     }
 

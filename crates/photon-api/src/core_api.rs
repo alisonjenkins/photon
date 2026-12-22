@@ -22,6 +22,7 @@ use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
 use crate::profiles::ProfilesApi;
 use crate::ringing::RingingApi;
+use crate::room_info::RoomInfoApi;
 use crate::rooms::RoomsApi;
 use crate::session::SessionApi;
 use crate::settings::SettingsApi;
@@ -66,6 +67,7 @@ pub trait PhotonCore:
     + PeopleApi
     + ProfilesApi
     + MembersApi
+    + RoomInfoApi
     + VaultApi
     + VoiceApi
     + LeaveApi
@@ -98,6 +100,7 @@ impl<T> PhotonCore for T where
         + PeopleApi
         + ProfilesApi
         + MembersApi
+        + RoomInfoApi
         + VaultApi
     + VoiceApi
         + LeaveApi

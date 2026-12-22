@@ -152,6 +152,8 @@ user_actions! {
     EditProfile,
     /// Show or close the open room's member list.
     ToggleMemberList,
+    /// Open or close the open room's panel.
+    ToggleRoomInfo,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.
     SetPresence,
     // Encryption.

@@ -26,7 +26,7 @@ fn member(user_id: &str, name: &str, power_level: i64) -> RoomMember {
     }
 }
 
-/// General is open with its member list, and Games is the other room.
+/// General is open with its room panel, and Games is the other room.
 fn in_general() -> (Shell<FakeCore>, photon_client::fake::FakeClient) {
     let client = client()
         .with_room(room(GENERAL, "General"), Vec::new())
@@ -44,7 +44,7 @@ fn in_general() -> (Shell<FakeCore>, photon_client::fake::FakeClient) {
     send(&mut shell, Message::CoreChanged);
     click(&mut shell, "General");
     send(&mut shell, Message::CoreChanged);
-    click(&mut shell, "Members");
+    click(&mut shell, "Room info");
     (shell, server)
 }
 
@@ -57,7 +57,7 @@ fn the_only_admin_is_warned_and_leaving_clears_the_room_away() {
 
     click(&mut shell, "Leave");
     assert!(!shows(&shell, "Leave General?"), "the card stayed open");
-    assert!(!shows(&shell, "Close members"), "the member list stayed");
+    assert!(!shows(&shell, "Close room info"), "the room panel stayed");
     assert!(!shows(&shell, "General"), "the room is still shown");
     assert!(shows(&shell, "Pick a room."), "a room is still open");
     assert!(shows(&shell, "Games"), "another room went too");
@@ -65,6 +65,15 @@ fn the_only_admin_is_warned_and_leaving_clears_the_room_away() {
 
     click(&mut shell, "Games");
     assert!(shows(&shell, "Members"), "another room does not open after");
+}
+
+#[test]
+fn the_member_list_has_no_leave_button() {
+    let (mut shell, _) = in_general();
+    assert!(shows(&shell, "Leave room"), "the panel cannot leave");
+    click(&mut shell, "Members");
+    assert!(shows(&shell, "Close members"), "the list did not open");
+    assert!(!shows(&shell, "Leave room"), "the list still can leave");
 }
 
 #[test]
@@ -79,8 +88,8 @@ fn staying_or_escape_keeps_the_room() {
         !shows(&shell, "Leave General?"),
         "Escape left the card open"
     );
-    assert!(shows(&shell, "Close members"), "Escape closed two cards");
-    // With the member list gone too, nothing covers the rooms.
+    assert!(shows(&shell, "Close room info"), "Escape closed two cards");
+    // With the room panel gone too, nothing covers the rooms.
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert!(shows(&shell, "General"), "the room was left");
 }
