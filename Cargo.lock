@@ -9357,6 +9357,7 @@ dependencies = [
  "futures-util",
  "image",
  "js-sys",
+ "libc",
  "notify-rust",
  "open",
  "opentelemetry",

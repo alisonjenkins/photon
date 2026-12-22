@@ -33,8 +33,8 @@ exclude = ["vendor"]
 [workspace.lints.rust]
 unused = { level = "deny", priority = -1 }
 # Memory safety: `unsafe` is refused everywhere except the FFI modules that must call C
-# (the VAAPI/libvpx bindings in photon-codec and the DMA-BUF mapping in
-# photon-media), which opt in with a scoped `#[allow(unsafe_code)]`. A new `unsafe`
+# (the VAAPI/libvpx bindings in photon-codec, the DMA-BUF mapping in photon-media and
+# glibc's malloc controls in photon-native), which opt in with a scoped `#[allow(unsafe_code)]`. A new `unsafe`
 # anywhere else fails the build instead of slipping in unreviewed.
 unsafe_code = "deny"
 

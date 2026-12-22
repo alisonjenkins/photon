@@ -802,6 +802,7 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(call) = result.take() {
             tracing::info!("left the call");
             photon_native::memory::log_breakdown("left the call");
+            photon_native::allocator::release_soon("released the call's memory");
             self.gui.device_picker_area().set_open(false);
             self.idle = Some(call);
         } else {
