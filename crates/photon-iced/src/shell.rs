@@ -1,8 +1,9 @@
 //! The iced application over any `PhotonCore`.
 //!
 //! The core publishes each area's view-model in an `Observable` and calls the UI wake hook
-//! when one changes. The shell turns that hook into a [`Message::CoreChanged`], copies every
-//! view-model that moved into the [`IcedFrontend`], and `view()` draws what the frontend holds.
+//! when one changes. The shell turns that hook into a [`Message::Woken`], copies every view-model
+//! that moved into the [`IcedFrontend`], and `view()` draws what the frontend holds. A wake for
+//! nothing but a video's new picture only hands the picture on (`shell/woken.rs`).
 
 // One item per `use` line, not brace groups: rustfmt re-wraps a whole group when one name
 // is added, so two lanes adding imports here used to collide. Add a line in sorted order.
@@ -116,6 +117,7 @@ mod sign_out;
 mod switcher;
 mod voice;
 mod watch;
+mod woken;
 mod zoom;
 
 pub use fullscreen::input_event;
@@ -267,6 +269,8 @@ pub enum Message {
     WindowClosed(window::Id),
     /// The window gained (`true`) or lost keyboard focus.
     WindowFocused(bool),
+    /// The core asked for a frame: it published something new, or a video has a new picture.
+    Woken,
     /// A zoom key (Ctrl+=, Ctrl+−, Ctrl+0), before the shell knows whether a text field has it.
     ZoomKey(ZoomMsg),
     /// A zoom key no text field has: zoom the watched screen.
@@ -620,6 +624,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Watch(message) => self.watch(message),
             Message::WindowClosed(id) => self.window_closed(id),
             Message::WindowFocused(focused) => self.window_focused(focused),
+            Message::Woken => self.woken(),
             Message::ZoomKey(step) => zoom_key_pressed(step),
             Message::ZoomWatched(step) => self.zoom_watched(step),
         }
@@ -753,6 +758,11 @@ impl<C: PhotonCore> Shell<C> {
         // Everything published before this point is copied below; a later change must wake
         // the shell again.
         ui_wake::frame_started();
+        self.copy_core()
+    }
+
+    /// [`Self::core_changed`], once the wake that asked for it has been taken.
+    fn copy_core(&mut self) -> Task<Message> {
         self.drain();
         self.refresh();
         let mut tasks: Vec<_> = self
@@ -1764,7 +1774,7 @@ fn core_wakes() -> impl iced::futures::Stream<Item = Message> {
             let _ = sender
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .try_send(Message::CoreChanged);
+                .try_send(Message::Woken);
         });
         std::future::pending::<()>().await;
     })
