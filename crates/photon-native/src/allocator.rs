@@ -7,6 +7,13 @@
 //! the free pages back once a call is over.
 //!
 //! Only glibc has these calls. Everywhere else the functions do nothing.
+#![cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    allow(
+        clippy::missing_const_for_fn,
+        reason = "only the glibc bodies call out of Rust"
+    )
+)]
 
 use std::time::Duration;
 
