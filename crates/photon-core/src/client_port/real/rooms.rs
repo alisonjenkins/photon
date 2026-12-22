@@ -12,10 +12,13 @@ use photon_client::SpaceRoomsError;
 use photon_client::join_room;
 use photon_client::look_up_room;
 use photon_client::EditRoomError;
+use photon_client::InviteUserError;
+use photon_client::Invited;
 use photon_client::RoomDetails;
 use photon_client::RoomDetailsError;
 use photon_client::RoomEdit;
 use photon_client::edit_room;
+use photon_client::invite_user;
 use photon_client::room_details;
 use photon_client::public_rooms;
 use photon_client::space_rooms;
@@ -220,6 +223,28 @@ impl RoomsPort for RealPort {
                     EditRoomError::NotAPicture | EditRoomError::Request(_) => {
                         ClientPortError::Failed {
                             operation: "Changing the room",
+                            source: cause(&error),
+                        }
+                    }
+                })
+        })
+    }
+
+    fn invite_user(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Invited, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            invite_user(&signed_in, &room_id, &user_id)
+                .await
+                .map_err(|error| match error {
+                    InviteUserError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
+                    InviteUserError::InvalidUserId { .. } | InviteUserError::Request(_) => {
+                        ClientPortError::Failed {
+                            operation: "Inviting someone",
                             source: cause(&error),
                         }
                     }

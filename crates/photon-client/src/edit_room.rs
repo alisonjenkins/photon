@@ -1,8 +1,8 @@
 //! Changing a room's name, topic and picture.
 
-use matrix_sdk::Room;
-use matrix_sdk::ruma::RoomId;
 use matrix_sdk::ruma::events::StateEventType;
+use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
+use matrix_sdk::ruma::{RoomId, UserId};
 
 use crate::SignedIn;
 
@@ -90,10 +90,8 @@ pub async fn edit_room(
     Ok(())
 }
 
-/// What the account may change in `room`.
-pub async fn edit_powers(room: &Room) -> RoomEditPowers {
-    let levels = room.power_levels_or_default().await;
-    let me = room.own_user_id();
+/// What `me` may change in a room with these power levels.
+pub fn edit_powers(levels: &RoomPowerLevels, me: &UserId) -> RoomEditPowers {
     let may = |kind| levels.user_can_send_state(me, kind);
     RoomEditPowers {
         name: may(StateEventType::RoomName),

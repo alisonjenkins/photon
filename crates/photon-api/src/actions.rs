@@ -172,6 +172,8 @@ user_actions! {
     ToggleRoomInfo,
     /// Change the open room's name, topic or picture.
     EditRoom,
+    /// Invite someone to the open room.
+    InvitePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.
     SetPresence,
     // Encryption.

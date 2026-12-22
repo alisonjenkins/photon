@@ -1658,6 +1658,8 @@ impl<C: PhotonCore> Shell<C> {
         let request = self.gui.dialogs_area().update(message);
         if let Some((field, busy)) = first_field {
             self.core.forget_people();
+            // One search runs at a time, and the card's takes it over.
+            self.gui.room_info.stop_inviting();
             self.refresh();
             // A request still running keeps its result, so the card shows how it ends.
             if !busy {

@@ -6,6 +6,7 @@
 )]
 
 use photon_client::FoundRoom;
+use photon_client::Invited;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -41,6 +42,21 @@ impl RoomsPort for FakePort {
                 .await
                 .map_err(|error| map_error("Changing the room", error))?;
             report_room_list(&client, &diffs, "Changing the room").await
+        })
+    }
+
+    fn invite_user(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Invited, ClientPortError>> {
+        self.log_request("invite_user");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .invite_user(&room_id, &user_id)
+                .await
+                .map_err(|error| map_error("Inviting someone", error))
         })
     }
 

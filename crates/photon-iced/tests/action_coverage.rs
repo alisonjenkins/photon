@@ -254,6 +254,13 @@ impl GuiHarness for Iced {
                 let name = RoomInfoMsg::Name("Games".to_owned());
                 support::send(shell, Message::RoomInfo(name));
             }
+            UserAction::InvitePerson => {
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::click(shell, "Room info");
+                support::click(shell, "Invite");
+            }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
             UserAction::RetrySend | UserAction::DeleteUnsent => self.show_an_unsent_message()?,
             UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest => {
@@ -311,6 +318,10 @@ impl GuiHarness for Iced {
             UserAction::LoadNewer => support::click(self.shell()?, photon_iced::jump::LOAD_NEWER),
             UserAction::ShowLatest => support::click(self.shell()?, photon_iced::jump::SHOW_LATEST),
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::InvitePerson => {
+                let pick = RoomInfoMsg::PickPerson(photon_api::UserId::new("@bob:example.org"));
+                self.send(Message::RoomInfo(pick))?;
+            }
             // The homeserver is asked once the save runs.
             UserAction::EditRoom => support::click(self.shell()?, "Save"),
             // Named one by one: a new action does not build here until the harness drives it.
@@ -404,6 +415,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "DeclineCall",
         "ToggleRoomInfo",
         "EditRoom",
+        "InvitePerson",
     ];
     assert_eq!(covered, expected);
     for (action, why) in coverage.declined() {

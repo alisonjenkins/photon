@@ -7,6 +7,7 @@
 
 use super::*;
 use photon_client::FoundRoom;
+use photon_client::Invited;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomMember;
@@ -37,6 +38,14 @@ impl RoomsPort for WebClientPort {
         edit: RoomEdit,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Changing the room", move |port| port.edit_room(room_id, edit))
+    }
+
+    fn invite_user(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Invited, ClientPortError>> {
+        self.forward("Inviting someone", move |port| port.invite_user(room_id, user_id))
     }
 
     fn room_details(

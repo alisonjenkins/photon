@@ -14,9 +14,11 @@ use iced::widget::text;
 use iced::widget::text_editor;
 use iced::widget::text_input;
 use photon_api::RoomId;
+use photon_api::UserId;
 use photon_api::edit_room::RoomEdit;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
+use photon_api::people::PeopleVm;
 use photon_api::room_info::RoomInfoVm;
 
 use crate::attach::Chosen;
@@ -25,12 +27,17 @@ use crate::leave::LeaveArea;
 use crate::look;
 use crate::media::Pictures;
 use crate::media::Wanted;
+use crate::people::PeoplePicker;
+use crate::people::Sends;
 use crate::room_list::disc;
 use crate::shell::Message;
 use crate::side;
 
 /// The name's field, which takes focus when editing starts.
 pub const NAME_FIELD: &str = "room-info-name";
+
+/// The invite search's field, which takes focus when it opens.
+pub const INVITE_FIELD: &str = "room-info-invite";
 
 /// The room's picture across.
 const PICTURE: f32 = 72.0;
@@ -61,6 +68,16 @@ pub enum RoomInfoMsg {
     RemovePicture,
     /// A save of the name and topic ended; `true` when it was saved.
     Saved(bool),
+    /// Open the search for someone to invite, or close it.
+    Invite,
+    /// Text typed into that search.
+    Person(String),
+    /// Enter in that search.
+    SubmitPerson,
+    /// Invite this person.
+    PickPerson(UserId),
+    /// An invite ended; `true` when it was sent.
+    Invited(bool),
     /// A save of the picture ended; the panel says how.
     PictureSaved,
 }
@@ -81,6 +98,8 @@ struct Form {
 pub struct RoomInfoArea {
     panel: Option<RoomInfoVm>,
     form: Option<Form>,
+    /// The search for someone to invite, while it is open.
+    invite: Option<PeoplePicker>,
     /// Why no picture was chosen.
     choose_failure: Option<String>,
 }
@@ -91,6 +110,7 @@ impl RoomInfoArea {
         let room = |panel: Option<&RoomInfoVm>| panel.map(|panel| panel.room.clone());
         if room(panel) != room(self.panel.as_ref()) {
             self.form = None;
+            self.invite = None;
             self.choose_failure = None;
         }
         self.panel = panel.cloned();
@@ -125,6 +145,40 @@ impl RoomInfoArea {
         if let Some(form) = &mut self.form {
             form.topic.perform(action);
         }
+    }
+
+    /// The search for someone to invite is open.
+    #[must_use]
+    pub const fn is_inviting(&self) -> bool {
+        self.invite.is_some()
+    }
+
+    /// Open that search, empty.
+    pub fn start_inviting(&mut self) {
+        self.invite = Some(PeoplePicker::default());
+    }
+
+    pub fn stop_inviting(&mut self) {
+        self.invite = None;
+    }
+
+    /// Take the core's people search.
+    pub fn show_people(&mut self, people: &PeopleVm) {
+        if let Some(picker) = &mut self.invite {
+            picker.show(people);
+        }
+    }
+
+    pub fn type_person(&mut self, typed: String) {
+        if let Some(picker) = &mut self.invite {
+            picker.edit(typed);
+        }
+    }
+
+    /// Whom Enter in the search means, if that is one person.
+    pub fn submitted_person(&mut self) -> Option<UserId> {
+        let picked = self.invite.as_mut()?.submit()?;
+        (!picked.is_empty()).then(|| UserId::new(picked))
     }
 
     /// Say why no picture was chosen; `None` once one is.
@@ -164,6 +218,48 @@ impl RoomInfoArea {
     pub fn wanted_picture(&self) -> Option<Wanted> {
         let key = self.panel.as_ref()?.avatar.as_ref()?;
         Some((MediaKey::new(Arc::clone(key)), PictureSize::Avatar))
+    }
+
+    /// Every picture the panel shows.
+    pub fn wanted_pictures(&self) -> impl Iterator<Item = Wanted> + '_ {
+        let found = self.invite.iter().flat_map(PeoplePicker::wanted_pictures);
+        self.wanted_picture().into_iter().chain(found)
+    }
+
+    /// The button that opens the search, and the search. An account that may not invite gets
+    /// neither.
+    fn invite_lines(
+        &self,
+        panel: &RoomInfoVm,
+        pictures: &Pictures,
+    ) -> Vec<Element<'_, Message>> {
+        if !panel.may_invite {
+            return Vec::new();
+        }
+        let label = if self.is_inviting() {
+            "Done inviting"
+        } else {
+            "Invite"
+        };
+        let button = focusable_button(text(label).size(look::size::BODY), send(RoomInfoMsg::Invite))
+            .style(look::secondary)
+            .boxed();
+        let mut lines = vec![button];
+        if let Some(picker) = &self.invite {
+            let sends = Sends {
+                typed: |typed| send(RoomInfoMsg::Person(typed)),
+                submit: || send(RoomInfoMsg::SubmitPerson),
+                picked: |user| send(RoomInfoMsg::PickPerson(user)),
+            };
+            lines.push(picker.view(INVITE_FIELD, sends, pictures));
+            lines.extend(
+                panel
+                    .invite
+                    .line()
+                    .map(|line| text(line).size(look::size::SMALL).width(Fill).boxed()),
+            );
+        }
+        lines
     }
 
     /// The open panel, or nothing when none is open.
@@ -209,6 +305,7 @@ impl RoomInfoArea {
                     .boxed(),
             );
         }
+        lines = lines.extend(self.invite_lines(panel, pictures));
         lines = lines.push(LeaveArea::opener(panel.room.clone()));
         Some(side::page(
             "Room info".to_owned(),
@@ -298,6 +395,7 @@ fn form_lines<'a>(form: &'a Form, panel: &'a RoomInfoVm) -> Vec<Element<'a, Mess
 #[cfg(test)]
 mod tests {
     use photon_api::edit_room::RoomEditPowers;
+    use photon_api::invite::InviteState;
 
     use iced_test::simulator;
 
@@ -317,6 +415,8 @@ mod tests {
             may: RoomEditPowers::default(),
             saving: false,
             save_failure: None,
+            may_invite: false,
+            invite: InviteState::Idle,
         }
     }
 

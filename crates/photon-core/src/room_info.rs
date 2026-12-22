@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use futures_util::future::{AbortHandle, AbortRegistration};
 use photon_api::Observable;
 use photon_api::RoomId;
+use photon_api::UserId;
 use photon_api::edit_room::{RoomEdit, RoomEditFailure, RoomEditPowers};
+use photon_api::invite::{InviteFailure, InviteState};
 use photon_api::room_info::RoomInfoVm;
 use photon_client::RoomDetails;
 
@@ -184,6 +186,43 @@ impl RoomInfoShared {
         self.vm.publish(Some(vm));
     }
 
+    /// Start inviting `user` to the open panel's room: the panel's generation and the room.
+    /// `None` when nothing is to be sent.
+    pub fn start_invite(&self, user: &UserId) -> Option<(u64, RoomId)> {
+        let mut state = self.state();
+        let generation = state.generation;
+        let open = state.open.as_mut()?;
+        if open.read.is_none() || matches!(open.vm.invite, InviteState::Sending(_)) {
+            return None;
+        }
+        let may = open.vm.may_invite;
+        open.vm.invite = if may {
+            InviteState::Sending(user.clone())
+        } else {
+            InviteState::Failed(user.clone(), InviteFailure::NotAllowed)
+        };
+        let vm = open.vm.clone();
+        drop(state);
+        let room = vm.room.clone();
+        self.vm.publish(Some(vm));
+        may.then_some((generation, room))
+    }
+
+    /// The invite sent from the panel opened as `generation` ended.
+    pub fn invite_ended(&self, generation: u64, ended: InviteState) {
+        let mut state = self.state();
+        if state.generation != generation {
+            return;
+        }
+        let Some(open) = state.open.as_mut() else {
+            return;
+        };
+        open.vm.invite = ended;
+        let vm = open.vm.clone();
+        drop(state);
+        self.vm.publish(Some(vm));
+    }
+
     /// Close the panel if it shows `room`, which is gone.
     pub fn close_room(&self, room: &RoomId) {
         let shows = self
@@ -240,6 +279,7 @@ fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
     vm.encrypted = details.encrypted;
     vm.people = Some(details.people);
     vm.direct = details.direct;
+    vm.may_invite = details.may_invite;
     vm.may = RoomEditPowers {
         name: details.may.name,
         topic: details.may.topic,
