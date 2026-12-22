@@ -10,9 +10,11 @@ use photon_matrixrtc::sfu_grant::SfuGrantError;
 use photon_platform::BoxFuture;
 use photon_platform::call_media::{
     CallMediaBackend, CallMediaCaps, CallState, CallStats, ConnectError, FrameKey, FrameSlot,
-    InboundTrackStats, MediaSession, MissingSfu, MissingSfuReason, ParticipantId, SessionError,
-    SfuAddress, SfuGrant, TrackId, TrackKind, TransportStats, UnsupportedMedia, UnsupportedReason,
+    InboundTrackStats, MediaSession, MediaWriter, MissingSfu, MissingSfuReason, ParticipantId,
+    SessionError, SfuAddress, SfuGrant, TrackId, TrackKind, TransportStats, UnsupportedMedia,
+    UnsupportedReason, WriteError,
 };
+use photon_types::PlaintextMedia;
 
 const HOME: &str = "wss://home.test";
 const AWAY: &str = "wss://away.test";
@@ -66,6 +68,8 @@ struct Sfu {
     active: Vec<ParticipantId>,
     unsupported: Vec<UnsupportedMedia>,
     slots: HashMap<TrackId, FrameSlot>,
+    /// Which tracks we wrote a frame of to it.
+    written: Vec<TrackKind>,
     /// Subscribing fails as it does on a session that just closed.
     closed: bool,
 }
@@ -231,6 +235,13 @@ impl MediaSession for Session {
         self.at(|sfu| std::mem::take(&mut sfu.unsupported))
     }
 
+    fn media_writer(&self) -> Option<Arc<dyn MediaWriter>> {
+        Some(Arc::new(Writer {
+            world: self.world.clone(),
+            url: self.url.clone(),
+        }))
+    }
+
     fn active_speakers(&self) -> Vec<ParticipantId> {
         self.at(|sfu| sfu.active.clone())
     }
@@ -303,6 +314,19 @@ fn on_own(participant: ParticipantId) -> (ParticipantId, SfuAddress) {
     )
 }
 
+/// Where our own frames go in; the tests only look at which SFU it is on.
+struct Writer {
+    world: World,
+    url: String,
+}
+
+impl MediaWriter for Writer {
+    fn write(&self, track: TrackKind, _: PlaintextMedia) -> Result<(), WriteError> {
+        self.world.at(&self.url, |sfu| sfu.written.push(track));
+        Ok(())
+    }
+}
+
 /// A world with one person on each of the three SFUs.
 fn world() -> World {
     let world = World::default();
@@ -342,6 +366,13 @@ async fn everyone_is_reached_on_their_own_server_and_we_publish_on_ours_only() {
     }
 
     let id = call.publish(TrackKind::Camera).await.expect("published");
+    call.media_writer()
+        .expect("our server takes frames")
+        .write(TrackKind::Camera, PlaintextMedia::from_encoder(vec![1]))
+        .expect("written");
+    for (url, frames) in [(HOME, 1), (AWAY, 0), (FAR, 0)] {
+        assert_eq!(world.at(url, |sfu| sfu.written.len()), frames, "{url}");
+    }
     call.unpublish(id.clone()).await.expect("unpublished");
     assert_eq!(
         world.at(HOME, |sfu| (sfu.published.clone(), sfu.unpublished.clone())),
@@ -354,6 +385,22 @@ async fn everyone_is_reached_on_their_own_server_and_we_publish_on_ours_only() {
     let stats = call.stats();
     assert_eq!(stats.call.participants, 3);
     assert_eq!(stats.inbound.len(), 3);
+}
+
+#[test]
+fn it_can_do_what_its_transport_can() {
+    let world = World::default();
+    let backend = MultiSfu::new(
+        Arc::new(world.clone()),
+        Arc::new(world.clone()),
+        "https://jwt.home.test",
+        "home.test",
+    );
+    assert_eq!(backend.capabilities(), world.capabilities());
+    assert_eq!(
+        format!("{backend:?}"),
+        r#"MultiSfu { server_name: "home.test", .. }"#
+    );
 }
 
 #[tokio::test(start_paused = true)]
