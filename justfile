@@ -22,9 +22,9 @@ dev-hot endpoint="http://127.0.0.1:4318" jobs="2":
         OTEL_EXPORTER_OTLP_ENDPOINT={{endpoint}} \
         dx serve --hot-patch --platform linux -p photon-bevy --bin photon-bevy --features hot
 
-# As dev-hot, and keeps following main: each PR the merge queue lands is patched into the
-# running app when it only edits system bodies, and restarts it otherwise, waiting until any
-# call has ended. Prints one `event=update` line per change. See scripts/dev-hot-follow.sh.
+# Runs the desktop client (photon-iced) and keeps it on main: each PR the merge queue lands is
+# built while the app runs, which then restarts into it, waiting until any call has ended.
+# Prints one `event=update` line per change. See scripts/dev-hot-follow.sh.
 dev-hot-follow endpoint="http://127.0.0.1:4318" jobs="2":
     FOLLOW_OTLP_ENDPOINT={{endpoint}} FOLLOW_JOBS={{jobs}} scripts/dev-hot-follow.sh
 
@@ -96,6 +96,7 @@ check: check-release-static check-no-platform-cfg check-crate-boundaries check-v
 # Tests for the helper scripts in scripts/ (no cargo, a few seconds)
 test-scripts:
     ./scripts/tests/build-slot-test.sh
+    ./scripts/tests/measure-call-load-test.sh
     ./scripts/tests/measure-footprint-test.sh
     ./scripts/tests/dev-hot-follow-test.sh
 
@@ -333,6 +334,10 @@ audio-dumps:
     if [ "$found" = 0 ]; then
         echo "No dumps in /tmp. Set PHOTON_AUDIO_DUMP=1 or touch /tmp/PHOTON_AUDIO_DUMP, then make a call." >&2
     fi
+
+# What the iced window costs in a made-up call, per thread (default: 2 and 6 cameras)
+measure-call-load *cameras:
+    ./scripts/measure-call-load.sh {{cameras}}
 
 # Sample a running process's RSS, PSS, threads and CPU ticks as CSV every 10 s (spec 016 R11)
 measure-footprint pid secs:

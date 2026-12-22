@@ -23,7 +23,7 @@ use photon_iced::share_zoom::{ZoomMsg, ZoomableTile, bar, typing_in_a_field, zoo
 use photon_iced::shell::Message;
 use photon_iced::stage::{Slot, Stage, StageMsg};
 use photon_iced::tile::VideoTile;
-use photon_iced::video::{Picture, PictureFormat};
+use photon_iced::video::VideoFrames;
 
 fn target(name: &str, track: VideoTrack) -> FrameTarget {
     FrameTarget {
@@ -177,15 +177,17 @@ fn a_zoom_key_zooms_when_no_text_field_has_focus() {
 }
 
 fn tile(zoom: ShareZoom) -> ZoomableTile {
-    let picture = Picture {
-        format: PictureFormat::Rgba,
+    let mut frames = VideoFrames::default();
+    let picture = VideoPicture::Rgba(VideoFrame {
         width: 160,
         height: 90,
-        planes: vec![vec![0; 160 * 90 * 4]],
-        generation: 1,
-    };
+        data: vec![0; 160 * 90 * 4],
+        timestamp_us: 0,
+    });
+    show(&mut frames, &screen(), picture).expect("a 160x90 RGBA picture is valid");
+    let picture = frames.picture(&screen()).expect("the picture is kept");
     ZoomableTile::new(
-        VideoTile::new(screen(), Arc::new(picture), GpuSlot::default()),
+        VideoTile::new(screen(), Arc::clone(picture), GpuSlot::default()),
         screen(),
         zoom,
         (160, 90),
@@ -489,7 +491,7 @@ fn show_picture(area: &mut CallArea, on: &FrameTarget) {
         data: vec![0; 16 * 9 * 4],
         timestamp_us: 0,
     });
-    show(area.frames(), on, &picture).expect("a 16x9 RGBA picture is valid");
+    show(area.frames(), on, picture).expect("a 16x9 RGBA picture is valid");
 }
 
 #[test]

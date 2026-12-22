@@ -13,7 +13,8 @@
 //! - the harness cannot drive it yet and says why ([`Drive::NotDriven`]).
 //!
 //! Each Phase 2 task that gives an action a port request replaces its `Err` in
-//! [`expected_request`]; the list only shrinks.
+//! [`expected_request`]; the list only shrinks, so a new action names its request from the
+//! start (a test here holds the count).
 
 use super::{Failure, Failures};
 use crate::actions::{UserAction, WayIn};
@@ -116,7 +117,11 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::AnswerVerification
         | UserAction::SetUpRecovery
         | UserAction::RestoreRecovery
-        | UserAction::SaveDiagnostics => Err(NOT_CHECKED_YET),
+        | UserAction::SaveDiagnostics
+        | UserAction::UnlockStore
+        | UserAction::ForgetSavedSignIn
+        | UserAction::WatchShare
+        | UserAction::EditProfile => Err(NOT_CHECKED_YET),
     }
 }
 
@@ -358,6 +363,22 @@ mod tests {
             panic!("only the request made by the action counts");
         };
         assert_eq!(failures.0.len(), 1, "{failures}");
+    }
+
+    /// Actions from before each had to name its request. Lower this as they gain one; a new
+    /// action must not raise it.
+    const OLD_ACTIONS_WITHOUT_A_REQUEST: usize = 45;
+
+    #[test]
+    fn a_new_action_names_the_request_it_makes() {
+        let unnamed = UserAction::ALL
+            .iter()
+            .filter(|action| expected_request(**action) == Err(NOT_CHECKED_YET))
+            .count();
+        assert_eq!(
+            unnamed, OLD_ACTIONS_WITHOUT_A_REQUEST,
+            "give the new action its port request in `expected_request`, or lower the count"
+        );
     }
 
     #[test]

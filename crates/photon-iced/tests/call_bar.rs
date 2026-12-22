@@ -324,17 +324,34 @@ fn a_screen_share_puts_the_obs_button_aside() {
     assert!(!shows(&shell, "Share OBS"));
 }
 
+/// Whether resting the pointer on the button labelled `label` shows `tip`.
+fn hover_shows(shell: &photon_iced::shell::Shell<photon_core::FakeCore>, label: &str, tip: &str) -> bool {
+    use iced::{Event, mouse};
+    let mut ui = iced_test::simulator(shell.view());
+    let Ok(over) = ui.find(label).map(|found| found.bounds().center()) else {
+        return false;
+    };
+    ui.point_at(over);
+    let _ = ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position: over })]);
+    ui.find(tip).is_ok()
+}
+
 #[cfg(target_os = "linux")]
 #[test]
-fn the_bar_says_where_obs_streams_without_showing_the_key() {
+fn the_obs_button_says_where_obs_streams_on_hover_without_a_line_of_its_own() {
     let (mut shell, core, _port) = joined_with_obs();
-    assert!(shows(&shell, "OBS: making a stream key…"));
+    assert!(
+        !shows(&shell, "OBS: making a stream key…"),
+        "the OBS line takes a row over the bar"
+    );
+    assert!(hover_shows(&shell, "Share OBS", "OBS: making a stream key…"));
 
-    // With no secret store the page has nowhere to keep a key, and the bar says so.
+    // With no secret store the page has nowhere to keep a key, and the tip says so.
     core.obs().start(None);
     send(&mut shell, Message::CoreChanged);
-    assert!(shows(
+    assert!(hover_shows(
         &shell,
+        "Share OBS",
         "OBS has no stream key: this system has no secret store to keep it in"
     ));
 }
@@ -351,7 +368,6 @@ fn turning_obs_off_in_settings_takes_the_button_away() {
     assert!(edited.is_ok(), "{edited:?}");
     send(&mut shell, Message::CoreChanged);
     assert!(!shows(&shell, "Share OBS"));
-    assert!(!shows(&shell, "OBS: making a stream key…"));
     assert!(shows(&shell, "Share screen"));
 }
 

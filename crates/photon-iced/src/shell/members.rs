@@ -17,6 +17,14 @@ impl<C: PhotonCore> Shell<C> {
         Task::none()
     }
 
+    /// The Members button: open the open room's member list, or close it.
+    pub(super) fn toggle_members(&mut self) -> Task<Message> {
+        if self.gui.members_area().is_open() {
+            return self.members_changed(true);
+        }
+        self.open_members()
+    }
+
     /// Open the open room's member list and run the read that fills it.
     pub(super) fn open_members(&mut self) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {

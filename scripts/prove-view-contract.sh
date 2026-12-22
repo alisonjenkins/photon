@@ -17,6 +17,8 @@
 # Needs no git, so it also runs from the Nix store copy CI builds in.
 #
 # Usage: prove-view-contract.sh [case...]   (default: every case)
+#        prove-view-contract.sh --part I/N  (the I-th of N shares of every case, so CI can
+#                                            run the shares at once)
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -86,8 +88,8 @@ apply_case() {
             ;;
         user-action)
             edit_once "$api_src/actions.rs" \
-                $'    SignOut,\n    // Rooms.' \
-                $'    SignOut,\n    ProveViewContract,\n    // Rooms.'
+                $'\n    SignOut,\n' \
+                $'\n    SignOut,\n    ProveViewContract,\n'
             ;;
         *)
             echo "prove-view-contract: unknown case '$1' (cases: ${ALL_CASES[*]})" >&2
@@ -111,6 +113,18 @@ check() {
 }
 
 cases=("$@")
+if [[ "${1:-}" == --part ]]; then
+    if [[ $# -ne 2 || ! "$2" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] ||
+        ((BASH_REMATCH[1] > BASH_REMATCH[2] || BASH_REMATCH[2] > ${#DEFAULT_CASES[@]})); then
+        echo "prove-view-contract: --part needs I/N, with I <= N <= ${#DEFAULT_CASES[@]}" >&2
+        exit 2
+    fi
+    part="${BASH_REMATCH[1]}" parts="${BASH_REMATCH[2]}"
+    cases=()
+    for ((i = part - 1; i < ${#DEFAULT_CASES[@]}; i += parts)); do
+        cases+=("${DEFAULT_CASES[i]}")
+    done
+fi
 [[ ${#cases[@]} -eq 0 ]] && cases=("${DEFAULT_CASES[@]}")
 
 # Positive control: before any edit, every GUI compiles. Without it a tree that was already

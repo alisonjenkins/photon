@@ -8,9 +8,12 @@ mod support;
 use photon_client::RoomMember;
 use photon_iced::cards::CardsMsg;
 use photon_iced::shell::Message;
-use support::{USER, click, client, room, send, shell, shows};
+use iced::Size;
+use photon_iced::panels::PanelMsg;
+use support::{USER, click, client, message_from_bob, room, send, shell, shows};
 
 const GENERAL: &str = "!general:example.org";
+const RANDOM: &str = "!random:example.org";
 
 fn member(user_id: &str, name: &str, power_level: i64) -> RoomMember {
     RoomMember {
@@ -106,4 +109,63 @@ fn the_list_shows_presence_beside_names_and_a_refresh_keeps_it_fresh() {
         shows(&shell, "Close profile"),
         "the name no longer opens the card"
     );
+}
+
+/// Signed in with General open; Random has only Cleo.
+fn in_two_rooms() -> photon_iced::shell::Shell<photon_core::FakeCore> {
+    let client = client()
+        .with_room(
+            room(GENERAL, "General"),
+            vec![message_from_bob("m1", "lunch")],
+        )
+        .with_room(room(RANDOM, "Random"), Vec::new())
+        .with_members(GENERAL, vec![member("@bob:example.org", "Bob", 0)])
+        .with_members(RANDOM, vec![member("@cleo:example.org", "Cleo", 0)]);
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    shell
+}
+
+fn resize(shell: &mut photon_iced::shell::Shell<photon_core::FakeCore>, width: f32) {
+    let size = Size::new(width, 768.0);
+    send(shell, Message::Panels(PanelMsg::Resized(size)));
+}
+
+#[test]
+fn the_room_stays_usable_beside_the_list_and_the_button_closes_it() {
+    let mut shell = in_two_rooms();
+    resize(&mut shell, 1280.0);
+    click(&mut shell, "Members");
+    assert!(shows(&shell, "Members — 1") && shows(&shell, "lunch"));
+    assert!(!shell.gui().has_card(), "the list is a card over the window");
+    click(&mut shell, "Members");
+    assert!(!shows(&shell, "Members — 1"), "the button did not close it");
+}
+
+#[test]
+fn picking_another_room_moves_the_list_to_it() {
+    let mut shell = in_two_rooms();
+    resize(&mut shell, 1280.0);
+    click(&mut shell, "Members");
+    click(&mut shell, "Random");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "Cleo"), "the list does not show the new room");
+    assert!(!shows(&shell, "Bob"), "the list still shows the old room");
+}
+
+#[test]
+fn in_a_narrow_window_the_list_covers_the_chat_until_it_is_closed() {
+    let mut shell = in_two_rooms();
+    resize(&mut shell, 600.0);
+    click(&mut shell, "Members");
+    assert!(shows(&shell, "Members — 1"));
+    assert!(
+        !shows(&shell, "Members"),
+        "the covered chat can still be reached"
+    );
+    click(&mut shell, "Close members");
+    assert!(shows(&shell, "lunch"), "the chat did not come back");
 }
