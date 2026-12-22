@@ -46,6 +46,7 @@ pub fn shell_core_port(client: FakeClient) -> (Shell<FakeCore>, Arc<FakeCore>, F
     // A card's presence refresh waits a minute in the app; a test does not wait.
     core.set_presence_refresh(std::time::Duration::ZERO);
     core.set_people_pause(std::time::Duration::ZERO);
+    core.set_search_pause(std::time::Duration::ZERO);
     // A card's local time reads this clock, so a test knows what it shows.
     core.set_wall_clock(fixed_clock);
     let core = Arc::new(core);

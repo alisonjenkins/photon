@@ -1,0 +1,114 @@
+//! Searching the messages this device has read, encrypted rooms included.
+//!
+//! The server cannot search encrypted rooms, so the search runs over an index kept on this
+//! device. The SDK fills it as messages arrive and are decrypted, and `index_history` fills in
+//! about the last three months. The index lies in the store's directory, encrypted under the
+//! store's passphrase, so signing out deletes it with the store.
+//!
+//! The index knows a message's words, sender and time. The other filters, such as "has a
+//! file", are checked on the message itself, newest first.
+
+use crate::Sender;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod index;
+#[cfg(not(target_arch = "wasm32"))]
+mod words;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use index::index_store;
+#[cfg(not(target_arch = "wasm32"))]
+pub use index::{
+    ClearIndexError, IndexState, SearchMessagesError, clear_index, index_history, index_state,
+    search_messages,
+};
+
+/// What to look for. Every part that is set must match.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SearchQuery {
+    pub words: Vec<SearchWords>,
+    pub scope: SearchScope,
+    /// Sent by any of these user ids; empty for anyone.
+    pub senders: Vec<String>,
+    /// Mentions any of these user ids; empty for no such filter.
+    pub mentions: Vec<String>,
+    /// Holds every one of these.
+    pub has: Vec<Holds>,
+    /// Only replies in threads.
+    pub in_thread: bool,
+    /// Sent at this time or later, in milliseconds since the Unix epoch.
+    pub from_ms: Option<u64>,
+    /// Sent before this time, in milliseconds since the Unix epoch.
+    pub until_ms: Option<u64>,
+}
+
+/// Which rooms to search.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum SearchScope {
+    /// Every joined room.
+    #[default]
+    Everywhere,
+    /// Every joined direct message.
+    DirectMessages,
+    /// These rooms, by id. One this account is not in is skipped.
+    Rooms(Vec<String>),
+}
+
+/// Something a message can hold besides words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holds {
+    Link,
+    /// Any attached file, pictures, videos and sounds included.
+    File,
+    Image,
+    Video,
+    Audio,
+}
+
+/// A message that matched.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SearchHit {
+    pub room_id: String,
+    pub event_id: String,
+    /// The root of the thread it was sent in.
+    pub thread_root: Option<String>,
+    pub sender: Sender,
+    pub sent_ms: u64,
+    /// What it says now, with its edits: the text, the caption or the file's name.
+    pub text: String,
+}
+
+impl std::fmt::Debug for SearchHit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SearchHit")
+            .field("room_id", &self.room_id)
+            .field("event_id", &self.event_id)
+            .field("text", &"[redacted]")
+            .finish_non_exhaustive()
+    }
+}
+
+/// Some of the messages that matched, newest first.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SearchPage {
+    pub hits: Vec<SearchHit>,
+    /// Pass this as `skip` for the messages after these; `None` when there are no more.
+    pub next: Option<usize>,
+}
+
+/// Words that must stand together in the message, in this order.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SearchWords {
+    pub text: String,
+    /// The last word may go on: "hel" finds "hello", as while it is still being typed.
+    pub unfinished: bool,
+}
+
+impl std::fmt::Debug for SearchWords {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SearchWords")
+            .field("text", &"[redacted]")
+            .field("unfinished", &self.unfinished)
+            .finish()
+    }
+}

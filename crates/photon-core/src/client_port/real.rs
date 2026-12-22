@@ -36,6 +36,7 @@ mod messages;
 mod profiles;
 mod receipts;
 mod rooms;
+mod search;
 mod session;
 mod threads;
 mod typing;
@@ -102,6 +103,9 @@ struct Live {
     call_keys: photon_client::CallKeyInbox,
     /// Calls started and declined in any room, from the first sync on.
     call_alerts: photon_client::CallAlerts,
+    /// Older messages are being read into the search index.
+    #[cfg(not(target_arch = "wasm32"))]
+    indexing: Option<search::StopsIndexing>,
     /// The runtime the session went live on, entered again when the session is dropped.
     #[cfg(not(target_arch = "wasm32"))]
     runtime: Option<tokio::runtime::Handle>,
@@ -206,6 +210,8 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         call_keys: _,
         call_alerts,
         #[cfg(not(target_arch = "wasm32"))]
+        indexing,
+        #[cfg(not(target_arch = "wasm32"))]
             runtime: _,
     } = live;
     drop((
@@ -220,6 +226,8 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         pending,
         call_alerts,
     ));
+    #[cfg(not(target_arch = "wasm32"))]
+    drop(indexing);
     sync.stop().await;
     drop(sync);
     let secrets = &*inner.config.secrets;
@@ -347,6 +355,8 @@ impl Inner {
             thread: None,
             call_keys,
             call_alerts,
+            #[cfg(not(target_arch = "wasm32"))]
+            indexing: None,
             #[cfg(not(target_arch = "wasm32"))]
             runtime: tokio::runtime::Handle::try_current().ok(),
         });

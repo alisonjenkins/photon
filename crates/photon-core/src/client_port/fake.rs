@@ -25,6 +25,7 @@ mod encryption;
 mod messages;
 mod receipts;
 mod rooms;
+mod search;
 mod session;
 mod threads;
 mod typing;
@@ -49,6 +50,8 @@ pub struct FakePort {
     open_gate: OpenGate,
     /// The error the next recovery call returns instead of reaching the client.
     recovery_failure: Arc<Mutex<Option<ClientPortError>>>,
+    /// The search index was cleared.
+    index_cleared: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// The open room and the diffs not yet polled.
@@ -84,6 +87,7 @@ impl FakePort {
             calls: Arc::default(),
             open_gate: OpenGate::default(),
             recovery_failure: Arc::default(),
+            index_cleared: Arc::default(),
         }
     }
 

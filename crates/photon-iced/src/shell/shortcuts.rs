@@ -14,6 +14,7 @@ use crate::device_picker::DevicePickerMsg;
 use crate::dialogs::DialogMsg;
 use crate::encryption::EncryptionMsg;
 use crate::panels::PanelMsg;
+use crate::search::SearchMsg;
 use crate::settings::SettingsMsg;
 use crate::shortcuts::Pressed;
 use crate::shortcuts::ShortcutsMsg;
@@ -87,6 +88,7 @@ impl<C: PhotonCore> Shell<C> {
             Action::PreviousUnreadRoom => Message::StepRoom(RoomStep::PreviousUnread),
             Action::NextUnreadRoom => Message::StepRoom(RoomStep::NextUnread),
             Action::SaveDiagnostics => Message::SaveDiagnostics,
+            Action::SearchMessages => Message::Search(SearchMsg::Open),
             Action::ShortcutsHelp | Action::Upload | Action::ToggleObsShare => return None,
             Action::SignOut => Message::SignOut(SignOutMsg::Toggle),
         })

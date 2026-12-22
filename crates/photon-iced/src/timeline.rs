@@ -55,6 +55,7 @@ use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
 use crate::room_info::RoomInfoMsg;
+use crate::search::SearchMsg;
 use crate::shell::Message;
 use crate::unsent;
 
@@ -648,16 +649,9 @@ impl TimelineArea {
         let mut lines = Column::<Element<'_, Message>>::new()
             .push(
                 row![
-                    focusable_button(
-                        text("Room info").size(look::size::SMALL),
-                        Message::RoomInfo(RoomInfoMsg::Toggle),
-                    )
-                    .style(look::ghost),
-                    focusable_button(
-                        text("Members").size(look::size::SMALL),
-                        Message::OpenMembers,
-                    )
-                    .style(look::ghost),
+                    opener("Room info", Message::RoomInfo(RoomInfoMsg::Toggle)),
+                    opener("Members", Message::OpenMembers),
+                    opener("Search", Message::Search(SearchMsg::Open)),
                 ]
                 .spacing(4)
                 .boxed(),
@@ -965,6 +959,13 @@ fn sender_avatar<'a>(
     .center(FACE)
     .style(move |_| style)
     .boxed()
+}
+
+/// A button above the timeline that opens a page of the side panel.
+fn opener(label: &'static str, opens: Message) -> Element<'static, Message> {
+    focusable_button(text(label).size(look::size::SMALL), opens)
+        .style(look::ghost)
+        .boxed()
 }
 
 /// The pill over the top of the rows, saying `words`: pressed, it jumps up to the line.
