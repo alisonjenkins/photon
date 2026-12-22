@@ -27,7 +27,7 @@ use std::time::Duration;
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use photon_matrixrtc::to_device::{ReceivedToDevice, ToDevicePort};
 use photon_platform::call_media::{
-    CallMediaBackend, ParticipantId, SessionError, TrackKind, TransportStats,
+    CallMediaBackend, ParticipantId, SessionError, SfuAddress, TrackKind, TransportStats,
 };
 use photon_platform::devices::{AudioDevices, CameraBackend};
 use photon_platform::{BoxFuture, MaybeSend};
@@ -234,6 +234,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         .unwrap_or_else(PoisonError::into_inner)
                         .retain_present(&now_in_call);
                     session.set_participant_identities(participants.identities().await);
+                    session.set_participant_sfus(sfus_of(&joined));
                     // Media before keys: the key sends are one homeserver request per device,
                     // and a slow one must not hold back the newcomers' tiles.
                     let before = known.clone();
@@ -662,11 +663,19 @@ where
     }
 }
 
+/// Where each member publishes, for those whose membership says.
+fn sfus_of(joined: &[Joined]) -> Vec<(ParticipantId, SfuAddress)> {
+    joined
+        .iter()
+        .filter_map(|member| Some((member.participant.clone(), member.sfu.clone()?)))
+        .collect()
+}
+
 /// Makes every device whose join differs from the one in `before` a stranger again: a peer
 /// who reloaded or crashed and came back between two reads never showed as gone, but holds
 /// none of our keys and may be on the SFU under a new identity. Their tracks are dropped and
 /// they leave `known`, so the caller sends them our key and subscribes to them as to any
-/// joiner. Returns who is in the call now.
+/// joiner. One who moved to another SFU is treated the same. Returns who is in the call now.
 fn forget_rejoined<M, G, S>(
     session: &mut CallSession<M, G, S>,
     known: &mut Vec<ParticipantId>,
@@ -680,9 +689,10 @@ where
     S: MembershipPort,
 {
     for member in now {
-        let rejoined = before
-            .iter()
-            .any(|old| old.participant == member.participant && old.epoch != member.epoch);
+        let rejoined = before.iter().any(|old| {
+            old.participant == member.participant
+                && (old.epoch != member.epoch || old.sfu != member.sfu)
+        });
         if !rejoined {
             continue;
         }
