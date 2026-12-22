@@ -439,13 +439,7 @@ impl H264Decoder {
 impl Session {
     /// Copy a decoded picture to the CPU as packed I420.
     fn read_back(&mut self, surface: SurfaceId) -> Result<I420Frame, Status> {
-        let nv12 = self.download.read(surface)?;
-        let layout = self.download.layout().ok_or(Status::detected(
-            "the decoded image does not describe two planes",
-        ))?;
-        nv12_to_i420(&nv12, &layout, self.width, self.height).ok_or(Status::detected(
-            "the decoded image is smaller than its own geometry",
-        ))
+        self.download.read_i420(surface, self.width, self.height)
     }
 
     /// The DMA-BUFs of `surface`, exported on first use and cached for the session.
@@ -935,42 +929,6 @@ fn submit(
         unsafe { va::vaSyncSurface(handle, surface.raw()) },
         "vaSyncSurface",
     )
-}
-
-/// Turn what the driver hands back into the packed I420 the rest of the pipeline uses.
-///
-/// The surface is NV12 -- one luma plane and one interleaved chroma plane, each with a
-/// pitch the driver chose, which is usually wider than the picture.
-fn nv12_to_i420(
-    nv12: &[u8],
-    layout: &super::image::PlaneLayout,
-    width: u32,
-    height: u32,
-) -> Option<I420Frame> {
-    let cols = usize::try_from(width).ok()?;
-    let rows = usize::try_from(height).ok()?;
-    let (chroma_cols, chroma_rows) = (cols.div_ceil(2), rows.div_ceil(2));
-
-    let mut luma = Vec::with_capacity(cols.checked_mul(rows)?);
-    for row in 0..rows {
-        let start = layout.luma_offset.checked_add(row.checked_mul(layout.luma_pitch)?)?;
-        luma.extend_from_slice(nv12.get(start..start.checked_add(cols)?)?);
-    }
-
-    let mut chroma_b = Vec::with_capacity(chroma_cols.checked_mul(chroma_rows)?);
-    let mut chroma_r = Vec::with_capacity(chroma_cols.checked_mul(chroma_rows)?);
-    for row in 0..chroma_rows {
-        let start = layout
-            .chroma_offset
-            .checked_add(row.checked_mul(layout.chroma_pitch)?)?;
-        let line = nv12.get(start..start.checked_add(chroma_cols.checked_mul(2)?)?)?;
-        for pair in line.chunks_exact(2) {
-            chroma_b.push(*pair.first()?);
-            chroma_r.push(*pair.get(1)?);
-        }
-    }
-
-    I420Frame::from_planes(width, height, &luma, &chroma_b, &chroma_r, 0)
 }
 
 impl VideoDecoder for H264Decoder {
