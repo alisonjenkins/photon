@@ -38,6 +38,7 @@ pub mod profiles;
 pub mod ringing;
 pub mod room_info;
 pub mod rooms;
+pub mod search;
 pub mod session;
 pub mod settings;
 pub mod share;

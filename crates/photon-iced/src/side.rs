@@ -39,12 +39,25 @@ pub const fn fits(width: f32) -> bool {
     width >= CHAT_MIN + GAP + WIDTH + 2.0 * space::CARD_PADDING
 }
 
-/// One page: its title, the button that closes it, and `body`, which scrolls.
+/// [`page_under`] with nothing over its body.
 #[must_use]
 pub fn page<'a>(
     title: String,
     close_label: &'static str,
     close: Message,
+    body: Element<'a, Message>,
+) -> Element<'a, Message> {
+    page_under(title, close_label, close, None, body)
+}
+
+/// One page: its title, the button that closes it, `head`, which stays, and `body`, which
+/// scrolls.
+#[must_use]
+pub fn page_under<'a>(
+    title: String,
+    close_label: &'static str,
+    close: Message,
+    head: Option<Element<'a, Message>>,
     body: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let close = focusable_button(text(close_label).size(look::size::SMALL), close)
@@ -54,8 +67,9 @@ pub fn page<'a>(
         row![text(title).size(look::size::TITLE).width(Fill), close]
             .spacing(8)
             .align_y(iced::Center),
-        scrollable(container(body).width(Fill)).height(Fill),
     ]
+    .extend(head)
+    .push(scrollable(container(body).width(Fill)).height(Fill).boxed())
     .spacing(8)
     .width(Fill)
     .height(Fill)

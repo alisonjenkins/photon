@@ -356,6 +356,7 @@ impl Frontend for BevyFrontend {
             UserAction::LeaveRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
+            | UserAction::SearchMessages
             | UserAction::ExploreSpace
             | UserAction::JoinRoom
             | UserAction::RetrySend
@@ -440,6 +441,10 @@ mod way_in_tests {
         }
     }
 
+    /// The chords of actions left to the desktop client, which shares the keymap.
+    const DESKTOP_ONLY: [(Chord, UserAction); 1] =
+        [(Chord::SearchMessages, UserAction::SearchMessages)];
+
     #[test]
     fn every_keymap_chord_is_the_way_in_to_some_action() {
         let used: HashSet<_> = UserAction::ALL
@@ -450,7 +455,12 @@ mod way_in_tests {
             })
             .collect();
         for chord in Chord::ALL {
-            assert!(used.contains(&chord), "{chord:?} reaches no action");
+            let left = DESKTOP_ONLY.iter().any(|(desktop, _)| *desktop == chord);
+            assert_ne!(used.contains(&chord), left, "{chord:?}");
+        }
+        for (chord, action) in DESKTOP_ONLY {
+            let way_in = BevyFrontend::way_in(action);
+            assert!(matches!(way_in, WayIn::Declined(_)), "{chord:?}");
         }
     }
 }

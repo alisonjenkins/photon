@@ -29,6 +29,7 @@ use photon_iced::dialogs::DialogMsg;
 use photon_iced::explore::ExploreMsg;
 use photon_iced::join::JoinMsg;
 use photon_iced::room_info::RoomInfoMsg;
+use photon_iced::search::SearchMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
 
@@ -223,9 +224,12 @@ impl GuiHarness for Iced {
     fn prepare(&mut self, action: UserAction) -> Result<(), String> {
         match action {
             UserAction::OpenRoom
-            | UserAction::FindPeople
             | UserAction::BrowseRooms
-            | UserAction::ExploreSpace => self.signed_in_shell()?,
+            | UserAction::ExploreSpace
+            | UserAction::FindPeople
+            | UserAction::SearchMessages => {
+                self.signed_in_shell()?;
+            }
             UserAction::LeaveRoom => {
                 self.signed_in_shell()?;
                 let shell = self.shell()?;
@@ -300,6 +304,12 @@ impl GuiHarness for Iced {
             UserAction::DeclineCall => self.click("Decline")?,
             UserAction::RetrySend => self.click(photon_iced::unsent::RETRY)?,
             UserAction::DeleteUnsent => self.click(photon_iced::unsent::DELETE)?,
+            UserAction::SearchMessages => {
+                let shell = self.shell()?;
+                support::send(shell, Message::Search(SearchMsg::Open));
+                let typed = SearchMsg::Typed("that".to_owned());
+                support::send(self.shell()?, Message::Search(typed));
+            }
             // The search waits for a pause in the typing, so what the typing starts is run.
             UserAction::FindPeople => {
                 self.click("Start chat")?;
@@ -411,6 +421,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ShowMessage",
         "LoadNewer",
         "ShowLatest",
+        "SearchMessages",
         "AnswerCall",
         "DeclineCall",
         "ToggleRoomInfo",

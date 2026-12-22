@@ -25,6 +25,8 @@ futures-channel = "0.3"
 mime = "0.3"
 url = { workspace = true }
 zeroize = { version = "1", features = ["derive"] }
+# Writes the dates a message search asks its index for.
+jiff = "1"
 # Reads the Markdown of a message being sent (markdown.rs). Pure Rust.
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 # Names the error type `matrix-sdk`'s `Client::http_client()` returns; the SDK already builds this version.
@@ -38,9 +40,11 @@ tokio = { version = "1", default-features = false, features = ["sync"] }
 getrandom = "0.4"
 # `automatic-room-key-forwarding` is a default feature: without it a missing room key is never
 # requested from the user's other devices, and never shared with them (tests/missing_keys.rs).
-matrix-sdk = { version = "=0.20.1", default-features = false, features = ["e2e-encryption", "automatic-room-key-forwarding", "qrcode", "sqlite", "bundled-sqlite", "rustls-aws-lc-rs", "experimental-send-custom-to-device"] }
+matrix-sdk = { version = "=0.20.1", default-features = false, features = ["e2e-encryption", "automatic-room-key-forwarding", "qrcode", "sqlite", "bundled-sqlite", "rustls-aws-lc-rs", "experimental-search", "experimental-send-custom-to-device"] }
 matrix-sdk-ui = { version = "=0.20.1", default-features = false, features = ["rustls-aws-lc-rs"] }
 matrix-sdk-base = { version = "=0.20.1", default-features = false, features = ["e2e-encryption"] }
+# `experimental-search` above keeps the message search index (search.rs). Native only: its index
+# library, tantivy, needs files and threads.
 # Native adds the runtime pieces the loopback listener and bounded logout need.
 tokio = { workspace = true }
 

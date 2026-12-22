@@ -4,6 +4,7 @@ use crate::Core;
 use crate::settings::sections::account as account_page;
 use crate::settings::sections::calls as calls_page;
 use crate::settings::sections::camera as camera_page;
+use crate::settings::sections::search as search_page;
 use crate::settings::sections::sounds as sounds_page;
 use crate::settings::sections::telemetry as telemetry_page;
 use crate::settings::sections::voice as voice_page;
@@ -43,6 +44,13 @@ impl<P> SettingsApi for Core<P> {
             && edit == Edit::Action(telemetry_page::SAVE_ACTION)
         {
             self.events.push(Event::SaveDiagnostics);
+            return Ok(());
+        }
+        if page == search_page::PAGE.id
+            && row == search_page::INDEX_ROW
+            && edit == Edit::Action(search_page::CLEAR_ACTION)
+        {
+            self.events.push(Event::ClearSearchIndex);
             return Ok(());
         }
         if page == account_page::PAGE.id

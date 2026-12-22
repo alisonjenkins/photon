@@ -58,6 +58,7 @@ mod ringing;
 mod rooms;
 pub mod runtime;
 pub mod saved_file;
+mod search;
 mod session;
 pub mod session_meta;
 pub mod settings;
@@ -138,6 +139,7 @@ pub struct Core<P> {
     members: Arc<members::MembersShared>,
     room_info: Arc<room_info::RoomInfoShared>,
     presence: Arc<presence::PresenceShared>,
+    search: Arc<search::SearchShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
     calls_page: Arc<CallsPage>,
@@ -224,6 +226,7 @@ impl<P> Core<P> {
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
             room_info: Arc::new(room_info::RoomInfoShared::new()),
+            search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
             events,
             account,

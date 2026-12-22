@@ -88,6 +88,7 @@ use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::profile::ProfileMsg;
 use crate::room_info::RoomInfoMsg;
+use crate::search::SearchMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
 use crate::share_zoom::ZoomMsg;
@@ -130,6 +131,7 @@ mod receipts;
 mod refresh;
 mod ringing;
 mod room_info;
+mod search;
 mod shortcuts;
 mod side;
 mod sign_out;
@@ -264,6 +266,8 @@ pub enum Message {
     RoomOpened(Result<RoomId, RoomsFailure>),
     /// Write the diagnostics file now.
     SaveDiagnostics,
+    /// Something in the message search.
+    Search(SearchMsg),
     /// Pick one's own presence from one's own card.
     SetPresence(PresenceChoice),
     /// Something on the settings screen.
@@ -658,6 +662,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::RoomListStarted(result) => self.room_list_started(&result),
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::SaveDiagnostics => self.save_diagnostics(),
+            Message::Search(message) => self.search(message),
             Message::SetPresence(choice) => self.set_presence(choice),
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
@@ -778,8 +783,15 @@ impl<C: PhotonCore> Shell<C> {
 
     fn settings(&mut self, message: SettingsMsg) -> Task<Message> {
         self.notice = None;
+        let was_open = self.gui.settings_area().is_open();
         self.edit_setting(message);
-        self.take_events()
+        let opened = !was_open && self.gui.settings_area().is_open();
+        let index = if opened {
+            self.search_index(C::read_search_index)
+        } else {
+            Task::none()
+        };
+        Task::batch([index, self.take_events()])
     }
 
     fn timeline_acted(
@@ -1055,6 +1067,9 @@ impl<C: PhotonCore> Shell<C> {
                     tracing::info!("opening the sign-out card");
                     self.core.ask_sign_out();
                     self.refresh();
+                }
+                Event::ClearSearchIndex => {
+                    tasks.push(self.search_index(C::clear_search_index));
                 }
                 Event::SaveDiagnostics => tasks.push(self.save_diagnostics()),
                 Event::Notify(notice) => self.alerts.notify(&notice),
@@ -1508,6 +1523,7 @@ impl<C: PhotonCore> Shell<C> {
         Task::batch([
             Task::perform(start, Message::RoomListStarted),
             self.encryption_call(Some(EncryptionRequest::Refresh)),
+            self.index_messages(),
         ])
     }
 

@@ -36,6 +36,8 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         tracing::info!(%room, "opening member list");
+        // One page shows at a time.
+        self.core.close_search();
         let read = self.core.open_members(session, room);
         self.core.close_room_info();
         self.refresh();

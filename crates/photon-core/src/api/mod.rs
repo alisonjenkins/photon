@@ -23,6 +23,7 @@ mod people;
 mod profiles;
 mod ringing;
 mod room_info;
+mod search;
 mod session;
 mod settings;
 mod share;

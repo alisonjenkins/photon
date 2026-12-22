@@ -55,6 +55,7 @@ pub(super) struct Shown {
     room_rows: Seen<usize>,
     /// The room list's and the rooms view-model's versions.
     rooms: Seen<(u64, u64)>,
+    search: Seen,
     session: Seen,
     settings: Seen,
     sign_out: Seen,
@@ -117,6 +118,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_ringing();
         self.show_room_info();
         self.show_rooms();
+        self.show_search();
         self.show_session();
         self.show_settings();
         self.show_sign_out();
@@ -259,6 +261,13 @@ impl<C: PhotonCore> Shell<C> {
         let mine = self.core.my_presence();
         if self.shown.my_presence.moved(mine.version()) {
             self.gui.profile.show_my_presence(&mine.snapshot());
+        }
+    }
+
+    fn show_search(&mut self) {
+        let search = self.core.search();
+        if self.shown.search.moved(search.version()) {
+            self.gui.search.show(search.snapshot().as_ref().as_ref());
         }
     }
 

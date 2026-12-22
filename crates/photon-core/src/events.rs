@@ -165,6 +165,7 @@ const fn kind_of(event: &Event) -> &'static str {
         Event::Toast(_) => "toast",
         Event::Open(_) => "open",
         Event::SaveDiagnostics => "save-diagnostics",
+        Event::ClearSearchIndex => "clear-search-index",
         Event::Copy(_) => "copy",
     }
 }

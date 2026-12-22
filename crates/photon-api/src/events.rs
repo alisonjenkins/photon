@@ -32,6 +32,9 @@ pub enum Event {
     /// The user asked, from a page the core shows, for the frontend to save its diagnostics:
     /// the frontend holds the recent logs and call details that go in the file.
     SaveDiagnostics,
+    /// The user asked, from a page the core shows, to delete the message search's index:
+    /// [`SearchApi::clear_search_index`](crate::search::SearchApi::clear_search_index).
+    ClearSearchIndex,
     /// The user asked, from a page the core shows, to copy this text to the clipboard.
     Copy(CopyText),
 }

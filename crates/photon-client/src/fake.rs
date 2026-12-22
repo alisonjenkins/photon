@@ -16,6 +16,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::events::room::MediaSource;
 
+mod search;
+
 use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, Membership, NewRoom,
@@ -89,6 +91,7 @@ pub enum Operation {
     FindPeople,
     EventContext,
     PaginateForward,
+    SearchMessages,
 }
 
 /// Why a [`FakeClient`] operation failed.
