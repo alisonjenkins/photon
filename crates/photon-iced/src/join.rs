@@ -47,6 +47,8 @@ pub enum JoinMsg {
     Address(String),
     /// Look up the address typed: the button, or Enter in the field.
     LookUp,
+    /// Open the card on the room this address or link names.
+    Link(Arc<str>),
     /// A lookup ended; the core has published it.
     LookedUp,
     /// Join the room shown, or open it when the account is in it.

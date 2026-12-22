@@ -20,6 +20,7 @@ mod drafts;
 pub mod emoji;
 mod encryption;
 mod events;
+mod explore;
 pub mod file_uri;
 pub mod formatted;
 mod join;
@@ -141,6 +142,7 @@ pub struct Core<P> {
     calls_page: Arc<CallsPage>,
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
+    explore: Arc<explore::ExploreShared>,
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
     leave: Arc<leave::LeaveShared>,
@@ -226,6 +228,7 @@ impl<P> Core<P> {
             account,
             calls_page,
             camera_page,
+            explore: Arc::new(explore::ExploreShared::new()),
             join: Arc::new(join::JoinShared::new()),
             keymap,
             leave: Arc::new(leave::LeaveShared::new()),

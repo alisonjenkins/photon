@@ -18,10 +18,11 @@ use matrix_sdk::ruma::events::room::MediaSource;
 
 use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
-    FoundRoom, ItemBody, ItemContent, Media, MediaSize, Membership, NewRoom, OlderHistory,
-    QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit, RoomEditPowers,
-    RoomEntry, RoomKind, RoomMember, RoomPrivacy, RoomSummary, SendFailure, SendState, Sender,
-    StartDmError, SyncStatus, TimelineItem, UnreadCounts, VerificationState, dm_target,
+    FoundRoom, ItemBody, ItemContent, ListedRoom, Media, MediaSize, Membership, NewRoom,
+    OlderHistory, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
+    RoomEditPowers, RoomEntry, RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
+    SendFailure, SendState, Sender, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
+    VerificationState, dm_target,
 };
 
 /// An operation of [`FakeClient`] that can be scripted to fail.
@@ -46,6 +47,7 @@ pub enum Operation {
     Typing,
     CreateRoom,
     AcceptInvite,
+    PublicRooms,
     LookUpRoom,
     JoinRoom,
     DeclineInvite,
@@ -168,6 +170,8 @@ struct State {
     members: HashMap<String, Vec<RoomMember>>,
     /// Who the user directory knows.
     directory: Vec<crate::FoundUser>,
+    /// The homeserver's directory of public rooms, in its order.
+    public_rooms: Vec<ListedRoom>,
     /// Rooms on other servers, by the address that finds them.
     elsewhere: HashMap<String, FoundRoom>,
     /// Each room's topic, by room id.
@@ -261,6 +265,7 @@ impl FakeClient {
                 typing_sent: HashMap::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
+                public_rooms: Vec::new(),
                 elsewhere: HashMap::new(),
                 topics: HashMap::new(),
                 profiles: HashMap::new(),
@@ -332,6 +337,13 @@ impl FakeClient {
             .take(usize::try_from(limit).unwrap_or(usize::MAX))
             .cloned()
             .collect())
+    }
+
+    /// List `rooms` in the homeserver's directory.
+    #[must_use]
+    pub fn with_public_rooms(self, rooms: Vec<ListedRoom>) -> Self {
+        self.state().public_rooms = rooms;
+        self
     }
 
     /// Put a room this account is not in at `address`, for it to be looked up and joined.
@@ -1293,6 +1305,36 @@ impl FakeClient {
         state.timelines.insert(summary.room_id.clone(), Vec::new());
         state.rooms.push(summary.clone());
         Ok(summary)
+    }
+
+    /// The rooms given with [`Self::with_public_rooms`] whose name has `query` in it, two to a
+    /// page.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn public_rooms(
+        &self,
+        query: &str,
+        since: Option<String>,
+    ) -> Result<RoomPage, FakeError> {
+        const PAGE: usize = 2;
+        let mut state = self.state();
+        Self::check(&mut state, Operation::PublicRooms)?;
+        Self::signed_in(&state, Operation::PublicRooms)?;
+        let query = query.trim().to_lowercase();
+        let found = || {
+            state.public_rooms.iter().filter(|room| {
+                let name = room.name.as_deref().unwrap_or_default();
+                name.to_lowercase().contains(&query)
+            })
+        };
+        let start: usize = since.and_then(|since| since.parse().ok()).unwrap_or(0);
+        let end = start.saturating_add(PAGE);
+        Ok(RoomPage {
+            rooms: found().skip(start).take(PAGE).cloned().collect(),
+            next: (found().count() > end).then(|| end.to_string()),
+        })
     }
 
     /// The room put at `address` with [`Self::with_room_elsewhere`].

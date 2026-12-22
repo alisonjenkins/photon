@@ -18,6 +18,7 @@ pub mod encryption;
 pub mod events;
 pub mod formatted;
 pub mod frames;
+pub mod explore;
 pub mod frontend;
 pub mod ids;
 pub mod join;

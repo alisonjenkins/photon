@@ -12,6 +12,7 @@ use photon_api::UserId;
 use photon_api::people::PeopleVm;
 use photon_api::rooms::{Activity, NewRoom, RoomPrivacy, RoomsVm};
 
+use crate::explore::ExploreMsg;
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_radio;
 use crate::join::JoinMsg;
@@ -189,6 +190,7 @@ impl DialogsArea {
     pub fn openers() -> Element<'static, Message> {
         column![
             opener("New room", dialog(DialogMsg::OpenCreateRoom)),
+            opener("Public rooms", Message::Explore(ExploreMsg::Open)),
             opener("Join room", Message::Join(JoinMsg::Open)),
             opener("Start chat", dialog(DialogMsg::OpenStartDm)),
         ]

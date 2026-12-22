@@ -10,6 +10,7 @@ use photon_platform::BoxFuture;
 use photon_client::FoundRoom;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
+use photon_client::RoomPage;
 
 use super::*;
 
@@ -73,6 +74,21 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Starting a direct message",
+            })
+        })
+    }
+
+    /// The homeserver's public rooms that `query` finds, all of them when it is blank: the page
+    /// `since` names, or the first.
+    fn public_rooms(
+        &self,
+        query: String,
+        since: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomPage, ClientPortError>> {
+        drop((query, since));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Browsing public rooms",
             })
         })
     }
@@ -212,6 +228,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
         (**self).start_dm(user_id)
+    }
+
+    fn public_rooms(
+        &self,
+        query: String,
+        since: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomPage, ClientPortError>> {
+        (**self).public_rooms(query, since)
     }
 
     fn look_up_room(

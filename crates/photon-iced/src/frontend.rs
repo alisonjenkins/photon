@@ -48,6 +48,7 @@ use crate::dialogs::DialogsArea;
 use crate::emoji_picker::EmojiPickerArea;
 use crate::encryption::EncryptionArea;
 use crate::encryption::Words;
+use crate::explore::ExploreArea;
 use crate::image_viewer::ViewerArea;
 use crate::join::JoinArea;
 use crate::layout;
@@ -94,6 +95,7 @@ pub struct IcedFrontend {
     /// The emoji picker card, to react to a message with any emoji.
     pub(crate) emoji: EmojiPickerArea,
     pub(crate) encryption: EncryptionArea,
+    pub(crate) explore: ExploreArea,
     pub(crate) join: JoinArea,
     pub(crate) keymap: ShortcutsArea,
     pub(crate) leave: LeaveArea,
@@ -141,6 +143,7 @@ impl IcedFrontend {
             dialogs: DialogsArea::default(),
             emoji: EmojiPickerArea::default(),
             encryption: EncryptionArea::new(S::text),
+            explore: ExploreArea::default(),
             join: JoinArea::default(),
             keymap: ShortcutsArea::default(),
             leave: LeaveArea::default(),
@@ -330,6 +333,10 @@ impl IcedFrontend {
         if let Some(card) = self.join.card(&self.pictures) {
             return Some(card);
         }
+        // Under the join card, which one of its rooms opens.
+        if let Some(card) = self.explore.card(&self.pictures) {
+            return Some(card);
+        }
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state(), &self.pictures);
         }
@@ -375,6 +382,7 @@ impl IcedFrontend {
         wanted.extend(self.dialogs.wanted_pictures());
         wanted.extend(self.join.wanted_picture());
         wanted.extend(self.room_info.wanted_picture());
+        wanted.extend(self.explore.wanted_pictures());
         wanted.extend(
             self.call_avatars()
                 .map(|(_, key)| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar)),
@@ -671,6 +679,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::LeaveRoom => control("leave.confirm"),
         // The field of the start-chat card, which lists who it finds.
         UserAction::FindPeople => control("start_chat.person"),
+        // Public rooms under the room list.
+        UserAction::BrowseRooms => control("room_list.browse"),
         // Join room under the room list, or a link to a room this account is not in.
         UserAction::JoinRoom => control("room_list.join_room"),
         UserAction::StartDm => control("room_list.start_chat"),

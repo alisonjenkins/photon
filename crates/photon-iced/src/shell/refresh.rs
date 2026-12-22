@@ -38,6 +38,7 @@ pub(super) struct Shown {
     camera_effects: Seen,
     device_check: Seen,
     encryption: Seen,
+    explore: Seen,
     join: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
@@ -103,6 +104,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_camera_effects();
         self.show_device_check();
         self.show_encryption();
+        self.show_explore();
         self.show_join();
         self.show_keymap();
         self.show_leave();
@@ -185,6 +187,15 @@ impl<C: PhotonCore> Shell<C> {
                 .encryption()
                 .show_encryption(&encryption.snapshot());
             tracing::debug!(version, "showed encryption");
+        }
+    }
+
+    fn show_explore(&mut self) {
+        let list = self.core.exploring();
+        let version = list.version();
+        if self.shown.explore.moved(version) {
+            self.gui.explore.show(list.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the explore card");
         }
     }
 

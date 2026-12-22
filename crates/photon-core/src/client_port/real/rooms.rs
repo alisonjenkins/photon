@@ -7,6 +7,7 @@
 
 use photon_client::FoundRoom;
 use photon_client::JoinError;
+use photon_client::RoomPage;
 use photon_client::join_room;
 use photon_client::look_up_room;
 use photon_client::EditRoomError;
@@ -15,6 +16,7 @@ use photon_client::RoomDetailsError;
 use photon_client::RoomEdit;
 use photon_client::edit_room;
 use photon_client::room_details;
+use photon_client::public_rooms;
 
 use super::*;
 use crate::client_port::RoomsPort;
@@ -249,6 +251,23 @@ impl RoomsPort for RealPort {
                         operation: "Starting the direct message",
                         source: cause(&error),
                     },
+                })
+        })
+    }
+
+    fn public_rooms(
+        &self,
+        query: String,
+        since: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomPage, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            public_rooms(&signed_in, &query, since)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Browsing public rooms",
+                    source: cause(&error),
                 })
         })
     }

@@ -185,7 +185,9 @@ impl GuiHarness for Iced {
 
     fn prepare(&mut self, action: UserAction) -> Result<(), String> {
         match action {
-            UserAction::OpenRoom | UserAction::FindPeople => self.signed_in_shell()?,
+            UserAction::OpenRoom | UserAction::FindPeople | UserAction::BrowseRooms => {
+                self.signed_in_shell()?
+            }
             UserAction::LeaveRoom => {
                 self.signed_in_shell()?;
                 let shell = self.shell()?;
@@ -253,6 +255,7 @@ impl GuiHarness for Iced {
                 let typed = Message::Dialog(DialogMsg::User("bob".to_owned()));
                 support::send(self.shell()?, typed);
             }
+            UserAction::BrowseRooms => self.click("Public rooms")?,
             UserAction::JoinRoom => self.click("Join anyway")?,
             UserAction::ToggleRoomInfo => self.click("Room info")?,
             // The homeserver is asked once the save runs.
@@ -335,6 +338,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "OpenRoom",
         "LeaveRoom",
         "FindPeople",
+        "BrowseRooms",
         "JoinRoom",
         "RetrySend",
         "DeleteUnsent",

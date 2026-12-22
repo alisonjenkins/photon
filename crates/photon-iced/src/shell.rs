@@ -71,6 +71,7 @@ use crate::emoji_picker::EmojiPickerMsg;
 use crate::encryption::EncryptionMsg;
 use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
+use crate::explore::ExploreMsg;
 use crate::image_viewer::ViewerMsg;
 use crate::image_viewer::viewer_key;
 use crate::join::JoinMsg;
@@ -107,6 +108,7 @@ mod camera_effects;
 mod device_check;
 mod diagnostics;
 mod emoji_picker;
+mod explore;
 mod fullscreen;
 mod idle;
 use idle::IdleNews;
@@ -192,6 +194,8 @@ pub enum Message {
     Encryption(EncryptionMsg),
     /// Escape in a window: leaves full screen, or else is any other Escape.
     Escape(window::Id),
+    /// Something on the card of public rooms.
+    Explore(ExploreMsg),
     /// Saving a message's file, or a save that ended.
     Files(FilesMsg),
     /// Tab: move keyboard focus to the next text field.
@@ -609,6 +613,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::EmojiPicker(message) => self.pick_emoji(message),
             Message::Encryption(message) => self.encryption(message),
             Message::Escape(id) => self.escape(id),
+            Message::Explore(message) => self.explore(message),
             Message::Files(message) => self.files(message),
             Message::FocusNext => iced::advanced::widget::operate(near_rows::focus_next()).discard(),
             Message::FocusPrevious => iced::advanced::widget::operate(near_rows::focus_previous()).discard(),
@@ -1060,6 +1065,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.leave(LeaveMsg::Keep);
         } else if self.gui.join.is_open() {
             return self.join(JoinMsg::Cancel);
+        } else if self.gui.explore.is_open() {
+            return self.explore(ExploreMsg::Close);
         } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
         } else if self.gui.viewer_open() {
@@ -1517,6 +1524,8 @@ impl<C: PhotonCore> Shell<C> {
             tracing::debug!(%room, "room ignored: nobody is signed in");
             return Task::none();
         };
+        // The card a public room was picked from is done.
+        self.core.close_explore();
         // An invite answer's failure belongs to the invite it was about.
         self.core.forget_invite_failure();
         // A picker open for the last room's message has nothing to react to here.

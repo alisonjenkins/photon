@@ -73,6 +73,8 @@ user_actions! {
     LeaveRoom,
     /// Look for people by name, to chat with or invite.
     FindPeople,
+    /// Browse and search the homeserver's public rooms.
+    BrowseRooms,
     /// Look up a room by its address or a link to it, and join it.
     JoinRoom,
     /// Start a direct chat.
