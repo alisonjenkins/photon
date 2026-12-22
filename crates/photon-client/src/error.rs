@@ -399,4 +399,29 @@ pub enum TimelineError {
         #[source]
         source: matrix_sdk::Error,
     },
+    #[error("no message {transaction_id} waits to be sent in {room_id}")]
+    NotQueued {
+        room_id: String,
+        transaction_id: String,
+    },
+    #[error("reading the messages waiting to be sent in {room_id}")]
+    ReadQueue {
+        room_id: String,
+        #[source]
+        source: matrix_sdk::send_queue::RoomSendQueueError,
+    },
+    #[error("sending {transaction_id} again in {room_id}")]
+    Retry {
+        room_id: String,
+        transaction_id: String,
+        #[source]
+        source: matrix_sdk::send_queue::RoomSendQueueError,
+    },
+    #[error("deleting the unsent {transaction_id} in {room_id}")]
+    Discard {
+        room_id: String,
+        transaction_id: String,
+        #[source]
+        source: matrix_sdk::send_queue::RoomSendQueueStorageError,
+    },
 }

@@ -44,6 +44,12 @@ pub fn default_session_meta_path() -> Option<PathBuf> {
     }
 }
 
+/// Where the settings pages' choices are kept, one file each, beside the session file.
+#[must_use]
+pub fn default_settings_dir() -> Option<PathBuf> {
+    default_session_meta_path().and_then(|path| path.parent().map(Path::to_path_buf))
+}
+
 /// Where the emoji last reacted with from the picker are kept, beside the session file.
 #[must_use]
 pub fn default_recent_emoji_path() -> Option<PathBuf> {

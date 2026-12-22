@@ -43,7 +43,7 @@ pub mod watch_calm;
 
 pub use core_api::PhotonCore;
 pub use frontend::{Frontend, Reason, Unsupported};
-pub use ids::{DeviceId, DraftId, EventId, Millis, RoomId, UserId, Volume};
+pub use ids::{DeviceId, DraftId, EventId, Millis, RoomId, UnsentId, UserId, Volume};
 pub use observable::{ListDiff, ListError, ListOp, Observable, ObservableList};
 
 /// The seal on [`PhotonCore`]. Present only for the crate that implements the core.

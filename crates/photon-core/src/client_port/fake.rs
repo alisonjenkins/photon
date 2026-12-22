@@ -198,6 +198,7 @@ fn map_error(operation: &'static str, error: FakeError) -> ClientPortError {
         | FakeError::UnknownEvent { .. }
         | FakeError::NotEditable { .. }
         | FakeError::NotDeletable { .. }
+        | FakeError::NotQueued { .. }
         | FakeError::UnknownMedia { .. }
         | FakeError::UnknownUser { .. }) => ClientPortError::Failed {
             operation,
@@ -224,6 +225,39 @@ async fn report_room_list(
 }
 
 impl FakePort {
+    /// Report every item of `room_id` again, and of its open thread, if they are open.
+    async fn report_again(
+        &self,
+        room_id: &str,
+        operation: &'static str,
+    ) -> Result<(), ClientPortError> {
+        let failed = |error| map_error(operation, error);
+        let values = self.client.open_timeline(room_id).await.map_err(failed)?;
+        {
+            let mut open = self.timeline.lock().unwrap_or_else(PoisonError::into_inner);
+            if open.room_id.as_deref() == Some(room_id) {
+                open.diffs.push_back(vec![ListDiff::Reset { values }]);
+            }
+        }
+        let thread = self
+            .thread
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .open
+            .clone();
+        if let Some((room, root)) = thread
+            && room == room_id
+        {
+            let values = self.client.open_thread(&room, &root).await.map_err(failed)?;
+            self.thread
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .diffs
+                .push_back(vec![ListDiff::Reset { values }]);
+        }
+        Ok(())
+    }
+
     fn push_thread_reply(&self, room_id: &str, root: &str, reply: Option<TimelineItem>) {
         let mut thread = self.thread.lock().unwrap_or_else(PoisonError::into_inner);
         let is_open = thread

@@ -629,6 +629,9 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PickMention => control("composer.mention"),
         // The composer's Attach button, or Ctrl+Shift+U in its field.
         UserAction::AttachFile => control("composer.attach"),
+        // Under a message whose send failed.
+        UserAction::RetrySend => control("timeline.retry_send"),
+        UserAction::DeleteUnsent => control("timeline.delete_unsent"),
         // A reaction chip, or a quick reaction in the message's action bar.
         UserAction::React => control("timeline.react"),
         // Reply in the message's action bar.

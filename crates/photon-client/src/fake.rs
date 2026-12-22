@@ -19,7 +19,7 @@ use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     ItemBody, ItemContent, Media, MediaSize, Membership, NewRoom, OlderHistory, QuotedEvent,
     Reaction, RecoveryStatus, ReplyQuote, RoomKind, RoomMember, RoomPrivacy, RoomSummary,
-    SendState, Sender, StartDmError, SyncStatus, TimelineItem, UnreadCounts, VerificationState,
+    SendFailure, SendState, Sender, StartDmError, SyncStatus, TimelineItem, UnreadCounts, VerificationState,
     dm_target,
 };
 
@@ -35,6 +35,8 @@ pub enum Operation {
     PaginateBack,
     SendMessage,
     SendFile,
+    RetrySend,
+    DeleteUnsent,
     React,
     Edit,
     Redact,
@@ -97,6 +99,11 @@ pub enum FakeError {
     NotEditable { room_id: String, event_id: String },
     #[error("{event_id} in {room_id} is not this account's message")]
     NotDeletable { room_id: String, event_id: String },
+    #[error("no message {transaction_id} waits to be sent in {room_id}")]
+    NotQueued {
+        room_id: String,
+        transaction_id: String,
+    },
     #[error("there is no media {key}")]
     UnknownMedia { key: String },
 }
@@ -140,6 +147,8 @@ struct State {
     receipts: HashMap<String, u32>,
     failures: HashMap<Operation, Failure>,
     next_local: u64,
+    /// Why the next own message is queued but not sent.
+    next_unsent: Option<SendFailure>,
     /// The direct message room with each user, by user id.
     dms: HashMap<String, String>,
     /// Uploaded files' bytes, by `mxc://` URI.
@@ -232,6 +241,7 @@ impl FakeClient {
                 receipts: HashMap::new(),
                 failures: HashMap::new(),
                 next_local: 0,
+                next_unsent: None,
                 dms: HashMap::new(),
                 media: HashMap::new(),
                 typing_sent: HashMap::new(),
@@ -906,6 +916,75 @@ impl FakeClient {
         Ok(())
     }
 
+    /// Leave the next message or file this account sends unsent for `reason`, queued as the real
+    /// client leaves one the homeserver would not take.
+    pub fn leave_next_unsent(&self, reason: SendFailure) {
+        self.state().next_unsent = Some(reason);
+    }
+
+    /// Send the unsent message queued as `transaction_id`: it is `Sent` where it stands.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added; [`FakeError::NotQueued`] when
+    /// no unsent message has that id.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn retry_send(&self, room_id: &str, transaction_id: &str) -> Result<(), FakeError> {
+        self.with_unsent(Operation::RetrySend, room_id, transaction_id, |items, at| {
+            if let Some(ItemBody::Event(event)) = items.get_mut(at).map(|item| &mut item.body) {
+                event.send_state = Some(SendState::Sent);
+            }
+        })
+    }
+
+    /// Drop the unsent message queued as `transaction_id`.
+    ///
+    /// # Errors
+    /// As [`Self::retry_send`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn delete_unsent(
+        &self,
+        room_id: &str,
+        transaction_id: &str,
+    ) -> Result<(), FakeError> {
+        self.with_unsent(Operation::DeleteUnsent, room_id, transaction_id, |items, at| {
+            items.remove(at);
+        })
+    }
+
+    fn with_unsent(
+        &self,
+        operation: Operation,
+        room_id: &str,
+        transaction_id: &str,
+        change: impl FnOnce(&mut Vec<TimelineItem>, usize),
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, operation)?;
+        Self::signed_in(&state, operation)?;
+        let items = state
+            .timelines
+            .get_mut(room_id)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            })?;
+        let at = items
+            .iter()
+            .position(|item| match &item.body {
+                ItemBody::Event(event) => {
+                    matches!(event.send_state, Some(SendState::Failed { .. }))
+                        && matches!(&event.event_ref, EventRef::LocalEcho { transaction_id: id } if id == transaction_id)
+                }
+                _ => false,
+            })
+            .ok_or_else(|| FakeError::NotQueued {
+                room_id: room_id.to_owned(),
+                transaction_id: transaction_id.to_owned(),
+            })?;
+        change(items, at);
+        drop(state);
+        Ok(())
+    }
+
     /// Append the file `filename` from the signed-in user, already `Sent`: a picture when the
     /// name says it is one, a file card otherwise. Its media is a made-up `mxc://` URI.
     ///
@@ -1022,7 +1101,9 @@ impl FakeClient {
                 timestamp_ms: 0,
                 content,
                 decryption: Decryption::Plain,
-                send_state: Some(SendState::Sent),
+                send_state: Some(state.next_unsent.take().map_or(SendState::Sent, |reason| {
+                    SendState::Failed { reason }
+                })),
                 thread_root: thread_root.map(ToOwned::to_owned),
                 thread_replies: 0,
                 in_reply_to,

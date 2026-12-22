@@ -56,6 +56,10 @@ id_newtype!(
     /// One device of a user.
     DeviceId
 );
+id_newtype!(
+    /// A message of the user's own that has not been sent, so has no [`EventId`] yet.
+    UnsentId
+);
 
 /// Which text field a draft belongs to. The core owns draft text per field (R12).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

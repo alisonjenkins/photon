@@ -158,6 +158,11 @@ async fn follow(
     // The wait before the next try. It runs only while rooms are stalled and sync is
     // running, when nothing else will say that the homeserver answers again.
     let mut retry: Option<BoxFuture<'static, ()>> = None;
+    // What an earlier run of the app left unsent goes out without its room being opened.
+    client
+        .send_queue()
+        .respawn_tasks_for_rooms_with_unsent_requests()
+        .await;
     loop {
         let event = next_event(&mut errors, &mut updates, &mut sync_status, &mut retry).await;
         let running = *sync_status.borrow() == SyncStatus::Running;
