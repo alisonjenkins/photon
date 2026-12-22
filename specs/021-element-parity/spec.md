@@ -174,6 +174,9 @@ merged in 2026. Checked against another client that has it, since Element does n
    emoji and stickers too.
 7. **Given** "Load custom emoji in encrypted rooms" is off, **Then** none is fetched there and names
    show, because each fetch hints to the server what a message holds.
+8. **Given** an animated emoji or sticker (GIF, animated WebP or animated PNG), **Then** it plays in
+   messages, in the picker and in the suggestions, and I can put one in a pack. With animations
+   turned off it shows its first frame, and plays while I point at it.
 
 ### Edge Cases
 
@@ -200,14 +203,17 @@ merged in 2026. Checked against another client that has it, since Element does n
 - **FR-008**: Custom emoji and stickers MUST be treated as hostile input. The format is told from
   the bytes and is PNG, JPEG, WebP or GIF, never SVG. Download size, picture size, decode memory,
   frame count, and pictures per message and per pack are all capped, well below the caps for photos.
-  Over a cap, the name shows. AVIF joins the list, for these and for every other picture, once a
+  Over a cap, the name shows, or the first frame as FR-010 says. AVIF joins the list, for these and for every other picture, once a
   decoder without unsafe code or C has been reviewed and fuzzed. The caps are set in the plan, tested at their edges, and the pack and
   message parsers are fuzzed.
 - **FR-009**: One picture MUST be fetched and decoded once however often it appears, only when it is
   near the view, into a cache with a fixed memory ceiling that counts towards Photon's memory
   target.
-- **FR-010**: Animation MUST stop when the window is unfocused or the picture is out of view, and
-  MUST follow the setting to play animations.
+- **FR-010**: Animated emoji and stickers MUST play, at their own frame timing up to a capped rate.
+  Animation MUST stop when the window is unfocused or the picture is out of view, and MUST follow
+  the setting to play animations. Copies of one emoji share their frames and one timer, and a view
+  with none playing schedules no redraws. An animation over the frame or memory cap shows its first
+  frame.
 - **FR-011**: A pack MUST NOT reach a room by itself: following the chain of parent spaces is
   capped and safe against loops, and a pack in one room changes nothing in another until the user
   turns it on.

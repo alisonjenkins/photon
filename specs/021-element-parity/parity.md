@@ -52,7 +52,7 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 | M18 | Strip location data from photos before sending (Labs in Element) | Not offered | S | 3 | S5 | – |
 | M19 | Export a chat | None | M | 3 | S8 | – |
 | M20 | Jump to a date (Labs in Element) | None | S | 3 | S8 | – |
-| M21 | Custom emoji and sticker packs (Element does not have them; added 2026-12-22) | None | L | 3 | S15 | – |
+| M21 | Custom emoji and sticker packs, animated ones too (Element does not have them; added 2026-12-22) | None | L | 3 | S15 | – |
 
 ## Rooms and people
 
