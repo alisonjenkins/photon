@@ -3,14 +3,14 @@
 //! The core finds the `@` being typed, reads the members and ranks them
 //! ([`DraftsApi::mentions`](photon_api::drafts::DraftsApi::mentions)); a pick replaces `@query`
 //! with the person's name and a space in the core's draft, and the core remembers whom the name
-//! means. What stays here is the list on screen and its highlight: Up and Down move it, Enter
-//! picks it, Escape closes the list until the next `@`. Each row is its own Tab stop that Enter,
+//! means. What stays here is the list on screen and its highlight: Up and Down move it, Tab
+//! or Enter picks it, Escape closes the list until the next `@`. The composer keeps the focus
+//! and hands those keys over ([`crate::suggestions`]). Each row is also a Tab stop that Enter,
 //! Space or a click picks.
 //!
 //! The composer hooks in through the shell: it reports its caret with
-//! [`Shell::mention_caret`](crate::shell::Shell::mention_caret), hands the picker the keys it
-//! does not want with [`MentionPicker::key`], and places its caret after
-//! [`MentionPicker::take_pick`].
+//! [`Shell::mention_caret`](crate::shell::Shell::mention_caret), and places its caret
+//! after [`MentionPicker::take_pick`].
 
 use iced::Widget as _;
 use std::sync::Arc;
@@ -104,24 +104,6 @@ impl MentionPicker {
         self.is_open()
             .then(|| self.results.get(self.selected))
             .flatten()
-    }
-
-    /// What a key pressed in the composer does to the open list: Up, Down, Enter and Escape act
-    /// on it; any other key, or any key while the list is shut, is the composer's. Tab is left
-    /// to move focus, so it reaches the rows.
-    #[must_use]
-    pub fn key(&self, key: &iced::keyboard::Key) -> Option<MentionMsg> {
-        use iced::keyboard::{Key, key::Named};
-        if !self.is_open() {
-            return None;
-        }
-        match key {
-            Key::Named(Named::ArrowUp) => Some(MentionMsg::Up),
-            Key::Named(Named::ArrowDown) => Some(MentionMsg::Down),
-            Key::Named(Named::Enter) => Some(MentionMsg::PickHighlighted),
-            Key::Named(Named::Escape) => Some(MentionMsg::Dismiss),
-            Key::Named(_) | Key::Character(_) | Key::Unidentified => None,
-        }
     }
 
     /// Act on `message`, and return whom to pick from the composer's draft, if anyone.
