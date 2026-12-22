@@ -5,6 +5,11 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::FoundRoom;
+use photon_client::JoinError;
+use photon_client::join_room;
+use photon_client::look_up_room;
+
 use super::*;
 use crate::client_port::RoomsPort;
 
@@ -198,6 +203,34 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn look_up_room(
+        &self,
+        address: String,
+        via: Vec<String>,
+    ) -> BoxFuture<'static, Result<FoundRoom, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            look_up_room(&signed_in, &address, &via)
+                .await
+                .map_err(|error| map_join("Looking up the room", address, &error))
+        })
+    }
+
+    fn join_room(
+        &self,
+        address: String,
+        via: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            join_room(&signed_in, &address, &via)
+                .await
+                .map_err(|error| map_join("Joining the room", address, &error))
+        })
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
@@ -232,5 +265,16 @@ impl RoomsPort for RealPort {
                     },
                 })
         })
+    }
+}
+
+fn map_join(operation: &'static str, address: String, error: &JoinError) -> ClientPortError {
+    match error {
+        JoinError::NotFound => ClientPortError::UnknownRoom { room_id: address },
+        JoinError::NotInvited => ClientPortError::NotInvited,
+        JoinError::Request(_) => ClientPortError::Failed {
+            operation,
+            source: cause(error),
+        },
     }
 }

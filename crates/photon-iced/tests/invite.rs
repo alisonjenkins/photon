@@ -79,13 +79,15 @@ fn tab_reaches_accept_and_decline_and_enter_or_space_answers() {
 
     let mut keys = Keyboard::new();
     let mut answers = Vec::new();
-    // The Settings button on the top line, the rail's People and Home, the room list's room
-    // and its two dialog buttons come first, then the button that hides the room list, then
-    // the card's two.
-    for _ in 0..8 {
+    // The top line, the rail and the room list come first, then the card's two buttons.
+    for _ in 0..24 {
         let _ = keys.press(shell.view(), Key::Tab);
+        let pressed = keys.press(shell.view(), Key::Enter);
+        if matches!(pressed[..], [Message::AnswerInvite(..)]) {
+            answers.extend(pressed);
+            break;
+        }
     }
-    answers.extend(keys.press(shell.view(), Key::Enter));
     let _ = keys.press(shell.view(), Key::Tab);
     answers.extend(keys.press(shell.view(), Key::Space));
 

@@ -1,0 +1,287 @@
+//! The join card (spec 021 T045): a room's address, what the room is, and Join.
+//!
+//! The area keeps only the address being typed. The core owns the rest
+//! ([`photon_api::join::JoinApi`]); this area mirrors and draws it.
+
+use std::sync::Arc;
+
+use iced::Center;
+use iced::Element;
+use iced::Fill;
+use iced::Fit;
+use iced::Widget as _;
+use iced::widget::Column;
+use iced::widget::Row;
+use iced::widget::column;
+use iced::widget::container;
+use iced::widget::row;
+use iced::widget::text;
+use iced::widget::text_input;
+use photon_api::RoomId;
+use photon_api::join::Entry;
+use photon_api::join::JoinFailure;
+use photon_api::join::JoinVm;
+use photon_api::join::RoomPreview;
+use photon_api::media::MediaKey;
+use photon_api::media::PictureSize;
+
+use crate::focusable_button::focusable_button;
+use crate::look;
+use crate::media::Pictures;
+use crate::media::Wanted;
+use crate::room_list::disc;
+use crate::shell::Message;
+
+/// The address field, which takes focus when the card opens.
+pub const ADDRESS_FIELD: &str = "join-address";
+
+/// The room's picture across.
+const PICTURE: f32 = 48.0;
+
+/// What the join card reacts to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JoinMsg {
+    /// Open the card empty.
+    Open,
+    /// Text typed into the address.
+    Address(String),
+    /// Look up the address typed: the button, or Enter in the field.
+    LookUp,
+    /// A lookup ended; the core has published it.
+    LookedUp,
+    /// Join the room shown, or open it when the account is in it.
+    Confirm,
+    /// The join ended: the room to open, or `None` when the card says why not.
+    Joined(Option<RoomId>),
+    /// Close the card.
+    Cancel,
+}
+
+/// The join card as the iced GUI draws it.
+#[derive(Debug, Default)]
+pub struct JoinArea {
+    card: Option<JoinVm>,
+    address: String,
+}
+
+const fn send(message: JoinMsg) -> Message {
+    Message::Join(message)
+}
+
+impl JoinArea {
+    /// Take the core's card: `None` while it is closed.
+    pub fn show(&mut self, card: Option<&JoinVm>) {
+        self.card = card.cloned();
+    }
+
+    /// Whether the card is open.
+    #[must_use]
+    pub const fn is_open(&self) -> bool {
+        self.card.is_some()
+    }
+
+    /// The address as typed.
+    #[must_use]
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+
+    /// Replace the address: typed, or a link's.
+    pub fn set_address(&mut self, address: String) {
+        self.address = address;
+    }
+
+    /// The picture of the room shown, at avatar size.
+    #[must_use]
+    pub fn wanted_picture(&self) -> Option<Wanted> {
+        let key = self.card.as_ref()?.room.as_ref()?.avatar.as_ref()?;
+        Some((MediaKey::new(Arc::clone(key)), PictureSize::Avatar))
+    }
+
+    /// The card, or `None` while it is closed.
+    #[must_use]
+    pub fn card(&self, pictures: &Pictures) -> Option<Element<'_, Message>> {
+        let card = self.card.as_ref()?;
+        let mut lines = Column::<Element<'_, Message>>::new()
+            .push(text("Join a room").size(20).boxed())
+            .push(text("Room address or link").boxed())
+            .push(
+                row![
+                    text_input("#name:example.org", &self.address)
+                        .id(ADDRESS_FIELD)
+                        .on_input(|value| send(JoinMsg::Address(value)))
+                        .on_submit(send(JoinMsg::LookUp)),
+                    focusable_button(text("Look up"), send(JoinMsg::LookUp)),
+                ]
+                .spacing(8)
+                .align_y(Center)
+                .boxed(),
+            )
+            .spacing(10);
+        if card.looking {
+            lines = lines.push(text("Looking the room up…").boxed());
+        }
+        if let Some(room) = &card.room {
+            lines = lines.push(self.preview(room, pictures));
+        }
+        if let Some(failure) = card.failure {
+            lines = lines.push(text(failure.to_string()).boxed());
+        }
+        let mut buttons = Row::<Element<'_, Message>>::new().spacing(8);
+        if card.joining {
+            lines = lines.push(text("Joining the room…").boxed());
+        } else if card.can_join() {
+            buttons = buttons.push(
+                focusable_button(text(confirm_label(card)), send(JoinMsg::Confirm))
+                    .style(look::primary)
+                    .boxed(),
+            );
+        }
+        let buttons = buttons.push(focusable_button(text("Cancel"), send(JoinMsg::Cancel)).boxed());
+        Some(
+            container(lines.push(buttons.boxed()))
+                .padding(16)
+                .width(Fit.max(460))
+                .style(container::bordered_box)
+                .boxed(),
+        )
+    }
+
+    fn preview<'a>(&'a self, room: &'a RoomPreview, pictures: &Pictures) -> Element<'a, Message> {
+        let picture = self
+            .wanted_picture()
+            .and_then(|(key, size)| pictures.get(&key, size));
+        let quiet = |line: String| {
+            text(line)
+                .size(look::size::SMALL)
+                .color(look::TEXT_2)
+                .boxed()
+        };
+        let mut about = column![
+            text(room.name.to_string()).size(look::size::TITLE),
+            quiet(people(room)),
+        ]
+        .spacing(4)
+        .width(Fill);
+        if let Some(topic) = &room.topic {
+            about = about.push(text(topic.to_string()).size(look::size::BODY).boxed());
+        }
+        if let Some(line) = entry_line(room) {
+            about = about.push(quiet(line.to_owned()));
+        }
+        row![
+            disc(room.room.as_str(), &room.name, picture, PICTURE),
+            about
+        ]
+        .spacing(12)
+        .boxed()
+    }
+}
+
+fn people(room: &RoomPreview) -> String {
+    let kind = if room.space { "Space" } else { "Room" };
+    match room.people {
+        1 => format!("{kind}, 1 person"),
+        people => format!("{kind}, {people} people"),
+    }
+}
+
+const fn entry_line(room: &RoomPreview) -> Option<&'static str> {
+    if room.joined {
+        return Some("You are already in it.");
+    }
+    match room.entry {
+        Entry::InviteOnly => Some("You need an invite to join it."),
+        Entry::Members => Some("Only members of certain rooms or spaces can join it."),
+        Entry::Open | Entry::Unknown => None,
+    }
+}
+
+const fn confirm_label(card: &JoinVm) -> &'static str {
+    match (&card.room, card.failure) {
+        (Some(room), _) if room.joined => "Open",
+        (None, Some(JoinFailure::NotFound | JoinFailure::LookupFailed)) => "Join anyway",
+        _ => "Join",
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::panic, reason = "a test that panics is a failing test")]
+mod tests {
+    use iced_test::simulator;
+
+    use super::*;
+
+    fn room() -> RoomPreview {
+        RoomPreview {
+            room: RoomId::new("!games:example.org"),
+            name: Arc::from("Games"),
+            topic: Some(Arc::from("Friday night")),
+            avatar: None,
+            people: 12,
+            space: false,
+            entry: Entry::Open,
+            joined: false,
+        }
+    }
+
+    fn found(room: RoomPreview) -> JoinVm {
+        JoinVm {
+            room: Some(room),
+            ..JoinVm::default()
+        }
+    }
+
+    fn shows(card: &JoinVm, words: &str) -> bool {
+        let mut area = JoinArea::default();
+        area.show(Some(card));
+        let view = area
+            .card(&Pictures::default())
+            .unwrap_or_else(|| panic!("no card is drawn"));
+        simulator(view).find(words).is_ok()
+    }
+
+    #[test]
+    fn a_found_room_says_what_it_is_and_offers_join() {
+        for words in ["Games", "Friday night", "Room, 12 people", "Join", "Cancel"] {
+            assert!(
+                shows(&found(room()), words),
+                "the card does not show {words:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_room_that_needs_an_invite_says_so_and_offers_no_join() {
+        let card = found(RoomPreview {
+            entry: Entry::InviteOnly,
+            ..room()
+        });
+        assert!(shows(&card, "You need an invite to join it."));
+        assert!(!shows(&card, "Join"));
+    }
+
+    #[test]
+    fn a_room_the_account_is_in_is_opened_not_joined() {
+        let card = found(RoomPreview {
+            joined: true,
+            entry: Entry::InviteOnly,
+            ..room()
+        });
+        assert!(shows(&card, "Open") && !shows(&card, "Join"));
+    }
+
+    #[test]
+    fn a_room_no_server_shows_can_be_joined_anyway() {
+        let card = JoinVm {
+            failure: Some(JoinFailure::NotFound),
+            ..JoinVm::default()
+        };
+        assert!(shows(&card, "Join anyway"));
+        let bad = JoinVm {
+            failure: Some(JoinFailure::BadAddress),
+            ..JoinVm::default()
+        };
+        assert!(!shows(&bad, "Join anyway"));
+    }
+}
