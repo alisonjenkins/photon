@@ -17,6 +17,7 @@ use photon_api::actions::WayIn;
 use photon_api::frontend::CallView;
 use photon_api::frontend::CameraEffectsView;
 use photon_api::frontend::ComposerView;
+use photon_api::frontend::DeviceCheckView;
 use photon_api::frontend::EncryptionView;
 use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
@@ -41,6 +42,7 @@ use crate::call::CallArea;
 use crate::call_bar;
 use crate::cards;
 use crate::composer::ComposerArea;
+use crate::device_check::DeviceCheckArea;
 use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
 use crate::emoji_picker::EmojiPickerArea;
@@ -84,6 +86,7 @@ pub struct IcedFrontend {
     pub(crate) call: CallArea,
     pub(crate) camera_effects: CameraEffectsArea,
     pub(crate) composer: ComposerArea,
+    pub(crate) device_check: DeviceCheckArea,
     pub(crate) devices: DevicePickerArea,
     pub(crate) dialogs: DialogsArea,
     /// The emoji picker card, to react to a message with any emoji.
@@ -129,6 +132,7 @@ impl IcedFrontend {
             call: CallArea::default(),
             camera_effects: CameraEffectsArea::default(),
             composer: ComposerArea::default(),
+            device_check: DeviceCheckArea::default(),
             devices: DevicePickerArea::default(),
             dialogs: DialogsArea::default(),
             emoji: EmojiPickerArea::default(),
@@ -211,6 +215,10 @@ impl IcedFrontend {
             (
                 "Camera effects",
                 <<Self as Frontend>::CameraEffects as CameraEffectsView>::SUPPORTED,
+            ),
+            (
+                "Device check",
+                <<Self as Frontend>::DeviceCheck as DeviceCheckView>::SUPPORTED,
             ),
             (
                 "Ringing",
@@ -296,6 +304,12 @@ impl IcedFrontend {
         if let Some(card) = self
             .switcher
             .card(&self.room_list.state().start_dm, &self.pictures)
+        {
+            return Some(card);
+        }
+        if let Some(card) = self
+            .device_check
+            .card(self.call.vm(), self.call.video(), self.say)
         {
             return Some(card);
         }
@@ -545,6 +559,7 @@ impl Frontend for IcedFrontend {
     type Members = MembersArea;
     type Voice = VoiceArea;
     type CameraEffects = CameraEffectsArea;
+    type DeviceCheck = DeviceCheckArea;
     type Ringing = RingingArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
@@ -601,6 +616,10 @@ impl Frontend for IcedFrontend {
 
     fn camera_effects(&mut self) -> &mut Self::CameraEffects {
         &mut self.camera_effects
+    }
+
+    fn device_check(&mut self) -> &mut Self::DeviceCheck {
+        &mut self.device_check
     }
 
     fn ringing(&mut self) -> &mut Self::Ringing {
@@ -679,6 +698,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::OpenSettings => control("settings.open"),
         UserAction::EditSetting => control("settings.row"),
         UserAction::JoinOrLeaveCall => control("call_bar.join_leave"),
+        // The card that opens before a call is joined.
+        UserAction::CheckDevices => control("device_check"),
         // The card that shows over everything while a call rings.
         UserAction::AnswerCall => control("ringing.join"),
         UserAction::DeclineCall => control("ringing.decline"),

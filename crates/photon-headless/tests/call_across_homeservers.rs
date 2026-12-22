@@ -199,9 +199,9 @@ fn people_on_two_homeservers_see_and_hear_each_other() {
         "sound and picture from the other homeserver",
     );
 
-    // Their media server going away takes them, and leaves our call up.
+    // Their media server going away takes them, and leaves our call up, which says why.
     let stopped = FarSfuStopped::new();
-    near.wait_for_call("connected participants=1");
+    near.wait_for_call("connected participants=1 missing=localhost:9448");
     drop(stopped);
     near.wait_for_call("connected participants=2");
 }

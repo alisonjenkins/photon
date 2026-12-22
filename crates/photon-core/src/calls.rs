@@ -21,6 +21,7 @@ use tracing::Instrument as _;
 
 use crate::call::controls::{CallControlRequest, ControlsStatus};
 use crate::call::indicator::{AudioIndicator, VideoIndicator};
+use crate::call::missing_servers;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::presence_feed::{PresenceFeed, PresenceReading, PresenceWatcher};
 use crate::call::pump::FramePump;
@@ -30,6 +31,7 @@ use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
 use crate::call::tiles::TileTrack;
 use crate::camera_effect::CameraEffectControl;
+use crate::device_check::CallStart;
 use crate::events::Events;
 use crate::request_ui_wake;
 use crate::settings::sections::calls::CallsPage;
@@ -90,6 +92,8 @@ pub struct CallShared {
     obs: Mutex<Option<ObsEndpointVm>>,
     /// The speakers and the picked one, as last shown. Written under [`Self::publishing`].
     speakers: Mutex<SpeakerChoice>,
+    /// What the next call starts with.
+    start: Mutex<CallStart>,
     /// The tracks the frontend's frame sink is fed from; see [`Self::show_frames`].
     pump: Mutex<FramePump>,
     /// What the running call was last told is needed of each camera.
@@ -154,6 +158,7 @@ impl CallShared {
             publishing: Mutex::new(()),
             obs: Mutex::new(None),
             speakers: Mutex::default(),
+            start: Mutex::default(),
             pump: Mutex::default(),
             camera_views: Mutex::default(),
             voice,
@@ -431,16 +436,27 @@ impl CallShared {
         )
     }
 
+    /// The next call starts with `start`: the devices, and which of them are on.
+    pub(crate) fn start_with(&self, start: CallStart) {
+        *lock(&self.start) = start;
+    }
+
+    /// What a call that starts now starts with.
+    #[must_use]
+    pub fn call_start(&self) -> CallStart {
+        lock(&self.start).clone()
+    }
+
     /// Start the call task for `room`.
     ///
     /// # Errors
     /// [`CallFailure::Busy`] while a task runs; [`CallFailure::Unavailable`] when nothing was
     /// wired to run one. Neither touches the view model.
     pub fn start(self: &Arc<Self>, room: &str) -> Result<(), CallFailure> {
-        self.start_with(room, None)
+        self.start_task(room, None)
     }
 
-    fn start_with(
+    fn start_task(
         self: &Arc<Self>,
         room: &str,
         connected: Option<oneshot::Sender<Result<(), CallFailure>>>,
@@ -544,7 +560,7 @@ impl CallShared {
             self.leave().await;
         }
         let (waiter, connected) = oneshot::channel();
-        self.start_with(&room, Some(waiter))?;
+        self.start_task(&room, Some(waiter))?;
         connected.await.unwrap_or(Err(CallFailure::Unavailable))
     }
 }
@@ -572,6 +588,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         share_prompt: share_prompt_of(&detail.controls),
         // The open room's call is not the running call's; the service adds it.
         presence: None,
+        missing_servers: missing_servers::vms(&detail.missing_sfus),
         unsupported: detail.unsupported.vms().into(),
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),

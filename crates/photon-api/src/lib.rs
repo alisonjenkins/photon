@@ -10,6 +10,7 @@ pub mod capabilities;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod contract;
 mod core_api;
+pub mod device_check;
 pub mod drafts;
 pub mod emoji;
 pub mod encryption;

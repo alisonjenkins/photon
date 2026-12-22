@@ -61,6 +61,12 @@ id_newtype!(
     UnsentId
 );
 
+/// The user and device that stand in for nobody, under one made-up name. A GUI may name them
+/// too, so they do not need the `implementor` feature.
+pub(crate) fn stand_ins(name: &'static str) -> (UserId, DeviceId) {
+    (UserId(name.into()), DeviceId(name.into()))
+}
+
 /// Which text field a draft belongs to. The core owns draft text per field (R12).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum DraftId {

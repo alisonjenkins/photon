@@ -7,8 +7,11 @@
 mod call_harness;
 use call_harness::{Call, wait_for};
 
+use photon_api::UserId;
 use photon_core::call::owner::fake::FakeCallHarness;
-use photon_platform::call_media::{ParticipantId, SfuAddress, TrackKind};
+use photon_platform::call_media::{
+    MissingSfu, MissingSfuReason, ParticipantId, SfuAddress, TrackKind,
+};
 
 fn carol() -> ParticipantId {
     ParticipantId {
@@ -61,6 +64,34 @@ fn someone_who_moves_to_another_server_is_subscribed_to_again() {
     harness.set_sfu(&carol(), at("far.test"));
     assert!(wait_for(|| camera_subscribes(&harness) == 2));
     assert_eq!(harness.told_sfus(), vec![(carol(), at("far.test"))]);
+}
+
+#[test]
+fn a_call_says_which_servers_it_cannot_join_and_when_it_can_again() {
+    let harness = FakeCallHarness::new(vec![carol()]);
+    let call = Call::connected(&harness);
+    let told = || call.shared.vm().snapshot().missing_servers.to_vec();
+    assert_eq!(told(), []);
+    harness.set_missing_sfus(vec![MissingSfu {
+        server_name: "away.test".to_owned(),
+        reason: MissingSfuReason::Unreachable,
+        participants: vec![carol()],
+    }]);
+    assert!(wait_for(|| !told().is_empty()));
+    let servers = told();
+    let named: Vec<_> = servers
+        .iter()
+        .map(|server| {
+            (
+                &*server.server,
+                server.people.iter().map(UserId::as_str).collect(),
+            )
+        })
+        .collect::<Vec<(&str, Vec<&str>)>>();
+    assert_eq!(named, [("away.test", vec!["@carol:away.test"])]);
+
+    harness.set_missing_sfus(Vec::new());
+    assert!(wait_for(|| told().is_empty()));
 }
 
 #[test]

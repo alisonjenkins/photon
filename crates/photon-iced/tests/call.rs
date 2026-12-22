@@ -10,7 +10,7 @@ use photon_platform::call_media::{FrameSlot, SlotFrame};
 #[cfg(unix)]
 use photon_types::dmabuf::{DmaBufLayout, DmaBufLease, DmaBufPlane, LeaseKey, LeaseReturns};
 use photon_types::{I420Frame, VideoFrame, VideoPicture};
-use photon_api::calls::{CallFailure, CallStatus, CallVm, ParticipantRow};
+use photon_api::calls::{CallFailure, CallStatus, CallVm, MissingServerVm, ParticipantRow};
 #[cfg(unix)]
 use photon_api::frames::GpuRefusal;
 use photon_api::frames::{FrameTarget, VideoTrack};
@@ -73,6 +73,21 @@ fn every_call_status_has_its_own_line() {
         area.show_call(&call(status.clone()));
         assert!(shows(&area, line), "{status:?} does not show {line:?}");
     }
+}
+
+#[test]
+fn the_call_says_whose_media_server_it_cannot_reach_until_it_can() {
+    let mut area = CallArea::default();
+    area.show_call(&call(CallStatus::Connected));
+    let notice = "Cannot reach the media server of far.test.";
+    area.show_missing_servers(&[MissingServerVm {
+        server: "far.test".into(),
+        people: Arc::from([UserId::new("@dave:far.test")]),
+        notice: notice.into(),
+    }]);
+    assert!(shows(&area, notice));
+    area.show_missing_servers(&[]);
+    assert!(!shows(&area, notice));
 }
 
 #[test]

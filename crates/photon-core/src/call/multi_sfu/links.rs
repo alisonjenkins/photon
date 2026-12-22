@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use futures_util::future::{AbortHandle, Either, abortable, select};
-use photon_matrixrtc::sfu_plan::{HomeSfu, Route, SfuKey, SfuPlan};
+use photon_matrixrtc::sfu_plan::{HomeSfu, Refusal, Route, SfuKey, SfuPlan};
 use photon_platform::MaybeSend;
 use photon_platform::call_media::{
-    CallMediaBackend, CallState, CameraView, ConnectError, FrameKey, MediaSession, ParticipantId,
-    SfuAddress, TrackId,
+    CallMediaBackend, CallState, CameraView, ConnectError, FrameKey, MediaSession, MissingSfu,
+    MissingSfuReason, ParticipantId, SfuAddress, TrackId,
 };
 use tracing::Instrument as _;
 
@@ -26,6 +26,9 @@ const LONGEST_RETRY: Duration = Duration::from_secs(30);
 const TRY_TIMEOUT: Duration = Duration::from_secs(30);
 /// How often a link checks that it is still up. The transports expose no push signal.
 const POLL: Duration = Duration::from_secs(1);
+/// How many tries in a row must fail before a link that never was up is said to be missing. The
+/// first few often fail as a call starts.
+const TRIES_BEFORE_MISSING: u32 = 3;
 
 /// What a link needs to reach its SFU.
 #[derive(Clone)]
@@ -43,6 +46,14 @@ enum DialError {
     Connect(#[from] ConnectError),
     #[error("the SFU did not answer in time")]
     TimedOut,
+}
+
+impl DialError {
+    /// The SFU answered and has nobody on it: the people whose memberships name it have not
+    /// come yet, or left without saying so.
+    const fn is_empty_sfu(&self) -> bool {
+        matches!(self, Self::Connect(ConnectError::NoRoom { .. }))
+    }
 }
 
 impl Dialler {
@@ -88,6 +99,8 @@ struct Link {
     /// Tells this link from an earlier one to the same SFU, whose task may still be ending.
     id: u64,
     up: Option<Up>,
+    /// Failed tries since it last worked.
+    failures: u32,
     _task: StopOnDrop,
 }
 
@@ -106,6 +119,7 @@ struct HeldTrack {
 
 struct State {
     home: HomeSfu,
+    members: Vec<(ParticipantId, SfuAddress)>,
     plan: SfuPlan,
     links: BTreeMap<SfuKey, Link>,
     /// The next link id or connection number.
@@ -200,6 +214,7 @@ impl Links {
             dialler,
             state: Mutex::new(State {
                 home,
+                members: Vec::new(),
                 plan: SfuPlan::default(),
                 links: BTreeMap::new(),
                 next: 0,
@@ -226,10 +241,22 @@ impl Links {
         if plan == state.plan {
             return;
         }
+        state.members = members.to_vec();
         let before = std::mem::replace(&mut state.plan, plan);
-        let (kept, left) = std::mem::take(&mut state.links)
+        let has_newcomer = |plan: &SfuPlan, key: &SfuKey| {
+            let here = Route::Remote(key.clone());
+            members
+                .iter()
+                .any(|(who, _)| *plan.route(who) == here && *before.route(who) != here)
+        };
+        // A link waiting to try again starts over when someone joins its SFU: they are likely
+        // what it was waiting for.
+        let (kept, left): (BTreeMap<_, _>, BTreeMap<_, _>) = std::mem::take(&mut state.links)
             .into_iter()
-            .partition(|(key, _)| state.plan.remotes().contains_key(key));
+            .partition(|(key, link)| {
+                state.plan.remotes().contains_key(key)
+                    && (link.up.is_some() || !has_newcomer(&state.plan, key))
+            });
         state.links = kept;
         let wanted: Vec<(SfuKey, SfuAddress)> = state
             .plan
@@ -241,11 +268,13 @@ impl Links {
         for (key, sfu) in wanted {
             let id = state.number();
             let task = self.start(key.clone(), id, sfu);
+            let failures = left.get(&key).map_or(0, |link| link.failures);
             state.links.insert(
                 key,
                 Link {
                     id,
                     up: None,
+                    failures,
                     _task: task,
                 },
             );
@@ -257,8 +286,8 @@ impl Links {
             });
         }
         drop(state);
-        for key in BTreeMap::keys(&left) {
-            tracing::info!(?key, "nobody is on this media server any more; leaving it");
+        if !left.is_empty() {
+            tracing::info!(servers = ?left.keys(), "leaving media servers, or starting over with them");
         }
         // Outside the lock: leaving an SFU is the transport's own work.
         drop(left);
@@ -298,6 +327,7 @@ impl Links {
             state.brief(&up);
             if let Some(link) = state.links.get_mut(key) {
                 link.up = Some(up);
+                link.failures = 0;
             }
         }
         drop(state);
@@ -312,10 +342,66 @@ impl Links {
         };
         let ended = |up: &mut Up| up.session.stats().call.state == CallState::Ended;
         let lost = link.up.take_if(ended);
+        if lost.is_some() {
+            // It worked a moment ago, so this is news at once.
+            link.failures = TRIES_BEFORE_MISSING;
+        }
         let up = link.up.is_some();
         drop(state);
         drop(lost);
         up
+    }
+
+    /// Counts a try that failed, or, when the SFU answered but is `empty`, that it works.
+    fn tried(&self, key: &SfuKey, id: u64, empty: bool) {
+        let mut state = self.lock();
+        if let Some(link) = state.links.get_mut(key).filter(|link| link.id == id) {
+            link.failures = if empty {
+                0
+            } else {
+                link.failures.saturating_add(1)
+            };
+        }
+    }
+
+    /// The SFUs the call should be on and is not, with who is on each.
+    pub(super) fn missing(&self) -> Vec<MissingSfu> {
+        let state = self.lock();
+        let mut found: BTreeMap<(&str, MissingSfuReason), Vec<ParticipantId>> = BTreeMap::new();
+        for (participant, sfu) in &state.members {
+            let reason = match state.plan.route(participant) {
+                Route::Home => continue,
+                Route::Refused(Refusal::Insecure) => MissingSfuReason::Insecure,
+                Route::Refused(Refusal::TooMany) => MissingSfuReason::TooMany,
+                Route::Remote(key) => {
+                    let missing = state.links.get(key).is_some_and(|link| {
+                        link.up.is_none() && link.failures >= TRIES_BEFORE_MISSING
+                    });
+                    if !missing {
+                        continue;
+                    }
+                    MissingSfuReason::Unreachable
+                }
+            };
+            found
+                .entry((&sfu.server_name, reason))
+                .or_default()
+                .push(participant.clone());
+        }
+        let missing = found
+            .into_iter()
+            .map(|((server_name, reason), mut participants)| {
+                participants
+                    .sort_by(|a, b| (&a.user_id, &a.device_id).cmp(&(&b.user_id, &b.device_id)));
+                MissingSfu {
+                    server_name: server_name.to_owned(),
+                    reason,
+                    participants,
+                }
+            })
+            .collect();
+        drop(state);
+        missing
     }
 
     pub(super) fn place(&self, participant: &ParticipantId) -> Place {
@@ -494,7 +580,16 @@ async fn keep_up(links: Weak<Links>, dialler: Dialler, key: SfuKey, id: u64, sfu
                 }
                 tracing::warn!("lost another homeserver's media server; joining it again");
             }
+            Err(error) if error.is_empty_sfu() => {
+                if let Some(links) = links.upgrade() {
+                    links.tried(&key, id, true);
+                }
+                tracing::debug!("nobody is on another homeserver's media server yet");
+            }
             Err(error) => {
+                if let Some(links) = links.upgrade() {
+                    links.tried(&key, id, false);
+                }
                 tracing::warn!(
                     error = %crate::call::controls::error_chain(&error),
                     retry_in_ms = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX),

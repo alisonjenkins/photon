@@ -62,6 +62,13 @@
         "wgpu"
       ],
       "enabled": false
+    },
+    {
+      "description": "The test stack runs lk-jwt-service beside the homeserver on environment variables. Releases after 0.10 run only as a homeserver application service and exit at once without its tokens, so it stays on 0.10 until the test stack registers it as one.",
+      "matchPackageNames": [
+        "ghcr.io/element-hq/lk-jwt-service"
+      ],
+      "allowedVersions": "<0.11"
     }
   ]
 }

@@ -11,6 +11,8 @@ pub mod allocator;
 pub mod camera_effects;
 pub mod clipboard;
 #[cfg(target_os = "linux")]
+pub mod device_check;
+#[cfg(target_os = "linux")]
 pub mod devices;
 pub mod diagnostics_buffer;
 pub mod diagnostics_export;

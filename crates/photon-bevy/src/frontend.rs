@@ -48,6 +48,7 @@ pub struct BevyFrontend {
     members: MembersPanel,
     voice: VoicePanel,
     camera_effects: CameraEffectsPanel,
+    device_check: Unsupported<VrOnly>,
     ringing: Unsupported<VrOnly>,
 }
 
@@ -69,6 +70,7 @@ impl BevyFrontend {
             members: MembersPanel::new(),
             voice: VoicePanel::new(),
             camera_effects: CameraEffectsPanel::new(),
+            device_check: Unsupported::new(),
             ringing: Unsupported::new(),
         }
     }
@@ -258,6 +260,7 @@ impl Frontend for BevyFrontend {
     type Members = MembersPanel;
     type Voice = VoicePanel;
     type CameraEffects = CameraEffectsPanel;
+    type DeviceCheck = Unsupported<VrOnly>;
     type Ringing = Unsupported<VrOnly>;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
@@ -316,6 +319,10 @@ impl Frontend for BevyFrontend {
         &mut self.camera_effects
     }
 
+    fn device_check(&mut self) -> &mut Self::DeviceCheck {
+        &mut self.device_check
+    }
+
     fn ringing(&mut self) -> &mut Self::Ringing {
         &mut self.ringing
     }
@@ -345,6 +352,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RetrySend
             | UserAction::DeleteUnsent
             | UserAction::AnswerCall
+            | UserAction::CheckDevices
             | UserAction::DeclineCall => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),

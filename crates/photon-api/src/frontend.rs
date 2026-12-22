@@ -11,8 +11,9 @@ use std::marker::PhantomData;
 
 use crate::DraftId;
 use crate::actions::{UserAction, WayIn};
-use crate::calls::CallVm;
+use crate::calls::{CallVm, MissingServerVm};
 use crate::camera_effects::CameraEffectVm;
+use crate::device_check::DeviceCheckVm;
 use crate::drafts::DraftVm;
 use crate::encryption::EncryptionVm;
 use crate::frames::{CpuPicture, FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal};
@@ -173,6 +174,10 @@ pub trait CallView {
     /// Show where the call stands: status, who is in it, and the local controls.
     fn show_call(&mut self, call: &CallVm);
 
+    /// Say which homeservers' media servers the call cannot join, and so who is missing from
+    /// it. Empty clears it.
+    fn show_missing_servers(&mut self, servers: &[MissingServerVm]);
+
     /// Where the call's decoded video goes.
     fn frames(&mut self) -> &mut impl FrameSink;
 }
@@ -181,6 +186,8 @@ impl<R: Reason> CallView for Unsupported<R> {
     const SUPPORTED: bool = false;
 
     fn show_call(&mut self, _: &CallVm) {}
+
+    fn show_missing_servers(&mut self, _: &[MissingServerVm]) {}
 
     fn frames(&mut self) -> &mut impl FrameSink {
         self
@@ -311,6 +318,22 @@ impl<R: Reason> VoiceView for Unsupported<R> {
     fn show_voice(&mut self, _: &VoiceVm) {}
 }
 
+/// The device check before a call (spec 021 T014).
+pub trait DeviceCheckView {
+    /// False only on [`Unsupported`]; the core hides the feature when it is false.
+    const SUPPORTED: bool = true;
+
+    /// Show the check, or take it away. The camera's picture comes through
+    /// [`CallView::frames`], on [`preview`](crate::device_check::preview).
+    fn show_device_check(&mut self, check: Option<&DeviceCheckVm>);
+}
+
+impl<R: Reason> DeviceCheckView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_device_check(&mut self, _: Option<&DeviceCheckVm>) {}
+}
+
 /// The calls that ring (spec 021 T010).
 pub trait RingingView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
@@ -369,6 +392,7 @@ pub trait Frontend {
     type Members: MembersView;
     type Voice: VoiceView;
     type CameraEffects: CameraEffectsView;
+    type DeviceCheck: DeviceCheckView;
     type Ringing: RingingView;
 
     fn sign_in(&mut self) -> &mut Self::SignIn;
@@ -385,6 +409,7 @@ pub trait Frontend {
     fn members(&mut self) -> &mut Self::Members;
     fn voice(&mut self) -> &mut Self::Voice;
     fn camera_effects(&mut self) -> &mut Self::CameraEffects;
+    fn device_check(&mut self) -> &mut Self::DeviceCheck;
     fn ringing(&mut self) -> &mut Self::Ringing;
 
     /// Where this GUI's user asks for `action`. The match must name every [`UserAction`]
@@ -411,6 +436,7 @@ pub const fn draws_every_area<F: Frontend>() -> bool {
         && <F::Members as MembersView>::SUPPORTED
         && <F::Voice as VoiceView>::SUPPORTED
         && <F::CameraEffects as CameraEffectsView>::SUPPORTED
+        && <F::DeviceCheck as DeviceCheckView>::SUPPORTED
         && <F::Ringing as RingingView>::SUPPORTED
 }
 
@@ -421,6 +447,8 @@ mod tests {
     struct RealCall(Unsupported<NotYetBuilt>);
     impl CallView for RealCall {
         fn show_call(&mut self, _: &CallVm) {}
+
+        fn show_missing_servers(&mut self, _: &[MissingServerVm]) {}
 
         fn frames(&mut self) -> &mut impl FrameSink {
             &mut self.0
@@ -450,6 +478,7 @@ mod tests {
             <U as MembersView>::SUPPORTED,
             <U as VoiceView>::SUPPORTED,
             <U as CameraEffectsView>::SUPPORTED,
+            <U as DeviceCheckView>::SUPPORTED,
             <U as RingingView>::SUPPORTED,
         ];
         assert!(all.iter().all(|supported| !supported), "{all:?}");
@@ -526,6 +555,7 @@ mod tests {
         type Members = Unsupported<NotYetBuilt>;
         type Voice = Unsupported<NotYetBuilt>;
         type CameraEffects = Unsupported<NotYetBuilt>;
+        type DeviceCheck = Unsupported<NotYetBuilt>;
         type Ringing = Unsupported<NotYetBuilt>;
 
         unsupported_accessors!(
@@ -542,6 +572,7 @@ mod tests {
             members: Members,
             voice: Voice,
             camera_effects: CameraEffects,
+            device_check: DeviceCheck,
             ringing: Ringing
         );
 
