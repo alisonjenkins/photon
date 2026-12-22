@@ -11,7 +11,7 @@ use photon_api::frontend::CallView;
 use photon_api::ids::UserId;
 use photon_iced::call::CallArea;
 use photon_iced::shell::Message;
-use photon_iced::stage::{Slot, StageMsg, VolumeChange};
+use photon_iced::stage::{Slot, StageMsg, VOLUME_BUTTON, VolumeChange};
 
 fn area(names: &[&str]) -> CallArea {
     let mut area = CallArea::default();
@@ -54,11 +54,33 @@ fn alice() -> UserId {
 }
 
 #[test]
-fn each_person_without_video_gets_a_cell_with_a_volume_button() {
+fn each_person_without_video_gets_a_cell_with_a_volume_button_in_its_corner() {
     let area = area(&["alice", "bob"]);
     let mut ui = simulator(area.view(&photon_iced::tile_chrome::Faces::default()));
     assert!(ui.find("bob").is_ok());
-    assert!(ui.find("Volume").is_ok());
+    assert!(ui.find(iced_test::selector::id(VOLUME_BUTTON)).is_ok());
+    assert!(ui.click(iced_test::selector::id(VOLUME_BUTTON)).is_ok());
+    assert!(
+        ui.into_messages()
+            .any(|message| matches!(message, Message::Stage(StageMsg::ToggleMenu(_)))),
+        "the speaker does not open the volume card"
+    );
+}
+
+#[test]
+fn the_open_volume_card_floats_over_the_tile_and_moves_nothing() {
+    let mut area = area(&["alice", "bob"]);
+    let bounds = |area: &CallArea| {
+        let mut ui = simulator(CallArea::view(
+            area,
+            &photon_iced::tile_chrome::Faces::default(),
+        ));
+        ["alice", "bob"].map(|name| ui.find(name).map(|found| found.bounds()).ok())
+    };
+    let closed = bounds(&area);
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    assert!(shows(&area, "Mute for me"));
+    assert_eq!(bounds(&area), closed, "opening the card moved a tile");
 }
 
 #[test]
