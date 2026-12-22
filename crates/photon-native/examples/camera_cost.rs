@@ -9,6 +9,9 @@
 //! cargo run --release -p photon-native --example camera_cost -- 10 picture-i420-720
 //! ```
 //!
+//! The `h264` cases use the GPU where it encodes H.264, and `*-jpeg-1080-h264` is what a call
+//! does with a camera that sends JPEG.
+//!
 //! The first argument is the seconds to run each case for; the second names one case.
 
 #![allow(
@@ -211,6 +214,9 @@ mod linux {
             case("plain-i420-720-h264", false, hd, h264, None),
             case("plain-jpeg-720", true, hd, vp8, None),
             case("plain-jpeg-1080", true, full, vp8, None),
+            case("plain-jpeg-1080-h264", true, full, h264, None),
+            case("picture-jpeg-1080-h264", true, full, h264, picture()),
+            case("blur-jpeg-1080-h264", true, full, h264, blur()),
             case("plain-i420-1080", false, full, vp8, None),
             case("picture-i420-720", false, hd, vp8, picture()),
             case("picture-jpeg-720", true, hd, vp8, picture()),

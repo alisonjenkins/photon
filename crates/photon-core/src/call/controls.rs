@@ -13,7 +13,9 @@
 //! pipeline when a share ended.
 
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
-use photon_platform::call_media::{CallMediaBackend, MediaWriter, TrackKind, TransportStats};
+use photon_platform::call_media::{
+    CallMediaBackend, CameraView, MediaWriter, ParticipantId, TrackKind, TransportStats,
+};
 use photon_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
 use photon_platform::devices::{AudioDeviceError, AudioDevices, CameraBackend, CameraError};
 use photon_platform::{AudioScope, MaybeSend};
@@ -67,6 +69,9 @@ pub enum CallControlRequest {
         user_id: String,
         watched: bool,
     },
+    /// How much of each remote camera is needed, from how the GUI's tiles stand on screen. A
+    /// camera not named is needed in full.
+    SetCameraViews(Vec<(ParticipantId, CameraView)>),
     /// The host's network changed. Not the user's ask: the network watch sends it so a call
     /// that lost the SFU tries again on the new network at once. The call owner handles it.
     NetworkChanged,
@@ -763,6 +768,10 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             }
             CallControlRequest::WatchShare { user_id, watched } => {
                 session.watch_share(&user_id, watched).await;
+                Ok(())
+            }
+            CallControlRequest::SetCameraViews(views) => {
+                session.set_camera_views(views);
                 Ok(())
             }
             // The call owner runs it against the session (`CallSession::network_changed`);

@@ -68,6 +68,26 @@ impl MessagesPort for WebClientPort {
         })
     }
 
+    fn retry_send(
+        &self,
+        room_id: String,
+        transaction_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Sending a message again", move |port| {
+            port.retry_send(room_id, transaction_id)
+        })
+    }
+
+    fn delete_unsent(
+        &self,
+        room_id: String,
+        transaction_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Deleting an unsent message", move |port| {
+            port.delete_unsent(room_id, transaction_id)
+        })
+    }
+
     fn delete_message(
         &self,
         room_id: String,

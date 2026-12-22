@@ -17,6 +17,8 @@
 //! The same resolution says whose an audio `mid` is, so the router also holds how loud each
 //! user plays ([`RemoteVideoRouter::audio_gain`]) and who is sharing a screen.
 
+mod cameras;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -39,6 +41,8 @@ struct Inner {
     /// `mid` -> (participant sid, track sid).
     mids: HashMap<String, (String, String)>,
     slots: HashMap<(String, TrackSource), FrameSlot>,
+    /// What is needed of each camera, and what the SFU was told of it.
+    cameras: cameras::Cameras,
     /// Frames that had no known owner and were discarded.
     unrouted: u64,
     /// Per `mid`: what has arrived and what decoded.

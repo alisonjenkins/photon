@@ -24,9 +24,9 @@ use photon_matrixrtc::sfu_grant::remote::RemoteGrants;
 use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantError};
 use photon_matrixrtc::sfu_plan::HomeSfu;
 use photon_platform::call_media::{
-    CallMediaBackend, CallMediaCaps, ConnectError, FrameKey, FrameSlot, MediaSession, MediaWriter,
-    ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant, TrackId, TrackKind,
-    TransportStats, UnsupportedMedia,
+    CallMediaBackend, CallMediaCaps, CameraView, ConnectError, FrameKey, FrameSlot, MediaSession,
+    MediaWriter, ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant, TrackId,
+    TrackKind, TransportStats, UnsupportedMedia,
 };
 use photon_platform::{BoxFuture, MaybeSend, MaybeSync};
 
@@ -272,6 +272,11 @@ impl MediaSession for MultiSession {
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         self.home.set_share_volume(user_id, gain);
         self.links.set_share_volume(user_id, gain);
+    }
+
+    fn set_camera_views(&self, views: Vec<(ParticipantId, CameraView)>) {
+        self.links.set_camera_views(views.clone());
+        self.home.set_camera_views(views);
     }
 
     /// Someone on another SFU reads as gone while its link is down, and once more after it

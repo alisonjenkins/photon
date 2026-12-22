@@ -9,9 +9,10 @@ use photon_core::call::multi_sfu::{MultiSfu, RemoteSfus};
 use photon_matrixrtc::sfu_grant::SfuGrantError;
 use photon_platform::BoxFuture;
 use photon_platform::call_media::{
-    CallMediaBackend, CallMediaCaps, CallState, CallStats, ConnectError, FrameKey, FrameSlot,
-    InboundTrackStats, MediaSession, MediaWriter, ParticipantId, SessionError, SfuAddress,
-    SfuGrant, TrackId, TrackKind, TransportStats, UnsupportedMedia, UnsupportedReason, WriteError,
+    CallMediaBackend, CallMediaCaps, CallState, CallStats, CameraView, ConnectError, FrameKey,
+    FrameSlot, InboundTrackStats, MediaSession, MediaWriter, ParticipantId, SessionError,
+    SfuAddress, SfuGrant, TrackId, TrackKind, TransportStats, UnsupportedMedia, UnsupportedReason,
+    WriteError,
 };
 use photon_types::PlaintextMedia;
 
@@ -262,6 +263,15 @@ impl MediaSession for Session {
 
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         self.at(|sfu| sfu.changes.push(format!("share {user_id} {gain}")));
+    }
+
+    fn set_camera_views(&self, views: Vec<(ParticipantId, CameraView)>) {
+        self.at(|sfu| {
+            let views = views
+                .iter()
+                .map(|(who, view)| format!("view {} {view:?}", who.user_id));
+            sfu.changes.extend(views);
+        });
     }
 
     fn on_sfu(&self, participant: &ParticipantId) -> Option<bool> {
@@ -605,6 +615,7 @@ async fn how_people_play_reaches_every_server_now_and_later() {
     call.set_volume("@u:x", 0.5);
     call.set_share_volume("@u:x", 0.25);
     call.set_share_audio_heard("@u:x", true);
+    call.set_camera_views(vec![(who("@u:x"), CameraView::Hidden)]);
     call.set_participant_sfus(everyone());
     pass(MOMENT).await;
     for url in [HOME, AWAY, FAR] {
@@ -612,7 +623,12 @@ async fn how_people_play_reaches_every_server_now_and_later() {
         changes.sort();
         assert_eq!(
             changes,
-            ["heard @u:x true", "share @u:x 0.25", "volume @u:x 0.5"],
+            [
+                "heard @u:x true",
+                "share @u:x 0.25",
+                "view @u:x Hidden",
+                "volume @u:x 0.5"
+            ],
             "{url}"
         );
     }

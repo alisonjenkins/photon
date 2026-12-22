@@ -14,6 +14,7 @@ use photon_types::{AudioFrame, MediaDevice, MediaDeviceKind, VideoFrame, VideoPi
 
 use crate::BoxFuture;
 use crate::call_media::{
+    CameraView,
     CallMediaBackend, CallMediaCaps, CallState, CallStats, ConnectError, FrameKey, FrameSlot,
     KeyframeRequests, MediaSession, MediaWriter, ParticipantId, SessionError, SfuGrant, TrackId,
     TrackKind, TransportStats, UnsupportedMedia, WriteError,
@@ -537,6 +538,8 @@ pub enum PlaybackChange {
     Volume { user_id: String, gain: f32 },
     ShareAudioHeard { user_id: String, heard: bool },
     ShareVolume { user_id: String, gain: f32 },
+    /// How much of each remote camera is needed.
+    CameraViews(Vec<(ParticipantId, CameraView)>),
 }
 
 /// Records what is written, as (track, byte count).
@@ -842,6 +845,10 @@ impl MediaSession for FakeMediaSession {
             user_id: user_id.to_owned(),
             gain,
         });
+    }
+
+    fn set_camera_views(&self, views: Vec<(ParticipantId, CameraView)>) {
+        lock(&self.playback).push(PlaybackChange::CameraViews(views));
     }
 
     fn media_writer(&self) -> Option<Arc<dyn MediaWriter>> {

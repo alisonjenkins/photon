@@ -16,6 +16,7 @@ use matrix_sdk::{Client, ThreadingSupport};
 
 mod attachment;
 pub mod auth;
+mod call_alerts;
 mod call_members;
 mod create_room;
 mod diff;
@@ -27,6 +28,7 @@ mod http;
 mod invites;
 mod key_backfill;
 mod legacy_keys;
+mod markdown;
 mod media;
 mod mention_names;
 mod mentions;
@@ -41,12 +43,16 @@ mod session_watch;
 mod timeline;
 mod to_device;
 mod typing;
+mod unsent;
 pub mod verification;
 
 pub use attachment::{content_type, is_image};
 pub use auth::{
     CarriedOver, OAuthSignInRequest, PasswordCredentials, carry_over_room_keys,
     retire_ended_session, sign_in_with_oauth, sign_in_with_password, sign_out,
+};
+pub use call_alerts::{
+    CallAlert, CallAlerts, CallNotification, DeclineCallError, decline_call,
 };
 pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
@@ -93,6 +99,7 @@ pub use timeline::{
 };
 pub use to_device::{CallKeyFeed, CallKeyInbox, ClientToDevice, FeedGuard};
 pub use typing::TypingWatch;
+pub use unsent::SendFailure;
 pub use verification::{
     IncomingRequests, StateStream, VerificationHandle, VerificationState, direct_target,
 };

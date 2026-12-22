@@ -150,6 +150,40 @@ impl MessagesPort for FakePort {
         })
     }
 
+    fn retry_send(
+        &self,
+        room_id: String,
+        transaction_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Sending a message again";
+        self.log_request("retry_send");
+        let port = self.clone();
+        Box::pin(async move {
+            port.client
+                .retry_send(&room_id, &transaction_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            port.report_again(&room_id, OPERATION).await
+        })
+    }
+
+    fn delete_unsent(
+        &self,
+        room_id: String,
+        transaction_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Deleting an unsent message";
+        self.log_request("delete_unsent");
+        let port = self.clone();
+        Box::pin(async move {
+            port.client
+                .delete_unsent(&room_id, &transaction_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            port.report_again(&room_id, OPERATION).await
+        })
+    }
+
     fn delete_message(
         &self,
         room_id: String,

@@ -20,6 +20,8 @@ use matrix_sdk::ruma::matrix_uri::MatrixId;
 use matrix_sdk::ruma::{MatrixToUri, MatrixUri, OwnedUserId, RoomId, UserId};
 
 use crate::SignedIn;
+use crate::markdown;
+use crate::markdown::Verbatim;
 
 /// One mention in a message: whom it means, and where it sits in the body, as a byte range.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,7 +110,8 @@ const ROOM_TEXT: &str = "@room";
 
 /// The content of a text message whose `body` mentions `mentions`.
 ///
-/// With no mentions it is plain text. Mentions whose user id is not valid, whose range does not
+/// Markdown in it is sent formatted ([`crate::markdown`]); with neither that nor mentions it is
+/// plain text. Mentions whose user id is not valid, whose range does not
 /// fit the body, or that overlap an earlier one stay plain text. A room mention sets
 /// `m.mentions.room` and stays plain text in the HTML: it has no link to make.
 #[must_use]
@@ -121,11 +124,12 @@ pub fn mention_content(body: &str, mentions: &[Mention]) -> RoomMessageEventCont
             Valid::Room => None,
         })
         .collect();
-    let content = if user_ids.is_empty() {
-        RoomMessageEventContentWithoutRelation::text_plain(body)
-    } else {
-        RoomMessageEventContentWithoutRelation::text_html(body, mention_html(body, &valid))
-    };
+    let formatted = markdown::html(body, verbatim(body, &valid))
+        .or_else(|| (!user_ids.is_empty()).then(|| mention_html(body, &valid)));
+    let content = formatted.map_or_else(
+        || RoomMessageEventContentWithoutRelation::text_plain(body),
+        |html| RoomMessageEventContentWithoutRelation::text_html(body, html),
+    );
     let mut marked = Mentions::with_user_ids(user_ids);
     marked.room = valid.iter().any(|(_, target)| *target == Valid::Room);
     content.add_mentions(marked)
@@ -163,6 +167,32 @@ fn valid_mentions<'a>(body: &str, mentions: &'a [Mention]) -> Vec<(&'a Mention, 
     valid
 }
 
+/// The people in `mentions` as the links they become, kept out of the Markdown around them.
+fn verbatim(body: &str, mentions: &[(&Mention, Valid)]) -> Vec<Verbatim> {
+    mentions
+        .iter()
+        .filter_map(|(mention, target)| match target {
+            Valid::User(user_id) => {
+                let mut html = String::new();
+                let text = body.get(mention.start..mention.end).unwrap_or_default();
+                push_user_link(&mut html, user_id, text);
+                Some(Verbatim {
+                    start: mention.start,
+                    end: mention.end,
+                    html: Some(html),
+                })
+            }
+            Valid::Room => None,
+        })
+        .collect()
+}
+
+fn push_user_link(html: &mut String, user_id: &UserId, text: &str) {
+    let _ = write!(html, "<a href=\"{}\">", user_id.matrix_to_uri());
+    push_escaped(html, text);
+    html.push_str("</a>");
+}
+
 /// The HTML body: the text escaped, line breaks as `<br>`, each person a `matrix.to` link.
 fn mention_html(body: &str, mentions: &[(&Mention, Valid)]) -> String {
     let mut html = String::with_capacity(body.len().saturating_mul(2));
@@ -171,11 +201,7 @@ fn mention_html(body: &str, mentions: &[(&Mention, Valid)]) -> String {
         push_escaped(&mut html, body.get(at..mention.start).unwrap_or_default());
         let text = body.get(mention.start..mention.end).unwrap_or_default();
         match target {
-            Valid::User(user_id) => {
-                let _ = write!(html, "<a href=\"{}\">", user_id.matrix_to_uri());
-                push_escaped(&mut html, text);
-                html.push_str("</a>");
-            }
+            Valid::User(user_id) => push_user_link(&mut html, user_id, text),
             Valid::Room => push_escaped(&mut html, text),
         }
         at = mention.end;

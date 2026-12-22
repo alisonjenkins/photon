@@ -192,6 +192,10 @@ pub trait SettingsApi: Sized {
     /// be kept; in that last case it still shows until the next start.
     fn edit_setting(&self, page: &str, row: &str, edit: Edit) -> Result<(), SettingsEditError>;
 
+    /// The settings are about to be on screen: look up again what changes outside Photon, such
+    /// as the speakers plugged in. The pages are republished once that is known.
+    fn settings_opened(&self);
+
     /// The calls page's choices a GUI applies itself: the speaking look its tiles draw and
     /// whether it decodes camera video on the GPU.
     fn call_prefs(&self) -> &Observable<crate::calls::CallPrefs>;

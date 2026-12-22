@@ -6,6 +6,8 @@
 )]
 
 use super::*;
+use photon_client::CallAlert;
+use photon_platform::BoxFuture;
 
 /// What a call needs from the account.
 /// Part of [`ClientPort`].
@@ -21,11 +23,42 @@ pub trait CallsPort {
             operation: "Calling",
         })
     }
+
+    /// The next thing someone else did to a call in one of this account's rooms: started it, or
+    /// declined it. `None` when nothing waits. Never blocks.
+    fn poll_call_alert(&self) -> Option<CallAlert> {
+        None
+    }
+
+    /// Tell `room_id` that this account declines the call `notification_id` rang for.
+    fn decline_call(
+        &self,
+        _room_id: String,
+        _notification_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Declining a call",
+            })
+        })
+    }
 }
 
 impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
     fn call_account(&self) -> Result<CallAccount, ClientPortError> {
         (**self).call_account()
+    }
+
+    fn poll_call_alert(&self) -> Option<CallAlert> {
+        (**self).poll_call_alert()
+    }
+
+    fn decline_call(
+        &self,
+        room_id: String,
+        notification_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).decline_call(room_id, notification_id)
     }
 }
 

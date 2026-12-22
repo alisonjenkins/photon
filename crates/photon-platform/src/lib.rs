@@ -25,6 +25,7 @@ pub mod screen;
 pub mod secret;
 pub mod share_audio;
 pub mod sound;
+pub mod speakers;
 pub mod traced;
 pub mod ui_wake;
 pub mod upstream;
@@ -65,6 +66,7 @@ pub use share_audio::{
     AudioScope, ShareAudioBackend, ShareAudioCaps, ShareAudioError, StreamActivity,
 };
 pub use sound::{SoundClip, SoundError, SoundOutput};
+pub use speakers::{SpeakerOutput, SpeakersFound};
 pub use traced::Traced;
 pub use upstream::{NoUpstreamProbe, ProbeError, UpstreamFound, UpstreamProbe, UpstreamProcessor};
 pub use voice::{

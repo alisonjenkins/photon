@@ -11,6 +11,7 @@
 //! here opens the sound output or the notification service: each starts on first use. The
 //! OBS page reads its stream key at once, so the call bar can show where OBS should stream.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use photon_platform::BoxAny;
@@ -21,6 +22,8 @@ use photon_core::call::presence_feed::ClientPresence;
 use photon_core::client_port::RealPort;
 use photon_core::runtime::Executor;
 use photon_core::session_meta::SessionMetaFile;
+use photon_core::settings::FsStorage;
+use photon_core::settings::SettingsService;
 use photon_native::obs::Obs;
 use photon_native::wire::{Options, WireError, Wired};
 
@@ -69,10 +72,11 @@ pub fn open(executor: &Executor) -> Result<RealAccount, WireError> {
     let alerts = Alerts::default();
     let wired = photon_native::wire::wire(options(&alerts, None))?;
     let obs_secrets = Some(Arc::clone(&wired.secrets));
-    Ok(assemble(wired, alerts, executor, obs_secrets))
+    let kept = photon_core::paths::default_settings_dir();
+    Ok(assemble(wired, alerts, executor, obs_secrets, kept))
 }
 
-/// [`open`] over a private store and session file, with the encrypted secrets file under
+/// [`open`] over a private store and session file, keeping settings in `kept`, with the encrypted secrets file under
 /// `passphrase` instead of the keyring, so a test touches nothing of the user's.
 ///
 /// The OBS page keeps its stream key in `obs_secrets`; with none it never reads or makes one,
@@ -82,15 +86,16 @@ pub fn open(executor: &Executor) -> Result<RealAccount, WireError> {
 /// [`WireError::Store`] when another Photon has the store.
 pub fn open_at(
     passphrase: String,
-    store: std::path::PathBuf,
+    store: PathBuf,
     session_file: Option<SessionMetaFile>,
+    kept: Option<PathBuf>,
     obs_secrets: Option<Arc<dyn SecretStore>>,
     executor: &Executor,
 ) -> Result<RealAccount, WireError> {
     let alerts = Alerts::default();
     let wired =
         photon_native::wire::wire_at(options(&alerts, Some(passphrase)), store, session_file)?;
-    Ok(assemble(wired, alerts, executor, obs_secrets))
+    Ok(assemble(wired, alerts, executor, obs_secrets, kept))
 }
 
 fn options(alerts: &Alerts, secret_passphrase: Option<String>) -> Options {
@@ -106,6 +111,7 @@ fn assemble(
     alerts: Alerts,
     executor: &Executor,
     obs_secrets: Option<Arc<dyn SecretStore>>,
+    kept: Option<PathBuf>,
 ) -> RealAccount {
     let Wired {
         port,
@@ -118,6 +124,17 @@ fn assemble(
     let alerts = alerts.with_back_ends(Some(notifier), Some(sounds));
     let presence = ClientPresence::new(Arc::new(port.clone()));
     let (core, signed_out) = Core::new(port);
+    // The settings and recent emoji hold between starts, in the files Photon always kept.
+    let recent_emoji = kept.as_ref().map(|dir| dir.join("recent_emoji.json"));
+    let core = core.with_settings(SettingsService::new(
+        Arc::new(FsStorage),
+        kept,
+        photon_core::request_ui_wake,
+    ));
+    let core = match recent_emoji {
+        Some(file) => core.with_recent_emoji_file(file),
+        None => core,
+    };
     // Save and Open put files in Downloads and open them with the desktop's app.
     core.use_downloads(
         photon_native::files::downloads_dir(),
@@ -127,6 +144,8 @@ fn assemble(
     // The OBS page reads or makes its stream key now; a call opens what the page chose.
     let obs = Obs::new(Arc::clone(core.obs()), obs_secrets);
     obs.start(Some(executor.spawner()));
+    core.speakers()
+        .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
     let calls = calls.with_stream_provider(obs.provider());
     let spawner = executor.spawner();
     core.calls()

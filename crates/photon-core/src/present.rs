@@ -8,13 +8,14 @@ use std::sync::Arc;
 use photon_client::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, Mention, MentionTarget, NameChange, Reaction, ReplyQuote, RoomChange,
-    SendState, Sender, TimelineItem,
+    SendFailure, SendState, Sender, TimelineItem,
 };
 use photon_api::capabilities::{CanEdit, CanRedact};
-use photon_api::{EventId, UserId};
+use photon_api::{EventId, UnsentId, UserId};
 use photon_api::drafts::{self, MentionSpan};
 use photon_api::timeline::{
-    Attachment, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow,
+    Attachment, NotSentReason, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink,
+    TimelineRow, Unsent,
 };
 
 /// How many replies a thread has, in words.
@@ -347,11 +348,31 @@ fn thread_link(event: &EventItem) -> Option<ThreadLink> {
     })
 }
 
-const fn status(event: &EventItem) -> Option<SendStatus> {
-    match event.send_state {
-        Some(SendState::Sending) => Some(SendStatus::Sending),
-        Some(SendState::Failed { .. }) => Some(SendStatus::NotSent),
-        Some(SendState::Sent) | None => None,
+fn status(event: &EventItem) -> Option<SendStatus> {
+    match (event.send_state.as_ref()?, &event.event_ref) {
+        (SendState::Sending, _) => Some(SendStatus::Sending),
+        (SendState::Failed { reason }, EventRef::LocalEcho { transaction_id }) => {
+            Some(SendStatus::NotSent(Unsent {
+                message: UnsentId::new(transaction_id.as_str()),
+                reason: not_sent_reason(*reason),
+            }))
+        }
+        // The server has an event with an id, so it was sent whatever its last state said.
+        (SendState::Failed { .. }, EventRef::Remote { .. }) | (SendState::Sent, _) => None,
+    }
+}
+
+const fn not_sent_reason(failure: SendFailure) -> NotSentReason {
+    match failure {
+        SendFailure::Unreachable => NotSentReason::Unreachable,
+        SendFailure::SignInExpired => NotSentReason::SignInExpired,
+        SendFailure::Refused => NotSentReason::Refused,
+        SendFailure::TooLarge => NotSentReason::TooLarge,
+        SendFailure::UnverifiedDevices => NotSentReason::UnverifiedDevices,
+        SendFailure::IdentityChanged => NotSentReason::IdentityChanged,
+        SendFailure::VerifyThisDevice => NotSentReason::VerifyThisDevice,
+        SendFailure::FileMissing => NotSentReason::FileMissing,
+        SendFailure::Other => NotSentReason::Other,
     }
 }
 

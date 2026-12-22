@@ -3,6 +3,7 @@
 //! Signs in to the in-memory homeserver, which holds the same rooms, messages and people as
 //! Bevy's `preview_chat`, and opens General. `PREVIEW_MANY_ROOMS=1` adds more rooms than the
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
+//! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
 //!
@@ -16,7 +17,7 @@ use photon_api::RoomId;
 use photon_client::fake::FakeClient;
 use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, QuotedEvent, Reaction,
-    ReplyQuote, RoomMember, RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
+    ReplyQuote, RoomMember, RoomSummary, SendFailure, SendState, Sender, TimelineItem, UnreadCounts,
 };
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakePort};
@@ -233,9 +234,22 @@ fn conversation() -> Vec<TimelineItem> {
         .into_iter()
         .zip(20_u64..)
         .map(|((from, body), index)| in_thread(message(index, from, body)));
+    let unsent = std::env::var_os("PREVIEW_UNSENT").map(|_| {
+        let mut item = message(30, "Ada", "Here is the recording.");
+        if let ItemBody::Event(event) = &mut item.body {
+            event.event_ref = EventRef::LocalEcho {
+                transaction_id: "unsent".to_owned(),
+            };
+            event.send_state = Some(SendState::Failed {
+                reason: SendFailure::TooLarge,
+            });
+        }
+        item
+    });
     std::iter::once(day)
         .chain(messages)
         .chain(replies)
+        .chain(unsent)
         .collect()
 }
 
@@ -396,7 +410,10 @@ fn camera_call(calls: &Arc<CallShared>, rate: u32) -> std::io::Result<()> {
                 let cameras = calls.detail().1.tiles;
                 let cameras = cameras.iter().filter(|tile| tile.kind == TrackKind::Camera);
                 for (_, tile) in cameras.enumerate().filter(|(index, _)| index % 2 == at % 2) {
-                    tile.slot.put(picture.clone());
+                    // A camera nobody sees is paused, and sends nothing until it is seen.
+                    if tile.slot.is_watched() {
+                        tile.slot.put(picture.clone());
+                    }
                 }
                 std::thread::sleep(half);
             }

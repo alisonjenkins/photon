@@ -58,7 +58,7 @@ const fn fixed_clock() -> u64 {
 
 /// Runs each call task on one runtime that outlives the test's own, since a join waits on its
 /// task while the shell's tasks run on another.
-fn call_spawn() -> CallSpawn {
+pub fn call_spawn() -> CallSpawn {
     static CALLS: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     let handle = CALLS
         .get_or_init(|| tokio::runtime::Runtime::new().expect("a tokio runtime"))

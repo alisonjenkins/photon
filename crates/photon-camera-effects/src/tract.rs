@@ -64,6 +64,28 @@ impl TractSegmenter {
     }
 }
 
+/// Clears the upper halves of the CPU's vector registers, which tract's AVX kernels leave
+/// full (tract-linalg 0.23.12 has no `vzeroupper`).
+///
+/// Until something clears them, every SSE instruction this thread runs waits on the
+/// registers' old contents, and that is what the rest of Photon is compiled to. On a
+/// Ryzen it made the compositor two to three times slower for every picture after a run of
+/// the model.
+#[cfg(target_arch = "x86_64")]
+fn leave_avx() {
+    fearless_simd::kernel!(
+        fn clear(_avx: Avx2) {
+            core::arch::x86_64::_mm256_zeroupper();
+        }
+    );
+    if let Some(avx) = fearless_simd::Level::new().as_avx2() {
+        clear(avx);
+    }
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+const fn leave_avx() {}
+
 fn size(pixels: u32) -> usize {
     usize::try_from(pixels).unwrap_or(0)
 }
@@ -73,7 +95,9 @@ impl Segmenter for TractSegmenter {
         let (width, height) = (size(INPUT_WIDTH), size(INPUT_HEIGHT));
         let input = Tensor::from_shape(&[1, 3, height, width], &rgb_planes(frame, width, height))
             .map_err(failed)?;
-        let outputs: TVec<_> = self.plan.run(tvec!(input.into())).map_err(failed)?;
+        let outputs = self.plan.run(tvec!(input.into()));
+        leave_avx();
+        let outputs: TVec<_> = outputs.map_err(failed)?;
         let alpha = outputs
             .first()
             .ok_or_else(|| failed("the model gave no output"))?

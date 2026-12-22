@@ -139,6 +139,36 @@ impl MessagesPort for RealPort {
         })
     }
 
+    fn retry_send(
+        &self,
+        room_id: String,
+        transaction_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            sender
+                .retry_send(&transaction_id)
+                .await
+                .map_err(|error| map_timeline("Sending a message again", &room_id, &error))
+        })
+    }
+
+    fn delete_unsent(
+        &self,
+        room_id: String,
+        transaction_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let sender = live_sender(inner.live().as_ref(), &room_id, None)?;
+            sender
+                .delete_unsent(&transaction_id)
+                .await
+                .map_err(|error| map_timeline("Deleting an unsent message", &room_id, &error))
+        })
+    }
+
     fn delete_message(
         &self,
         room_id: String,

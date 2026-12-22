@@ -9,8 +9,8 @@ use futures_util::future::{AbortHandle, Either, abortable, select};
 use photon_matrixrtc::sfu_plan::{HomeSfu, Route, SfuKey, SfuPlan};
 use photon_platform::MaybeSend;
 use photon_platform::call_media::{
-    CallMediaBackend, CallState, ConnectError, FrameKey, MediaSession, ParticipantId, SfuAddress,
-    TrackId,
+    CallMediaBackend, CallState, CameraView, ConnectError, FrameKey, MediaSession, ParticipantId,
+    SfuAddress, TrackId,
 };
 use tracing::Instrument as _;
 
@@ -117,6 +117,7 @@ struct State {
     volumes: HashMap<String, f32>,
     share_volumes: HashMap<String, f32>,
     shares_heard: HashMap<String, bool>,
+    camera_views: Vec<(ParticipantId, CameraView)>,
 }
 
 impl State {
@@ -171,6 +172,9 @@ impl State {
         for (user_id, heard) in &self.shares_heard {
             up.session.set_share_audio_heard(user_id, *heard);
         }
+        if !self.camera_views.is_empty() {
+            up.session.set_camera_views(self.camera_views.clone());
+        }
     }
 }
 
@@ -205,6 +209,7 @@ impl Links {
                 volumes: HashMap::new(),
                 share_volumes: HashMap::new(),
                 shares_heard: HashMap::new(),
+                camera_views: Vec::new(),
             }),
         })
     }
@@ -448,6 +453,14 @@ impl Links {
         state.shares_heard.insert(user_id.to_owned(), heard);
         for up in state.sessions() {
             up.session.set_share_audio_heard(user_id, heard);
+        }
+    }
+
+    pub(super) fn set_camera_views(&self, views: Vec<(ParticipantId, CameraView)>) {
+        let mut state = self.lock();
+        state.camera_views = views;
+        for up in state.sessions() {
+            up.session.set_camera_views(state.camera_views.clone());
         }
     }
 }
