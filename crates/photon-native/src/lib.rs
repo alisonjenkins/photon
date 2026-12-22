@@ -37,6 +37,7 @@ pub mod screen;
 pub mod secrets;
 pub mod share;
 pub mod sounds;
+#[cfg(target_os = "linux")]
 pub mod speakers;
 pub mod stream_share;
 #[cfg(target_os = "linux")]

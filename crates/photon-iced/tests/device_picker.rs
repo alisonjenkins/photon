@@ -113,7 +113,7 @@ impl SpeakerOutput for FakeSpeakers {
     }
 
     fn choose(&self, speaker: Option<&str>) {
-        self.chosen.lock().unwrap().push(speaker.map(str::to_owned));
+        self.chosen.lock().expect("lock").push(speaker.map(str::to_owned));
     }
 }
 
@@ -129,7 +129,7 @@ fn a_speaker_is_picked_in_a_call_and_ticked() {
     click(&mut shell, "USB headset");
     send(&mut shell, Message::CoreChanged);
     assert!(shows(&shell, "✓ USB headset"));
-    assert_eq!(*speakers.chosen.lock().unwrap(), [None, Some("usb".to_owned())]);
+    assert_eq!(*speakers.chosen.lock().expect("lock"), [None, Some("usb".to_owned())]);
 }
 
 #[test]
