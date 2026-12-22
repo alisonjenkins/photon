@@ -470,7 +470,7 @@ async fn a_known_sender_profile_gives_the_display_name() {
 }
 
 #[tokio::test]
-async fn a_received_mention_reaches_the_timeline_as_spans_of_the_body() {
+async fn a_received_mention_reaches_the_timeline_as_spans_of_the_body_beside_its_html() {
     let server = MatrixMockServer::new().await;
     let client = server.client_builder().build().await;
     let room_id = room_id!("!room:example.org");
@@ -502,14 +502,19 @@ async fn a_received_mention_reaches_the_timeline_as_spans_of_the_body() {
         apply_diffs(&mut items, next_batch(&mut handle.updates).await).expect("fits");
         spans = items.iter().find_map(|item| match &item.body {
             ItemBody::Event(event) if matches!(event.content, ItemContent::Text { .. }) => {
-                Some(event.mentions.clone())
+                Some((event.mentions.clone(), event.formatted.clone()))
             }
             _ => None,
         });
     }
 
+    let (spans, html) = spans.expect("the message arrived");
+    assert!(
+        html.is_some_and(|html| html.contains("matrix.to/#/@bob:example.org")),
+        "the formatted body is lost"
+    );
     assert_eq!(
-        spans.expect("the message arrived"),
+        spans,
         [
             Mention {
                 target: MentionTarget::User("@bob:example.org".to_owned()),

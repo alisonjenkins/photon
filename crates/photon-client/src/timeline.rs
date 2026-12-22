@@ -13,8 +13,10 @@ use matrix_sdk::room::edit::EditedContent;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::member::Change;
-use matrix_sdk::ruma::events::room::message::{FormattedBody, MessageType, RoomMessageEventContent};
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
+use matrix_sdk::ruma::events::room::message::{
+    FormattedBody, MessageFormat, MessageType, RoomMessageEventContent,
+};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, RoomId, UserId};
 use matrix_sdk_base::crypto::types::events::UtdCause;
@@ -72,6 +74,9 @@ pub struct EventItem {
     /// The mentions to draw in the body of a text, notice or emote: each person its formatted
     /// body links, and `@room` when it notifies the room. Byte ranges of the body, sorted.
     pub mentions: Vec<Mention>,
+    /// The HTML of a text, notice or emote, exactly as its sender wrote it; `None` when it has
+    /// only the plain body. Not safe to show: `photon_core::formatted` reads it.
+    pub formatted: Option<String>,
 }
 
 /// Everyone who reacted to an event with one key, such as "👍".
@@ -756,7 +761,19 @@ fn map_event_item(item: &EventTimelineItem, own_user_id: &UserId) -> EventItem {
         edited,
         highlighted: item.is_highlighted(),
         mentions: message_mentions(item.content()),
+        formatted: message_html(item.content()),
     }
+}
+
+/// The HTML of a text, notice or emote: see [`EventItem::formatted`].
+fn message_html(content: &TimelineItemContent) -> Option<String> {
+    let formatted = match content.as_message()?.msgtype() {
+        MessageType::Text(text) => text.formatted.as_ref(),
+        MessageType::Notice(notice) => notice.formatted.as_ref(),
+        MessageType::Emote(emote) => emote.formatted.as_ref(),
+        _ => None,
+    }?;
+    (formatted.format == MessageFormat::Html).then(|| formatted.body.clone())
 }
 
 /// The mentions to draw in a text, notice or emote: see [`EventItem::mentions`].

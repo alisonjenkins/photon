@@ -312,6 +312,8 @@ impl GuiHarness for Iced {
             | UserAction::Reply
             | UserAction::Edit
             | UserAction::Delete
+            | UserAction::CopyCode
+            | UserAction::RevealSpoiler
             | UserAction::React
             | UserAction::OpenThread
             | UserAction::AttachFile

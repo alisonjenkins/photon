@@ -19,6 +19,7 @@ pub mod encryption;
 pub mod events;
 pub mod focusable_button;
 pub mod focusable_controls;
+pub mod formatted;
 pub mod frontend;
 pub mod gpu;
 pub mod icons;

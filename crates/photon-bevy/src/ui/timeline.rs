@@ -297,6 +297,17 @@ impl RowParts for Mirror<'_> {
         links.clone_into(&mut self.row.links);
     }
 
+    /// The VR GUI shows a formatted message as its plain text; the desktop client draws it.
+    fn formatted(
+        &mut self,
+        _formatted: &photon_api::formatted::FormattedBody,
+        body: &str,
+        links: &[photon_api::links::LinkSpan],
+        mentions_me: bool,
+    ) {
+        self.body(body, &[], links, mentions_me);
+    }
+
     fn attachment(&mut self, attachment: &core::Attachment) {
         let media = match self.event.map(|event| &event.content) {
             Some(ItemContent::Image { media, .. } | ItemContent::File { media, .. }) => {

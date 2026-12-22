@@ -208,6 +208,8 @@ const METHODS: &[(&str, &str, By)] = &[
 
 /// Actions a GUI answers with no call to the core.
 const GUI_ONLY: &[(UserAction, &str)] = &[
+    (CopyCode, "the code is in the row; the GUI has the clipboard"),
+    (RevealSpoiler, "each GUI keeps what its user has opened"),
     (SaveDiagnostics, "photon-native keeps and writes the lines"),
     (ShowShortcuts, "the GUI opens the card the keymap describes"),
     (ToggleRoomList, "each GUI lays out its own panels"),

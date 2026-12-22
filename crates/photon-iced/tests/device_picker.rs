@@ -12,7 +12,7 @@ use photon_iced::shell::{Message, Shell};
 use photon_iced::settings::SettingsMsg;
 use photon_platform::speakers::{SpeakerOutput, SpeakersFound};
 use photon_types::{MediaDevice, MediaDeviceKind};
-use support::{click, client, room, send, shell_with_port, shows};
+use support::{click, client, room, send, settle_shows, shell_with_port, shows};
 
 const GENERAL: &str = "!general:example.org";
 
@@ -22,7 +22,7 @@ fn in_a_call() -> (Shell<photon_core::FakeCore>, FakePort) {
     support::sign_in(&mut shell);
     click(&mut shell, "General");
     click(&mut shell, "Join call");
-    send(&mut shell, Message::CoreChanged);
+    settle_shows(&mut shell, "Devices");
     (shell, port)
 }
 
@@ -40,14 +40,9 @@ fn no_picker_is_offered_outside_a_call() {
 fn opening_the_picker_lists_every_device_and_marks_the_default() {
     let (mut shell, port) = in_a_call();
     click(&mut shell, "Devices");
-    send(&mut shell, Message::CoreChanged);
 
     for device in FAKE_MICROPHONES.iter().chain(FAKE_CAMERAS.iter()) {
-        assert!(
-            shows(&shell, &device.label),
-            "{} is not listed",
-            device.label
-        );
+        settle_shows(&mut shell, &device.label);
     }
     assert!(shows(&shell, "✓ System default"));
     assert!(port.call_commands().contains(&FakeCallCommand::ListDevices));
@@ -59,16 +54,14 @@ fn choosing_a_device_asks_the_core_and_moves_the_mark() {
     let [webcam, _] = &*FAKE_CAMERAS;
     let (mut shell, port) = in_a_call();
     click(&mut shell, "Devices");
-    send(&mut shell, Message::CoreChanged);
+    settle_shows(&mut shell, &desk_mic.label);
 
     click(&mut shell, &desk_mic.label);
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, &format!("✓ {}", desk_mic.label)));
+    settle_shows(&mut shell, &format!("✓ {}", desk_mic.label));
     assert!(!shows(&shell, &format!("✓ {}", headset.label)));
 
     click(&mut shell, &webcam.label);
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, &format!("✓ {}", webcam.label)));
+    settle_shows(&mut shell, &format!("✓ {}", webcam.label));
     assert!(
         port.call_commands()
             .contains(&FakeCallCommand::ChooseMicrophone(Some(
@@ -126,11 +119,10 @@ fn a_speaker_is_picked_in_a_call_and_ticked() {
     let output: Arc<dyn SpeakerOutput> = speakers.clone();
     shell.core().speakers().use_output(output);
     click(&mut shell, "Devices");
-    send(&mut shell, Message::CoreChanged);
+    settle_shows(&mut shell, "USB headset");
 
     click(&mut shell, "USB headset");
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, "✓ USB headset"));
+    settle_shows(&mut shell, "✓ USB headset");
     assert_eq!(*speakers.chosen.lock().expect("lock"), [None, Some("usb".to_owned())]);
 }
 
