@@ -317,6 +317,9 @@ service runs iced, and the Bevy GUI stops building its desktop-only views (they 
   -> A (Alison, 2026-12-18): only at full parity. Dogfood parity (Stories 1 to 3) is a
   checkpoint, not the switch: `photon-dev-hot` keeps running Bevy until every parity matrix
   row is done or declined with a real reason.
+  -> Changed (Alison, 2026-12-22): switch now, and build new features in iced only. iced
+  declines no action and passed the dogfood check (T058). Bevy becomes the VR GUI; its flat
+  views stay until the hosted browser copy, which still runs them, moves to iced (T075).
 
 ### Decided in this spec (reversible)
 
