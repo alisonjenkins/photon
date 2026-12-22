@@ -733,6 +733,7 @@ impl FakeCallHarness {
                 }),
                 hold: None,
             },
+            keep_alive: Box::pin(std::future::pending()),
         };
         Box::pin(run_call(parts, room_id, requests, status))
     }

@@ -21,6 +21,7 @@
 //! Decided overnight, review: a reconnect attempt runs inside one call of the loop, so a leave
 //! pressed during an attempt takes effect when the attempt ends (the connect has its own timeout).
 
+use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -71,6 +72,9 @@ pub struct CallParts<M, G, S, A, C, X, P, T> {
     pub participants: P,
     /// The frame key exchange with the other participants (contract section 4).
     pub keys: KeyExchange<T>,
+    /// Runs beside the call and is dropped with it: the leave the homeserver holds for this
+    /// device ([`HttpMembership::keep_alive`](super::session::HttpMembership::keep_alive)).
+    pub keep_alive: BoxFuture<'static, ()>,
 }
 
 /// Builds and runs the task of one call. Object safe, so the app picks the implementation once.
@@ -87,9 +91,31 @@ pub trait CallBuilder: Send + Sync + 'static {
 
 /// Runs a call: join, start capture, subscribe to participants as they appear, apply controls
 /// until the call is left.
+pub async fn run_call<M, G, S, A, C, X, P, T>(
+    mut parts: CallParts<M, G, S, A, C, X, P, T>,
+    room_id: String,
+    requests: UnboundedReceiver<CallControlRequest>,
+    status: Arc<CallShared>,
+) where
+    M: CallMediaBackend,
+    G: SfuGrantProvider,
+    S: MembershipPort,
+    A: AudioDevices,
+    C: CameraBackend,
+    X: ShareControl<M, G, S>,
+    P: ParticipantsPort,
+    T: ToDevicePort + MaybeSend,
+{
+    let keep_alive = std::mem::replace(&mut parts.keep_alive, Box::pin(std::future::pending()));
+    let call = pin!(drive_call(parts, room_id, requests, status));
+    if let Either::Right(((), call)) = select(call, keep_alive).await {
+        call.await;
+    }
+}
+
 // One loop over what the connected call can hear; splitting it would only move the arms.
 #[allow(clippy::too_many_lines)]
-pub async fn run_call<M, G, S, A, C, X, P, T>(
+async fn drive_call<M, G, S, A, C, X, P, T>(
     parts: CallParts<M, G, S, A, C, X, P, T>,
     room_id: String,
     mut requests: UnboundedReceiver<CallControlRequest>,
@@ -109,6 +135,7 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
         mut controls,
         participants,
         keys,
+        keep_alive: _,
     } = parts;
     let own = keys.own.clone();
     let (incoming, mut keys) = keys.split();

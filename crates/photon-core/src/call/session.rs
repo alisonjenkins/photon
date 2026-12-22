@@ -21,6 +21,7 @@ use photon_types::CorrelationId;
 use thiserror::Error;
 use tracing::Instrument as _;
 
+use super::delayed_leave::HeldLeave;
 use super::remote::{RemotePlayback, gain_of};
 use crate::voice::VoiceControl;
 use super::state::{
@@ -111,6 +112,8 @@ pub struct HttpMembership<P> {
     pub expires_ms: u64,
     /// The join this sent last; start with the default.
     pub sent: SentJoin,
+    /// The leave the homeserver holds for this device; start with the default.
+    pub held: HeldLeave,
     /// The voice choices, whose music setting the join carries (spec 020).
     pub voice: Arc<VoiceControl>,
 }
@@ -154,6 +157,7 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
             expires_ms: self.expires_ms,
             music,
         });
+        self.held.join_sent();
         Ok(())
     }
 
@@ -209,6 +213,9 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
     }
 
     async fn send_leave(&self) -> Result<(), SendError> {
+        if self.send_held_leave().await {
+            return Ok(());
+        }
         membership_send::send_leave(
             &self.port,
             &self.homeserver,
