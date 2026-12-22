@@ -84,17 +84,48 @@ const fn codec_from_byte(byte: u8) -> Option<VideoCodec> {
 /// The call-encoding port over no codec. Clones share their counts.
 ///
 /// Encodes VP8 and H.264, as the native encoders do, and refuses an odd size, as they do.
-/// Never takes a JPEG straight to the encoder: [`CallVideoEncoder::encode_mjpeg`] always
-/// answers `None`, so the pipeline decodes first.
+/// Takes no JPEG straight to the encoder unless made by [`Self::with_gpu_jpeg`] or
+/// [`Self::with_unreadable_gpu_jpeg`]: [`CallVideoEncoder::encode_mjpeg`] answers `None`, so
+/// the pipeline decodes first.
 #[derive(Clone, Debug, Default)]
 pub struct FakeCallEncoders {
     decodes: Arc<AtomicU64>,
+    gpu_jpeg: GpuJpeg,
+}
+
+/// What the fake's encoders do with a camera JPEG.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum GpuJpeg {
+    #[default]
+    Absent,
+    /// Encodes it and gives its pixels back.
+    Works,
+    /// Encodes it and fails to give its pixels back.
+    Unreadable,
 }
 
 impl FakeCallEncoders {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Encoders on a GPU that takes a camera's JPEG as it is.
+    #[must_use]
+    pub fn with_gpu_jpeg() -> Self {
+        Self {
+            gpu_jpeg: GpuJpeg::Works,
+            ..Self::default()
+        }
+    }
+
+    /// As [`Self::with_gpu_jpeg`], but the decoded pixels can never be read back.
+    #[must_use]
+    pub fn with_unreadable_gpu_jpeg() -> Self {
+        Self {
+            gpu_jpeg: GpuJpeg::Unreadable,
+            ..Self::default()
+        }
     }
 
     /// How many JPEGs [`CallEncoders::decode_mjpeg`] has been asked to decode.
@@ -143,6 +174,8 @@ impl CallEncoders for FakeCallEncoders {
         Ok(Box::new(FakeVideoEncoder {
             config,
             keyframe_due: true,
+            gpu_jpeg: self.gpu_jpeg,
+            took_jpeg: false,
         }))
     }
 
@@ -206,6 +239,22 @@ impl CallEncoders for FakeCallEncoders {
 struct FakeVideoEncoder {
     config: CallVideoConfig,
     keyframe_due: bool,
+    gpu_jpeg: GpuJpeg,
+    /// Whether a JPEG has been encoded, so there is a picture to give back.
+    took_jpeg: bool,
+}
+
+impl FakeVideoEncoder {
+    /// The pixels of a JPEG the GPU decoded.
+    fn pixels(&self) -> Option<Result<I420Frame, EncoderError>> {
+        match self.gpu_jpeg {
+            GpuJpeg::Absent => None,
+            GpuJpeg::Works => flat(self.config.width, self.config.height).map(Ok),
+            GpuJpeg::Unreadable => Some(Err(EncoderError::Encode {
+                source: "the picture cannot be read back".into(),
+            })),
+        }
+    }
 }
 
 impl CallVideoEncoder for FakeVideoEncoder {
@@ -246,7 +295,20 @@ impl CallVideoEncoder for FakeVideoEncoder {
     }
 
     fn encode_mjpeg(&mut self, _jpeg: &[u8]) -> Option<Result<Vec<CallPacket>, EncoderError>> {
-        None
+        if self.gpu_jpeg == GpuJpeg::Absent {
+            return None;
+        }
+        self.took_jpeg = true;
+        let picture = flat(self.config.width, self.config.height)?;
+        Some(self.encode(&picture))
+    }
+
+    fn decode_mjpeg(&mut self, _jpeg: &[u8]) -> Option<Result<I420Frame, EncoderError>> {
+        self.pixels()
+    }
+
+    fn mjpeg_picture(&mut self) -> Option<Result<I420Frame, EncoderError>> {
+        self.took_jpeg.then(|| self.pixels()).flatten()
     }
 }
 

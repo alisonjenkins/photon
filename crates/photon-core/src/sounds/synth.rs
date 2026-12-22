@@ -1,11 +1,12 @@
 //! The sounds themselves, made from a few sine tones as the app starts.
 //!
 //! Synthesised rather than recorded, so there are no sound files to license or ship: each sound
-//! is a short list of [`Note`]s rendered into samples once, about 100 KB in all.
+//! is a short list of [`Note`]s rendered into samples once, about 600 KB in all.
 //!
 //! - Someone joins: two soft notes going up (G5 to C6).
 //! - Someone leaves: the same two going down (C6 to G5).
 //! - A mention: two brighter, bell-like notes (E6 then A6), so it stands out from call sounds.
+//! - Someone calls: three warm notes going up (C5, E5, G5), twice.
 
 use std::f32::consts::TAU;
 use std::sync::Arc;
@@ -44,6 +45,7 @@ pub const fn length(sound: Sound) -> f32 {
     match sound {
         Sound::CallJoin | Sound::CallLeave => 0.45,
         Sound::Mention => 0.6,
+        Sound::Ring => 1.6,
     }
 }
 
@@ -57,6 +59,8 @@ const fn note(freq: f32, start: f32, decay: f32, shimmer: f32) -> Note {
     }
 }
 
+const C5: f32 = 523.25;
+const E5: f32 = 659.26;
 const G5: f32 = 783.99;
 const C6: f32 = 1046.50;
 const E6: f32 = 1318.51;
@@ -68,10 +72,19 @@ pub const fn notes(sound: Sound) -> &'static [Note] {
     const JOIN: [Note; 2] = [note(G5, 0.0, 0.09, 0.0), note(C6, 0.09, 0.12, 0.0)];
     const LEAVE: [Note; 2] = [note(C6, 0.0, 0.09, 0.0), note(G5, 0.09, 0.12, 0.0)];
     const MENTION: [Note; 2] = [note(E6, 0.0, 0.08, 0.25), note(A6, 0.08, 0.16, 0.25)];
+    const RING: [Note; 6] = [
+        note(C5, 0.0, 0.16, 0.1),
+        note(E5, 0.14, 0.16, 0.1),
+        note(G5, 0.28, 0.22, 0.1),
+        note(C5, 0.7, 0.16, 0.1),
+        note(E5, 0.84, 0.16, 0.1),
+        note(G5, 0.98, 0.22, 0.1),
+    ];
     match sound {
         Sound::CallJoin => &JOIN,
         Sound::CallLeave => &LEAVE,
         Sound::Mention => &MENTION,
+        Sound::Ring => &RING,
     }
 }
 
@@ -144,8 +157,6 @@ pub fn clip(sound: Sound) -> SoundClip {
 mod tests {
     use super::*;
 
-    const ALL: [Sound; 3] = [Sound::CallJoin, Sound::CallLeave, Sound::Mention];
-
     /// The pitch of `samples`, from how often they cross zero.
     fn pitch(samples: &[f32]) -> f32 {
         let crossings = samples
@@ -197,11 +208,13 @@ mod tests {
 
     #[test]
     fn every_sound_is_short_peaks_at_the_limit_and_starts_and_ends_silent() {
-        for sound in ALL {
+        for sound in Sound::ALL {
             let clip = clip(sound);
             assert_eq!(clip.sample_rate, SAMPLE_RATE);
             let seconds = clip.duration().as_secs_f32();
-            assert!((0.2..=1.0).contains(&seconds), "{sound:?}: {seconds}");
+            // The ringtone repeats every few seconds, so it may last longer than a cue.
+            let longest = if sound == Sound::Ring { 2.0 } else { 1.0 };
+            assert!((0.2..=longest).contains(&seconds), "{sound:?}: {seconds}");
             let loudest = clip.samples.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
             assert!((loudest - PEAK).abs() < 1e-4, "{sound:?}: {loudest}");
             assert!(

@@ -1,0 +1,61 @@
+//! Being called (spec 021 T010).
+//!
+//! The core hears that someone started a call and shows it in [`RingingVm`] while it rings. A
+//! call stops ringing by itself: answered or declined here or on another device, given up by
+//! the caller, or out of time. The GUI shows a card for each, over whatever else is open.
+
+use std::sync::Arc;
+
+use crate::session::{BoxFuture, Session, SignedIn};
+use crate::{Observable, RoomId, UserId};
+
+/// What the caller says the call is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CallKind {
+    Voice,
+    Video,
+}
+
+impl CallKind {
+    /// The line under the caller's name.
+    #[must_use]
+    pub const fn incoming(self) -> &'static str {
+        match self {
+            Self::Voice => "Incoming voice call",
+            Self::Video => "Incoming video call",
+        }
+    }
+}
+
+/// A call that rings now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncomingCallVm {
+    /// The room the call is in. At most one call rings per room.
+    pub room: RoomId,
+    pub caller: UserId,
+    pub caller_name: Arc<str>,
+    /// The caller's picture, for [`MediaApi::picture`](crate::media::MediaApi::picture).
+    pub caller_avatar: Option<Arc<str>>,
+    pub kind: CallKind,
+}
+
+/// The calls that ring now, the newest first.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RingingVm {
+    pub calls: Arc<[IncomingCallVm]>,
+}
+
+/// What the core offers for being called.
+pub trait RingingApi: Sized {
+    fn ringing(&self) -> &Observable<RingingVm>;
+
+    /// Take in what the homeserver reported about calls since the last time. Never blocks.
+    ///
+    /// Returns a future when a call starts to ring and nothing rang before: the GUI runs it to
+    /// its end. It repeats the ringtone and stops each call as its time runs out.
+    fn poll_ringing(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>>;
+
+    /// Decline the call that rings in `room`. It stops at once here; the future tells the
+    /// caller and this account's other devices.
+    fn decline_call(&self, session: &Session<SignedIn>, room: &RoomId) -> BoxFuture<()>;
+}

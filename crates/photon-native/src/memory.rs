@@ -133,6 +133,9 @@ pub fn breakdown() -> Option<Breakdown> {
 
 /// Log this process's breakdown at info, in MiB, with `moment` saying when it was taken
 /// (such as "room list loaded" or "call ended").
+///
+/// `heap_in_use_mib` is what the program holds
+/// ([`crate::allocator::in_use_bytes`]); far below `heap_mib`, `malloc` is keeping freed memory.
 pub fn log_breakdown(moment: &str) {
     let Some(memory) = breakdown() else {
         tracing::debug!(moment, "resident memory not readable here");
@@ -145,6 +148,7 @@ pub fn log_breakdown(moment: &str) {
         gpu_mib = memory.gpu_kib / 1024,
         fonts_mib = memory.fonts_kib / 1024,
         heap_mib = memory.heap_kib / 1024,
+        heap_in_use_mib = crate::allocator::in_use_bytes().map(|bytes| bytes >> 20),
         libraries_mib = memory.libraries_kib / 1024,
         other_mib = memory.other_kib / 1024,
         "resident memory"

@@ -309,33 +309,57 @@ pub fn shared_sink_progress() -> SharedSink {
     shared_output().progress()
 }
 
+/// Play everything through `speaker` from now on, an id from
+/// [`crate::speakers::list_speakers`], or through the system default for `None`.
+///
+/// Returns at once and opens nothing by itself: an output that is open moves to the speaker,
+/// on the output's own thread, and every [`AudioSink`] of [`shared_sink`] follows. While the
+/// speaker cannot be opened the system default plays instead.
+pub fn choose_speaker(speaker: Option<String>) {
+    shared_output().choose(speaker);
+}
+
 fn shared_output() -> &'static SharedOutput {
     static SHARED: std::sync::OnceLock<SharedOutput> = std::sync::OnceLock::new();
-    SHARED.get_or_init(|| SharedOutput::new(DefaultDeviceOpener, MIN_UPTIME_TO_REBUILD))
+    SHARED.get_or_init(|| SharedOutput::new(SpeakerOpener, MIN_UPTIME_TO_REBUILD))
 }
 
 /// Opens an output stream. A trait so that a test can stand in for the device.
 trait OutputOpener: Send + 'static {
-    /// Open the output and start it playing.
+    /// Open `speaker`, or the system default for `None`, and start it playing.
     ///
     /// `on_lost` is to be called once the stream can no longer play (its device went away,
     /// the audio server restarted). Any thread may call it, any number of times.
-    fn open(&mut self, on_lost: LostCallback) -> Result<Box<dyn OpenOutput>, PlaybackError>;
+    fn open(
+        &mut self,
+        speaker: Option<&str>,
+        on_lost: LostCallback,
+    ) -> Result<Box<dyn OpenOutput>, PlaybackError>;
 }
 
-type LostCallback = Box<dyn Fn() + Send + Sync + 'static>;
+type LostCallback = Arc<dyn Fn() + Send + Sync + 'static>;
 
 /// An output that is open. Dropping it closes it.
 trait OpenOutput {
     fn stream_sink(&self) -> StreamSink;
 }
 
-/// The real opener: the default output device, through cpal.
-struct DefaultDeviceOpener;
+/// The real opener, through cpal.
+struct SpeakerOpener;
 
-impl OutputOpener for DefaultDeviceOpener {
-    fn open(&mut self, on_lost: LostCallback) -> Result<Box<dyn OpenOutput>, PlaybackError> {
-        let player = AudioPlayer::start_reporting_loss(on_lost)?;
+impl OutputOpener for SpeakerOpener {
+    fn open(
+        &mut self,
+        speaker: Option<&str>,
+        on_lost: LostCallback,
+    ) -> Result<Box<dyn OpenOutput>, PlaybackError> {
+        let player = match speaker {
+            Some(id) => {
+                let device = crate::speakers::find_speaker(id).ok_or(PlaybackError::NoDevice)?;
+                AudioPlayer::start_on(&device, on_lost)?
+            }
+            None => AudioPlayer::start_reporting_loss(on_lost)?,
+        };
         Ok(Box::new(player))
     }
 }
@@ -380,6 +404,8 @@ enum Phase {
 
 enum Command {
     Open,
+    /// Play through this speaker from now on, or the system default.
+    Choose(Option<String>),
     /// The stream of this generation reported that it cannot play any more.
     Lost(u64),
 }
@@ -423,6 +449,7 @@ impl SharedOutput {
                     opener,
                     lost,
                     min_uptime_to_rebuild,
+                    speaker: None,
                     generation: 0,
                     open: None,
                 };
@@ -432,6 +459,11 @@ impl SharedOutput {
             tracing::error!(%error, "could not start the audio output thread");
         }
         Self { state, commands }
+    }
+
+    fn choose(&self, speaker: Option<String>) {
+        // With the thread gone there is no output to move; opening it says so.
+        let _gone = self.commands.send(Command::Choose(speaker));
     }
 
     /// Ask for the output to be opened unless it is open or opening, and say where it is.
@@ -497,6 +529,8 @@ struct OutputOwner<O> {
     /// inbox open, so this thread lives as long as the process, like the output it owns.
     lost: mpsc::Sender<Command>,
     min_uptime_to_rebuild: Duration,
+    /// The speaker to open; `None` is the system default.
+    speaker: Option<String>,
     generation: u64,
     open: Option<(Instant, Box<dyn OpenOutput>)>,
 }
@@ -506,8 +540,17 @@ impl<O: OutputOpener> OutputOwner<O> {
         while let Ok(command) = inbox.recv() {
             match command {
                 Command::Open => self.open(),
+                Command::Choose(speaker) => self.choose(speaker),
                 Command::Lost(generation) => self.stream_lost(generation),
             }
+        }
+    }
+
+    fn choose(&mut self, speaker: Option<String>) {
+        self.speaker = speaker;
+        if self.open.is_some() {
+            self.state.set(Phase::Opening);
+            self.open();
         }
     }
 
@@ -517,11 +560,17 @@ impl<O: OutputOpener> OutputOwner<O> {
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let lost = self.lost.clone();
-        let on_lost = Box::new(move || {
+        let on_lost: LostCallback = Arc::new(move || {
             // The receiver is this thread's inbox; if it is gone, so is the output.
             let _gone = lost.send(Command::Lost(generation));
         });
-        match self.opener.open(on_lost) {
+        let chosen = self.speaker.as_deref();
+        let mut opened = self.opener.open(chosen, Arc::clone(&on_lost));
+        if let (Some(speaker), Err(error)) = (chosen, &opened) {
+            tracing::warn!(%error, speaker, "the chosen speaker did not open; using the default");
+            opened = self.opener.open(None, on_lost);
+        }
+        match opened {
             Ok(output) => {
                 self.state.set(Phase::Open(output.stream_sink()));
                 self.open = Some((Instant::now(), output));
@@ -634,17 +683,20 @@ impl AudioPlayer {
     /// Returns [`PlaybackError`] if no output device is available, the device
     /// config cannot be read, or the audio stream cannot be built/started.
     pub fn start() -> Result<Self, PlaybackError> {
-        Self::start_reporting_loss(Box::new(|| {}))
+        Self::start_reporting_loss(Arc::new(|| {}))
     }
 
     /// [`Self::start`], calling `on_lost` once if the stream reports an error it cannot
     /// play through. See [`stream_is_lost`].
     fn start_reporting_loss(on_lost: LostCallback) -> Result<Self, PlaybackError> {
-        let host = cpal::default_host();
-        let device = host
+        let device = crate::speakers::system_host()
             .default_output_device()
             .ok_or(PlaybackError::NoDevice)?;
+        Self::start_on(&device, on_lost)
+    }
 
+    /// [`Self::start_reporting_loss`] on `device`.
+    fn start_on(device: &cpal::Device, on_lost: LostCallback) -> Result<Self, PlaybackError> {
         // `default_output_config()` is not a query of the device's actual running rate --
         // cpal's own `cmp_default_heuristics` (used to synthesize a "default" when the
         // backend doesn't report one) explicitly biases toward 44100Hz ("CD quality") over
@@ -673,13 +725,13 @@ impl AudioPlayer {
 
         let sample_rate = config.sample_rate();
         let channels = config.channels();
-        let device_name = crate::device_enumeration::device_label(&device)
+        let device_name = crate::device_enumeration::device_label(device)
             .unwrap_or_else(|| "unknown".to_string());
 
         // Bounded channel to avoid unbounded buffering
         let (tx, rx) = mpsc::sync_channel::<PlayoutMessage>(32);
 
-        let stream = build_output_stream(&device, &config.into(), rx, on_lost)?;
+        let stream = build_output_stream(device, &config.into(), rx, on_lost)?;
         stream
             .play()
             .map_err(|e| PlaybackError::Stream(e.to_string()))?;
@@ -1535,6 +1587,7 @@ mod shared_output_tests {
     struct Opened {
         frames: mpsc::Receiver<PlayoutMessage>,
         lose: LostCallback,
+        speaker: Option<String>,
     }
 
     struct FakeOutput(StreamSink);
@@ -1553,7 +1606,11 @@ mod shared_output_tests {
     }
 
     impl OutputOpener for FakeOpener {
-        fn open(&mut self, on_lost: LostCallback) -> Result<Box<dyn OpenOutput>, PlaybackError> {
+        fn open(
+            &mut self,
+            speaker: Option<&str>,
+            on_lost: LostCallback,
+        ) -> Result<Box<dyn OpenOutput>, PlaybackError> {
             let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
             if !self.script.pop_front().unwrap_or(false) {
                 return Err(PlaybackError::NoDevice);
@@ -1563,6 +1620,7 @@ mod shared_output_tests {
                 .send(Opened {
                     frames,
                     lose: on_lost,
+                    speaker: speaker.map(str::to_owned),
                 })
                 .map_err(|_| PlaybackError::NoDevice)?;
             Ok(Box::new(FakeOutput(StreamSink {
@@ -1737,6 +1795,49 @@ mod shared_output_tests {
         );
         sink.play("alice", frame());
         assert_eq!(track_of(&second), "alice");
+    }
+
+    #[test]
+    fn choosing_a_speaker_moves_the_open_output_and_its_sinks_there() {
+        let rig = rig(&[true, true, true], SOON);
+        let sink = rig.output.sink().expect("opens");
+        assert_eq!(rig.next_opened().speaker, None);
+
+        rig.output.choose(Some("headset".to_owned()));
+        let headset = rig.next_opened();
+        assert_eq!(headset.speaker.as_deref(), Some("headset"));
+        rig.wait_until("open", |phase| matches!(phase, Phase::Open(_)));
+        sink.play("alice", frame());
+        assert_eq!(track_of(&headset), "alice");
+
+        rig.output.choose(None);
+        assert_eq!(rig.next_opened().speaker, None);
+    }
+
+    #[test]
+    fn choosing_a_speaker_opens_nothing_until_something_is_to_be_played() {
+        let rig = rig(&[true], SOON);
+        rig.output.choose(Some("headset".to_owned()));
+        assert!(matches!(rig.output.progress(), SharedSink::Opening));
+        assert_eq!(rig.attempts.load(Ordering::SeqCst), 0);
+
+        rig.output.sink().expect("opens");
+        assert_eq!(rig.next_opened().speaker.as_deref(), Some("headset"));
+    }
+
+    /// Unplugged, or held by another app: people are still heard.
+    #[test]
+    fn a_speaker_that_does_not_open_leaves_the_default_playing() {
+        let rig = rig(&[true, false, true], SOON);
+        let sink = rig.output.sink().expect("opens");
+        rig.next_opened();
+
+        rig.output.choose(Some("headset".to_owned()));
+        let default = rig.next_opened();
+        assert_eq!(default.speaker, None);
+        rig.wait_until("open", |phase| matches!(phase, Phase::Open(_)));
+        sink.play("alice", frame());
+        assert_eq!(track_of(&default), "alice");
     }
 
     /// Only errors that end the stream are a loss. cpal reports an underrun, a refused

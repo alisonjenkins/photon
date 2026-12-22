@@ -165,3 +165,30 @@ fn a_room_mention_beside_a_person_keeps_its_text_unlinked() {
         json!({ "user_ids": ["@bob:example.org"], "room": true })
     );
 }
+
+#[test]
+fn markdown_is_sent_formatted_with_the_plain_body_as_typed() {
+    let sent = content("**bold** and `code`", &[]);
+    assert_eq!(sent["body"], "**bold** and `code`");
+    assert_eq!(sent["format"], "org.matrix.custom.html");
+    assert_eq!(
+        sent["formatted_body"],
+        "<strong>bold</strong> and <code>code</code>"
+    );
+}
+
+#[test]
+fn a_mention_in_markdown_is_a_link_whatever_its_name() {
+    let body = "**hi al_ex_<b>**";
+    let sent = content(body, &[mention("@alex:example.org", body, "al_ex_<b>")]);
+    let html = sent["formatted_body"].as_str().unwrap();
+    assert!(
+        html.starts_with("<strong>hi <a href=\"https://matrix.to/#/")
+            && html.ends_with("\">al_ex_&lt;b&gt;</a></strong>"),
+        "{html}"
+    );
+    assert_eq!(
+        sent["m.mentions"],
+        json!({ "user_ids": ["@alex:example.org"] })
+    );
+}

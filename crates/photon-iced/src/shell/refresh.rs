@@ -15,6 +15,7 @@ use photon_api::frontend::EncryptionView;
 use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
 use photon_api::frontend::ProfileView;
+use photon_api::frontend::RingingView;
 use photon_api::frontend::RoomListView;
 use photon_api::frontend::ScreenShareView;
 use photon_api::frontend::SettingsView;
@@ -42,6 +43,7 @@ pub(super) struct Shown {
     my_presence: Seen,
     nav: Seen,
     profile: Seen,
+    ringing: Seen,
     /// How many rows the room list last had, so a change of count is logged once.
     room_rows: Seen<usize>,
     /// The room list's and the rooms view-model's versions.
@@ -100,11 +102,13 @@ impl<C: PhotonCore> Shell<C> {
         self.show_my_presence();
         self.show_nav();
         self.show_profile();
+        self.show_ringing();
         self.show_rooms();
         self.show_session();
         self.show_settings();
         self.show_sign_out();
         self.show_switcher();
+        self.show_tile_sights();
         self.show_timeline();
         self.show_vault();
         self.show_voice();
@@ -217,6 +221,15 @@ impl<C: PhotonCore> Shell<C> {
                 .profile()
                 .show_profile(card.snapshot().as_ref().as_ref());
             tracing::debug!(version, "showed profile card");
+        }
+    }
+
+    fn show_ringing(&mut self) {
+        let ringing = self.core.ringing();
+        let version = ringing.version();
+        if self.shown.ringing.moved(version) {
+            self.gui.ringing().show_ringing(&ringing.snapshot());
+            tracing::debug!(version, "showed ringing calls");
         }
     }
 

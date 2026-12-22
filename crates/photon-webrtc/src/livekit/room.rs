@@ -178,8 +178,10 @@ impl VideoSizeAnnouncer {
     }
 }
 
-/// Keeps the SFU sending a remote screen share only while it is watched, so a share nobody
-/// opened costs no bandwidth. Cloneable and independent of the room's own lock.
+/// Keeps the SFU from sending video nobody looks at, which costs bandwidth and decoding.
+///
+/// A remote screen share is sent only while it is watched, and a remote camera only while it is
+/// seen and no larger than its tile. Cloneable and independent of the room's own lock.
 #[derive(Clone)]
 pub struct ShareSubscriptions {
     signal_sender: SignalSender,
@@ -187,9 +189,9 @@ pub struct ShareSubscriptions {
 }
 
 impl ShareSubscriptions {
-    /// Send whatever subscription changes the router's watch state calls for.
+    /// Send whatever changes the router's watched shares and camera views call for.
     pub fn sync(&self) {
-        sync_share_subscriptions(&self.router, &self.signal_sender);
+        sync_subscriptions(&self.router, &self.signal_sender);
     }
 }
 
@@ -213,9 +215,9 @@ impl ShareSubscriptions {
     }
 }
 
-/// Tell the SFU which screen-share tracks to send. A failed send is logged; the signalling
+/// Tell the SFU which screen-share tracks to send, and how much of each camera. A failed send is logged; the signalling
 /// channel is then closed and the call is reconnecting or ending.
-fn sync_share_subscriptions(router: &RemoteVideoRouter, signal_sender: &SignalSender) {
+fn sync_subscriptions(router: &RemoteVideoRouter, signal_sender: &SignalSender) {
     for update in router.share_subscription_changes() {
         tracing::info!(
             subscribe = update.subscribe,
@@ -224,6 +226,18 @@ fn sync_share_subscriptions(router: &RemoteVideoRouter, signal_sender: &SignalSe
         );
         if let Err(error) = signal_sender.send(signal_request::Message::Subscription(update)) {
             tracing::warn!(%error, "sending a screen-share subscription change failed");
+        }
+    }
+    for settings in router.camera_setting_changes() {
+        tracing::info!(
+            tracks = ?settings.track_sids,
+            paused = settings.disabled,
+            width = settings.width,
+            height = settings.height,
+            "changing what is received of a camera"
+        );
+        if let Err(error) = signal_sender.send(signal_request::Message::TrackSetting(settings)) {
+            tracing::warn!(%error, "sending a camera's track settings failed");
         }
     }
 }
@@ -609,7 +623,7 @@ impl LiveKitRoom {
             participants.insert(p.sid.clone(), p.clone());
             video_router.note_participant(p);
         }
-        sync_share_subscriptions(&video_router, &signal_sender);
+        sync_subscriptions(&video_router, &signal_sender);
 
         // What we will tell the SFU about every track we publish. Decided here, before the
         // policy is moved into the transport, so the declaration and the behaviour cannot
@@ -1064,7 +1078,8 @@ impl LiveKitRoom {
             .await
     }
 
-    /// A handle that keeps unwatched remote screen shares unsubscribed.
+    /// A handle that keeps unwatched remote screen shares unsubscribed and unseen cameras
+    /// paused.
     #[must_use]
     pub fn share_subscriptions(&self) -> ShareSubscriptions {
         ShareSubscriptions {
@@ -1504,7 +1519,7 @@ async fn signal_processing_loop(
                         None => {}
                     }
                 }
-                sync_share_subscriptions(&video_router, &signal_sender);
+                sync_subscriptions(&video_router, &signal_sender);
             }
             // The SFU telling us which codecs subscribers are actually taking.
             //
@@ -2600,6 +2615,32 @@ mod share_subscription_tests {
         router.set_share_audio_heard("@a:x", true);
         shares.sync();
         assert_eq!(sent(&mut rx), vec![(true, vec!["TR_s".to_owned()])]);
+    }
+
+    #[test]
+    fn the_sfu_is_told_to_pause_a_camera_nobody_sees() {
+        let router = Arc::new(RemoteVideoRouter::default());
+        let (shares, mut rx) = ShareSubscriptions::for_test(Arc::clone(&router));
+        let mut person = sharer();
+        for track in &mut person.tracks {
+            track.source = i32::from(TrackSource::Camera);
+        }
+        router.note_participant(&person);
+        shares.sync();
+        assert!(rx.try_recv().is_err(), "a camera in full view needs no word");
+
+        router.set_camera_views(std::collections::HashMap::from([(
+            person.identity,
+            photon_platform::call_media::CameraView::Hidden,
+        )]));
+        shares.sync();
+        let request = rx.try_recv().expect("a request").message;
+        let Some(Message::TrackSetting(settings)) = request else {
+            panic!("expected track settings, got {request:?}");
+        };
+        assert_eq!(settings.track_sids, ["TR_s"]);
+        assert!(settings.disabled);
+        assert!(rx.try_recv().is_err());
     }
 }
 

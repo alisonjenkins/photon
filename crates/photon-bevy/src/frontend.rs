@@ -6,6 +6,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{Local, Res, Resource};
 use photon_api::Frontend;
+use photon_api::Unsupported;
 use photon_api::frontend::VrOnly;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::calls::CallVm;
@@ -47,6 +48,7 @@ pub struct BevyFrontend {
     members: MembersPanel,
     voice: VoicePanel,
     camera_effects: CameraEffectsPanel,
+    ringing: Unsupported<VrOnly>,
 }
 
 impl BevyFrontend {
@@ -67,6 +69,7 @@ impl BevyFrontend {
             members: MembersPanel::new(),
             voice: VoicePanel::new(),
             camera_effects: CameraEffectsPanel::new(),
+            ringing: Unsupported::new(),
         }
     }
 
@@ -255,6 +258,7 @@ impl Frontend for BevyFrontend {
     type Members = MembersPanel;
     type Voice = VoicePanel;
     type CameraEffects = CameraEffectsPanel;
+    type Ringing = Unsupported<VrOnly>;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -312,6 +316,10 @@ impl Frontend for BevyFrontend {
         &mut self.camera_effects
     }
 
+    fn ringing(&mut self) -> &mut Self::Ringing {
+        &mut self.ringing
+    }
+
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
     #[deny(clippy::wildcard_enum_match_arm)]
     fn way_in(action: UserAction) -> WayIn {
@@ -338,7 +346,10 @@ impl Frontend for BevyFrontend {
             UserAction::EditDraft => control("composer.field"),
             UserAction::PickMention => control("composer.mention"),
             UserAction::Send => control("composer.send"),
-            UserAction::RetrySend | UserAction::DeleteUnsent => WayIn::declined::<VrOnly>(),
+            UserAction::RetrySend
+            | UserAction::DeleteUnsent
+            | UserAction::AnswerCall
+            | UserAction::DeclineCall => WayIn::declined::<VrOnly>(),
             UserAction::Reply => control("timeline.reply"),
             UserAction::Edit => control("timeline.edit"),
             UserAction::Delete => control("timeline.delete"),

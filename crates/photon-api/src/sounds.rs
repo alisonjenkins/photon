@@ -9,11 +9,13 @@ pub enum SoundId {
     CallLeave,
     /// Someone mentioned the user.
     Mention,
+    /// Someone calls the user. Repeated while the call rings.
+    Ring,
 }
 
 impl SoundId {
     /// Every sound, in a fixed order.
-    pub const ALL: [Self; 3] = [Self::CallJoin, Self::CallLeave, Self::Mention];
+    pub const ALL: [Self; 4] = [Self::CallJoin, Self::CallLeave, Self::Mention, Self::Ring];
 }
 
 /// What the core offers for this area. Methods arrive with the lane that moves the area.

@@ -9,7 +9,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::frames::{FrameSink, FrameTarget};
+use crate::frames::{FrameSink, FrameTarget, TileSight};
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm};
 use crate::{Millis, Observable, RoomId, UserId, Volume};
@@ -198,11 +198,13 @@ pub struct CallDevice {
     pub label: Arc<str>,
 }
 
-/// Which local source a device is for.
+/// What a device is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceKind {
     Microphone,
     Camera,
+    /// What calls and sounds play through. The choice is kept, and holds outside a call too.
+    Speaker,
 }
 
 /// The devices a call can use and the ones it uses now. `None` is the system default.
@@ -215,6 +217,10 @@ pub struct DevicesVm {
     pub microphone: Option<Arc<str>>,
     /// The id of the camera in use.
     pub camera: Option<Arc<str>>,
+    /// The speakers to pick from; empty where the platform offers no choice.
+    pub speakers: Arc<[CallDevice]>,
+    /// The id of the picked speaker, which is on the list even while it is unplugged.
+    pub speaker: Option<Arc<str>>,
 }
 
 /// What the core publishes about the call.
@@ -398,6 +404,12 @@ pub trait CallApi: Sized {
     /// that left. A new frame wakes the UI, so a frontend calls this each time it wakes; with
     /// no call it does nothing.
     fn show_frames(&self, sink: &mut impl FrameSink);
+
+    /// Say how every tile with a picture stands on screen, replacing what was said before, so
+    /// that a camera nobody can see is not received and a small one is received small. A tile
+    /// not named counts as in full view; a GUI that never calls this gets every camera whole.
+    /// Sound is not affected.
+    fn show_tile_sights(&self, sights: &[(FrameTarget, TileSight)]);
 }
 
 #[cfg(test)]

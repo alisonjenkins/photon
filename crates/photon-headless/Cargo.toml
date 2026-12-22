@@ -27,7 +27,13 @@ tracing-subscriber = { workspace = true }
 photon-native = { workspace = true }
 
 [dev-dependencies]
+# Reads what test-env's provisioning script prints (tests/call_across_homeservers.rs).
+serde_json = { workspace = true }
 tempfile = "3"
+
+[[test]]
+name = "call_across_homeservers"
+required-features = ["test-control"]
 
 [[test]]
 name = "headless_smoke"

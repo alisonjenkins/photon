@@ -38,6 +38,7 @@ pub enum LaunchError {
 pub fn launch(options: Options) -> Result<(), LaunchError> {
     let executor = Executor::new().map_err(LaunchError::Runtime)?;
     let plan = Plan {
+        sign_in: None,
         join: options.join,
         exit_after: options.exit_after,
     };

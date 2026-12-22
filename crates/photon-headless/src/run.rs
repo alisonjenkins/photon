@@ -10,7 +10,9 @@ use std::time::Duration;
 use photon_platform::{NetworkWatch, ui_wake};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::rooms::RoomsApi;
-use photon_api::session::{Session, SessionApi, SessionSlot, SignedIn, SignedOut};
+use photon_api::session::{
+    PasswordSignIn, Session, SessionApi, SessionSlot, SignedIn, SignedOut,
+};
 use photon_core::Core;
 use photon_core::client_port::ClientPort;
 use photon_core::network::{NetworkSettle, Settle};
@@ -21,8 +23,10 @@ use tokio::time::Instant;
 const LEAVE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// What the run does once it is up.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub struct Plan {
+    /// The account to sign in to when no session is saved. Only a test harness gives one.
+    pub sign_in: Option<PasswordSignIn>,
     /// The room whose call to join once signed in.
     pub join: Option<String>,
     /// Return after this long; `None` runs until the process is killed.
@@ -45,7 +49,7 @@ pub async fn run<P>(
     let network_changed = Arc::new(Notify::new());
     let _watch = watch_network(&*network, &network_changed);
 
-    let session = restore(&core, signed_out).await;
+    let session = restore(&core, signed_out, plan.sign_in).await;
     if let Some(session) = &session {
         match core.start_room_list(session).await {
             Ok(()) => tracing::info!("room list opened"),
@@ -112,15 +116,28 @@ async fn until(at: Option<Instant>) {
 async fn restore<P: ClientPort + 'static>(
     core: &Core<P>,
     signed_out: Session<SignedOut>,
+    sign_in: Option<PasswordSignIn>,
 ) -> Option<Session<SignedIn>> {
     match core.restore(signed_out).await {
         SessionSlot::SignedIn(session) => {
             tracing::info!("restored the saved session");
             Some(session)
         }
-        SessionSlot::SignedOut(_) => {
-            tracing::warn!("no saved session to restore; idling signed out");
-            None
+        SessionSlot::SignedOut(signed_out) => {
+            let Some(request) = sign_in else {
+                tracing::warn!("no saved session to restore; idling signed out");
+                return None;
+            };
+            match core.sign_in_password(signed_out, request).await {
+                Ok(session) => {
+                    tracing::info!("signed in");
+                    Some(session)
+                }
+                Err(refused) => {
+                    tracing::warn!(failure = %refused.failure, "signing in failed; idling signed out");
+                    None
+                }
+            }
         }
     }
 }

@@ -19,6 +19,7 @@ use crate::frames::{CpuPicture, FrameSink, FrameTarget, GpuFrame, GpuImport, Gpu
 use crate::keymap::KeymapVm;
 use crate::members::MembersVm;
 use crate::profiles::ProfileCardVm;
+use crate::ringing::RingingVm;
 use crate::rooms::{RoomRow, RoomsVm};
 use crate::session::SessionVm;
 use crate::settings::SettingsVm;
@@ -316,6 +317,21 @@ impl<R: Reason> VoiceView for Unsupported<R> {
     fn show_voice(&mut self, _: &VoiceVm) {}
 }
 
+/// The calls that ring (spec 021 T010).
+pub trait RingingView {
+    /// False only on [`Unsupported`]; the core hides the feature when it is false.
+    const SUPPORTED: bool = true;
+
+    /// Show a card for each call that rings, over whatever else is open; none when it is empty.
+    fn show_ringing(&mut self, ringing: &RingingVm);
+}
+
+impl<R: Reason> RingingView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_ringing(&mut self, _: &RingingVm) {}
+}
+
 /// The camera's background effect (spec 020), for the call's camera menu. The page's rows
 /// come through [`SettingsView`].
 pub trait CameraEffectsView {
@@ -359,6 +375,7 @@ pub trait Frontend {
     type Members: MembersView;
     type Voice: VoiceView;
     type CameraEffects: CameraEffectsView;
+    type Ringing: RingingView;
 
     fn sign_in(&mut self) -> &mut Self::SignIn;
     fn room_list(&mut self) -> &mut Self::RoomList;
@@ -374,6 +391,7 @@ pub trait Frontend {
     fn members(&mut self) -> &mut Self::Members;
     fn voice(&mut self) -> &mut Self::Voice;
     fn camera_effects(&mut self) -> &mut Self::CameraEffects;
+    fn ringing(&mut self) -> &mut Self::Ringing;
 
     /// Where this GUI's user asks for `action`. The match must name every [`UserAction`]
     /// (the GUI crates deny `clippy::wildcard_enum_match_arm`), so a new action fails to
@@ -399,6 +417,7 @@ pub const fn draws_every_area<F: Frontend>() -> bool {
         && <F::Members as MembersView>::SUPPORTED
         && <F::Voice as VoiceView>::SUPPORTED
         && <F::CameraEffects as CameraEffectsView>::SUPPORTED
+        && <F::Ringing as RingingView>::SUPPORTED
 }
 
 #[cfg(test)]
@@ -439,6 +458,7 @@ mod tests {
             <U as MembersView>::SUPPORTED,
             <U as VoiceView>::SUPPORTED,
             <U as CameraEffectsView>::SUPPORTED,
+            <U as RingingView>::SUPPORTED,
         ];
         assert!(all.iter().all(|supported| !supported), "{all:?}");
     }
@@ -514,6 +534,7 @@ mod tests {
         type Members = Unsupported<NotYetBuilt>;
         type Voice = Unsupported<NotYetBuilt>;
         type CameraEffects = Unsupported<NotYetBuilt>;
+        type Ringing = Unsupported<NotYetBuilt>;
 
         unsupported_accessors!(
             sign_in: SignIn,
@@ -528,7 +549,8 @@ mod tests {
             profile: Profile,
             members: Members,
             voice: Voice,
-            camera_effects: CameraEffects
+            camera_effects: CameraEffects,
+            ringing: Ringing
         );
 
         fn call(&mut self) -> &mut RealCall {

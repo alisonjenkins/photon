@@ -60,6 +60,7 @@ use photon_core::call::media_pipeline::MediaPipeline;
 use photon_core::call::multi_sfu::{HttpRemoteSfus, MultiSfu};
 use photon_core::call::owner::{CallBuilder, CallParts, fail_until_left, run_call};
 use photon_core::call::participants::SyncParticipants;
+use photon_core::call::delayed_leave::HeldLeave;
 use photon_core::call::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
 use photon_core::call::state::{CallError, ReconnectPolicy};
 use photon_core::camera_effect::CameraEffectControl;
@@ -289,8 +290,10 @@ fn assemble(
         intent: INTENT.to_owned(),
         expires_ms: MEMBERSHIP_EXPIRES_MS,
         sent: SentJoin::default(),
+        held: HeldLeave::default(),
         voice: Arc::clone(&voice),
     };
+    let keep_alive = membership.keep_alive(photon_core::runtime::call_clock());
     let participants = SyncParticipants {
         source: members,
         own: ParticipantId {
@@ -367,5 +370,6 @@ fn assemble(
         controls,
         participants,
         keys,
+        keep_alive,
     })
 }

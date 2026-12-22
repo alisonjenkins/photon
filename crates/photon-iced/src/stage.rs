@@ -464,7 +464,8 @@ impl Stage {
             Slot::Video(target) if windows.is_popped(target) => Some(popped_out(height)),
             Slot::Video(target) => frames.picture(target).map(|picture| {
                 let video = VideoTile::new(target.clone(), picture.clone(), frames.gpu().clone())
-                    .mirrored(self.mirrored(target));
+                    .mirrored(self.mirrored(target))
+                    .seen_by(frames.sights());
                 if target.track == VideoTrack::Screen {
                     let zoomed = ZoomableTile::new(
                         video,

@@ -11,3 +11,4 @@ synapse/*.log.config
 
 # Fetched by fetch-element-web.sh.
 element-web/
+synapse-far/

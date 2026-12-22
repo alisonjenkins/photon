@@ -56,6 +56,26 @@ delete `vendor/bevy_winit` and the patch entry, then run
 `cargo update -p bevy_winit`, and give `call::tiles::report_watched` another source
 for whether the window is shown.
 
+## ruma-html 0.10.0
+
+Change: `Html::parse` bounds the tree one message can build. Past 256 levels of
+nesting or 65,536 nodes, the rest of the message is read as plain text
+(`src/limits.rs`). Freeing, serialising and sanitising a tree use loops.
+All are marked `Photon change`.
+
+Why: `matrix-sdk-ui` reads every formatted message with this crate, so its cost
+has to be bounded by Photon rather than by whoever wrote the message. The
+specification has clients keep 100 levels of nesting, so messages meant to be
+read come out exactly as before.
+
+`cargo test -p ruma-html` runs its unit tests. The published crate's `tests/`
+are not copied, so run them from the crates.io source with this `src/` in place
+after changing it. `photon-client/tests/message_markup_limits.rs` fails if the
+patch entry stops applying.
+
+Drop it when a ruma-html release that `matrix-sdk` uses bounds both: delete
+`vendor/ruma-html` and the patch entry, then run `cargo update -p ruma-html`.
+
 ## iced_wgpu 0.15.0-dev (iced master 1778a675)
 
 Not from crates.io: iced has not released 0.15, so `photon-iced` depends on iced's git

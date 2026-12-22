@@ -19,6 +19,7 @@ use photon_matrixrtc::sfu_grant::{
     GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError, SfuGrantProvider,
 };
 use photon_platform::fake::FakeCallMedia;
+use photon_core::call::delayed_leave::HeldLeave;
 use photon_core::call::session::{
     CallSession, CallSessionConfig, HttpMembership, MembershipPort, SentJoin,
 };
@@ -100,6 +101,7 @@ fn membership(answer: Answer) -> HttpMembership<Port> {
         intent: "video".to_owned(),
         expires_ms: 600_000,
         sent: SentJoin::default(),
+        held: HeldLeave::default(),
         voice: std::sync::Arc::default(),
     }
 }

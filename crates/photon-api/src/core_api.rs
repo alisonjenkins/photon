@@ -17,6 +17,7 @@ use crate::media::MediaApi;
 use crate::members::MembersApi;
 use crate::navigation::NavigationApi;
 use crate::profiles::ProfilesApi;
+use crate::ringing::RingingApi;
 use crate::rooms::RoomsApi;
 use crate::session::SessionApi;
 use crate::settings::SettingsApi;
@@ -64,6 +65,7 @@ pub trait PhotonCore:
     + LinksApi
     + EmojiApi
     + SyncApi
+    + RingingApi
 {
 }
 
@@ -91,5 +93,6 @@ impl<T> PhotonCore for T where
         + LinksApi
         + EmojiApi
         + SyncApi
+        + RingingApi
 {
 }
