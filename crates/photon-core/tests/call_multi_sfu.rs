@@ -43,6 +43,18 @@ fn dave() -> ParticipantId {
     who("@dave:far.test")
 }
 
+/// What an SFU does with a try to join it.
+#[derive(Clone, Copy, Default)]
+enum Answer {
+    #[default]
+    Join,
+    Refuse,
+    /// Nobody has opened the call's room on it.
+    NoRoom,
+    /// The try never ends.
+    Hang,
+}
+
 /// What one fake SFU was told and says.
 #[derive(Default)]
 struct Sfu {
@@ -51,11 +63,7 @@ struct Sfu {
     tries: u64,
     /// Sessions on it that have not been dropped.
     open: usize,
-    refuse: bool,
-    /// It answers, but nobody has opened the call's room on it.
-    no_room: bool,
-    /// Tries to join never end.
-    hang: bool,
+    answer: Answer,
     /// Sessions from an earlier epoch have ended.
     epoch: u64,
     here: HashSet<ParticipantId>,
@@ -123,18 +131,15 @@ impl CallMediaBackend for World {
 
     fn connect(&self, sfu: SfuGrant) -> BoxFuture<'_, Result<Box<dyn MediaSession>, ConnectError>> {
         Box::pin(async move {
-            let (refuse, hang, no_room) = self.at(&sfu.url, |sfu| {
+            let answer = self.at(&sfu.url, |sfu| {
                 sfu.tries += 1;
-                (sfu.refuse, sfu.hang, sfu.no_room)
+                sfu.answer
             });
-            if hang {
-                std::future::pending::<()>().await;
-            }
-            if no_room {
-                return Err(ConnectError::NoRoom { url: sfu.url });
-            }
-            if refuse {
-                return Err(ConnectError::TimedOut { url: sfu.url });
+            match answer {
+                Answer::Join => {}
+                Answer::Refuse => return Err(ConnectError::TimedOut { url: sfu.url }),
+                Answer::NoRoom => return Err(ConnectError::NoRoom { url: sfu.url }),
+                Answer::Hang => std::future::pending().await,
             }
             let epoch = self.at(&sfu.url, |sfu| {
                 sfu.joins += 1;
@@ -416,8 +421,8 @@ async fn a_call_on_one_homeserver_joins_no_other_server() {
 #[tokio::test(start_paused = true)]
 async fn a_server_that_is_slow_or_down_holds_nobody_else_back() {
     let world = world();
-    world.at(AWAY, |sfu| sfu.hang = true);
-    world.at(FAR, |sfu| sfu.refuse = true);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Hang);
+    world.at(FAR, |sfu| sfu.answer = Answer::Refuse);
     let call = world.call().await;
     call.set_participant_sfus(everyone());
     pass(MOMENT).await;
@@ -431,8 +436,8 @@ async fn a_server_that_is_slow_or_down_holds_nobody_else_back() {
     }
 
     // Both recover by themselves: the silent try is given up on, the refused one repeated.
-    world.at(AWAY, |sfu| sfu.hang = false);
-    world.at(FAR, |sfu| sfu.refuse = false);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Join);
+    world.at(FAR, |sfu| sfu.answer = Answer::Join);
     pass(Duration::from_secs(2)).await;
     assert_eq!(call.on_sfu(&dave()), Some(true));
     pass(Duration::from_secs(32)).await;
@@ -442,7 +447,7 @@ async fn a_server_that_is_slow_or_down_holds_nobody_else_back() {
 #[tokio::test(start_paused = true)]
 async fn a_server_that_stays_down_is_tried_less_and_less() {
     let world = world();
-    world.at(AWAY, |sfu| sfu.refuse = true);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Refuse);
     let call = world.call().await;
     call.set_participant_sfus(everyone());
     pass(Duration::from_secs(62)).await;
@@ -467,7 +472,7 @@ async fn losing_a_server_drops_only_its_people_until_it_is_back() {
 
     world.at(AWAY, |sfu| {
         sfu.epoch += 1;
-        sfu.refuse = true;
+        sfu.answer = Answer::Refuse;
     });
     pass(Duration::from_secs(1)).await;
     assert_eq!(call.on_sfu(&carol()), Some(false));
@@ -476,7 +481,7 @@ async fn losing_a_server_drops_only_its_people_until_it_is_back() {
     assert_eq!(call.on_sfu(&dave()), Some(true));
     assert_eq!(call.stats().call.state, CallState::Connected);
 
-    world.at(AWAY, |sfu| sfu.refuse = false);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Join);
     pass(Duration::from_secs(4)).await;
     assert_eq!(call.on_sfu(&carol()), Some(true));
     let again = call
@@ -524,7 +529,7 @@ async fn a_server_nobody_is_on_any_more_is_left() {
 #[tokio::test(start_paused = true)]
 async fn leaving_while_a_server_is_being_joined_stops_that() {
     let world = world();
-    world.at(AWAY, |sfu| sfu.refuse = true);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Refuse);
     let call = world.call().await;
     call.set_participant_sfus(everyone());
     pass(MOMENT).await;
@@ -721,7 +726,7 @@ fn missing(
 #[tokio::test(start_paused = true)]
 async fn a_server_that_never_answers_is_missing_after_three_tries() {
     let world = world();
-    world.at(AWAY, |sfu| sfu.refuse = true);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Refuse);
     let call = world.call().await;
     let erin = who("@erin:away.test");
     call.set_participant_sfus([everyone(), vec![on_own(erin.clone())]].concat());
@@ -736,7 +741,7 @@ async fn a_server_that_never_answers_is_missing_after_three_tries() {
     );
     assert_eq!(call.missing_sfus(), [gone]);
 
-    world.at(AWAY, |sfu| sfu.refuse = false);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Join);
     pass(Duration::from_secs(5)).await;
     assert_eq!(call.missing_sfus(), []);
 }
@@ -750,7 +755,7 @@ async fn a_server_that_was_up_is_missing_as_soon_as_it_is_lost() {
     assert_eq!(call.missing_sfus(), []);
     world.at(AWAY, |sfu| {
         sfu.epoch += 1;
-        sfu.refuse = true;
+        sfu.answer = Answer::Refuse;
     });
     pass(Duration::from_secs(1)).await;
     let gone = missing("away.test", MissingSfuReason::Unreachable, vec![carol()]);
@@ -763,7 +768,7 @@ async fn a_server_that_was_up_is_missing_as_soon_as_it_is_lost() {
 #[tokio::test(start_paused = true)]
 async fn a_server_nobody_has_joined_yet_is_not_missing() {
     let world = world();
-    world.at(AWAY, |sfu| sfu.no_room = true);
+    world.at(AWAY, |sfu| sfu.answer = Answer::NoRoom);
     let call = world.call().await;
     call.set_participant_sfus(everyone());
     pass(Duration::from_mins(5)).await;
@@ -773,12 +778,12 @@ async fn a_server_nobody_has_joined_yet_is_not_missing() {
 #[tokio::test(start_paused = true)]
 async fn someone_who_joins_a_server_being_waited_for_has_it_tried_at_once() {
     let world = world();
-    world.at(AWAY, |sfu| sfu.no_room = true);
+    world.at(AWAY, |sfu| sfu.answer = Answer::NoRoom);
     let call = world.call().await;
     call.set_participant_sfus(everyone());
     pass(Duration::from_secs(62)).await;
     // The next try would be 29 seconds away.
-    world.at(AWAY, |sfu| sfu.no_room = false);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Join);
     let erin = on_own(who("@erin:away.test"));
     call.set_participant_sfus([everyone(), vec![erin]].concat());
     pass(MOMENT).await;
@@ -789,7 +794,7 @@ async fn someone_who_joins_a_server_being_waited_for_has_it_tried_at_once() {
 #[tokio::test(start_paused = true)]
 async fn someone_new_does_not_make_a_broken_server_look_well() {
     let world = world();
-    world.at(AWAY, |sfu| sfu.refuse = true);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Refuse);
     let call = world.call().await;
     call.set_participant_sfus(everyone());
     pass(Duration::from_secs(4)).await;
@@ -838,11 +843,11 @@ async fn a_new_track_takes_no_live_one_away() {
 /// after a minute of refusing us.
 async fn back_after(up: Duration) -> u64 {
     let world = world();
-    world.at(AWAY, |sfu| sfu.refuse = true);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Refuse);
     let call = world.call().await;
     call.set_participant_sfus(everyone());
     pass(Duration::from_secs(62)).await;
-    world.at(AWAY, |sfu| sfu.refuse = false);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Join);
     while world.at(AWAY, |sfu| sfu.joins) == 0 {
         pass(Duration::from_secs(1)).await;
     }
