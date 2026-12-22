@@ -3,6 +3,7 @@
 use crate::Core;
 use crate::call::controls::CallControlRequest;
 use crate::client_port::CallsPort;
+use crate::client_port::ClientPortError;
 use photon_api::Millis;
 use photon_api::Observable;
 use photon_api::RoomId;
@@ -22,8 +23,28 @@ use photon_api::frames::TileSight;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
+use photon_client::CallIntent;
 use std::sync::Arc;
 use tracing::Instrument;
+
+/// The kind of call a join starts, as its call membership says too.
+const JOINED_WITH: CallIntent = CallIntent::Video;
+
+/// Ring or notify the others of the call this device just started. The call goes on without.
+fn announce(
+    sent: photon_platform::BoxFuture<'static, Result<(), ClientPortError>>,
+    room: &RoomId,
+) -> photon_platform::BoxFuture<'static, ()> {
+    let span = tracing::info_span!("call.announce", %room);
+    Box::pin(
+        async move {
+            if let Err(error) = sent.await {
+                tracing::warn!(%error, "the others were not told of the call");
+            }
+        }
+        .instrument(span),
+    )
+}
 
 impl<P: CallsPort> CallApi for Core<P> {
     fn call(&self) -> &Observable<CallVm> {
@@ -53,7 +74,7 @@ impl<P: CallsPort> CallApi for Core<P> {
 
     fn join(
         &self,
-        _session: &Session<SignedIn>,
+        session: &Session<SignedIn>,
         call: Call<Idle>,
         room: RoomId,
     ) -> BoxFuture<Result<Call<Joined>, JoinFailed>> {
@@ -67,16 +88,29 @@ impl<P: CallsPort> CallApi for Core<P> {
                 })
             });
         }
-        self.ringing.answered(&room);
+        let answers = self.ringing.answered(&room);
         let (start, released) = self.device_check.finish(&room);
         self.calls.start_with(start);
         let shared = Arc::clone(&self.calls);
+        // An answered call, or one with someone else in it, is theirs: the others were told.
+        let me = &session.user().user_id;
+        let people = self.rooms.people_in_call(room.as_str());
+        let starts = !answers && people.iter().all(|user| user == me.as_str());
+        let announced = starts.then(|| {
+            self.port
+                .announce_call(room.as_str().to_owned(), JOINED_WITH)
+        });
         Box::pin(
             async move {
                 let joining = call.begin();
                 released.await;
-                match shared.join(room.as_str().to_owned()).await {
-                    Ok(()) => Ok(joining.connected(room)),
+                match Arc::clone(&shared).join(room.as_str().to_owned()).await {
+                    Ok(()) => {
+                        if let Some(announced) = announced {
+                            shared.spawn(announce(announced, &room));
+                        }
+                        Ok(joining.connected(room))
+                    }
                     Err(failure) => {
                         tracing::warn!(%failure, "call join failed");
                         Err(JoinFailed {

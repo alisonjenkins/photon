@@ -12,13 +12,13 @@ use matrix_sdk::ruma::{MilliSecondsSinceUnixEpoch, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use photon_client::{
-    CallAlert, CallAlerts, CallIntent, DeclineCallError, PasswordCredentials, decline_call,
-    sign_in_with_password,
+    CallAlert, CallAlerts, CallIntent, DeclineCallError, PasswordCredentials, SignedIn, announce_call,
+    decline_call, sign_in_with_password,
 };
 use photon_platform::fake::FakeSecretStore;
 use serde_json::{Value, json};
-use wiremock::matchers::{body_json, method, path_regex};
-use wiremock::{Mock, ResponseTemplate};
+use wiremock::matchers::{body_json, body_partial_json, method, path_regex, query_param};
+use wiremock::{Mock, MockBuilder, ResponseTemplate};
 
 const ROOM: &str = "!call:example.org";
 
@@ -103,10 +103,16 @@ async fn a_decline_names_the_notification_and_who_declined() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn declining_sends_the_decline_as_a_reference_to_the_notification() {
-    let dir = tempfile::tempdir().unwrap();
-    let server = homeserver::password_homeserver("syt_decline", "DECLINEDEV").await;
+/// Mount an answer to one kind of request, wanted exactly once.
+async fn expect_once(server: &MatrixMockServer, mock: MockBuilder, answer: Value) {
+    mock.respond_with(ResponseTemplate::new(200).set_body_json(answer))
+        .expect(1)
+        .mount(server.server())
+        .await;
+}
+
+/// Alice's session on `device`, with [`ROOM`] joined and not encrypted.
+async fn alice(server: &MatrixMockServer, store: &std::path::PathBuf) -> SignedIn {
     let session = sign_in_with_password(
         &PasswordCredentials {
             homeserver: &server.uri(),
@@ -115,10 +121,27 @@ async fn declining_sends_the_decline_as_a_reference_to_the_notification() {
         },
         "Photon",
         &FakeSecretStore::default(),
-        &dir.path().join("store"),
+        store,
     )
     .await
     .expect("sign in");
+    // The mock server's own answer wants another access token.
+    Mock::given(method("GET"))
+        .and(path_regex(r"/rooms/.*/state/m\.room\.encryption"))
+        .respond_with(
+            ResponseTemplate::new(404)
+                .set_body_json(json!({"errcode": "M_NOT_FOUND", "error": "no such state"})),
+        )
+        .mount(server.server())
+        .await;
+    session
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn declining_sends_the_decline_as_a_reference_to_the_notification() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = homeserver::password_homeserver("syt_decline", "DECLINEDEV").await;
+    let session = alice(&server, &dir.path().join("store")).await;
     let unknown = decline_call(&session, ROOM, "$ring:example.org").await;
     assert!(
         matches!(unknown, Err(DeclineCallError::UnknownRoom { .. })),
@@ -128,27 +151,48 @@ async fn declining_sends_the_decline_as_a_reference_to_the_notification() {
     server
         .sync_joined_room(&session.client, room_id!("!call:example.org"))
         .await;
-    // The room is not encrypted. The mock server's own answer wants another access token.
-    Mock::given(method("GET"))
-        .and(path_regex(r"/rooms/.*/state/m\.room\.encryption"))
-        .respond_with(
-            ResponseTemplate::new(404)
-                .set_body_json(json!({"errcode": "M_NOT_FOUND", "error": "no such state"})),
-        )
-        .mount(server.server())
-        .await;
-    Mock::given(method("PUT"))
+    let decline = Mock::given(method("PUT"))
         .and(path_regex(
             r"/rooms/.*/send/org\.matrix\.msc4310\.rtc\.decline/",
         ))
         .and(body_json(json!({
             "m.relates_to": {"rel_type": "m.reference", "event_id": "$ring:example.org"},
-        })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"event_id": "$declined"})))
-        .expect(1)
-        .mount(server.server())
-        .await;
+        })));
+    expect_once(&server, decline, json!({"event_id": "$declined"})).await;
     decline_call(&session, ROOM, "$ring:example.org")
         .await
         .expect("declined");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_i_start_is_announced_as_a_reference_to_my_membership() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = homeserver::password_homeserver("syt_announce", "ANNOUNCEDEV").await;
+    let session = alice(&server, &dir.path().join("store")).await;
+    server
+        .sync_joined_room(&session.client, room_id!("!call:example.org"))
+        .await;
+    let membership = Mock::given(method("GET"))
+        .and(path_regex(
+            r"/rooms/.*/state/org\.matrix\.msc3401\.call\.member/.*ANNOUNCEDEV_m\.call",
+        ))
+        .and(query_param("format", "event"));
+    let event = json!({"type": "org.matrix.msc3401.call.member", "event_id": "$member"});
+    expect_once(&server, membership, event).await;
+    // The room has nobody else in it, so it counts as a chat between two.
+    let notification = Mock::given(method("PUT"))
+        .and(path_regex(
+            r"/rooms/.*/send/org\.matrix\.msc4075\.rtc\.notification/",
+        ))
+        .and(body_partial_json(json!({
+            "lifetime": 30_000,
+            "notification_type": "ring",
+            "m.call.intent": "video",
+            "m.mentions": {"room": true},
+            "m.relates_to": {"rel_type": "m.reference", "event_id": "$member"},
+        })));
+    expect_once(&server, notification, json!({"event_id": "$ring"})).await;
+    announce_call(&session, ROOM, CallIntent::Video)
+        .await
+        .expect("announced");
 }

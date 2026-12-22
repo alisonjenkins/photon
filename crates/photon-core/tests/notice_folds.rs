@@ -70,9 +70,7 @@ fn call(id: &str, from: &str) -> TimelineItem {
     event(
         id,
         from,
-        ItemContent::CallNotice {
-            intent: CallIntent::Video,
-        },
+        ItemContent::call_notice(CallIntent::Video),
     )
 }
 

@@ -1,5 +1,6 @@
 //! Being told of a call: the notification a caller sends when they start one (MSC4075), and
-//! the declines that answer it (MSC4310), from every joined room.
+//! the declines that answer it (MSC4310), from every joined room; and telling a room of a call
+//! this account starts.
 //!
 //! [`CallAlerts`] starts before the first sync and hears each room, open or not. It passes on
 //! only what is meant for this account and still in time: a notification that mentions someone
@@ -15,10 +16,13 @@ use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use matrix_sdk::Room;
 use matrix_sdk::event_handler::EventHandlerDropGuard;
 use matrix_sdk::notification_settings::RoomNotificationMode;
+use matrix_sdk::ruma::api::client::state::get_state_event_for_key;
+use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::room::encrypted::OriginalSyncRoomEncryptedEvent;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, MilliSecondsSinceUnixEpoch, RoomId, UserId};
+use photon_matrixrtc::membership_send::{SENT_EVENT_TYPE, state_key};
 use photon_platform::ui_wake;
 use serde_json::{Value, json};
 
@@ -210,8 +214,7 @@ async fn started(event: &Value, room: &Room) -> Option<CallNotification> {
         notification_id: read.id,
         caller: call_member(room, &caller).await,
         ring: read.ring,
-        // The person called may not have the chat marked as direct, so two people count too.
-        direct: room.direct_targets_length() > 0 || room.active_members_count() <= 2,
+        direct: is_direct(room),
         intent: read.intent,
         rings_for: read.rings_for,
     })
@@ -295,6 +298,109 @@ fn now_ms() -> u64 {
     MilliSecondsSinceUnixEpoch::now().get().into()
 }
 
+/// How long a call this account starts rings.
+const LIFETIME_MS: u64 = 30_000;
+
+/// Why the room was not told of a call.
+#[derive(Debug, thiserror::Error)]
+pub enum AnnounceCallError {
+    #[error("{id} is not a Matrix id")]
+    InvalidId { id: String },
+    #[error("{room_id} is not a room this account knows")]
+    UnknownRoom { room_id: String },
+    #[error("the homeserver did not say which event is our call membership")]
+    Membership(#[source] matrix_sdk::HttpError),
+    #[error("our call membership came back with no event id")]
+    MembershipWithoutId,
+    #[error("the homeserver did not take the call notification")]
+    Request(#[source] matrix_sdk::Error),
+}
+
+/// Tell `room_id` that this account started the call it is in: the other person's devices ring
+/// in a chat between two, and in a larger room everyone is notified (MSC4075).
+///
+/// Send it once the call membership of this device is sent, which the notification refers to.
+///
+/// # Errors
+/// [`AnnounceCallError`]: nobody was told. The call itself is not affected.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "call.announce", skip_all, fields(session_id = %signed_in.session_id, room_id))]
+pub async fn announce_call(
+    signed_in: &SignedIn,
+    room_id: &str,
+    intent: CallIntent,
+) -> Result<(), AnnounceCallError> {
+    let id = RoomId::parse(room_id).map_err(|_| AnnounceCallError::InvalidId {
+        id: room_id.to_owned(),
+    })?;
+    let room = signed_in
+        .client
+        .get_room(&id)
+        .ok_or_else(|| AnnounceCallError::UnknownRoom {
+            room_id: room_id.to_owned(),
+        })?;
+    let membership = own_membership(&room).await?;
+    let ring = is_direct(&room);
+    let [event_type, ..] = NOTIFICATION_TYPES;
+    room.send_raw(event_type, notification(&membership, ring, intent, now_ms()))
+        .await
+        .map_err(AnnounceCallError::Request)?;
+    tracing::info!(ring, "told the room of the call");
+    Ok(())
+}
+
+/// The event id of this device's call membership in `room`, as the homeserver has it now: sync
+/// may not have brought it yet.
+async fn own_membership(room: &Room) -> Result<String, AnnounceCallError> {
+    let client = room.client();
+    let device = client.device_id().map(ToString::to_string).unwrap_or_default();
+    let mut request = get_state_event_for_key::v3::Request::new(
+        room.room_id().to_owned(),
+        StateEventType::from(SENT_EVENT_TYPE),
+        state_key(room.own_user_id().as_str(), &device),
+    );
+    request.format = get_state_event_for_key::v3::StateEventFormat::Event;
+    let answer = client
+        .send(request)
+        .await
+        .map_err(AnnounceCallError::Membership)?;
+    serde_json::from_str::<Value>(answer.event_or_content.get())
+        .ok()
+        .and_then(|event| Some(event.get("event_id")?.as_str()?.to_owned()))
+        .ok_or(AnnounceCallError::MembershipWithoutId)
+}
+
+fn notification(membership: &str, ring: bool, intent: CallIntent, now: u64) -> Value {
+    let mut content = json!({
+        "sender_ts": now,
+        "lifetime": LIFETIME_MS,
+        "notification_type": if ring { "ring" } else { "notification" },
+        "m.mentions": {"user_ids": [], "room": true},
+        "m.relates_to": {"rel_type": "m.reference", "event_id": membership},
+    });
+    let intent = match intent {
+        CallIntent::Audio => "audio",
+        CallIntent::Video => "video",
+        CallIntent::Unspecified => return content,
+    };
+    if let Some(fields) = content.as_object_mut() {
+        fields.insert("m.call.intent".to_owned(), json!(intent));
+    }
+    content
+}
+
+/// Whether `room` is a chat between two people. The person called may not have it marked as
+/// direct, so two people count too.
+fn is_direct(room: &Room) -> bool {
+    room.direct_targets_length() > 0 || room.active_members_count() <= 2
+}
+
 /// Why a call was not declined.
 #[derive(Debug, thiserror::Error)]
 pub enum DeclineCallError {
@@ -371,6 +477,28 @@ mod tests {
                 "m.mentions": {"user_ids": ["@me:example.org"]},
             },
         })
+    }
+
+    #[test]
+    fn what_is_sent_reads_back_as_what_it_was() {
+        let mut sent = event();
+        sent["content"] = notification("$member", true, CallIntent::Video, SENT);
+        assert_eq!(
+            read_at(&sent, SENT),
+            Some(Notified {
+                id: "$ring".to_owned(),
+                caller: "@ana:example.org".to_owned(),
+                ring: true,
+                intent: CallIntent::Video,
+                rings_for: Duration::from_secs(30),
+            })
+        );
+        sent["content"] = notification("$member", false, CallIntent::Unspecified, SENT);
+        let quiet = read_at(&sent, SENT);
+        assert_eq!(
+            quiet.map(|read| (read.ring, read.intent)),
+            Some((false, CallIntent::Unspecified))
+        );
     }
 
     fn read_at(event: &Value, now: u64) -> Option<Notified> {

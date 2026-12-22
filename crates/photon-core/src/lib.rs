@@ -8,6 +8,7 @@
 mod api;
 pub mod avatars;
 pub mod call;
+mod call_story;
 mod calls;
 pub mod camera_backgrounds;
 pub mod camera_effect;
@@ -165,6 +166,7 @@ impl<P> Core<P> {
         ));
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
+        let rooms = Arc::new(RoomsShared::new());
         let speakers = Arc::new(speakers::Speakers::new(
             Arc::clone(&calls_page),
             Arc::clone(&calls),
@@ -194,8 +196,11 @@ impl<P> Core<P> {
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
             media: media::MediaShared::default(),
-            ringing: Arc::new(ringing::RingingShared::new(Arc::clone(&events))),
-            rooms: Arc::new(RoomsShared::new()),
+            ringing: Arc::new(ringing::RingingShared::new(
+                Arc::clone(&events),
+                Arc::clone(&rooms),
+            )),
+            rooms,
             sync: Arc::new(sync::SyncShared::new()),
             drafts: DraftStore::default(),
             emoji: emoji::EmojiShared::default(),

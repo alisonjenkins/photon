@@ -95,7 +95,7 @@ fn a_call_notification_is_a_call_notice_with_its_intent() {
     ];
     for (sdk, intent) in cases {
         let (content, decryption) = map_content(&notification(sdk), None);
-        assert_eq!(content, ItemContent::CallNotice { intent });
+        assert_eq!(content, ItemContent::call_notice(intent));
         assert_eq!(decryption, Decryption::Plain);
     }
 }
@@ -118,9 +118,7 @@ fn a_legacy_call_notify_is_a_call_notice_too() {
 
         assert_eq!(
             content,
-            ItemContent::CallNotice {
-                intent: CallIntent::Unspecified
-            },
+            ItemContent::call_notice(CallIntent::Unspecified),
             "{event_type}"
         );
     }

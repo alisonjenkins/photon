@@ -209,6 +209,7 @@ struct RowPieces {
     /// The badge and the mentions, when something is new.
     unread: Option<(UnreadBadge, u32)>,
     call: Vec<CallPerson>,
+    missed_call: bool,
 }
 
 impl RoomRowParts for RowPieces {
@@ -232,6 +233,10 @@ impl RoomRowParts for RowPieces {
         people.clone_into(&mut self.call);
     }
 
+    fn missed_call(&mut self) {
+        self.missed_call = true;
+    }
+
     // Nothing in iced acts on a room's powers from its row yet.
     fn capabilities(&mut self, _moderate: Option<&CanModerate>, _edit_room: Option<&CanEditRoom>) {}
 }
@@ -245,7 +250,7 @@ impl RowPieces {
     }
 
     /// The row: the room's disc, its name (bold while anything is new), a live dot while a
-    /// call is going, and the unread pill (lit when the user is mentioned); then who is in
+    /// call is going, a word when one was missed, and the unread pill (lit when the user is mentioned); then who is in
     /// the call, one line each, so the user sees who they would join.
     fn view<'a>(self, pictures: &Pictures) -> Element<'a, Message> {
         let Some(id) = self.id.clone() else {
@@ -273,6 +278,14 @@ impl RowPieces {
                     .width(LIVE_DOT)
                     .height(LIVE_DOT)
                     .style(live_dot)
+                    .boxed(),
+            );
+        }
+        if self.missed_call {
+            line = line.push(
+                text("Missed call")
+                    .size(look::size::CAPTION)
+                    .color(look::DANGER)
                     .boxed(),
             );
         }
@@ -439,6 +452,19 @@ mod tests {
         assert!(ui.find("Work").is_ok());
         assert!(ui.find("design").is_ok());
         assert!(ui.find("general").is_err());
+    }
+
+    #[test]
+    fn a_room_whose_call_was_missed_says_so() {
+        let area = shown(&[RoomRow {
+            missed_call: true,
+            ..row("!a:example.org", "Ana")
+        }]);
+        assert!(
+            simulator(area.view(&Pictures::default()))
+                .find("Missed call")
+                .is_ok()
+        );
     }
 
     #[test]
