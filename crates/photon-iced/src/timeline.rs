@@ -36,7 +36,7 @@ use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, folded, new_messages_pill, typing_line,
 };
-use photon_api::{EventId, RoomId, UserId};
+use photon_api::{EventId, RoomId, UnsentId, UserId};
 
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
@@ -46,6 +46,7 @@ use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::media::{FilesMsg, Pictures, Shown, Wanted};
 use crate::mentions::{disc_style, initial};
 use crate::shell::Message;
+use crate::unsent;
 
 /// The reactions a message's action bar offers, one press each.
 pub const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
@@ -109,6 +110,10 @@ pub enum TimelineMsg {
     CopyCode(Arc<str>),
     /// Show what the spoiler `index` of the message in this row hides.
     RevealSpoiler { row: Arc<str>, index: u32 },
+    /// Send this message, whose send failed, again.
+    RetrySend(UnsentId),
+    /// Drop this message, whose send failed.
+    DeleteUnsent(UnsentId),
 }
 
 /// The message the delete card asks about.
@@ -149,6 +154,10 @@ pub enum TimelineRequest {
     CopyPermalink { room: RoomId, event: EventId },
     /// Put `text` on the clipboard.
     CopyText { text: Arc<str> },
+    /// Send a message whose send failed again, in the core.
+    RetrySend { message: UnsentId },
+    /// Drop a message whose send failed, in the core.
+    DeleteUnsent { message: UnsentId },
     /// Open the emoji picker to react to `event`.
     PickEmoji { event: EventId },
     /// Load the open room's older history, in the core.
@@ -318,6 +327,12 @@ impl TimelineArea {
             }
             TimelineMsg::RevealSpoiler { row, index } => {
                 self.open_spoilers.insert((row, index));
+            }
+            TimelineMsg::RetrySend(message) => {
+                return Some(TimelineRequest::RetrySend { message });
+            }
+            TimelineMsg::DeleteUnsent(message) => {
+                return Some(TimelineRequest::DeleteUnsent { message });
             }
             TimelineMsg::CopyLink(event) => {
                 self.pinned = None;
@@ -1239,13 +1254,15 @@ impl RowParts for RowLines<'_> {
         );
     }
 
-    fn status(&mut self, status: SendStatus) {
-        self.push(
-            text(status.label())
+    fn status(&mut self, status: &SendStatus) {
+        let line = match status {
+            SendStatus::Sending => text(status.label())
                 .size(look::size::SMALL)
                 .color(look::TEXT_3)
                 .boxed(),
-        );
+            SendStatus::NotSent(unsent) => unsent::line(unsent),
+        };
+        self.push(line);
     }
 
     fn edited(&mut self) {

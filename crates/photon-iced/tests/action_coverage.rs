@@ -16,6 +16,8 @@ use photon_api::contract::actions::{Drive, GuiHarness, actions_contract};
 use photon_api::session::SessionApi;
 use photon_api::session::{Password, PasswordSignIn, Session, SignedOut};
 use photon_api::{Frontend, RoomId};
+use photon_api::timeline::TimelineApi;
+use photon_core::client_port::RoomsPort;
 use photon_core::{Core, FakePort};
 use photon_iced::IcedFrontend;
 use photon_iced::shell::{Handoff, Message, Shell};
@@ -105,6 +107,28 @@ impl Iced {
         self.send(Message::SignInFinished(Handoff::new(Ok(session))))
     }
 
+    /// Sign in with the room open and one message in it that the homeserver refused.
+    fn show_an_unsent_message(&mut self) -> Result<(), String> {
+        self.signed_in_shell()?;
+        let client = self.port.client();
+        client.leave_next_unsent(photon_client::SendFailure::TooLarge);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .map_err(|error| error.to_string())?;
+        runtime.block_on(async {
+            client
+                .send_message(ROOM, "too long")
+                .await
+                .map_err(|error| error.to_string())?;
+            self.port
+                .open_room(ROOM.to_owned())
+                .await
+                .map_err(|error| error.to_string())
+        })?;
+        self.core.show_room(Some(ROOM));
+        self.send(Message::CoreChanged)
+    }
+
     fn fill_form(&mut self) -> Result<(), String> {
         self.send(Message::SignIn(Field::Homeserver, HOMESERVER.to_owned()))?;
         self.send(Message::SignIn(Field::Username, USER.to_owned()))?;
@@ -120,6 +144,9 @@ impl GuiHarness for Iced {
     fn prepare(&mut self, action: UserAction) -> Result<(), String> {
         if action == UserAction::OpenRoom {
             return self.signed_in_shell();
+        }
+        if matches!(action, UserAction::RetrySend | UserAction::DeleteUnsent) {
+            return self.show_an_unsent_message();
         }
         let signed_out = self.signed_out.take().ok_or("already prepared")?;
         self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
@@ -138,6 +165,8 @@ impl GuiHarness for Iced {
                 self.click("Sign in with SSO")?;
             }
             UserAction::OpenRoom => self.send(Message::OpenRoom(RoomId::new(ROOM)))?,
+            UserAction::RetrySend => self.click(photon_iced::unsent::RETRY)?,
+            UserAction::DeleteUnsent => self.click(photon_iced::unsent::DELETE)?,
             // Named one by one: a new action does not build here until the harness drives it.
             UserAction::CancelSignIn
             | UserAction::SignOut
@@ -209,7 +238,16 @@ impl GuiHarness for Iced {
 fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
     let coverage = actions_contract(Iced::new).unwrap_or_else(|failures| panic!("{failures}"));
     let covered: Vec<_> = coverage.covered().map(UserAction::name).collect();
-    assert_eq!(covered, ["SignInPassword", "SignInSso", "OpenRoom"]);
+    assert_eq!(
+        covered,
+        [
+            "SignInPassword",
+            "SignInSso",
+            "OpenRoom",
+            "RetrySend",
+            "DeleteUnsent"
+        ]
+    );
     for (action, why) in coverage.declined() {
         assert!(
             !why.is_empty(),

@@ -54,7 +54,9 @@ pub trait RowParts {
     fn attachment(&mut self, attachment: &Attachment);
     fn reactions(&mut self, chips: &[ReactionChip]);
     fn thread(&mut self, link: &ThreadLink);
-    fn status(&mut self, status: SendStatus);
+    /// Where an own message in flight stands. A GUI shows why one was not sent, with Retry and
+    /// Delete.
+    fn status(&mut self, status: &SendStatus);
     /// The sender changed the text after sending it.
     fn edited(&mut self);
     fn actions(&mut self, actions: RowActions<'_>);
@@ -111,7 +113,7 @@ impl TimelineRow {
             parts.thread(thread);
         }
         if let Some(status) = status {
-            parts.status(*status);
+            parts.status(status);
         }
         if *edited {
             parts.edited();
@@ -317,7 +319,7 @@ mod tests {
         fn thread(&mut self, link: &ThreadLink) {
             self.0.push(format!("thread {}", link.label));
         }
-        fn status(&mut self, status: SendStatus) {
+        fn status(&mut self, status: &SendStatus) {
             self.0.push(format!("status {}", status.label()));
         }
         fn edited(&mut self) {

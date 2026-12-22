@@ -4,6 +4,7 @@
 //! Bevy's `preview_chat`, and opens General. `PREVIEW_MANY_ROOMS=1` adds more rooms than the
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
+//! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
 //!
@@ -17,7 +18,7 @@ use photon_api::RoomId;
 use photon_client::fake::FakeClient;
 use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, QuotedEvent, Reaction,
-    ReplyQuote, RoomMember, RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
+    ReplyQuote, RoomMember, RoomSummary, SendFailure, SendState, Sender, TimelineItem, UnreadCounts,
 };
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakePort};
@@ -236,9 +237,21 @@ fn conversation() -> Vec<TimelineItem> {
         .zip(20_u64..)
         .map(|((from, body), index)| in_thread(message(index, from, body)));
     let formatted = std::env::var_os("PREVIEW_FORMATTED").map(|_| {
-        let mut item = message(30, "Ada", "Release notes");
+        let mut item = message(31, "Ada", "Release notes");
         if let ItemBody::Event(event) = &mut item.body {
             event.formatted = Some(FORMATTED.to_owned());
+        }
+        item
+    });
+    let unsent = std::env::var_os("PREVIEW_UNSENT").map(|_| {
+        let mut item = message(30, "Ada", "Here is the recording.");
+        if let ItemBody::Event(event) = &mut item.body {
+            event.event_ref = EventRef::LocalEcho {
+                transaction_id: "unsent".to_owned(),
+            };
+            event.send_state = Some(SendState::Failed {
+                reason: SendFailure::TooLarge,
+            });
         }
         item
     });
@@ -246,6 +259,7 @@ fn conversation() -> Vec<TimelineItem> {
         .chain(messages)
         .chain(replies)
         .chain(formatted)
+        .chain(unsent)
         .collect()
 }
 

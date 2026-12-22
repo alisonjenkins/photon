@@ -338,7 +338,10 @@ impl Frontend for BevyFrontend {
             UserAction::EditDraft => control("composer.field"),
             UserAction::PickMention => control("composer.mention"),
             UserAction::Send => control("composer.send"),
-            UserAction::CopyCode | UserAction::RevealSpoiler => WayIn::declined::<VrOnly>(),
+            UserAction::CopyCode
+            | UserAction::RevealSpoiler
+            | UserAction::RetrySend
+            | UserAction::DeleteUnsent => WayIn::declined::<VrOnly>(),
             UserAction::Reply => control("timeline.reply"),
             UserAction::Edit => control("timeline.edit"),
             UserAction::Delete => control("timeline.delete"),

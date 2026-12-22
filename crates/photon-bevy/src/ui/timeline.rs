@@ -352,7 +352,7 @@ impl RowParts for Mirror<'_> {
         });
     }
 
-    fn status(&mut self, status: core::SendStatus) {
+    fn status(&mut self, status: &core::SendStatus) {
         self.row.status = Some(status.label());
     }
 

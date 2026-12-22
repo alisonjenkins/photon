@@ -625,6 +625,9 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CopyCode => control("timeline.copy_code"),
         // The spoiler itself, or Show spoiler in the message's action bar.
         UserAction::RevealSpoiler => control("timeline.spoiler"),
+        // Under a message whose send failed.
+        UserAction::RetrySend => control("timeline.retry_send"),
+        UserAction::DeleteUnsent => control("timeline.delete_unsent"),
         // A reaction chip, or a quick reaction in the message's action bar.
         UserAction::React => control("timeline.react"),
         // Reply in the message's action bar.

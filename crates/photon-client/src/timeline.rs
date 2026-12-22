@@ -28,6 +28,7 @@ use tokio::sync::mpsc;
 
 use crate::media::Media;
 use crate::rooms::{TaskGuard, spawn_guarded};
+use crate::unsent::{self, SendFailure, send_failure};
 use crate::{CorrelationId, ListDiff, ListUpdates, Mention, SignedIn, TimelineError, key_backfill, mention_names};
 
 /// One entry of a room's timeline. `id` is stable for the life of the item.
@@ -417,7 +418,7 @@ pub enum UtdReason {
 pub enum SendState {
     Sending,
     Sent,
-    Failed { error: String },
+    Failed { reason: SendFailure },
 }
 
 /// Map the SDK's send state of a local echo.
@@ -425,8 +426,11 @@ pub enum SendState {
 pub fn map_send_state(state: &EventSendState) -> SendState {
     match state {
         EventSendState::NotSentYet { .. } => SendState::Sending,
-        EventSendState::SendingFailed { error, .. } => SendState::Failed {
-            error: error.to_string(),
+        EventSendState::SendingFailed {
+            error,
+            is_recoverable,
+        } => SendState::Failed {
+            reason: send_failure(error, *is_recoverable),
         },
         EventSendState::Sent { .. } => SendState::Sent,
     }
@@ -1138,6 +1142,27 @@ impl TimelineSender {
                 name: filename.to_owned(),
                 source,
             })
+    }
+
+    /// Send the message queued as `transaction_id` again, after its send failed. It keeps its
+    /// place before the messages written after it, which wait for it.
+    ///
+    /// # Errors
+    /// [`TimelineError::NotQueued`] when no such message waits to be sent;
+    /// [`TimelineError::Retry`] when the queue cannot be changed.
+    #[tracing::instrument(name = "timeline.retry_send", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn retry_send(&self, transaction_id: &str) -> Result<(), TimelineError> {
+        unsent::retry(self.timeline.room(), transaction_id).await
+    }
+
+    /// Drop the message queued as `transaction_id`, after its send failed, so it is never sent.
+    ///
+    /// # Errors
+    /// [`TimelineError::NotQueued`] when no such message waits to be sent, as when it went out
+    /// in the meantime; [`TimelineError::Discard`] when the queue cannot be changed.
+    #[tracing::instrument(name = "timeline.delete_unsent", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn delete_unsent(&self, transaction_id: &str) -> Result<(), TimelineError> {
+        unsent::delete(self.timeline.room(), transaction_id).await
     }
 
     /// Add this account's `key` reaction, such as "👍", to the event `event_id`, or take it

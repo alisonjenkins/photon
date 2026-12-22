@@ -11,7 +11,7 @@ use common::{event, next_batch, text_item};
 use photon_client::{
     AccountSession, AuthKind, CallIntent, CorrelationId, Decryption, EventRef, HistoryVisibility,
     ItemBody, ItemContent, JoinRule, ListDiff, ListDiffError, ListMirror, MemberChange, Mention,
-    MentionTarget, NameChange, RoomChange, SendQueueWatch, SendState, SessionMeta, SessionSecrets,
+    MentionTarget, NameChange, RoomChange, SendFailure, SendQueueWatch, SendState, SessionMeta, SessionSecrets,
     SignedIn, SyncStatus, TimelineError, TimelineHandle, TimelineItem, Trust, apply_diffs,
     map_content, map_membership_change, map_profile_change, map_room_change, map_send_state,
     map_trust,
@@ -39,13 +39,15 @@ fn send_state_maps_each_sdk_state() {
         SendState::Sent
     );
     let error = matrix_sdk::Error::UnknownError("boom".into());
-    let SendState::Failed { error } = map_send_state(&EventSendState::SendingFailed {
-        error: Arc::new(error),
-        is_recoverable: false,
-    }) else {
-        panic!("a failed send must map to Failed");
-    };
-    assert!(error.contains("boom"), "the error text is kept: {error}");
+    assert_eq!(
+        map_send_state(&EventSendState::SendingFailed {
+            error: Arc::new(error),
+            is_recoverable: false,
+        }),
+        SendState::Failed {
+            reason: SendFailure::Other
+        }
+    );
 }
 
 #[test]
@@ -943,39 +945,6 @@ async fn sent_message_is_a_local_echo_then_sent_under_one_item_id() {
     panic!("the message never reached Sent; last state {last_state:?}");
 }
 
-#[tokio::test]
-async fn refused_send_ends_failed_on_the_same_item() {
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
-    let room_id = room_id!("!room:example.org");
-    let room = server.sync_joined_room(&client, room_id).await;
-    server.mock_room_state_encryption().plain().mount().await;
-    server.mock_room_send().error_too_large().mount().await;
-
-    let mut handle = TimelineHandle::open(&room, &photon_client::CorrelationId::new())
-        .await
-        .expect("opens");
-    let mut mirror = ListMirror::default();
-    handle.send_text("too big").await.expect("queued");
-
-    for _ in 0..500 {
-        mirror.sync(&mut handle.updates).expect("fits");
-        let failed = mirror.items().iter().find_map(|i| match &i.body {
-            ItemBody::Event(e) => match &e.send_state {
-                Some(SendState::Failed { error }) => Some(error.clone()),
-                _ => None,
-            },
-            _ => None,
-        });
-        if let Some(error) = failed {
-            assert!(!error.is_empty());
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    panic!("the refused message never showed Failed");
-}
-
 /// The send state of the message `body`, once the timeline shows it.
 fn send_state_of(mirror: &ListMirror<TimelineItem>, body: &str) -> Option<SendState> {
     mirror.items().iter().find_map(|item| match &item.body {
@@ -984,6 +953,209 @@ fn send_state_of(mirror: &ListMirror<TimelineItem>, body: &str) -> Option<SendSt
         }
         _ => None,
     })
+}
+
+/// The transaction id of the message `body` once its send has failed, and why it did.
+async fn failed(handle: &mut TimelineHandle, mirror: &mut ListMirror<TimelineItem>, body: &str) -> (String, SendFailure) {
+    for _ in 0..500 {
+        mirror.sync(&mut handle.updates).expect("fits");
+        let found = mirror.items().iter().find_map(|item| match &item.body {
+            ItemBody::Event(e) if e.content == (ItemContent::Text { body: body.into() }) => {
+                match (&e.event_ref, &e.send_state) {
+                    (
+                        EventRef::LocalEcho { transaction_id },
+                        Some(SendState::Failed { reason }),
+                    ) => Some((transaction_id.clone(), *reason)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        });
+        if let Some(found) = found {
+            return found;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("{body:?} never showed Failed");
+}
+
+/// A client whose homeserver refuses the first message, "too big", for its size and takes the
+/// rest as `$sent`, with that failure already showing. The transaction id is the message's.
+async fn with_a_refused_message() -> (
+    MatrixMockServer,
+    matrix_sdk::Client,
+    TimelineHandle,
+    ListMirror<TimelineItem>,
+    String,
+) {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room = server
+        .sync_joined_room(&client, room_id!("!room:example.org"))
+        .await;
+    server.mock_room_state_encryption().plain().mount().await;
+    server
+        .mock_room_send()
+        .error_too_large()
+        .up_to_n_times(1)
+        .mount()
+        .await;
+    server.mock_room_send().ok(event_id!("$sent")).mount().await;
+    let mut handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let mut mirror = ListMirror::default();
+    handle.send_text("too big").await.expect("queued");
+    let (transaction_id, reason) = failed(&mut handle, &mut mirror, "too big").await;
+    assert_eq!(reason, SendFailure::TooLarge);
+    (server, client, handle, mirror, transaction_id)
+}
+
+/// The bodies of the sends the homeserver was asked for, in order.
+async fn sends(server: &MatrixMockServer) -> Vec<String> {
+    server
+        .server()
+        .received_requests()
+        .await
+        .expect("requests are recorded")
+        .iter()
+        .filter(|request| request.url.path().contains("/send/m.room.message/"))
+        .map(|request| {
+            let body: serde_json::Value = request.body_json().expect("JSON");
+            body["body"].as_str().expect("a body").to_owned()
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_retried_message_goes_out_once_before_the_ones_written_after_it() {
+    let (server, _client, mut handle, mut mirror, transaction_id) = with_a_refused_message().await;
+    handle.send_text("later").await.expect("queued");
+
+    handle
+        .sender()
+        .retry_send(&transaction_id)
+        .await
+        .expect("tried again");
+
+    all_sent_in(&mut handle, &mut mirror, &["too big", "later"]).await;
+    assert_eq!(sends(&server).await, ["too big", "too big", "later"]);
+    let again = handle.sender().retry_send(&transaction_id).await;
+    assert!(
+        matches!(again, Err(TimelineError::NotQueued { .. })),
+        "{again:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_deleted_unsent_message_is_gone_and_lets_the_next_one_out() {
+    let (server, _client, mut handle, mut mirror, transaction_id) = with_a_refused_message().await;
+    handle.send_text("later").await.expect("queued");
+
+    handle
+        .sender()
+        .delete_unsent(&transaction_id)
+        .await
+        .expect("deleted");
+
+    for _ in 0..500 {
+        mirror.sync(&mut handle.updates).expect("fits");
+        if send_state_of(&mirror, "later") == Some(SendState::Sent) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(send_state_of(&mirror, "too big"), None);
+    assert_eq!(sends(&server).await, ["too big", "later"]);
+}
+
+/// A room opened afresh finds the message in the store, as after a restart: the error is then
+/// the SDK's stored summary, and the new timeline has its own handles.
+#[tokio::test]
+async fn a_timeline_opened_later_still_says_why_and_can_retry() {
+    let (server, client, handle, _, _) = with_a_refused_message().await;
+    drop(handle);
+    let room = client
+        .get_room(room_id!("!room:example.org"))
+        .expect("the room");
+    let mut reopened = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let mut mirror = ListMirror::default();
+
+    let (transaction_id, reason) = failed(&mut reopened, &mut mirror, "too big").await;
+    assert_eq!(reason, SendFailure::TooLarge);
+    reopened
+        .sender()
+        .retry_send(&transaction_id)
+        .await
+        .expect("tried again");
+    all_sent_in(&mut reopened, &mut mirror, &["too big"]).await;
+    assert_eq!(sends(&server).await, ["too big", "too big"]);
+}
+
+#[tokio::test]
+async fn an_unsent_file_can_be_retried_and_deleted() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room = server
+        .sync_joined_room(&client, room_id!("!room:example.org"))
+        .await;
+    server.mock_room_state_encryption().plain().mount().await;
+    server
+        .mock_authenticated_media_config()
+        .ok_default()
+        .mount()
+        .await;
+    server.mock_upload().error_too_large().mount().await;
+    let mut handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let mut mirror = ListMirror::default();
+    handle
+        .sender()
+        .send_file("notes.txt", b"hello".to_vec())
+        .await
+        .expect("queued");
+
+    let mut last = None;
+    for attempt in 0..2 {
+        for _ in 0..500 {
+            mirror.sync(&mut handle.updates).expect("fits");
+            last = mirror.items().iter().find_map(|item| match &item.body {
+                ItemBody::Event(e) if matches!(e.content, ItemContent::File { .. }) => {
+                    Some((e.event_ref.clone(), e.send_state.clone()))
+                }
+                _ => None,
+            });
+            if matches!(&last, Some((_, Some(SendState::Failed { .. })))) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let Some((EventRef::LocalEcho { transaction_id }, Some(SendState::Failed { reason }))) =
+            last.clone()
+        else {
+            panic!("the file never showed Failed on try {attempt}: {last:?}");
+        };
+        assert_eq!(reason, SendFailure::TooLarge);
+        let sender = handle.sender();
+        if attempt == 0 {
+            sender.retry_send(&transaction_id).await.expect("tried again");
+            // The row says it is being sent before the second refusal arrives.
+            mirror.sync(&mut handle.updates).expect("fits");
+        } else {
+            sender.delete_unsent(&transaction_id).await.expect("deleted");
+        }
+    }
+    for _ in 0..500 {
+        mirror.sync(&mut handle.updates).expect("fits");
+        if !mirror.items().iter().any(|item| matches!(&item.body, ItemBody::Event(_))) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the deleted file is still shown");
 }
 
 /// Queue `first` while the homeserver answers every send with a 500, and wait until the SDK
@@ -1010,13 +1182,21 @@ async fn send_during_an_outage(
 
 /// Wait until every message in `bodies` shows as sent.
 async fn all_sent(handle: &mut TimelineHandle, bodies: &[&str]) {
-    let mut mirror = ListMirror::default();
+    all_sent_in(handle, &mut ListMirror::default(), bodies).await;
+}
+
+/// [`all_sent`] for a timeline whose earlier updates are already in `mirror`.
+async fn all_sent_in(
+    handle: &mut TimelineHandle,
+    mirror: &mut ListMirror<TimelineItem>,
+    bodies: &[&str],
+) {
     let mut states = Vec::new();
     for _ in 0..1500 {
         mirror.sync(&mut handle.updates).expect("fits");
         states = bodies
             .iter()
-            .map(|body| send_state_of(&mirror, body))
+            .map(|body| send_state_of(mirror, body))
             .collect();
         if states.iter().all(|state| *state == Some(SendState::Sent)) {
             return;

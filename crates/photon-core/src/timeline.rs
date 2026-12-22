@@ -21,7 +21,7 @@ use photon_api::timeline::{
     EditFailed, FileToSend, MarkRead, OutgoingMessage, OutgoingStatus, SendFileFailed,
     ThreadFailed, ThreadVm, TimelineApi, TimelineError, TimelineFailure, TimelineVm,
 };
-use photon_api::{DraftId, EventId, Millis, Observable, RoomId, UserId};
+use photon_api::{DraftId, EventId, Millis, Observable, RoomId, UnsentId, UserId};
 use tracing::Instrument;
 
 use crate::client_port::{
@@ -696,6 +696,54 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                 })
             }
             .instrument(tracing::info_span!("timeline.send_file")),
+        )
+    }
+
+    fn retry_send(
+        &self,
+        _session: &Session<SignedIn>,
+        message: &UnsentId,
+    ) -> BoxFuture<Result<(), TimelineError>> {
+        let Some(showing) = self.timeline.open() else {
+            return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
+        };
+        let retried = self
+            .port
+            .retry_send(showing.room.clone(), message.to_string());
+        Box::pin(
+            async move {
+                retried.await.map_err(|error| {
+                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "unsent message not tried again");
+                    TimelineError::Failed {
+                        operation: "Sending the message again",
+                    }
+                })
+            }
+            .instrument(tracing::info_span!("timeline.retry_send")),
+        )
+    }
+
+    fn delete_unsent(
+        &self,
+        _session: &Session<SignedIn>,
+        message: &UnsentId,
+    ) -> BoxFuture<Result<(), TimelineError>> {
+        let Some(showing) = self.timeline.open() else {
+            return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
+        };
+        let deleted = self
+            .port
+            .delete_unsent(showing.room.clone(), message.to_string());
+        Box::pin(
+            async move {
+                deleted.await.map_err(|error| {
+                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "unsent message not deleted");
+                    TimelineError::Failed {
+                        operation: "Deleting the message",
+                    }
+                })
+            }
+            .instrument(tracing::info_span!("timeline.delete_unsent")),
         )
     }
 
