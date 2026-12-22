@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use crate::capabilities::{CanEdit, CanEditRoom, CanModerate, CanRedact};
 use crate::drafts::MentionSpan;
+use crate::formatted::FormattedBody;
 use crate::ids::{EventId, RoomId, UserId};
 use crate::links::LinkSpan;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
@@ -41,6 +42,15 @@ pub trait RowParts {
     /// The text, with the byte ranges of it that `mentions` people or `@room`, to draw as pills,
     /// and the ones that are `links`, to underline and open on a press.
     fn body(&mut self, body: &str, mentions: &[MentionSpan], links: &[LinkSpan], mentions_me: bool);
+    /// The message as its sender formatted it, called in place of [`Self::body`] when it has
+    /// formatting. `body` is the same message as plain text, with its `links`.
+    fn formatted(
+        &mut self,
+        formatted: &FormattedBody,
+        body: &str,
+        links: &[LinkSpan],
+        mentions_me: bool,
+    );
     fn attachment(&mut self, attachment: &Attachment);
     fn reactions(&mut self, chips: &[ReactionChip]);
     fn thread(&mut self, link: &ThreadLink);
@@ -76,6 +86,7 @@ impl TimelineRow {
             mentions_me,
             mentions,
             links,
+            formatted,
         } = self;
         parts.row(id, *kind);
         if let Some(day) = day {
@@ -88,7 +99,10 @@ impl TimelineRow {
         if let Some(quote) = quote {
             parts.quote(quote);
         }
-        parts.body(body, mentions, links, *mentions_me);
+        match formatted {
+            Some(formatted) => parts.formatted(formatted, body, links, *mentions_me),
+            None => parts.body(body, mentions, links, *mentions_me),
+        }
         if let Some(attachment) = attachment {
             parts.attachment(attachment);
         }
@@ -289,6 +303,16 @@ mod tests {
             self.0
                 .push(format!("body {body} [{pills}] <{links}> {mentions_me}"));
         }
+        fn formatted(
+            &mut self,
+            formatted: &FormattedBody,
+            body: &str,
+            _: &[LinkSpan],
+            _: bool,
+        ) {
+            self.0
+                .push(format!("formatted {} {body}", formatted.blocks.len()));
+        }
         fn attachment(&mut self, attachment: &Attachment) {
             let name = match attachment {
                 Attachment::Image { name, .. } | Attachment::File { name, .. } => name,
@@ -339,6 +363,7 @@ mod tests {
             mentions_me: false,
             mentions: Arc::from([]),
             links: Arc::from([]),
+            formatted: None,
         }
     }
 

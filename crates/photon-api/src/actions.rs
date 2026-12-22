@@ -98,6 +98,10 @@ user_actions! {
     Edit,
     /// Delete a message.
     Delete,
+    /// Copy a block of code in a message.
+    CopyCode,
+    /// Show what a spoiler in a message hides.
+    RevealSpoiler,
     /// React to a message.
     React,
     /// Open a message's thread.

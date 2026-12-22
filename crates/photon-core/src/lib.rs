@@ -21,6 +21,7 @@ pub mod emoji;
 mod encryption;
 mod events;
 pub mod file_uri;
+pub mod formatted;
 mod join;
 pub mod keymap;
 mod leave;

@@ -15,6 +15,7 @@ pub mod drafts;
 pub mod emoji;
 pub mod encryption;
 pub mod events;
+pub mod formatted;
 pub mod frames;
 pub mod frontend;
 pub mod ids;

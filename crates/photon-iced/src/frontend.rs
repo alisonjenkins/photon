@@ -685,6 +685,10 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PickMention => control("composer.mention"),
         // The composer's Attach button, or Ctrl+Shift+U in its field.
         UserAction::AttachFile => control("composer.attach"),
+        // Copy above a block of code.
+        UserAction::CopyCode => control("timeline.copy_code"),
+        // The spoiler itself, or Show spoiler in the message's action menu.
+        UserAction::RevealSpoiler => control("timeline.spoiler"),
         // Under a message whose send failed.
         UserAction::RetrySend => control("timeline.retry_send"),
         UserAction::DeleteUnsent => control("timeline.delete_unsent"),

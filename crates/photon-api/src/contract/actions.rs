@@ -85,6 +85,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::ToggleRoomList
         | UserAction::OpenSwitcher
         | UserAction::PickSpace
+        | UserAction::CopyCode
+        | UserAction::RevealSpoiler
         | UserAction::ShowShortcuts => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom

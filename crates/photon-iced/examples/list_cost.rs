@@ -51,6 +51,7 @@ fn message(at: usize) -> TimelineRow {
         kind: RowKind::Message,
         mentions_me: false,
         mentions: Arc::from([]),
+        formatted: None,
         links: Arc::from([]),
     }
 }

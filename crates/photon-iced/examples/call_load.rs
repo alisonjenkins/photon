@@ -263,6 +263,7 @@ mod linux {
                 reactions,
                 edited: false,
                 highlighted: false,
+                formatted: None,
                 mentions: Vec::new(),
             })),
         }
