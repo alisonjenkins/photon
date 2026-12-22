@@ -5,26 +5,82 @@
 
 use iced::Element;
 use iced::Widget as _;
-use iced::widget::{column, row, scrollable, text};
+use iced::widget::{Space, column, row, scrollable, text};
 use photon_api::frontend::MembersView;
+use photon_api::members::MemberRow;
 use photon_api::members::MembersVm;
 
 use crate::focusable_button::focusable_button;
+use crate::near_rows::NearRows;
+use crate::near_rows::Row;
+use crate::near_rows::Versions;
+use crate::near_rows::key;
 use crate::shell::Message;
 
 /// The open list as the iced GUI draws it.
 #[derive(Debug, Default)]
 pub struct MembersArea {
     list: Option<MembersVm>,
+    /// Every group's heading and members, in the order drawn.
+    lines: Vec<(Line, Row)>,
+    versions: Versions,
+}
+
+/// One line of the list: the heading of a group, or a member of one, by their indices.
+#[derive(Debug, Clone, Copy)]
+enum Line {
+    Heading(usize),
+    Member(usize, usize),
 }
 
 impl MembersView for MembersArea {
     fn show_members(&mut self, members: Option<&MembersVm>) {
+        let before = self.list.take();
         self.list = members.cloned();
+        self.place_lines(before.as_ref());
     }
 }
 
+/// The members of `list`, all groups together.
+fn everyone(list: Option<&MembersVm>) -> Vec<&MemberRow> {
+    list.into_iter()
+        .flat_map(|list| list.groups.iter())
+        .flat_map(|group| group.members.iter())
+        .collect()
+}
+
 impl MembersArea {
+    /// Lay out the lines of the list now shown, which takes the place of `before`.
+    fn place_lines(&mut self, before: Option<&MembersVm>) {
+        let list = self.list.as_ref();
+        let mut versions = self
+            .versions
+            .update(
+                &everyone(before),
+                &everyone(list),
+                |member| key(&member.user),
+                |old, new| old == new,
+            )
+            .into_iter();
+        self.lines.clear();
+        for (at, group) in list.iter().flat_map(|list| list.groups.iter()).enumerate() {
+            let heading = Row {
+                key: key(("group", at)),
+                version: key((group.group.label(), group.members.len())),
+                gap: 6,
+            };
+            self.lines.push((Line::Heading(at), heading));
+            for ((index, member), version) in group.members.iter().enumerate().zip(&mut versions) {
+                let row = Row {
+                    key: key(&member.user),
+                    version,
+                    gap: 2,
+                };
+                self.lines.push((Line::Member(at, index), row));
+            }
+        }
+    }
+
     /// A list is open.
     #[must_use]
     pub const fn is_open(&self) -> bool {
@@ -42,28 +98,47 @@ impl MembersArea {
         if list.failed {
             lines = lines.push(text("The members could not be loaded.").size(12).boxed());
         }
-        for group in list.groups.iter() {
-            let mut rows = column![
-                text(format!("{} — {}", group.group.label(), group.members.len())).size(14)
-            ]
-            .spacing(2);
-            for member in group.members.iter() {
-                let name = member.label();
-                let button =
-                    focusable_button(text(name), Message::OpenProfile(member.user.clone()))
-                        .width(iced::Fill);
-                rows = rows.push(match member.presence {
-                    Some(presence) => row![button, text(presence.line()).size(11)]
-                        .spacing(6)
-                        .align_y(iced::Center)
-                        .boxed(),
-                    None => button.boxed(),
-                });
-            }
-            lines = lines.push(rows.boxed());
+        if !self.lines.is_empty() {
+            let rows = self.lines.iter().map(|&(_, row)| row).collect();
+            let build = |at: usize| line_view(list, self.lines.get(at).map(|&(line, _)| line));
+            lines = lines.push(NearRows::new(rows, build).boxed());
         }
         lines = lines.push(focusable_button(text("Close members"), Message::CloseMembers).boxed());
         Some(scrollable(lines.padding(16).width(320)).boxed())
+    }
+}
+
+/// The widget of one line of `list`.
+fn line_view(list: &MembersVm, line: Option<Line>) -> Element<'_, Message> {
+    let nothing = || Space::new().boxed();
+    match line {
+        Some(Line::Heading(group)) => list.groups.get(group).map_or_else(nothing, |group| {
+            text(format!("{} — {}", group.group.label(), group.members.len()))
+                .size(14)
+                .boxed()
+        }),
+        Some(Line::Member(group, member)) => list
+            .groups
+            .get(group)
+            .and_then(|group| group.members.get(member))
+            .map_or_else(nothing, member_view),
+        None => nothing(),
+    }
+}
+
+/// A member's name, which opens their profile, and their presence when it is known.
+fn member_view(member: &MemberRow) -> Element<'_, Message> {
+    let button = focusable_button(
+        text(member.label()),
+        Message::OpenProfile(member.user.clone()),
+    )
+    .width(iced::Fill);
+    match member.presence {
+        Some(presence) => row![button, text(presence.line()).size(11)]
+            .spacing(6)
+            .align_y(iced::Center)
+            .boxed(),
+        None => button.boxed(),
     }
 }
 
@@ -73,7 +148,7 @@ mod tests {
     use std::sync::Arc;
 
     use iced_test::simulator;
-    use photon_api::members::{MemberGroup, MemberGroupVm, MemberRow};
+    use photon_api::members::{MemberGroup, MemberGroupVm};
     use photon_api::{RoomId, UserId};
 
     use super::*;

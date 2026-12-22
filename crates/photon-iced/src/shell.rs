@@ -74,6 +74,7 @@ use crate::image_viewer::viewer_key;
 use crate::look;
 use crate::media::FilesMsg;
 use crate::mentions::MentionMsg;
+use crate::near_rows;
 use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
@@ -574,8 +575,8 @@ impl<C: PhotonCore> Shell<C> {
             Message::Encryption(message) => self.encryption(message),
             Message::Escape(id) => self.escape(id),
             Message::Files(message) => self.files(message),
-            Message::FocusNext => iced::widget::operation::focus_next(),
-            Message::FocusPrevious => iced::widget::operation::focus_previous(),
+            Message::FocusNext => iced::advanced::widget::operate(near_rows::focus_next()).discard(),
+            Message::FocusPrevious => iced::advanced::widget::operate(near_rows::focus_previous()).discard(),
             Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
             Message::Input(id, at) => self.input(id, at),
