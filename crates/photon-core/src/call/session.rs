@@ -14,7 +14,7 @@ use photon_matrixrtc::membership_send::{self, JoinParams, SendError};
 use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantProvider};
 use photon_platform::call_media::{
     CallMediaBackend, CallState as MediaCallState, FrameKey, FrameSlot, MediaSession, MediaWriter,
-    ParticipantId, PublishSpec, SessionError, SfuGrant, TrackId, TrackKind, TransportStats,
+    ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant, TrackId, TrackKind, TransportStats,
 };
 use photon_platform::{MaybeSend, MaybeSync};
 use photon_types::CorrelationId;
@@ -349,6 +349,8 @@ pub struct CallSession<M, G, S> {
     /// The SFU identities the members may join under, kept so a later media session can be
     /// given them.
     identities: Vec<(String, ParticipantId)>,
+    /// Where each member publishes, kept so a later media session can be given it.
+    sfus: Vec<(ParticipantId, SfuAddress)>,
     /// Our membership's renewal while it is live: when it lapses and when to try next.
     renewal: Option<Renewal>,
 }
@@ -393,6 +395,7 @@ where
             local_previews: Vec::new(),
             playback: RemotePlayback::default(),
             identities: Vec::new(),
+            sfus: Vec::new(),
             renewal: None,
         }
     }
@@ -531,6 +534,17 @@ where
         }
     }
 
+    /// Where each member publishes, from their memberships.
+    pub fn set_participant_sfus(&mut self, sfus: Vec<(ParticipantId, SfuAddress)>) {
+        if sfus == self.sfus {
+            return;
+        }
+        self.sfus = sfus;
+        if let Some(media) = self.media.as_ref() {
+            media.set_participant_sfus(self.sfus.clone());
+        }
+    }
+
     /// Plays `user_id` at `percent` of their level, up to
     /// [`super::remote::MAX_VOLUME_PERCENT`].
     pub fn set_volume(&mut self, user_id: &str, percent: u16) {
@@ -655,6 +669,9 @@ where
         }
         if !self.identities.is_empty() {
             media.set_participant_identities(self.identities.clone());
+        }
+        if !self.sfus.is_empty() {
+            media.set_participant_sfus(self.sfus.clone());
         }
     }
 
