@@ -191,6 +191,8 @@ fn deleting_an_own_message_asks_first_and_escape_keeps_it() {
 
     let mut shell = with_own_message("oops wrong room");
 
+    // The row's "⋯" opens its bar, and the bar's "⋯" its menu.
+    click(&mut shell, ACTIONS_LABEL);
     click(&mut shell, ACTIONS_LABEL);
     click(&mut shell, "Delete");
     assert!(shows(&shell, DELETE_TITLE), "no delete card");
@@ -201,6 +203,7 @@ fn deleting_an_own_message_asks_first_and_escape_keeps_it() {
         "Escape deleted the message"
     );
 
+    // The pointer is still on the row, so its bar shows: its "⋯" opens the menu.
     click(&mut shell, ACTIONS_LABEL);
     click(&mut shell, "Delete");
     click(&mut shell, "Delete");
@@ -233,6 +236,8 @@ fn editing_an_own_message_sends_the_new_text_in_its_place() {
     use photon_iced::timeline::ACTIONS_LABEL;
 
     let mut shell = with_own_message("lunch at 12?");
+    // The row's "⋯" opens its bar, and the bar's "⋯" its menu.
+    click(&mut shell, ACTIONS_LABEL);
     click(&mut shell, ACTIONS_LABEL);
     click(&mut shell, "Edit");
     assert!(

@@ -23,6 +23,8 @@ use photon_core::FakeCore;
 use photon_iced::formatted::COPY_CODE;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
+use photon_iced::timeline::SHOW_SPOILER;
+use photon_iced::timeline::TimelineMsg;
 use support::click;
 use support::client;
 use support::message_from_bob;
@@ -172,4 +174,21 @@ fn a_hidden_spoiler_cannot_be_copied_out() {
         _ => String::new(),
     };
     assert!(!text.contains("secret"));
+}
+
+#[test]
+fn a_spoiler_opens_from_the_message_s_menu_too() {
+    let (mut shell, _) = opened("<span data-mx-spoiler>it was him</span>");
+    let row: Arc<str> = Arc::from("m1");
+    for open in [
+        TimelineMsg::ToggleActions(Arc::clone(&row)),
+        TimelineMsg::ToggleMenu(row),
+    ] {
+        send(&mut shell, Message::Timeline(open));
+    }
+
+    click(&mut shell, SHOW_SPOILER);
+
+    assert!(shows(&shell, "it was him"));
+    assert!(!shows(&shell, SHOW_SPOILER), "nothing is left to open");
 }

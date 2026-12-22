@@ -649,7 +649,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AttachFile => control("composer.attach"),
         // Copy above a block of code.
         UserAction::CopyCode => control("timeline.copy_code"),
-        // The spoiler itself, or Show spoiler in the message's action bar.
+        // The spoiler itself, or Show spoiler in the message's action menu.
         UserAction::RevealSpoiler => control("timeline.spoiler"),
         // Under a message whose send failed.
         UserAction::RetrySend => control("timeline.retry_send"),

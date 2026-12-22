@@ -62,6 +62,9 @@ pub const THUMBNAIL_BOX: Size = Size::new(480.0, 360.0);
 /// The label of the button that opens and closes a message's action bar.
 pub const ACTIONS_LABEL: &str = "⋯";
 
+/// The height of a message's name line, which holds its action bar when that is open.
+const BAR_HEIGHT: f32 = 24.0;
+
 /// What the timeline reacts to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimelineMsg {
@@ -71,6 +74,10 @@ pub enum TimelineMsg {
     Unhover(Arc<str>),
     /// Open or close the action bar of the row with this id, from the keyboard or a click.
     ToggleActions(Arc<str>),
+    /// Open or close the action menu of the row with this id, from its bar's "⋯".
+    ToggleMenu(Arc<str>),
+    /// Close the action menu of the row with this id, if it is open: a click outside it.
+    CloseMenu(Arc<str>),
     /// Add this account's `key` reaction to `event`, or take it back.
     React { event: EventId, key: Arc<str> },
     /// Answer `event`, which `sender` sent, in the composer.
@@ -211,6 +218,8 @@ pub struct TimelineArea {
     hovered: Option<Arc<str>>,
     /// The row whose action bar was opened with its button; it stays open until closed.
     pinned: Option<Arc<str>>,
+    /// The row whose action menu, with the actions past the bar's, is open.
+    menu: Option<Arc<str>>,
     /// The message the delete card asks about, while it is open.
     deleting: Option<PendingDelete>,
     /// The open thread, of whichever room it is in.
@@ -339,15 +348,29 @@ impl TimelineArea {
         self.thread.root.as_ref().filter(|_| open)
     }
 
-    /// Act on a timeline message that changes only what is drawn. One for another area or the
-    /// core is handed back.
-    pub fn update(&mut self, message: TimelineMsg) -> Option<TimelineRequest> {
+    /// Open or close a row's action bar or menu, as the pointer or a button asks.
+    fn open_or_close(&mut self, message: TimelineMsg) {
         match message {
             TimelineMsg::Hover(row) => self.hovered = Some(row),
             TimelineMsg::Unhover(row) => {
                 if self.hovered.as_ref() == Some(&row) {
                     self.hovered = None;
                 }
+            }
+            TimelineMsg::CloseMenu(row) => {
+                if self.menu.as_ref() == Some(&row) {
+                    self.menu = None;
+                    if self.pinned.as_ref() == Some(&row) {
+                        self.pinned = None;
+                    }
+                }
+            }
+            TimelineMsg::ToggleMenu(row) => {
+                self.menu = if self.menu.as_ref() == Some(&row) {
+                    None
+                } else {
+                    Some(row)
+                };
             }
             TimelineMsg::ToggleActions(row) => {
                 self.pinned = if self.pinned.as_ref() == Some(&row) {
@@ -356,15 +379,30 @@ impl TimelineArea {
                     Some(row)
                 };
             }
+            _ => {}
+        }
+    }
+
+    /// Act on a timeline message that changes only what is drawn. One for another area or the
+    /// core is handed back.
+    pub fn update(&mut self, message: TimelineMsg) -> Option<TimelineRequest> {
+        match message {
+            TimelineMsg::Hover(_)
+            | TimelineMsg::Unhover(_)
+            | TimelineMsg::ToggleActions(_)
+            | TimelineMsg::ToggleMenu(_)
+            | TimelineMsg::CloseMenu(_) => self.open_or_close(message),
             TimelineMsg::React { event, key } => {
                 return Some(TimelineRequest::React { event, key });
             }
             TimelineMsg::Reply { event, sender } => {
                 self.pinned = None;
+                self.menu = None;
                 return Some(TimelineRequest::Reply { event, sender });
             }
             TimelineMsg::Edit { event, body, cap } => {
                 self.pinned = None;
+                self.menu = None;
                 return Some(TimelineRequest::Edit { event, body, cap });
             }
             TimelineMsg::AskDelete {
@@ -373,6 +411,7 @@ impl TimelineArea {
                 cap,
             } => {
                 self.pinned = None;
+                self.menu = None;
                 self.deleting = Some(PendingDelete {
                     event,
                     preview,
@@ -386,11 +425,13 @@ impl TimelineArea {
             TimelineMsg::CancelDelete => self.deleting = None,
             TimelineMsg::OpenThread(root) => {
                 self.pinned = None;
+                self.menu = None;
                 return Some(TimelineRequest::OpenThread { root });
             }
             TimelineMsg::CloseThread => return Some(TimelineRequest::CloseThread),
             TimelineMsg::PickEmoji(event) => {
                 self.pinned = None;
+                self.menu = None;
                 return Some(TimelineRequest::PickEmoji { event });
             }
             TimelineMsg::LoadOlder => {
@@ -414,12 +455,14 @@ impl TimelineArea {
             }
             TimelineMsg::OpenLink(href) => {
                 self.pinned = None;
+                self.menu = None;
                 return Some(TimelineRequest::OpenLink { href });
             }
             TimelineMsg::CopyCode(code) => {
                 return Some(TimelineRequest::CopyText { text: code });
             }
             TimelineMsg::RevealSpoiler { row, index } => {
+                self.menu = None;
                 self.open_spoilers.insert((row, index));
             }
             TimelineMsg::RetrySend(message) => {
@@ -430,6 +473,7 @@ impl TimelineArea {
             }
             TimelineMsg::CopyLink(event) => {
                 self.pinned = None;
+                self.menu = None;
                 let room = self.timeline.room.clone()?;
                 return Some(TimelineRequest::CopyPermalink { room, event });
             }
@@ -491,9 +535,14 @@ impl TimelineArea {
         )
     }
 
+    /// Whether the action menu of the row with this id is open.
+    fn menu_open(&self, row: &str) -> bool {
+        self.menu.as_deref() == Some(row)
+    }
+
     /// Whether the action bar of the row with this id shows.
     fn bar_open(&self, row: &str) -> bool {
-        [&self.hovered, &self.pinned]
+        [&self.hovered, &self.pinned, &self.menu]
             .into_iter()
             .any(|open| open.as_deref() == Some(row))
     }
@@ -706,6 +755,8 @@ impl TimelineArea {
             id: &message.id,
             event: message.event_id.as_ref().filter(|_| acts),
             bar_open: acts && self.bar_open(&message.id),
+            menu_open: acts && self.menu_open(&message.id),
+            bar: None,
             kind: RowKind::Message,
             time: None,
             sender: None,
@@ -719,7 +770,6 @@ impl TimelineArea {
             day_line: None,
             face: None,
             head: None,
-            toggle: None,
         };
         message.draw(&mut parts);
         let id = &message.id;
@@ -729,18 +779,22 @@ impl TimelineArea {
             day_line,
             face,
             head,
-            toggle,
+            bar,
             ..
         } = parts;
         let mut words = Column::<Element<'_, Message>>::new()
             .spacing(2)
             .width(iced::Length::Fill);
         if let Some(head) = head {
+            // The bar takes the empty end of the name line, where the "⋯" sits while it is
+            // closed; the line is always the bar's height, so opening it moves nothing and
+            // covers none of the message.
             let head = iced::widget::Row::with_children(head)
                 .spacing(8)
                 .align_y(iced::Alignment::Center)
+                .height(BAR_HEIGHT)
                 .push(iced::widget::Space::new().width(iced::Length::Fill).boxed())
-                .extend(toggle);
+                .extend(bar);
             words = words.push(head.boxed());
         }
         let words = words.extend(lines);
@@ -968,12 +1022,21 @@ fn mention_style(_theme: &Theme) -> container::Style {
     }
 }
 
-/// The quiet "⋯" at the end of a message's first line, which opens and closes its bar.
-fn actions_toggle<'a>(id: &Arc<str>) -> Element<'a, Message> {
-    let toggle = Message::Timeline(TimelineMsg::ToggleActions(Arc::clone(id)));
-    focusable_button(text(ACTIONS_LABEL).size(look::size::SMALL), toggle)
-        .padding([0, 6])
+
+/// A button on a message's action bar: compact, so the bar fits the name line.
+fn bar_button(face: Element<'_, Message>, press: Message) -> Element<'_, Message> {
+    focusable_button(face, press)
+        .padding([1, 5])
         .style(look::ghost)
+        .boxed()
+}
+
+/// A line of a message's action menu.
+fn menu_line<'a>(label: impl text::IntoFragment<'a>, press: Message) -> Element<'a, Message> {
+    focusable_button(text(label).size(look::size::SMALL), press)
+        .width(iced::Length::Fill)
+        .padding([5, 10])
+        .style(look::plain_row)
         .boxed()
 }
 
@@ -1097,7 +1160,7 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
 
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
-/// The label of the bar button that opens the message's next closed spoiler.
+/// The label of the menu line that opens the message's next closed spoiler.
 pub const SHOW_SPOILER: &str = "Show spoiler";
 /// How many of a message's links its bar offers to open.
 const LINK_BUTTONS: usize = 3;
@@ -1132,6 +1195,10 @@ struct RowLines<'a> {
     event: Option<&'a EventId>,
     /// The row's action bar shows.
     bar_open: bool,
+    /// The row's action menu, with the actions past the bar's, is open.
+    menu_open: bool,
+    /// The row's "⋯" and, while open, its action bar before it, at the name line's end.
+    bar: Option<Element<'a, Message>>,
     /// What kind of row this is: a message, or a notice drawn as one quiet line.
     kind: RowKind,
     /// A notice's time, which follows its words on the line.
@@ -1160,8 +1227,6 @@ struct RowLines<'a> {
     face: Option<Element<'a, Message>>,
     /// The sender's name and the time, the first line beside the disc.
     head: Option<Vec<Element<'a, Message>>>,
-    /// The quiet button that opens and closes the row's action bar, at the head's right end.
-    toggle: Option<Element<'a, Message>>,
 }
 
 impl RowParts for RowLines<'_> {
@@ -1416,87 +1481,52 @@ impl RowParts for RowLines<'_> {
         let Some(event) = actions.event_id.filter(|_| self.event.is_some()) else {
             return;
         };
-        self.toggle = Some(actions_toggle(self.id));
-        let mut bar = iced::widget::Row::new().spacing(2);
+        // The "⋯" keeps its place in the tree whether the bar is open or not, after the
+        // quick actions, so keyboard focus stays on it as the bar opens.
+        let mut quick = iced::widget::Row::new().spacing(0);
         if self.bar_open {
             for key in QUICK_REACTIONS {
                 let press = Message::Timeline(TimelineMsg::React {
                     event: event.clone(),
                     key: Arc::from(key),
                 });
-                bar = bar.push(
-                    focusable_button(text(key).size(look::size::SMALL), press)
-                        .style(look::ghost)
-                        .boxed(),
-                );
+                quick = quick.push(bar_button(text(key).size(look::size::BODY).boxed(), press));
             }
             let more = Message::Timeline(TimelineMsg::PickEmoji(event.clone()));
-            bar = bar.push(
-                focusable_button(text(MORE_REACTIONS).size(12), more)
-                    .style(look::ghost)
-                    .boxed(),
-            );
+            quick = quick.push(bar_button(
+                text(MORE_REACTIONS).size(look::size::BODY).boxed(),
+                more,
+            ));
             let reply = Message::Timeline(TimelineMsg::Reply {
                 event: event.clone(),
                 sender: self.sender.clone().unwrap_or_else(|| Arc::from("")),
             });
-            bar = bar.push(
-                focusable_button(text("Reply").size(12), reply)
-                    .style(look::ghost)
-                    .boxed(),
-            );
-            if let Some(cap) = actions.edit {
-                let edit = Message::Timeline(TimelineMsg::Edit {
-                    event: event.clone(),
-                    body: self.body.clone().unwrap_or_else(|| Arc::from("")),
-                    cap: *cap,
-                });
-                bar = bar.push(
-                    focusable_button(text("Edit").size(12), edit)
-                        .style(look::ghost)
-                        .boxed(),
-                );
-            }
-            let copy = Message::Timeline(TimelineMsg::CopyLink(event.clone()));
-            bar = bar.push(
-                focusable_button(text(COPY_LINK).size(12), copy)
-                    .style(look::ghost)
-                    .boxed(),
-            );
-            bar = bar.extend(self.text_buttons());
-            if let Some(cap) = actions.redact {
-                let ask = Message::Timeline(TimelineMsg::AskDelete {
-                    event: event.clone(),
-                    preview: self.body.clone().unwrap_or_else(|| Arc::from("")),
-                    cap: *cap,
-                });
-                bar = bar.push(
-                    focusable_button(text("Delete").size(12), ask)
-                        .style(look::ghost)
-                        .boxed(),
-                );
-            }
-            if let Some((key, name)) = self.file.take() {
-                for (label, open) in [(MessageId::SaveFile, false), (MessageId::OpenFile, true)] {
-                    let save = Message::Files(FilesMsg::Save {
-                        key: key.clone(),
-                        name: Arc::clone(&name),
-                        open,
-                    });
-                    bar = bar.push(
-                        focusable_button(text((self.look.say)(label)).size(12), save)
-                            .style(look::ghost)
-                            .boxed(),
-                    );
-                }
-            }
-            self.push(
-                container(bar.align_y(iced::Alignment::Center))
-                    .padding([2, 6])
-                    .style(look::raised)
-                    .boxed(),
-            );
+            quick = quick.push(bar_button(text("Reply").size(look::size::SMALL).boxed(), reply));
         }
+        let menu = self.menu_open.then(|| self.menu(event, &actions));
+        let id = Arc::clone(self.id);
+        // Closed, "⋯" opens the bar; open, it opens the menu; with the menu open, it closes
+        // both.
+        let toggle = Message::Timeline(match (self.bar_open, self.menu_open) {
+            (false, _) => TimelineMsg::ToggleActions(id),
+            (true, false) => TimelineMsg::ToggleMenu(id),
+            (true, true) => TimelineMsg::CloseMenu(id),
+        });
+        let more = iced::widget::popover(
+            bar_button(text(ACTIONS_LABEL).size(look::size::SMALL).boxed(), toggle),
+            menu,
+        )
+        .position(iced::widget::popover::Position::Bottom)
+        .gap(4)
+        .on_close(Message::Timeline(TimelineMsg::CloseMenu(Arc::clone(self.id))));
+        let bar = container(row![quick, more].align_y(iced::Alignment::Center))
+            .height(BAR_HEIGHT)
+            .align_y(iced::Alignment::Center);
+        self.bar = Some(if self.bar_open {
+            bar.style(look::raised).boxed()
+        } else {
+            bar.boxed()
+        });
     }
 }
 
@@ -1505,24 +1535,66 @@ impl<'a> RowLines<'a> {
         self.lines.push(line.into());
     }
 
-    /// A spoiler, or a link in the text, is pressed with the pointer; these bar buttons reach
-    /// them from the keyboard.
-    fn text_buttons(&self) -> Vec<Element<'a, Message>> {
-        let button = |label: String, press| {
-            focusable_button(text(label).size(12), Message::Timeline(press))
-                .style(look::ghost)
-                .boxed()
-        };
-        let reveal = self.closed_spoiler.map(|index| {
+    /// The actions past the bar's, as a menu card under its "⋯": edit, copy link, the
+    /// message's next spoiler and links, delete, and save or open its file.
+    fn menu(&mut self, event: &EventId, actions: &RowActions<'_>) -> Element<'a, Message> {
+        let mut menu = Column::<Element<'a, Message>>::new().spacing(2);
+        if let Some(cap) = actions.edit {
+            menu = menu.push(menu_line(
+                "Edit",
+                Message::Timeline(TimelineMsg::Edit {
+                    event: event.clone(),
+                    body: self.body.clone().unwrap_or_else(|| Arc::from("")),
+                    cap: *cap,
+                }),
+            ));
+        }
+        menu = menu.push(menu_line(
+            COPY_LINK,
+            Message::Timeline(TimelineMsg::CopyLink(event.clone())),
+        ));
+        // A spoiler, or a link in the text, is pressed with the pointer; these reach them from
+        // the keyboard.
+        if let Some(index) = self.closed_spoiler {
             let row = Arc::clone(self.id);
-            let press = TimelineMsg::RevealSpoiler { row, index };
-            button(SHOW_SPOILER.to_owned(), press)
-        });
-        let links = self.links.iter().take(LINK_BUTTONS).map(|href| {
-            let press = TimelineMsg::OpenLink(Arc::clone(href));
-            button(link_label(href), press)
-        });
-        reveal.into_iter().chain(links).collect()
+            menu = menu.push(menu_line(
+                SHOW_SPOILER,
+                Message::Timeline(TimelineMsg::RevealSpoiler { row, index }),
+            ));
+        }
+        for href in self.links.iter().take(LINK_BUTTONS) {
+            menu = menu.push(menu_line(
+                link_label(href),
+                Message::Timeline(TimelineMsg::OpenLink(Arc::clone(href))),
+            ));
+        }
+        if let Some((key, name)) = self.file.take() {
+            for (label, open) in [(MessageId::SaveFile, false), (MessageId::OpenFile, true)] {
+                menu = menu.push(menu_line(
+                    (self.look.say)(label),
+                    Message::Files(FilesMsg::Save {
+                        key: key.clone(),
+                        name: Arc::clone(&name),
+                        open,
+                    }),
+                ));
+            }
+        }
+        if let Some(cap) = actions.redact {
+            menu = menu.push(menu_line(
+                "Delete",
+                Message::Timeline(TimelineMsg::AskDelete {
+                    event: event.clone(),
+                    preview: self.body.clone().unwrap_or_else(|| Arc::from("")),
+                    cap: *cap,
+                }),
+            ));
+        }
+        container(menu)
+            .width(180)
+            .padding(4)
+            .style(look::raised)
+            .boxed()
     }
 }
 
@@ -2156,6 +2228,38 @@ mod tests {
         assert!(!shows(&area, "😂"), "a second press does not close the bar");
     }
 
+    /// Where the text `label` is drawn in `area`, when it is.
+    fn bounds_of(area: &TimelineArea, label: &str) -> Option<Rectangle> {
+        let pictures = Pictures::default();
+        simulator(area.view(&pictures, say))
+            .find(label)
+            .map(|found| found.bounds())
+            .ok()
+    }
+
+    #[test]
+    fn opening_the_bar_moves_no_message_and_covers_none_of_its_words() {
+        let second = TimelineRow {
+            body: Arc::from("second"),
+            ..reacted("e2", &[])
+        };
+        let mut area = area_with(vec![reacted("e1", &[]), second]);
+        let places = |area: &TimelineArea| {
+            ["Alice", "hello", "second"].map(|label| bounds_of(area, label))
+        };
+        let before = places(&area);
+        assert!(before.iter().all(Option::is_some), "{before:?}");
+        let _ = area.update(TimelineMsg::Hover(Arc::from("item-e1")));
+        assert!(shows(&area, "😂"), "hovering showed no bar");
+        assert_eq!(places(&area), before, "a message moved");
+        let reply = bounds_of(&area, "Reply");
+        assert!(
+            before.iter().flatten().all(|words| reply
+                .is_some_and(|reply| words.intersection(&reply).is_none())),
+            "the bar covers a message's words: {reply:?} over {before:?}"
+        );
+    }
+
     #[test]
     fn hovering_a_row_opens_its_bar_and_leaving_it_closes_it() {
         let mut area = area_with(vec![reacted("e1", &[]), reacted("e2", &[])]);
@@ -2207,7 +2311,7 @@ mod tests {
     #[test]
     fn delete_asks_on_a_card_and_only_yes_deletes() {
         let mut area = area_with(vec![own("e1")]);
-        let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
+        let _ = area.update(TimelineMsg::ToggleMenu(Arc::from("item-e1")));
         let ask = TimelineMsg::AskDelete {
             event: EventId::new("$e1"),
             preview: Arc::from("oops, wrong room"),
@@ -2286,9 +2390,9 @@ mod tests {
     }
 
     #[test]
-    fn edit_in_the_bar_hands_the_message_and_its_text_to_the_composer() {
+    fn edit_in_the_menu_hands_the_message_and_its_text_to_the_composer() {
         let mut area = area_with(vec![editable("e1", "lunch at 12?")]);
-        let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
+        let _ = area.update(TimelineMsg::ToggleMenu(Arc::from("item-e1")));
         let edit = TimelineMsg::Edit {
             event: EventId::new("$e1"),
             body: Arc::from("lunch at 12?"),
@@ -2705,10 +2809,10 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_opens_a_link_and_copies_a_permalink_from_the_keyboard() {
+    fn the_menu_opens_a_link_and_copies_a_permalink_from_the_keyboard() {
         let mut area = area_with(vec![linked("e1")]);
         assert!(click(&area, COPY_LINK).is_empty(), "no bar yet");
-        let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
+        let _ = area.update(TimelineMsg::ToggleMenu(Arc::from("item-e1")));
         assert_eq!(
             click(&area, "Open a.org"),
             vec![Message::Timeline(TimelineMsg::OpenLink(Arc::from(
