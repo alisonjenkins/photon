@@ -10,6 +10,7 @@ use photon_client::FoundRoom;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomMember;
+use photon_client::RoomPage;
 use photon_core::client_port::{OpenedAt, ProfilesPort, RoomsPort};
 
 impl RoomsPort for WebClientPort {
@@ -93,6 +94,16 @@ impl RoomsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<String, ClientPortError>> {
         self.forward("Copying the message link", move |port| {
             port.event_permalink(room_id, event_id)
+        })
+    }
+
+    fn public_rooms(
+        &self,
+        query: String,
+        since: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomPage, ClientPortError>> {
+        self.forward("Browsing public rooms", move |port| {
+            port.public_rooms(query, since)
         })
     }
 

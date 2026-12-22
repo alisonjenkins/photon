@@ -352,6 +352,7 @@ impl Frontend for BevyFrontend {
             UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
             UserAction::LeaveRoom
             | UserAction::FindPeople
+            | UserAction::BrowseRooms
             | UserAction::JoinRoom
             | UserAction::RetrySend
             | UserAction::DeleteUnsent

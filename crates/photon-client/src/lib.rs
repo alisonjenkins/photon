@@ -39,6 +39,7 @@ mod people;
 mod permalink;
 mod presence;
 mod profile;
+mod public_rooms;
 pub mod recovery;
 mod room_info;
 mod rooms;
@@ -89,6 +90,7 @@ pub use profile::{
     MutualRoomsError, ProfileError, RoomNameError, SaveProfileError, fetch_profile, mutual_rooms,
     room_name_of, save_own_profile_field,
 };
+pub use public_rooms::{ListedRoom, PublicRoomsError, RoomPage, public_rooms};
 pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
 };

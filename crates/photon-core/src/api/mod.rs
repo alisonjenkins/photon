@@ -11,6 +11,7 @@ mod drafts;
 mod edit_room;
 mod emoji;
 mod events;
+mod explore;
 mod join;
 mod jump;
 mod keymap;

@@ -27,6 +27,7 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
             JoinMsg::LookUp => self.look_up_room(),
+            JoinMsg::Link(address) => self.join_link(&address),
             JoinMsg::LookedUp => {
                 self.refresh();
                 Task::none()

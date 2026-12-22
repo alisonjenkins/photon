@@ -17,6 +17,7 @@ pub mod dialogs;
 pub mod emoji_picker;
 pub mod encryption;
 pub mod events;
+pub mod explore;
 pub mod focusable_button;
 pub mod focusable_controls;
 pub mod formatted;

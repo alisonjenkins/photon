@@ -8,6 +8,7 @@
 use photon_client::FoundRoom;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
+use photon_client::RoomPage;
 
 use super::*;
 use crate::client_port::RoomsPort;
@@ -266,6 +267,21 @@ impl RoomsPort for FakePort {
                 .map_err(|error| map_error("Starting the direct message", error))?;
             report_room_list(&client, &diffs, "Starting the direct message").await?;
             Ok(room_id)
+        })
+    }
+
+    fn public_rooms(
+        &self,
+        query: String,
+        since: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomPage, ClientPortError>> {
+        self.log_request("public_rooms");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .public_rooms(&query, since)
+                .await
+                .map_err(|error| map_error("Browsing public rooms", error))
         })
     }
 
