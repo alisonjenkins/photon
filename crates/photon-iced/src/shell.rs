@@ -110,6 +110,7 @@ mod pop_out;
 mod presence;
 mod receipts;
 mod refresh;
+mod ringing;
 mod shortcuts;
 mod sign_out;
 mod switcher;
@@ -134,6 +135,8 @@ use zoom::zoom_key_pressed;
 #[derive(Debug, Clone, PartialEq)]
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub enum Message {
+    /// Join the call that rings in a room.
+    AnswerCall(RoomId),
     /// Join (`true`) or turn down the invite to a room.
     AnswerInvite(RoomId, bool),
     /// Something in the call bar.
@@ -156,6 +159,8 @@ pub enum Message {
     Composer(ComposerMsg),
     /// The core published something new.
     CoreChanged,
+    /// Decline the call that rings in a room.
+    DeclineCall(RoomId),
     /// Something on the device picker.
     DevicePicker(DevicePickerMsg),
     /// Something in the create-room or start-chat dialog.
@@ -346,6 +351,8 @@ pub struct Shell<C> {
     idle: Option<Call<Idle>>,
     /// The call this window is in; `None` while not in one.
     joined: Option<Call<Joined>>,
+    /// The room whose ringing call the user picked while another call was still in the way.
+    answering: Option<RoomId>,
     /// The view-model versions the GUI last showed.
     shown: Shown,
     /// The passphrase prompt in front of the restore.
@@ -476,6 +483,7 @@ impl<C: PhotonCore> Shell<C> {
         let mut shell = Self {
             idle: Some(core.idle_call()),
             joined: None,
+            answering: None,
             core,
             gui: IcedFrontend::new::<C>(),
             session,
@@ -555,6 +563,7 @@ impl<C: PhotonCore> Shell<C> {
     /// under `shell/`.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::AnswerCall(room) => self.answer_call(room),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::CallBar(message) => self.call_bar(message),
             Message::CallJoined(result) => self.call_joined(&result),
@@ -566,6 +575,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::CloseRequested(id) => self.close_requested(id),
             Message::Composer(message) => self.compose(message),
             Message::CoreChanged => self.core_changed(),
+            Message::DeclineCall(room) => self.decline_call(&room),
             Message::DevicePicker(message) => self.device_picker(message),
             Message::Dialog(message) => self.dialog(message),
             Message::DialogDone(result) => self.dialog_done(result),
@@ -753,6 +763,7 @@ impl<C: PhotonCore> Shell<C> {
         // the shell again.
         ui_wake::frame_started();
         self.drain();
+        let ringing = self.poll_ringing();
         self.refresh();
         let mut tasks: Vec<_> = self
             .alerts
@@ -760,6 +771,7 @@ impl<C: PhotonCore> Shell<C> {
             .into_iter()
             .map(|room| self.open_room(room))
             .collect();
+        tasks.push(ringing);
         tasks.push(self.take_events());
         tasks.push(self.follow_idle());
         tasks.push(self.follow_invite());
@@ -783,6 +795,7 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.refresh();
         Task::batch([
+            self.answer_waiting(),
             self.gui.call_area().close_dead_windows(),
             self.follow_sign_out(),
         ])
@@ -804,7 +817,7 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.drain();
         self.refresh();
-        Task::none()
+        self.answer_waiting()
     }
 
     /// Do what a press in the call bar asks of the core.

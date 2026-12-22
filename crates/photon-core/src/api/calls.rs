@@ -60,6 +60,7 @@ impl<P: CallsPort> CallApi for Core<P> {
                 })
             });
         }
+        self.ringing.answered(&room);
         let shared = Arc::clone(&self.calls);
         Box::pin(
             async move {

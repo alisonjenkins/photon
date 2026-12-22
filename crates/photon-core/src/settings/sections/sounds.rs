@@ -30,6 +30,8 @@ pub struct SoundPrefs {
     pub calls: bool,
     /// Someone mentioning you.
     pub mentions: bool,
+    /// Someone calling you.
+    pub ringtone: bool,
     /// Loudness, 0 to 100 percent of the sound as made.
     pub volume: u8,
 }
@@ -40,6 +42,7 @@ impl Default for SoundPrefs {
             enabled: true,
             calls: true,
             mentions: true,
+            ringtone: true,
             volume: 60,
         }
     }
@@ -59,6 +62,7 @@ impl SoundPrefs {
             && match sound {
                 SoundId::CallJoin | SoundId::CallLeave => self.calls,
                 SoundId::Mention => self.mentions,
+                SoundId::Ring => self.ringtone,
             }
     }
 }
@@ -79,6 +83,7 @@ impl SettingsPage for SoundPrefs {
             ("enabled", Edit::Toggle(on)) => Applied::of(&mut self.enabled, *on),
             ("calls", Edit::Toggle(on)) => Applied::of(&mut self.calls, *on),
             ("mentions", Edit::Toggle(on)) => Applied::of(&mut self.mentions, *on),
+            ("ringtone", Edit::Toggle(on)) => Applied::of(&mut self.ringtone, *on),
             ("volume", Edit::Number(value)) => {
                 let volume = u8::try_from((*value).clamp(0, 100)).unwrap_or(100);
                 Applied::of(&mut self.volume, volume)
@@ -95,6 +100,8 @@ pub fn rows(prefs: SoundPrefs) -> Vec<Row> {
         Row::toggle("enabled", "Sound effects", prefs.enabled)
             .hint("Turns every sound below on or off.")
             .action(TEST_ACTION, "Play"),
+        Row::toggle("ringtone", "Incoming calls", prefs.ringtone)
+            .hint("Rings when someone calls you in a direct chat."),
         Row::toggle("calls", "People joining and leaving calls", prefs.calls)
             .hint("Also when you join or leave a call yourself."),
         Row::toggle("mentions", "Mentions", prefs.mentions)
@@ -147,7 +154,12 @@ mod tests {
             ..SoundPrefs::default()
         };
         assert!(!no_calls.wants(SoundId::CallJoin) && !no_calls.wants(SoundId::CallLeave));
-        assert!(no_calls.wants(SoundId::Mention));
+        assert!(no_calls.wants(SoundId::Mention) && no_calls.wants(SoundId::Ring));
+        let no_ringtone = SoundPrefs {
+            ringtone: false,
+            ..SoundPrefs::default()
+        };
+        assert!(!no_ringtone.wants(SoundId::Ring) && no_ringtone.wants(SoundId::CallJoin));
         let none = SoundPrefs {
             enabled: false,
             ..SoundPrefs::default()
@@ -159,6 +171,11 @@ mod tests {
     fn edits_change_the_prefs_and_the_volume_is_clamped() {
         let mut prefs = SoundPrefs::default();
         assert_eq!(prefs.apply("calls", &Edit::Toggle(false)), Applied::Changed);
+        assert_eq!(
+            prefs.apply("ringtone", &Edit::Toggle(false)),
+            Applied::Changed
+        );
+        assert!(!prefs.ringtone);
         assert_eq!(prefs.apply("volume", &Edit::Number(300)), Applied::Changed);
         assert_eq!(prefs.volume, 100);
         assert_eq!(prefs.apply("volume", &Edit::Number(-5)), Applied::Changed);

@@ -90,6 +90,16 @@ impl RoomsShared {
         &self.nav
     }
 
+    /// The user ids of the people in `room`'s call, as the room list has them.
+    pub fn people_in_call(&self, room: &str) -> Vec<String> {
+        self.lock()
+            .rooms
+            .iter()
+            .find(|summary| summary.room_id == room)
+            .map(|summary| summary.call.iter().map(|member| member.user_id.clone()).collect())
+            .unwrap_or_default()
+    }
+
     /// Show `entry`'s rooms, when it is on the rail.
     pub fn show_rail_entry(&self, entry: RailEntry) {
         let mut state = self.lock();
@@ -417,7 +427,8 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
     }
 }
 
-fn person_of(member: &CallMember) -> CallPerson {
+/// A room member as the views show them.
+pub fn person_of(member: &CallMember) -> CallPerson {
     let name = member.display_name.as_deref().unwrap_or_else(|| {
         let id = member.user_id.trim_start_matches('@');
         id.split_once(':').map_or(id, |(local, _)| local)

@@ -7,10 +7,15 @@
 //! sync and the harness does not run the executor that polls it.
 #![allow(clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use std::sync::Arc;
+use std::time::Duration;
 
 use photon_client::fake::FakeClient;
-use photon_client::{Membership, RoomSummary, UnreadCounts};
+use photon_client::{
+    CallAlert, CallIntent, CallMember, CallNotification, Membership, RoomSummary, UnreadCounts,
+};
 use photon_api::actions::{UserAction, WayIn};
 use photon_api::contract::actions::{Drive, GuiHarness, actions_contract};
 use photon_api::session::SessionApi;
@@ -53,6 +58,8 @@ impl Iced {
         );
         let port = FakePort::new(client);
         let (core, signed_out) = Core::new(port.clone());
+        core.calls()
+            .wire(Arc::new(port.call_builder()), support::call_spawn());
         Self {
             port,
             core: Arc::new(core),
@@ -105,6 +112,27 @@ impl Iced {
         self.send(Message::SignInFinished(Handoff::new(Ok(session))))
     }
 
+    /// Sign in and have someone call in [`ROOM`].
+    fn called(&mut self) -> Result<(), String> {
+        self.signed_in_shell()?;
+        self.port
+            .deliver_call_alert(CallAlert::Started(CallNotification {
+                room_id: ROOM.to_owned(),
+                room_name: "General".to_owned(),
+                notification_id: "$ring".to_owned(),
+                caller: CallMember {
+                    user_id: "@bob:example.org".to_owned(),
+                    display_name: None,
+                    avatar: None,
+                },
+                ring: true,
+                direct: true,
+                intent: CallIntent::Audio,
+                rings_for: Duration::from_secs(600),
+            }));
+        self.send(Message::CoreChanged)
+    }
+
     fn fill_form(&mut self) -> Result<(), String> {
         self.send(Message::SignIn(Field::Homeserver, HOMESERVER.to_owned()))?;
         self.send(Message::SignIn(Field::Username, USER.to_owned()))?;
@@ -120,6 +148,9 @@ impl GuiHarness for Iced {
     fn prepare(&mut self, action: UserAction) -> Result<(), String> {
         if action == UserAction::OpenRoom {
             return self.signed_in_shell();
+        }
+        if matches!(action, UserAction::AnswerCall | UserAction::DeclineCall) {
+            return self.called();
         }
         let signed_out = self.signed_out.take().ok_or("already prepared")?;
         self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
@@ -138,6 +169,9 @@ impl GuiHarness for Iced {
                 self.click("Sign in with SSO")?;
             }
             UserAction::OpenRoom => self.send(Message::OpenRoom(RoomId::new(ROOM)))?,
+            // The join is asked of the port by the task the click starts, so that runs too.
+            UserAction::AnswerCall => support::click(self.shell()?, "Join"),
+            UserAction::DeclineCall => self.click("Decline")?,
             // Named one by one: a new action does not build here until the harness drives it.
             UserAction::CancelSignIn
             | UserAction::SignOut
@@ -207,7 +241,13 @@ impl GuiHarness for Iced {
 fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
     let coverage = actions_contract(Iced::new).unwrap_or_else(|failures| panic!("{failures}"));
     let covered: Vec<_> = coverage.covered().map(UserAction::name).collect();
-    assert_eq!(covered, ["SignInPassword", "SignInSso", "OpenRoom"]);
+    assert_eq!(covered, [
+            "SignInPassword",
+            "SignInSso",
+            "OpenRoom",
+            "AnswerCall",
+            "DeclineCall",
+        ]);
     for (action, why) in coverage.declined() {
         assert!(
             !why.is_empty(),
