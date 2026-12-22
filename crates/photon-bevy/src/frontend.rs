@@ -8,6 +8,7 @@ use bevy::prelude::{Local, Res, Resource};
 use photon_api::Frontend;
 use photon_api::actions::{ControlId, UserAction, WayIn};
 use photon_api::calls::CallVm;
+use photon_api::frontend::VrOnly;
 use photon_api::keymap::Action as Chord;
 use photon_api::members::MembersVm;
 use photon_api::navigation::NavVm;
@@ -331,6 +332,7 @@ impl Frontend for BevyFrontend {
             UserAction::PickSpace => control("room_list.rail"),
             UserAction::ToggleRoomList => WayIn::Shortcut(Chord::ToggleRoomList),
             UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
+            UserAction::LeaveRoom => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
             UserAction::DeclineInvite => control("room_list.decline_invite"),
@@ -383,7 +385,7 @@ impl Frontend for BevyFrontend {
 mod way_in_tests {
     use std::collections::HashSet;
 
-    use photon_api::frontend::{Reason, VrOnly};
+    use photon_api::frontend::Reason;
     use photon_api::keymap::Action as Chord;
 
     use super::*;

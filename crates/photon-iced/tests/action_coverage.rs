@@ -7,6 +7,8 @@
 //! sync and the harness does not run the executor that polls it.
 #![allow(clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use std::sync::Arc;
 
 use photon_client::fake::FakeClient;
@@ -53,6 +55,7 @@ impl Iced {
         );
         let port = FakePort::new(client);
         let (core, signed_out) = Core::new(port.clone());
+        core.set_presence_refresh(std::time::Duration::ZERO);
         Self {
             port,
             core: Arc::new(core),
@@ -102,7 +105,12 @@ impl Iced {
             .block_on(self.core.sign_in_password(signed_out, request))
             .map_err(|failed| failed.failure.to_string())?;
         self.shell = Some(Shell::without_session(Arc::clone(&self.core)));
-        self.send(Message::SignInFinished(Handoff::new(Ok(session))))
+        // What signing in starts is run too, so the room list is there to act on.
+        support::send(
+            self.shell()?,
+            Message::SignInFinished(Handoff::new(Ok(session))),
+        );
+        Ok(())
     }
 
     fn fill_form(&mut self) -> Result<(), String> {
@@ -118,8 +126,15 @@ impl GuiHarness for Iced {
     }
 
     fn prepare(&mut self, action: UserAction) -> Result<(), String> {
-        if action == UserAction::OpenRoom {
-            return self.signed_in_shell();
+        if matches!(action, UserAction::OpenRoom | UserAction::LeaveRoom) {
+            self.signed_in_shell()?;
+            if action == UserAction::LeaveRoom {
+                let shell = self.shell()?;
+                support::send(shell, Message::CoreChanged);
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::send(shell, Message::OpenMembers);
+            }
+            return Ok(());
         }
         let signed_out = self.signed_out.take().ok_or("already prepared")?;
         self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
@@ -138,6 +153,12 @@ impl GuiHarness for Iced {
                 self.click("Sign in with SSO")?;
             }
             UserAction::OpenRoom => self.send(Message::OpenRoom(RoomId::new(ROOM)))?,
+            // The card's Leave waits on a check, so what each click starts is run.
+            UserAction::LeaveRoom => {
+                let shell = self.shell()?;
+                support::click(shell, "Leave room");
+                support::click(shell, "Leave");
+            }
             // Named one by one: a new action does not build here until the harness drives it.
             UserAction::CancelSignIn
             | UserAction::SignOut
@@ -207,7 +228,7 @@ impl GuiHarness for Iced {
 fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
     let coverage = actions_contract(Iced::new).unwrap_or_else(|failures| panic!("{failures}"));
     let covered: Vec<_> = coverage.covered().map(UserAction::name).collect();
-    assert_eq!(covered, ["SignInPassword", "SignInSso", "OpenRoom"]);
+    assert_eq!(covered, ["SignInPassword", "SignInSso", "OpenRoom", "LeaveRoom"]);
     for (action, why) in coverage.declined() {
         assert!(
             !why.is_empty(),

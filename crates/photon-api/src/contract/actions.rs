@@ -69,6 +69,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::SignInPassword => Ok("sign_in_password"),
         UserAction::SignInSso => Ok("sign_in_sso"),
         UserAction::SignOut => Ok("sign_out"),
+        UserAction::LeaveRoom => Ok("leave_room"),
         UserAction::OpenRoom => Ok("open_room"),
         UserAction::CancelSignIn
         | UserAction::OpenSettings
@@ -297,7 +298,8 @@ mod tests {
                 UserAction::SignInPassword,
                 UserAction::SignInSso,
                 UserAction::SignOut,
-                UserAction::OpenRoom
+                UserAction::OpenRoom,
+                UserAction::LeaveRoom
             ]
         );
         assert!(

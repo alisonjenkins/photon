@@ -10,6 +10,7 @@ use photon_api::frontend::MembersView;
 use photon_api::members::MembersVm;
 
 use crate::focusable_button::focusable_button;
+use crate::leave::LeaveArea;
 use crate::look;
 use crate::shell::Message;
 use crate::side;
@@ -69,6 +70,7 @@ impl MembersArea {
             }
             lines = lines.push(rows.boxed());
         }
+        lines = lines.push(LeaveArea::opener(list.room.clone()));
         Some(side::page(
             format!("Members — {}", list.count),
             "Close members",

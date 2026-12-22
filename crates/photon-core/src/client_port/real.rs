@@ -9,13 +9,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use futures_util::StreamExt;
 
 use photon_client::{
-    CreateRoomError, EncryptionStatus, IncomingRequests, InviteError, ListDiff, Media, MediaSize,
+    CreateRoomError, EncryptionStatus, IncomingRequests, InviteError, LeaveError, ListDiff, Media, MediaSize,
     MembersError, NewRoom, OAuthSignInError, OAuthSignInRequest, PasswordCredentials,
     PasswordSignInError, PermalinkError, RecoveryKey, RecoveryRestoreError, RecoverySetupError,
     RoomListUpdates, RoomSummary, SessionMeta, SessionRestoreError, SessionWatch, SignedIn,
     StartDmError, StateStream, StoreLocation, SyncHandle, SyncStatus, TimelineError,
     TimelineHandle, TimelineSender, TypingWatch, VerificationHandle, accept_invite,
-    carry_over_room_keys, create_room, decline_invite, event_permalink, fetch_media, recovery,
+    carry_over_room_keys, create_room, decline_invite, event_permalink, fetch_media, leave_room, recovery,
     retire_ended_session, room_members, sign_in_with_oauth, sign_in_with_password, sign_out,
     start_dm, verification,
 };

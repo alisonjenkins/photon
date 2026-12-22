@@ -10,6 +10,7 @@ mod drafts;
 mod emoji;
 mod events;
 mod keymap;
+mod leave;
 mod links;
 mod members;
 mod profiles;
