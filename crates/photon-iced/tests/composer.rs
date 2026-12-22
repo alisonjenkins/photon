@@ -303,3 +303,29 @@ fn up_in_the_empty_field_edits_the_last_message_and_escape_drops_it() {
         "the cancelled edit changed the message"
     );
 }
+
+#[test]
+fn deleting_the_message_being_edited_leaves_the_text_to_send_as_a_new_message() {
+    use photon_iced::composer::EDITED_DELETED;
+    use photon_iced::timeline::ACTIONS_LABEL;
+
+    let mut shell = with_own_message("@s");
+    send(&mut shell, Message::Composer(ComposerMsg::EditLast));
+    type_text(&mut shell, "ee above");
+
+    // The row's "⋯" opens its bar, and the bar's "⋯" its menu.
+    click(&mut shell, ACTIONS_LABEL);
+    click(&mut shell, ACTIONS_LABEL);
+    click(&mut shell, "Delete");
+    click(&mut shell, "Delete");
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, "Editing: @s"), "the edit outlived its message");
+    assert_eq!(shell_composer_text(&mut shell), "@see above");
+    assert!(shows(&shell, EDITED_DELETED), "nothing says what happened");
+
+    send(&mut shell, Message::Composer(ComposerMsg::Send));
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "@see above"), "the text was not sent");
+    assert!(!shows(&shell, EDITED_DELETED), "the notice outlived the send");
+    assert_eq!(shell_composer_text(&mut shell), "");
+}
