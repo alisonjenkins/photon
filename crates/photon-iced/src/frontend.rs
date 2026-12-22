@@ -49,6 +49,7 @@ use crate::encryption::Words;
 use crate::image_viewer::ViewerArea;
 use crate::layout;
 use crate::layout::Areas;
+use crate::leave::LeaveArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::members::MembersArea;
@@ -89,6 +90,7 @@ pub struct IcedFrontend {
     pub(crate) emoji: EmojiPickerArea,
     pub(crate) encryption: EncryptionArea,
     pub(crate) keymap: ShortcutsArea,
+    pub(crate) leave: LeaveArea,
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     pub(crate) mentions: MentionPicker,
@@ -132,6 +134,7 @@ impl IcedFrontend {
             emoji: EmojiPickerArea::default(),
             encryption: EncryptionArea::new(S::text),
             keymap: ShortcutsArea::default(),
+            leave: LeaveArea::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
             notifications: NoticesArea,
@@ -295,6 +298,9 @@ impl IcedFrontend {
         }
         if let Some(picker) = self.devices.view(self.call.vm()) {
             return Some(picker);
+        }
+        if let Some(card) = self.leave.card() {
+            return Some(card);
         }
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state());
@@ -624,6 +630,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
         UserAction::PickSpace => control("rail.entry"),
         UserAction::CreateRoom => control("room_list.new_room"),
+        // Leave room at the foot of the member list, then the card's Leave.
+        UserAction::LeaveRoom => control("leave.confirm"),
         UserAction::StartDm => control("room_list.start_chat"),
         UserAction::AcceptInvite => control("invite.accept"),
         UserAction::DeclineInvite => control("invite.decline"),

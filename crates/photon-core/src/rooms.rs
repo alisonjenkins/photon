@@ -1,6 +1,7 @@
 //! The room list, opening rooms, creating them, direct messages and invites, served through
 //! `RoomsApi`.
 
+use std::collections::HashSet;
 use std::error::Error as _;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -40,6 +41,8 @@ struct State {
     open_seq: u64,
     /// The rail entry whose rooms the list shows.
     shown: RailEntry,
+    /// The rooms of the calls that rang out since the room was last opened.
+    missed: HashSet<String>,
 }
 
 impl State {
@@ -88,6 +91,24 @@ impl RoomsShared {
 
     pub const fn nav(&self) -> &Observable<NavVm> {
         &self.nav
+    }
+
+    /// A call in `room` rang here and was not taken. The list says so until the room is
+    /// opened; the room on screen says it in its timeline.
+    pub fn call_missed(&self, room: &RoomId) {
+        let mut state = self.lock();
+        let on_screen = matches!(&state.vm.open, RoomOpenState::Open { room: open } if open == room);
+        if !on_screen && state.missed.insert(room.to_string()) {
+            self.publish_rooms(&mut state);
+        }
+    }
+
+    /// Whether `room` is a direct chat.
+    pub fn is_direct(&self, room: &str) -> bool {
+        self.lock()
+            .rooms
+            .iter()
+            .any(|summary| summary.room_id == room && matches!(summary.kind, PortKind::Direct))
     }
 
     /// The user ids of the people in `room`'s call, as the room list has them.
@@ -198,7 +219,7 @@ impl RoomsShared {
 
     /// Show the list as `state` holds it, and the rail over it.
     fn publish_rooms(&self, state: &mut State) {
-        let rows = rows_of(&state.rooms);
+        let rows = rows_of(&state.rooms, &state.missed);
         self.publish_nav(&rows, state);
         self.list.reconcile(rows);
     }
@@ -268,6 +289,9 @@ impl RoomsShared {
     fn begin_open(&self, room: &RoomId) -> (u64, bool) {
         let mut state = self.lock();
         state.open_seq = state.open_seq.saturating_add(1);
+        if state.missed.remove(room.as_str()) {
+            self.publish_rooms(&mut state);
+        }
         let invited = state.rooms.iter().any(|summary| {
             summary.room_id == room.as_str() && summary.membership == PortMembership::Invited
         });
@@ -379,6 +403,28 @@ impl RoomsShared {
         });
     }
 
+    /// The account left `room`: it goes from the list now, not when a later sync says so, and
+    /// it is not the open room any more.
+    pub fn left(&self, room: &RoomId) {
+        // The row stays in `rooms`, marked, because the port's next diffs count on its place.
+        self.edit_rooms(|rooms| {
+            rooms
+                .iter_mut()
+                .find(|summary| summary.room_id == room.as_str())
+                .is_some_and(|summary| {
+                    summary.membership = PortMembership::Left;
+                    true
+                })
+        });
+        let mut state = self.lock();
+        if navigation::open_room(&state.vm.open) == Some(room) {
+            // A request to open it may still run; its answer is stale now.
+            state.open_seq = state.open_seq.saturating_add(1);
+            state.vm.open = RoomOpenState::Idle;
+            self.vm.publish(state.vm.clone());
+        }
+    }
+
     pub fn forget_dialog_results(&self) {
         self.edit_vm(|vm| {
             vm.create = Activity::default();
@@ -391,11 +437,15 @@ impl RoomsShared {
     }
 }
 
-fn rows_of(rooms: &[RoomSummary]) -> Vec<RoomRow> {
+fn rows_of(rooms: &[RoomSummary], missed: &HashSet<String>) -> Vec<RoomRow> {
     rooms
         .iter()
+        .filter(|summary| summary.membership != PortMembership::Left)
         .enumerate()
-        .map(|(index, summary)| row_of(index, summary))
+        .map(|(index, summary)| RoomRow {
+            missed_call: missed.contains(&summary.room_id),
+            ..row_of(index, summary)
+        })
         .collect()
 }
 
@@ -421,6 +471,7 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
         mentions: saturate(summary.unread.highlights),
         avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
         call: summary.call.iter().map(person_of).collect(),
+        missed_call: false,
         order_key: u32::try_from(index).unwrap_or(u32::MAX),
         moderate: summary.powers.moderate.then(CanModerate::granted),
         edit_room: summary.powers.edit_room.then(CanEditRoom::granted),

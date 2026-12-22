@@ -327,16 +327,12 @@ fn notices() -> Vec<TimelineItem> {
         with(
             36,
             "Ada",
-            ItemContent::CallNotice {
-                intent: CallIntent::Video,
-            },
+            ItemContent::call_notice(CallIntent::Video),
         ),
         with(
             36,
             "Ada",
-            ItemContent::CallNotice {
-                intent: CallIntent::Unspecified,
-            },
+            ItemContent::call_notice(CallIntent::Unspecified),
         ),
     ]
     .into_iter()

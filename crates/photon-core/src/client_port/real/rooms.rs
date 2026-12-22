@@ -217,4 +217,20 @@ impl RoomsPort for RealPort {
                 .map_err(|error| map_invite("Declining the invite", error))
         })
     }
+
+    fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            leave_room(&signed_in, &room_id)
+                .await
+                .map_err(|error| match error {
+                    LeaveError::UnknownRoom { room_id } => ClientPortError::UnknownRoom { room_id },
+                    LeaveError::Request { .. } => ClientPortError::Failed {
+                        operation: "Leaving the room",
+                        source: cause(&error),
+                    },
+                })
+        })
+    }
 }

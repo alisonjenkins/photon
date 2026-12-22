@@ -11,6 +11,7 @@ use photon_api::members::MemberRow;
 use photon_api::members::MembersVm;
 
 use crate::focusable_button::focusable_button;
+use crate::leave::LeaveArea;
 use crate::look;
 use crate::near_rows::NearRows;
 use crate::near_rows::Row;
@@ -105,6 +106,7 @@ impl MembersArea {
             let build = |at: usize| line_view(list, self.lines.get(at).map(|&(line, _)| line));
             lines = lines.push(NearRows::new(rows, build).boxed());
         }
+        lines = lines.push(LeaveArea::opener(list.room.clone()));
         Some(side::page(
             format!("Members — {}", list.count),
             "Close members",

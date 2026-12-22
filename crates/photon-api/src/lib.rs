@@ -18,6 +18,7 @@ pub mod frames;
 pub mod frontend;
 pub mod ids;
 pub mod keymap;
+pub mod leave;
 pub mod links;
 pub mod media;
 pub mod members;

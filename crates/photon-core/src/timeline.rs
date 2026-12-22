@@ -129,6 +129,8 @@ struct State {
     outgoing: OutgoingStatus,
     /// The rows last published, so an unchanged message keeps its strings.
     rows: present::RowCache,
+    /// The open room is a chat between two people, where a call rings and can be missed.
+    direct: bool,
 }
 
 /// What the timeline service shares with the futures it hands out.
@@ -175,7 +177,8 @@ impl TimelineShared {
     }
 
     fn publish(&self, state: &mut State) {
-        let rows = present::rows_reusing(&state.items, &mut state.rows);
+        let mut rows = present::rows_reusing(&state.items, &mut state.rows);
+        crate::call_story::tell(&mut rows, &state.items, state.direct);
         let (new_messages_line, new_messages) = unread::line(&rows, &state.items, &state.anchor);
         let folds = present::folds(&rows).into();
         self.vm.publish(TimelineVm {
@@ -248,6 +251,16 @@ impl TimelineShared {
         let mut state = self.lock();
         if state.rows.redact_others() != redact_others {
             state.rows.set_redact_others(redact_others);
+            self.publish(&mut state);
+        }
+    }
+
+    /// Whether the open room is a chat between two people. The rows are published again when
+    /// this changes, since it says whether its calls were missed.
+    pub fn set_direct(&self, direct: bool) {
+        let mut state = self.lock();
+        if state.direct != direct {
+            state.direct = direct;
             self.publish(&mut state);
         }
     }
@@ -374,6 +387,11 @@ impl TimelineShared {
             return None;
         }
         self.lock().room.clone()
+    }
+
+    /// Whether `room`'s timeline is the one shown.
+    pub fn shows(&self, room: &RoomId) -> bool {
+        self.lock().room.as_deref() == Some(room.as_str())
     }
 
     /// The user can or cannot see the app now. Losing focus with no line showing moves the
@@ -589,12 +607,15 @@ impl TimelinePort for crate::client_port::RealPort {
 }
 
 impl<P: TimelinePort + Clone + Send + 'static> Core<P> {
-    /// Give the open room's rows the power the room list knows for it.
+    /// Give the open room's rows what the room list knows for it: the account's power, and
+    /// whether it is a direct chat.
     fn sync_powers(&self) {
-        let redact_others = self
-            .timeline
-            .open()
+        let open = self.timeline.open();
+        let redact_others = open
+            .as_ref()
             .is_some_and(|showing| self.rooms.redact_others_in(&showing.room));
+        self.timeline
+            .set_direct(open.is_some_and(|showing| self.rooms.is_direct(&showing.room)));
         self.timeline.set_redact_others(redact_others);
         self.thread.set_redact_others(redact_others);
     }

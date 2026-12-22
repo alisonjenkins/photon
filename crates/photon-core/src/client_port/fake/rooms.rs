@@ -148,4 +148,17 @@ impl RoomsPort for FakePort {
             report_room_list(&client, &diffs, "Declining the invite").await
         })
     }
+
+    fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("leave_room");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            client
+                .leave_room(&room_id)
+                .await
+                .map_err(|error| map_error("Leaving the room", error))?;
+            report_room_list(&client, &diffs, "Leaving the room").await
+        })
+    }
 }

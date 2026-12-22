@@ -38,6 +38,7 @@ pub(super) struct Shown {
     encryption: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
+    leave: Seen,
     members: Seen,
     mentions: Seen,
     my_presence: Seen,
@@ -97,6 +98,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_camera_effects();
         self.show_encryption();
         self.show_keymap();
+        self.show_leave();
         self.show_members();
         self.show_mentions();
         self.show_my_presence();
@@ -174,6 +176,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.keymap.moved(version) {
             self.gui.keymap().show_keymap(&keymap.snapshot());
             tracing::debug!(version, "showed keymap");
+        }
+    }
+
+    fn show_leave(&mut self) {
+        let card = self.core.leaving();
+        let version = card.version();
+        if self.shown.leave.moved(version) {
+            self.gui.leave.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the leave card");
         }
     }
 

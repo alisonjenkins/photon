@@ -8,6 +8,7 @@
 mod api;
 pub mod avatars;
 pub mod call;
+mod call_story;
 mod calls;
 pub mod camera_backgrounds;
 pub mod camera_effect;
@@ -20,6 +21,7 @@ mod encryption;
 mod events;
 pub mod file_uri;
 pub mod keymap;
+mod leave;
 pub mod links;
 pub mod local_time;
 pub mod media;
@@ -131,6 +133,7 @@ pub struct Core<P> {
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     keymap: Arc<keymap::KeymapShared>,
+    leave: Arc<leave::LeaveShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
@@ -163,6 +166,7 @@ impl<P> Core<P> {
         ));
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
+        let rooms = Arc::new(RoomsShared::new());
         let speakers = Arc::new(speakers::Speakers::new(
             Arc::clone(&calls_page),
             Arc::clone(&calls),
@@ -187,8 +191,11 @@ impl<P> Core<P> {
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
             media: media::MediaShared::default(),
-            ringing: Arc::new(ringing::RingingShared::new(Arc::clone(&events))),
-            rooms: Arc::new(RoomsShared::new()),
+            ringing: Arc::new(ringing::RingingShared::new(
+                Arc::clone(&events),
+                Arc::clone(&rooms),
+            )),
+            rooms,
             sync: Arc::new(sync::SyncShared::new()),
             drafts: DraftStore::default(),
             emoji: emoji::EmojiShared::default(),
@@ -203,6 +210,7 @@ impl<P> Core<P> {
             calls_page,
             camera_page,
             keymap,
+            leave: Arc::new(leave::LeaveShared::new()),
             voice_page,
             #[cfg(target_os = "linux")]
             obs_page,

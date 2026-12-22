@@ -234,6 +234,9 @@ impl RoomRowParts for RowPieces {
         people.clone_into(&mut self.call);
     }
 
+    // The flat screens are not built here any more (spec 021); iced shows it.
+    fn missed_call(&mut self) {}
+
     // Bevy opens the room panel from the row's own room, not from what the row says the user
     // may do, so there is nothing to draw.
     fn capabilities(&mut self, _moderate: Option<&CanModerate>, _edit_room: Option<&CanEditRoom>) {}
