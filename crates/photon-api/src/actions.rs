@@ -75,6 +75,8 @@ user_actions! {
     FindPeople,
     /// Browse and search the homeserver's public rooms.
     BrowseRooms,
+    /// List the rooms of a space that the user is not in.
+    ExploreSpace,
     /// Look up a room by its address or a link to it, and join it.
     JoinRoom,
     /// Start a direct chat.
@@ -86,6 +88,8 @@ user_actions! {
     // Timeline and composer.
     /// Type into the composer or edit its draft.
     EditDraft,
+    /// Pick an emoji from the list a typed `:name` opens.
+    PickEmoji,
     /// Pick a person from the mention list.
     PickMention,
     /// Send the draft.

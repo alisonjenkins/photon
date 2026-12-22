@@ -47,6 +47,7 @@ mod search;
 mod send_queue;
 mod session;
 mod session_watch;
+mod space_rooms;
 mod timeline;
 mod to_device;
 mod typing;
@@ -110,6 +111,7 @@ pub use search::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope, SearchW
 pub use send_queue::SendQueueWatch;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
+pub use space_rooms::{SpaceRoomsError, space_rooms};
 pub use timeline::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendState,

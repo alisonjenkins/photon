@@ -32,11 +32,21 @@ fn percent_encode(text: &str) -> String {
 /// A `matrix.to` permalink to `event_id` in `room_id`, routed through `via`.
 #[must_use]
 pub fn permalink(room_id: &str, event_id: &str, via: &[String]) -> String {
-    let mut link = format!(
+    let link = format!(
         "{MATRIX_TO}{}/{}",
         percent_encode(room_id),
         percent_encode(event_id)
     );
+    with_via(link, via)
+}
+
+/// A `matrix.to` link to the room `room_id`, routed through `via`.
+#[must_use]
+pub fn room_link(room_id: &str, via: &[String]) -> String {
+    with_via(format!("{MATRIX_TO}{}", percent_encode(room_id)), via)
+}
+
+fn with_via(mut link: String, via: &[String]) -> String {
     for (n, server) in via.iter().enumerate() {
         link.push(if n == 0 { '?' } else { '&' });
         link.push_str("via=");

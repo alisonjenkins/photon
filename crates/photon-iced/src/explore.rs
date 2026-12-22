@@ -17,6 +17,7 @@ use iced::widget::row;
 use iced::widget::scrollable;
 use iced::widget::text;
 use iced::widget::text_input;
+use photon_api::RoomId;
 use photon_api::explore::ExploreVm;
 use photon_api::explore::ListedRoom;
 use photon_api::media::MediaKey;
@@ -41,6 +42,8 @@ const LIST_HEIGHT: f32 = 420.0;
 pub enum ExploreMsg {
     /// Open the card on every public room.
     Open,
+    /// Open the card on the rooms of a space.
+    Space(RoomId),
     /// Text typed into the search.
     Query(String),
     /// Search for the text typed: the button, or Enter in the field.
@@ -97,6 +100,20 @@ impl ExploreArea {
             .collect()
     }
 
+    /// The search over the public rooms; a space's rooms are few enough to read through.
+    fn search_row(&self) -> Element<'_, Message> {
+        row![
+            text_input("Search by name or topic", &self.query)
+                .id(SEARCH_FIELD)
+                .on_input(|value| send(ExploreMsg::Query(value)))
+                .on_submit(send(ExploreMsg::Search)),
+            focusable_button(text("Search"), send(ExploreMsg::Search)),
+        ]
+        .spacing(8)
+        .align_y(Center)
+        .boxed()
+    }
+
     /// The card, or `None` while it is closed.
     #[must_use]
     pub fn card(&self, pictures: &Pictures) -> Option<Element<'_, Message>> {
@@ -116,21 +133,15 @@ impl ExploreArea {
             };
             rooms = rooms.push(focusable_button(text(label), send(ExploreMsg::More)).boxed());
         }
-        let card = column![
-            text("Public rooms").size(20),
-            row![
-                text_input("Search by name or topic", &self.query)
-                    .id(SEARCH_FIELD)
-                    .on_input(|value| send(ExploreMsg::Query(value)))
-                    .on_submit(send(ExploreMsg::Search)),
-                focusable_button(text("Search"), send(ExploreMsg::Search)),
-            ]
-            .spacing(8)
-            .align_y(Center),
-            scrollable(rooms).height(Fit.max(LIST_HEIGHT)),
-            focusable_button(text("Close"), send(ExploreMsg::Close)),
-        ]
-        .spacing(10);
+        let heading = list
+            .space
+            .as_ref()
+            .map_or_else(|| "Public rooms".to_owned(), |space| format!("Rooms in {space}"));
+        let card = column![text(heading).size(20)]
+            .extend(list.space.is_none().then(|| self.search_row()))
+            .push(scrollable(rooms).height(Fit.max(LIST_HEIGHT)).boxed())
+            .push(focusable_button(text("Close"), send(ExploreMsg::Close)).boxed())
+            .spacing(10);
         Some(
             container(card)
                 .padding(16)
@@ -194,7 +205,6 @@ fn first_line(topic: &str) -> String {
 #[allow(clippy::panic, reason = "a test that panics is a failing test")]
 mod tests {
     use iced_test::simulator;
-    use photon_api::RoomId;
 
     use super::*;
 

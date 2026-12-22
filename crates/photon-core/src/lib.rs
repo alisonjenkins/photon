@@ -62,6 +62,7 @@ mod search;
 mod session;
 pub mod session_meta;
 pub mod settings;
+pub mod shortcodes;
 pub mod sign_out;
 pub mod sounds;
 pub mod speakers;

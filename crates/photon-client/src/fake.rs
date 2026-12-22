@@ -27,6 +27,22 @@ use crate::{
     VerificationState, dm_target,
 };
 
+/// The two of `rooms` that the page `since` names, or the first two.
+fn page_of(rooms: &[&ListedRoom], since: Option<String>) -> RoomPage {
+    const PAGE: usize = 2;
+    let start: usize = since.and_then(|since| since.parse().ok()).unwrap_or(0);
+    let end = start.saturating_add(PAGE);
+    RoomPage {
+        rooms: rooms
+            .iter()
+            .skip(start)
+            .take(PAGE)
+            .map(|room| (*room).clone())
+            .collect(),
+        next: (rooms.len() > end).then(|| end.to_string()),
+    }
+}
+
 /// An operation of [`FakeClient`] that can be scripted to fail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operation {
@@ -50,6 +66,7 @@ pub enum Operation {
     CreateRoom,
     AcceptInvite,
     PublicRooms,
+    SpaceRooms,
     LookUpRoom,
     JoinRoom,
     DeclineInvite,
@@ -175,6 +192,8 @@ struct State {
     members: HashMap<String, Vec<RoomMember>>,
     /// Who the user directory knows.
     directory: Vec<crate::FoundUser>,
+    /// Each space's rooms, by the space's id.
+    space_rooms: HashMap<String, Vec<ListedRoom>>,
     /// The homeserver's directory of public rooms, in its order.
     public_rooms: Vec<ListedRoom>,
     /// Rooms on other servers, by the address that finds them.
@@ -270,6 +289,7 @@ impl FakeClient {
                 typing_sent: HashMap::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
+                space_rooms: HashMap::new(),
                 public_rooms: Vec::new(),
                 elsewhere: HashMap::new(),
                 topics: HashMap::new(),
@@ -342,6 +362,13 @@ impl FakeClient {
             .take(usize::try_from(limit).unwrap_or(usize::MAX))
             .cloned()
             .collect())
+    }
+
+    /// Give the space `space_id` these rooms, as its server lists them.
+    #[must_use]
+    pub fn with_space_rooms(self, space_id: &str, rooms: Vec<ListedRoom>) -> Self {
+        self.state().space_rooms.insert(space_id.to_owned(), rooms);
+        self
     }
 
     /// List `rooms` in the homeserver's directory.
@@ -1366,6 +1393,28 @@ impl FakeClient {
         Ok(summary)
     }
 
+    /// The rooms given with [`Self::with_space_rooms`], two to a page.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a space given none.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn space_rooms(
+        &self,
+        space_id: &str,
+        since: Option<String>,
+    ) -> Result<RoomPage, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SpaceRooms)?;
+        Self::signed_in(&state, Operation::SpaceRooms)?;
+        let rooms = state
+            .space_rooms
+            .get(space_id)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: space_id.to_owned(),
+            })?;
+        Ok(page_of(&rooms.iter().collect::<Vec<_>>(), since))
+    }
+
     /// The rooms given with [`Self::with_public_rooms`] whose name has `query` in it, two to a
     /// page.
     ///
@@ -1377,23 +1426,19 @@ impl FakeClient {
         query: &str,
         since: Option<String>,
     ) -> Result<RoomPage, FakeError> {
-        const PAGE: usize = 2;
         let mut state = self.state();
         Self::check(&mut state, Operation::PublicRooms)?;
         Self::signed_in(&state, Operation::PublicRooms)?;
         let query = query.trim().to_lowercase();
-        let found = || {
-            state.public_rooms.iter().filter(|room| {
+        let found: Vec<_> = state
+            .public_rooms
+            .iter()
+            .filter(|room| {
                 let name = room.name.as_deref().unwrap_or_default();
                 name.to_lowercase().contains(&query)
             })
-        };
-        let start: usize = since.and_then(|since| since.parse().ok()).unwrap_or(0);
-        let end = start.saturating_add(PAGE);
-        Ok(RoomPage {
-            rooms: found().skip(start).take(PAGE).cloned().collect(),
-            next: (found().count() > end).then(|| end.to_string()),
-        })
+            .collect();
+        Ok(page_of(&found, since))
     }
 
     /// The room put at `address` with [`Self::with_room_elsewhere`].

@@ -26,6 +26,7 @@ use photon_core::client_port::RoomsPort;
 use photon_core::{Core, FakePort};
 use photon_iced::IcedFrontend;
 use photon_iced::dialogs::DialogMsg;
+use photon_iced::explore::ExploreMsg;
 use photon_iced::join::JoinMsg;
 use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::search::SearchMsg;
@@ -37,6 +38,7 @@ const PASSWORD: &str = "test password";
 const ROOM: &str = "!room:example.org";
 /// Where no room is found, which can still be asked for.
 const ELSEWHERE: &str = "#elsewhere:example.org";
+const SPACE: &str = "!space:example.org";
 const HOMESERVER: &str = "https://example.org";
 /// What a reply shows of a message that is not loaded.
 const OLD_QUOTE: &str = "A message that is not loaded";
@@ -66,6 +68,15 @@ impl Iced {
                 unread: UnreadCounts::default(),
                 membership: Membership::Joined,
                 kind: photon_client::RoomKind::Room,
+            },
+            vec![],
+        );
+        let client = client.with_room(
+            RoomSummary {
+                kind: photon_client::RoomKind::Space {
+                    children: Vec::new(),
+                },
+                ..support::room(SPACE, "Club")
             },
             vec![],
         );
@@ -214,6 +225,7 @@ impl GuiHarness for Iced {
         match action {
             UserAction::OpenRoom
             | UserAction::BrowseRooms
+            | UserAction::ExploreSpace
             | UserAction::FindPeople
             | UserAction::SearchMessages => {
                 self.signed_in_shell()?;
@@ -298,6 +310,10 @@ impl GuiHarness for Iced {
                 support::send(self.shell()?, typed);
             }
             UserAction::BrowseRooms => self.click("Public rooms")?,
+            UserAction::ExploreSpace => {
+                let space = RoomId::new(SPACE);
+                self.send(Message::Explore(ExploreMsg::Space(space)))?;
+            }
             UserAction::JoinRoom => self.click("Join anyway")?,
             UserAction::ShowMessage => {
                 support::click(self.shell()?, OLD_QUOTE);
@@ -324,6 +340,7 @@ impl GuiHarness for Iced {
             | UserAction::AcceptInvite
             | UserAction::DeclineInvite
             | UserAction::EditDraft
+            | UserAction::PickEmoji
             | UserAction::PickMention
             | UserAction::Send
             | UserAction::Reply
@@ -386,6 +403,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "LeaveRoom",
         "FindPeople",
         "BrowseRooms",
+        "ExploreSpace",
         "JoinRoom",
         "RetrySend",
         "DeleteUnsent",

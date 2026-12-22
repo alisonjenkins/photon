@@ -12,6 +12,7 @@ use photon_api::{Observable, RoomId};
 use photon_client::RoomPage;
 
 use crate::client_port::ClientPortError;
+use crate::links::room_link;
 use crate::request_ui_wake;
 
 /// The open list of rooms to explore.
@@ -27,10 +28,18 @@ struct State {
     open: Option<Open>,
 }
 
-#[derive(Debug, Default)]
+/// Whose rooms are listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    /// The homeserver's public rooms this finds.
+    Public(String),
+    Space(RoomId),
+}
+
+#[derive(Debug)]
 struct Open {
     vm: ExploreVm,
-    query: String,
+    place: Place,
     /// What the next page is asked for with; `None` for the first.
     since: Option<String>,
 }
@@ -39,7 +48,7 @@ struct Open {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Ask {
     pub generation: u64,
-    pub query: String,
+    pub place: Place,
     pub since: Option<String>,
 }
 
@@ -66,17 +75,19 @@ impl ExploreShared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Start a search, opening the list if it is closed.
-    pub fn search(&self, query: &str) -> Ask {
+    /// Start listing `place`, opening the list if it is closed. `space` is the name of the
+    /// space when it is one.
+    pub fn list(&self, place: Place, space: Option<Arc<str>>) -> Ask {
         let mut state = self.state();
         state.generation = state.generation.wrapping_add(1);
         let generation = state.generation;
         state.open = Some(Open {
             vm: ExploreVm {
+                space,
                 loading: true,
                 ..ExploreVm::default()
             },
-            query: query.to_owned(),
+            place: place.clone(),
             since: None,
         });
         let shown = state.shown();
@@ -84,7 +95,7 @@ impl ExploreShared {
         self.vm.publish(shown);
         Ask {
             generation,
-            query: query.to_owned(),
+            place,
             since: None,
         }
     }
@@ -101,7 +112,7 @@ impl ExploreShared {
         open.vm.failed = false;
         let ask = Ask {
             generation,
-            query: open.query.clone(),
+            place: open.place.clone(),
             since: open.since.clone(),
         };
         let shown = state.shown();
@@ -129,6 +140,15 @@ impl ExploreShared {
         match answer {
             Ok(page) => {
                 open.vm.rooms = listed(&open.vm.rooms, page.rooms, rows);
+                if open.vm.space.is_some() {
+                    open.vm.rooms = open
+                        .vm
+                        .rooms
+                        .iter()
+                        .filter(|room| !room.joined)
+                        .cloned()
+                        .collect();
+                }
                 open.vm.more = page.next.is_some();
                 open.since = page.next;
             }
@@ -174,14 +194,21 @@ fn listed(
         if !seen.insert(room.clone()) {
             continue;
         }
-        let address: Arc<str> = Arc::from(found.alias.unwrap_or(found.room_id));
+        // The id with its servers finds a room an alias's server may have lost.
+        let address: Arc<str> = if found.via.is_empty() {
+            Arc::from(found.alias.as_deref().unwrap_or(&found.room_id))
+        } else {
+            room_link(&found.room_id, &found.via).into()
+        };
+        let called = found.alias.as_deref().unwrap_or(&found.room_id);
         rooms.push(ListedRoom {
             name: found
                 .name
                 .as_deref()
                 .map(str::trim)
                 .filter(|name| !name.is_empty())
-                .map_or_else(|| Arc::clone(&address), Arc::from),
+                .unwrap_or(called)
+                .into(),
             topic: found.topic.as_deref().map(Arc::from),
             avatar: found.avatar.as_deref().map(Arc::from),
             people: found.people,

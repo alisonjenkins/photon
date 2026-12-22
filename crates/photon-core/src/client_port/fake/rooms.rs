@@ -285,6 +285,21 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn space_rooms(
+        &self,
+        space_id: String,
+        since: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomPage, ClientPortError>> {
+        self.log_request("space_rooms");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .space_rooms(&space_id, since)
+                .await
+                .map_err(|error| map_error("Listing a space's rooms", error))
+        })
+    }
+
     fn look_up_room(
         &self,
         address: String,

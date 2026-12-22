@@ -5,12 +5,26 @@ use photon_api::PhotonCore;
 
 use super::Message;
 use super::Shell;
+use crate::emoji_suggestions::EmojiSuggestionMsg;
 use crate::mentions::MentionMsg;
 use crate::suggestions::SuggestionKey;
 
 impl<C: PhotonCore> Shell<C> {
     /// Pass `key` to the open suggestion list. With none open it does nothing.
     pub(super) fn suggestion(&mut self, key: SuggestionKey) -> Task<Message> {
+        // The two are never open at once: a `:name` and an `@name` cannot end at one caret.
+        if self
+            .gui
+            .emoji_suggestions
+            .is_open(self.gui.composer.draft())
+        {
+            return self.emoji_suggestion(match key {
+                SuggestionKey::Accept => EmojiSuggestionMsg::PickHighlighted,
+                SuggestionKey::Dismiss => EmojiSuggestionMsg::Dismiss,
+                SuggestionKey::Next => EmojiSuggestionMsg::Down,
+                SuggestionKey::Previous => EmojiSuggestionMsg::Up,
+            });
+        }
         self.pick_mention(match key {
             SuggestionKey::Accept => MentionMsg::PickHighlighted,
             SuggestionKey::Dismiss => MentionMsg::Dismiss,

@@ -124,6 +124,20 @@ pub trait RoomsPort {
         })
     }
 
+    /// The rooms directly in the space `space_id`: the page `since` names, or the first.
+    fn space_rooms(
+        &self,
+        space_id: String,
+        since: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomPage, ClientPortError>> {
+        drop((space_id, since));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Listing a space's rooms",
+            })
+        })
+    }
+
     /// Look up the room at `address`, an alias or an id, asking the servers `via` too.
     fn look_up_room(
         &self,
@@ -282,6 +296,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         since: Option<String>,
     ) -> BoxFuture<'static, Result<RoomPage, ClientPortError>> {
         (**self).public_rooms(query, since)
+    }
+
+    fn space_rooms(
+        &self,
+        space_id: String,
+        since: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomPage, ClientPortError>> {
+        (**self).space_rooms(space_id, since)
     }
 
     fn look_up_room(

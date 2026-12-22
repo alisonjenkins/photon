@@ -13,7 +13,7 @@ use photon_api::frontend::RoomListView;
 use photon_api::ids::RoomId;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
-use photon_api::navigation::NavVm;
+use photon_api::navigation::{NavVm, RailEntry};
 use photon_api::parts::RoomRowParts;
 use photon_api::rooms::{CallPerson, Membership, RoomKind, RoomRow, RoomsVm, UnreadBadge};
 use photon_api::strings::MessageId;
@@ -141,6 +141,14 @@ impl RoomListArea {
             .filter_map(|&(index, _)| self.rows.get(index))
     }
 
+    /// The space whose rooms the list shows, if it is one.
+    fn space(&self) -> Option<&RoomId> {
+        match &self.nav.shown {
+            RailEntry::Space(space) => Some(space),
+            _ => None,
+        }
+    }
+
     /// The pictures the list shows: each visible room's, and each picture of who is in its
     /// call, at avatar size.
     #[must_use]
@@ -190,7 +198,7 @@ impl RoomListArea {
         }
         if self.state.loaded {
             list = list.push(
-                container(DialogsArea::openers())
+                container(DialogsArea::openers(self.space()))
                     .padding(Padding::ZERO.top(look::space::CARD_PADDING))
                     .boxed(),
             );

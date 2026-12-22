@@ -69,6 +69,7 @@ use crate::dialogs::NAME_FIELD;
 use crate::dialogs::Request;
 use crate::dialogs::USER_FIELD;
 use crate::emoji_picker::EmojiPickerMsg;
+use crate::emoji_suggestions::EmojiSuggestionMsg;
 use crate::encryption::EncryptionMsg;
 use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
@@ -112,6 +113,7 @@ mod camera_effects;
 mod device_check;
 mod diagnostics;
 mod emoji_picker;
+mod emoji_suggestions;
 mod explore;
 mod fullscreen;
 mod idle;
@@ -198,6 +200,8 @@ pub enum Message {
     Done,
     /// Something on the emoji picker card.
     EmojiPicker(EmojiPickerMsg),
+    /// Something on the list a typed `:name` opens.
+    EmojiSuggestion(EmojiSuggestionMsg),
     /// Something on the encryption panel, or a core call it made that ended.
     Encryption(EncryptionMsg),
     /// Escape in a window: leaves full screen, or else is any other Escape.
@@ -625,6 +629,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::DialogDone(result) => self.dialog_done(result),
             Message::Done => Task::none(),
             Message::EmojiPicker(message) => self.pick_emoji(message),
+            Message::EmojiSuggestion(message) => self.emoji_suggestion(message),
             Message::Encryption(message) => self.encryption(message),
             Message::Escape(id) => self.escape(id),
             Message::Explore(message) => self.explore(message),
@@ -1139,6 +1144,7 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::CancelEdit => {
                 let edits = self.gui.composer_area().cancel_edit();
                 self.apply_draft_edits(edits);
+                self.suggest_emoji();
                 self.typing()
             }
             ComposerMsg::Edited {
@@ -1206,8 +1212,13 @@ impl<C: PhotonCore> Shell<C> {
         let Some(draft) = self.gui.composer_area().draft().cloned() else {
             return Task::none();
         };
+        let typed_colon = emoji_suggestions::types_colon(&action);
         let edits = self.gui.composer_area().perform(action);
         self.apply_draft_edits(edits);
+        if typed_colon {
+            self.finish_emoji();
+        }
+        self.suggest_emoji();
         let caret = self.gui.composer_area().caret();
         Task::batch([self.typing(), self.mention_caret(draft, caret)])
     }
@@ -1243,6 +1254,7 @@ impl<C: PhotonCore> Shell<C> {
         }
         let edits = self.gui.composer_area().start_edit(editing, body);
         self.apply_draft_edits(edits);
+        self.suggest_emoji();
         Task::batch([
             iced::widget::operation::focus(composer::FIELD_ID),
             self.typing(),

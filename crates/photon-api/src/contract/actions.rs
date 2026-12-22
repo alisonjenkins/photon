@@ -80,6 +80,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::RetrySend => Ok("retry_send"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
         UserAction::BrowseRooms => Ok("public_rooms"),
+        UserAction::ExploreSpace => Ok("space_rooms"),
         UserAction::JoinRoom => Ok("join_room"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
         UserAction::EditRoom => Ok("edit_room"),
@@ -89,6 +90,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
         | UserAction::OpenSwitcher
+        | UserAction::PickEmoji
         | UserAction::PickSpace
         | UserAction::CopyCode
         | UserAction::RevealSpoiler
@@ -317,6 +319,7 @@ mod tests {
                 UserAction::LeaveRoom,
                 UserAction::FindPeople,
                 UserAction::BrowseRooms,
+                UserAction::ExploreSpace,
                 UserAction::JoinRoom,
                 UserAction::RetrySend,
                 UserAction::DeleteUnsent,

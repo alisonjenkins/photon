@@ -1,4 +1,5 @@
-//! Browsing rooms the account is not in: the homeserver's public rooms, searched by name.
+//! Browsing rooms the account is not in: the homeserver's public rooms, searched by name, and
+//! the rooms of a space.
 //!
 //! The card lists a page at a time. Picking a room goes on to the join card
 //! ([`crate::join::JoinApi::look_up_room`]) by the row's address, so a room is always shown
@@ -50,6 +51,9 @@ impl std::fmt::Debug for ListedRoom {
 /// The open list of rooms to explore.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExploreVm {
+    /// The space whose rooms these are, by name; `None` for the public rooms. A space's list
+    /// leaves out the rooms this account is in.
+    pub space: Option<Arc<str>>,
     /// The rooms found so far, in the server's order.
     pub rooms: Arc<[ListedRoom]>,
     /// A page is on its way.
@@ -68,10 +72,14 @@ impl ExploreVm {
             Some("Loading rooms…")
         } else if self.failed {
             Some("The rooms could not be loaded.")
-        } else if self.rooms.is_empty() {
-            Some("No public rooms were found.")
-        } else {
+        } else if !self.rooms.is_empty() {
             None
+        } else if self.more {
+            Some("You are in all of the rooms so far.")
+        } else if self.space.is_some() {
+            Some("There are no other rooms in this space.")
+        } else {
+            Some("No public rooms were found.")
         }
     }
 }
@@ -85,6 +93,10 @@ pub trait ExploreApi: Sized {
     /// when it is blank, opening the list if it is closed and replacing what it shows. The GUI
     /// runs the future; the rooms are in [`Self::exploring`].
     fn browse_rooms(&self, session: &Session<SignedIn>, query: &str) -> BoxFuture<()>;
+
+    /// List the rooms of the space `space` that this account is not in, opening the list if it
+    /// is closed and replacing what it shows. `None` when `space` is not one this account is in.
+    fn explore_space(&self, session: &Session<SignedIn>, space: RoomId) -> Option<BoxFuture<()>>;
 
     /// Load the next page, or the one that failed again. `None` when there is none or one is
     /// already on its way.
