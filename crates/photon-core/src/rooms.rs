@@ -12,6 +12,7 @@ use photon_client::{
 use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
 use photon_api::navigation::{NavVm, RailEntry, RoomStep, SwitcherVm};
+use photon_api::people::PeopleVm;
 use photon_api::rooms::{
     Activity, CallPerson, Membership, NewRoom, RoomKind, RoomOpenState, RoomRow, RoomsFailure,
     RoomsVm, UnreadBadge,
@@ -156,11 +157,17 @@ impl RoomsShared {
         )
     }
 
-    /// The switcher's rows, marked where `call` is.
-    pub fn switcher(&self, call: &CallVm) -> SwitcherVm {
+    /// The switcher's rows for what was typed, marked where `call` is, and who was `found`.
+    pub fn switcher(&self, query: &str, call: &CallVm, found: &PeopleVm) -> SwitcherVm {
         let state = self.lock();
         let rows = self.list.snapshot();
-        navigation::switcher_of(&rows, navigation::open_room(&state.vm.open), call)
+        navigation::switcher_of(
+            &rows,
+            query,
+            navigation::open_room(&state.vm.open),
+            call,
+            found,
+        )
     }
 
     fn publish_nav(&self, rows: &[RoomRow], state: &mut State) {

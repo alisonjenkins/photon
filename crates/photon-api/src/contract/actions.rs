@@ -78,6 +78,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::DeclineCall => Ok("decline_call"),
         UserAction::RetrySend => Ok("retry_send"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
+        UserAction::JoinRoom => Ok("join_room"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
         | UserAction::OpenSettings
@@ -309,6 +310,7 @@ mod tests {
                 UserAction::OpenRoom,
                 UserAction::LeaveRoom,
                 UserAction::FindPeople,
+                UserAction::JoinRoom,
                 UserAction::RetrySend,
                 UserAction::DeleteUnsent,
                 UserAction::ShowMessage,

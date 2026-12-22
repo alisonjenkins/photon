@@ -20,7 +20,8 @@ pub const LINK_NOT_OPENED: &str = "The link could not be opened. The log has det
 pub const PERMALINK_FAILED: &str = "The link to the message could not be made.";
 
 impl<C: PhotonCore> Shell<C> {
-    /// Open a pressed link: a room this account is in opens here, anything else safe outside.
+    /// Open a pressed link: a room this account is in opens here, another room is looked up
+    /// to join, and anything else safe opens outside.
     pub(super) fn open_link(&mut self, href: &str) -> Task<Message> {
         match self.core.classify_link(href) {
             None => {
@@ -32,6 +33,7 @@ impl<C: PhotonCore> Shell<C> {
                 event: Some(event),
             }) => self.show_message(room, &event),
             Some(LinkGo::Room { room, event: None }) => self.open_room(room),
+            Some(LinkGo::Join(href)) => self.join_link(&href),
             Some(LinkGo::Outside(href)) => {
                 if let Err(error) = (self.open_link)(&href) {
                     tracing::warn!(%error, "link not opened");

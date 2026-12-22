@@ -5,6 +5,8 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::FoundRoom;
+
 use super::*;
 use crate::client_port::RoomsPort;
 
@@ -221,6 +223,43 @@ impl RoomsPort for FakePort {
                 .await
                 .map_err(|error| map_error("Starting the direct message", error))?;
             report_room_list(&client, &diffs, "Starting the direct message").await?;
+            Ok(room_id)
+        })
+    }
+
+    fn look_up_room(
+        &self,
+        address: String,
+        _: Vec<String>,
+    ) -> BoxFuture<'static, Result<FoundRoom, ClientPortError>> {
+        self.log_request("look_up_room");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .look_up_room(&address)
+                .await
+                .map_err(|error| map_error("Looking up the room", error))
+        })
+    }
+
+    fn join_room(
+        &self,
+        address: String,
+        _: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.log_request("join_room");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            let joined = client
+                .join_room(&address)
+                .await
+                .map_err(|error| map_error("Joining the room", error))?;
+            let room_id = joined.room_id.clone();
+            diffs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push_back(vec![ListDiff::PushBack { value: joined }]);
             Ok(room_id)
         })
     }

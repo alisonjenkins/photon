@@ -194,6 +194,7 @@ fn map_error(operation: &'static str, error: FakeError) -> ClientPortError {
         FakeError::NothingToRestore => ClientPortError::NoSavedSession,
         FakeError::SignedOut { .. } => ClientPortError::NotSignedIn,
         FakeError::UnknownRoom { room_id } => ClientPortError::UnknownRoom { room_id },
+        FakeError::NotInvited => ClientPortError::NotInvited,
         FakeError::InvalidRecoveryKey => ClientPortError::InvalidRecoveryKey,
         FakeError::BackupExists => ClientPortError::BackupExists,
         FakeError::NoVerification => ClientPortError::NoVerification,

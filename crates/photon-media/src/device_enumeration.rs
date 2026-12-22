@@ -9,34 +9,71 @@ use photon_types::{AudioFrame, MediaDevice, MediaDeviceKind};
 use crate::audio_capture::{AudioCapturer, CaptureError};
 use crate::audio_playback::{AudioPlayer, AudioSink, PlaybackError};
 
-/// Turn the names of one class of audio devices into the ids and labels the picker shows.
+/// What the host says of one audio device.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Described {
+    /// The host's own name for it, such as `alsa:hw:CARD=2,DEV=0`.
+    pub id: Option<String>,
+    /// The name people know it by.
+    pub label: Option<String>,
+}
+
+impl Described {
+    fn of(device: &cpal::Device) -> Self {
+        Self {
+            id: device.id().ok().map(|id| id.to_string()),
+            label: device_label(device),
+        }
+    }
+}
+
+/// Turn one class of audio devices into the ids and labels the picker shows.
 ///
-/// `names` is in enumeration order, and each id is the position in it (`audio-input-{i}`,
-/// `audio-output-{i}`), so [`crate::audio_capture::AudioCapturer::start_on_device`] can
-/// resolve an id back to the device it was listed from. A device whose name cannot be read
-/// is still listed, under a label built from its position.
+/// A picked id is kept between runs, so it holds both what the host calls the device and its
+/// label. `ALSA` names some devices after the number of their card, and plugging something in or
+/// out can hand that number to another card: with the label beside it, such an id names nothing
+/// instead of naming the wrong microphone. Only a device the host has no name for falls back to
+/// its position in `devices`, which is in enumeration order.
 ///
 /// `kind` must be [`MediaDeviceKind::AudioInput`] or [`MediaDeviceKind::AudioOutput`]; any
 /// other kind yields an empty list.
 #[must_use]
-pub fn audio_devices_from_names(
-    kind: MediaDeviceKind,
-    names: &[Option<String>],
-) -> Vec<MediaDevice> {
+pub fn audio_devices(kind: MediaDeviceKind, devices: &[Described]) -> Vec<MediaDevice> {
     let (prefix, fallback) = match kind {
         MediaDeviceKind::AudioInput => ("audio-input", "Microphone"),
         MediaDeviceKind::AudioOutput => ("audio-output", "Speaker"),
         MediaDeviceKind::VideoInput => return Vec::new(),
     };
-    names
+    devices
         .iter()
         .enumerate()
-        .map(|(i, name)| MediaDevice {
-            id: format!("{prefix}-{i}"),
-            label: name.clone().unwrap_or_else(|| format!("{fallback} {i}")),
-            kind,
+        .map(|(i, device)| {
+            let label = device
+                .label
+                .clone()
+                .unwrap_or_else(|| format!("{fallback} {i}"));
+            let id = device.id.as_ref().map_or_else(
+                || format!("{prefix}-{i}|{label}"),
+                |id| format!("{prefix}|{id}|{label}"),
+            );
+            MediaDevice { id, label, kind }
         })
         .collect()
+}
+
+/// The microphone [`list_audio_devices`] gave `id`, if it is there now.
+pub(crate) fn find_microphone(host: &cpal::Host, id: &str) -> Option<cpal::Device> {
+    let devices: Vec<cpal::Device> = host.input_devices().ok()?.collect();
+    let described: Vec<Described> = devices.iter().map(Described::of).collect();
+    let at = position_of(&described, id)?;
+    devices.into_iter().nth(at)
+}
+
+/// Where in `microphones` the one with this `id` is.
+fn position_of(microphones: &[Described], id: &str) -> Option<usize> {
+    audio_devices(MediaDeviceKind::AudioInput, microphones)
+        .iter()
+        .position(|device| device.id == id)
 }
 
 /// The human-readable name of `device`, as the device picker and the logs show it.
@@ -48,54 +85,6 @@ pub(crate) fn device_label(device: &cpal::Device) -> Option<String> {
         .description()
         .ok()
         .map(|description| description.name().to_owned())
-}
-
-/// Enumerate all available audio input and output devices.
-#[must_use]
-pub fn enumerate_audio_devices() -> Vec<MediaDevice> {
-    let host = crate::speakers::system_host();
-    let mut devices = Vec::new();
-
-    // Input devices (microphones)
-    match host.input_devices() {
-        Ok(inputs) => {
-            for (i, device) in inputs.enumerate() {
-                let label = device_label(&device).unwrap_or_else(|| format!("Microphone {i}"));
-                devices.push(MediaDevice {
-                    id: format!("audio-input-{i}"),
-                    label,
-                    kind: MediaDeviceKind::AudioInput,
-                });
-            }
-        }
-        Err(e) => {
-            // Distinct from "no microphones are plugged in": a cpal failure here (the host
-            // API itself refusing to enumerate) removed the entire input device class from
-            // the list, and looked in the UI exactly like a machine with no microphones --
-            // there was nothing to tell the two apart. Logged so the difference survives.
-            tracing::error!(error = %e, "failed to enumerate audio input devices");
-        }
-    }
-
-    // Output devices (speakers)
-    match host.output_devices() {
-        Ok(outputs) => {
-            for (i, device) in outputs.enumerate() {
-                let label = device_label(&device).unwrap_or_else(|| format!("Speaker {i}"));
-                devices.push(MediaDevice {
-                    id: format!("audio-output-{i}"),
-                    label,
-                    kind: MediaDeviceKind::AudioOutput,
-                });
-            }
-        }
-        Err(e) => {
-            // Same reasoning as the input-device case above.
-            tracing::error!(error = %e, "failed to enumerate audio output devices");
-        }
-    }
-
-    devices
 }
 
 /// Get the default input device config (sample rate, channels).
@@ -116,19 +105,19 @@ pub fn default_output_config() -> Option<(u32, u16)> {
     Some((config.sample_rate(), config.channels()))
 }
 
-/// The names of every device of one audio direction, in enumeration order.
+/// Every device of one audio direction, in enumeration order.
 ///
 /// A failure of the host to enumerate is an error here, not an empty list: the trait reserves
 /// "no devices" for a host that answered with none.
-fn device_names(kind: MediaDeviceKind) -> Result<Vec<Option<String>>, cpal::Error> {
+fn described(kind: MediaDeviceKind) -> Result<Vec<Described>, cpal::Error> {
     match kind {
         MediaDeviceKind::AudioInput => Ok(crate::speakers::system_host()
             .input_devices()?
-            .map(|device| device_label(&device))
+            .map(|device| Described::of(&device))
             .collect()),
         MediaDeviceKind::AudioOutput => Ok(crate::speakers::system_host()
             .output_devices()?
-            .map(|device| device_label(&device))
+            .map(|device| Described::of(&device))
             .collect()),
         MediaDeviceKind::VideoInput => Ok(Vec::new()),
     }
@@ -140,7 +129,7 @@ fn device_names(kind: MediaDeviceKind) -> Result<Vec<Option<String>>, cpal::Erro
 ///
 /// [`cpal::Error`] when the host refuses to enumerate that direction.
 pub fn list_audio_devices(kind: MediaDeviceKind) -> Result<Vec<MediaDevice>, cpal::Error> {
-    Ok(audio_devices_from_names(kind, &device_names(kind)?))
+    Ok(audio_devices(kind, &described(kind)?))
 }
 
 /// Microphones and speakers through `cpal`.
@@ -198,16 +187,7 @@ impl photon_platform::AudioDevices for CpalAudioDevices {
         Result<photon_platform::CaptureHandle, photon_platform::AudioDeviceError>,
     > {
         Box::pin(async move {
-            let index = match device_id.as_deref() {
-                None => None,
-                Some(id) => Some(audio_input_index(id).ok_or_else(|| {
-                    photon_platform::AudioDeviceError::NotFound {
-                        device_id: id.to_owned(),
-                    }
-                })?),
-            };
-            let label = device_id.unwrap_or_else(|| DEFAULT_DEVICE.to_owned());
-            start_capture_thread(index, label, sink)
+            start_capture_thread(device_id, sink)
         })
     }
 
@@ -238,11 +218,6 @@ const START_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long a pump sleeps when no buffer is waiting.
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
-
-/// The `cpal` input index an `audio-input-{i}` id names.
-fn audio_input_index(device_id: &str) -> Option<usize> {
-    device_id.strip_prefix("audio-input-")?.parse().ok()
-}
 
 /// Why a [`pump`] stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -305,17 +280,17 @@ fn capture_error(error: CaptureError, device_id: String) -> photon_platform::Aud
 /// Open the input on its own thread (the stream is not required to be `Send`) and pump its
 /// buffers into `sink` until the returned handle stops.
 fn start_capture_thread(
-    index: Option<usize>,
-    device_id: String,
+    device_id: Option<String>,
     sink: photon_platform::AudioFrameSink,
 ) -> Result<photon_platform::CaptureHandle, photon_platform::AudioDeviceError> {
     let stop = Arc::new(AtomicBool::new(false));
+    let label = device_id.clone().unwrap_or_else(|| DEFAULT_DEVICE.to_owned());
     let (ready_tx, ready_rx) = mpsc::channel::<Result<(), CaptureError>>();
     let thread_stop = Arc::clone(&stop);
     let pump = std::thread::Builder::new()
         .name("audio-platform-capture".to_owned())
         .spawn(move || {
-            let capturer = match AudioCapturer::start_on_device(index) {
+            let capturer = match AudioCapturer::start_on_device(device_id.as_deref()) {
                 Ok(capturer) => {
                     let _ = ready_tx.send(Ok(()));
                     capturer
@@ -342,7 +317,7 @@ fn start_capture_thread(
         })),
         Ok(Err(error)) => {
             let _ = pump.join();
-            Err(capture_error(error, device_id))
+            Err(capture_error(error, label))
         }
         Err(_) => {
             stop.store(true, Ordering::Relaxed);
@@ -425,26 +400,52 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_video_input_has_no_audio_device_names() {
+    fn a_video_input_is_no_audio_device() {
         assert!(matches!(
-            device_names(MediaDeviceKind::VideoInput),
-            Ok(names) if names.is_empty()
+            described(MediaDeviceKind::VideoInput),
+            Ok(devices) if devices.is_empty()
         ));
     }
 
-    #[test]
-    fn an_audio_input_id_names_the_cpal_index_it_carries() {
-        assert_eq!(audio_input_index("audio-input-0"), Some(0));
-        assert_eq!(audio_input_index("audio-input-3"), Some(3));
+    fn microphone(id: &str, label: &str) -> Described {
+        Described {
+            id: Some(id.to_owned()),
+            label: Some(label.to_owned()),
+        }
+    }
+
+    /// The id the picker has for the first of `microphones`.
+    fn id_of_first(microphones: &[Described]) -> String {
+        audio_devices(MediaDeviceKind::AudioInput, microphones)[0]
+            .id
+            .clone()
     }
 
     #[test]
-    fn an_id_that_is_not_an_audio_input_index_names_nothing() {
-        assert_eq!(audio_input_index("audio-input-"), None);
-        assert_eq!(audio_input_index("audio-input-x"), None);
-        assert_eq!(audio_input_index("audio-output-1"), None);
-        assert_eq!(audio_input_index("video-input-1"), None);
-        assert_eq!(audio_input_index(""), None);
+    fn a_kept_microphone_is_found_wherever_it_is_in_the_list() {
+        let yeti = microphone("alsa:front:CARD=Yeti,DEV=0", "Yeti");
+        let webcam = microphone("alsa:front:CARD=C920,DEV=0", "C920");
+        let kept = id_of_first(std::slice::from_ref(&yeti));
+        assert_eq!(position_of(&[webcam.clone(), yeti], &kept), Some(1));
+        assert_eq!(position_of(&[webcam], &kept), None);
+    }
+
+    #[test]
+    fn a_kept_microphone_is_not_another_that_took_its_card_number() {
+        let kept = id_of_first(&[microphone("alsa:hw:CARD=2,DEV=0", "Yeti")]);
+        let webcam = microphone("alsa:hw:CARD=2,DEV=0", "C920");
+        assert_eq!(position_of(&[webcam], &kept), None);
+    }
+
+    #[test]
+    fn a_microphone_the_host_has_no_name_for_is_known_by_place_and_label() {
+        let nameless = |label: &str| Described {
+            id: None,
+            label: Some(label.to_owned()),
+        };
+        let kept = id_of_first(&[nameless("Yeti")]);
+        assert_eq!(position_of(&[nameless("Yeti")], &kept), Some(0));
+        assert_eq!(position_of(&[nameless("C920")], &kept), None);
     }
 
     #[test]

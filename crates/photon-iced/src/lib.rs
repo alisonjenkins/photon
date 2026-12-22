@@ -25,6 +25,7 @@ pub mod icons;
 pub mod image_viewer;
 pub mod inert;
 pub mod invite;
+pub mod join;
 pub mod jump;
 pub mod launch;
 pub mod layout;

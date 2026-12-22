@@ -115,11 +115,8 @@ impl AudioCapturer {
 
     /// Start capturing from a chosen input device, or the default when none is chosen.
     ///
-    /// `index` is the position in `cpal`'s own `input_devices()` iteration, which is what
-    /// [`crate::device_enumeration::enumerate_audio_devices`] numbers its ids by -- so the
-    /// device the user picked and the device opened here come from one list rather than
-    /// two. Before this, the chosen id was carried all the way down and then ignored: the
-    /// default microphone was always opened, whatever the settings said.
+    /// `id` is one that [`crate::device_enumeration::list_audio_devices`] gave, now or in an
+    /// earlier run.
     ///
     /// A chosen device that has since gone away falls back to the default rather than
     /// failing, because a call with the wrong microphone beats a call with none -- but the
@@ -130,7 +127,7 @@ impl AudioCapturer {
     ///
     /// Returns [`CaptureError`] if no input device is available, the device config cannot
     /// be read, or the audio stream cannot be built or started.
-    pub fn start_on_device(index: Option<usize>) -> Result<Self, CaptureError> {
+    pub fn start_on_device(id: Option<&str>) -> Result<Self, CaptureError> {
         // A file instead of a device, when a test asked for one. Checked before anything is
         // enumerated or opened, so no microphone is claimed and no camera-light equivalent
         // happens: the point is to publish a signal the test already knows, and a device
@@ -140,11 +137,11 @@ impl AudioCapturer {
         }
 
         let host = crate::speakers::system_host();
-        let chosen = index.and_then(|i| {
-            let found = host.input_devices().ok().and_then(|mut d| d.nth(i));
+        let chosen = id.and_then(|id| {
+            let found = crate::device_enumeration::find_microphone(&host, id);
             if found.is_none() {
                 tracing::warn!(
-                    requested_index = i,
+                    requested = id,
                     "the requested microphone is no longer present; using the default"
                 );
             }

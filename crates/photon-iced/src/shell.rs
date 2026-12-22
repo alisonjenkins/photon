@@ -73,6 +73,7 @@ use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
 use crate::image_viewer::ViewerMsg;
 use crate::image_viewer::viewer_key;
+use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
 use crate::leave::LeaveMsg;
 use crate::look;
@@ -109,6 +110,7 @@ mod emoji_picker;
 mod fullscreen;
 mod idle;
 use idle::IdleNews;
+mod join;
 mod jump;
 mod leave;
 mod links;
@@ -205,6 +207,8 @@ pub enum Message {
     Input(window::Id, Instant),
     /// An invite answer ended, or could not.
     InviteAnswered(Result<(), RoomsFailure>),
+    /// Something about joining a room by its address.
+    Join(JoinMsg),
     /// Something about going to one message, or back to the newest.
     Jump(JumpMsg),
     /// Something about leaving a room: its card, or a step that ended.
@@ -613,6 +617,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Gate(message) => self.gate_message(message),
             Message::Input(id, at) => self.input(id, at),
             Message::InviteAnswered(result) => self.invite_answered(&result),
+            Message::Join(message) => self.join(message),
             Message::Jump(message) => self.jump(message),
             Message::Leave(message) => self.leave(message),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
@@ -1048,13 +1053,15 @@ impl<C: PhotonCore> Shell<C> {
         } else if self.gui.sign_out.is_open() {
             return self.sign_out(SignOutMsg::Keep);
         } else if self.gui.switcher.is_open() {
-            self.gui.switcher.close();
+            return self.close_switcher();
         } else if self.gui.device_check.is_open() {
             return self.device_check(DeviceCheckMsg::Cancel);
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
+        } else if self.gui.join.is_open() {
+            return self.join(JoinMsg::Cancel);
         } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
         } else if self.gui.viewer_open() {
@@ -1644,7 +1651,12 @@ impl<C: PhotonCore> Shell<C> {
             Ok(room) => {
                 tracing::info!(%room, "dialog done; opening its room");
                 self.gui.dialogs_area().close();
-                self.open_room(room)
+                let keys = if self.gui.switcher.is_open() {
+                    self.close_switcher()
+                } else {
+                    Task::none()
+                };
+                Task::batch([self.open_room(room), keys])
             }
             Err(failure) => {
                 tracing::info!(%failure, "dialog request refused");
@@ -1762,7 +1774,11 @@ impl<C: PhotonCore> Shell<C> {
             iced::event::listen_with(window_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             crate::sign_out::deadline(self.sign_out.wait),
-            iced::keyboard::listen().filter_map(crate::switcher::key),
+            if self.gui.switcher.is_open() {
+                iced::event::listen_with(crate::switcher::key)
+            } else {
+                Subscription::none()
+            },
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
             zoom,

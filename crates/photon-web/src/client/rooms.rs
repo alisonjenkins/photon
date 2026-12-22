@@ -6,6 +6,7 @@
 )]
 
 use super::*;
+use photon_client::FoundRoom;
 use photon_client::RoomMember;
 use photon_core::client_port::{OpenedAt, ProfilesPort, RoomsPort};
 
@@ -73,6 +74,24 @@ impl RoomsPort for WebClientPort {
         self.forward("Copying the message link", move |port| {
             port.event_permalink(room_id, event_id)
         })
+    }
+
+    fn look_up_room(
+        &self,
+        address: String,
+        via: Vec<String>,
+    ) -> BoxFuture<'static, Result<FoundRoom, ClientPortError>> {
+        self.forward("Looking up the room", move |port| {
+            port.look_up_room(address, via)
+        })
+    }
+
+    fn join_room(
+        &self,
+        address: String,
+        via: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Joining the room", move |port| port.join_room(address, via))
     }
 
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

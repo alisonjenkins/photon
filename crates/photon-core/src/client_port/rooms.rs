@@ -7,6 +7,8 @@
 
 use photon_platform::BoxFuture;
 
+use photon_client::FoundRoom;
+
 use super::*;
 
 /// The room list, opening a room, and making or answering rooms.
@@ -104,6 +106,35 @@ pub trait RoomsPort {
         })
     }
 
+    /// Look up the room at `address`, an alias or an id, asking the servers `via` too.
+    fn look_up_room(
+        &self,
+        address: String,
+        via: Vec<String>,
+    ) -> BoxFuture<'static, Result<FoundRoom, ClientPortError>> {
+        drop((address, via));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Looking up a room",
+            })
+        })
+    }
+
+    /// Join the room at `address`, an alias or an id, through the servers `via`, and return its
+    /// id. The room list reports it through [`Self::poll_room_list`].
+    fn join_room(
+        &self,
+        address: String,
+        via: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        drop((address, via));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Joining a room",
+            })
+        })
+    }
+
     /// Join the room `room_id` the account is invited to. The room list reports the new
     /// membership through [`Self::poll_room_list`].
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
@@ -196,6 +227,22 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn start_dm(&self, user_id: String) -> BoxFuture<'static, Result<String, ClientPortError>> {
         (**self).start_dm(user_id)
+    }
+
+    fn look_up_room(
+        &self,
+        address: String,
+        via: Vec<String>,
+    ) -> BoxFuture<'static, Result<FoundRoom, ClientPortError>> {
+        (**self).look_up_room(address, via)
+    }
+
+    fn join_room(
+        &self,
+        address: String,
+        via: Vec<String>,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        (**self).join_room(address, via)
     }
 
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

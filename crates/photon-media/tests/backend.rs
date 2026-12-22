@@ -18,7 +18,7 @@ use photon_media::camera::{
     camera_candidates, camera_devices_from_sources, camera_error_from_pipewire,
     resolve_camera_node,
 };
-use photon_media::device_enumeration::{CpalAudioDevices, audio_devices_from_names};
+use photon_media::device_enumeration::{CpalAudioDevices, Described, audio_devices};
 use photon_media::device_holders::DeviceHolder;
 use photon_media::pipewire_nodes::{PipewireError, PipewireVideoSource};
 use photon_platform::{AudioDevices, CameraBackend, CameraError};
@@ -48,36 +48,42 @@ const fn fields(device: &MediaDevice) -> (&str, &str, MediaDeviceKind) {
 }
 
 #[test]
-fn named_microphone_maps_to_an_audio_input_with_its_index_as_id() {
-    let devices =
-        audio_devices_from_names(MediaDeviceKind::AudioInput, &[Some("USB Mic".to_owned())]);
+fn a_microphone_is_listed_under_its_label_with_the_hosts_name_in_its_id() {
+    let devices = audio_devices(
+        MediaDeviceKind::AudioInput,
+        &[Described {
+            id: Some("alsa:hw:CARD=2,DEV=0".to_owned()),
+            label: Some("USB Mic".to_owned()),
+        }],
+    );
     assert_eq!(devices.len(), 1);
     assert_eq!(
         fields(&devices[0]),
-        ("audio-input-0", "USB Mic", MediaDeviceKind::AudioInput)
+        (
+            "audio-input|alsa:hw:CARD=2,DEV=0|USB Mic",
+            "USB Mic",
+            MediaDeviceKind::AudioInput
+        )
     );
 }
 
 #[test]
-fn unnamed_speaker_is_listed_under_a_label_built_from_its_position() {
-    let devices = audio_devices_from_names(
-        MediaDeviceKind::AudioOutput,
-        &[None, Some("HDMI".to_owned())],
-    );
-    assert_eq!(devices.len(), 2);
+fn an_unnamed_speaker_is_listed_under_a_label_built_from_its_position() {
+    let devices = audio_devices(MediaDeviceKind::AudioOutput, &[Described::default()]);
+    assert_eq!(devices.len(), 1);
     assert_eq!(
         fields(&devices[0]),
-        ("audio-output-0", "Speaker 0", MediaDeviceKind::AudioOutput)
-    );
-    assert_eq!(
-        fields(&devices[1]),
-        ("audio-output-1", "HDMI", MediaDeviceKind::AudioOutput)
+        (
+            "audio-output-0|Speaker 0",
+            "Speaker 0",
+            MediaDeviceKind::AudioOutput
+        )
     );
 }
 
 #[test]
 fn no_audio_devices_is_an_empty_list() {
-    assert!(audio_devices_from_names(MediaDeviceKind::AudioInput, &[]).is_empty());
+    assert!(audio_devices(MediaDeviceKind::AudioInput, &[]).is_empty());
 }
 
 #[test]
@@ -96,13 +102,13 @@ fn the_cpal_audio_backend_offers_input_and_output_but_not_output_choice() {
 }
 
 #[test]
-fn pipewire_camera_maps_to_a_video_input_with_its_node_in_the_id() {
+fn pipewire_camera_maps_to_a_video_input_with_its_name_in_the_id() {
     let devices = camera_devices_from_sources(&[camera(247, "OBSBOT Tiny 2 Lite (V4L2)")]);
     assert_eq!(devices.len(), 1);
     assert_eq!(
         fields(&devices[0]),
         (
-            "video-input-pw-247",
+            "video-input-pw-name-v4l2_input.test-247",
             "OBSBOT Tiny 2 Lite (V4L2)",
             MediaDeviceKind::VideoInput
         )
@@ -110,12 +116,39 @@ fn pipewire_camera_maps_to_a_video_input_with_its_node_in_the_id() {
 }
 
 #[test]
-fn a_listed_camera_id_resolves_to_its_node() {
-    let sources = [camera(247, "A"), camera(301, "B")];
-    assert_eq!(
-        resolve_camera_node(&sources, Some("video-input-pw-247")).ok(),
-        Some(247)
-    );
+fn every_listed_camera_id_resolves_to_its_node() {
+    let unnamed = PipewireVideoSource {
+        name: String::new(),
+        ..camera(5, "No name")
+    };
+    let twin = PipewireVideoSource {
+        name: camera(247, "").name,
+        ..camera(9, "Same name as A")
+    };
+    let sources = [camera(247, "A"), camera(301, "B"), unnamed, twin];
+    let nodes: Vec<_> = camera_devices_from_sources(&sources)
+        .iter()
+        .map(|device| resolve_camera_node(&sources, Some(&device.id)).ok())
+        .collect();
+    assert_eq!(nodes, [Some(247), Some(301), Some(5), Some(9)]);
+}
+
+/// `PipeWire` hands out node numbers afresh, and may give a picked camera's to another.
+#[test]
+fn a_camera_id_names_the_same_camera_once_pipewire_has_renumbered_them() {
+    let obs = camera(80, "OBS");
+    let mjpeg = camera(81, "MJPEG");
+    let picked = camera_devices_from_sources(&[obs.clone(), mjpeg.clone()])[1]
+        .id
+        .clone();
+    let after = [
+        PipewireVideoSource { node_id: 81, ..obs },
+        PipewireVideoSource {
+            node_id: 95,
+            ..mjpeg
+        },
+    ];
+    assert_eq!(resolve_camera_node(&after, Some(&picked)).ok(), Some(95));
 }
 
 #[test]
