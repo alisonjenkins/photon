@@ -94,7 +94,7 @@ impl<S: Segmenter> MaskCadence<S> {
     /// Keep everyone the segmenter finds, rather than the nearest person and anyone about as
     /// large beside them.
     #[must_use]
-    pub fn keeping_everyone(mut self, everyone: bool) -> Self {
+    pub const fn keeping_everyone(mut self, everyone: bool) -> Self {
         self.everyone = everyone;
         self
     }

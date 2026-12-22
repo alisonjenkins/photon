@@ -132,7 +132,11 @@ mod tests {
             })
             .collect();
         let width = rows.first().map_or(0, |row| row.len());
-        Mask::from_parts(width, rows.len(), alpha).expect("valid mask")
+        Mask {
+            width,
+            height: rows.len(),
+            alpha,
+        }
     }
 
     #[test]
