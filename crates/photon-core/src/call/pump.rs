@@ -8,6 +8,7 @@
 //! [`FrameSlot`]: photon_platform::FrameSlot
 
 use photon_platform::SlotFrame;
+use photon_platform::call_media::TrackKind;
 use photon_api::frames::FrameSink;
 
 use super::frames::show_frame;
@@ -31,7 +32,8 @@ impl FramePump {
     }
 
     /// Follow `tracks`, read at `revision`. A track that left has its waiting frame dropped
-    /// and its tile cleared, unless a track still here shows on the same tile.
+    /// and its tile cleared, unless a track still here shows on the same tile. The cameras
+    /// among them share the UI's frames from here on.
     pub fn follow(&mut self, revision: u64, tracks: Vec<TileTrack>, sink: &mut impl FrameSink) {
         for gone in &self.tracks {
             if tracks.iter().any(|t| t.track_id == gone.track_id) {
@@ -43,6 +45,9 @@ impl FramePump {
                 sink.clear(&gone.target);
             }
             tracing::debug!(track_id = ?gone.track_id, "frame pump dropped a track");
+        }
+        for camera in tracks.iter().filter(|t| t.kind == TrackKind::Camera) {
+            camera.slot.share_frames();
         }
         self.revision = Some(revision);
         self.tracks = tracks;
@@ -61,5 +66,55 @@ impl FramePump {
                 tracing::warn!(track_id = ?track.track_id, on_gpu, %reason, "dropped a video frame");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use photon_api::frames::{FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture};
+    use photon_platform::FrameSlot;
+    use photon_platform::call_media::{ParticipantId, TrackId, TrackKind};
+
+    use super::*;
+    use crate::call::frames::target;
+    use photon_api::frames::VideoTrack;
+
+    struct Nowhere;
+
+    impl FrameSink for Nowhere {
+        type Gpu = ();
+
+        fn show_picture(&mut self, _: &FrameTarget, _: LentPicture<'_>) {}
+
+        fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame) -> GpuImport {
+            GpuImport::Refused(GpuRefusal::NotOnThisPlatform)
+        }
+
+        fn clear(&mut self, _: &FrameTarget) {}
+    }
+
+    fn track(kind: TrackKind, shown_as: VideoTrack) -> TileTrack {
+        let who = ParticipantId {
+            user_id: "@a:example.org".to_owned(),
+            device_id: "DEVICE".to_owned(),
+        };
+        TileTrack {
+            track_id: TrackId(format!("{kind:?}")),
+            kind,
+            target: target(&who, shown_as),
+            participant: Some(who),
+            slot: FrameSlot::default(),
+        }
+    }
+
+    /// A shared screen may send one picture and then nothing, so it keeps asking for a frame
+    /// of its own.
+    #[test]
+    fn cameras_share_frames_and_screens_do_not() {
+        let camera = track(TrackKind::Camera, VideoTrack::Camera);
+        let screen = track(TrackKind::Screen, VideoTrack::Screen);
+        FramePump::default().follow(1, vec![camera.clone(), screen.clone()], &mut Nowhere);
+        assert!(camera.slot.shares_frames());
+        assert!(!screen.slot.shares_frames());
     }
 }

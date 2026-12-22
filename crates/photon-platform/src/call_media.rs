@@ -272,6 +272,8 @@ struct SlotInner {
     frame: Mutex<Option<SlotFrame>>,
     /// Cleared while the pictures cannot be seen: no tile shows them, or the window is hidden.
     watched: AtomicBool,
+    /// Set for a camera: its pictures share the UI's frames with the other cameras'.
+    shares_frames: AtomicBool,
     /// Cleared, for good, once the reader refuses a GPU frame.
     takes_gpu: AtomicBool,
     imported_gpu: AtomicU64,
@@ -283,6 +285,7 @@ impl Default for SlotInner {
         Self {
             frame: Mutex::new(None),
             watched: AtomicBool::new(true),
+            shares_frames: AtomicBool::new(false),
             takes_gpu: AtomicBool::new(true),
             imported_gpu: AtomicU64::new(0),
             cpu_copied: AtomicU64::new(0),
@@ -311,7 +314,11 @@ impl FrameSlot {
         // Dropped outside the lock: a stale lease goes back to its decoder from here.
         drop(stale);
         // The UI draws only when something changed; a new picture is a change.
-        crate::ui_wake::request();
+        if self.shares_frames() {
+            crate::ui_wake::request_soon();
+        } else {
+            crate::ui_wake::request();
+        }
     }
 
     /// Whether both handles are the same slot.
@@ -335,6 +342,19 @@ impl FrameSlot {
     #[must_use]
     pub fn take_picture(&self) -> Option<VideoPicture> {
         self.take().and_then(SlotFrame::into_picture)
+    }
+
+    /// Say that another picture always follows soon, as a camera's does, so one need not have
+    /// a frame of the UI to itself: see [`request_soon`](crate::ui_wake::request_soon). Not
+    /// for a shared screen, which may send one picture and then nothing.
+    pub fn share_frames(&self) {
+        self.0.shares_frames.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether [`Self::share_frames`] was called.
+    #[must_use]
+    pub fn shares_frames(&self) -> bool {
+        self.0.shares_frames.load(Ordering::Relaxed)
     }
 
     /// Say whether the pictures can be seen now.
