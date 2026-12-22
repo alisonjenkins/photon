@@ -24,6 +24,26 @@ layout and these rules keep lanes on different lines.
 7. **A new feature goes in new files.** Add a module rather than growing a shared one, and
    keep the edits to shared files to one-line, sorted inserts.
 
+## Adding a feature: let the build list what is left
+
+Logic goes in `photon-core`; the GUI only draws it and asks for it. The checks run in this order,
+so a branch can start in the core and follow the errors (Alison, 2026-12-22):
+
+1. Add the call to its `*Api` trait. `photon-api/tests/api_methods.rs` fails until the call names
+   the `UserAction` it serves, or says why no user asks for it.
+2. Add the `UserAction`. `photon-iced` does not build until `way_in_for` says where its user
+   reaches it, and declining it does not build either. `expected_request` names the port request,
+   and iced's action-coverage harness drives the control and checks that the request arrives.
+3. Something new to show goes in a `*View` or `*Parts` trait. Those have no default bodies, so
+   iced does not build until it draws it, and an area left `Unsupported` does not build.
+
+Bevy is the VR GUI: it still answers for each action, with
+`UserAction::X => WayIn::declined::<VrOnly>()` when the feature is for the flat window.
+
+What the build cannot see: whether a control does what its name says (the coverage harness checks
+that), and logic written in a GUI crate that belongs in the core (review, and
+`scripts/check-crate-boundaries.sh`).
+
 ## photon-iced: adding a feature
 
 - The area: a new `src/<feature>.rs`, with `pub mod <feature>;` in `lib.rs` at its sorted

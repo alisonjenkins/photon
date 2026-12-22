@@ -45,6 +45,7 @@ pub mod share_zoom;
 pub mod shell;
 pub mod shortcuts;
 pub mod sign_out;
+pub mod side;
 pub mod sign_in;
 pub mod stage;
 pub mod switcher;

@@ -1,7 +1,7 @@
 //! Video frames and zero copy (contracts/frames.md, research R8).
 //!
-//! A CPU picture is lent for one call: a GUI that wants to keep it uploads it during the
-//! call. A GPU frame is a lease on a decoder surface instead: the GUI owns it until its GPU
+//! A CPU picture is handed over whole: the GUI owns the decoder's buffer and keeps it for as
+//! long as it likes. A GPU frame is a lease on a decoder surface instead: the GUI owns it until its GPU
 //! work on the buffer completes, and dropping it hands the surface back. The core validates
 //! geometry (sizes, strides, buffer lengths) first, which is why only the core can build
 //! these types.
@@ -9,8 +9,10 @@
 //! `photon-api` names no wgpu type: each GUI imports on its own wgpu version.
 
 use std::fmt;
+use std::ops::Deref;
 
 use photon_types::dmabuf::{DmaBufLease, LeaseKey};
+use photon_types::{I420Frame, VideoFrame};
 
 use crate::ids::{DeviceId, UserId};
 
@@ -42,7 +44,7 @@ pub enum TileSight {
     Drawn { width: u32, height: u32 },
 }
 
-/// How the planes of a [`LentPicture`] are laid out.
+/// How the planes of a [`CpuPicture`] are laid out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PixelFormat {
     /// Planar Y, U, V; U and V at half width and height.
@@ -72,51 +74,112 @@ pub struct Plane<'a> {
     pub stride: usize,
 }
 
-/// A decoded picture on the CPU, valid for one [`FrameSink::show_picture`] call.
-#[derive(Debug, Clone, Copy)]
-pub struct LentPicture<'a> {
-    format: PixelFormat,
-    width: u32,
-    height: u32,
-    planes: &'a [Plane<'a>],
+/// A decoded picture in CPU memory: the decoder's own buffer, moved to the GUI.
+///
+/// The GUI owns it, so it can keep the picture until its renderer uploads it without copying
+/// the pixels first.
+#[derive(Debug)]
+pub struct CpuPicture {
+    pixels: Pixels,
 }
 
-impl<'a> LentPicture<'a> {
-    /// Lend a picture the core has already validated.
+/// The layouts a [`CpuPicture`] comes in.
+#[derive(Debug)]
+#[cfg_attr(
+    not(any(test, feature = "implementor")),
+    expect(dead_code, reason = "only the core makes a picture")
+)]
+enum Pixels {
+    I420(I420Frame),
+    Rgba(VideoFrame),
+}
+
+impl CpuPicture {
+    /// Hand on an I420 picture the core has already validated.
     #[cfg(any(test, feature = "implementor"))]
     #[must_use]
-    pub const fn new(
-        format: PixelFormat,
-        width: u32,
-        height: u32,
-        planes: &'a [Plane<'a>],
-    ) -> Self {
+    pub const fn i420(frame: I420Frame) -> Self {
         Self {
-            format,
-            width,
-            height,
-            planes,
+            pixels: Pixels::I420(frame),
+        }
+    }
+
+    /// Hand on an RGBA picture the core has already validated.
+    #[cfg(any(test, feature = "implementor"))]
+    #[must_use]
+    pub const fn rgba(frame: VideoFrame) -> Self {
+        Self {
+            pixels: Pixels::Rgba(frame),
         }
     }
 
     #[must_use]
     pub const fn format(&self) -> PixelFormat {
-        self.format
+        match self.pixels {
+            Pixels::I420(_) => PixelFormat::I420,
+            Pixels::Rgba(_) => PixelFormat::Rgba,
+        }
     }
 
     #[must_use]
     pub const fn width(&self) -> u32 {
-        self.width
+        match &self.pixels {
+            Pixels::I420(frame) => frame.width(),
+            Pixels::Rgba(frame) => frame.width,
+        }
     }
 
     #[must_use]
     pub const fn height(&self) -> u32 {
-        self.height
+        match &self.pixels {
+            Pixels::I420(frame) => frame.height(),
+            Pixels::Rgba(frame) => frame.height,
+        }
     }
 
+    /// The planes, in the format's order, each with any row padding the decoder left.
     #[must_use]
-    pub const fn planes(&self) -> &'a [Plane<'a>] {
-        self.planes
+    pub fn planes(&self) -> Planes<'_> {
+        match &self.pixels {
+            Pixels::I420(frame) => Planes::Three([
+                Plane {
+                    data: frame.y(),
+                    stride: frame.y_stride(),
+                },
+                Plane {
+                    data: frame.u(),
+                    stride: frame.uv_stride(),
+                },
+                Plane {
+                    data: frame.v(),
+                    stride: frame.uv_stride(),
+                },
+            ]),
+            Pixels::Rgba(frame) => Planes::One([Plane {
+                data: &frame.data,
+                stride: usize::try_from(frame.width)
+                    .unwrap_or(usize::MAX)
+                    .saturating_mul(4),
+            }]),
+        }
+    }
+}
+
+/// A [`CpuPicture`]'s planes, read as a slice. They live on the stack.
+#[derive(Debug, Clone, Copy)]
+pub enum Planes<'a> {
+    One([Plane<'a>; 1]),
+    Three([Plane<'a>; 3]),
+}
+
+impl<'a> Deref for Planes<'a> {
+    type Target = [Plane<'a>];
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::One(planes) => planes,
+            Self::Three(planes) => planes,
+        }
     }
 }
 
@@ -251,7 +314,8 @@ pub trait FrameSink {
     /// The GUI's own GPU context; never a type from photon-api.
     type Gpu;
 
-    fn show_picture(&mut self, target: &FrameTarget, picture: LentPicture<'_>);
+    /// A picture in memory. The GUI owns it and drops it when it is done with the pixels.
+    fn show_picture(&mut self, target: &FrameTarget, picture: CpuPicture);
 
     /// Hardware path: import the buffer on the GUI's own device, or refuse with a reason.
     /// The GUI owns `frame` and drops it once its GPU work on the buffer completes.
@@ -281,7 +345,7 @@ pub(crate) mod tests {
     impl FrameSink for Recorder {
         type Gpu = ();
 
-        fn show_picture(&mut self, _: &FrameTarget, picture: LentPicture<'_>) {
+        fn show_picture(&mut self, _: &FrameTarget, picture: CpuPicture) {
             let bytes = picture.planes().iter().map(|plane| plane.data.len()).sum();
             self.pictures
                 .push((picture.format(), picture.width(), picture.height(), bytes));
@@ -306,31 +370,41 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_picture_is_lent_without_copying_its_planes() {
-        let y = [0_u8; 16];
-        let u = [0_u8; 4];
-        let v = [0_u8; 4];
-        let planes = [
-            Plane {
-                data: &y,
-                stride: 4,
-            },
-            Plane {
-                data: &u,
-                stride: 2,
-            },
-            Plane {
-                data: &v,
-                stride: 2,
-            },
-        ];
-        let picture = LentPicture::new(PixelFormat::I420, 4, 4, &planes);
+    fn an_i420_picture_is_the_decoders_buffer_at_its_strides() {
+        // 3x3 with rows padded to 4 (luma) and 3 (chroma) bytes.
+        let data = vec![0_u8; 4 * 3 + 2 * 3 * 2];
+        let decoded = data.as_ptr();
+        let frame = I420Frame::from_padded(3, 3, data, 4, 3, 0).expect("a valid frame");
+
+        let picture = CpuPicture::i420(frame);
+
         assert_eq!(picture.planes().len(), PixelFormat::I420.plane_count());
-        assert!(std::ptr::eq(picture.planes()[0].data.as_ptr(), y.as_ptr()));
+        let shapes: Vec<_> = picture
+            .planes()
+            .iter()
+            .map(|plane| (plane.data.len(), plane.stride))
+            .collect();
+        assert_eq!(shapes, [(12, 4), (6, 3), (6, 3)]);
+        assert!(std::ptr::eq(picture.planes()[0].data.as_ptr(), decoded));
 
         let mut sink = Recorder::default();
         sink.show_picture(&target(), picture);
-        assert_eq!(sink.pictures, [(PixelFormat::I420, 4, 4, 24)]);
+        assert_eq!(sink.pictures, [(PixelFormat::I420, 3, 3, 24)]);
+    }
+
+    #[test]
+    fn an_rgba_picture_is_one_plane_of_four_bytes_a_pixel() {
+        let picture = CpuPicture::rgba(VideoFrame {
+            width: 3,
+            height: 2,
+            data: (0..24).collect(),
+            timestamp_us: 0,
+        });
+        assert_eq!(picture.format(), PixelFormat::Rgba);
+        assert_eq!((picture.width(), picture.height()), (3, 2));
+        assert_eq!(picture.planes().len(), PixelFormat::Rgba.plane_count());
+        assert_eq!(picture.planes()[0].stride, 12);
+        assert_eq!(picture.planes()[0].data, (0..24).collect::<Vec<u8>>());
     }
 
     #[test]

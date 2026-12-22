@@ -16,9 +16,11 @@ use iced::{Rectangle, Size};
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::ids::{DeviceId, UserId};
 use photon_api::share_zoom::{Point, View};
+use photon_core::call::frames::show;
 use photon_iced::gpu::GpuSlot;
 use photon_iced::tile::{SHADER, TilePipeline, TilePrimitive, drawn_size, fit};
-use photon_iced::video::{Picture, PictureFormat};
+use photon_iced::video::{Picture, VideoFrames};
+use photon_types::{I420Frame, VideoFrame, VideoPicture};
 
 const SIDE: u32 = 8;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -69,13 +71,7 @@ fn an_empty_picture_or_tile_draws_nothing() {
 fn an_rgba_picture_is_drawn_in_its_own_colours() {
     let Some(gpu) = Gpu::new() else { return };
     let pixel = [200, 40, 90, 255];
-    let picture = Picture {
-        format: PictureFormat::Rgba,
-        width: 2,
-        height: 2,
-        planes: vec![pixel.repeat(4)],
-        generation: 1,
-    };
+    let picture = rgba(2, pixel);
 
     let drawn = gpu.draw(&picture);
 
@@ -86,13 +82,8 @@ fn an_rgba_picture_is_drawn_in_its_own_colours() {
 fn an_i420_picture_is_converted_with_bt601_full_range() {
     let Some(gpu) = Gpu::new() else { return };
     let (luma, cb, cr) = (160u8, 100u8, 150u8);
-    let picture = Picture {
-        format: PictureFormat::I420,
-        width: 2,
-        height: 2,
-        planes: vec![vec![luma; 4], vec![cb], vec![cr]],
-        generation: 1,
-    };
+    let frame = I420Frame::from_planes(2, 2, &[luma; 4], &[cb], &[cr], 0).expect("a valid frame");
+    let picture = kept(&mut VideoFrames::default(), VideoPicture::I420(frame));
 
     let drawn = gpu.draw(&picture);
 
@@ -109,8 +100,9 @@ fn an_i420_picture_is_converted_with_bt601_full_range() {
 fn a_tile_whose_picture_changes_size_draws_the_new_picture() {
     let Some(gpu) = Gpu::new() else { return };
     let mut pipeline = TilePipeline::new(&gpu.device, &gpu.queue, TARGET_FORMAT);
-    let small = rgba(2, [200, 40, 90, 255], 1);
-    let large = rgba(4, [30, 160, 220, 255], 2);
+    let mut frames = VideoFrames::default();
+    let small = kept(&mut frames, pixels(2, [200, 40, 90, 255].repeat(4)));
+    let large = kept(&mut frames, pixels(4, [30, 160, 220, 255].repeat(16)));
 
     assert_eq!(
         gpu.draw_with(&mut pipeline, &small, View::WHOLE),
@@ -124,14 +116,65 @@ fn a_tile_whose_picture_changes_size_draws_the_new_picture() {
 }
 
 /// A `side` x `side` RGBA picture of one colour.
-fn rgba(side: u32, pixel: [u8; 4], generation: u64) -> Picture {
+fn rgba(side: u32, pixel: [u8; 4]) -> Arc<Picture> {
     let texels = usize::try_from(side.pow(2)).expect("small picture");
-    Picture {
-        format: PictureFormat::Rgba,
+    kept(
+        &mut VideoFrames::default(),
+        pixels(side, pixel.repeat(texels)),
+    )
+}
+
+/// A `side` x `side` RGBA picture as a decoder makes it.
+const fn pixels(side: u32, data: Vec<u8>) -> VideoPicture {
+    VideoPicture::Rgba(VideoFrame {
         width: side,
         height: side,
-        planes: vec![pixel.repeat(texels)],
-        generation,
+        data,
+        timestamp_us: 0,
+    })
+}
+
+/// `picture` as the call area keeps it for its tile, once the core has shown it.
+fn kept(frames: &mut VideoFrames, picture: VideoPicture) -> Arc<Picture> {
+    let camera = camera();
+    show(frames, &camera, picture).expect("a valid picture");
+    Arc::clone(frames.picture(&camera).expect("the picture is kept"))
+}
+
+/// The decoder pads rows; the padding must reach neither the picture's edge nor the next row.
+#[test]
+fn a_padded_picture_is_drawn_without_its_padding() {
+    let Some(gpu) = Gpu::new() else { return };
+    let (luma, cb, cr) = (160u8, 100u8, 150u8);
+    // 4x4, luma rows padded to 7 bytes and chroma rows to 5, the padding far from any colour.
+    let row = |value: u8, width: usize, stride: usize| {
+        let mut row = vec![255; stride];
+        row.iter_mut().take(width).for_each(|byte| *byte = value);
+        row
+    };
+    let data = [
+        row(luma, 4, 7).repeat(4),
+        row(cb, 2, 5).repeat(2),
+        row(cr, 2, 5).repeat(2),
+    ]
+    .concat();
+    let frame = I420Frame::from_padded(4, 4, data, 7, 5, 0).expect("a valid padded frame");
+    let picture = kept(&mut VideoFrames::default(), VideoPicture::I420(frame));
+
+    let expected = bt601(luma, cb, cr);
+    for (x, y) in [(0.0, 0.0), (0.75, 0.0), (0.0, 0.75), (0.75, 0.75)] {
+        let part = View {
+            min: Point::new(x, y),
+            max: Point::new(x + 0.25, y + 0.25),
+        };
+        let drawn = gpu.draw_view(&picture, part);
+        assert!(
+            drawn
+                .iter()
+                .zip(expected)
+                .all(|(got, want)| got.abs_diff(want) <= 1),
+            "at {x}, {y}: drew {drawn:?}, expected {expected:?}"
+        );
     }
 }
 
@@ -144,13 +187,7 @@ fn a_zoomed_tile_draws_only_the_part_of_the_picture_in_view() {
         [0, 0, 255, 255],
         [9, 99, 199, 255],
     ];
-    let picture = Picture {
-        format: PictureFormat::Rgba,
-        width: 2,
-        height: 2,
-        planes: vec![corners.concat()],
-        generation: 1,
-    };
+    let picture = kept(&mut VideoFrames::default(), pixels(2, corners.concat()));
     let bottom_right = View {
         min: Point::MIDDLE,
         max: Point::ONE,
@@ -213,18 +250,23 @@ impl Gpu {
     }
 
     /// Draw `picture` in an `SIDE` x `SIDE` tile and read back its centre pixel.
-    fn draw(&self, picture: &Picture) -> [u8; 4] {
+    fn draw(&self, picture: &Arc<Picture>) -> [u8; 4] {
         self.draw_view(picture, View::WHOLE)
     }
 
     /// Like [`Self::draw`], showing only `part` of the picture.
-    fn draw_view(&self, picture: &Picture, part: View) -> [u8; 4] {
+    fn draw_view(&self, picture: &Arc<Picture>, part: View) -> [u8; 4] {
         let mut pipeline = TilePipeline::new(&self.device, &self.queue, TARGET_FORMAT);
         self.draw_with(&mut pipeline, picture, part)
     }
 
     /// [`Self::draw`] with a pipeline kept between draws, as iced keeps it between frames.
-    fn draw_with(&self, pipeline: &mut TilePipeline, picture: &Picture, part: View) -> [u8; 4] {
+    fn draw_with(
+        &self,
+        pipeline: &mut TilePipeline,
+        picture: &Arc<Picture>,
+        part: View,
+    ) -> [u8; 4] {
         let size = wgpu::Extent3d {
             width: SIDE,
             height: SIDE,
@@ -241,8 +283,8 @@ impl Gpu {
             view_formats: &[],
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let primitive = TilePrimitive::new(camera(), Arc::new(picture.clone()), GpuSlot::default())
-            .with_view(part);
+        let primitive =
+            TilePrimitive::new(camera(), Arc::clone(picture), GpuSlot::default()).with_view(part);
         let edge = f32::from(u8::try_from(SIDE).expect("small tile"));
         let bounds = Rectangle::new(iced::Point::ORIGIN, Size::new(edge, edge));
         let viewport = Viewport::with_physical_size(Size::new(SIDE, SIDE), Scale::default());

@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 
 use photon_e2ee::E2eeContext;
 use photon_media::audio_playback::AudioSink;
-use photon_types::{MediaTrackKey, PlaintextMedia, VideoFrame, WireMedia};
+use photon_types::{MediaTrackKey, PlaintextMedia, WireMedia};
 
 use crate::e2ee_io::{EncryptionPolicy, StartupHold, encrypt_or_drop, maybe_decrypt_event};
 use crate::livekit::LiveKitRoom;
@@ -76,10 +76,6 @@ pub enum IoCommand {
     Shutdown,
 }
 
-/// A shared buffer of the latest decoded video frame per track.
-/// The protocol handler reads from this to serve frames to the webview.
-pub type VideoFrameBuffer = Arc<Mutex<HashMap<String, VideoFrame>>>;
-
 /// The receiving ends of a connection's two event channels, handed to whichever task
 /// forwards them.
 ///
@@ -130,8 +126,6 @@ impl ManagedPc {
 /// The WebRTC engine manages all active peer connections.
 pub struct WebRtcEngine {
     connections: HashMap<String, ManagedPc>,
-    /// Shared video frame buffer for all connections.
-    pub video_frames: VideoFrameBuffer,
     /// Shared E2EE policy for frame encryption/decryption.
     /// Uses `Arc<Mutex<>>` so it can be shared with the caller and populated
     /// after I/O loops are already running.
@@ -149,7 +143,6 @@ impl WebRtcEngine {
     pub fn new() -> Self {
         Self {
             connections: HashMap::new(),
-            video_frames: Arc::new(Mutex::new(HashMap::new())),
             e2ee: Arc::new(Mutex::new(EncryptionPolicy::default())),
         }
     }
@@ -255,10 +248,6 @@ impl WebRtcEngine {
             let _enter = span.enter();
             tracing::info!(pc_id = %id, "peer connection removed from engine");
             let _ = managed.io_cmd_tx.try_send(IoCommand::Shutdown);
-            // Clean up video frames for this connection
-            if let Ok(mut frames) = self.video_frames.lock() {
-                frames.retain(|k, _| !k.starts_with(id));
-            }
             Some(managed)
         } else {
             None

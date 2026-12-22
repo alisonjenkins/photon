@@ -1,34 +1,32 @@
 #!/usr/bin/env bash
-# Keeps a hot-patching dev client (`just dev-hot`) on the latest main, so every PR the merge
-# queue lands reaches the running app without anyone restarting it by hand.
+# Keeps the desktop client (photon-iced) running on the latest main, so every PR the merge
+# queue lands reaches the running app without anyone restarting it by hand (spec 017, T080).
 #
-# Runs `dx serve --hot-patch` in FOLLOW_WORKTREE and fetches main every FOLLOW_INTERVAL
+# Builds photon-iced in FOLLOW_WORKTREE, runs it, and fetches main every FOLLOW_INTERVAL
 # seconds. When main moves, the worktree is checked out (detached) at the new main and:
-#   - docs, specs, CI and repo tooling only: nothing else happens;
-#   - Rust edits inside the app crate that add no types, fields, attributes, systems or
-#     plugins, and stay out of the call media threads: dx patches them into the running app;
-#   - anything else, or a patch dx does not report within FOLLOW_PATCH_TIMEOUT seconds:
-#     dx is stopped and started again, which restarts the app. While the app is in a call
-#     (it is recording from a microphone), the restart waits, checking again every
-#     FOLLOW_INTERVAL, so a merge never drops a call.
+#   - nothing the iced app is built from changed (docs, specs, CI, the Bevy and browser
+#     crates): nothing else happens;
+#   - anything else: the new app is built while the old one keeps running, then takes its
+#     place. A build that fails leaves the old app running until main moves again. While the
+#     app is in a call (it is recording from a microphone), the swap waits, checking again
+#     every FOLLOW_INTERVAL, so a merge never drops a call.
 # A worktree with uncommitted changes to tracked files is left alone until it is clean.
+# An app that crashed is started again; one that was closed stays closed until the next update.
 #
 # Each change prints one line to stdout, and a desktop notification when notify-send exists:
-#   event=update mode=none|patch|restart from=<sha> to=<sha> reason=<why>
+#   event=update mode=none|restart|build-failed from=<sha> to=<sha> reason=<why>
 #
 # Usage, inside `nix develop` (`just dev-hot-follow`):
-#   dev-hot-follow.sh                     start dx and follow main
+#   dev-hot-follow.sh                     build and start the app, and follow main
 #   dev-hot-follow.sh --classify FROM TO  print how FROM..TO would be applied, and exit
 #
-#   FOLLOW_WORKTREE        worktree dx runs in (default: the repository this script is in)
+#   FOLLOW_WORKTREE        worktree to build in (default: the repository this script is in)
 #   FOLLOW_REMOTE          remote to fetch (default: origin)
 #   FOLLOW_BRANCH          branch to follow (default: main)
 #   FOLLOW_INTERVAL        seconds between fetches (default: 60)
-#   FOLLOW_PATCH_TIMEOUT   seconds to wait for dx to report a patch (default: 240)
-#   FOLLOW_LOG             file dx writes to (default: <worktree>/target/dev-hot-follow.log)
-#   FOLLOW_DX_PID          adopt a dx already serving FOLLOW_WORKTREE into FOLLOW_LOG
-#                          instead of starting one
-#   FOLLOW_JOBS            cargo jobs for dx builds (default: 2)
+#   FOLLOW_LOG             file the build and the app write to
+#                          (default: <worktree>/target/dev-hot-follow.log)
+#   FOLLOW_JOBS            cargo jobs for the builds (default: 2)
 #   FOLLOW_OTLP_ENDPOINT   OTLP endpoint for the app (default: http://127.0.0.1:4318)
 #   FOLLOW_WAIT_FOR_CALL   1 to hold restarts while the app is in a call (default: 1)
 #   FOLLOW_PAUSE_FILE      while this file exists, each round only logs event=paused: no fetch,
@@ -40,136 +38,91 @@ worktree="${FOLLOW_WORKTREE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 remote="${FOLLOW_REMOTE:-origin}"
 branch="${FOLLOW_BRANCH:-main}"
 interval="${FOLLOW_INTERVAL:-60}"
-patch_timeout="${FOLLOW_PATCH_TIMEOUT:-240}"
 log="${FOLLOW_LOG:-$worktree/target/dev-hot-follow.log}"
 jobs="${FOLLOW_JOBS:-2}"
 otlp_endpoint="${FOLLOW_OTLP_ENDPOINT:-http://127.0.0.1:4318}"
 wait_for_call="${FOLLOW_WAIT_FOR_CALL:-1}"
 pause_file="${FOLLOW_PAUSE_FILE:-${XDG_RUNTIME_DIR:-/tmp}/photon-dev-hot-follow.pause}"
 
-app_src="crates/photon-bevy/src/"
-# Code here runs on threads the call starts, not in Bevy systems, so a patch never reaches it.
-thread_src="crates/photon-bevy/src/call/"
+# The app runs from copies here, so a build never overwrites the file it is running from.
+bin_dir="$worktree/target/dev-hot-follow"
 
-# An added or removed line that changes a type's layout or what the app registers at start-up,
-# which a running app cannot take as a patch. Field-like lines (`name: Type,`) also catch
-# struct literals and arguments; restarting for those is the safe mistake.
-structural='^[+-][[:space:]]*(#\[|(pub(\([^)]*\))?[[:space:]]+)?(struct|enum|union|trait|static|type)[[:space:]])'
-registration='\b(add_systems|add_plugins|add_observer|init_resource|insert_resource|init_state|add_event|add_message|register_type)\b'
-field_like='^[+-][[:space:]]*(pub(\([^)]*\))?[[:space:]]+)?[a-z_][a-z0-9_]*[[:space:]]*:[[:space:]]*[A-Za-z&(\[][^=]*,[[:space:]]*$'
+app_pid=""      # the app; empty before its first start and once a clean exit was seen
+running_sha=""  # the commit the app is at, counting commits that did not change it
+ready_sha=""    # a newer commit that is built and waiting to take over, if any
+failed_sha=""   # the last commit that did not build, so it is not tried again every round
 
 say() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
 
-# Prints "<mode> <reason>" for applying FROM..TO under a running dx.
+# Prints "<mode> <reason>" for moving a running app from FROM to TO.
 classify() {
-    local from="$1" to="$2" path code=() lines
-    while IFS= read -r path; do
-        case "$path" in
-            *.md | specs/* | docs/* | crates/*/tests/* | crates/*/benches/*) ;;
-            # Repo tooling and config the running app never reads.
-            .github/* | .claude/* | .specify/* | scripts/* | test-env/* | justfile | renovate.json | .gitignore | .envrc) ;;
-            "$thread_src"*) echo "restart call-thread-code:$path"; return ;;
-            "$app_src"*.rs) code+=("$path") ;;
-            *) echo "restart non-patchable-file:$path"; return ;;
-        esac
-    done < <(git -C "$worktree" diff --name-only "$from" "$to")
-    if [[ ${#code[@]} -eq 0 ]]; then
-        echo "none no-app-change"
+    local from="$1" to="$2" path changed
+    if ! changed="$(git -C "$worktree" diff --name-only "$from" "$to")"; then
+        echo "restart unknown-changes"
         return
     fi
-    lines="$(git -C "$worktree" diff --no-ext-diff -U0 "$from" "$to" -- "${code[@]}" \
-        | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | grep -vE '^[+-][[:space:]]*//' || true)"
-    if grep -qE "$structural" <<<"$lines"; then
-        echo "restart type-or-attribute-change"
-    elif grep -qE "$registration" <<<"$lines"; then
-        echo "restart app-registration-change"
-    elif grep -qE "$field_like" <<<"$lines"; then
-        echo "restart field-change"
-    else
-        echo "patch rust-body-edit"
-    fi
-}
-
-dx_pid=""
-
-# Each dx session links a new ~1.8 GB fat archive (target/<triple>/<profile>/libdeps-<hash>.a)
-# and never deletes the old ones. Only call this while dx is stopped.
-prune_fat_archives() {
-    local stale=() path
     while IFS= read -r path; do
-        stale+=("$path")
-    done < <(find "$worktree/target" -maxdepth 3 -name 'libdeps-*.a' -printf '%T@ %p\n' 2>/dev/null \
-        | sort -rn | tail -n +2 | cut -d' ' -f2-)
-    [[ ${#stale[@]} -eq 0 ]] && return
-    rm -f -- "${stale[@]}"
-    say "event=prune removed=${#stale[@]} kept_newest=libdeps-*.a"
+        case "$path" in
+            "") ;;
+            *.md | specs/* | docs/* | crates/*/tests/* | crates/*/benches/* | crates/*/examples/*) ;;
+            # Repo tooling and config the app is not built from.
+            .github/* | .claude/* | .specify/* | scripts/* | test-env/* | frontend/* | justfile | renovate.json | .gitignore | .envrc) ;;
+            # The other GUI and the browser builds.
+            crates/photon-bevy/* | crates/photon-browser/* | crates/photon-web/* | vendor/bevy_winit/*) ;;
+            *) echo "restart app-change:$path"; return ;;
+        esac
+    done <<<"$changed"
+    echo "none no-app-change"
 }
 
-start_dx() {
-    prune_fat_archives
-    mkdir -p "$(dirname "$log")"
+# Builds the checked-out worktree and copies the app to $bin_dir/photon-iced-<sha>.
+build_app() {
+    local sha="$1"
+    mkdir -p "$(dirname "$log")" "$bin_dir"
+    say "event=build sha=${sha:0:9} log=$log"
     (
         cd "$worktree"
-        export CARGO_BUILD_JOBS="$jobs" CARGO_MANIFEST_DIR="$worktree/crates/photon-bevy"
+        export CARGO_BUILD_JOBS="$jobs" CARGO_TARGET_DIR="$worktree/target"
+        cargo build --release --locked -p photon-iced --features bin --bin photon-iced &&
+            cp -- "$CARGO_TARGET_DIR/release/photon-iced" "$bin_dir/photon-iced-$sha"
+    ) >>"$log" 2>&1
+}
+
+start_app() {
+    local sha="$1" old
+    (
         export OTEL_EXPORTER_OTLP_ENDPOINT="$otlp_endpoint"
-        exec dx serve --hot-patch --interactive false --platform linux -p photon-bevy \
-            --bin photon-bevy --features hot
+        exec "$bin_dir/photon-iced-$sha"
     ) >>"$log" 2>&1 &
-    dx_pid=$!
-    say "event=dx_start pid=$dx_pid log=$log"
+    app_pid=$!
+    running_sha="$sha"
+    say "event=app_start pid=$app_pid sha=${sha:0:9} log=$log"
+    for old in "$bin_dir"/photon-iced-*; do
+        [[ "$old" == "$bin_dir/photon-iced-$sha" ]] || rm -f -- "$old"
+    done
 }
 
-# The app is a child of dx: stop the whole tree, so no old app is left on screen.
-stop_dx() {
-    local pids
-    mapfile -t pids < <(dx_tree)
-    kill -TERM "${pids[@]}" 2>/dev/null || true
+stop_app() {
+    [[ -n "$app_pid" ]] || return 0
+    kill -TERM "$app_pid" 2>/dev/null || true
     for _ in $(seq 1 30); do
-        kill -0 "$dx_pid" 2>/dev/null || break
+        kill -0 "$app_pid" 2>/dev/null || break
         sleep 1
     done
-    kill -KILL "${pids[@]}" 2>/dev/null || true
-    say "event=dx_stop pid=$dx_pid"
-}
-
-# Waits for dx to log a patch after line `since` of the log. Returns 1 on timeout or failure.
-wait_for_patch() {
-    local since="$1" new
-    for _ in $(seq 1 "$patch_timeout"); do
-        new="$(tail -n +"$((since + 1))" "$log" 2>/dev/null || true)"
-        if grep -qE 'Build failed|error\[E[0-9]+\]' <<<"$new"; then
-            return 1
-        fi
-        if grep -q 'Hot-patching:' <<<"$new"; then
-            sleep 5 # a change to several files is patched one after another
-            return 0
-        fi
-        kill -0 "$dx_pid" 2>/dev/null || return 1
-        sleep 1
-    done
-    return 1
-}
-
-# dx and every process under it, the app included.
-dx_tree() {
-    local pids=("$dx_pid") i=0 child
-    while [[ $i -lt ${#pids[@]} ]]; do
-        for child in $(pgrep -P "${pids[$i]}" || true); do pids+=("$child"); done
-        i=$((i + 1))
-    done
-    printf '%s\n' "${pids[@]}"
+    kill -KILL "$app_pid" 2>/dev/null || true
+    wait "$app_pid" 2>/dev/null || true
+    say "event=app_stop pid=$app_pid"
+    app_pid=""
 }
 
 # Whether the app is in a call, judged by whether it records from a microphone: a call keeps
 # its microphone stream open, muted or not, and nothing else in the app opens one. Without
-# pactl (pipewire-pulse) this cannot tell, and says no, which restarts as before.
+# pactl (pipewire-pulse) this cannot tell, and says no.
 in_call() {
-    [[ "$wait_for_call" == 1 ]] || return 1
+    [[ "$wait_for_call" == 1 && -n "$app_pid" ]] || return 1
     command -v pactl >/dev/null || return 1
-    local pids
-    pids="$(dx_tree | paste -sd'|')"
     pactl list source-outputs 2>/dev/null |
-        grep -qE "application\.process\.id = \"($pids)\""
+        grep -qF "application.process.id = \"$app_pid\""
 }
 
 report() {
@@ -177,74 +130,87 @@ report() {
     printf 'event=update mode=%s from=%s to=%s reason=%q\n' \
         "$mode" "${from:0:9}" "${to:0:9}" "$reason"
     if [[ "$mode" != none ]] && command -v notify-send >/dev/null; then
-        notify-send "Photon dev client updated (${mode})" \
+        notify-send "Photon dev client (${mode})" \
             "$(git -C "$worktree" log --format='%s' "$from..$to" | head -5)" || true
     fi
 }
 
-# Applies FROM..TO. Returns 1, leaving the worktree at FROM, when a restart has to wait for a
-# call to end; the caller tries again on its next round.
-apply() {
-    local from="$1" to="$2" mode reason since
-    read -r mode reason < <(classify "$from" "$to")
-    if [[ "$mode" == restart ]] && in_call; then
-        say "event=skip reason=in-call to=${to:0:9} wanted=restart"
-        return 1
+# Starts the app again if it crashed. One that was closed is left closed.
+check_app() {
+    local code=0
+    [[ -n "$app_pid" ]] || return 0
+    kill -0 "$app_pid" 2>/dev/null && return 0
+    wait "$app_pid" 2>/dev/null || code=$?
+    app_pid=""
+    if [[ $code -eq 0 ]]; then
+        say "event=app_closed next_start=on-next-update"
+        return 0
     fi
-    if [[ "$mode" == patch ]]; then
-        since="$(wc -l <"$log")"
-        git -C "$worktree" checkout -q --detach "$to"
-        if wait_for_patch "$since"; then
-            report patch "$from" "$to" "$reason"
-            return
-        fi
-        if in_call; then
-            git -C "$worktree" checkout -q --detach "$from"
-            say "event=skip reason=in-call to=${to:0:9} wanted=restart"
-            return 1
-        fi
-        reason="no-patch-within-${patch_timeout}s"
-        mode=restart
-    fi
-    if [[ "$mode" == restart ]]; then
-        stop_dx
-        git -C "$worktree" checkout -q --detach "$to"
-        start_dx
-    else
-        git -C "$worktree" checkout -q --detach "$to"
-    fi
-    report "$mode" "$from" "$to" "$reason"
+    say "event=app_crashed code=$code"
+    # A newer build that is waiting starts below instead.
+    [[ -n "$ready_sha" ]] || start_app "$running_sha"
 }
 
-# One pass of the follow loop: restart a dead dx, else fetch and apply a moved main. Does
-# nothing while the pause file exists.
+# Checks out TO and builds it if the app changed since the build it runs or has waiting.
+# Compared with that build, not the checked-out commit, so a failed build is not forgotten
+# when only docs land after it.
+prepare() {
+    local to="$1" from mode reason
+    from="${ready_sha:-$running_sha}"
+    git -C "$worktree" checkout -q --detach "$to"
+    read -r mode reason < <(classify "$from" "$to")
+    if [[ "$mode" == none ]]; then
+        report none "$from" "$to" "$reason"
+        return
+    fi
+    if build_app "$to"; then
+        ready_sha="$to"
+    else
+        failed_sha="$to"
+        report build-failed "$from" "$to" "see-$log"
+    fi
+}
+
+# Puts the built app in the running one's place, unless a call is on.
+swap() {
+    local from="$running_sha" to="$ready_sha"
+    if in_call; then
+        say "event=skip reason=in-call to=${to:0:9} wanted=restart"
+        return
+    fi
+    stop_app
+    start_app "$to"
+    ready_sha=""
+    report restart "$from" "$to" new-build
+}
+
+# One pass of the follow loop: restart a crashed app, build a moved main, swap in a finished
+# build. Does nothing while the pause file exists.
 follow_round() {
     local head target
     if [[ -e "$pause_file" ]]; then
         say "event=paused file=$pause_file"
         return
     fi
-    if ! kill -0 "$dx_pid" 2>/dev/null; then
+    check_app
+    if git -C "$worktree" fetch -q "$remote" "$branch"; then
         head="$(git -C "$worktree" rev-parse HEAD)"
-        start_dx
-        report restart "$head" "$head" dx-exited
-        return
-    fi
-    if ! git -C "$worktree" fetch -q "$remote" "$branch"; then
+        target="$(git -C "$worktree" rev-parse "$remote/$branch")"
+        if [[ "$head" == "$target" || "$target" == "$failed_sha" ]]; then
+            :
+        elif [[ -n "$(git -C "$worktree" status --porcelain --untracked-files=no)" ]]; then
+            say "event=skip reason=uncommitted-changes worktree=$worktree"
+        else
+            prepare "$target"
+        fi
+    else
         say "event=fetch_failed remote=$remote branch=$branch"
-        return
     fi
-    head="$(git -C "$worktree" rev-parse HEAD)"
-    target="$(git -C "$worktree" rev-parse "$remote/$branch")"
-    [[ "$head" == "$target" ]] && return
-    if [[ -n "$(git -C "$worktree" status --porcelain --untracked-files=no)" ]]; then
-        say "event=skip reason=uncommitted-changes worktree=$worktree"
-        return
-    fi
-    apply "$head" "$target" || true
+    [[ -z "$ready_sha" ]] || swap
 }
 
 main() {
+    local head
     if [[ "${1:-}" == "--classify" ]]; then
         [[ $# -eq 3 ]] || { echo "usage: $0 --classify FROM TO" >&2; exit 2; }
         classify "$2" "$3"
@@ -262,16 +228,16 @@ main() {
         FOLLOW_RUNNING_COPY=1 FOLLOW_WORKTREE="$worktree" exec bash "$copy"
     fi
 
-    if [[ -n "${FOLLOW_DX_PID:-}" ]]; then
-        dx_pid="$FOLLOW_DX_PID"
-        kill -0 "$dx_pid" || { echo "FOLLOW_DX_PID=$dx_pid is not running" >&2; exit 1; }
-        say "event=dx_adopt pid=$dx_pid log=$log"
-    else
-        git -C "$worktree" fetch -q "$remote" "$branch"
-        git -C "$worktree" checkout -q --detach "$remote/$branch"
-        start_dx
+    trap 'stop_app; exit 0' INT TERM
+    git -C "$worktree" fetch -q "$remote" "$branch"
+    git -C "$worktree" checkout -q --detach "$remote/$branch"
+    head="$(git -C "$worktree" rev-parse HEAD)"
+    if ! build_app "$head"; then
+        echo "the first build failed; the last lines of $log:" >&2
+        tail -n 20 "$log" >&2
+        exit 1
     fi
-    trap 'stop_dx; exit 0' INT TERM
+    start_app "$head"
 
     while true; do
         sleep "$interval"
