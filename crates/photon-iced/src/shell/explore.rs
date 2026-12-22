@@ -17,6 +17,17 @@ impl<C: PhotonCore> Shell<C> {
                 let search = self.search_rooms();
                 Task::batch([search, iced::widget::operation::focus(SEARCH_FIELD)])
             }
+            ExploreMsg::Space(space) => {
+                let Held::SignedIn(session) = &self.session else {
+                    return Task::none();
+                };
+                tracing::info!(%space, "exploring a space");
+                let page = self.core.explore_space(session, space);
+                self.refresh();
+                page.map_or_else(Task::none, |page| {
+                    Task::perform(page, |()| Message::Explore(ExploreMsg::Loaded))
+                })
+            }
             ExploreMsg::Query(query) => {
                 self.gui.explore.set_query(query);
                 Task::none()

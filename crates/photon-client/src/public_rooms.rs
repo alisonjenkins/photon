@@ -16,6 +16,8 @@ pub struct ListedRoom {
     /// An `mxc://` URI.
     pub avatar: Option<String>,
     pub people: u64,
+    /// Servers to join it through, besides this account's own.
+    pub via: Vec<String>,
 }
 
 /// One page of a list of rooms.
@@ -75,5 +77,6 @@ fn listed(room: PublicRoomsChunk) -> ListedRoom {
         topic: room.topic.filter(|topic| !topic.trim().is_empty()),
         avatar: room.avatar_url.map(|url| url.to_string()),
         people: room.num_joined_members.into(),
+        via: Vec::new(),
     }
 }

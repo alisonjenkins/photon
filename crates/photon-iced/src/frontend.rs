@@ -681,6 +681,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::FindPeople => control("start_chat.person"),
         // Public rooms under the room list.
         UserAction::BrowseRooms => control("room_list.browse"),
+        // Rooms in this space, under a space's rooms.
+        UserAction::ExploreSpace => control("room_list.explore_space"),
         // Join room under the room list, or a link to a room this account is not in.
         UserAction::JoinRoom => control("room_list.join_room"),
         UserAction::StartDm => control("room_list.start_chat"),

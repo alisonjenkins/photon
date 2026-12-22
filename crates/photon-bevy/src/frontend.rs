@@ -353,6 +353,7 @@ impl Frontend for BevyFrontend {
             UserAction::LeaveRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
+            | UserAction::ExploreSpace
             | UserAction::JoinRoom
             | UserAction::RetrySend
             | UserAction::DeleteUnsent

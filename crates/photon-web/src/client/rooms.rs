@@ -107,6 +107,16 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn space_rooms(
+        &self,
+        space_id: String,
+        since: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomPage, ClientPortError>> {
+        self.forward("Listing a space's rooms", move |port| {
+            port.space_rooms(space_id, since)
+        })
+    }
+
     fn look_up_room(
         &self,
         address: String,
