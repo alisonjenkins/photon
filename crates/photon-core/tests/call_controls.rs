@@ -549,6 +549,38 @@ async fn a_camera_that_fails_as_the_call_starts_is_told() {
 }
 
 #[tokio::test]
+async fn a_call_starts_on_the_devices_it_is_given() {
+    let (mut harness, rig) = call_before_capture().await;
+    harness.controls = harness
+        .controls
+        .with_devices(Some("usb".to_owned()), Some("webcam".to_owned()));
+    harness.controls.begin(&mut harness.session).await.unwrap();
+    assert_eq!(rig.log.mic_devices(), [Some("usb".to_owned())]);
+    assert_eq!(rig.log.camera_devices(), [Some("webcam".to_owned())]);
+}
+
+/// They were picked in an earlier call, and may be unplugged since.
+#[tokio::test]
+async fn a_given_device_that_does_not_open_gives_way_to_the_default() {
+    let (mut harness, rig) = call_before_capture().await;
+    harness.controls = harness
+        .controls
+        .with_devices(Some("usb".to_owned()), Some("webcam".to_owned()));
+    rig.audio.capture.set(AudioDeviceError::NotFound {
+        device_id: "usb".to_owned(),
+    });
+    rig.camera.start.set(CameraError::NotFound {
+        device_id: "webcam".to_owned(),
+    });
+    harness.controls.begin(&mut harness.session).await.unwrap();
+    assert_eq!(rig.log.mic_devices(), [None]);
+    assert_eq!(rig.log.camera_devices(), [None]);
+    let status = harness.status();
+    assert_eq!((status.microphone_device, status.camera_device), (None, None));
+    assert!(status.camera_failure.is_none());
+}
+
+#[tokio::test]
 async fn changing_the_microphone_switches_capture_and_republishes() {
     let (mut h, rig) = joined_call().await;
     let before = h.track_id(TrackKind::Microphone);

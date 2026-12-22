@@ -75,6 +75,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::RetrySend => Ok("retry_send"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
         UserAction::CancelSignIn
+        | UserAction::CheckDevices
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList

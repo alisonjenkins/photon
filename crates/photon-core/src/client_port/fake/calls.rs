@@ -309,7 +309,10 @@ async fn run_fake_call(
     let mut detail: CallDetail = joining(&room_id);
     let failed = failure.is_some();
     detail.call.state = failure.map_or(CallState::Connected, CallState::Failed);
-    detail.controls.microphone_live = !failed;
+    let start = status.call_start();
+    detail.controls.microphone_live = !failed && start.microphone_on;
+    detail.controls.microphone_device = start.microphone;
+    detail.controls.camera_device = start.camera;
     status.publish_detail(detail.clone());
 
     let mut inputs = stream::select(

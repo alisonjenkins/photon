@@ -59,6 +59,7 @@ use photon_core::call::session::{CallSession, CallSessionConfig, HttpMembership,
 use photon_core::call::state::{CallError, ReconnectPolicy};
 use photon_core::camera_effect::CameraEffectControl;
 use photon_core::client_port::ClientPort;
+use photon_core::device_check::CallStart;
 use photon_core::voice::VoiceControl;
 use photon_core::CallShared;
 
@@ -160,6 +161,7 @@ impl CallBuilder for RealCallBuilder {
             status
                 .camera_effects()
                 .set_backends(crate::camera_effects::NativeCameraEffects::shared());
+            let start = status.call_start();
             let parts = assemble(
                 account,
                 &room_id,
@@ -167,6 +169,7 @@ impl CallBuilder for RealCallBuilder {
                 streams,
                 voice,
                 Arc::clone(status.camera_effects()),
+                start,
             );
             let Some(parts) = parts else {
                 return fail_until_left(
@@ -205,6 +208,13 @@ type Parts = CallParts<
     photon_client::ClientToDevice,
 >;
 
+/// The tracks a call sends from the start.
+fn publish(camera: bool, microphone: bool) -> Vec<TrackKind> {
+    let camera = camera.then_some(TrackKind::Camera);
+    let microphone = microphone.then_some(TrackKind::Microphone);
+    camera.into_iter().chain(microphone).collect()
+}
+
 /// Everything one call runs on. Opens no device and no socket: the session and controls do that
 /// when the call starts.
 // One list of the call's parts; splitting it would only move lines between helpers.
@@ -216,6 +226,7 @@ fn assemble(
     streams: Option<Arc<dyn EncodedShareProvider>>,
     voice: Arc<VoiceControl>,
     camera_effects: Arc<CameraEffectControl>,
+    start: CallStart,
 ) -> Option<Parts> {
     let (incoming, feed_guard) = account.key_feed(room_id).into_parts();
     let members = account.member_watch(room_id);
@@ -312,6 +323,7 @@ fn assemble(
         audio_sink,
         video_sink,
     )
+    .with_devices(start.microphone, start.camera)
     .with_screen_sinks(screen_sink, screen_audio_sink)
     .with_screen_backends(screen_backends)
     .with_media_tap(pipeline);
@@ -341,7 +353,7 @@ fn assemble(
                     room_id: room_id.to_owned(),
                     device_id,
                 },
-                publish: vec![TrackKind::Camera, TrackKind::Microphone],
+                publish: publish(start.camera_on, start.microphone_on),
                 reconnect: ReconnectPolicy::default(),
             },
         )

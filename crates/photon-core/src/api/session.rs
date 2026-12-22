@@ -99,6 +99,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         // No room is open once signed out, so no room's call is watched.
         self.calls.follow_room(None);
         self.ringing.clear();
+        drop(self.device_check.close());
         let attempt = self.port.sign_out();
         Box::pin(
             async move {
@@ -119,6 +120,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.rooms.clear();
                 self.calls.follow_room(None);
                 self.ringing.clear();
+                drop(self.device_check.close());
                 self.forget_presence();
                 self.sync.reset();
                 SessionPoll::Ended(Box::pin(

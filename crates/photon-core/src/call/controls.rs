@@ -264,7 +264,12 @@ where
     let ControlsError::Camera { source, .. } = error else {
         return MessageId::CameraNotSent;
     };
-    match source {
+    camera_error_message(source)
+}
+
+/// What to tell the person about a camera that did not open.
+pub(crate) const fn camera_error_message(error: &CameraError) -> MessageId {
+    match error {
         CameraError::PermissionDenied => MessageId::CameraNotAllowed,
         CameraError::NotFound { .. } => MessageId::CameraNotFound,
         CameraError::Busy { .. } => MessageId::CameraInUse,
@@ -353,6 +358,14 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             cameras: Vec::new(),
             share,
         }
+    }
+
+    /// Start on this microphone and camera; `None` is the system default.
+    #[must_use]
+    pub fn with_devices(mut self, microphone: Option<String>, camera: Option<String>) -> Self {
+        self.microphone.device = microphone;
+        self.camera_source.device = camera;
+        self
     }
 
     /// The share seam, for whoever started a share to hand it over.
@@ -535,17 +548,63 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             published(TrackKind::Camera),
         );
         let mut first = None;
-        if want_mic && let Err(error) = self.start_microphone(session).await {
+        if want_mic && let Err(error) = self.begin_microphone(session).await {
             // A track nobody captures for would send silence; take it down.
             let cleanup = unpublish(session, TrackKind::Microphone).await.err();
             first = Some(error);
             first = first.or(cleanup);
         }
-        if want_camera && let Err(error) = self.set_camera_on(session, true).await {
+        if want_camera && let Err(error) = self.begin_camera(session).await {
             let cleanup = unpublish(session, TrackKind::Camera).await.err();
             first = first.or(Some(error)).or(cleanup);
         }
         first.map_or(Ok(()), Err)
+    }
+
+    /// Starts the microphone the call was given. It was picked in an earlier call or run, so
+    /// one that does not open now gives way to the system default.
+    async fn begin_microphone<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+    ) -> Result<(), ControlsError<X::Error>>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
+        let started = self.start_microphone(session).await;
+        if let Err(error @ ControlsError::Microphone { .. }) = &started
+            && self.microphone.device.take().is_some()
+        {
+            tracing::warn!(error = %error_chain(error), "using the default microphone instead");
+            return self.start_microphone(session).await;
+        }
+        started
+    }
+
+    /// [`Self::begin_microphone`], for the camera.
+    async fn begin_camera<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+    ) -> Result<(), ControlsError<X::Error>>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
+        if self.camera_source.device.is_some() {
+            match self.start_camera(session).await {
+                Err(error @ ControlsError::Camera { .. }) => {
+                    tracing::warn!(error = %error_chain(&error), "using the default camera instead");
+                    self.camera_source.device = None;
+                }
+                started => {
+                    self.note_camera(&started);
+                    return started;
+                }
+            }
+        }
+        self.set_camera_on(session, true).await
     }
 
     /// Mutes or unmutes: stops or starts microphone capture and its track. The call stays up.

@@ -235,6 +235,7 @@ impl GuiHarness for Iced {
             | UserAction::JoinOrLeaveCall
             | UserAction::ToggleMicrophone
             | UserAction::ToggleCamera
+            | UserAction::CheckDevices
             | UserAction::PickDevice
             | UserAction::ToggleScreenShare
             | UserAction::ToggleObsShare

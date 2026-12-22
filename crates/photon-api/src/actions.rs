@@ -113,6 +113,8 @@ user_actions! {
     // Calls and sharing.
     /// Join the open room's call, go back to it, or leave it.
     JoinOrLeaveCall,
+    /// Check the microphone, camera and speaker before joining a call.
+    CheckDevices,
     /// Join the call that rings.
     AnswerCall,
     /// Decline the call that rings.

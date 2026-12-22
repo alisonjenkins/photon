@@ -12,6 +12,7 @@ use std::sync::Arc;
 use iced::widget::{Space, column, container, mouse_area, opaque, responsive, row, shader, slider, stack, text};
 use iced::{Element, Length, Padding};
 use photon_api::calls::{ParticipantRow, SpeakingLook};
+use photon_api::device_check::is_preview;
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::parts::{TileKind, TileVm};
 use photon_api::share_zoom::ShareZoom;
@@ -348,7 +349,11 @@ pub fn slots<'a>(
     people: &[ParticipantRow],
     targets: impl Iterator<Item = &'a FrameTarget>,
 ) -> Vec<Slot> {
-    let mut slots: Vec<Slot> = targets.cloned().map(Slot::Video).collect();
+    let mut slots: Vec<Slot> = targets
+        .filter(|target| !is_preview(target))
+        .cloned()
+        .map(Slot::Video)
+        .collect();
     let without_video: Vec<Slot> = people
         .iter()
         .filter(|person| !slots.iter().any(|slot| slot.user() == &person.user))
