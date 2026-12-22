@@ -3,7 +3,8 @@
 use matrix_sdk::ruma::RoomId;
 use matrix_sdk::{EncryptionState, Room};
 
-use crate::{Media, RoomKind, RoomSummary, SignedIn};
+use crate::edit_room::edit_powers;
+use crate::{Media, RoomEditPowers, RoomKind, RoomSummary, SignedIn};
 
 /// What a room's panel shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +18,8 @@ pub struct RoomDetails {
     /// How many people have joined.
     pub people: u64,
     pub direct: bool,
+    /// What the account may change.
+    pub may: RoomEditPowers,
 }
 
 /// Why a room's details were not read.
@@ -84,5 +87,6 @@ async fn read(room: &Room) -> RoomDetails {
         },
         people: room.joined_members_count(),
         direct: summary.kind == RoomKind::Direct,
+        may: edit_powers(room).await,
     }
 }

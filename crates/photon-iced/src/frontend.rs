@@ -747,6 +747,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleMemberList => control("timeline.members"),
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        // Edit or Change picture on the room panel.
+        UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetPresence => control("profile.presence"),
         // The pill at the top right of a watched screen.
         UserAction::ToggleWatchChat => control("watch.chat_pill"),

@@ -9,11 +9,17 @@ use iced::Element;
 use iced::Fill;
 use iced::Widget as _;
 use iced::widget::Column;
+use iced::widget::row;
 use iced::widget::text;
+use iced::widget::text_editor;
+use iced::widget::text_input;
+use photon_api::RoomId;
+use photon_api::edit_room::RoomEdit;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::room_info::RoomInfoVm;
 
+use crate::attach::Chosen;
 use crate::focusable_button::focusable_button;
 use crate::leave::LeaveArea;
 use crate::look;
@@ -23,11 +29,14 @@ use crate::room_list::disc;
 use crate::shell::Message;
 use crate::side;
 
+/// The name's field, which takes focus when editing starts.
+pub const NAME_FIELD: &str = "room-info-name";
+
 /// The room's picture across.
 const PICTURE: f32 = 72.0;
 
 /// Something about the room panel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum RoomInfoMsg {
     /// The Room info button: open the open room's panel, or close it.
     Toggle,
@@ -35,18 +44,113 @@ pub enum RoomInfoMsg {
     Close,
     /// A read of the room ended; `true` when the panel goes on following it.
     Read(bool),
+    /// Start changing the name and topic.
+    Edit,
+    /// Text typed into the name.
+    Name(String),
+    /// Something done in the topic.
+    Topic(text_editor::Action),
+    /// Save the name and topic.
+    Save,
+    /// Stop changing them.
+    CancelEdit,
+    /// Choose a new picture.
+    ChoosePicture,
+    /// The file chooser opened for this room answered.
+    Chosen(RoomId, Chosen),
+    RemovePicture,
+    /// A save of the name and topic ended; `true` when it was saved.
+    Saved(bool),
+    /// A save of the picture ended; the panel says how.
+    PictureSaved,
+}
+
+const fn send(message: RoomInfoMsg) -> Message {
+    Message::RoomInfo(message)
+}
+
+/// The name and topic as they are being changed.
+#[derive(Debug)]
+struct Form {
+    name: String,
+    topic: text_editor::Content,
 }
 
 /// The open panel as the iced GUI draws it.
 #[derive(Debug, Default)]
 pub struct RoomInfoArea {
     panel: Option<RoomInfoVm>,
+    form: Option<Form>,
+    /// Why no picture was chosen.
+    choose_failure: Option<String>,
 }
 
 impl RoomInfoArea {
     /// Keep the open panel, or nothing once it closes.
     pub fn show(&mut self, panel: Option<&RoomInfoVm>) {
+        let room = |panel: Option<&RoomInfoVm>| panel.map(|panel| panel.room.clone());
+        if room(panel) != room(self.panel.as_ref()) {
+            self.form = None;
+            self.choose_failure = None;
+        }
         self.panel = panel.cloned();
+    }
+
+    /// The name and topic are being changed.
+    #[must_use]
+    pub const fn is_editing(&self) -> bool {
+        self.form.is_some()
+    }
+
+    /// Start changing the name and topic, from what they are now.
+    pub fn edit(&mut self) {
+        self.form = self.panel.as_ref().map(|panel| Form {
+            name: panel.name.to_string(),
+            topic: text_editor::Content::with_text(panel.topic.as_deref().unwrap_or_default()),
+        });
+    }
+
+    /// Stop changing them.
+    pub fn stop_editing(&mut self) {
+        self.form = None;
+    }
+
+    pub fn type_name(&mut self, name: String) {
+        if let Some(form) = &mut self.form {
+            form.name = name;
+        }
+    }
+
+    pub fn type_topic(&mut self, action: text_editor::Action) {
+        if let Some(form) = &mut self.form {
+            form.topic.perform(action);
+        }
+    }
+
+    /// Say why no picture was chosen; `None` once one is.
+    pub fn choosing_ended(&mut self, failure: Option<String>) {
+        self.choose_failure = failure;
+    }
+
+    /// The name and topic as typed, each only if this account may change it.
+    #[must_use]
+    pub fn edits(&self) -> Vec<RoomEdit> {
+        let (Some(panel), Some(form)) = (&self.panel, &self.form) else {
+            return Vec::new();
+        };
+        [
+            RoomEdit::Name(form.name.clone()),
+            RoomEdit::Topic(form.topic.text()),
+        ]
+        .into_iter()
+        .filter(|edit| panel.may.allows(edit))
+        .collect()
+    }
+
+    /// The room whose panel is open.
+    #[must_use]
+    pub fn room(&self) -> Option<&RoomId> {
+        self.panel.as_ref().map(|panel| &panel.room)
     }
 
     /// A panel is open.
@@ -78,20 +182,18 @@ impl RoomInfoArea {
         };
         let mut lines = Column::<Element<'_, Message>>::new()
             .push(disc(panel.room.as_str(), &panel.name, picture, PICTURE))
-            .push(
-                text(panel.name.to_string())
-                    .size(look::size::TITLE)
-                    .width(Fill)
-                    .boxed(),
-            )
+            .extend(picture_buttons(panel))
+            .extend(self.form.as_ref().map_or_else(
+                || about_lines(panel),
+                |form| form_lines(form, panel),
+            ))
             .spacing(10);
-        if let Some(topic) = &panel.topic {
-            lines = lines.push(
-                text(topic.to_string())
-                    .size(look::size::BODY)
-                    .width(Fill)
-                    .boxed(),
-            );
+        if panel.saving {
+            lines = lines.push(quiet("Saving…".to_owned()));
+        }
+        let failure = panel.save_failure.map(|failure| failure.to_string());
+        if let Some(why) = self.choose_failure.clone().or(failure) {
+            lines = lines.push(text(why).size(look::size::SMALL).width(Fill).boxed());
         }
         if panel.loading {
             lines = lines.push(quiet("Loading the room…".to_owned()));
@@ -117,10 +219,87 @@ impl RoomInfoArea {
     }
 }
 
+fn small(label: &'static str, message: RoomInfoMsg) -> Element<'static, Message> {
+    focusable_button(text(label).size(look::size::SMALL), send(message))
+        .style(look::ghost)
+        .boxed()
+}
+
+/// Change and Remove under the picture, for an account that may.
+fn picture_buttons(panel: &RoomInfoVm) -> Option<Element<'_, Message>> {
+    if !panel.may.picture || panel.saving {
+        return None;
+    }
+    let mut buttons = row![small("Change picture", RoomInfoMsg::ChoosePicture)].spacing(4);
+    if panel.avatar.is_some() {
+        buttons = buttons.push(small("Remove picture", RoomInfoMsg::RemovePicture));
+    }
+    Some(buttons.boxed())
+}
+
+/// The name and topic as they are, and Edit for an account that may change either.
+fn about_lines(panel: &RoomInfoVm) -> Vec<Element<'_, Message>> {
+    let mut lines = vec![
+        text(panel.name.to_string())
+            .size(look::size::TITLE)
+            .width(Fill)
+            .boxed(),
+    ];
+    if let Some(topic) = &panel.topic {
+        lines.push(
+            text(topic.to_string())
+                .size(look::size::BODY)
+                .width(Fill)
+                .boxed(),
+        );
+    }
+    if panel.may.name || panel.may.topic {
+        lines.push(small("Edit", RoomInfoMsg::Edit));
+    }
+    lines
+}
+
+/// A field for each of the name and topic this account may change, then Save and Cancel.
+fn form_lines<'a>(form: &'a Form, panel: &'a RoomInfoVm) -> Vec<Element<'a, Message>> {
+    let label = |words| text(words).size(look::size::SMALL).boxed();
+    let mut lines = Vec::new();
+    if panel.may.name {
+        lines.push(label("Name"));
+        lines.push(
+            text_input("Room name", &form.name)
+                .id(NAME_FIELD)
+                .on_input(|name| send(RoomInfoMsg::Name(name)))
+                .on_submit(send(RoomInfoMsg::Save))
+                .boxed(),
+        );
+    }
+    if panel.may.topic {
+        lines.push(label("Topic"));
+        lines.push(
+            text_editor(&form.topic)
+                .placeholder("What the room is about")
+                .on_action(|action| send(RoomInfoMsg::Topic(action)))
+                .boxed(),
+        );
+    }
+    if !panel.saving {
+        lines.push(
+            row![
+                focusable_button(text("Save"), send(RoomInfoMsg::Save)).style(look::primary),
+                small("Cancel", RoomInfoMsg::CancelEdit),
+            ]
+            .spacing(8)
+            .boxed(),
+        );
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
+    use photon_api::edit_room::RoomEditPowers;
+
     use iced_test::simulator;
-    use photon_api::RoomId;
 
     use super::*;
 
@@ -135,6 +314,9 @@ mod tests {
             direct: false,
             loading: false,
             failed: false,
+            may: RoomEditPowers::default(),
+            saving: false,
+            save_failure: None,
         }
     }
 
@@ -167,6 +349,43 @@ mod tests {
         };
         assert!(shows(&loading, "Loading the room…"));
         assert!(!shows(&loading, loading.encryption_line()));
+    }
+
+    #[test]
+    fn only_what_the_account_may_change_is_offered() {
+        for button in ["Edit", "Change picture", "Remove picture"] {
+            assert!(!shows(&panel(), button), "{button:?} without the power");
+        }
+        let may = |may| RoomInfoVm { may, ..panel() };
+        let topic = may(RoomEditPowers {
+            topic: true,
+            ..RoomEditPowers::default()
+        });
+        assert!(shows(&topic, "Edit") && !shows(&topic, "Change picture"));
+        let mut area = RoomInfoArea::default();
+        area.show(Some(&topic));
+        area.edit();
+        assert_eq!(area.edits(), [RoomEdit::Topic("Plans and lunch".to_owned())]);
+
+        let picture = may(RoomEditPowers {
+            picture: true,
+            ..RoomEditPowers::default()
+        });
+        assert!(shows(&picture, "Remove picture") && !shows(&picture, "Edit"));
+    }
+
+    #[test]
+    fn another_rooms_panel_does_not_keep_what_was_typed() {
+        let mut area = RoomInfoArea::default();
+        area.show(Some(&panel()));
+        area.edit();
+        area.show(Some(&panel()));
+        assert!(area.is_editing(), "a change to the same room ended the edit");
+        area.show(Some(&RoomInfoVm {
+            room: RoomId::new("!other:example.org"),
+            ..panel()
+        }));
+        assert!(!area.is_editing());
     }
 
     #[test]
