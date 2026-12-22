@@ -274,7 +274,9 @@ impl<C: PhotonCore> Shell<C> {
     fn show_people(&mut self) {
         let people = self.core.people();
         if self.shown.people.moved(people.version()) {
-            self.gui.dialogs.show_people(&people.snapshot());
+            let people = people.snapshot();
+            self.gui.dialogs.show_people(&people);
+            self.gui.room_info.show_people(&people);
         }
     }
 

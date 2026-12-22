@@ -20,7 +20,7 @@ mod search;
 
 use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
-    FoundRoom, ItemBody, ItemContent, ListedRoom, Media, MediaSize, Membership, NewRoom,
+    FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, Membership, NewRoom,
     OlderHistory, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
     RoomEditPowers, RoomEntry, RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
     SendFailure, SendState, Sender, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
@@ -80,6 +80,7 @@ pub enum Operation {
     Members,
     RoomDetails,
     EditRoom,
+    InviteUser,
     Profile,
     MutualRooms,
     SaveProfile,
@@ -190,6 +191,12 @@ struct State {
     /// Who else is typing in each room, not yet read.
     others_typing: HashMap<String, Vec<String>>,
     members: HashMap<String, Vec<RoomMember>>,
+    /// Who was invited, as (room id, user id), oldest first.
+    invited: Vec<(String, String)>,
+    /// Rooms only their admins may invite to.
+    no_invites: Vec<String>,
+    /// Each room's topic, by room id.
+    topics: HashMap<String, String>,
     /// Who the user directory knows.
     directory: Vec<crate::FoundUser>,
     /// Each space's rooms, by the space's id.
@@ -198,8 +205,6 @@ struct State {
     public_rooms: Vec<ListedRoom>,
     /// Rooms on other servers, by the address that finds them.
     elsewhere: HashMap<String, FoundRoom>,
-    /// Each room's topic, by room id.
-    topics: HashMap<String, String>,
     /// Each user's profile fields, by user id.
     profiles: HashMap<String, serde_json::Map<String, serde_json::Value>>,
     /// The presence last set for the signed-in user; `None` until one is set.
@@ -292,6 +297,8 @@ impl FakeClient {
                 space_rooms: HashMap::new(),
                 public_rooms: Vec::new(),
                 elsewhere: HashMap::new(),
+                invited: Vec::new(),
+                no_invites: Vec::new(),
                 topics: HashMap::new(),
                 profiles: HashMap::new(),
                 presence: None,
@@ -663,12 +670,47 @@ impl FakeClient {
             encrypted: Some(room.encrypted),
             people: u64::try_from(people).unwrap_or(u64::MAX),
             direct: room.kind == RoomKind::Direct,
+            may_invite: !state.no_invites.iter().any(|id| id == room_id),
             may: RoomEditPowers {
                 name: room.powers.edit_room,
                 topic: room.powers.edit_room,
                 picture: room.powers.edit_room,
             },
         })
+    }
+
+    /// Take the power to invite people to `room_id` from the account.
+    #[must_use]
+    pub fn without_inviting(self, room_id: &str) -> Self {
+        self.state().no_invites.push(room_id.to_owned());
+        self
+    }
+
+    /// Who was invited with [`Self::invite_user`], as (room id, user id), oldest first.
+    #[must_use]
+    pub fn invited(&self) -> Vec<(String, String)> {
+        self.state().invited.clone()
+    }
+
+    /// Invite `user_id` to `room_id`, unless they are one of its members or were invited.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::InviteUser`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn invite_user(&self, room_id: &str, user_id: &str) -> Result<Invited, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::InviteUser)?;
+        Self::signed_in(&state, Operation::InviteUser)?;
+        let invite = (room_id.to_owned(), user_id.to_owned());
+        let joined = state
+            .members
+            .get(room_id)
+            .is_some_and(|members| members.iter().any(|member| member.user_id == user_id));
+        if joined || state.invited.contains(&invite) {
+            return Ok(Invited::AlreadyThere);
+        }
+        state.invited.push(invite);
+        Ok(Invited::Sent)
     }
 
     /// Make `edit` to `room_id`. A picture gets a made-up address.

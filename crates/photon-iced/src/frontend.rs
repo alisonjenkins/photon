@@ -394,8 +394,8 @@ impl IcedFrontend {
         wanted.extend(self.room_list.wanted_pictures());
         wanted.extend(self.dialogs.wanted_pictures());
         wanted.extend(self.join.wanted_picture());
-        wanted.extend(self.room_info.wanted_picture());
         wanted.extend(self.explore.wanted_pictures());
+        wanted.extend(self.room_info.wanted_pictures());
         wanted.extend(
             self.call_avatars()
                 .map(|(_, key)| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar)),
@@ -790,6 +790,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
         // Edit or Change picture on the room panel.
         UserAction::EditRoom => control("room_info.edit"),
+        UserAction::InvitePerson => control("room_info.invite"),
         UserAction::SetPresence => control("profile.presence"),
         // The pill at the top right of a watched screen.
         UserAction::ToggleWatchChat => control("watch.chat_pill"),

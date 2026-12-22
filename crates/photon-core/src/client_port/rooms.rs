@@ -8,6 +8,7 @@
 use photon_platform::BoxFuture;
 
 use photon_client::FoundRoom;
+use photon_client::Invited;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -163,6 +164,20 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Joining a room",
+            })
+        })
+    }
+
+    /// Invite `user_id` to the room `room_id`, unless they are there or banned.
+    fn invite_user(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Invited, ClientPortError>> {
+        drop((room_id, user_id));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Inviting someone",
             })
         })
     }
@@ -348,6 +363,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         edit: RoomEdit,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).edit_room(room_id, edit)
+    }
+
+    fn invite_user(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Invited, ClientPortError>> {
+        (**self).invite_user(room_id, user_id)
     }
 
     fn room_members(

@@ -21,6 +21,7 @@ pub mod frames;
 pub mod explore;
 pub mod frontend;
 pub mod ids;
+pub mod invite;
 pub mod join;
 pub mod jump;
 pub mod keymap;

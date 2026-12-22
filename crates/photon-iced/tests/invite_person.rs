@@ -1,0 +1,81 @@
+//! Inviting someone from a room's panel in the iced window (spec 021 T043), over the real core
+//! and its in-memory back-end.
+#![allow(clippy::panic)]
+
+mod support;
+
+use photon_client::FoundUser;
+use photon_client::fake::FakeClient;
+use photon_core::FakeCore;
+use photon_iced::dialogs::DialogMsg;
+use photon_iced::room_info::RoomInfoMsg;
+use photon_iced::shell::{Message, Shell};
+use support::{click, client, room, send, shell, shows};
+
+const GENERAL: &str = "!general:example.org";
+const BOB: &str = "@bob:example.org";
+
+/// General's panel is open.
+fn in_general(client: FakeClient) -> (Shell<FakeCore>, FakeClient) {
+    let bob = FoundUser {
+        user_id: BOB.to_owned(),
+        display_name: Some("Bob".to_owned()),
+        avatar: None,
+    };
+    let client = client
+        .with_directory(vec![bob])
+        .with_room(room(GENERAL, "General"), Vec::new());
+    let server = client.clone();
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Room info");
+    (shell, server)
+}
+
+fn type_person(shell: &mut Shell<FakeCore>, typed: &str) {
+    send(shell, Message::RoomInfo(RoomInfoMsg::Person(typed.to_owned())));
+    send(shell, Message::CoreChanged);
+}
+
+#[test]
+fn someone_found_by_name_is_invited_with_a_click() {
+    let (mut shell, server) = in_general(client());
+    click(&mut shell, "Invite");
+    type_person(&mut shell, "bo");
+    click(&mut shell, "Bob");
+    assert_eq!(server.invited(), [(GENERAL.to_owned(), BOB.to_owned())]);
+    assert!(shows(&shell, "@bob:example.org is invited."));
+    assert!(!shows(&shell, "Bob"), "the search was not cleared");
+    click(&mut shell, "Done inviting");
+    assert!(shows(&shell, "Invite"));
+}
+
+#[test]
+fn a_whole_id_is_invited_with_enter() {
+    let (mut shell, server) = in_general(client());
+    click(&mut shell, "Invite");
+    send(&mut shell, Message::RoomInfo(RoomInfoMsg::SubmitPerson));
+    assert!(server.invited().is_empty(), "blank text invited someone");
+    type_person(&mut shell, "@eve:other.org");
+    send(&mut shell, Message::RoomInfo(RoomInfoMsg::SubmitPerson));
+    let invited = [(GENERAL.to_owned(), "@eve:other.org".to_owned())];
+    assert_eq!(server.invited(), invited);
+}
+
+#[test]
+fn an_account_that_may_not_invite_is_not_offered_to() {
+    let (shell, _) = in_general(client().without_inviting(GENERAL));
+    assert!(shows(&shell, "Room info") && !shows(&shell, "Invite"));
+}
+
+#[test]
+fn start_chat_takes_the_search_from_the_panel() {
+    let (mut shell, _) = in_general(client());
+    click(&mut shell, "Invite");
+    send(&mut shell, Message::Dialog(DialogMsg::OpenStartDm));
+    send(&mut shell, Message::Dialog(DialogMsg::Cancel));
+    assert!(!shows(&shell, "Done inviting"));
+}

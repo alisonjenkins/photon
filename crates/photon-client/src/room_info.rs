@@ -20,6 +20,8 @@ pub struct RoomDetails {
     pub direct: bool,
     /// What the account may change.
     pub may: RoomEditPowers,
+    /// The account may invite people.
+    pub may_invite: bool,
 }
 
 /// Why a room's details were not read.
@@ -77,6 +79,8 @@ pub async fn room_details(
 
 async fn read(room: &Room) -> RoomDetails {
     let summary = RoomSummary::from_room(room).await;
+    let levels = room.power_levels_or_default().await;
+    let me = room.own_user_id();
     RoomDetails {
         name: summary.display_name,
         topic: room.topic().filter(|topic| !topic.trim().is_empty()),
@@ -87,6 +91,7 @@ async fn read(room: &Room) -> RoomDetails {
         },
         people: room.joined_members_count(),
         direct: summary.kind == RoomKind::Direct,
-        may: edit_powers(room).await,
+        may: edit_powers(&levels, me),
+        may_invite: levels.user_can_invite(me),
     }
 }

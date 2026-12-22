@@ -3,12 +3,14 @@
 use iced::Task;
 use photon_api::PhotonCore;
 use photon_api::RoomId;
+use photon_api::UserId;
 use photon_api::edit_room::RoomEdit;
 
 use super::Held;
 use super::Message;
 use super::Shell;
 use crate::attach::Chosen;
+use crate::room_info::INVITE_FIELD;
 use crate::room_info::NAME_FIELD;
 use crate::room_info::RoomInfoMsg;
 
@@ -63,6 +65,33 @@ impl<C: PhotonCore> Shell<C> {
             RoomInfoMsg::RemovePicture => {
                 self.save_room(vec![RoomEdit::NoPicture], |_| RoomInfoMsg::PictureSaved)
             }
+            RoomInfoMsg::Invite => {
+                self.core.forget_people();
+                if self.gui.room_info.is_inviting() {
+                    self.gui.room_info.stop_inviting();
+                    return Task::none();
+                }
+                self.gui.room_info.start_inviting();
+                iced::widget::operation::focus(INVITE_FIELD)
+            }
+            RoomInfoMsg::Person(typed) => {
+                self.gui.room_info.type_person(typed.clone());
+                self.find_people(&typed)
+            }
+            RoomInfoMsg::SubmitPerson => {
+                let person = self.gui.room_info.submitted_person();
+                person.map_or_else(Task::none, |person| self.invite(person))
+            }
+            RoomInfoMsg::PickPerson(person) => self.invite(person),
+            RoomInfoMsg::Invited(sent) => {
+                if sent && self.gui.room_info.is_inviting() {
+                    // Ready for the next person.
+                    self.core.forget_people();
+                    self.gui.room_info.start_inviting();
+                }
+                self.refresh();
+                Task::none()
+            }
             RoomInfoMsg::PictureSaved => {
                 self.refresh();
                 Task::none()
@@ -96,6 +125,18 @@ impl<C: PhotonCore> Shell<C> {
             self.save_room(vec![RoomEdit::Picture(file.bytes)], |_| {
                 RoomInfoMsg::PictureSaved
             })
+        })
+    }
+
+    fn invite(&mut self, person: UserId) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("invite ignored: nobody is signed in");
+            return Task::none();
+        };
+        let invite = self.core.invite(session, person);
+        self.refresh();
+        invite.map_or_else(Task::none, |invite| {
+            Task::perform(invite, |sent| Message::RoomInfo(RoomInfoMsg::Invited(sent)))
         })
     }
 

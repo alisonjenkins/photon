@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use crate::edit_room::{RoomEditFailure, RoomEditPowers};
+use crate::invite::InviteState;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{Observable, RoomId};
 
@@ -40,6 +41,10 @@ pub struct RoomInfoVm {
     pub saving: bool,
     /// Why the last change was not saved.
     pub save_failure: Option<RoomEditFailure>,
+    /// This account may invite people; `false` until the room is read.
+    pub may_invite: bool,
+    /// How the last invite from this panel stands.
+    pub invite: InviteState,
 }
 
 impl RoomInfoVm {
@@ -102,6 +107,8 @@ mod tests {
             may: RoomEditPowers::default(),
             saving: false,
             save_failure: None,
+            may_invite: false,
+            invite: InviteState::Idle,
         }
     }
 

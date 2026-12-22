@@ -26,6 +26,7 @@ mod error;
 #[cfg(feature = "fake")]
 pub mod fake;
 mod http;
+mod invite_user;
 mod invites;
 mod key_backfill;
 mod leave;
@@ -75,6 +76,7 @@ pub use error::{
     SessionSignOutError, SignOutError, SyncError, TimelineError, VerificationError,
 };
 pub use http::{CallAccount, CallAccountError, ClientHttp};
+pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
 pub use leave::{LeaveError, leave_room};
 pub use media::{Media, MediaError, MediaSize, fetch_media};
