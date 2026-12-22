@@ -18,6 +18,7 @@ use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
 use photon_api::{Observable, RoomId, UserId};
 use photon_client::{CallAlert, CallIntent, CallNotification};
+use photon_platform::MaybeSend;
 
 use crate::events::Events;
 use crate::request_ui_wake;
@@ -241,8 +242,8 @@ impl RingingShared {
     /// whether the user is in another call, where the ringtone plays only once.
     pub fn start(
         self: &Arc<Self>,
-        busy: impl Fn() -> bool + Send + 'static,
-    ) -> Option<impl Future<Output = ()> + Send + 'static> {
+        busy: impl Fn() -> bool + MaybeSend + 'static,
+    ) -> Option<impl Future<Output = ()> + MaybeSend + 'static> {
         let mut state = self.state();
         if state.running || state.calls.is_empty() {
             return None;
