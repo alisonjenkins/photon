@@ -1,0 +1,126 @@
+//! Changing a room from its panel in the iced window (spec 021 T044), over the real core and
+//! its in-memory back-end.
+#![allow(clippy::panic)]
+
+mod support;
+
+use photon_client::RoomPowers;
+use photon_client::fake::{FakeClient, Operation};
+use photon_core::FakeCore;
+use photon_iced::attach::{Attachments, ChosenFile};
+use photon_iced::room_info::RoomInfoMsg;
+use photon_iced::shell::{Message, Shell};
+use support::{click, client, room, send, shell, shows};
+
+const GENERAL: &str = "!general:example.org";
+const RANDOM: &str = "!random:example.org";
+
+/// General's panel is open, and the file chooser hands over `file`.
+fn in_general(edit_room: bool, file: &'static [u8]) -> (Shell<FakeCore>, FakeClient) {
+    let mut general = room(GENERAL, "General");
+    general.powers = RoomPowers {
+        edit_room,
+        ..RoomPowers::default()
+    };
+    let mut random = room(RANDOM, "Random");
+    random.powers = general.powers;
+    let client = client()
+        .with_room(general, Vec::new())
+        .with_room(random, Vec::new());
+    client.set_topic(GENERAL, "Lunch");
+    let server = client.clone();
+    let mut shell = shell(client).with_attachments(Attachments::new(
+        || Box::pin(async { Ok(None) }),
+        move || {
+            Box::pin(async move {
+                Ok(Some(ChosenFile {
+                    filename: "picture.png".to_owned(),
+                    bytes: file.to_vec(),
+                }))
+            })
+        },
+    ));
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Room info");
+    (shell, server)
+}
+
+/// The fake back-end ends a wait for a change at once, so the test starts the next one.
+fn follow(shell: &mut Shell<FakeCore>) {
+    send(shell, Message::RoomInfo(RoomInfoMsg::Read(true)));
+}
+
+#[test]
+fn a_new_name_is_saved_and_shown() {
+    let (mut shell, _) = in_general(true, b"");
+    click(&mut shell, "Edit");
+    send(
+        &mut shell,
+        Message::RoomInfo(RoomInfoMsg::Name("Kitchen".to_owned())),
+    );
+    click(&mut shell, "Save");
+    assert!(!shows(&shell, "Save"), "the form stayed open");
+    follow(&mut shell);
+    assert!(shows(&shell, "Kitchen") && shows(&shell, "Lunch"));
+}
+
+#[test]
+fn a_failed_save_keeps_the_form() {
+    let (mut shell, server) = in_general(true, b"");
+    server.fail_next(Operation::EditRoom, "no");
+    click(&mut shell, "Edit");
+    send(
+        &mut shell,
+        Message::RoomInfo(RoomInfoMsg::Name("Kitchen".to_owned())),
+    );
+    click(&mut shell, "Save");
+    assert!(shows(
+        &shell,
+        "The change could not be saved. The log has details."
+    ));
+    assert!(shows(&shell, "Save"), "what was typed is gone");
+}
+
+#[test]
+fn a_room_the_account_may_not_change_is_read_only() {
+    let (shell, _) = in_general(false, b"");
+    assert!(shows(&shell, "Lunch"));
+    assert!(!shows(&shell, "Edit") && !shows(&shell, "Change picture"));
+}
+
+#[test]
+fn a_chosen_picture_is_set_and_can_be_removed() {
+    let (mut shell, _) = in_general(true, b"\x89PNG\r\n\x1a\n");
+    click(&mut shell, "Change picture");
+    follow(&mut shell);
+    click(&mut shell, "Remove picture");
+    follow(&mut shell);
+    assert!(!shows(&shell, "Remove picture"));
+}
+
+#[test]
+fn a_file_that_is_no_picture_is_refused() {
+    let (mut shell, _) = in_general(true, b"hello");
+    click(&mut shell, "Change picture");
+    assert!(shows(&shell, "Choose a PNG, JPEG, GIF or WebP picture."));
+}
+
+#[test]
+fn a_picture_chosen_for_one_room_never_lands_on_the_next() {
+    let (mut shell, _) = in_general(true, b"\x89PNG\r\n\x1a\n");
+    send(
+        &mut shell,
+        Message::OpenRoom(photon_api::RoomId::new(RANDOM)),
+    );
+    let file = ChosenFile {
+        filename: "picture.png".to_owned(),
+        bytes: b"\x89PNG\r\n\x1a\n".to_vec(),
+    };
+    let late = RoomInfoMsg::Chosen(photon_api::RoomId::new(GENERAL), Ok(Some(file)));
+    send(&mut shell, Message::RoomInfo(late));
+    follow(&mut shell);
+    assert!(!shows(&shell, "Remove picture"), "Random got the picture");
+}

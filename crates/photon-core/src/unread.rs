@@ -175,6 +175,7 @@ mod tests {
                 reactions: Vec::new(),
                 edited: false,
                 highlighted: false,
+                formatted: None,
                 mentions: Vec::new(),
             })),
         }

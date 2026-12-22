@@ -77,6 +77,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::RetrySend => Ok("retry_send"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
         UserAction::JoinRoom => Ok("join_room"),
+        UserAction::ToggleRoomInfo => Ok("room_details"),
+        UserAction::EditRoom => Ok("edit_room"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
         | UserAction::OpenSettings
@@ -84,6 +86,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::ToggleRoomList
         | UserAction::OpenSwitcher
         | UserAction::PickSpace
+        | UserAction::CopyCode
+        | UserAction::RevealSpoiler
         | UserAction::ShowShortcuts => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom
@@ -312,7 +316,9 @@ mod tests {
                 UserAction::RetrySend,
                 UserAction::DeleteUnsent,
                 UserAction::AnswerCall,
-                UserAction::DeclineCall
+                UserAction::DeclineCall,
+                UserAction::ToggleRoomInfo,
+                UserAction::EditRoom
             ]
         );
         assert!(

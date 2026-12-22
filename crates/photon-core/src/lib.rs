@@ -21,6 +21,7 @@ pub mod emoji;
 mod encryption;
 mod events;
 pub mod file_uri;
+pub mod formatted;
 mod join;
 pub mod keymap;
 mod leave;
@@ -46,6 +47,7 @@ mod profiles;
 pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
+mod room_info;
 pub mod room_label;
 pub mod room_panel;
 mod room_search;
@@ -132,6 +134,7 @@ pub struct Core<P> {
     people: Arc<people::PeopleShared>,
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
+    room_info: Arc<room_info::RoomInfoShared>,
     presence: Arc<presence::PresenceShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
@@ -217,6 +220,7 @@ impl<P> Core<P> {
             people: Arc::new(people::PeopleShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
+            room_info: Arc::new(room_info::RoomInfoShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
             events,
             account,

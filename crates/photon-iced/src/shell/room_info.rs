@@ -1,0 +1,149 @@
+//! The open room's panel: opening it, closing it, and following the room while it is open.
+
+use iced::Task;
+use photon_api::PhotonCore;
+use photon_api::RoomId;
+use photon_api::edit_room::RoomEdit;
+
+use super::Held;
+use super::Message;
+use super::Shell;
+use crate::attach::Chosen;
+use crate::room_info::NAME_FIELD;
+use crate::room_info::RoomInfoMsg;
+
+impl<C: PhotonCore> Shell<C> {
+    pub(super) fn room_info(&mut self, message: RoomInfoMsg) -> Task<Message> {
+        match message {
+            RoomInfoMsg::Toggle if !self.gui.room_info.is_open() => self.open_room_info(),
+            RoomInfoMsg::Toggle | RoomInfoMsg::Close => {
+                self.core.close_room_info();
+                self.refresh();
+                Task::none()
+            }
+            RoomInfoMsg::Edit => {
+                self.gui.room_info.edit();
+                iced::widget::operation::focus(NAME_FIELD)
+            }
+            RoomInfoMsg::Name(name) => {
+                self.gui.room_info.type_name(name);
+                Task::none()
+            }
+            RoomInfoMsg::Topic(action) => {
+                self.gui.room_info.type_topic(action);
+                Task::none()
+            }
+            RoomInfoMsg::CancelEdit => {
+                self.gui.room_info.stop_editing();
+                Task::none()
+            }
+            RoomInfoMsg::Save => {
+                let edits = self.gui.room_info.edits();
+                self.save_room(edits, RoomInfoMsg::Saved)
+            }
+            RoomInfoMsg::Saved(saved) => {
+                if saved {
+                    self.gui.room_info.stop_editing();
+                }
+                self.refresh();
+                Task::none()
+            }
+            RoomInfoMsg::ChoosePicture => {
+                let Some(room) = self.gui.room_info.room().cloned() else {
+                    return Task::none();
+                };
+                self.attachments.choose().map_or_else(Task::none, |choose| {
+                    tracing::info!("choosing a room picture");
+                    Task::perform(choose, move |chosen| {
+                        Message::RoomInfo(RoomInfoMsg::Chosen(room, chosen))
+                    })
+                })
+            }
+            RoomInfoMsg::Chosen(room, chosen) => self.room_picture_chosen(&room, chosen),
+            RoomInfoMsg::RemovePicture => {
+                self.save_room(vec![RoomEdit::NoPicture], |_| RoomInfoMsg::PictureSaved)
+            }
+            RoomInfoMsg::PictureSaved => {
+                self.refresh();
+                Task::none()
+            }
+            RoomInfoMsg::Read(goes_on) => {
+                self.refresh();
+                if goes_on {
+                    self.follow_room_info()
+                } else {
+                    Task::none()
+                }
+            }
+        }
+    }
+
+    fn room_picture_chosen(&mut self, room: &RoomId, chosen: Chosen) -> Task<Message> {
+        self.attachments.choose_ended();
+        if self.gui.room_info.room() != Some(room) {
+            tracing::info!("room picture dropped: the panel shows another room");
+            return Task::none();
+        }
+        let (file, failure) = match chosen {
+            Ok(file) => (file, None),
+            Err(why) => {
+                tracing::warn!(%why, "no room picture chosen");
+                (None, Some(why))
+            }
+        };
+        self.gui.room_info.choosing_ended(failure);
+        file.map_or_else(Task::none, |file| {
+            self.save_room(vec![RoomEdit::Picture(file.bytes)], |_| {
+                RoomInfoMsg::PictureSaved
+            })
+        })
+    }
+
+    fn save_room(
+        &mut self,
+        edits: Vec<RoomEdit>,
+        ended: impl Fn(bool) -> RoomInfoMsg + Send + 'static,
+    ) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("room edit ignored: nobody is signed in");
+            return Task::none();
+        };
+        let save = self.core.edit_room(session, edits);
+        self.refresh();
+        save.map_or_else(Task::none, |save| {
+            Task::perform(save, move |saved| Message::RoomInfo(ended(saved)))
+        })
+    }
+
+    /// Open the open room's panel in place of the member list, and run the read that fills it.
+    pub(super) fn open_room_info(&mut self) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("room panel ignored: nobody is signed in");
+            return Task::none();
+        };
+        let Some(room) = self.core.timeline().snapshot().room.clone() else {
+            tracing::debug!("room panel ignored: no room is open");
+            return Task::none();
+        };
+        let read = self.core.open_room_info(session, room);
+        self.core.close_members();
+        self.refresh();
+        read.map_or_else(Task::none, |read| {
+            Task::perform(read, |goes_on| {
+                Message::RoomInfo(RoomInfoMsg::Read(goes_on))
+            })
+        })
+    }
+
+    /// Wait for the room's next change. The core hands out one wait at a time and ends it once
+    /// the panel closes, so at most one chain runs.
+    fn follow_room_info(&self) -> Task<Message> {
+        self.core
+            .follow_room_info()
+            .map_or_else(Task::none, |next| {
+                Task::perform(next, |goes_on| {
+                    Message::RoomInfo(RoomInfoMsg::Read(goes_on))
+                })
+            })
+    }
+}

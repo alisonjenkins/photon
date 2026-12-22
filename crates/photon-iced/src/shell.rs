@@ -83,6 +83,7 @@ use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::profile::ProfileMsg;
+use crate::room_info::RoomInfoMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
 use crate::share_zoom::ZoomMsg;
@@ -120,6 +121,7 @@ mod presence;
 mod receipts;
 mod refresh;
 mod ringing;
+mod room_info;
 mod shortcuts;
 mod side;
 mod sign_out;
@@ -238,6 +240,8 @@ pub enum Message {
     ReceiptDue,
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
+    /// Something about the open room's panel.
+    RoomInfo(RoomInfoMsg),
     /// The room list stream opened, or could not.
     RoomListStarted(Result<(), RoomsFailure>),
     /// A room finished opening, or could not.
@@ -629,6 +633,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Quit => quit(),
             Message::ReceiptDue => self.mark_read(),
             Message::Restored(slot) => self.restored(&slot),
+            Message::RoomInfo(message) => self.room_info(message),
             Message::RoomListStarted(result) => self.room_list_started(&result),
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::SaveDiagnostics => self.save_diagnostics(),
@@ -1345,6 +1350,9 @@ impl<C: PhotonCore> Shell<C> {
             Some(TimelineRequest::OpenLink { href }) => return self.open_link(&href),
             Some(TimelineRequest::CopyPermalink { room, event }) => {
                 return self.copy_permalink(&room, &event);
+            }
+            Some(TimelineRequest::CopyText { text }) => {
+                return iced::clipboard::write(text.to_string()).discard();
             }
             Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
             Some(TimelineRequest::RetrySend { message }) => return self.retry_send(&message),

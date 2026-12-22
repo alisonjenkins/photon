@@ -7,6 +7,8 @@
 
 use super::*;
 use photon_client::FoundRoom;
+use photon_client::RoomDetails;
+use photon_client::RoomEdit;
 use photon_client::RoomMember;
 use photon_core::client_port::{ProfilesPort, RoomsPort};
 
@@ -25,6 +27,24 @@ impl RoomsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
         self.forward("Reading the room's members", move |port| {
             port.room_members(room_id)
+        })
+    }
+
+    fn edit_room(
+        &self,
+        room_id: String,
+        edit: RoomEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing the room", move |port| port.edit_room(room_id, edit))
+    }
+
+    fn room_details(
+        &self,
+        room_id: String,
+        known: Option<RoomDetails>,
+    ) -> BoxFuture<'static, Result<RoomDetails, ClientPortError>> {
+        self.forward("Reading the room", move |port| {
+            port.room_details(room_id, known)
         })
     }
 

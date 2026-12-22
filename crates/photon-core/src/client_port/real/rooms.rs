@@ -9,6 +9,12 @@ use photon_client::FoundRoom;
 use photon_client::JoinError;
 use photon_client::join_room;
 use photon_client::look_up_room;
+use photon_client::EditRoomError;
+use photon_client::RoomDetails;
+use photon_client::RoomDetailsError;
+use photon_client::RoomEdit;
+use photon_client::edit_room;
+use photon_client::room_details;
 
 use super::*;
 use crate::client_port::RoomsPort;
@@ -117,6 +123,50 @@ impl RoomsPort for RealPort {
                     MembersError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
                     MembersError::Load(_) => ClientPortError::Failed {
                         operation: "Reading the room's members",
+                        source: cause(&error),
+                    },
+                })
+        })
+    }
+
+    fn edit_room(
+        &self,
+        room_id: String,
+        edit: RoomEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            edit_room(&signed_in, &room_id, edit)
+                .await
+                .map_err(|error| match error {
+                    EditRoomError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
+                    EditRoomError::NotAPicture | EditRoomError::Request(_) => {
+                        ClientPortError::Failed {
+                            operation: "Changing the room",
+                            source: cause(&error),
+                        }
+                    }
+                })
+        })
+    }
+
+    fn room_details(
+        &self,
+        room_id: String,
+        known: Option<RoomDetails>,
+    ) -> BoxFuture<'static, Result<RoomDetails, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            room_details(&signed_in, &room_id, known)
+                .await
+                .map_err(|error| match error {
+                    RoomDetailsError::UnknownRoom { .. } => {
+                        ClientPortError::UnknownRoom { room_id }
+                    }
+                    RoomDetailsError::Closed { .. } => ClientPortError::Failed {
+                        operation: "Reading the room",
                         source: cause(&error),
                     },
                 })

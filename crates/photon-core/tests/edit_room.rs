@@ -1,0 +1,131 @@
+//! Changing a room from its panel (spec 021 T044), over the fake client.
+#![cfg(feature = "fake")]
+#![allow(clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use photon_api::RoomId;
+use photon_api::edit_room::{EditRoomApi, RoomEdit, RoomEditFailure};
+use photon_api::room_info::{RoomInfoApi, RoomInfoVm};
+use photon_api::rooms::RoomsApi;
+use photon_api::session::{Session, SignedIn};
+use photon_client::RoomPowers;
+use photon_client::fake::{FakeClient, Operation};
+use photon_core::{Core, FakeCore, FakePort};
+use support::{SECRET, USER, block_on, fake_client, room_summary, signed_in};
+
+const GAMES: &str = "!games:example.org";
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+fn opened(edit_room: bool) -> (FakeCore, Session<SignedIn>, FakeClient, FakePort) {
+    let mut room = room_summary(GAMES);
+    room.powers = RoomPowers {
+        edit_room,
+        ..RoomPowers::default()
+    };
+    let client = fake_client().with_room(room, Vec::new());
+    client.set_topic(GAMES, "Friday night");
+    let port = FakePort::new(client.clone());
+    let (core, entry) = Core::new(port.clone());
+    let session = signed_in(&core, entry, USER, SECRET);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    let read = core.open_room_info(&session, RoomId::new(GAMES));
+    assert!(block_on(read.expect("the panel opens")));
+    port.take_requests();
+    (core, session, client, port)
+}
+
+fn panel(core: &FakeCore) -> RoomInfoVm {
+    core.room_info()
+        .snapshot()
+        .as_ref()
+        .clone()
+        .unwrap_or_else(|| panic!("no panel is open"))
+}
+
+fn name(name: &str) -> RoomEdit {
+    RoomEdit::Name(name.to_owned())
+}
+
+fn topic(topic: &str) -> RoomEdit {
+    RoomEdit::Topic(topic.to_owned())
+}
+
+#[test]
+fn a_new_name_topic_and_picture_reach_the_room() {
+    let (core, session, _, _) = opened(true);
+    let edits = vec![
+        name(" Games "),
+        topic("Saturday\nat eight"),
+        RoomEdit::Picture(PNG.to_vec()),
+    ];
+    let save = core.edit_room(&session, edits).expect("it is saved");
+    assert!(panel(&core).saving);
+    assert!(
+        core.edit_room(&session, vec![name("Other")]).is_none(),
+        "two saves at once"
+    );
+    assert!(block_on(save));
+    assert!(!panel(&core).saving && panel(&core).save_failure.is_none());
+
+    assert!(block_on(core.follow_room_info().expect("it is followed")));
+    let now = panel(&core);
+    assert_eq!(&*now.name, "Games");
+    assert_eq!(now.topic.as_deref(), Some("Saturday\nat eight"));
+    assert!(now.avatar.is_some());
+}
+
+#[test]
+fn what_did_not_change_is_not_sent() {
+    let (core, session, _, port) = opened(true);
+    let edits = vec![name(GAMES), topic("Friday night "), RoomEdit::NoPicture];
+    assert!(block_on(core.edit_room(&session, edits).expect("it ends")));
+    assert!(port.take_requests().is_empty());
+}
+
+#[test]
+fn an_edit_without_the_power_or_of_no_picture_is_refused_unsent() {
+    let (core, session, _, port) = opened(false);
+    assert!(core.edit_room(&session, vec![name("Mine")]).is_none());
+    assert_eq!(panel(&core).save_failure, Some(RoomEditFailure::NotAllowed));
+
+    let (core, session, _, port2) = opened(true);
+    let text = RoomEdit::Picture(b"hello".to_vec());
+    assert!(core.edit_room(&session, vec![name("Mine"), text]).is_none());
+    assert_eq!(
+        panel(&core).save_failure,
+        Some(RoomEditFailure::NotAPicture)
+    );
+    assert!(!panel(&core).saving);
+    assert!(port.take_requests().is_empty() && port2.take_requests().is_empty());
+}
+
+#[test]
+fn a_failed_save_stops_says_so_and_can_be_tried_again() {
+    let (core, session, client, port) = opened(true);
+    client.fail_next(Operation::EditRoom, "no");
+    let edits = vec![name("Games"), topic("")];
+    let save = core.edit_room(&session, edits.clone()).expect("it is sent");
+    assert!(!block_on(save));
+    assert_eq!(panel(&core).save_failure, Some(RoomEditFailure::Failed));
+    assert_eq!(
+        port.take_requests(),
+        ["edit_room"],
+        "it went on after failing"
+    );
+
+    assert!(block_on(
+        core.edit_room(&session, edits).expect("it is sent")
+    ));
+    assert_eq!(panel(&core).save_failure, None);
+    assert!(block_on(core.follow_room_info().expect("it is followed")));
+    assert_eq!(panel(&core).topic, None);
+}
+
+#[test]
+fn nothing_is_saved_without_an_open_panel() {
+    let (core, session, _, _) = opened(true);
+    core.close_room_info();
+    assert!(core.edit_room(&session, vec![name("Mine")]).is_none());
+}
