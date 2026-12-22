@@ -8,6 +8,7 @@ mod support;
 use photon_api::RoomId;
 use photon_api::leave::LeaveApi;
 use photon_api::members::MembersApi;
+use photon_api::room_info::RoomInfoApi;
 use photon_api::rooms::{RoomOpenState, RoomsApi, RoomsFailure};
 use photon_api::session::{Session, SessionApi, SignedIn};
 use photon_api::timeline::TimelineApi;
@@ -64,6 +65,20 @@ fn leaving_the_open_room_closes_its_timeline_and_member_list_before_sync_says_so
 
     core.poll_room_list(&session);
     assert_eq!(rows(&core), [(PLANS.to_owned(), 0)]);
+}
+
+#[test]
+fn leaving_a_room_closes_its_panel_and_no_other() {
+    let (core, session, _) = in_games();
+    let read = core.open_room_info(&session, RoomId::new(GAMES));
+    block_on(read.expect("the details are read"));
+    checked(&core, &session, PLANS);
+    block_on(core.confirm_leave(&session).expect("it leaves")).expect("left");
+    assert!(core.room_info().snapshot().is_some(), "another room's went");
+
+    checked(&core, &session, GAMES);
+    block_on(core.confirm_leave(&session).expect("it leaves")).expect("left");
+    assert!(core.room_info().snapshot().is_none(), "the panel stayed");
 }
 
 #[test]

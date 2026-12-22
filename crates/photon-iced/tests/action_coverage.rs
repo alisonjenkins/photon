@@ -186,7 +186,7 @@ impl GuiHarness for Iced {
                 let shell = self.shell()?;
                 support::send(shell, Message::CoreChanged);
                 support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
-                support::send(shell, Message::OpenMembers);
+                support::click(shell, "Room info");
             }
             return Ok(());
         }
@@ -198,6 +198,11 @@ impl GuiHarness for Iced {
         }
         if action == UserAction::FindPeople {
             return self.signed_in_shell();
+        }
+        if action == UserAction::ToggleRoomInfo {
+            self.signed_in_shell()?;
+            support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
+            return Ok(());
         }
         if action == UserAction::JoinRoom {
             self.signed_in_shell()?;
@@ -243,6 +248,7 @@ impl GuiHarness for Iced {
                 support::send(self.shell()?, typed);
             }
             UserAction::JoinRoom => self.click("Join anyway")?,
+            UserAction::ToggleRoomInfo => self.click("Room info")?,
             // Named one by one: a new action does not build here until the harness drives it.
             UserAction::CancelSignIn
             | UserAction::SignOut
@@ -324,6 +330,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "DeleteUnsent",
         "AnswerCall",
         "DeclineCall",
+        "ToggleRoomInfo",
     ];
     assert_eq!(covered, expected);
     for (action, why) in coverage.declined() {

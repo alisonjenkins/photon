@@ -48,6 +48,7 @@ use crate::near_rows::Row;
 use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::room_info::RoomInfoMsg;
 use crate::shell::Message;
 use crate::unsent;
 
@@ -571,11 +572,19 @@ impl TimelineArea {
         }
         let mut lines = Column::<Element<'_, Message>>::new()
             .push(
-                focusable_button(
-                    text("Members").size(look::size::SMALL),
-                    Message::OpenMembers,
-                )
-                .style(look::ghost)
+                row![
+                    focusable_button(
+                        text("Room info").size(look::size::SMALL),
+                        Message::RoomInfo(RoomInfoMsg::Toggle),
+                    )
+                    .style(look::ghost),
+                    focusable_button(
+                        text("Members").size(look::size::SMALL),
+                        Message::OpenMembers,
+                    )
+                    .style(look::ghost),
+                ]
+                .spacing(4)
                 .boxed(),
             )
             .spacing(4);

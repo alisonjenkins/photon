@@ -39,6 +39,7 @@ mod permalink;
 mod presence;
 mod profile;
 pub mod recovery;
+mod room_info;
 mod rooms;
 mod send_queue;
 mod session;
@@ -89,6 +90,7 @@ pub use profile::{
 pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
 };
+pub use room_info::{RoomDetails, RoomDetailsError, room_details};
 pub use rooms::{
     CallMember, ClientCounts, Membership, RoomKind, RoomListUpdates, RoomPowers, RoomSummary,
     ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,

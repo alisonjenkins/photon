@@ -43,6 +43,7 @@ pub mod platform;
 pub mod profile;
 pub mod rail;
 pub mod ringing;
+pub mod room_info;
 pub mod room_list;
 pub mod settings;
 pub mod share;
