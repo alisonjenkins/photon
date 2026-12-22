@@ -49,6 +49,7 @@ use crate::emoji_picker::EmojiPickerArea;
 use crate::encryption::EncryptionArea;
 use crate::encryption::Words;
 use crate::image_viewer::ViewerArea;
+use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
 use crate::leave::LeaveArea;
@@ -92,6 +93,7 @@ pub struct IcedFrontend {
     /// The emoji picker card, to react to a message with any emoji.
     pub(crate) emoji: EmojiPickerArea,
     pub(crate) encryption: EncryptionArea,
+    pub(crate) join: JoinArea,
     pub(crate) keymap: ShortcutsArea,
     pub(crate) leave: LeaveArea,
     pub(crate) members: MembersArea,
@@ -137,6 +139,7 @@ impl IcedFrontend {
             dialogs: DialogsArea::default(),
             emoji: EmojiPickerArea::default(),
             encryption: EncryptionArea::new(S::text),
+            join: JoinArea::default(),
             keymap: ShortcutsArea::default(),
             leave: LeaveArea::default(),
             members: MembersArea::default(),
@@ -319,6 +322,9 @@ impl IcedFrontend {
         if let Some(card) = self.leave.card() {
             return Some(card);
         }
+        if let Some(card) = self.join.card(&self.pictures) {
+            return Some(card);
+        }
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state(), &self.pictures);
         }
@@ -356,12 +362,13 @@ impl IcedFrontend {
     #[must_use]
     pub fn wanted_pictures(&self) -> Vec<Wanted> {
         let mut wanted = self.timeline.wanted_pictures();
+        wanted.extend(self.switcher.wanted_pictures());
         wanted.extend(self.viewer.wanted());
         wanted.extend(self.rail.wanted_pictures());
         wanted.extend(self.ringing.wanted_pictures());
         wanted.extend(self.room_list.wanted_pictures());
         wanted.extend(self.dialogs.wanted_pictures());
-        wanted.extend(self.switcher.wanted_pictures());
+        wanted.extend(self.join.wanted_picture());
         wanted.extend(
             self.call_avatars()
                 .map(|(_, key)| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar)),
@@ -658,6 +665,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::LeaveRoom => control("leave.confirm"),
         // The field of the start-chat card, which lists who it finds.
         UserAction::FindPeople => control("start_chat.person"),
+        // Join room under the room list, or a link to a room this account is not in.
+        UserAction::JoinRoom => control("room_list.join_room"),
         UserAction::StartDm => control("room_list.start_chat"),
         UserAction::AcceptInvite => control("invite.accept"),
         UserAction::DeclineInvite => control("invite.decline"),
