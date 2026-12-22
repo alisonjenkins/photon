@@ -114,7 +114,10 @@ impl Segmenter for TractSegmenter {
 /// How bright, out of 255, the brighter parts of what the model sees should be. It learned
 /// from well-lit pictures: in a dim room it doubts the person's outline, takes furniture for
 /// part of them, and misses anyone further back.
-const WELL_LIT: f32 = 204.0;
+///
+/// Two thirds of full, because a picture lit about as well as that is best left alone: more
+/// brightening changes the masks of good pictures for the worse.
+const WELL_LIT: f32 = 166.0;
 
 /// The share of the picture that may be brighter than [`WELL_LIT`], so that a lit window or
 /// screen does not make a dim room count as bright.
@@ -297,14 +300,14 @@ mod tests {
         };
         assert!((grid(0, 230.0) - 1.0).abs() < 1e-6, "already bright");
         assert!(
-            (grid(0, 102.0) - 2.0).abs() < 1e-6,
+            (grid(0, 83.0) - 2.0).abs() < 1e-6,
             "half as bright as it should be"
         );
         assert!(
-            (grid(8, 102.0) - 2.0).abs() < 1e-6,
+            (grid(8, 83.0) - 2.0).abs() < 1e-6,
             "a lit window does not count"
         );
-        assert!((grid(20, 102.0) - 1.0).abs() < 1e-6, "a lit fifth does");
+        assert!((grid(20, 83.0) - 1.0).abs() < 1e-6, "a lit fifth does");
         assert!(
             (grid(0, 0.0) - 6.0).abs() < 1e-6,
             "black stays within the limit"
