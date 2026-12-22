@@ -118,8 +118,10 @@ impl DeviceCheckArea {
             picture(check, frames, say),
             switches(check, say),
             microphone_line(check, say),
-            scrollable(devices).height(iced::Shrink),
+            // Before the devices: a column gives each item what those above it left, and a
+            // long list leaves nothing.
             answers(&check.room),
+            scrollable(devices).height(iced::Shrink),
         ]
         .spacing(12)
         .width(CARD_WIDTH);

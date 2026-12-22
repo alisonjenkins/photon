@@ -8,7 +8,8 @@ use iced::Widget as _;
 use std::sync::Arc;
 
 use iced::Element;
-use iced::widget::{column, text};
+use iced::Fill;
+use iced::widget::{column, scrollable, text};
 use photon_api::calls::{CallDevice, CallVm, DeviceKind};
 
 use crate::focusable_button::focusable_button;
@@ -48,8 +49,7 @@ impl DevicePickerArea {
         }
         let devices = &call.devices;
         let choose = |kind, id| Message::DevicePicker(DevicePickerMsg::Choose(kind, id));
-        let mut card = column![
-            text("Devices").size(22),
+        let mut listed = column![
             section(
                 "Microphone",
                 DeviceKind::Microphone,
@@ -64,9 +64,11 @@ impl DevicePickerArea {
                 devices.camera.as_deref(),
                 choose,
             ),
-        ];
+        ]
+        .spacing(12)
+        .width(Fill);
         if !devices.speakers.is_empty() {
-            card = card.push(section(
+            listed = listed.push(section(
                 "Speaker",
                 DeviceKind::Speaker,
                 &devices.speakers,
@@ -74,17 +76,18 @@ impl DevicePickerArea {
                 choose,
             ));
         }
-        let card = card
-            .push(
-                focusable_button(
-                    text("Close devices"),
-                    Message::DevicePicker(DevicePickerMsg::Close),
-                )
-                .boxed(),
-            )
-            .spacing(12)
-            .padding(16)
-            .width(360);
+        let card = column![
+            text("Devices").size(22),
+            // Before the devices: a long list would leave it no room.
+            focusable_button(
+                text("Close devices"),
+                Message::DevicePicker(DevicePickerMsg::Close),
+            ),
+            scrollable(listed).height(iced::Shrink),
+        ]
+        .spacing(12)
+        .padding(16)
+        .width(360);
         Some(card.boxed())
     }
 }

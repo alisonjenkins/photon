@@ -8,18 +8,65 @@ use photon_core::device_check::CheckDevices;
 use photon_core::{FakeCallCommand, FakePort};
 use photon_iced::cards::CardsMsg;
 use photon_iced::shell::{Message, Shell};
+use photon_platform::capture::{AudioFrameSink, CaptureHandle};
+use photon_platform::devices::{AudioDeviceError, AudioDevices, AudioDevicesCaps, AudioPlayback};
 use photon_platform::fake::{FakeAudioDevices, FakeCallEncoders, FakeCamera};
-use support::{click, client, room, send, shell_with_port, shows};
+use photon_platform::BoxFuture;
+use photon_types::{MediaDevice, MediaDeviceKind};
+use support::{click, client, room, send, settle_shows, shell_with_port, shows};
 
 const GENERAL: &str = "!general:example.org";
 const TITLE: &str = "Check your camera and microphone";
 
+/// As many microphones as `ALSA` lists on a PC with a few sound cards.
+struct ManyMicrophones(FakeAudioDevices);
+
+impl AudioDevices for ManyMicrophones {
+    fn capabilities(&self) -> AudioDevicesCaps {
+        self.0.capabilities()
+    }
+
+    fn list_inputs(&self) -> BoxFuture<'_, Result<Vec<MediaDevice>, AudioDeviceError>> {
+        let microphones = (0..40)
+            .map(|i| MediaDevice {
+                id: format!("mic-{i}"),
+                label: format!("Microphone {i}"),
+                kind: MediaDeviceKind::AudioInput,
+            })
+            .collect();
+        Box::pin(std::future::ready(Ok(microphones)))
+    }
+
+    fn list_outputs(&self) -> BoxFuture<'_, Result<Vec<MediaDevice>, AudioDeviceError>> {
+        self.0.list_outputs()
+    }
+
+    fn start_capture(
+        &self,
+        device_id: Option<String>,
+        sink: AudioFrameSink,
+    ) -> BoxFuture<'_, Result<CaptureHandle, AudioDeviceError>> {
+        self.0.start_capture(device_id, sink)
+    }
+
+    fn start_playback(
+        &self,
+        device_id: Option<String>,
+    ) -> BoxFuture<'_, Result<AudioPlayback, AudioDeviceError>> {
+        self.0.start_playback(device_id)
+    }
+}
+
 /// "Join call" was pressed in a room, with devices to check.
 fn asked_to_join() -> (Shell<photon_core::FakeCore>, FakePort) {
+    asked_to_join_with(Arc::new(FakeAudioDevices::default()))
+}
+
+fn asked_to_join_with(audio: Arc<dyn AudioDevices>) -> (Shell<photon_core::FakeCore>, FakePort) {
     let (mut shell, port) =
         shell_with_port(client().with_room(room(GENERAL, "General"), Vec::new()));
     shell.core().device_checks().use_devices(CheckDevices {
-        audio: Arc::new(FakeAudioDevices::default()),
+        audio,
         camera: Arc::new(FakeCamera::default()),
         encoders: Arc::new(FakeCallEncoders::new()),
     });
@@ -82,4 +129,14 @@ fn the_check_can_be_skipped_for_good() {
     send(&mut shell, Message::CoreChanged);
     click(&mut shell, "Join call");
     assert!(!shows(&shell, TITLE));
+}
+
+#[test]
+fn a_long_list_of_devices_leaves_the_answers_on_the_card() {
+    let (mut shell, port) =
+        asked_to_join_with(Arc::new(ManyMicrophones(FakeAudioDevices::default())));
+    settle_shows(&mut shell, "Microphone 39");
+    click(&mut shell, "Join now");
+    send(&mut shell, Message::CoreChanged);
+    assert!(joined(&port));
 }
