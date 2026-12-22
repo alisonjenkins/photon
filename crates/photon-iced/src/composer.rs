@@ -351,6 +351,20 @@ impl ComposerArea {
         self.load(&text, pick.start.saturating_add(pick.text.len()));
     }
 
+    /// Put `with` over bytes `start..end` of the text, with the caret after it, and return the
+    /// edits that bring the draft to the new text. A range that does not fit changes nothing.
+    pub fn replace(&mut self, start: usize, end: usize, with: &str) -> Vec<DraftEdit> {
+        let before = self.editor.text();
+        if before.get(start..end).is_none() {
+            tracing::warn!("a replacement does not fit the composer's text; not made");
+            return Vec::new();
+        }
+        let mut after = before.clone();
+        after.replace_range(start..end, with);
+        self.load(&after, start.saturating_add(with.len()));
+        diff(&before, &after)
+    }
+
     /// A send started.
     pub const fn sending(&mut self) {
         self.sending = true;
