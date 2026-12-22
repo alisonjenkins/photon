@@ -188,10 +188,11 @@ opt-level = 3
 [profile.dev.package."*"]
 opt-level = 3
 
-# Fixes str0m and bevy_winit have not released yet; vendor/README.md says what each is and when to drop it.
+# Fixes str0m, bevy_winit and ruma-html have not released yet; vendor/README.md says what each is and when to drop it.
 [patch.crates-io]
 str0m = { path = "vendor/str0m" }
 bevy_winit = { path = "vendor/bevy_winit" }
+ruma-html = { path = "vendor/ruma-html" }
 
 # iced is a git dependency (crates/photon-iced/Cargo.toml), so its patch names the git source.
 [patch."https://github.com/iced-rs/iced"]
