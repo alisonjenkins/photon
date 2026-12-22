@@ -304,7 +304,10 @@ impl IcedFrontend {
         if let Some(card) = self.sign_out.card() {
             return Some(card);
         }
-        if let Some(card) = self.switcher.card() {
+        if let Some(card) = self
+            .switcher
+            .card(&self.room_list.state().start_dm, &self.pictures)
+        {
             return Some(card);
         }
         if let Some(card) = self
@@ -359,6 +362,7 @@ impl IcedFrontend {
     #[must_use]
     pub fn wanted_pictures(&self) -> Vec<Wanted> {
         let mut wanted = self.timeline.wanted_pictures();
+        wanted.extend(self.switcher.wanted_pictures());
         wanted.extend(self.viewer.wanted());
         wanted.extend(self.rail.wanted_pictures());
         wanted.extend(self.ringing.wanted_pictures());

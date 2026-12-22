@@ -93,6 +93,18 @@ fn avatar_bytes(colour: [u8; 3]) -> Vec<u8> {
     bytes
 }
 
+/// People this account has no chat with yet, for the people search to find.
+fn directory() -> Vec<photon_client::FoundUser> {
+    [("Grace", Some(AVATARS[2].0)), ("Graham", None), ("Linus", None)]
+        .into_iter()
+        .map(|(name, avatar)| photon_client::FoundUser {
+            user_id: format!("@{}:example.org", name.to_lowercase()),
+            display_name: Some(name.to_owned()),
+            avatar: avatar.map(ToOwned::to_owned),
+        })
+        .collect()
+}
+
 /// The space the preview opens on: it holds the first three rooms.
 const SPACE: &str = "!photon:example.org";
 
@@ -286,6 +298,7 @@ fn client() -> FakeClient {
     });
     client
         .with_account(USER, PASSWORD)
+        .with_directory(directory())
         .with_room(room("!general:example.org", "General", 0), conversation())
         .with_members("!general:example.org", general_members())
         .with_profile("@ada:example.org", ada_profile())
