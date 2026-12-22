@@ -47,19 +47,22 @@ impl DevicePickerArea {
             return None;
         }
         let devices = &call.devices;
+        let choose = |kind, id| Message::DevicePicker(DevicePickerMsg::Choose(kind, id));
         let mut card = column![
             text("Devices").size(22),
             section(
                 "Microphone",
                 DeviceKind::Microphone,
                 &devices.microphones,
-                devices.microphone.as_deref()
+                devices.microphone.as_deref(),
+                choose,
             ),
             section(
                 "Camera",
                 DeviceKind::Camera,
                 &devices.cameras,
-                devices.camera.as_deref()
+                devices.camera.as_deref(),
+                choose,
             ),
         ];
         if !devices.speakers.is_empty() {
@@ -68,6 +71,7 @@ impl DevicePickerArea {
                 DeviceKind::Speaker,
                 &devices.speakers,
                 devices.speaker.as_deref(),
+                choose,
             ));
         }
         let card = card
@@ -85,20 +89,20 @@ impl DevicePickerArea {
     }
 }
 
-/// One kind's rows: the system default, then each listed device.
-fn section<'a>(
+/// One kind's rows: the system default, then each listed device. Pressing one sends `choose`.
+pub(crate) fn section<'a>(
     title: &'a str,
     kind: DeviceKind,
     listed: &'a [CallDevice],
     current: Option<&str>,
+    choose: impl Fn(DeviceKind, Option<Arc<str>>) -> Message,
 ) -> Element<'a, Message> {
-    let default = row_for("System default", kind, None, current.is_none());
+    let default = row_for("System default", choose(kind, None), current.is_none());
     let rows = listed.iter().fold(column![default], |rows, device| {
         let chosen = current == Some(&*device.id);
         rows.push(row_for(
             &device.label,
-            kind,
-            Some(Arc::clone(&device.id)),
+            choose(kind, Some(Arc::clone(&device.id))),
             chosen,
         ))
     });
@@ -107,20 +111,11 @@ fn section<'a>(
         .boxed()
 }
 
-fn row_for<'a>(
-    label: &str,
-    kind: DeviceKind,
-    id: Option<Arc<str>>,
-    chosen: bool,
-) -> Element<'a, Message> {
+fn row_for<'a>(label: &str, choose: Message, chosen: bool) -> Element<'a, Message> {
     let line = if chosen {
         format!("✓ {label}")
     } else {
         label.to_owned()
     };
-    focusable_button(
-        text(line),
-        Message::DevicePicker(DevicePickerMsg::Choose(kind, id)),
-    )
-    .boxed()
+    focusable_button(text(line), choose).boxed()
 }

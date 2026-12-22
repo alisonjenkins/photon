@@ -60,6 +60,7 @@ use crate::cards::CardsMsg;
 use crate::composer;
 use crate::composer::ComposerMsg;
 use crate::composer::Editing;
+use crate::device_check::DeviceCheckMsg;
 use crate::device_picker::DevicePickerMsg;
 use crate::diagnostics::Diagnostics;
 use crate::dialogs::DialogMsg;
@@ -101,6 +102,7 @@ use photon_native::links::OpenExternal;
 
 mod attach;
 mod camera_effects;
+mod device_check;
 mod diagnostics;
 mod emoji_picker;
 mod fullscreen;
@@ -170,6 +172,8 @@ pub enum Message {
     CoreChanged,
     /// Decline the call that rings in a room.
     DeclineCall(RoomId),
+    /// Something on the device check before a call.
+    DeviceCheck(DeviceCheckMsg),
     /// Something on the device picker.
     DevicePicker(DevicePickerMsg),
     /// Something in the create-room or start-chat dialog.
@@ -589,6 +593,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Composer(message) => self.compose(message),
             Message::CoreChanged => self.core_changed(),
             Message::DeclineCall(room) => self.decline_call(&room),
+            Message::DeviceCheck(message) => self.device_check(message),
             Message::DevicePicker(message) => self.device_picker(message),
             Message::Dialog(message) => self.dialog(message),
             Message::DialogDone(result) => self.dialog_done(result),
@@ -950,21 +955,38 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.device_picker_area().set_open(true);
     }
 
-    /// Join the call of the room on screen, if nobody is signed out and no call is held.
+    /// Join the call of the room on screen, if nobody is signed out and no call is held. The
+    /// devices are checked first, unless the user skips that.
     fn join_call(&mut self) -> Task<Message> {
-        let (Held::SignedIn(session), Some(room)) = (&self.session, self.gui.open_room_id()) else {
+        let (Held::SignedIn(_), Some(room)) = (&self.session, self.gui.open_room_id()) else {
             tracing::debug!("join ignored: nobody is signed in or no room is open");
             return Task::none();
         };
         let room = room.clone();
+        if self.idle.is_some() && self.core.open_device_check(&room) {
+            tracing::info!(%room, "checking the devices before joining the call");
+            self.refresh();
+            return Task::none();
+        }
+        self.join_call_in(room)
+    }
+
+    /// Join the call of `room` with the devices as they are.
+    fn join_call_in(&mut self, room: RoomId) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("join ignored: nobody is signed in");
+            return Task::none();
+        };
         let Some(call) = self.idle.take() else {
             tracing::debug!(%room, "join ignored: a call is held or busy");
             return Task::none();
         };
         tracing::info!(%room, "joining the call");
-        Task::perform(self.core.join(session, call, room), |result| {
+        let joined = Task::perform(self.core.join(session, call, room), |result| {
             Message::CallJoined(Handoff::new(result))
-        })
+        });
+        self.refresh();
+        joined
     }
 
     fn leave_call(&mut self) -> Task<Message> {
@@ -1020,6 +1042,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.sign_out(SignOutMsg::Keep);
         } else if self.gui.switcher.is_open() {
             self.gui.switcher.close();
+        } else if self.gui.device_check.is_open() {
+            return self.device_check(DeviceCheckMsg::Cancel);
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.leave.is_open() {

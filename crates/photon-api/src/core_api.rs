@@ -7,6 +7,7 @@
 
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
+use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
 use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
@@ -69,6 +70,7 @@ pub trait PhotonCore:
     + LinksApi
     + EmojiApi
     + SyncApi
+    + DeviceCheckApi
     + RingingApi
 {
 }
@@ -99,6 +101,7 @@ impl<T> PhotonCore for T where
         + LinksApi
         + EmojiApi
         + SyncApi
+        + DeviceCheckApi
         + RingingApi
 {
 }
