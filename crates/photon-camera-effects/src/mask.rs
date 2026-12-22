@@ -49,6 +49,56 @@ impl Mask {
         Self::new(width, height, vec![alpha; pixels])
     }
 
+    /// This mask with only the largest patch that is a person, and any at least a third as
+    /// large: someone beside the person at the camera stays, someone well behind does not.
+    /// Patches that touch count as one.
+    pub(crate) fn nearest(mut self) -> Self {
+        const UNSEEN: usize = 0;
+        // Which patch each pixel is in, counted from 1, and how much of a person each holds.
+        let mut patch_of = vec![UNSEEN; self.alpha.len()];
+        let mut sizes: Vec<u32> = Vec::new();
+        let mut waiting = Vec::new();
+        for start in 0..self.alpha.len() {
+            let patch = sizes.len().saturating_add(1);
+            let mut size = 0u32;
+            waiting.push(start);
+            while let Some(at) = waiting.pop() {
+                let (Some(&alpha), Some(seen)) = (self.alpha.get(at), patch_of.get_mut(at)) else {
+                    continue;
+                };
+                if alpha == 0 || *seen != UNSEEN {
+                    continue;
+                }
+                *seen = patch;
+                size = size.saturating_add(u32::from(alpha));
+                waiting.extend(self.beside(at));
+            }
+            if size > 0 {
+                sizes.push(size);
+            }
+        }
+        let least = sizes.iter().max().copied().unwrap_or(0) / 3;
+        for (alpha, &patch) in self.alpha.iter_mut().zip(&patch_of) {
+            let size = patch.checked_sub(1).and_then(|patch| sizes.get(patch));
+            if size.is_some_and(|&size| size < least) {
+                *alpha = 0;
+            }
+        }
+        self
+    }
+
+    /// The pixels left, right, above and below pixel `at`; one below the last row is past
+    /// the end.
+    fn beside(&self, at: usize) -> impl Iterator<Item = usize> + use<> {
+        let across = at.checked_rem(self.width).unwrap_or(0);
+        let left = (across > 0).then(|| at.saturating_sub(1));
+        let right = at.saturating_add(1);
+        let right = (across.saturating_add(1) < self.width).then_some(right);
+        let above = at.checked_sub(self.width);
+        let below = Some(at.saturating_add(self.width));
+        [left, right, above, below].into_iter().flatten()
+    }
+
     #[must_use]
     pub const fn width(&self) -> usize {
         self.width
@@ -69,6 +119,52 @@ impl Mask {
 #[cfg(test)]
 mod tests {
     use super::Mask;
+
+    /// Each row a string: `#` is a person, `+` half a person, `.` the room.
+    fn drawn(rows: &[&str]) -> Mask {
+        let alpha: Vec<u8> = rows
+            .iter()
+            .flat_map(|row| row.bytes())
+            .map(|mark| match mark {
+                b'#' => 255,
+                b'+' => 128,
+                _ => 0,
+            })
+            .collect();
+        let width = rows.first().map_or(0, |row| row.len());
+        Mask::from_parts(width, rows.len(), alpha).expect("valid mask")
+    }
+
+    #[test]
+    fn someone_well_behind_goes_and_someone_beside_stays() {
+        let found = drawn(&[
+            "#....####....", //
+            ".....####..##",
+            "+....####..##",
+            ".....####..##",
+        ]);
+        let kept = drawn(&[
+            ".....####....", //
+            ".....####..##",
+            ".....####..##",
+            ".....####..##",
+        ]);
+        assert_eq!(found.nearest(), kept);
+    }
+
+    /// A patch does not run on from the end of one row into the start of the next.
+    #[test]
+    fn patches_do_not_wrap_round_the_sides() {
+        let found = drawn(&["......#", "###....", "###...."]);
+        assert_eq!(found.nearest(), drawn(&[".......", "###....", "###...."]));
+    }
+
+    #[test]
+    fn an_empty_mask_stays_empty_and_a_full_one_full() {
+        for mask in [drawn(&["...", "..."]), drawn(&["###", "###"])] {
+            assert_eq!(mask.clone().nearest(), mask);
+        }
+    }
 
     #[test]
     fn a_mask_must_hold_one_byte_per_pixel() {

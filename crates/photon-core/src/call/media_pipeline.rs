@@ -2187,6 +2187,7 @@ mod tests {
         fn effect(
             &self,
             _backdrop: &photon_platform::camera_effect::Backdrop,
+            _in_front: photon_platform::camera_effect::InFront,
         ) -> Result<
             Box<dyn photon_platform::camera_effect::FrameEffect>,
             photon_platform::camera_effect::EffectError,

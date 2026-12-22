@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use photon_api::camera_effects::{BlurStrength, CameraEffect, Rgb};
 use photon_platform::camera_effect::{
-    Backdrop, CameraEffectBackends, FrameEffect, NoCameraEffects,
+    Backdrop, CameraEffectBackends, FrameEffect, InFront, NoCameraEffects,
 };
 use photon_types::I420Frame;
 
@@ -23,6 +23,7 @@ type Backends = Arc<dyn CameraEffectBackends + Send + Sync>;
 
 struct Control {
     backdrop: Option<Backdrop>,
+    in_front: InFront,
     backends: Backends,
 }
 
@@ -47,6 +48,7 @@ impl Default for CameraEffectControl {
         Self {
             state: Mutex::new(Control {
                 backdrop: None,
+                in_front: InFront::default(),
                 backends: Arc::new(NoCameraEffects),
             }),
             version: AtomicU64::new(0),
@@ -65,6 +67,17 @@ impl CameraEffectControl {
             changed
         };
         if changed {
+            self.version.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// Put the backdrop behind `in_front` from the next picture.
+    pub fn set_in_front(&self, in_front: InFront) {
+        let before = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            std::mem::replace(&mut state.in_front, in_front)
+        };
+        if before != in_front {
             self.version.fetch_add(1, Ordering::Release);
         }
     }
@@ -88,13 +101,23 @@ impl CameraEffectControl {
             .clone()
     }
 
+    /// Who the backdrop goes behind now.
+    #[must_use]
+    pub fn in_front(&self) -> InFront {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .in_front
+    }
+
     fn version(&self) -> u64 {
         self.version.load(Ordering::Acquire)
     }
 
-    fn snapshot(&self) -> (Option<Backdrop>, Backends) {
+    fn snapshot(&self) -> (Option<Backdrop>, InFront, Backends) {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        (state.backdrop.clone(), Arc::clone(&state.backends))
+        let backends = Arc::clone(&state.backends);
+        (state.backdrop.clone(), state.in_front, backends)
     }
 }
 
@@ -155,18 +178,19 @@ impl CameraEffectRunner {
         let version = self.control.version();
         if self.seen != Some(version) {
             self.seen = Some(version);
-            let (backdrop, backends) = self.control.snapshot();
-            self.effect = backdrop.and_then(|backdrop| match backends.effect(&backdrop) {
-                Ok(effect) => Some(effect),
-                Err(error) => {
-                    tracing::warn!(
-                        error = %error_chain(&error),
-                        ?backdrop,
-                        "camera.effect unavailable; the camera is sent as it is"
-                    );
-                    None
-                }
-            });
+            let (backdrop, in_front, backends) = self.control.snapshot();
+            self.effect =
+                backdrop.and_then(|backdrop| match backends.effect(&backdrop, in_front) {
+                    Ok(effect) => Some(effect),
+                    Err(error) => {
+                        tracing::warn!(
+                            error = %error_chain(&error),
+                            ?backdrop,
+                            "camera.effect unavailable; the camera is sent as it is"
+                        );
+                        None
+                    }
+                });
         }
         self.effect.is_some()
     }
@@ -211,7 +235,7 @@ mod tests {
 
     use photon_api::camera_effects::{BackgroundId, BlurStrength, CameraEffect, Rgb};
     use photon_platform::camera_effect::{
-        Backdrop, CameraEffectBackends, EffectError, FrameEffect,
+        Backdrop, CameraEffectBackends, EffectError, FrameEffect, InFront,
     };
     use photon_types::I420Frame;
 
@@ -244,9 +268,14 @@ mod tests {
     }
 
     impl CameraEffectBackends for Painter {
-        fn effect(&self, backdrop: &Backdrop) -> Result<Box<dyn FrameEffect>, EffectError> {
+        fn effect(
+            &self,
+            backdrop: &Backdrop,
+            in_front: InFront,
+        ) -> Result<Box<dyn FrameEffect>, EffectError> {
             self.made.fetch_add(1, Ordering::Relaxed);
             let value = match backdrop {
+                Backdrop::Blur { .. } if in_front == InFront::Everyone => 77,
                 Backdrop::Blur { strong } => u8::from(*strong) + 1,
                 Backdrop::Colour { red, .. } => *red,
                 Backdrop::Picture(_) => 99,
@@ -353,6 +382,24 @@ mod tests {
         assert_eq!(luma(&picture), 2);
         control.set(None);
         assert!(!runner.refresh());
+    }
+
+    #[test]
+    fn who_is_in_front_is_followed_and_setting_the_same_changes_nothing() {
+        let (control, made) = painted(None);
+        control.set(Some(Backdrop::Blur { strong: false }));
+        let mut runner = CameraEffectRunner::new(Arc::clone(&control));
+        let mut shown = |in_front| {
+            control.set_in_front(in_front);
+            assert!(runner.refresh());
+            let mut picture = frame();
+            runner.apply(&mut picture, Instant::now());
+            luma(&picture)
+        };
+        assert_eq!(shown(InFront::Nearest), 1);
+        assert_eq!(shown(InFront::Everyone), 77);
+        assert_eq!(shown(InFront::Everyone), 77);
+        assert_eq!(made.load(Ordering::Relaxed), 2);
     }
 
     #[test]

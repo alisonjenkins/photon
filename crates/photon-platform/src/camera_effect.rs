@@ -48,6 +48,16 @@ impl PartialEq for Backdrop {
 
 impl Eq for Backdrop {}
 
+/// Who the backdrop goes behind.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum InFront {
+    /// The person at the camera, and anyone about as large in the picture beside them.
+    #[default]
+    Nearest,
+    /// Everyone the camera sees.
+    Everyone,
+}
+
 /// Why an effect could not be made or could not process a picture.
 #[derive(Debug, thiserror::Error)]
 pub enum EffectError {
@@ -76,7 +86,11 @@ pub trait FrameEffect: MaybeSend {
 pub trait CameraEffectBackends: MaybeSend + MaybeSync {
     /// # Errors
     /// [`EffectError`] when the effect cannot be made, such as a model that will not load.
-    fn effect(&self, backdrop: &Backdrop) -> Result<Box<dyn FrameEffect>, EffectError>;
+    fn effect(
+        &self,
+        backdrop: &Backdrop,
+        in_front: InFront,
+    ) -> Result<Box<dyn FrameEffect>, EffectError>;
 }
 
 /// A build with no background effects: every effect answers [`EffectError::NotBuilt`].
@@ -84,7 +98,11 @@ pub trait CameraEffectBackends: MaybeSend + MaybeSync {
 pub struct NoCameraEffects;
 
 impl CameraEffectBackends for NoCameraEffects {
-    fn effect(&self, _backdrop: &Backdrop) -> Result<Box<dyn FrameEffect>, EffectError> {
+    fn effect(
+        &self,
+        _backdrop: &Backdrop,
+        _in_front: InFront,
+    ) -> Result<Box<dyn FrameEffect>, EffectError> {
         Err(EffectError::NotBuilt)
     }
 }
