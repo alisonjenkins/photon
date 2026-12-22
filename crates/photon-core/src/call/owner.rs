@@ -21,7 +21,6 @@
 //! Decided overnight, review: a reconnect attempt runs inside one call of the loop, so a leave
 //! pressed during an attempt takes effect when the attempt ends (the connect has its own timeout).
 
-use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -107,7 +106,7 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
     T: ToDevicePort + MaybeSend,
 {
     let keep_alive = std::mem::replace(&mut parts.keep_alive, Box::pin(std::future::pending()));
-    let call = pin!(drive_call(parts, room_id, requests, status));
+    let call = Box::pin(drive_call(parts, room_id, requests, status));
     if let Either::Right(((), call)) = select(call, keep_alive).await {
         call.await;
     }
