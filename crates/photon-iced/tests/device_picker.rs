@@ -1,5 +1,7 @@
 //! The device picker over the fake call task: no network, no sound device, no camera.
 
+#![allow(clippy::expect_used)]
+
 mod support;
 
 use std::sync::{Arc, Mutex};
