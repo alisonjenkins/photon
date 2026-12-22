@@ -24,7 +24,7 @@ pub enum SuggestionKey {
 /// What `key` does to an open list. A key held with a modifier, and any other key, stays the
 /// composer's: Shift+Enter still breaks the line and Shift+Tab still moves the focus back.
 #[must_use]
-pub fn suggestion_key(key: &Key, modifiers: Modifiers) -> Option<SuggestionKey> {
+pub const fn suggestion_key(key: &Key, modifiers: Modifiers) -> Option<SuggestionKey> {
     if !modifiers.is_empty() {
         return None;
     }

@@ -108,6 +108,8 @@ pub fn preview(body: &str) -> Arc<str> {
 }
 
 /// What the composer's keys depend on besides the key.
+// Each is a separate fact about the composer, and any mix of them can hold at once.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct KeyState {
     /// A sent message is being edited, so Escape drops the edit.
