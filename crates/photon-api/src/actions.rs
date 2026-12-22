@@ -122,6 +122,12 @@ user_actions! {
     OpenLink,
     /// Load older history.
     LoadOlder,
+    /// Go to a message, such as the one a reply answers.
+    ShowMessage,
+    /// Load the messages after the ones shown around an older message.
+    LoadNewer,
+    /// Go back from an older message to the newest ones.
+    ShowLatest,
     // Calls and sharing.
     /// Join the open room's call, go back to it, or leave it.
     JoinOrLeaveCall,

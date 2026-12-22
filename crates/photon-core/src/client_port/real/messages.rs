@@ -13,9 +13,13 @@ impl MessagesPort for RealPort {
         let mut live = self.inner.live();
         let open = live.as_mut()?.timeline.as_mut()?;
         let diffs = open.handle.updates.try_next()?;
-        let room_id = open.room_id.clone();
+        let (room_id, around) = (open.room_id.clone(), open.around.clone());
         drop(live);
-        Some(TimelineUpdate { room_id, diffs })
+        Some(TimelineUpdate {
+            room_id,
+            around,
+            diffs,
+        })
     }
 
     fn send_text(

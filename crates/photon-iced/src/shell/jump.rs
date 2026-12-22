@@ -1,0 +1,123 @@
+//! Going to one message and back: from a reply's quote, a link to a message or a search hit,
+//! and scrolling its row into view.
+
+use iced::Task;
+use iced::advanced::widget::operate;
+use iced::advanced::widget::operation::Animation;
+use iced::widget::operation::scrollable;
+use iced::widget::operation::scrollable::AbsoluteOffset;
+use photon_api::EventId;
+use photon_api::PhotonCore;
+use photon_api::RoomId;
+use photon_api::jump::JumpFailed;
+
+use super::Held;
+use super::Message;
+use super::Shell;
+use crate::jump::JumpMsg;
+use crate::timeline::marked_spot;
+use crate::timeline::scroll_id;
+
+/// What the shell says when the message to go to is not there.
+pub const MESSAGE_NOT_FOUND: &str = "That message could not be loaded.";
+
+impl<C: PhotonCore> Shell<C> {
+    pub(super) fn jump(&mut self, message: JumpMsg) -> Task<Message> {
+        match message {
+            JumpMsg::Landed => {
+                self.gui.timeline_area().landed();
+                self.place_line()
+            }
+            JumpMsg::LoadNewer => self.load_newer(),
+            JumpMsg::ShowLatest => self.show_latest(),
+            JumpMsg::ShowMessage(event) => {
+                let Some(room) = self.gui.open_room_id().cloned() else {
+                    return Task::none();
+                };
+                self.show_message(room, &event)
+            }
+            JumpMsg::Shown(result) => self.message_shown(result),
+        }
+    }
+
+    /// Show `event` of `room`, opening the room first when another is open.
+    pub(super) fn show_message(&mut self, room: RoomId, event: &EventId) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!(%room, "message ignored: nobody is signed in");
+            return Task::none();
+        };
+        self.notice = None;
+        tracing::info!(%room, %event, "going to a message");
+        let other_room = self.gui.open_room_id() != Some(&room);
+        let shown = self.core.show_message(session, room.clone(), event);
+        let shown = Task::perform(shown, |result| Message::Jump(JumpMsg::Shown(result)));
+        let follow = if other_room {
+            self.core.forget_invite_failure();
+            self.gui.emoji.close();
+            self.gui.show_open_room(room);
+            self.follow_side()
+        } else {
+            Task::none()
+        };
+        self.refresh();
+        Task::batch([shown, follow, self.land()])
+    }
+
+    fn message_shown(&mut self, result: Result<(), JumpFailed>) -> Task<Message> {
+        if result == Err(JumpFailed::NotFound) {
+            self.notice = Some(MESSAGE_NOT_FOUND);
+        }
+        self.drain();
+        self.refresh();
+        Task::batch([self.load_pictures(), self.land()])
+    }
+
+    /// Load the messages after the newest one shown, and keep that one in view.
+    fn load_newer(&mut self) -> Task<Message> {
+        let Some(loading) = self.core.load_newer() else {
+            return Task::none();
+        };
+        tracing::info!("loading newer messages");
+        self.gui.timeline_area().keep_newest();
+        self.refresh();
+        Task::future(loading).discard()
+    }
+
+    /// Go back to the room's newest messages. Nothing while they show.
+    pub(super) fn show_latest(&mut self) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        let Some(going) = self.core.show_latest(session) else {
+            return Task::none();
+        };
+        tracing::info!("going back to the newest messages");
+        self.refresh();
+        // The timeline is anchored at its foot, so this holds when the newest rows come in.
+        let foot = AbsoluteOffset {
+            x: None,
+            y: Some(0.0),
+        };
+        Task::batch([
+            Task::future(going).discard(),
+            scrollable::scroll_to(scroll_id(), foot, Animation::Instant),
+        ])
+    }
+
+    /// Scroll to the row a jump or a page of newer messages asked for, once it is drawn.
+    pub(super) fn land(&mut self) -> Task<Message> {
+        let Some(land) = self.gui.timeline_area().landing() else {
+            return Task::none();
+        };
+        operate(marked_spot(land.scroll.clone())).then(move |spot| {
+            spot.map_or_else(Task::none, |spot| {
+                let offset = AbsoluteOffset {
+                    x: None,
+                    y: Some(land.offset(&spot)),
+                };
+                scrollable::scroll_to(land.scroll.clone(), offset, Animation::Instant)
+                    .chain(Task::done(Message::Jump(JumpMsg::Landed)))
+            })
+        })
+    }
+}

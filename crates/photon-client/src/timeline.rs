@@ -13,16 +13,18 @@ use matrix_sdk::room::edit::EditedContent;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::member::Change;
+use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::room::message::{
     FormattedBody, MessageFormat, MessageType, RoomMessageEventContent,
 };
-use matrix_sdk::ruma::{EventId, RoomId, UserId};
+use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::ruma::{EventId, OwnedEventId, RoomId, UserId};
 use matrix_sdk_base::crypto::types::events::UtdCause;
 use matrix_sdk_ui::timeline::{
     AnyOtherStateEventContentChange, AttachmentConfig, AttachmentSource, EncryptedMessage,
     EventSendState, EventTimelineItem, InReplyToDetails, MembershipChange, MsgLikeKind,
-    RoomExt as _, Timeline, TimelineDetails, TimelineEventItemId, TimelineEventShieldState,
-    TimelineFocus, TimelineItemContent, TimelineItemKind, VirtualTimelineItem,
+    RoomExt as _, Timeline, TimelineDetails, TimelineEventFocusThreadMode, TimelineEventItemId,
+    TimelineEventShieldState, TimelineFocus, TimelineItemContent, TimelineItemKind, VirtualTimelineItem,
 };
 use tokio::sync::mpsc;
 
@@ -815,6 +817,29 @@ fn map_reply(details: &InReplyToDetails) -> ReplyQuote {
 /// Thread events loaded when a thread opens: enough to fill the panel.
 const THREAD_FIRST_PAGE: u16 = 50;
 
+/// Events asked for around the one a timeline opens at, half on either side: enough to fill the
+/// view above and below it.
+const CONTEXT_EVENTS: u16 = 40;
+
+/// The root of the thread `event` replies in, from its relation, which is never encrypted.
+fn thread_root_of(event: &Raw<AnySyncTimelineEvent>) -> Option<OwnedEventId> {
+    #[derive(serde::Deserialize)]
+    struct Content {
+        #[serde(rename = "m.relates_to")]
+        relates_to: Option<RelatesTo>,
+    }
+    #[derive(serde::Deserialize)]
+    struct RelatesTo {
+        rel_type: Option<String>,
+        event_id: Option<OwnedEventId>,
+    }
+    let content = event.get_field::<Content>("content").ok().flatten()?;
+    content
+        .relates_to
+        .filter(|relation| relation.rel_type.as_deref() == Some("m.thread"))?
+        .event_id
+}
+
 /// A room's live timeline, or one thread of it. Dropping it stops the background task.
 pub struct TimelineHandle {
     timeline: Arc<Timeline>,
@@ -919,6 +944,66 @@ impl TimelineHandle {
                 room_id: room_id.to_owned(),
             })?;
         Self::open_thread(&room, root_event_id, session_id).await
+    }
+
+    /// Open the timeline of the room `room_id` around `event_id`: that event with about
+    /// [`CONTEXT_EVENTS`] others. It gets no new events; [`TimelinePager::paginate_back`] and
+    /// [`TimelinePager::paginate_forward`] load the ones on either side.
+    ///
+    /// Thread replies are left out of a room's timeline, so for one of those it opens around the
+    /// thread's root, whose id is returned beside the handle.
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidRoomId`], [`TimelineError::UnknownRoom`],
+    /// [`TimelineError::InvalidEventId`], [`TimelineError::FindEvent`] when the homeserver does
+    /// not give the event, or [`TimelineError::Open`].
+    #[tracing::instrument(name = "timeline.open_at", skip_all, fields(room_id, event_id, session_id = %session_id))]
+    pub async fn open_at(
+        signed_in: &SignedIn,
+        room_id: &str,
+        event_id: &str,
+        session_id: &CorrelationId,
+    ) -> Result<(Self, Option<String>), TimelineError> {
+        let id = RoomId::parse(room_id).map_err(|source| TimelineError::InvalidRoomId {
+            room_id: room_id.to_owned(),
+            source,
+        })?;
+        let target = EventId::parse(event_id).map_err(|source| TimelineError::InvalidEventId {
+            event_id: event_id.to_owned(),
+            source,
+        })?;
+        let room = signed_in
+            .client
+            .get_room(&id)
+            .ok_or_else(|| TimelineError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            })?;
+        let event = room
+            .load_or_fetch_event(&target, None)
+            .await
+            .map_err(|source| TimelineError::FindEvent {
+                room_id: room_id.to_owned(),
+                event_id: event_id.to_owned(),
+                source: Box::new(source),
+            })?;
+        let thread_root = thread_root_of(event.raw());
+        let timeline = room
+            .timeline_builder()
+            .with_focus(TimelineFocus::Event {
+                target: thread_root.clone().unwrap_or(target),
+                num_context_events: CONTEXT_EVENTS,
+                thread_mode: TimelineEventFocusThreadMode::Automatic {
+                    hide_threaded_events: true,
+                },
+            })
+            .build()
+            .await
+            .map_err(|source| TimelineError::Open {
+                room_id: room_id.to_owned(),
+                source,
+            })?;
+        let handle = Self::subscribe(timeline, room_id.to_owned(), session_id).await;
+        Ok((handle, thread_root.map(|root| root.to_string())))
     }
 
     /// Watch who else is typing in this room.
@@ -1388,6 +1473,23 @@ impl TimelinePager {
     pub async fn paginate_back(&self, events: u16) -> Result<bool, TimelineError> {
         self.timeline
             .paginate_backwards(events)
+            .await
+            .map_err(|source| TimelineError::Paginate {
+                room_id: self.room_id.clone(),
+                source,
+            })
+    }
+
+    /// Load up to `events` newer events into a timeline opened with
+    /// [`TimelineHandle::open_at`]. Returns `true` when the newest of the room is reached, which
+    /// a live timeline always has.
+    ///
+    /// # Errors
+    /// Returns [`TimelineError::Paginate`] when the request fails.
+    #[tracing::instrument(name = "timeline.paginate_forward", skip(self), fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn paginate_forward(&self, events: u16) -> Result<bool, TimelineError> {
+        self.timeline
+            .paginate_forwards(events)
             .await
             .map_err(|source| TimelineError::Paginate {
                 room_id: self.room_id.clone(),

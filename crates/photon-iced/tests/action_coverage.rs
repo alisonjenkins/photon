@@ -37,6 +37,8 @@ const ROOM: &str = "!room:example.org";
 /// Where no room is found, which can still be asked for.
 const ELSEWHERE: &str = "#elsewhere:example.org";
 const HOMESERVER: &str = "https://example.org";
+/// What a reply shows of a message that is not loaded.
+const OLD_QUOTE: &str = "A message that is not loaded";
 
 type FakeCore = Core<FakePort>;
 
@@ -171,6 +173,30 @@ impl Iced {
         self.send(Message::CoreChanged)
     }
 
+    /// Sign in with the room open and, in it, an answer to a message from long before.
+    fn show_a_reply_to_an_old_message(&mut self) -> Result<(), String> {
+        let mut answer = support::message_from_bob("answer", "that one");
+        if let photon_client::ItemBody::Event(event) = &mut answer.body {
+            event.in_reply_to = Some(photon_client::ReplyQuote {
+                event_id: "$m0".to_owned(),
+                quoted: None,
+            });
+        }
+        drop(self.port.client().clone().with_history(
+            ROOM,
+            (0..8)
+                .map(|at| support::message_from_bob(&format!("m{at}"), "long ago"))
+                .chain([answer])
+                .collect(),
+        ));
+        self.signed_in_shell()?;
+        let shell = self.shell()?;
+        support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+        // The room starts empty, so its history shows a page at a time.
+        support::draw(shell);
+        Ok(())
+    }
+
     fn fill_form(&mut self) -> Result<(), String> {
         self.send(Message::SignIn(Field::Homeserver, HOMESERVER.to_owned()))?;
         self.send(Message::SignIn(Field::Username, USER.to_owned()))?;
@@ -218,6 +244,12 @@ impl GuiHarness for Iced {
             }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
             UserAction::RetrySend | UserAction::DeleteUnsent => self.show_an_unsent_message()?,
+            UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest => {
+                self.show_a_reply_to_an_old_message()?;
+                if action != UserAction::ShowMessage {
+                    support::click(self.shell()?, OLD_QUOTE);
+                }
+            }
             _ => {
                 let signed_out = self.signed_out.take().ok_or("already prepared")?;
                 self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
@@ -257,6 +289,11 @@ impl GuiHarness for Iced {
             }
             UserAction::BrowseRooms => self.click("Public rooms")?,
             UserAction::JoinRoom => self.click("Join anyway")?,
+            UserAction::ShowMessage => {
+                support::click(self.shell()?, OLD_QUOTE);
+            }
+            UserAction::LoadNewer => support::click(self.shell()?, photon_iced::jump::LOAD_NEWER),
+            UserAction::ShowLatest => support::click(self.shell()?, photon_iced::jump::SHOW_LATEST),
             UserAction::ToggleRoomInfo => self.click("Room info")?,
             // The homeserver is asked once the save runs.
             UserAction::EditRoom => support::click(self.shell()?, "Save"),
@@ -342,6 +379,9 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "JoinRoom",
         "RetrySend",
         "DeleteUnsent",
+        "ShowMessage",
+        "LoadNewer",
+        "ShowLatest",
         "AnswerCall",
         "DeclineCall",
         "ToggleRoomInfo",

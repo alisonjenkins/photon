@@ -14,6 +14,7 @@ use photon_core::strings;
 
 use bevy::prelude::*;
 use photon_client::{ItemBody, ItemContent, Media, TimelineItem};
+use photon_api::EventId;
 use photon_api::UserId;
 use photon_api::drafts::MentionSpan;
 use photon_api::parts::{RowActions, RowParts};
@@ -280,7 +281,7 @@ impl RowParts for Mirror<'_> {
         time.clone_into(&mut self.row.time);
     }
 
-    fn quote(&mut self, quote: &str) {
+    fn quote(&mut self, quote: &str, _quoted: Option<&EventId>) {
         self.row.quote = Some(quote.to_owned());
     }
 

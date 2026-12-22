@@ -265,9 +265,37 @@ fn blend(
         if person.iter().all(|&a| a == u8::MAX) {
             continue;
         }
-        fill.row_into(y, alpha.width, behind);
+        let behind = if let Fill::Fitted(plane) = fill {
+            // Already there to read, so nothing to copy first.
+            plane.row(y)
+        } else {
+            fill.row_into(y, alpha.width, behind);
+            &*behind
+        };
+        mix_row(row, person, behind);
+    }
+}
+
+/// Pixels looked at together for being all person or all background.
+const BLOCK: usize = 64;
+
+/// [`mix`] for each pixel of a row. Most of a row is all person, which is left alone, or all
+/// background, which is copied.
+fn mix_row(row: &mut [u8], person: &[u8], behind: &[u8]) {
+    let blocks = row.chunks_mut(BLOCK).zip(person.chunks(BLOCK));
+    for ((row, person), behind) in blocks.zip(behind.chunks(BLOCK)) {
+        let (all, any) = person
+            .iter()
+            .fold((u8::MAX, 0), |(all, any), &p| (all & p, any | p));
+        if all == u8::MAX {
+            continue;
+        }
+        if any == 0 && row.len() == behind.len() {
+            row.copy_from_slice(behind);
+            continue;
+        }
         // No branch in the loop, so the compiler vectorises it.
-        for ((pixel, &person), &behind) in row.iter_mut().zip(person).zip(&*behind) {
+        for ((pixel, &person), &behind) in row.iter_mut().zip(person).zip(behind) {
             *pixel = mix(behind, *pixel, person);
         }
     }

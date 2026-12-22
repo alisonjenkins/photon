@@ -282,6 +282,7 @@ fn marker(id: &str) -> TimelineItem {
 fn batch(room: &str, diffs: Vec<ListDiff<TimelineItem>>) -> TimelineUpdate {
     TimelineUpdate {
         room_id: room.to_owned(),
+        around: None,
         diffs,
     }
 }

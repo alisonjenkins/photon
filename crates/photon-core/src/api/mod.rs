@@ -13,6 +13,7 @@ mod emoji;
 mod events;
 mod explore;
 mod join;
+mod jump;
 mod keymap;
 mod leave;
 mod links;

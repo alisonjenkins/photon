@@ -7,6 +7,8 @@ use crate::capabilities::{CanEdit, CanRedact};
 use crate::drafts::MentionSpan;
 use crate::formatted::FormattedBody;
 use crate::ids::{DraftId, EventId, Millis, RoomId, UnsentId, UserId};
+use crate::jump::Jump;
+use crate::jump::Past;
 use crate::links::LinkSpan;
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -486,6 +488,8 @@ pub struct TimelineRow {
     pub thread: Option<ThreadLink>,
     /// The message this one answers, such as "Alice: lunch?".
     pub quote: Option<Arc<str>>,
+    /// The message `quote` is about, to go to on a press.
+    pub quoted: Option<EventId>,
     /// In the order each was first used.
     pub reactions: Arc<[ReactionChip]>,
     pub edited: bool,
@@ -570,6 +574,12 @@ pub struct TimelineVm {
     pub outgoing: OutgoingStatus,
     /// Runs of room notices to show folded under one summary line, in row order.
     pub folds: Arc<[NoticeFold]>,
+    /// Set while the timeline shows the room around an older message, not its newest ones.
+    pub past: Option<Past>,
+    /// The message last gone to in this room.
+    pub jump: Option<Jump>,
+    /// An older message is being looked for.
+    pub finding: bool,
 }
 
 impl TimelineVm {
@@ -696,6 +706,9 @@ impl fmt::Debug for TimelineVm {
             .field("failure", &self.failure)
             .field("outgoing", &self.outgoing)
             .field("folds", &self.folds.len())
+            .field("past", &self.past)
+            .field("jump", &self.jump)
+            .field("finding", &self.finding)
             .finish()
     }
 }
@@ -794,6 +807,7 @@ mod tests {
             day: None,
             thread: None,
             quote: Some(format!("Bob: {body}").into()),
+            quoted: None,
             reactions: Arc::from([]),
             edited: false,
             edit: None,

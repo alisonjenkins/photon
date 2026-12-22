@@ -102,6 +102,7 @@ impl RoomsPort for RealPort {
                 }
                 live.timeline = Some(OpenTimeline {
                     room_id: room_id.clone(),
+                    around: None,
                     handle,
                     sender,
                     typing,
@@ -109,6 +110,77 @@ impl RoomsPort for RealPort {
                 live.thread = None;
             }
             Ok(OpenedRoom { room_id })
+        })
+    }
+
+    fn open_room_at(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<OpenedAt, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        // The same slot as `open_room`: whichever was asked for last is the one shown.
+        let ticket = inner.room_opens.begin();
+        Box::pin(async move {
+            let (signed_in, sync) = inner
+                .live()
+                .as_ref()
+                .map(|live| (live.signed_in.clone(), Arc::clone(&live.sync)))
+                .ok_or(ClientPortError::NotSignedIn)?;
+            // Typing and read state still come by sync while an older part shows.
+            sync.subscribe_room(&room_id)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Subscribing to the room",
+                    source: cause(&error),
+                })?;
+            let (handle, thread_root) =
+                TimelineHandle::open_at(&signed_in, &room_id, &event_id, &signed_in.session_id)
+                    .await
+                    .map_err(|error| map_timeline("Going to a message", &room_id, &error))?;
+            let sender = handle.sender();
+            let typing = handle.typing();
+            if let Some(live) = inner.live().as_mut() {
+                if !inner.room_opens.is_latest(ticket) {
+                    tracing::debug!(%room_id, "message found after another room was asked for; dropped");
+                    return Err(ClientPortError::Superseded);
+                }
+                live.timeline = Some(OpenTimeline {
+                    room_id: room_id.clone(),
+                    around: Some(event_id),
+                    handle,
+                    sender,
+                    typing,
+                });
+            }
+            Ok(OpenedAt {
+                room_id,
+                thread_root,
+            })
+        })
+    }
+
+    fn paginate_forward(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let pager = inner
+                .live()
+                .as_ref()
+                .ok_or(ClientPortError::NotSignedIn)?
+                .timeline
+                .as_ref()
+                .filter(|open| open.room_id == room_id)
+                .map(|open| open.handle.pager());
+            let pager = pager.ok_or_else(|| ClientPortError::UnknownRoom {
+                room_id: room_id.clone(),
+            })?;
+            pager
+                .paginate_forward(HISTORY_PAGE)
+                .await
+                .map_err(|error| map_timeline("Loading newer messages", &room_id, &error))
         })
     }
 

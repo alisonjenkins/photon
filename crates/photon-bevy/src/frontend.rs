@@ -380,6 +380,9 @@ impl Frontend for BevyFrontend {
             UserAction::CopyCode | UserAction::RevealSpoiler => FORMATTED_MESSAGE,
             UserAction::OpenLink => control("timeline.link"),
             UserAction::LoadOlder => control("timeline.load_older"),
+            UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest => {
+                WayIn::declined::<VrOnly>()
+            }
             UserAction::JoinOrLeaveCall => WayIn::Shortcut(Chord::JoinOrLeaveCall),
             UserAction::ToggleMicrophone => WayIn::Shortcut(Chord::ToggleMicrophone),
             UserAction::ToggleCamera => WayIn::Shortcut(Chord::ToggleCamera),
