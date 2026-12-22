@@ -255,11 +255,8 @@ impl IcedFrontend {
             placed: self
                 .panels
                 .place_folded(self.call.held(), self.watch.chat_folded()),
-            settings: if card.is_some() {
-                iced::widget::Space::new().boxed()
-            } else {
-                self.settings.view()
-            },
+            // The open screen is a card; under any card the opener keeps its place, inert.
+            settings: self.settings.opener(),
         });
         cards::layer(base, card)
     }

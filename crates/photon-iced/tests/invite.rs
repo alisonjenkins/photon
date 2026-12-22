@@ -79,9 +79,10 @@ fn tab_reaches_accept_and_decline_and_enter_or_space_answers() {
 
     let mut keys = Keyboard::new();
     let mut answers = Vec::new();
-    // The rail's People and Home, the room list's room and its two dialog buttons come first,
-    // then the button that hides the room list, then the card's two.
-    for _ in 0..7 {
+    // The Settings button on the top line, the rail's People and Home, the room list's room
+    // and its two dialog buttons come first, then the button that hides the room list, then
+    // the card's two.
+    for _ in 0..8 {
         let _ = keys.press(shell.view(), Key::Tab);
     }
     answers.extend(keys.press(shell.view(), Key::Enter));
@@ -105,8 +106,7 @@ fn shift_tab_walks_the_card_backwards() {
 
     let mut keys = Keyboard::new();
     let mut answers = Vec::new();
-    // The settings button is last, then the card's two buttons going back.
-    let _ = keys.press(shell.view(), Key::ShiftTab);
+    // The card's two buttons are last, so going back reaches them first.
     let _ = keys.press(shell.view(), Key::ShiftTab);
     answers.extend(keys.press(shell.view(), Key::Enter));
     let _ = keys.press(shell.view(), Key::ShiftTab);
