@@ -46,6 +46,13 @@ impl Reason for NoCaptureOnPlatform {
     const WHY: &'static str = "this platform has no capture device access";
 }
 
+/// This GUI is for VR; the feature belongs to the desktop client's flat window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct VrOnly;
+impl Reason for VrOnly {
+    const WHY: &'static str = "this GUI is for VR; the desktop client has it";
+}
+
 /// The explicit opt-out: implements every `*View` trait with `SUPPORTED = false`.
 pub struct Unsupported<R: Reason>(PhantomData<fn() -> R>);
 
@@ -366,6 +373,26 @@ pub trait Frontend {
     /// (the GUI crates deny `clippy::wildcard_enum_match_arm`), so a new action fails to
     /// build until each GUI maps or declines it.
     fn way_in(action: UserAction) -> WayIn;
+}
+
+/// Whether `F` draws every area. A GUI that must be complete asserts it in a `const`, so an
+/// area it leaves out does not build.
+#[must_use]
+pub const fn draws_every_area<F: Frontend>() -> bool {
+    <F::SignIn as SignInView>::SUPPORTED
+        && <F::RoomList as RoomListView>::SUPPORTED
+        && <F::Timeline as TimelineView>::SUPPORTED
+        && <F::Composer as ComposerView>::SUPPORTED
+        && <F::Encryption as EncryptionView>::SUPPORTED
+        && <F::Call as CallView>::SUPPORTED
+        && <F::ScreenShare as ScreenShareView>::SUPPORTED
+        && <F::Settings as SettingsView>::SUPPORTED
+        && <F::Notifications as NotificationView>::SUPPORTED
+        && <F::Keymap as KeymapView>::SUPPORTED
+        && <F::Profile as ProfileView>::SUPPORTED
+        && <F::Members as MembersView>::SUPPORTED
+        && <F::Voice as VoiceView>::SUPPORTED
+        && <F::CameraEffects as CameraEffectsView>::SUPPORTED
 }
 
 #[cfg(test)]

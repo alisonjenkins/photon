@@ -88,8 +88,8 @@ apply_case() {
             ;;
         user-action)
             edit_once "$api_src/actions.rs" \
-                $'    SignOut,\n    // Rooms.' \
-                $'    SignOut,\n    ProveViewContract,\n    // Rooms.'
+                $'\n    SignOut,\n' \
+                $'\n    SignOut,\n    ProveViewContract,\n'
             ;;
         *)
             echo "prove-view-contract: unknown case '$1' (cases: ${ALL_CASES[*]})" >&2

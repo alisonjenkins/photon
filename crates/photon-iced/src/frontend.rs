@@ -581,89 +581,120 @@ impl Frontend for IcedFrontend {
         &mut self.camera_effects
     }
 
-    // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
-    #[deny(clippy::wildcard_enum_match_arm)]
     fn way_in(action: UserAction) -> WayIn {
-        let control = |name| WayIn::Control(ControlId::new(name));
-        match action {
-            UserAction::SignInPassword => control("sign_in.password"),
-            UserAction::SignInSso => control("sign_in.sso"),
-            UserAction::CancelSignIn => control("sign_in.cancel"),
-            UserAction::OpenRoom => control("room_list.row"),
-            UserAction::NextRoom => WayIn::Shortcut(KeyAction::NextRoom),
-            UserAction::PreviousRoom => WayIn::Shortcut(KeyAction::PreviousRoom),
-            UserAction::NextUnreadRoom => WayIn::Shortcut(KeyAction::NextUnreadRoom),
-            UserAction::PreviousUnreadRoom => WayIn::Shortcut(KeyAction::PreviousUnreadRoom),
-            UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
-            UserAction::PickSpace => control("rail.entry"),
-            UserAction::CreateRoom => control("room_list.new_room"),
-            UserAction::StartDm => control("room_list.start_chat"),
-            UserAction::AcceptInvite => control("invite.accept"),
-            UserAction::DeclineInvite => control("invite.decline"),
-            // Typing and Enter in the composer's field, and Ctrl+V there with a picture on
-            // the clipboard.
-            UserAction::EditDraft | UserAction::Send | UserAction::PastePicture => {
-                control("composer.field")
-            }
-            // A row of the @mention list that opens above the composer on `@`.
-            UserAction::PickMention => control("composer.mention"),
-            // The composer's Attach button, or Ctrl+Shift+U in its field.
-            UserAction::AttachFile => control("composer.attach"),
-            // A reaction chip, or a quick reaction in the message's action bar.
-            UserAction::React => control("timeline.react"),
-            // Reply in the message's action bar.
-            UserAction::Reply => control("timeline.reply"),
-            // Edit in the message's action bar, or Up in the empty composer.
-            UserAction::Edit => control("timeline.edit"),
-            // Delete in the message's action bar, then the delete card's Delete.
-            UserAction::Delete => control("timeline.delete"),
-            // A message's "N replies", which opens its thread.
-            UserAction::OpenThread => control("timeline.thread"),
-            // A scroll near the top of the timeline, or Try again when that failed.
-            UserAction::LoadOlder => control("timeline.load_older"),
-            // Copy link in the message's action bar.
-            UserAction::CopyPermalink => control("timeline.copy_link"),
-            // Save in the action bar of a message with a picture or file.
-            UserAction::SaveFile => control("timeline.save_file"),
-            // A message's picture, which opens the picture viewer.
-            UserAction::ViewPicture => control("timeline.picture"),
-            // A link in a message, or its Open button in the message's action bar.
-            UserAction::OpenLink => control("timeline.link"),
-            // The button above the timeline: hides or shows the list, or opens the drawer.
-            UserAction::ToggleRoomList => control("room_list.toggle"),
-            UserAction::OpenSettings => control("settings.open"),
-            UserAction::EditSetting => control("settings.row"),
-            UserAction::JoinOrLeaveCall => control("call_bar.join_leave"),
-            UserAction::ToggleMicrophone => control("call_bar.microphone"),
-            UserAction::ToggleCamera => control("call_bar.camera"),
-            UserAction::PickDevice => control("call_bar.devices"),
-            UserAction::ToggleScreenShare => control("call_bar.screen_share"),
-            UserAction::ToggleObsShare => control("call_bar.obs_share"),
-            UserAction::NextShareAudio => control("call_bar.share_audio"),
-            UserAction::FollowActiveTab => control("call_bar.follow_tab"),
-            // A person's Volume button on their tile, then its slider.
-            UserAction::SetParticipantVolume => WayIn::Menu(
-                ControlId::new("call.tile_volume"),
-                ControlId::new("call.tile_volume.slider"),
-            ),
-            UserAction::StartVerification => control("encryption.start_verification"),
-            UserAction::AnswerVerification => control("encryption.verification_step"),
-            UserAction::SetUpRecovery => control("encryption.set_up"),
-            UserAction::RestoreRecovery => control("encryption.restore"),
-            UserAction::OpenProfile => control("timeline.sender"),
-            // The Members button above the timeline, and the list's Close.
-            UserAction::ToggleMemberList => control("timeline.members"),
-            UserAction::SetPresence => control("profile.presence"),
-            // The pill at the top right of a watched screen.
-            UserAction::ToggleWatchChat => control("watch.chat_pill"),
-            // Its shortcut, or Save on the settings' telemetry page.
-            UserAction::SaveDiagnostics => WayIn::Shortcut(KeyAction::SaveDiagnostics),
-            UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
-            // Its shortcut, or Sign out on the settings' account page.
-            UserAction::SignOut => WayIn::Shortcut(KeyAction::SignOut),
-        }
+        way_in_for(action)
     }
 }
+
+const fn control(name: &'static str) -> WayIn {
+    WayIn::Control(ControlId::new(name))
+}
+
+/// Where the desktop client's user asks for `action`. The match has no wildcard, so an action
+/// the core gains does not build until it is reached from here, and the check below refuses a
+/// decline. That makes the build errors the list of what is left to build.
+#[deny(clippy::wildcard_enum_match_arm)]
+const fn way_in_for(action: UserAction) -> WayIn {
+    match action {
+        UserAction::UnlockStore => control("vault.unlock"),
+        UserAction::ForgetSavedSignIn => control("vault.forget"),
+        UserAction::SignInPassword => control("sign_in.password"),
+        UserAction::SignInSso => control("sign_in.sso"),
+        UserAction::CancelSignIn => control("sign_in.cancel"),
+        UserAction::OpenRoom => control("room_list.row"),
+        UserAction::NextRoom => WayIn::Shortcut(KeyAction::NextRoom),
+        UserAction::PreviousRoom => WayIn::Shortcut(KeyAction::PreviousRoom),
+        UserAction::NextUnreadRoom => WayIn::Shortcut(KeyAction::NextUnreadRoom),
+        UserAction::PreviousUnreadRoom => WayIn::Shortcut(KeyAction::PreviousUnreadRoom),
+        UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
+        UserAction::PickSpace => control("rail.entry"),
+        UserAction::CreateRoom => control("room_list.new_room"),
+        UserAction::StartDm => control("room_list.start_chat"),
+        UserAction::AcceptInvite => control("invite.accept"),
+        UserAction::DeclineInvite => control("invite.decline"),
+        // Typing and Enter in the composer's field, and Ctrl+V there with a picture on
+        // the clipboard.
+        UserAction::EditDraft | UserAction::Send | UserAction::PastePicture => {
+            control("composer.field")
+        }
+        // A row of the @mention list that opens above the composer on `@`.
+        UserAction::PickMention => control("composer.mention"),
+        // The composer's Attach button, or Ctrl+Shift+U in its field.
+        UserAction::AttachFile => control("composer.attach"),
+        // A reaction chip, or a quick reaction in the message's action bar.
+        UserAction::React => control("timeline.react"),
+        // Reply in the message's action bar.
+        UserAction::Reply => control("timeline.reply"),
+        // Edit in the message's action bar, or Up in the empty composer.
+        UserAction::Edit => control("timeline.edit"),
+        // Delete in the message's action bar, then the delete card's Delete.
+        UserAction::Delete => control("timeline.delete"),
+        // A message's "N replies", which opens its thread.
+        UserAction::OpenThread => control("timeline.thread"),
+        // A scroll near the top of the timeline, or Try again when that failed.
+        UserAction::LoadOlder => control("timeline.load_older"),
+        // Copy link in the message's action bar.
+        UserAction::CopyPermalink => control("timeline.copy_link"),
+        // Save in the action bar of a message with a picture or file.
+        UserAction::SaveFile => control("timeline.save_file"),
+        // A message's picture, which opens the picture viewer.
+        UserAction::ViewPicture => control("timeline.picture"),
+        // A link in a message, or its Open button in the message's action bar.
+        UserAction::OpenLink => control("timeline.link"),
+        // The button above the timeline: hides or shows the list, or opens the drawer.
+        UserAction::ToggleRoomList => control("room_list.toggle"),
+        UserAction::OpenSettings => control("settings.open"),
+        UserAction::EditSetting => control("settings.row"),
+        UserAction::JoinOrLeaveCall => control("call_bar.join_leave"),
+        UserAction::ToggleMicrophone => control("call_bar.microphone"),
+        UserAction::ToggleCamera => control("call_bar.camera"),
+        UserAction::PickDevice => control("call_bar.devices"),
+        UserAction::ToggleScreenShare => control("call_bar.screen_share"),
+        UserAction::ToggleObsShare => control("call_bar.obs_share"),
+        UserAction::NextShareAudio => control("call_bar.share_audio"),
+        UserAction::FollowActiveTab => control("call_bar.follow_tab"),
+        // Watch in the share prompt or on the person's tile.
+        UserAction::WatchShare => control("call.watch_share"),
+        // A person's Volume button on their tile, then its slider.
+        UserAction::SetParticipantVolume => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.slider"),
+        ),
+        UserAction::StartVerification => control("encryption.start_verification"),
+        UserAction::AnswerVerification => control("encryption.verification_step"),
+        UserAction::SetUpRecovery => control("encryption.set_up"),
+        UserAction::RestoreRecovery => control("encryption.restore"),
+        UserAction::OpenProfile => control("timeline.sender"),
+        // Save in the editor on one's own card.
+        UserAction::EditProfile => control("profile.save"),
+        // The Members button above the timeline, and the list's Close.
+        UserAction::ToggleMemberList => control("timeline.members"),
+        UserAction::SetPresence => control("profile.presence"),
+        // The pill at the top right of a watched screen.
+        UserAction::ToggleWatchChat => control("watch.chat_pill"),
+        // Its shortcut, or Save on the settings' telemetry page.
+        UserAction::SaveDiagnostics => WayIn::Shortcut(KeyAction::SaveDiagnostics),
+        UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),
+        // Its shortcut, or Sign out on the settings' account page.
+        UserAction::SignOut => WayIn::Shortcut(KeyAction::SignOut),
+    }
+}
+
+// The desktop client offers everything: a declined action or an undrawn area fails the build.
+const _: () = {
+    let mut left = UserAction::ALL;
+    while let Some((action, rest)) = left.split_first() {
+        assert!(
+            !matches!(way_in_for(*action), WayIn::Declined(_)),
+            "photon-iced declines a UserAction; the desktop client must offer every one"
+        );
+        left = rest;
+    }
+    assert!(
+        photon_api::frontend::draws_every_area::<IcedFrontend>(),
+        "photon-iced leaves an area `Unsupported`; the desktop client must draw every one"
+    );
+};
 
 #[cfg(test)]
 mod tests {
@@ -742,20 +773,6 @@ mod tests {
             faces.get(&photon_api::UserId::new("@ana:example.org")),
             Some(crate::media::Shown::Ready { .. })
         ));
-    }
-
-    #[test]
-    fn iced_maps_every_action() {
-        let declined: Vec<_> = UserAction::ALL
-            .iter()
-            .filter(|a| matches!(IcedFrontend::way_in(**a), WayIn::Declined(_)))
-            .map(|a| a.name())
-            .collect();
-        assert!(declined.is_empty(), "{declined:?}");
-        assert_eq!(
-            IcedFrontend::way_in(UserAction::SaveDiagnostics),
-            WayIn::Shortcut(KeyAction::SaveDiagnostics)
-        );
     }
 
     #[test]
