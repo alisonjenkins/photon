@@ -38,7 +38,8 @@ pub trait RowParts {
     fn avatar(&mut self, key: &str);
     /// The sender's name, and who they are so their card can be opened from it.
     fn header(&mut self, sender: &str, sender_id: &UserId, time: &str);
-    fn quote(&mut self, quote: &str);
+    /// The message this one answers, and which it is, to go to on a press.
+    fn quote(&mut self, quote: &str, quoted: Option<&EventId>);
     /// The text, with the byte ranges of it that `mentions` people or `@room`, to draw as pills,
     /// and the ones that are `links`, to underline and open on a press.
     fn body(&mut self, body: &str, mentions: &[MentionSpan], links: &[LinkSpan], mentions_me: bool);
@@ -77,6 +78,7 @@ impl TimelineRow {
             day,
             thread,
             quote,
+            quoted,
             reactions,
             edited,
             edit,
@@ -97,7 +99,7 @@ impl TimelineRow {
         }
         parts.header(sender, sender_id, time);
         if let Some(quote) = quote {
-            parts.quote(quote);
+            parts.quote(quote, quoted.as_ref());
         }
         match formatted {
             Some(formatted) => parts.formatted(formatted, body, links, *mentions_me),
@@ -281,8 +283,8 @@ mod tests {
         fn header(&mut self, sender: &str, sender_id: &UserId, time: &str) {
             self.0.push(format!("header {sender} {sender_id} {time}"));
         }
-        fn quote(&mut self, quote: &str) {
-            self.0.push(format!("quote {quote}"));
+        fn quote(&mut self, quote: &str, quoted: Option<&EventId>) {
+            self.0.push(format!("quote {quote} {quoted:?}"));
         }
         fn body(
             &mut self,
@@ -354,6 +356,7 @@ mod tests {
             day: None,
             thread: None,
             quote: None,
+            quoted: None,
             reactions: Arc::from([]),
             edited: false,
             edit: None,
@@ -398,6 +401,7 @@ mod tests {
                 label: Arc::from("2 replies"),
             }),
             quote: Some(Arc::from("Bob: lunch?")),
+            quoted: Some(EventId::new("$asked")),
             reactions: Arc::from([ReactionChip {
                 key: Arc::from("+"),
                 label: Arc::from("plus 1"),
@@ -431,7 +435,7 @@ mod tests {
                 "day Tuesday",
                 "avatar mxc://example.org/alice",
                 "header Alice @alice:example.org 09:30",
-                "quote Bob: lunch?",
+                "quote Bob: lunch? Some(EventId($asked))",
                 "body hello [0..5] <6..9> true",
                 "attachment a.txt",
                 "reactions 1",

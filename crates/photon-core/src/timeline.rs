@@ -16,6 +16,8 @@ use photon_client::{
 };
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionTarget;
+use photon_api::jump::Jump;
+use photon_api::jump::Past;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::timeline::{
     EditFailed, FileToSend, MarkRead, OutgoingMessage, OutgoingStatus, SendFileFailed,
@@ -23,6 +25,11 @@ use photon_api::timeline::{
 };
 use photon_api::{DraftId, EventId, Millis, Observable, RoomId, UnsentId, UserId};
 use tracing::Instrument;
+
+mod jump;
+pub use jump::Asked;
+pub use jump::Jumping;
+pub use jump::has_event;
 
 use crate::client_port::{
     ClientPortError, MessagesPort, OutgoingText, ReceiptsPort, ThreadsPort, TimelineUpdate,
@@ -131,6 +138,16 @@ struct State {
     rows: present::RowCache,
     /// The open room is a chat between two people, where a call rings and can be missed.
     direct: bool,
+    /// The event the timeline shown is around; `None` for the live one.
+    around: Option<String>,
+    /// The timeline asked for in this one's place, which takes over with its first `Reset`.
+    next: Option<jump::Next>,
+    /// The user is told that going to a message, or back to the newest, is under way.
+    past: Past,
+    jump: Option<Jump>,
+    /// Counts the jumps and the timelines asked for. Kept across rooms, so neither a jump's
+    /// number nor a request's ticket is ever used twice.
+    asked: u64,
 }
 
 /// What the timeline service shares with the futures it hands out.
@@ -179,7 +196,12 @@ impl TimelineShared {
     fn publish(&self, state: &mut State) {
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
         crate::call_story::tell(&mut rows, &state.items, state.direct);
-        let (new_messages_line, new_messages) = unread::line(&rows, &state.items, &state.anchor);
+        // An older part of the room says nothing about what is new.
+        let (new_messages_line, new_messages) = if state.around.is_some() {
+            (None, 0)
+        } else {
+            unread::line(&rows, &state.items, &state.anchor)
+        };
         let folds = present::folds(&rows).into();
         self.vm.publish(TimelineVm {
             room: state.room.as_deref().map(RoomId::new),
@@ -199,6 +221,12 @@ impl TimelineShared {
             failure: state.failure,
             outgoing: state.outgoing.clone(),
             folds,
+            past: state.around.is_some().then_some(state.past),
+            jump: state.jump.clone(),
+            finding: state
+                .next
+                .as_ref()
+                .is_some_and(|next| next.around.is_some()),
         });
     }
 
@@ -240,6 +268,7 @@ impl TimelineShared {
             room: room.map(str::to_owned),
             unread_at_open,
             outgoing: std::mem::take(&mut state.outgoing),
+            asked: state.asked.saturating_add(1),
             ..State::default()
         };
         self.publish(&mut state);
@@ -358,8 +387,19 @@ impl TimelineShared {
         if state.room.as_deref() != Some(update.room_id.as_str()) {
             return false;
         }
-        let TimelineUpdate { room_id, diffs } = update;
-        if matches!(diffs.first(), Some(ListDiff::Reset { .. })) {
+        let TimelineUpdate {
+            room_id,
+            around,
+            diffs,
+        } = update;
+        let reset = matches!(diffs.first(), Some(ListDiff::Reset { .. }));
+        if reset && jump::takes_over(state, around.as_ref()) {
+            jump::take_over(state);
+        }
+        if around != state.around {
+            return false;
+        }
+        if reset {
             state.synced = true;
             state.failure = None;
         }
@@ -370,7 +410,9 @@ impl TimelineShared {
             tracing::warn!(%error, room_id = %room_id, "timeline diff did not fit; the timeline may be stale");
             state.failure = Some(TimelineFailure::OutOfSync);
         }
-        state.anchor = unread::settle(&state.anchor, &state.items, state.unread_at_open);
+        if state.around.is_none() {
+            state.anchor = unread::settle(&state.anchor, &state.items, state.unread_at_open);
+        }
         true
     }
 
@@ -386,7 +428,9 @@ impl TimelineShared {
         if !self.focused() {
             return None;
         }
-        self.lock().room.clone()
+        let state = self.lock();
+        // Someone looking at an older part of the room does not see what comes in.
+        state.room.clone().filter(|_| state.around.is_none())
     }
 
     /// Whether `room`'s timeline is the one shown.
@@ -402,7 +446,7 @@ impl TimelineShared {
             return;
         }
         let mut state = self.lock();
-        if !state.synced {
+        if !state.synced || state.around.is_some() {
             return;
         }
         let anchor = unread::on_blur(&state.anchor, &state.items);
@@ -476,6 +520,10 @@ impl TimelineShared {
     /// Decide whether a receipt goes out now.
     pub fn begin_receipt(&self, now: Millis) -> Receipting {
         let mut state = self.lock();
+        // Nothing new is on screen in an older part of the room, or on the way to one.
+        if state.around.is_some() || state.next.is_some() {
+            return Receipting::Nothing;
+        }
         let Some(showing) = Self::showing(&state) else {
             return Receipting::Nothing;
         };

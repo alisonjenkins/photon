@@ -704,6 +704,11 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::OpenThread => control("timeline.thread"),
         // A scroll near the top of the timeline, or Try again when that failed.
         UserAction::LoadOlder => control("timeline.load_older"),
+        // The quote above a reply, or a link to a message.
+        UserAction::ShowMessage => control("timeline.quote"),
+        // The button after the last row of an older part of the room, and the pill over it.
+        UserAction::LoadNewer => control("timeline.load_newer"),
+        UserAction::ShowLatest => control("timeline.latest"),
         // Copy link in the message's action bar.
         UserAction::CopyPermalink => control("timeline.copy_link"),
         // Save in the action bar of a message with a picture or file.

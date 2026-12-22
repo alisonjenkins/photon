@@ -34,6 +34,7 @@ fn open_room() -> (FakeCore, FakeClient, Session<SignedIn>) {
 fn reset(room: &str) -> TimelineUpdate {
     TimelineUpdate {
         room_id: room.to_owned(),
+        around: None,
         diffs: vec![ListDiff::Reset { values: Vec::new() }],
     }
 }
@@ -116,6 +117,7 @@ fn a_page_that_brings_something_starts_the_count_of_empty_ones_again() {
     let asked = service.begin_older().expect("history can be asked for");
     service.apply_batch(TimelineUpdate {
         room_id: ROOM.to_owned(),
+        around: None,
         diffs: vec![ListDiff::PushFront {
             value: message_from_other("older", "hello"),
         }],

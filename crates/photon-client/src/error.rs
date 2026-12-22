@@ -346,6 +346,13 @@ pub enum TimelineError {
         #[source]
         source: matrix_sdk_ui::timeline::Error,
     },
+    #[error("finding {event_id} in {room_id}")]
+    FindEvent {
+        room_id: String,
+        event_id: String,
+        #[source]
+        source: Box<matrix_sdk::Error>,
+    },
     #[error("paginating the timeline of {room_id}")]
     Paginate {
         room_id: String,

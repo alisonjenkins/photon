@@ -10,11 +10,15 @@ use crate::client_port::MessagesPort;
 
 impl MessagesPort for FakePort {
     fn poll_timeline(&self) -> Option<TimelineUpdate> {
-        let (diffs, room_id) = {
-            let mut open = self.timeline.lock().unwrap_or_else(PoisonError::into_inner);
-            (open.diffs.pop_front()?, open.room_id.clone()?)
-        };
-        Some(TimelineUpdate { room_id, diffs })
+        let mut open = self.timeline.lock().unwrap_or_else(PoisonError::into_inner);
+        let diffs = open.diffs.pop_front()?;
+        let (room_id, around) = (open.room_id.clone()?, open.around.clone());
+        drop(open);
+        Some(TimelineUpdate {
+            room_id,
+            around,
+            diffs,
+        })
     }
 
     fn send_text(

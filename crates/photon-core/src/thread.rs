@@ -102,6 +102,14 @@ impl ThreadShared {
         self.lock().items.clone()
     }
 
+    /// The root of the open thread, when it is in `room` and has the event `event`.
+    #[must_use]
+    pub fn root_with(&self, room: &RoomId, event: &EventId) -> Option<EventId> {
+        let state = self.lock();
+        let open = state.open.as_ref().filter(|open| open.room == room.as_str())?;
+        crate::timeline::has_event(&state.items, event).then(|| EventId::new(open.root.as_str()))
+    }
+
     /// Start showing `thread`, in place of any open thread, while the client opens it.
     pub fn begin(&self, thread: ThreadRef) -> Opening {
         let mut state = self.lock();

@@ -10,7 +10,7 @@ use photon_client::FoundRoom;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomMember;
-use photon_core::client_port::{ProfilesPort, RoomsPort};
+use photon_core::client_port::{OpenedAt, ProfilesPort, RoomsPort};
 
 impl RoomsPort for WebClientPort {
     fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
@@ -58,6 +58,25 @@ impl RoomsPort for WebClientPort {
     fn paginate_back(&self, room_id: String) -> BoxFuture<'static, Result<bool, ClientPortError>> {
         self.forward("Loading older messages", move |port| {
             port.paginate_back(room_id)
+        })
+    }
+
+    fn open_room_at(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<OpenedAt, ClientPortError>> {
+        self.forward("Going to a message", move |port| {
+            port.open_room_at(room_id, event_id)
+        })
+    }
+
+    fn paginate_forward(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        self.forward("Loading newer messages", move |port| {
+            port.paginate_forward(room_id)
         })
     }
 

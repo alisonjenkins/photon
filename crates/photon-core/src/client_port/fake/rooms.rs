@@ -110,8 +110,88 @@ impl RoomsPort for FakePort {
             *timeline.lock().unwrap_or_else(PoisonError::into_inner) = OpenTimeline {
                 room_id: Some(room_id.clone()),
                 diffs: VecDeque::from([vec![ListDiff::Reset { values: items }]]),
+                ..OpenTimeline::default()
             };
             Ok(OpenedRoom { room_id })
+        })
+    }
+
+    fn open_room_at(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<OpenedAt, ClientPortError>> {
+        self.log_request("open_room_at");
+        let client = self.client.clone();
+        let timeline = Arc::clone(&self.timeline);
+        let held = self.open_gate.enter();
+        Box::pin(async move {
+            if let Some(held) = held {
+                held.await?;
+            }
+            let (items, thread_root) = client
+                .event_context(&room_id, &event_id)
+                .await
+                .map_err(|error| map_error("Going to a message", error))?;
+            let target = thread_root.as_deref().unwrap_or(&event_id);
+            let at = items
+                .iter()
+                .position(|item| {
+                    matches!(&item.body, ItemBody::Event(event)
+                        if matches!(&event.event_ref, EventRef::Remote { event_id } if event_id == target))
+                })
+                .unwrap_or_default();
+            let page = usize::from(PAGE);
+            let window =
+                at.saturating_sub(page)..at.saturating_add(page).saturating_add(1).min(items.len());
+            let values = items.get(window.clone()).unwrap_or_default().to_vec();
+            *timeline.lock().unwrap_or_else(PoisonError::into_inner) = OpenTimeline {
+                room_id: Some(room_id.clone()),
+                around: Some(event_id),
+                window,
+                diffs: VecDeque::from([vec![ListDiff::Reset { values }]]),
+            };
+            Ok(OpenedAt {
+                room_id,
+                thread_root,
+            })
+        })
+    }
+
+    fn paginate_forward(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        self.log_request("paginate_forward");
+        let client = self.client.clone();
+        let timeline = Arc::clone(&self.timeline);
+        Box::pin(async move {
+            const OPERATION: &str = "Loading newer messages";
+            let failed = |error| map_error(OPERATION, error);
+            client.paginate_forward().await.map_err(failed)?;
+            let Some(items) = window_items(&client, &timeline, &room_id).await.map_err(failed)?
+            else {
+                return Ok(true);
+            };
+            let mut open = timeline.lock().unwrap_or_else(PoisonError::into_inner);
+            let end = open
+                .window
+                .end
+                .saturating_add(usize::from(PAGE))
+                .min(items.len());
+            let page = items.get(open.window.end..end).unwrap_or_default();
+            if !page.is_empty() {
+                let diffs = page
+                    .iter()
+                    .map(|value| ListDiff::PushBack {
+                        value: value.clone(),
+                    })
+                    .collect();
+                open.diffs.push_back(diffs);
+            }
+            open.window.end = end;
+            drop(open);
+            Ok(end == items.len())
         })
     }
 
@@ -119,6 +199,27 @@ impl RoomsPort for FakePort {
         let client = self.client.clone();
         let timeline = Arc::clone(&self.timeline);
         Box::pin(async move {
+            let windowed = window_items(&client, &timeline, &room_id)
+                .await
+                .map_err(|error| map_error("Loading older messages", error))?;
+            if let Some(items) = windowed {
+                let mut open = timeline.lock().unwrap_or_else(PoisonError::into_inner);
+                let start = open.window.start.saturating_sub(usize::from(PAGE));
+                let page = items.get(start..open.window.start).unwrap_or_default();
+                if !page.is_empty() {
+                    let diffs = page
+                        .iter()
+                        .rev()
+                        .map(|value| ListDiff::PushFront {
+                            value: value.clone(),
+                        })
+                        .collect();
+                    open.diffs.push_back(diffs);
+                }
+                open.window.start = start;
+                drop(open);
+                return Ok(start == 0);
+            }
             let page = client
                 .paginate_back(&room_id, PAGE)
                 .await
@@ -241,5 +342,27 @@ impl RoomsPort for FakePort {
                 .map_err(|error| map_error("Leaving the room", error))?;
             report_room_list(&client, &diffs, "Leaving the room").await
         })
+    }
+}
+
+/// All the items of `room_id`, when its open timeline is a window on them; `None` while it is
+/// the live one, or another room's.
+async fn window_items(
+    client: &FakeClient,
+    timeline: &Mutex<OpenTimeline>,
+    room_id: &str,
+) -> Result<Option<Vec<TimelineItem>>, FakeError> {
+    let around = {
+        let open = timeline.lock().unwrap_or_else(PoisonError::into_inner);
+        open.around
+            .clone()
+            .filter(|_| open.room_id.as_deref() == Some(room_id))
+    };
+    match around {
+        Some(event_id) => client
+            .event_context(room_id, &event_id)
+            .await
+            .map(|(items, _)| Some(items)),
+        None => Ok(None),
     }
 }

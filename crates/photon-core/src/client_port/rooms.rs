@@ -39,6 +39,37 @@ pub trait RoomsPort {
         })
     }
 
+    /// Open `room_id` around the event `event_id`, replacing the timeline opened before. After it
+    /// succeeds, [`Self::poll_timeline`] yields diffs with [`TimelineUpdate::around`] set. It
+    /// gets no new events; [`Self::open_room`] goes back to the live timeline.
+    fn open_room_at(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<OpenedAt, ClientPortError>> {
+        let _ = (room_id, event_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Going to a message",
+            })
+        })
+    }
+
+    /// Load newer events into `room_id`'s timeline, opened with [`Self::open_room_at`]. The
+    /// items arrive through [`Self::poll_timeline`]; this resolves `true` once the newest event
+    /// of the room is reached.
+    fn paginate_forward(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Loading newer messages",
+            })
+        })
+    }
+
     /// A `matrix.to` permalink to `event_id` in `room_id`, for others to open the message in
     /// any Matrix client. The default routes through the server in the room's id, when it
     /// names one; the real client routes by the room's members, as the spec asks.
@@ -196,6 +227,21 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn paginate_back(&self, room_id: String) -> BoxFuture<'static, Result<bool, ClientPortError>> {
         (**self).paginate_back(room_id)
+    }
+
+    fn open_room_at(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<OpenedAt, ClientPortError>> {
+        (**self).open_room_at(room_id, event_id)
+    }
+
+    fn paginate_forward(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        (**self).paginate_forward(room_id)
     }
 
     fn event_permalink(

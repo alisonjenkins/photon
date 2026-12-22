@@ -94,7 +94,9 @@ impl<C: PhotonCore> Shell<C> {
     /// Look where the "New messages" line is drawn, so the pill shows while it is out of view
     /// above. Nothing when the room has no line.
     pub(super) fn place_line(&mut self) -> Task<Message> {
-        if !self.gui.timeline_area().has_line() {
+        // A row to scroll to takes the mark the line is found by; it is looked for after that.
+        let area = self.gui.timeline_area();
+        if !area.has_line() || area.landing().is_some() {
             return Task::none();
         }
         operate(line_spot()).map(|spot| {

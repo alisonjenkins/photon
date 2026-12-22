@@ -28,7 +28,11 @@ impl<C: PhotonCore> Shell<C> {
                 self.notice = Some(LINK_REFUSED);
                 Task::none()
             }
-            Some(LinkGo::Room { room, .. }) => self.open_room(room),
+            Some(LinkGo::Room {
+                room,
+                event: Some(event),
+            }) => self.show_message(room, &event),
+            Some(LinkGo::Room { room, event: None }) => self.open_room(room),
             Some(LinkGo::Join(href)) => self.join_link(&href),
             Some(LinkGo::Outside(href)) => {
                 if let Err(error) = (self.open_link)(&href) {
