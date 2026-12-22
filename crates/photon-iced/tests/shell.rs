@@ -13,12 +13,12 @@ fn shell() -> Shell<FakeCore> {
 }
 
 #[test]
-fn the_window_names_each_area_this_gui_has_not_built() {
+fn the_window_names_no_unbuilt_area_now_that_iced_draws_every_one() {
     let shell = shell();
     let mut ui = simulator(shell.view());
 
     let line = "Screen share: this GUI has not built this area yet";
-    assert!(ui.find(line).is_ok(), "the window does not show {line:?}");
+    assert!(ui.find(line).is_err(), "the window still shows {line:?}");
 }
 
 #[test]
