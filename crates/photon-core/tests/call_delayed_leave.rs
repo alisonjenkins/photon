@@ -2,7 +2,14 @@
 //! after the join, put off while the call runs, sent as the call is left, and nothing at all on
 //! a homeserver without delayed events. Every request goes to a homeserver played here.
 #![cfg(not(target_arch = "wasm32"))]
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "tests over small made-up values that should stop on anything unexpected"
+)]
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -20,6 +27,10 @@ const MANAGE: &str = "/_matrix/client/unstable/org.matrix.msc4140/delayed_events
 #[derive(Clone)]
 struct Homeserver(Arc<Mutex<State>>);
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each says one independent thing about the homeserver"
+)]
 struct State {
     supported: bool,
     /// Knows only the older endpoint, with the action in the body.
@@ -157,6 +168,8 @@ impl State {
 impl HttpPort for Homeserver {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
         assert!(request.authenticated, "{}", request.url);
+        // One request at a time, start to end.
+        #[expect(clippy::significant_drop_tightening, reason = "held for the whole request")]
         let mut state = self.state();
         if state.offline {
             return Err(HttpError {
