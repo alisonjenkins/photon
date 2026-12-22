@@ -5,6 +5,7 @@ mod support;
 
 use photon_api::navigation::RailEntry;
 use photon_api::rooms::{RoomPrivacy, RoomsApi};
+use photon_client::fake::Operation;
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
 use photon_iced::dialogs::DialogMsg;
@@ -19,6 +20,22 @@ fn signed_in() -> Shell<FakeCore> {
     let mut shell = shell(client().with_room(room(GENERAL, "General"), Vec::new()));
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
+    shell
+}
+
+/// What a chat the homeserver refuses says.
+const REFUSED: &str = "Starting the direct message failed. The log has details.";
+
+/// Signed in, with the start-chat card refused once.
+fn refused_chat() -> Shell<FakeCore> {
+    let client = client();
+    client.fail_next(Operation::StartDm, "no");
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Start chat");
+    dialog(&mut shell, DialogMsg::User(FRIEND.to_owned()));
+    click(&mut shell, "Start");
     shell
 }
 
@@ -143,21 +160,14 @@ fn starting_a_chat_opens_it_and_closes_the_card() {
 
 #[test]
 fn a_refused_chat_says_why() {
-    let mut shell = signed_in();
-    click(&mut shell, "Start chat");
-    dialog(&mut shell, DialogMsg::User("nobody".to_owned()));
-
-    click(&mut shell, "Start");
+    let shell = refused_chat();
 
     assert!(
         shows(&shell, "Start a chat"),
         "the card closed on a refusal"
     );
     assert!(
-        shows(
-            &shell,
-            "nobody is not a Matrix user id. It looks like @name:server."
-        ),
+        shows(&shell, REFUSED),
         "the refusal is not shown"
     );
 }
@@ -182,20 +192,14 @@ fn cancel_and_escape_close_the_card() {
 
 #[test]
 fn reopening_starts_with_empty_fields_and_no_old_failure() {
-    let mut shell = signed_in();
-    click(&mut shell, "Start chat");
-    dialog(&mut shell, DialogMsg::User("nobody".to_owned()));
-    click(&mut shell, "Start");
+    let mut shell = refused_chat();
     click(&mut shell, "Cancel");
 
     click(&mut shell, "Start chat");
 
     assert_eq!(shell.gui().dialogs().user_id(), Some(""));
     assert!(
-        !shows(
-            &shell,
-            "nobody is not a Matrix user id. It looks like @name:server."
-        ),
+        !shows(&shell, REFUSED),
         "the last failure is still shown"
     );
 }
@@ -290,4 +294,38 @@ fn reopening_the_create_card_forgets_the_last_refusal() {
         !shows(&shell, "Creating the room failed. The log has details."),
         "the last failure is still shown"
     );
+}
+
+#[test]
+fn a_friend_is_found_by_name_and_a_click_starts_the_chat() {
+    let person = |id: &str, name: &str| photon_client::FoundUser {
+        user_id: id.to_owned(),
+        display_name: Some(name.to_owned()),
+        avatar: None,
+    };
+    let mut shell = shell(client().with_directory(vec![
+        person(FRIEND, "Robin"),
+        person("@rob:example.org", "Rob"),
+        person("@zed:example.org", "Zed"),
+    ]));
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Start chat");
+    dialog(&mut shell, DialogMsg::User("rob".to_owned()));
+    assert!(shows(&shell, "Robin") && shows(&shell, "Rob"));
+    assert!(!shows(&shell, "Zed"), "someone who does not match is listed");
+
+    dialog(&mut shell, DialogMsg::Submit);
+    assert!(
+        shows(&shell, "Pick someone from the list."),
+        "Enter guessed whom to write to"
+    );
+
+    click(&mut shell, "Robin");
+    assert!(!shows(&shell, "Start a chat"), "the card stays");
+    send(&mut shell, Message::ShowRailEntry(RailEntry::People));
+    assert!(shows(&shell, FRIEND), "no chat with the person picked");
+
+    click(&mut shell, "Start chat");
+    assert!(!shows(&shell, "Robin"), "the last search is still shown");
 }

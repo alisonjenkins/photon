@@ -89,6 +89,20 @@ pub trait ProfilesPort {
             })
         })
     }
+
+    /// The people the homeserver's directory finds for `term`, best first, at most `limit`.
+    fn find_people(
+        &self,
+        term: String,
+        limit: u32,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
+        let _ = (term, limit);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Finding people",
+            })
+        })
+    }
 }
 
 impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
@@ -134,5 +148,13 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         user_id: String,
     ) -> BoxFuture<'static, Result<photon_client::SeenPresence, ClientPortError>> {
         (**self).fetch_presence(user_id)
+    }
+
+    fn find_people(
+        &self,
+        term: String,
+        limit: u32,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
+        (**self).find_people(term, limit)
     }
 }

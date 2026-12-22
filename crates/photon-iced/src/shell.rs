@@ -109,6 +109,7 @@ use idle::IdleNews;
 mod leave;
 mod links;
 mod members;
+mod people;
 mod pictures;
 mod pop_out;
 mod presence;
@@ -1567,8 +1568,15 @@ impl<C: PhotonCore> Shell<C> {
             }
             _ => None,
         };
+        if let DialogMsg::User(typed) = &message {
+            let typed = typed.clone();
+            let _ = self.gui.dialogs_area().update(message);
+            return self.find_people(&typed);
+        }
         let request = self.gui.dialogs_area().update(message);
         if let Some((field, busy)) = first_field {
+            self.core.forget_people();
+            self.refresh();
             // A request still running keeps its result, so the card shows how it ends.
             if !busy {
                 self.core.forget_dialog_results();

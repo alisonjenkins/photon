@@ -33,6 +33,7 @@ mod markdown;
 mod media;
 mod mention_names;
 mod mentions;
+mod people;
 mod permalink;
 mod presence;
 mod profile;
@@ -73,6 +74,7 @@ pub use media::{Media, MediaError, MediaSize, fetch_media};
 pub use mentions::{
     MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,
 };
+pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
 pub use presence::{
     BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,
