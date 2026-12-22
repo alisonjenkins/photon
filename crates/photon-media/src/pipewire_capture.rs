@@ -255,7 +255,7 @@ pub fn to_rgba(
 
 /// Convert one raw, row-padded source buffer to I420.
 ///
-/// The 4-byte layouts convert in one pass straight from `src`; the 3-byte and YUY2 layouts
+/// The 4-byte and YUY2 layouts convert in one pass straight from `src`; the 3-byte layouts
 /// go through [`to_rgba`] first. `stride` 0 means rows are tightly packed. `None` when the
 /// buffer does not hold the claimed geometry.
 #[must_use]
@@ -275,12 +275,16 @@ pub fn raw_to_i420(
     if let Some(layout) = packed_layout(format) {
         return photon_codec::packed_to_i420(width, height, src, stride, layout);
     }
+    if format == SourceFormat::Yuy2 {
+        return photon_codec::yuy2_to_i420(width, height, src, stride);
+    }
     to_rgba(src, w, h, stride, format)
         .map(|rgba| photon_codec::rgba_to_i420(width, height, rgba.as_slice()))
 }
 
 /// The 4-byte layout of `format`, for the converters that read a capture buffer where it
-/// lies. `None` for the 3-byte and YUY2 layouts, which go through RGBA.
+/// lies. `None` for the 3-byte layouts, which go through RGBA, and for YUY2, which has a
+/// converter of its own.
 const fn packed_layout(format: SourceFormat) -> Option<photon_codec::PackedLayout> {
     match format {
         SourceFormat::Bgrx => Some(photon_codec::PackedLayout::Bgrx),
@@ -1485,9 +1489,9 @@ fn attach_and_connect(
                     Encoding::Raw(format) => {
                         // The 4-byte layouts -- every screencast -- convert straight from
                         // the mapped buffer to I420 in one pass, averaged down in that same
-                        // pass when the picture is far larger than it is sent. The rest
-                        // (3-byte RGB and packed YUY2, from the odd camera) still go through
-                        // RGBA, which is what their converters produce.
+                        // pass when the picture is far larger than it is sent. A webcam's
+                        // YUY2 is split into planes in one pass too. The 3-byte layouts,
+                        // from the odd camera, still go through RGBA.
                         raw_to_i420_within(bytes, n.width, n.height, stride, format, useful)
                     }
                     Encoding::Unsupported => None,
@@ -2953,6 +2957,34 @@ mod tests {
             (report.offered, report.frames, report.queue_full),
             (1, 0, 1)
         );
+    }
+
+    /// Splitting YUY2 straight into planes must look like the RGBA round trip it replaced:
+    /// same brightness and colour, to within the rounding of the two conversions.
+    #[test]
+    fn yuy2_converts_directly_to_what_going_through_rgba_gave() {
+        let (width, height, stride) = (32_usize, 16_usize, 80_usize);
+        let mut src = vec![0xEE_u8; stride * height];
+        for (y, row) in src.chunks_exact_mut(stride).enumerate() {
+            for (pair, quad) in row[..width * 2].chunks_exact_mut(4).enumerate() {
+                let luma = u8::try_from(90 + pair * 4 + y).expect("fits");
+                let u = u8::try_from(110 + pair).expect("fits");
+                let v = u8::try_from(140 - y / 2).expect("fits");
+                quad.copy_from_slice(&[luma, u, luma + 2, v]);
+            }
+        }
+        let direct = raw_to_i420(&src, 32, 16, stride, SourceFormat::Yuy2).expect("converts");
+        let rgba = to_rgba(&src, width, height, stride, SourceFormat::Yuy2).expect("converts");
+        let round_trip = photon_codec::rgba_to_i420(32, 16, &rgba);
+        for (name, a, b) in [
+            ("y", direct.y(), round_trip.y()),
+            ("u", direct.u(), round_trip.u()),
+            ("v", direct.v(), round_trip.v()),
+        ] {
+            assert_eq!(a.len(), b.len(), "{name}");
+            let worst = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(worst <= Some(2), "{name}: off by {worst:?}");
+        }
     }
 
     #[test]
