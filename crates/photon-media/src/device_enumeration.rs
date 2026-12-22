@@ -53,7 +53,7 @@ pub(crate) fn device_label(device: &cpal::Device) -> Option<String> {
 /// Enumerate all available audio input and output devices.
 #[must_use]
 pub fn enumerate_audio_devices() -> Vec<MediaDevice> {
-    let host = cpal::default_host();
+    let host = crate::speakers::system_host();
     let mut devices = Vec::new();
 
     // Input devices (microphones)
@@ -101,7 +101,7 @@ pub fn enumerate_audio_devices() -> Vec<MediaDevice> {
 /// Get the default input device config (sample rate, channels).
 #[must_use]
 pub fn default_input_config() -> Option<(u32, u16)> {
-    let host = cpal::default_host();
+    let host = crate::speakers::system_host();
     let device = host.default_input_device()?;
     let config = device.default_input_config().ok()?;
     Some((config.sample_rate(), config.channels()))
@@ -110,7 +110,7 @@ pub fn default_input_config() -> Option<(u32, u16)> {
 /// Get the default output device config.
 #[must_use]
 pub fn default_output_config() -> Option<(u32, u16)> {
-    let host = cpal::default_host();
+    let host = crate::speakers::system_host();
     let device = host.default_output_device()?;
     let config = device.default_output_config().ok()?;
     Some((config.sample_rate(), config.channels()))
@@ -122,11 +122,11 @@ pub fn default_output_config() -> Option<(u32, u16)> {
 /// "no devices" for a host that answered with none.
 fn device_names(kind: MediaDeviceKind) -> Result<Vec<Option<String>>, cpal::Error> {
     match kind {
-        MediaDeviceKind::AudioInput => Ok(cpal::default_host()
+        MediaDeviceKind::AudioInput => Ok(crate::speakers::system_host()
             .input_devices()?
             .map(|device| device_label(&device))
             .collect()),
-        MediaDeviceKind::AudioOutput => Ok(cpal::default_host()
+        MediaDeviceKind::AudioOutput => Ok(crate::speakers::system_host()
             .output_devices()?
             .map(|device| device_label(&device))
             .collect()),

@@ -32,6 +32,7 @@ use crate::camera_effect::CameraEffectControl;
 use crate::events::Events;
 use crate::request_ui_wake;
 use crate::settings::sections::calls::CallsPage;
+use crate::speakers::SpeakerChoice;
 use crate::sounds::call_change;
 use crate::voice::VoiceControl;
 
@@ -86,6 +87,8 @@ pub struct CallShared {
     /// Where OBS is pointed, as the OBS page last said. Its lock is held across a publish so
     /// the call's writes and the page's cannot leave an older one on screen.
     obs: Mutex<Option<ObsEndpointVm>>,
+    /// The speakers and the picked one, as last shown. Written under [`Self::publishing`].
+    speakers: Mutex<SpeakerChoice>,
     /// The tracks the frontend's frame sink is fed from; see [`Self::show_frames`].
     pump: Mutex<FramePump>,
     /// The voice choices every call's microphone follows.
@@ -147,6 +150,7 @@ impl CallShared {
             presence: Mutex::default(),
             publishing: Mutex::new(()),
             obs: Mutex::new(None),
+            speakers: Mutex::default(),
             pump: Mutex::default(),
             voice,
             camera_effects,
@@ -254,9 +258,31 @@ impl CallShared {
         let mut vm = vm_of(&self.detail().1);
         vm.presence = self.presence_vm();
         vm.obs_endpoint.clone_from(&obs);
+        self.add_speakers(&mut vm);
         self.vm.publish(vm);
         drop(obs);
         drop(publishing);
+    }
+
+    /// Tell the call's view model which speakers there are and which is picked.
+    pub(crate) fn show_speakers(&self, choice: SpeakerChoice) {
+        let publishing = lock(&self.publishing);
+        let mut speakers = lock(&self.speakers);
+        if *speakers == choice {
+            return;
+        }
+        *speakers = choice;
+        drop(speakers);
+        let mut vm = CallVm::clone(&self.vm.snapshot());
+        self.add_speakers(&mut vm);
+        self.vm.publish(vm);
+        drop(publishing);
+    }
+
+    fn add_speakers(&self, vm: &mut CallVm) {
+        let speakers = lock(&self.speakers);
+        vm.devices.speakers = Arc::clone(&speakers.listed);
+        vm.devices.speaker.clone_from(&speakers.chosen);
     }
 
     /// Tell the call's view model where OBS is pointed, or that sharing from OBS is off.
@@ -316,6 +342,7 @@ impl CallShared {
         let publishing = lock(&self.publishing);
         let obs = lock(&self.obs);
         vm.obs_endpoint.clone_from(&obs);
+        self.add_speakers(&mut vm);
         // A panic elsewhere cannot leave the detail half-written: it is replaced whole.
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         let sound = call_change(&slot.detail.members, &detail.members);
@@ -559,6 +586,9 @@ fn devices_of(controls: &ControlsStatus) -> DevicesVm {
         cameras: listed(&controls.cameras),
         microphone: controls.microphone_device.as_deref().map(Into::into),
         camera: controls.camera_device.as_deref().map(Into::into),
+        // Chosen for the whole app, not by the call's controls; the service adds them.
+        speakers: Arc::default(),
+        speaker: None,
     }
 }
 

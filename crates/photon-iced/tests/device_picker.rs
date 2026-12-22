@@ -2,8 +2,14 @@
 
 mod support;
 
+use std::sync::{Arc, Mutex};
+
+use photon_api::settings::SettingsApi as _;
 use photon_core::{FAKE_CAMERAS, FAKE_MICROPHONES, FakeCallCommand, FakePort};
 use photon_iced::shell::{Message, Shell};
+use photon_iced::settings::SettingsMsg;
+use photon_platform::speakers::{SpeakerOutput, SpeakersFound};
+use photon_types::{MediaDevice, MediaDeviceKind};
 use support::{click, client, room, send, shell_with_port, shows};
 
 const GENERAL: &str = "!general:example.org";
@@ -89,4 +95,56 @@ fn closing_the_picker_or_leaving_the_call_takes_it_away() {
         Message::Cards(photon_iced::cards::CardsMsg::Dismiss),
     );
     assert!(!shows(&shell, "Close devices"), "Escape closes the card");
+}
+
+/// Speakers that are there, and the ones the core asked to play through.
+#[derive(Default)]
+struct FakeSpeakers {
+    chosen: Mutex<Vec<Option<String>>>,
+}
+
+impl SpeakerOutput for FakeSpeakers {
+    fn list(&self, found: SpeakersFound) {
+        found(vec![MediaDevice {
+            id: "usb".to_owned(),
+            label: "USB headset".to_owned(),
+            kind: MediaDeviceKind::AudioOutput,
+        }]);
+    }
+
+    fn choose(&self, speaker: Option<&str>) {
+        self.chosen.lock().unwrap().push(speaker.map(str::to_owned));
+    }
+}
+
+#[test]
+fn a_speaker_is_picked_in_a_call_and_ticked() {
+    let (mut shell, _port) = in_a_call();
+    let speakers = Arc::new(FakeSpeakers::default());
+    let output: Arc<dyn SpeakerOutput> = speakers.clone();
+    shell.core().speakers().use_output(output);
+    click(&mut shell, "Devices");
+    send(&mut shell, Message::CoreChanged);
+
+    click(&mut shell, "USB headset");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "✓ USB headset"));
+    assert_eq!(*speakers.chosen.lock().unwrap(), [None, Some("usb".to_owned())]);
+}
+
+#[test]
+fn opening_the_settings_looks_for_speakers_plugged_in_since() {
+    let (mut shell, _port) = in_a_call();
+    shell
+        .core()
+        .speakers()
+        .use_output(Arc::new(FakeSpeakers::default()));
+    send(&mut shell, Message::Settings(SettingsMsg::Toggle));
+    let pages = shell.core().settings().snapshot();
+    let offered = pages
+        .pages
+        .iter()
+        .flat_map(|page| page.rows.iter())
+        .any(|row| row.id == "speaker");
+    assert!(offered);
 }

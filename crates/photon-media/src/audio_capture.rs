@@ -139,7 +139,7 @@ impl AudioCapturer {
             return Self::start_on_file(&path);
         }
 
-        let host = cpal::default_host();
+        let host = crate::speakers::system_host();
         let chosen = index.and_then(|i| {
             let found = host.input_devices().ok().and_then(|mut d| d.nth(i));
             if found.is_none() {

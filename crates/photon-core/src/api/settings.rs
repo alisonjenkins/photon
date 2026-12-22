@@ -20,6 +20,11 @@ impl<P> SettingsApi for Core<P> {
         self.settings.vm()
     }
 
+    #[tracing::instrument(name = "settings.opened", skip_all)]
+    fn settings_opened(&self) {
+        self.speakers.look_up();
+    }
+
     fn show_telemetry(&self, endpoint: Option<&str>) {
         self.settings.show(telemetry_page::page(endpoint));
     }
@@ -46,6 +51,9 @@ impl<P> SettingsApi for Core<P> {
         {
             self.events.push(Event::Open(surface));
             return Ok(());
+        }
+        if page == calls_page::PAGE.id && row == calls_page::SPEAKER {
+            return self.speakers.edit(&edit);
         }
         if page == calls_page::PAGE.id {
             if let Some(surface) = self.calls_page.edit(row, &edit)? {

@@ -127,6 +127,8 @@ fn assemble(
     // The OBS page reads or makes its stream key now; a call opens what the page chose.
     let obs = Obs::new(Arc::clone(core.obs()), obs_secrets);
     obs.start(Some(executor.spawner()));
+    core.speakers()
+        .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
     let calls = calls.with_stream_provider(obs.provider());
     let spawner = executor.spawner();
     core.calls()

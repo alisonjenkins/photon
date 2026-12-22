@@ -187,11 +187,13 @@ pub struct CallDevice {
     pub label: Arc<str>,
 }
 
-/// Which local source a device is for.
+/// What a device is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceKind {
     Microphone,
     Camera,
+    /// What calls and sounds play through. The choice is kept, and holds outside a call too.
+    Speaker,
 }
 
 /// The devices a call can use and the ones it uses now. `None` is the system default.
@@ -204,6 +206,10 @@ pub struct DevicesVm {
     pub microphone: Option<Arc<str>>,
     /// The id of the camera in use.
     pub camera: Option<Arc<str>>,
+    /// The speakers to pick from; empty where the platform offers no choice.
+    pub speakers: Arc<[CallDevice]>,
+    /// The id of the picked speaker, which is on the list even while it is unplugged.
+    pub speaker: Option<Arc<str>>,
 }
 
 /// What the core publishes about the call.

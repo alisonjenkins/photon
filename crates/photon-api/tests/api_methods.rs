@@ -134,6 +134,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SettingsApi", "call_prefs", Gui(SHOWN)),
     ("SettingsApi", "edit_setting", User(&[EditSetting])),
     ("SettingsApi", "settings", User(&[OpenSettings])),
+    ("SettingsApi", "settings_opened", User(&[OpenSettings])),
     ("SettingsApi", "show_telemetry", Gui(START)),
     ("ShareApi", "next_share_audio", User(&[NextShareAudio])),
     ("ShareApi", "set_follow_active_tab", User(&[FollowActiveTab])),

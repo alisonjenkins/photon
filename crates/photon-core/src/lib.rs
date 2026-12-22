@@ -53,6 +53,7 @@ pub mod session_meta;
 pub mod settings;
 pub mod sign_out;
 pub mod sounds;
+pub mod speakers;
 pub mod store_lock;
 pub mod strings;
 pub mod sync;
@@ -103,6 +104,7 @@ pub fn request_ui_wake() {
 pub struct Core<P> {
     port: P,
     settings: Arc<SettingsService>,
+    speakers: Arc<speakers::Speakers>,
     session: Arc<SessionShared>,
     calls: Arc<CallShared>,
     watch: watch_calm::WatchShared,
@@ -159,9 +161,14 @@ impl<P> Core<P> {
         ));
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
+        let speakers = Arc::new(speakers::Speakers::new(
+            Arc::clone(&calls_page),
+            Arc::clone(&calls),
+        ));
         let core = Self {
             port,
             settings,
+            speakers,
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
                 Arc::clone(&account),
@@ -219,6 +226,7 @@ impl<P> Core<P> {
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));
+        self.speakers.apply_kept();
         self.camera_page.use_settings(Arc::clone(&settings));
         self.keymap.use_settings(Arc::clone(&settings));
         self.voice_page.use_settings(Arc::clone(&settings));
@@ -257,6 +265,12 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn calls(&self) -> &Arc<CallShared> {
         &self.calls
+    }
+
+    /// The speaker choice. A frontend hands it the platform's output, or none is offered.
+    #[must_use]
+    pub const fn speakers(&self) -> &Arc<speakers::Speakers> {
+        &self.speakers
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the
