@@ -13,7 +13,7 @@ use photon_matrixrtc::http::HttpPort;
 use photon_matrixrtc::membership_send::{self, JoinParams, SendError};
 use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantProvider};
 use photon_platform::call_media::{
-    CallMediaBackend, CallState as MediaCallState, FrameKey, FrameSlot, MediaSession, MediaWriter,
+    CallMediaBackend, CallState as MediaCallState, FrameKey, FrameSlot, MediaSession, MediaWriter, MissingSfu,
     ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant, TrackId, TrackKind, TransportStats,
 };
 use photon_platform::{MaybeSend, MaybeSync};
@@ -543,6 +543,16 @@ where
         if let Some(media) = self.media.as_ref() {
             media.set_participant_sfus(self.sfus.clone());
         }
+    }
+
+    /// The other homeservers' SFUs the call should be on and is not; empty without a media
+    /// session.
+    #[must_use]
+    pub fn missing_sfus(&self) -> Vec<MissingSfu> {
+        self.media
+            .as_ref()
+            .map(MediaSession::missing_sfus)
+            .unwrap_or_default()
     }
 
     /// Plays `user_id` at `percent` of their level, up to

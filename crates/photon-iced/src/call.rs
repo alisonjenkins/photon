@@ -1,5 +1,7 @@
 //! The call area: where the call stands, who is in it, and each video track's newest picture.
 
+use std::sync::Arc;
+
 use iced::Element;
 use iced::Length;
 use iced::Size;
@@ -8,7 +10,7 @@ use iced::Widget as _;
 use iced::time::Instant;
 use iced::widget::{column, row, shader, text};
 use iced::window;
-use photon_api::calls::{CallPrefs, CallStatus, CallVm};
+use photon_api::calls::{CallPrefs, CallStatus, CallVm, MissingServerVm};
 use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::frontend::CallView;
 
@@ -30,6 +32,8 @@ pub struct CallArea {
     bar_menu: Option<BarMenu>,
     call: CallVm,
     frames: VideoFrames,
+    /// Why people of other homeservers are missing, one sentence each.
+    missing: Vec<Arc<str>>,
     stage: Stage,
     windows: Windows,
 }
@@ -42,6 +46,13 @@ impl CallView for CallArea {
             self.bar_menu = None;
         }
         self.stage.set_own_camera(call.own_camera.clone());
+    }
+
+    fn show_missing_servers(&mut self, servers: &[MissingServerVm]) {
+        self.missing = servers
+            .iter()
+            .map(|server| Arc::clone(&server.notice))
+            .collect();
     }
 
     fn frames(&mut self) -> &mut impl FrameSink {
@@ -304,6 +315,14 @@ impl CallArea {
                 .spacing(4)
             ]
             .spacing(6);
+        let area = self.missing.iter().fold(area, |area, notice| {
+            area.push(
+                text(notice.to_string())
+                    .size(crate::look::size::SMALL)
+                    .color(crate::look::DANGER)
+                    .boxed(),
+            )
+        });
         let stage = self
             .stage
             .view(&self.call.participants, &self.frames, &self.windows, faces)

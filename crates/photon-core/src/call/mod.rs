@@ -9,6 +9,7 @@ pub mod keys;
 pub mod media_pipeline;
 pub mod members;
 pub mod mic_muted;
+pub mod missing_servers;
 pub mod multi_sfu;
 pub mod owner;
 pub mod participants;

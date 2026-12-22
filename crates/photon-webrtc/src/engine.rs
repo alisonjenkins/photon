@@ -960,7 +960,7 @@ impl LiveKitCallMedia {
 ///
 /// Only a rejected handshake says anything about the grant: the SFU answering the
 /// websocket upgrade with 401 or 403 is the token being refused. A transport-level failure
-/// (TCP, TLS) means the SFU was not reached. Everything else -- a malformed URL, a socket
+/// (TCP, TLS) means the SFU was not reached. A 404 is a room not opened yet. Everything else -- a malformed URL, a socket
 /// closed before the join response, a bad HTTP status that is not an auth failure -- is the
 /// signalling exchange going wrong, and keeps its cause.
 fn map_connect_error(url: &str, err: crate::error::WebRtcError) -> platform::ConnectError {
@@ -971,6 +971,7 @@ fn map_connect_error(url: &str, err: crate::error::WebRtcError) -> platform::Con
     enum Kind {
         Unauthorized,
         Unreachable,
+        NoRoom,
         TimedOut,
         Signalling,
     }
@@ -983,6 +984,9 @@ fn map_connect_error(url: &str, err: crate::error::WebRtcError) -> platform::Con
             WsError::Http(resp) if matches!(resp.status().as_u16(), 401 | 403) => {
                 Kind::Unauthorized
             }
+            // What `LiveKit` answers when the room does not exist and the token may not
+            // make it.
+            WsError::Http(resp) if resp.status().as_u16() == 404 => Kind::NoRoom,
             WsError::Io(_) | WsError::Tls(_) => Kind::Unreachable,
             _ => Kind::Signalling,
         },
@@ -990,6 +994,9 @@ fn map_connect_error(url: &str, err: crate::error::WebRtcError) -> platform::Con
     };
     match kind {
         Kind::Unauthorized => platform::ConnectError::Unauthorized,
+        Kind::NoRoom => platform::ConnectError::NoRoom {
+            url: url.to_owned(),
+        },
         Kind::TimedOut => platform::ConnectError::TimedOut {
             url: url.to_owned(),
         },
@@ -2382,6 +2389,15 @@ mod livekit_session_tests {
                 "status {status} gave {err:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_room_the_sfu_does_not_have_yet_maps_to_no_room() {
+        let err = map_connect_error("wss://sfu.example", handshake_refused(404));
+        assert!(
+            matches!(&err, platform::ConnectError::NoRoom { url } if url == "wss://sfu.example"),
+            "got {err:?}"
+        );
     }
 
     #[test]

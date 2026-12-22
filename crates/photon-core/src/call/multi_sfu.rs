@@ -25,7 +25,7 @@ use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantError};
 use photon_matrixrtc::sfu_plan::HomeSfu;
 use photon_platform::call_media::{
     CallMediaBackend, CallMediaCaps, ConnectError, FrameKey, FrameSlot, MediaSession, MediaWriter,
-    ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant, TrackId, TrackKind,
+    MissingSfu, ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant, TrackId, TrackKind,
     TransportStats, UnsupportedMedia,
 };
 use photon_platform::{BoxFuture, MaybeSend, MaybeSync};
@@ -296,5 +296,9 @@ impl MediaSession for MultiSession {
 
     fn set_participant_sfus(&self, sfus: Vec<(ParticipantId, SfuAddress)>) {
         self.links.follow(&sfus);
+    }
+
+    fn missing_sfus(&self) -> Vec<MissingSfu> {
+        self.links.missing()
     }
 }

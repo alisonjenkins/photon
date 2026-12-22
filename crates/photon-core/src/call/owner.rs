@@ -27,7 +27,7 @@ use std::time::Duration;
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use photon_matrixrtc::to_device::{ReceivedToDevice, ToDevicePort};
 use photon_platform::call_media::{
-    CallMediaBackend, ParticipantId, SessionError, SfuAddress, TrackKind, TransportStats,
+    CallMediaBackend, MissingSfu, ParticipantId, SessionError, SfuAddress, TrackKind, TransportStats,
 };
 use photon_platform::devices::{AudioDevices, CameraBackend};
 use photon_platform::{BoxFuture, MaybeSend};
@@ -149,6 +149,7 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),
+            missing_sfus: session.missing_sfus(),
         });
     };
     status.publish_detail(joining(&room_id));
@@ -164,6 +165,7 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
     let mut speaking = Speaking::default();
     let mut microphones = None;
     let mut sharing = Vec::<String>::new();
+    let mut missing = Vec::new();
     loop {
         let waiting_until = match session.state() {
             CallState::Reconnecting {
@@ -246,6 +248,7 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
                     changed |= controls.follow_share_audio(keys.now()).await;
                     changed |= sharers_changed(&mut session, &own, &mut sharing);
                     changed |= cameras_changed(&session, &shown_cameras);
+                    changed |= missing_changed(&session, &mut missing);
                     changed |= unsupported
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
@@ -361,6 +364,24 @@ where
         return forgot;
     }
     tracing::info!(sharing = ?now, "remote screen sharers changed");
+    *last = now;
+    true
+}
+
+/// Refreshes `last` from the media and says whether it differs: another homeserver's media
+/// server was lost, or came back.
+fn missing_changed<M, G, S>(session: &CallSession<M, G, S>, last: &mut Vec<MissingSfu>) -> bool
+where
+    M: CallMediaBackend,
+    G: SfuGrantProvider,
+    S: MembershipPort,
+{
+    let now = session.missing_sfus();
+    if now == *last {
+        return false;
+    }
+    let servers: Vec<&str> = now.iter().map(|sfu| sfu.server_name.as_str()).collect();
+    tracing::info!(?servers, "the media servers the call cannot join changed");
     *last = now;
     true
 }
@@ -596,6 +617,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         music: Vec::new(),
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
+        missing_sfus: Vec::new(),
     }
 }
 
@@ -885,6 +907,7 @@ pub async fn fail_until_left(
         music: Vec::new(),
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
+        missing_sfus: Vec::new(),
     });
     while let Some(request) = requests.next().await {
         if request == CallControlRequest::Leave {
@@ -904,6 +927,7 @@ pub async fn fail_until_left(
         music: Vec::new(),
         remote: RemoteMedia::default(),
         unsupported: UnsupportedNotices::default(),
+        missing_sfus: Vec::new(),
     });
 }
 

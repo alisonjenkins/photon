@@ -14,7 +14,7 @@ use tracing::{Instrument, Span};
 
 use crate::BoxFuture;
 use crate::call_media::{
-    CallMediaBackend, CallMediaCaps, ConnectError, FrameKey, FrameSlot, MediaSession,
+    CallMediaBackend, CallMediaCaps, ConnectError, FrameKey, FrameSlot, MediaSession, MissingSfu,
     ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant, TrackId, TrackKind, TransportStats,
     UnsupportedMedia,
 };
@@ -392,6 +392,10 @@ impl<B: MediaSession> MediaSession for Traced<B> {
     fn set_participant_sfus(&self, sfus: Vec<(ParticipantId, SfuAddress)>) {
         tracing::debug!(count = sfus.len(), "call.set_participant_sfus");
         self.inner.set_participant_sfus(sfus);
+    }
+
+    fn missing_sfus(&self) -> Vec<MissingSfu> {
+        self.inner.missing_sfus()
     }
 }
 

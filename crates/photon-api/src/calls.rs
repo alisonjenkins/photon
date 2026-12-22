@@ -172,6 +172,17 @@ pub struct UnsupportedVm {
     pub notice: Arc<str>,
 }
 
+/// Another homeserver's media server the call cannot join, and the sentence that says so.
+/// Everyone who sends through it is neither seen nor heard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingServerVm {
+    /// The homeserver's name.
+    pub server: Arc<str>,
+    pub people: Arc<[UserId]>,
+    /// What the GUI shows, such as "Cannot reach the media server of example.org, so …".
+    pub notice: Arc<str>,
+}
+
 /// Whether a watch party's controls have stepped aside (row 76): while a screen is watched,
 /// the call bar, the screen's name pill and the pointer hide once the mouse has rested.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -222,6 +233,8 @@ pub struct CallVm {
     /// Who is in the call of the open room; `None` while no room is open or before its
     /// first reading.
     pub presence: Option<CallPresenceVm>,
+    /// The other homeservers' media servers the running call cannot join now, by server name.
+    pub missing_servers: Arc<[MissingServerVm]>,
     /// The tracks of the running call that cannot be shown, oldest first, each once.
     pub unsupported: Arc<[UnsupportedVm]>,
     /// Where OBS streams to, while sharing from OBS is turned on; `None` when it is off or
