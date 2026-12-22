@@ -304,7 +304,7 @@ fn an_accepted_gpu_stream_is_never_copied_to_memory_and_draws_in_the_right_colou
     assert_eq!(picture.format, PictureFormat::Gpu);
     assert_eq!((picture.width, picture.height), (WIDTH, HEIGHT));
     assert!(
-        picture.planes.is_empty(),
+        picture.planes().is_none(),
         "nothing was copied out of the buffer"
     );
 

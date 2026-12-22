@@ -128,6 +128,11 @@ down).
   decoder sandbox (spec 010) passes DMA-BUF fds over its existing channel; the GUI process
   never maps them on the CPU.
 
+- **Update (2026-12-22): CPU pictures are moved, not lent for one call.** iced uploads in its
+  renderer's `prepare`, after the call has returned, so a lent picture had to be copied to be
+  kept. The slot already owned each picture and dropped it after the call, so `CpuPicture`
+  moves that buffer to the GUI instead. It is not the owned `Vec<u8>` rejected above: no
+  pixels are copied to make it, and showing one still allocates nothing.
 - **Update (T051, 2026-12-15): GPU frames are leased, not lent for one call.** The
   VAAPI decoder exports each pool surface's DMA-BUFs once per session, so the fds outlive
   a decode call. What a decode call bounds is the picture's *contents*: once the call
