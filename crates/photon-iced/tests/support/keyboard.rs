@@ -5,7 +5,7 @@ use iced::{Element, Size, Theme};
 use iced_test::core::mouse;
 use iced_test::core::renderer::{self, Headless};
 use iced_test::core::shell;
-use iced_test::core::widget::operation::{self, Operation, Outcome};
+use iced_test::core::widget::operation::{Operation, Outcome};
 use iced_test::core::{Font, keyboard, window};
 use iced_test::runtime::UserInterface;
 use iced_test::runtime::user_interface::{self, Cache};
@@ -55,9 +55,9 @@ impl Keyboard {
         );
         let mut messages = shell::Bus::new();
         match key {
-            Key::Tab => self.operate(&mut ui, Box::new(operation::focusable::focus_next())),
+            Key::Tab => self.operate(&mut ui, Box::new(photon_iced::near_rows::focus_next())),
             Key::ShiftTab => {
-                self.operate(&mut ui, Box::new(operation::focusable::focus_previous()));
+                self.operate(&mut ui, Box::new(photon_iced::near_rows::focus_previous()));
             }
             Key::Enter | Key::Space => {
                 let named = if matches!(key, Key::Enter) {

@@ -32,6 +32,7 @@ pub mod media;
 pub mod logging;
 pub mod members;
 pub mod mentions;
+pub mod near_rows;
 pub mod panels;
 #[cfg(all(feature = "bin", target_os = "linux"))]
 pub mod platform;
