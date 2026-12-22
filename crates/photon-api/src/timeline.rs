@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::capabilities::{CanEdit, CanRedact};
 use crate::drafts::MentionSpan;
-use crate::ids::{DraftId, EventId, Millis, RoomId, UserId};
+use crate::ids::{DraftId, EventId, Millis, RoomId, UnsentId, UserId};
 use crate::links::LinkSpan;
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -211,6 +211,22 @@ pub trait TimelineApi: Sized {
         file: FileToSend,
     ) -> BoxFuture<Result<(), SendFileFailed>>;
 
+    /// Send a message whose send failed again, from [`SendStatus::NotSent`] in the open room or
+    /// its open thread. It goes out once, before the messages written after it, and its row's
+    /// status follows in [`Self::timeline`].
+    fn retry_send(
+        &self,
+        s: &Session<SignedIn>,
+        message: &UnsentId,
+    ) -> BoxFuture<Result<(), TimelineError>>;
+
+    /// Drop a message whose send failed, so it is never sent. Its row goes.
+    fn delete_unsent(
+        &self,
+        s: &Session<SignedIn>,
+        message: &UnsentId,
+    ) -> BoxFuture<Result<(), TimelineError>>;
+
     /// Delete a message the user may delete.
     fn redact(
         &self,
@@ -332,19 +348,71 @@ impl RowKind {
 }
 
 /// Where one of the user's own messages stands, when it is not delivered yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendStatus {
     Sending,
-    NotSent,
+    /// Its send failed; the user can retry or delete it.
+    NotSent(Unsent),
 }
 
 impl SendStatus {
     /// The words under the message.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub const fn label(&self) -> &'static str {
         match self {
             Self::Sending => "sending",
-            Self::NotSent => "not sent",
+            Self::NotSent(_) => "not sent",
+        }
+    }
+}
+
+/// A message or file whose send failed.
+///
+/// It is kept, over restarts too, until [`TimelineApi::retry_send`] sends it or
+/// [`TimelineApi::delete_unsent`] drops it, and the messages written after it in the room wait
+/// for that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unsent {
+    pub message: UnsentId,
+    pub reason: NotSentReason,
+}
+
+/// Why a message was not sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotSentReason {
+    /// The homeserver did not answer; the core tries again by itself.
+    Unreachable,
+    /// The homeserver no longer takes this sign-in.
+    SignInExpired,
+    /// The user may not send this here.
+    Refused,
+    TooLarge,
+    /// Someone in the room has a device they have not verified.
+    UnverifiedDevices,
+    /// Someone the user had verified has a new identity.
+    IdentityChanged,
+    /// This device must be verified first.
+    VerifyThisDevice,
+    /// The file is no longer on this device.
+    FileMissing,
+    /// Anything else; the cause is in the core's log.
+    Other,
+}
+
+impl NotSentReason {
+    /// The sentence that says why. Every GUI words it the same way.
+    #[must_use]
+    pub const fn why(self) -> &'static str {
+        match self {
+            Self::Unreachable => "The homeserver can't be reached. Photon keeps trying.",
+            Self::SignInExpired => "Your sign-in has expired.",
+            Self::Refused => "You don't have permission to send this here.",
+            Self::TooLarge => "It is too large for the homeserver.",
+            Self::UnverifiedDevices => "Someone here has a device they haven't verified.",
+            Self::IdentityChanged => "The identity of someone you verified has changed.",
+            Self::VerifyThisDevice => "Verify this device first.",
+            Self::FileMissing => "The file is no longer on this device.",
+            Self::Other => "The log has details.",
         }
     }
 }
@@ -791,7 +859,11 @@ mod tests {
     #[test]
     fn a_send_status_says_what_it_is() {
         assert_eq!(SendStatus::Sending.label(), "sending");
-        assert_eq!(SendStatus::NotSent.label(), "not sent");
+        let unsent = Unsent {
+            message: UnsentId::new("t1"),
+            reason: NotSentReason::TooLarge,
+        };
+        assert_eq!(SendStatus::NotSent(unsent).label(), "not sent");
     }
 
     #[test]
