@@ -49,6 +49,7 @@ use photon_core::CallShared;
 use photon_core::voice::VoiceControl;
 use photon_core::call::owner::{CallBuilder, CallParts, fail_until_left, run_call};
 use photon_core::call::participants::SyncParticipants;
+use photon_core::call::delayed_leave::HeldLeave;
 use photon_core::call::session::{CallSession, CallSessionConfig, HttpMembership, SentJoin};
 use photon_core::call::state::{CallError, ReconnectPolicy};
 use photon_core::client_port::{CallsPort, RealPort};
@@ -253,8 +254,10 @@ fn assemble(
         intent: INTENT.to_owned(),
         expires_ms: MEMBERSHIP_EXPIRES_MS,
         sent: SentJoin::default(),
+        held: HeldLeave::default(),
         voice,
     };
+    let keep_alive = membership.keep_alive(photon_core::runtime::call_clock());
     let participants = SyncParticipants {
         source: members,
         own,
@@ -306,5 +309,6 @@ fn assemble(
         .with_screen_backends(screen_backends),
         participants,
         keys,
+        keep_alive,
     }
 }
