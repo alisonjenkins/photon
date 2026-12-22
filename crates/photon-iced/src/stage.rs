@@ -9,8 +9,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use iced::widget::{Space, column, container, opaque, responsive, row, shader, slider, stack, text};
-use iced::{Element, Length};
+use iced::widget::{Space, column, container, mouse_area, opaque, responsive, row, shader, slider, stack, text};
+use iced::{Element, Length, Padding};
 use photon_api::calls::{ParticipantRow, SpeakingLook};
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::parts::{TileKind, TileVm};
@@ -267,6 +267,9 @@ pub struct TileSizes {
 
 /// The speaker in the corner of each other person's tile, which opens their volume card.
 pub const VOLUME_BUTTON: &str = "stage-tile-volume";
+/// The speaker's gap from the tile's corner, and its height: its icon and padding.
+const CORNER: f32 = 8.0;
+const SPEAKER: f32 = 28.0;
 
 /// Room under each picture for a share's buttons and the gaps.
 const TILE_EXTRAS: f32 = 48.0;
@@ -516,6 +519,10 @@ impl Stage {
         let user = slot.user();
         // Only other people have a volume; the local preview is not in the call's list.
         if people.iter().any(|person| &person.user == user) {
+            // A right click on the tile opens their volume card too, as Bevy's tile menu.
+            let face = mouse_area(face)
+                .on_right_press(StageMsg::ToggleMenu(user.clone()))
+                .boxed();
             cell = cell.push(
                 stack(std::iter::once(face).chain(self.volume_layers(user))).boxed(),
             );
@@ -543,7 +550,7 @@ impl Stage {
         .style(if open { look::selected_row } else { look::secondary });
         let corner = container(container(speaker).id(VOLUME_BUTTON))
             .align_right(Length::Fill)
-            .padding(8);
+            .padding(CORNER);
         let mut layers = vec![corner.boxed()];
         if !open {
             return layers;
@@ -579,11 +586,16 @@ impl Stage {
                 .padding([6, 10])
                 .style(look::raised),
         );
+        // The card opens right under the speaker that opened it, so the pointer barely moves.
         layers.push(
             container(card)
-                .align_bottom(Length::Fill)
-                .center_x(Length::Fill)
-                .padding(10)
+                .align_right(Length::Fill)
+                .padding(Padding {
+                    top: CORNER + SPEAKER + 4.0,
+                    right: CORNER,
+                    bottom: 0.0,
+                    left: CORNER,
+                })
                 .boxed(),
         );
         layers
