@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use photon_platform::{NetworkWatch, ui_wake};
-use photon_api::calls::CallStatus;
+use photon_api::calls::{CallStatus, CallVm};
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{Session, SessionApi, SessionSlot, SignedIn, SignedOut};
 use photon_core::Core;
@@ -161,15 +161,28 @@ async fn leave<P: ClientPort + 'static>(core: &Core<P>) {
     }
 }
 
-/// Say on stdout when the call's state or its remote participant count changes, so a measuring
-/// script can wait for either.
-fn report_call<P>(core: &Core<P>, last: &mut Option<(&'static str, usize)>) {
-    let call = core.calls().vm().snapshot();
-    let now = (state_name(&call.status), call.participants.len());
-    if *last != Some(now) {
-        println!("call {} participants={}", now.0, now.1);
+/// Say on stdout when the call's state, its remote participant count or the media servers it
+/// cannot join change, so a measuring script can wait for any of them.
+fn report_call<P>(core: &Core<P>, last: &mut Option<String>) {
+    let now = call_line(&core.calls().vm().snapshot());
+    if last.as_ref() != Some(&now) {
+        println!("{now}");
         *last = Some(now);
     }
+}
+
+fn call_line(call: &CallVm) -> String {
+    let mut line = format!(
+        "call {} participants={}",
+        state_name(&call.status),
+        call.participants.len()
+    );
+    if !call.missing_servers.is_empty() {
+        let servers: Vec<&str> = call.missing_servers.iter().map(|m| &*m.server).collect();
+        line.push_str(" missing=");
+        line.push_str(&servers.join(","));
+    }
+    line
 }
 
 const fn state_name(status: &CallStatus) -> &'static str {
