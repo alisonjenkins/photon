@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use futures_util::future::{AbortHandle, AbortRegistration};
 use photon_api::Observable;
 use photon_api::RoomId;
+use photon_api::edit_room::{RoomEdit, RoomEditFailure, RoomEditPowers};
 use photon_api::room_info::RoomInfoVm;
 use photon_client::RoomDetails;
 
@@ -137,6 +138,52 @@ impl RoomInfoShared {
         })
     }
 
+    /// Start saving `edits` to the open panel's room: the panel's generation, the room, and
+    /// the edits that change something, trimmed. `None` when they are not to be sent.
+    pub fn start_save(&self, edits: Vec<RoomEdit>) -> Option<(u64, RoomId, Vec<RoomEdit>)> {
+        let mut state = self.state();
+        let generation = state.generation;
+        let open = state.open.as_mut()?;
+        let read = open.read.as_ref()?;
+        if open.vm.saving {
+            return None;
+        }
+        let refused = edits.iter().find_map(|edit| match edit {
+            edit if !open.vm.may.allows(edit) => Some(RoomEditFailure::NotAllowed),
+            RoomEdit::Picture(bytes) if photon_client::picture_type(bytes).is_none() => {
+                Some(RoomEditFailure::NotAPicture)
+            }
+            _ => None,
+        });
+        let edits = edits
+            .into_iter()
+            .filter_map(|edit| changed(edit, read))
+            .collect();
+        open.vm.save_failure = refused;
+        open.vm.saving = refused.is_none();
+        let vm = open.vm.clone();
+        drop(state);
+        let room = vm.room.clone();
+        self.vm.publish(Some(vm));
+        refused.is_none().then_some((generation, room, edits))
+    }
+
+    /// The save for the panel opened as `generation` ended.
+    pub fn save_ended(&self, generation: u64, saved: bool) {
+        let mut state = self.state();
+        if state.generation != generation {
+            return;
+        }
+        let Some(open) = state.open.as_mut() else {
+            return;
+        };
+        open.vm.saving = false;
+        open.vm.save_failure = (!saved).then_some(RoomEditFailure::Failed);
+        let vm = open.vm.clone();
+        drop(state);
+        self.vm.publish(Some(vm));
+    }
+
     /// Close the panel if it shows `room`, which is gone.
     pub fn close_room(&self, room: &RoomId) {
         let shows = self
@@ -169,6 +216,23 @@ impl State {
     }
 }
 
+/// `edit` with its text trimmed, unless the room is already like that.
+fn changed(edit: RoomEdit, read: &RoomDetails) -> Option<RoomEdit> {
+    match edit {
+        RoomEdit::Name(name) => {
+            let name = name.trim();
+            (name != read.name).then(|| RoomEdit::Name(name.to_owned()))
+        }
+        RoomEdit::Topic(topic) => {
+            let topic = topic.trim();
+            let now = read.topic.as_deref().unwrap_or_default().trim();
+            (topic != now).then(|| RoomEdit::Topic(topic.to_owned()))
+        }
+        RoomEdit::Picture(bytes) => Some(RoomEdit::Picture(bytes)),
+        RoomEdit::NoPicture => read.avatar.is_some().then_some(RoomEdit::NoPicture),
+    }
+}
+
 fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
     vm.name = Arc::from(details.name.as_str());
     vm.topic = details.topic.as_deref().map(Arc::from);
@@ -176,4 +240,9 @@ fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
     vm.encrypted = details.encrypted;
     vm.people = Some(details.people);
     vm.direct = details.direct;
+    vm.may = RoomEditPowers {
+        name: details.may.name,
+        topic: details.may.topic,
+        picture: details.may.picture,
+    };
 }

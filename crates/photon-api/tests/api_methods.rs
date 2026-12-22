@@ -71,6 +71,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("DraftsApi", "reply", Gui(SHOWN)),
     ("DraftsApi", "reply_sent", Gui(CLOSES)),
     ("DraftsApi", "reply_to", User(&[Reply])),
+    ("EditRoomApi", "edit_room", User(&[EditRoom])),
     ("EmojiApi", "emoji", Gui(SHOWN)),
     ("EmojiApi", "emoji_used", User(&[React])),
     ("EncryptionApi", "encryption", Gui(SHOWN)),

@@ -8,6 +8,7 @@ mod calls;
 mod camera_effects;
 mod device_check;
 mod drafts;
+mod edit_room;
 mod emoji;
 mod events;
 mod join;

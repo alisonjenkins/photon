@@ -27,6 +27,7 @@ use photon_core::{Core, FakePort};
 use photon_iced::IcedFrontend;
 use photon_iced::dialogs::DialogMsg;
 use photon_iced::join::JoinMsg;
+use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
 
@@ -52,7 +53,10 @@ impl Iced {
     fn new() -> Self {
         let client = FakeClient::new().with_account(USER, PASSWORD).with_room(
             RoomSummary {
-                powers: photon_client::RoomPowers::default(),
+                powers: photon_client::RoomPowers {
+                    edit_room: true,
+                    ..photon_client::RoomPowers::default()
+                },
                 call: Vec::new(),
                 avatar: None,
                 room_id: ROOM.to_owned(),
@@ -206,51 +210,49 @@ impl GuiHarness for Iced {
     }
 
     fn prepare(&mut self, action: UserAction) -> Result<(), String> {
-        if matches!(action, UserAction::OpenRoom | UserAction::LeaveRoom) {
-            self.signed_in_shell()?;
-            if action == UserAction::LeaveRoom {
+        match action {
+            UserAction::OpenRoom | UserAction::FindPeople => self.signed_in_shell()?,
+            UserAction::LeaveRoom => {
+                self.signed_in_shell()?;
                 let shell = self.shell()?;
                 support::send(shell, Message::CoreChanged);
                 support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
                 support::click(shell, "Room info");
             }
-            return Ok(());
-        }
-        if matches!(action, UserAction::AnswerCall | UserAction::DeclineCall) {
-            return self.called();
-        }
-        if matches!(action, UserAction::RetrySend | UserAction::DeleteUnsent) {
-            return self.show_an_unsent_message();
-        }
-        if action == UserAction::FindPeople {
-            return self.signed_in_shell();
-        }
-        if action == UserAction::ToggleRoomInfo {
-            self.signed_in_shell()?;
-            support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
-            return Ok(());
-        }
-        if action == UserAction::JoinRoom {
-            self.signed_in_shell()?;
-            let shell = self.shell()?;
-            support::click(shell, "Join room");
-            let address = JoinMsg::Address(ELSEWHERE.to_owned());
-            support::send(shell, Message::Join(address));
-            support::click(shell, "Look up");
-            return Ok(());
-        }
-        if matches!(
-            action,
-            UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest
-        ) {
-            self.show_a_reply_to_an_old_message()?;
-            if action != UserAction::ShowMessage {
-                support::click(self.shell()?, OLD_QUOTE);
+            UserAction::JoinRoom => {
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::click(shell, "Join room");
+                let address = JoinMsg::Address(ELSEWHERE.to_owned());
+                support::send(shell, Message::Join(address));
+                support::click(shell, "Look up");
             }
-            return Ok(());
+            UserAction::ToggleRoomInfo => {
+                self.signed_in_shell()?;
+                support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
+            }
+            UserAction::EditRoom => {
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::click(shell, "Room info");
+                support::click(shell, "Edit");
+                let name = RoomInfoMsg::Name("Games".to_owned());
+                support::send(shell, Message::RoomInfo(name));
+            }
+            UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
+            UserAction::RetrySend | UserAction::DeleteUnsent => self.show_an_unsent_message()?,
+            UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest => {
+                self.show_a_reply_to_an_old_message()?;
+                if action != UserAction::ShowMessage {
+                    support::click(self.shell()?, OLD_QUOTE);
+                }
+            }
+            _ => {
+                let signed_out = self.signed_out.take().ok_or("already prepared")?;
+                self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
+            }
         }
-        let signed_out = self.signed_out.take().ok_or("already prepared")?;
-        self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
         Ok(())
     }
 
@@ -290,6 +292,8 @@ impl GuiHarness for Iced {
             UserAction::LoadNewer => support::click(self.shell()?, photon_iced::jump::LOAD_NEWER),
             UserAction::ShowLatest => support::click(self.shell()?, photon_iced::jump::SHOW_LATEST),
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            // The homeserver is asked once the save runs.
+            UserAction::EditRoom => support::click(self.shell()?, "Save"),
             // Named one by one: a new action does not build here until the harness drives it.
             UserAction::CancelSignIn
             | UserAction::SignOut
@@ -377,6 +381,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "AnswerCall",
         "DeclineCall",
         "ToggleRoomInfo",
+        "EditRoom",
     ];
     assert_eq!(covered, expected);
     for (action, why) in coverage.declined() {

@@ -14,13 +14,14 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use matrix_sdk::ruma::UserId;
+use matrix_sdk::ruma::events::room::MediaSource;
 
 use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, ItemBody, ItemContent, Media, MediaSize, Membership, NewRoom, OlderHistory,
-    QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEntry, RoomKind, RoomMember,
-    RoomPrivacy, RoomSummary, SendFailure, SendState, Sender, StartDmError, SyncStatus,
-    TimelineItem, UnreadCounts, VerificationState, dm_target,
+    QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit, RoomEditPowers,
+    RoomEntry, RoomKind, RoomMember, RoomPrivacy, RoomSummary, SendFailure, SendState, Sender,
+    StartDmError, SyncStatus, TimelineItem, UnreadCounts, VerificationState, dm_target,
 };
 
 /// An operation of [`FakeClient`] that can be scripted to fail.
@@ -57,6 +58,7 @@ pub enum Operation {
     RestartSync,
     Members,
     RoomDetails,
+    EditRoom,
     Profile,
     MutualRooms,
     SaveProfile,
@@ -619,7 +621,45 @@ impl FakeClient {
             encrypted: Some(room.encrypted),
             people: u64::try_from(people).unwrap_or(u64::MAX),
             direct: room.kind == RoomKind::Direct,
+            may: RoomEditPowers {
+                name: room.powers.edit_room,
+                topic: room.powers.edit_room,
+                picture: room.powers.edit_room,
+            },
         })
+    }
+
+    /// Make `edit` to `room_id`. A picture gets a made-up address.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn edit_room(&self, room_id: &str, edit: RoomEdit) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::EditRoom)?;
+        Self::signed_in(&state, Operation::EditRoom)?;
+        let State { rooms, topics, .. } = &mut *state;
+        let room = rooms
+            .iter_mut()
+            .find(|room| room.room_id == room_id)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            })?;
+        match edit {
+            RoomEdit::Name(name) => room.display_name = name,
+            RoomEdit::Topic(topic) if topic.is_empty() => {
+                topics.remove(room_id);
+            }
+            RoomEdit::Topic(topic) => {
+                topics.insert(room_id.to_owned(), topic);
+            }
+            RoomEdit::Picture(_) => {
+                let url = "mxc://fake.invalid/room-picture".into();
+                room.avatar = Some(Media::new(MediaSource::Plain(url), None));
+            }
+            RoomEdit::NoPicture => room.avatar = None,
+        }
+        Ok(())
     }
 
     /// Every field of `user_id`'s profile, as given with [`Self::with_profile`].

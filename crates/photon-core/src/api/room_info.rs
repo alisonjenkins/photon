@@ -6,6 +6,7 @@ use crate::room_info::Follow;
 use futures_util::future::Abortable;
 use photon_api::Observable;
 use photon_api::RoomId;
+use photon_api::edit_room::RoomEditPowers;
 use photon_api::room_info::RoomInfoApi;
 use photon_api::room_info::RoomInfoVm;
 use photon_api::rooms::RoomKind;
@@ -37,6 +38,9 @@ impl<P: RoomsPort> RoomInfoApi for Core<P> {
             direct: row.kind == RoomKind::Direct,
             loading: true,
             failed: false,
+            may: RoomEditPowers::default(),
+            saving: false,
+            save_failure: None,
             room,
         });
         let shared = Arc::clone(&self.room_info);
