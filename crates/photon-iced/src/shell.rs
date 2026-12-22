@@ -50,6 +50,7 @@ use photon_api::session::SignedIn;
 use photon_api::session::SignedOut;
 use photon_api::session::SignedOutAgain;
 use photon_api::timeline::TimelineError;
+use photon_api::timeline::TimelineRow;
 use photon_api::vault::VaultSlot;
 
 use crate::IcedFrontend;
@@ -1212,6 +1213,7 @@ impl<C: PhotonCore> Shell<C> {
         tracing::info!("editing a message");
         let editing = Editing {
             event,
+            body: body.into(),
             cap,
             preview: composer::preview(body),
         };
@@ -1848,6 +1850,20 @@ impl<C: PhotonCore> Shell<C> {
         if composer.draft() != Some(&id) {
             composer.point_at(&id, &self.core.draft(&id));
             self.show_reply_of(&id);
+        }
+    }
+
+    /// End the edit under way when `rows` say its message can no longer be edited: it was
+    /// deleted, here or on another device. A message `rows` do not hold may still be there.
+    fn end_edit_of_deleted(&mut self, rows: &[TimelineRow]) {
+        let deleted = self.gui.composer_area().editing().is_some_and(|editing| {
+            rows.iter()
+                .any(|row| row.event_id.as_ref() == Some(&editing.event) && row.edit.is_none())
+        });
+        if deleted {
+            tracing::info!("the message being edited was deleted; ending the edit");
+            let edits = self.gui.composer_area().edited_deleted();
+            self.apply_draft_edits(edits);
         }
     }
 

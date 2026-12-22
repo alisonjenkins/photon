@@ -11,7 +11,8 @@
 //!
 //! Editing a sent message puts its text in the field, and the next send replaces it. Up in an
 //! empty field edits this account's last message, as in Discord, Slack and Element; Escape,
-//! or the pill's Cancel edit, drops the edit and empties the field.
+//! or the pill's Cancel edit, drops the edit and empties the field. When the message is deleted
+//! meanwhile, the edit ends and what the user wrote stays, for the next send to post.
 
 use iced::Widget as _;
 use std::collections::HashMap;
@@ -86,6 +87,8 @@ pub enum ComposerMsg {
 pub struct Editing {
     pub event: EventId,
     pub cap: CanEdit,
+    /// Its text when the edit started.
+    pub body: Arc<str>,
     /// The start of its text, for "Editing: …".
     pub preview: Arc<str>,
 }
@@ -116,6 +119,9 @@ pub struct KeyState {
     pub attached: bool,
 }
 
+/// Shown under the field when the message being edited was deleted and the text stayed.
+pub const EDITED_DELETED: &str =
+    "The message you were editing was deleted. Sending posts this as a new message.";
 /// The button that opens the file chooser.
 pub const ATTACH: &str = "Attach";
 /// The attachment's button that drops it.
@@ -244,6 +250,24 @@ impl ComposerArea {
         let before = self.editor.text();
         self.load("", 0);
         diff(&before, "")
+    }
+
+    /// The message being edited was deleted, so there is nothing left to replace: end the edit.
+    /// What the user wrote stays and [`EDITED_DELETED`] says what sending it does; the
+    /// message's own text, unchanged, goes with it. Returns the edits that bring the draft to
+    /// what is left.
+    pub fn edited_deleted(&mut self) -> Vec<DraftEdit> {
+        let Some(body) = self.editing().map(|editing| Arc::clone(&editing.body)) else {
+            return Vec::new();
+        };
+        let text = self.editor.text();
+        if text.trim().is_empty() || text == *body {
+            self.notice = None;
+            return self.cancel_edit();
+        }
+        self.editing = None;
+        self.notice = Some(EDITED_DELETED.to_owned());
+        Vec::new()
     }
 
     /// The edit of `event` started in `draft` went through: it is done, unless another took
@@ -929,6 +953,7 @@ mod tests {
     fn editing(event: &str) -> Editing {
         Editing {
             event: EventId::new(event),
+            body: Arc::from("lunch at 12?"),
             cap: CanEdit::granted(),
             preview: Arc::from("lunch at 12?"),
         }
@@ -1011,6 +1036,32 @@ mod tests {
         );
         area.edit_sent(&room, &EventId::new("$a"));
         assert_eq!(area.editing(), None);
+    }
+
+    #[test]
+    fn deleting_the_edited_message_keeps_what_was_written_but_not_its_own_text() {
+        let room = DraftId::SignInHomeserver;
+        let mut area = ComposerArea::default();
+        area.point_at(&room, &DraftVm::default());
+        let _ = area.insert_at_caret("a draft");
+        assert!(area.edited_deleted().is_empty());
+        assert_eq!(area.text(), "a draft", "no edit, yet the draft went");
+        assert_eq!(area.notice, None);
+
+        let _ = area.start_edit(editing("$a"), "lunch at 12?");
+        assert_eq!(
+            area.edited_deleted(),
+            vec![DraftEdit::DeleteRange { start: 0, end: 12 }]
+        );
+        assert_eq!((area.editing(), area.text().as_str()), (None, ""));
+        assert_eq!(area.notice, None, "nothing is left to explain");
+
+        let _ = area.start_edit(editing("$a"), "lunch at 12?");
+        let _ = area.insert_at_caret(" or 1?");
+        assert!(area.edited_deleted().is_empty(), "the draft changed");
+        assert_eq!(area.editing(), None);
+        assert_eq!(area.text(), "lunch at 12? or 1?");
+        assert_eq!(area.notice.as_deref(), Some(EDITED_DELETED));
     }
 
     #[test]

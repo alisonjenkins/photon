@@ -366,8 +366,11 @@ impl<C: PhotonCore> Shell<C> {
         let shown = timeline.snapshot();
         self.gui.timeline().show_timeline(&shown);
         self.gui.viewer_area().show_timeline(&shown);
-        self.gui.timeline_area().show_thread(&thread.snapshot());
+        let thread = thread.snapshot();
+        self.gui.timeline_area().show_thread(&thread);
         self.point_composer(shown.room.as_ref());
+        self.end_edit_of_deleted(&shown.rows);
+        self.end_edit_of_deleted(&thread.rows);
         tracing::debug!(?versions, "showed timeline");
     }
 
