@@ -28,11 +28,28 @@ cat >"$tmp/bin/git" <<SH
 echo "\$*" >>"$tmp/git-calls"
 exec "$real_git" "\$@"
 SH
-# Reports a microphone stream for FAKE_MIC_PID, as pipewire-pulse does for a call.
-cat >"$tmp/bin/pactl" <<SH
-#!$(command -v bash)
-[[ -n "\${FAKE_MIC_PID:-}" ]] && echo "application.process.id = \"\$FAKE_MIC_PID\""
-exit 0
+# Reports a microphone stream for FAKE_MIC_PID as pactl does. PipeWire's ALSA plugin puts the
+# process id on the client only; FAKE_MIC_NATIVE=1 puts it on the stream only. Another program
+# always records, and the app always has a client, as it does while it only plays sounds.
+cat >"$tmp/bin/pactl" <<'SH'
+#!/usr/bin/env bash
+[[ -z "${FAKE_PACTL_FAILS:-}" ]] || exit 1
+client() { printf 'Client #%s\n\tDriver: PipeWire\n\tProperties:\n\t\tapplication.process.id = "%s"\n\n' "$1" "$2"; }
+stream() { printf 'Source Output #%s\n\tDriver: PipeWire\n\tClient: %s\n\tProperties:\n\t\tmedia.class = "Stream/Input/Audio"\n' "$1" "$2"; }
+case "$2" in
+  clients)
+    client 70 1
+    client 71 "$FAKE_APP_PID"
+    [[ -z "${FAKE_MIC_PID:-}" || -n "${FAKE_MIC_NATIVE:-}" ]] || client 72 "$FAKE_MIC_PID"
+    ;;
+  source-outputs)
+    stream 90 70
+    if [[ -n "${FAKE_MIC_PID:-}" ]]; then
+      stream 91 72
+      [[ -z "${FAKE_MIC_NATIVE:-}" ]] || printf '\t\tapplication.process.id = "%s"\n' "$FAKE_MIC_PID"
+    fi
+    ;;
+esac
 SH
 # No desktop notifications from a test run.
 printf '#!%s\nexit 0\n' "$(command -v bash)" >"$tmp/bin/notify-send"
@@ -41,6 +58,7 @@ export PATH="$tmp/bin:$PATH"
 
 sleep 300 &
 sleeper=$!
+export FAKE_APP_PID=$sleeper
 
 # Commits `path` to origin and fetches it into the clone. Sets $to.
 land() {
@@ -112,6 +130,17 @@ land Cargo.lock
 out=$(FAKE_MIC_PID=$sleeper drive rounds 2)
 expect "(c)" "$out" "builds=1 stops=0 starts=0 running=$from"
 grep -q 'event=skip reason=in-call .*wanted=restart' "$tmp/stderr" || fail "(c) no in-call skip logged"
+
+# (c2) The same when the stream itself names the process, and when pactl cannot answer.
+fresh_repos
+land Cargo.lock
+out=$(FAKE_MIC_PID=$sleeper FAKE_MIC_NATIVE=1 drive rounds 2)
+expect "(c2) native" "$out" "builds=1 stops=0 starts=0 running=$from"
+fresh_repos
+land Cargo.lock
+out=$(FAKE_PACTL_FAILS=1 drive rounds 2)
+expect "(c2) pactl fails" "$out" "builds=1 stops=0 starts=0 running=$from"
+grep -q 'event=call_check_failed' "$tmp/stderr" || fail "(c2) no failed check logged"
 
 # (d) ... and takes over once the call ends, without a second build.
 fresh_repos
