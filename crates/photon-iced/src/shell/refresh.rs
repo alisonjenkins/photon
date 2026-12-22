@@ -43,6 +43,7 @@ pub(super) struct Shown {
     mentions: Seen,
     my_presence: Seen,
     nav: Seen,
+    people: Seen,
     profile: Seen,
     ringing: Seen,
     /// How many rows the room list last had, so a change of count is logged once.
@@ -103,6 +104,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_mentions();
         self.show_my_presence();
         self.show_nav();
+        self.show_people();
         self.show_profile();
         self.show_ringing();
         self.show_rooms();
@@ -220,6 +222,13 @@ impl<C: PhotonCore> Shell<C> {
         let mine = self.core.my_presence();
         if self.shown.my_presence.moved(mine.version()) {
             self.gui.profile.show_my_presence(&mine.snapshot());
+        }
+    }
+
+    fn show_people(&mut self) {
+        let people = self.core.people();
+        if self.shown.people.moved(people.version()) {
+            self.gui.dialogs.show_people(&people.snapshot());
         }
     }
 

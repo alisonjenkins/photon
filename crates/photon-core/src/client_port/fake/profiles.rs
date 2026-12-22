@@ -91,4 +91,19 @@ impl ProfilesPort for FakePort {
                 .map_err(|error| map_error("Reading a presence", error))
         })
     }
+
+    fn find_people(
+        &self,
+        term: String,
+        limit: u32,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
+        self.log_request("find_people");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .find_people(&term, limit)
+                .await
+                .map_err(|error| map_error("Finding people", error))
+        })
+    }
 }

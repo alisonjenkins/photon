@@ -93,6 +93,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         let shared = Arc::clone(&self.session);
         let rooms = Arc::clone(&self.rooms);
         self.leave.clear();
+        self.people.forget();
         self.forget_presence();
         // Signing out ends sync: the banner goes now, and a planned restart does nothing.
         self.sync.reset();
@@ -119,6 +120,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.session.ended();
                 self.rooms.clear();
                 self.leave.clear();
+                self.people.forget();
                 self.calls.follow_room(None);
                 self.ringing.clear();
                 self.forget_presence();
