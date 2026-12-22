@@ -1019,7 +1019,7 @@ impl<C: PhotonCore> Shell<C> {
         } else if self.gui.sign_out.is_open() {
             return self.sign_out(SignOutMsg::Keep);
         } else if self.gui.switcher.is_open() {
-            self.gui.switcher.close();
+            return self.close_switcher();
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.leave.is_open() {
@@ -1606,7 +1606,12 @@ impl<C: PhotonCore> Shell<C> {
             Ok(room) => {
                 tracing::info!(%room, "dialog done; opening its room");
                 self.gui.dialogs_area().close();
-                self.open_room(room)
+                let keys = if self.gui.switcher.is_open() {
+                    self.close_switcher()
+                } else {
+                    Task::none()
+                };
+                Task::batch([self.open_room(room), keys])
             }
             Err(failure) => {
                 tracing::info!(%failure, "dialog request refused");
@@ -1724,7 +1729,11 @@ impl<C: PhotonCore> Shell<C> {
             iced::event::listen_with(window_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             crate::sign_out::deadline(self.sign_out.wait),
-            iced::keyboard::listen().filter_map(crate::switcher::key),
+            if self.gui.switcher.is_open() {
+                iced::event::listen_with(crate::switcher::key)
+            } else {
+                Subscription::none()
+            },
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
             zoom,

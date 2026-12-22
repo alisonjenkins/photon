@@ -293,7 +293,10 @@ impl IcedFrontend {
         if let Some(card) = self.sign_out.card() {
             return Some(card);
         }
-        if let Some(card) = self.switcher.card() {
+        if let Some(card) = self
+            .switcher
+            .card(&self.room_list.state().start_dm, &self.pictures)
+        {
             return Some(card);
         }
         if let Some(picker) = self.devices.view(self.call.vm()) {
@@ -344,6 +347,7 @@ impl IcedFrontend {
         wanted.extend(self.ringing.wanted_pictures());
         wanted.extend(self.room_list.wanted_pictures());
         wanted.extend(self.dialogs.wanted_pictures());
+        wanted.extend(self.switcher.wanted_pictures());
         wanted.extend(
             self.call_avatars()
                 .map(|(_, key)| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar)),

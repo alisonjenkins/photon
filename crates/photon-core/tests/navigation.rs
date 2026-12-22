@@ -183,7 +183,7 @@ fn an_entry_with_no_rooms_says_why() {
 fn the_switcher_labels_rooms_as_the_list_does() {
     let (core, _session) = loaded(&seeded(rooms()));
     let labels: Vec<String> = core
-        .switcher()
+        .switcher("")
         .rows
         .iter()
         .map(|row| row.label.to_string())

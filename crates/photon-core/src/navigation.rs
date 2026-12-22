@@ -12,11 +12,13 @@ use photon_api::calls::{CallStatus, CallVm};
 use photon_api::navigation::{
     NavVm, NavigationApi, RailEntry, RailItem, RoomStep, SwitcherRow, SwitcherVm,
 };
+use photon_api::people::{FoundPerson, PeopleVm};
 use photon_api::rooms::{RoomKind, RoomOpenState, RoomRow};
 use photon_api::strings::MessageId;
 
 use crate::Core;
 use crate::rail::{rail_entries, rail_moved, rail_title, rail_unread, visible_rooms};
+use crate::room_search::{FoundRoom, found_rooms};
 use crate::room_step::step_room;
 use crate::room_switcher::switcher_label;
 
@@ -117,25 +119,71 @@ const fn held_call_room(call: &CallVm) -> Option<&RoomId> {
     call.room.as_ref()
 }
 
-/// Every room but the spaces, marked where the call is, and the row to start on.
-pub fn switcher_of(rows: &[RoomRow], open: Option<&RoomId>, call: &CallVm) -> SwitcherVm {
-    let call_room = held_call_room(call);
-    let rooms: Vec<&RoomRow> = rows
+/// The people of `search` for the switcher to list under the direct chats in `rows`, when it is
+/// the search for `query`.
+///
+/// A row does not say whom its chat is with, so someone is left out only when a chat found has
+/// both their name and their picture. Anyone else picked still opens the chat they already have.
+fn people_found(rows: &[FoundRoom<'_>], query: &str, search: &PeopleVm) -> Vec<FoundPerson> {
+    if *search.query != *query.trim() {
+        return Vec::new();
+    }
+    let has_a_chat = |person: &FoundPerson| {
+        rows.iter().any(|found| {
+            found.row.kind == RoomKind::Direct
+                && found.row.name == person.name
+                && person.avatar.is_some()
+                && found.row.avatar == person.avatar
+        })
+    };
+    search
+        .people
         .iter()
-        .filter(|row| !matches!(row.kind, RoomKind::Space { .. }))
-        .collect();
-    let listed = |id: &&RoomId| rooms.iter().any(|row| &row.id == *id);
-    let first = open
-        .filter(listed)
-        .or_else(|| call_room.filter(listed))
-        .or_else(|| rooms.first().map(|row| &row.id))
-        .cloned();
+        .filter(|person| !has_a_chat(person))
+        .cloned()
+        .collect()
+}
+
+/// The rooms and direct chats `query` finds, marked where the call is, the people `search`
+/// found for it, and the row to start on. A blank query lists every room and starts on the
+/// open one.
+pub fn switcher_of(
+    rows: &[RoomRow],
+    query: &str,
+    open: Option<&RoomId>,
+    call: &CallVm,
+    search: &PeopleVm,
+) -> SwitcherVm {
+    let call_room = held_call_room(call);
+    let found = found_rooms(rows, query);
+    let listed = |id: &&RoomId| found.iter().any(|found| &found.row.id == *id);
+    let best = found.first().map(|found| &found.row.id);
+    let first = if query.trim().is_empty() {
+        open.filter(listed)
+            .or_else(|| call_room.filter(listed))
+            .or(best)
+    } else {
+        best
+    }
+    .cloned();
+    let people = people_found(&found, query, search);
+    let same_text = *search.query == *query.trim();
     SwitcherVm {
-        rows: rooms
+        first_person: search
+            .only_match()
+            .filter(|user| found.is_empty() && people.iter().any(|person| &person.user == *user))
+            .cloned(),
+        note: search
+            .status()
+            .filter(|_| same_text && (found.is_empty() || search.searching || search.failed)),
+        people,
+        rows: found
             .into_iter()
-            .map(|row| SwitcherRow {
+            .map(|FoundRoom { row, space }| SwitcherRow {
                 room: row.id.clone(),
                 label: switcher_label(row, call_room.map(RoomId::as_str)).into(),
+                avatar: row.avatar.clone(),
+                space: space.cloned(),
             })
             .collect(),
         first,
@@ -161,9 +209,10 @@ impl<P> NavigationApi for Core<P> {
         room
     }
 
-    fn switcher(&self) -> SwitcherVm {
+    fn switcher(&self, query: &str) -> SwitcherVm {
         let call = self.calls.vm().snapshot();
-        self.rooms.switcher(&call)
+        self.rooms
+            .switcher(query, &call, &self.people.vm().snapshot())
     }
 }
 
@@ -198,6 +247,11 @@ mod tests {
 
     fn work() -> RailEntry {
         RailEntry::Space(RoomId::new("!work"))
+    }
+
+    /// A search for people that has not run.
+    fn nobody() -> PeopleVm {
+        PeopleVm::default()
     }
 
     #[test]
@@ -298,7 +352,7 @@ mod tests {
     fn the_switcher_starts_on_the_calls_room_when_none_is_open() {
         let rows = rows();
         let call = call_in("!team", CallStatus::Connected);
-        let switcher = switcher_of(&rows, None, &call);
+        let switcher = switcher_of(&rows, "", None, &call, &nobody());
         assert_eq!(switcher.first, Some(RoomId::new("!team")));
         let labels: Vec<&str> = switcher.rows.iter().map(|row| &*row.label).collect();
         assert_eq!(labels, ["lone", "team  (in call)", "ana"]);
@@ -308,7 +362,7 @@ mod tests {
     fn a_call_on_its_way_out_marks_nothing() {
         let rows = rows();
         for status in [CallStatus::Idle, CallStatus::Leaving] {
-            let switcher = switcher_of(&rows, None, &call_in("!team", status));
+            let switcher = switcher_of(&rows, "", None, &call_in("!team", status), &nobody());
             assert_eq!(switcher.first, Some(RoomId::new("!lone")));
             assert_eq!(&*switcher.rows[1].label, "team");
         }
@@ -317,7 +371,7 @@ mod tests {
             CallStatus::Reconnecting { attempt: 1 },
             CallStatus::Failed(CallFailure::Busy),
         ] {
-            let switcher = switcher_of(&rows, None, &call_in("!team", status));
+            let switcher = switcher_of(&rows, "", None, &call_in("!team", status), &nobody());
             assert_eq!(&*switcher.rows[1].label, "team  (in call)");
         }
     }
@@ -327,12 +381,117 @@ mod tests {
         let rows = rows();
         let call = call_in("!team", CallStatus::Connected);
         let ana = RoomId::new("!ana");
-        assert_eq!(switcher_of(&rows, Some(&ana), &call).first, Some(ana));
+        assert_eq!(
+            switcher_of(&rows, "", Some(&ana), &call, &nobody()).first,
+            Some(ana)
+        );
         let work = RoomId::new("!work");
         assert_eq!(
-            switcher_of(&rows, Some(&work), &call).first,
+            switcher_of(&rows, "", Some(&work), &call, &nobody()).first,
             Some(RoomId::new("!team"))
         );
-        assert_eq!(switcher_of(&[], None, &call).first, None);
+        assert_eq!(switcher_of(&[], "", None, &call, &nobody()).first, None);
+    }
+
+    #[test]
+    fn typing_starts_on_the_best_match_not_the_open_room() {
+        let rows = rows();
+        let lone = RoomId::new("!lone");
+        let call = call_in("!lone", CallStatus::Connected);
+        let found = switcher_of(&rows, "an", Some(&lone), &call, &nobody());
+        assert_eq!(found.first, Some(RoomId::new("!ana")));
+        assert_eq!(found.rows.len(), 1);
+        assert_eq!(
+            switcher_of(&rows, "  ", Some(&lone), &call, &nobody()).first,
+            Some(lone)
+        );
+    }
+
+    #[test]
+    fn a_row_names_its_space_and_carries_its_picture() {
+        let mut rows = rows();
+        rows[2].avatar = Some("mxc://example.org/team".into());
+        let listed = switcher_of(&rows, "", None, &CallVm::default(), &nobody());
+        let spaces: Vec<Option<&str>> =
+            listed.rows.iter().map(|row| row.space.as_deref()).collect();
+        assert_eq!(spaces, [None, Some("work"), None]);
+        assert_eq!(
+            listed.rows[1].avatar.as_deref(),
+            Some("mxc://example.org/team")
+        );
+    }
+
+    fn person(id: &str, name: &str, avatar: Option<&str>) -> FoundPerson {
+        FoundPerson {
+            user: photon_api::UserId::new(id),
+            name: name.into(),
+            avatar: avatar.map(Into::into),
+        }
+    }
+
+    fn search(query: &str, people: Vec<FoundPerson>) -> PeopleVm {
+        PeopleVm {
+            query: query.into(),
+            people: people.into(),
+            ..PeopleVm::default()
+        }
+    }
+
+    fn typed(rows: &[RoomRow], query: &str, search: &PeopleVm) -> SwitcherVm {
+        switcher_of(rows, query, None, &CallVm::default(), search)
+    }
+
+    #[test]
+    fn people_are_listed_only_for_the_text_they_were_searched_by() {
+        let found = search("zo", vec![person("@zoe:x", "Zoe", None)]);
+        assert_eq!(typed(&rows(), " zo ", &found).people.len(), 1);
+        assert!(typed(&rows(), "zoe", &found).people.is_empty());
+        assert_eq!(typed(&rows(), "zoe", &found).note, None);
+    }
+
+    #[test]
+    fn a_person_is_suggested_only_with_no_room_and_no_doubt() {
+        let zoe = person("@zoe:x", "Zoe", None);
+        let one = search("zo", vec![zoe.clone()]);
+        let listed = typed(&rows(), "zo", &one);
+        assert_eq!(listed.first, None);
+        assert_eq!(listed.first_person, Some(zoe.user.clone()));
+
+        let two = search("zo", vec![zoe, person("@zora:x", "Zora", None)]);
+        assert_eq!(typed(&rows(), "zo", &two).first_person, None);
+
+        let ana = search("ana", vec![person("@anabel:x", "Anabel", None)]);
+        let listed = typed(&rows(), "ana", &ana);
+        assert_eq!(listed.first, Some(RoomId::new("!ana")));
+        assert_eq!(listed.first_person, None, "the chat comes first");
+    }
+
+    #[test]
+    fn someone_whose_chat_is_listed_is_not_listed_twice() {
+        let mut rows = rows();
+        rows[3].avatar = Some("mxc://x/ana".into());
+        let found = search(
+            "ana",
+            vec![
+                person("@ana:x", "ana", Some("mxc://x/ana")),
+                person("@ana:elsewhere", "ana", None),
+            ],
+        );
+        let listed = typed(&rows, "ana", &found);
+        let ids: Vec<&str> = listed.people.iter().map(|p| p.user.as_str()).collect();
+        assert_eq!(ids, ["@ana:elsewhere"], "another ana is still offered");
+    }
+
+    #[test]
+    fn the_note_stays_quiet_when_a_room_was_found_and_nobody_else() {
+        let none = search("team", Vec::new());
+        assert_eq!(typed(&rows(), "team", &none).note, None);
+        let none = search("zzz", Vec::new());
+        assert!(typed(&rows(), "zzz", &none).note.is_some());
+        let searching = PeopleVm {
+            searching: true,
+            ..search("team", Vec::new())
+        };
+        assert!(typed(&rows(), "team", &searching).note.is_some());
     }
 }

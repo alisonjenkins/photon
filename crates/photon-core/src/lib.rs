@@ -46,6 +46,7 @@ pub mod recent_emoji;
 pub mod replies;
 pub mod room_label;
 pub mod room_panel;
+mod room_search;
 pub mod room_step;
 pub mod room_switcher;
 mod ringing;

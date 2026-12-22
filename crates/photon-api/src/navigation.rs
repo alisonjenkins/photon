@@ -8,7 +8,9 @@
 use std::sync::Arc;
 
 use crate::RoomId;
+use crate::UserId;
 use crate::observable::Observable;
+use crate::people::FoundPerson;
 use crate::strings::MessageId;
 
 /// One entry of the spaces rail, top to bottom: People (direct messages), Home (rooms in no
@@ -89,16 +91,29 @@ pub struct SwitcherRow {
     pub room: RoomId,
     /// The room list's label, marked when the call is in the room.
     pub label: Arc<str>,
+    /// The room's picture's `mxc://` URI, if it has one.
+    pub avatar: Option<Arc<str>>,
+    /// The name of the space the room is in, to tell rooms of the same name apart.
+    pub space: Option<Arc<str>>,
 }
 
-/// What the room switcher lists when asked.
+/// What the room switcher lists when asked for what was typed in it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SwitcherVm {
-    /// Every room, in list order.
+    /// The rooms and direct chats that match what was typed, best first; every one, in list
+    /// order, while nothing is typed.
     pub rows: Vec<SwitcherRow>,
-    /// The row to highlight when the switcher opens: the open room, else the call's room, else
-    /// the first row.
+    /// The row to highlight: the best match, or while nothing is typed the open room, else the
+    /// call's room, else the first row.
     pub first: Option<RoomId>,
+    /// The people [`PeopleApi`](crate::people::PeopleApi) found for the same text, listed after
+    /// the rooms. Someone whose chat is plainly in `rows` already is left out.
+    pub people: Vec<FoundPerson>,
+    /// The person to highlight when no room matches: the whole user id typed, or the only
+    /// person found. Picking someone new invites them, so nobody is suggested by a guess.
+    pub first_person: Option<UserId>,
+    /// A line about the search for people, when the list does not speak for itself.
+    pub note: Option<&'static str>,
 }
 
 /// What the core offers for moving between rooms.
@@ -117,7 +132,11 @@ pub trait NavigationApi: Sized {
     /// top and Previous at the bottom. The GUI opens it through `RoomsApi::open_room`.
     fn step_room(&self, step: RoomStep) -> Option<RoomId>;
 
-    /// The room switcher's rows as they stand now. Ask again when the room list, the open
-    /// room or the call changes.
-    fn switcher(&self) -> SwitcherVm;
+    /// The room switcher's rows as they stand now for `query`, the text typed in it. Each word
+    /// typed must be in the room's name or its space's; case does not matter. A direct chat
+    /// goes by the other person's name. It lists the people a
+    /// [`find_people`](crate::people::PeopleApi::find_people) for the same text found, but does
+    /// not search for them itself. Ask again when the text, the room list, the people found, the
+    /// open room or the call changes.
+    fn switcher(&self, query: &str) -> SwitcherVm;
 }
