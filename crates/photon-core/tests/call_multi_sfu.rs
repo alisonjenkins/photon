@@ -868,3 +868,17 @@ async fn only_a_server_that_stayed_up_is_joined_again_soon() {
     let flapping = back_after(Duration::from_secs(5)).await;
     assert!(flapping >= 29, "{flapping} s after a short time up");
 }
+
+#[tokio::test(start_paused = true)]
+async fn someone_who_joins_elsewhere_does_not_hurry_a_server_being_waited_for() {
+    let world = world();
+    world.at(AWAY, |sfu| sfu.answer = Answer::NoRoom);
+    let call = world.call().await;
+    call.set_participant_sfus(everyone());
+    pass(Duration::from_secs(62)).await;
+    let tries = world.at(AWAY, |sfu| sfu.tries);
+    let erin = on_own(who("@erin:far.test"));
+    call.set_participant_sfus([everyone(), vec![erin]].concat());
+    pass(MOMENT).await;
+    assert_eq!(world.at(AWAY, |sfu| sfu.tries), tries);
+}
