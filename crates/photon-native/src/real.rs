@@ -28,6 +28,9 @@
 //! Decided, spec 012: when the builder has a stream provider (OBS over WHIP), the controls get it,
 //! so `StartStreamShare` can listen for OBS; its pump runs on the call's tokio runtime.
 //!
+//! The media spans every homeserver in the call (spec 021): `MultiSfu` publishes on ours and
+//! receives from the others'.
+//!
 //! Not wired yet: remote audio is decoded and played by the room, not
 //! by the call layer, so it has no counters on the app's diagnostics line.
 
@@ -37,9 +40,11 @@ use photon_client::CallAccount;
 use photon_matrixrtc::keys::{
     CallKeyRing, DEFAULT_KEY_SWITCH_DELAY_MS, KeySource, OsKeySource,
 };
+use photon_matrixrtc::membership::server_name_of;
 use photon_matrixrtc::sfu_grant::GrantRequest;
 use photon_matrixrtc::sfu_grant::delegated::DelegatedGrant;
 use photon_matrixrtc::sfu_grant::legacy::LegacyGrant;
+use photon_matrixrtc::sfu_grant::remote::RemoteGrants;
 use photon_matrixrtc::sfu_grant::select::SelectingGrant;
 use photon_matrixrtc::transports;
 use photon_platform::call_media::{FrameSlot, ParticipantId, TrackKind};
@@ -52,6 +57,7 @@ use futures_channel::mpsc::UnboundedReceiver;
 use photon_core::call::controls::CallControlRequest;
 use photon_core::call::keys::KeyExchange;
 use photon_core::call::media_pipeline::MediaPipeline;
+use photon_core::call::multi_sfu::{HttpRemoteSfus, MultiSfu};
 use photon_core::call::owner::{CallBuilder, CallParts, fail_until_left, run_call};
 use photon_core::call::participants::SyncParticipants;
 use photon_core::call::delayed_leave::HeldLeave;
@@ -198,7 +204,7 @@ type Grants = SelectingGrant<
 >;
 
 type Parts = CallParts<
-    Traced<LiveKitCallMedia>,
+    MultiSfu,
     Grants,
     HttpMembership<photon_client::ClientHttp>,
     Traced<CallAudio>,
@@ -267,6 +273,23 @@ fn assemble(
             livekit_service_url,
         ),
     );
+    let grant_request = GrantRequest {
+        room_id: room_id.to_owned(),
+        device_id: device_id.clone(),
+    };
+    let remotes = RemoteGrants::new(
+        http.clone(),
+        homeserver.clone(),
+        user_id.clone(),
+        // Only a test stack on this machine has a plain-text service of its own.
+        livekit_service_url.starts_with("http://"),
+    );
+    let media = MultiSfu::new(
+        Arc::new(Traced::new(LiveKitCallMedia::default(), id.clone())),
+        Arc::new(HttpRemoteSfus::new(remotes, grant_request.clone())),
+        livekit_service_url,
+        server_name_of(&user_id),
+    );
     let membership = HttpMembership {
         port: http,
         homeserver,
@@ -286,7 +309,7 @@ fn assemble(
         source: members,
         own: ParticipantId {
             user_id,
-            device_id: device_id.clone(),
+            device_id,
         },
     };
     if synthetic_requested() {
@@ -335,7 +358,7 @@ fn assemble(
         // factory, where the spec 010 sandbox plugs in, and re-encodes with the screen encoder.
         let decoders: Arc<dyn VideoDecoderFactory> = Arc::new(Traced::new(
             photon_codec::CodecFactory::new(),
-            id.clone(),
+            id,
         ));
         controls = controls.with_stream_shares(
             StreamShares::new(provider, spawn)
@@ -345,14 +368,11 @@ fn assemble(
     }
     Some(CallParts {
         session: CallSession::new(
-            Traced::new(LiveKitCallMedia::default(), id),
+            media,
             grants,
             membership,
             CallSessionConfig {
-                grant_request: GrantRequest {
-                    room_id: room_id.to_owned(),
-                    device_id,
-                },
+                grant_request,
                 publish: publish(start.camera_on, start.microphone_on),
                 reconnect: ReconnectPolicy::default(),
             },
