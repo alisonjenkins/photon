@@ -1004,7 +1004,31 @@ fn mean_of(total: u32, count: u32) -> u8 {
     rounded.min(u32::from(u8::MAX)) as u8
 }
 
+/// How many rows of bytes a `u16` can add up without wrapping: 257 times 255 is its largest
+/// value.
+const ROWS_A_SUM_HOLDS: usize = 257;
+
+/// Add `rows`, at most [`ROWS_A_SUM_HOLDS`] of them, together column by column into `sums`.
+/// `None` when a row is shorter than `width`.
+fn add_rows<'a>(
+    rows: impl Iterator<Item = &'a [u8]>,
+    width: usize,
+    sums: &mut [u16],
+) -> Option<()> {
+    sums.fill(0);
+    for row in rows {
+        for (sum, &sample) in sums.iter_mut().zip(row.get(..width)?) {
+            *sum = sum.wrapping_add(u16::from(sample));
+        }
+    }
+    Some(())
+}
+
 /// Scale one 8-bit plane by averaging the source rectangle each output sample covers.
+///
+/// The rows an output row covers are added up first, column by column, which the compiler
+/// vectorises; each output sample then adds up its few columns. Overlapping rectangles share
+/// that work, and no sample is looked up on its own.
 ///
 /// The source rectangle is computed from the output index rather than by stepping a
 /// fractional accumulator, so rounding error cannot accumulate across a row and leave the
@@ -1045,25 +1069,39 @@ fn scale_plane(
         .collect();
 
     let mut out = Vec::with_capacity(out_w.checked_mul(out_h)?);
+    let mut sums = vec![0_u16; width];
+    let mut totals = vec![0_u32; out_w];
     for oy in 0..out_h {
         let y0 = oy * height / out_h;
         let y1 = (((oy + 1) * height).div_ceil(out_h))
             .max(y0 + 1)
             .min(height);
-        let rows = y1 - y0;
-        for &(x0, x1) in &columns {
-            let mut total: u32 = 0;
-            for y in y0..y1 {
-                let row_start = y * stride;
-                let row = src.get(row_start + x0..row_start + x1)?;
-                // Summed as a fold over the slice rather than with a running counter: the
-                // sample count is the rectangle's area, which is known without counting.
-                total = total.saturating_add(row.iter().map(|s| u32::from(*s)).sum::<u32>());
-            }
-            // Cannot be zero: `x1 > x0` and `y1 > y0` by construction above.
-            let count = u32::try_from((x1 - x0) * rows).unwrap_or(u32::MAX).max(1);
-            out.push(mean_of(total, count));
+        let rows = src.get(y0 * stride..)?.chunks(stride).take(y1 - y0);
+
+        // 1080p to 720p, which is every picture of a 1080p camera: each output sample is
+        // always two source samples across and two down.
+        if width * 2 == out_w * 3 && y1 - y0 == 2 {
+            add_rows(rows, width, &mut sums)?;
+            out.extend(sums.as_chunks::<3>().0.iter().flat_map(|&[a, b, c]| {
+                [quarter(a, b), quarter(b, c)]
+            }));
+            continue;
         }
+
+        totals.fill(0);
+        let mut rows = rows.peekable();
+        while rows.peek().is_some() {
+            add_rows(rows.by_ref().take(ROWS_A_SUM_HOLDS), width, &mut sums)?;
+            for (total, &(x0, x1)) in totals.iter_mut().zip(&columns) {
+                let across: u32 = sums.get(x0..x1)?.iter().map(|&s| u32::from(s)).sum();
+                *total = total.saturating_add(across);
+            }
+        }
+        out.extend(totals.iter().zip(&columns).map(|(&total, &(x0, x1))| {
+            // Cannot be zero: `x1 > x0` and `y1 > y0` by construction above.
+            let count = u32::try_from((x1 - x0) * (y1 - y0)).unwrap_or(u32::MAX);
+            mean_of(total, count)
+        }));
     }
     Some(out)
 }
@@ -1075,7 +1113,8 @@ fn scale_plane(
     clippy::expect_used,
     clippy::indexing_slicing,
     clippy::as_conversions,
-    clippy::arithmetic_side_effects
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation
 )]
 mod scale_tests {
     use super::{scale_i420, scaled_dimensions};
@@ -1094,6 +1133,60 @@ mod scale_tests {
             0,
         )
         .expect("a flat frame is valid")
+    }
+
+    /// What scaling is defined to give: each output sample is the rounded mean of its own
+    /// rectangle of the source, worked out one sample at a time.
+    fn by_definition(plane: &[u8], (w, h): (usize, usize), (ow, oh): (usize, usize)) -> Vec<u8> {
+        let span = |at: usize, from: usize, to: usize| {
+            let start = at * from / to;
+            start..((at + 1) * from).div_ceil(to).clamp(start + 1, from)
+        };
+        let mut out = Vec::new();
+        for y in 0..oh {
+            for x in 0..ow {
+                let (rows, columns) = (span(y, h, oh), span(x, w, ow));
+                let count = rows.len() * columns.len();
+                let total: usize = rows
+                    .flat_map(|r| columns.clone().map(move |c| usize::from(plane[r * w + c])))
+                    .sum();
+                out.push(((total + count / 2) / count) as u8);
+            }
+        }
+        out
+    }
+
+    /// Every ratio gives exactly the mean of each rectangle, the 3:2 one that has its own
+    /// path and rectangles too tall for one sum included.
+    #[test]
+    fn every_sample_is_the_mean_of_its_rectangle() {
+        let mut seed = 1_u32;
+        let mut noise = |len: usize| -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (seed >> 24) as u8
+                })
+                .collect()
+        };
+        for ((w, h), (ow, oh)) in [
+            ((96, 54), (64, 36)),
+            ((96, 54), (64, 30)),
+            ((96, 54), (36, 20)),
+            ((96, 54), (95, 53)),
+            ((99, 57), (66, 38)),
+            ((90, 1200), (60, 4)),
+        ] {
+            let (cw, ch) = (usize::div_ceil(w, 2), usize::div_ceil(h, 2));
+            let (cow, coh) = (usize::div_ceil(ow, 2), usize::div_ceil(oh, 2));
+            let (y, u, v) = (noise(w * h), noise(cw * ch), noise(cw * ch));
+            let frame = I420Frame::from_planes(w as u32, h as u32, &y, &u, &v, 0).expect("valid");
+            let scaled = scale_i420(&frame, ow as u32, oh as u32).expect("a valid downscale");
+            let what = format!("{w}x{h} to {ow}x{oh}");
+            assert_eq!(scaled.y(), by_definition(&y, (w, h), (ow, oh)), "{what}");
+            assert_eq!(scaled.u(), by_definition(&u, (cw, ch), (cow, coh)), "{what}");
+            assert_eq!(scaled.v(), by_definition(&v, (cw, ch), (cow, coh)), "{what}");
+        }
     }
 
     /// Averaging a constant picture must give back that constant. Trivial, and it is what

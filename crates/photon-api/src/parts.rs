@@ -138,6 +138,8 @@ pub trait RoomRowParts {
     fn unread(&mut self, badge: UnreadBadge, mentions: u32);
     /// The people in the room's call. Not called when no call is going.
     fn call(&mut self, people: &[CallPerson]);
+    /// A call rang here and was not taken. Not called when none was missed.
+    fn missed_call(&mut self);
     /// What the user may do to the room.
     fn capabilities(&mut self, moderate: Option<&CanModerate>, edit_room: Option<&CanEditRoom>);
 }
@@ -155,6 +157,7 @@ impl RoomRow {
             mentions,
             avatar,
             call,
+            missed_call,
             order_key: _,
             moderate,
             edit_room,
@@ -169,6 +172,9 @@ impl RoomRow {
         }
         if !call.is_empty() {
             parts.call(call);
+        }
+        if *missed_call {
+            parts.missed_call();
         }
         parts.capabilities(moderate.as_ref(), edit_room.as_ref());
     }
@@ -458,6 +464,9 @@ mod tests {
         fn call(&mut self, people: &[CallPerson]) {
             self.0.push(format!("call {}", people.len()));
         }
+        fn missed_call(&mut self) {
+            self.0.push("missed_call".to_owned());
+        }
         fn capabilities(
             &mut self,
             moderate: Option<&CanModerate>,
@@ -501,6 +510,7 @@ mod tests {
                 name: Arc::from("Alice"),
                 avatar: None,
             }]),
+            missed_call: true,
             moderate: Some(CanModerate::granted()),
             edit_room: Some(CanEditRoom::granted()),
             ..RoomRow::new(RoomId::new("!a:example.org"), "General")
@@ -513,6 +523,7 @@ mod tests {
                 "avatar mxc://example.org/a",
                 "unread Count(3) 1",
                 "call 1",
+                "missed_call",
                 "capabilities moderate=true edit_room=true",
             ]
         );

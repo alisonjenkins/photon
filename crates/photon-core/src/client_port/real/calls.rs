@@ -24,6 +24,23 @@ impl CallsPort for RealPort {
         self.inner.live().as_mut()?.call_alerts.try_next()
     }
 
+    fn announce_call(
+        &self,
+        room_id: String,
+        intent: photon_client::CallIntent,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let signed_in = signed_in.ok_or(ClientPortError::NotSignedIn)?;
+            photon_client::announce_call(&signed_in, &room_id, intent)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Ringing the others",
+                    source: cause(&error),
+                })
+        })
+    }
+
     fn decline_call(
         &self,
         room_id: String,

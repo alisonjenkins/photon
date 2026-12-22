@@ -13,6 +13,7 @@ mod keymap;
 mod leave;
 mod links;
 mod members;
+mod people;
 mod profiles;
 mod ringing;
 mod session;

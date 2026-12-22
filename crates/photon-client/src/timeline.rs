@@ -148,6 +148,12 @@ pub enum ItemContent {
     /// told the room.
     CallNotice {
         intent: CallIntent,
+        /// The call it announced goes on.
+        live: bool,
+        /// Someone declined it.
+        declined: bool,
+        /// This account declined it, on any device.
+        declined_by_me: bool,
     },
     /// Someone's membership or profile changed (`m.room.member`). `user_id` is whose it
     /// is; the event's sender is who made the change, which differs for an invite, a kick
@@ -166,6 +172,19 @@ pub enum ItemContent {
     Unsupported {
         event_type: String,
     },
+}
+
+impl ItemContent {
+    /// The notice of a call nobody declined and that is not going on.
+    #[must_use]
+    pub const fn call_notice(intent: CallIntent) -> Self {
+        Self::CallNotice {
+            intent,
+            live: false,
+            declined: false,
+            declined_by_me: false,
+        }
+    }
 }
 
 /// Whether a call was started for voice or video, as the sender's `m.call.intent` hints.
@@ -570,9 +589,7 @@ pub fn map_content(
                 let event_type = other.event_type().to_string();
                 if LEGACY_CALL_NOTIFY.contains(&event_type.as_str()) {
                     (
-                        ItemContent::CallNotice {
-                            intent: CallIntent::Unspecified,
-                        },
+                        ItemContent::call_notice(CallIntent::Unspecified),
                         decryption,
                     )
                 } else {
@@ -618,9 +635,17 @@ pub fn map_content(
             (unsupported(event_type.to_string()), decryption)
         }
         TimelineItemContent::CallInvite => (unsupported("m.call.invite"), decryption),
-        TimelineItemContent::RtcNotification { call_intent, .. } => (
+        TimelineItemContent::RtcNotification {
+            call_intent,
+            declined_by,
+            active_call_info,
+        } => (
             ItemContent::CallNotice {
                 intent: map_call_intent(call_intent.as_ref()),
+                live: active_call_info.is_some(),
+                declined: !declined_by.is_empty(),
+                // The caller of this fills it in: only they know whose timeline it is.
+                declined_by_me: false,
             },
             decryption,
         ),
@@ -674,7 +699,14 @@ fn map_event_item(item: &EventTimelineItem, own_user_id: &UserId) -> EventItem {
     let trust = item
         .encryption_info()
         .map(|_| map_trust(item.get_shield(false)));
-    let (content, decryption) = map_content(item.content(), trust);
+    let (mut content, decryption) = map_content(item.content(), trust);
+    if let (
+        ItemContent::CallNotice { declined_by_me, .. },
+        TimelineItemContent::RtcNotification { declined_by, .. },
+    ) = (&mut content, item.content())
+    {
+        *declined_by_me = declined_by.iter().any(|user| user == own_user_id);
+    }
     // Our own remote events carry no SDK send state; they were accepted by definition.
     let send_state = item
         .is_own()

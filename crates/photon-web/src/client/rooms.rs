@@ -120,4 +120,12 @@ impl ProfilesPort for WebClientPort {
             port.fetch_presence(user_id)
         })
     }
+
+    fn find_people(
+        &self,
+        term: String,
+        limit: u32,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
+        self.forward("Finding people", move |port| port.find_people(term, limit))
+    }
 }

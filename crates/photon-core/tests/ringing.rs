@@ -345,3 +345,76 @@ fn signing_out_stops_it() {
     let _signing_out = world.core.sign_out(world.session);
     assert!(ringing.snapshot().calls.is_empty());
 }
+
+/// The rooms the list marks with a missed call.
+fn missed(world: &World) -> Vec<String> {
+    let rooms = world.core.room_list().snapshot();
+    rooms
+        .iter()
+        .filter(|row| row.missed_call)
+        .map(|row| row.id.to_string())
+        .collect()
+}
+
+#[test]
+fn a_call_that_rings_out_is_missed_until_the_room_is_opened() {
+    let world = World::new();
+    let _ = world.in_call(&[BOB]);
+    let ringing = world.hear(CallAlert::Started(from_bob()));
+    assert!(missed(&world).is_empty(), "it still rings");
+    block_on(ringing.expect("it rings"));
+    assert_eq!(missed(&world), [DM]);
+
+    drop(world.core.open_room(&world.session, RoomId::new(DM)));
+    assert!(missed(&world).is_empty());
+}
+
+#[test]
+fn a_caller_who_gives_up_was_missed_and_a_call_taken_or_declined_was_not() {
+    let world = World::new();
+    let _ringing = world.hear(CallAlert::Started(from_bob()));
+    let _ = world.in_call(&[BOB]);
+    let _ = world.in_call(&[]);
+    assert_eq!(missed(&world), [DM]);
+
+    let world = World::new();
+    let _ringing = world.hear(CallAlert::Started(from_bob()));
+    let _ = world.in_call(&[BOB, USER]);
+    let _ = world.in_call(&[]);
+    let _ringing = world.hear(CallAlert::Started(from_bob()));
+    drop(world.core.decline_call(&world.session, &RoomId::new(DM)));
+    assert!(missed(&world).is_empty());
+}
+
+fn join_dm(world: &World) {
+    let joined = world
+        .core
+        .join(&world.session, world.core.idle_call(), RoomId::new(DM));
+    assert!(block_on(joined).is_ok());
+    settle();
+}
+
+#[test]
+fn starting_a_call_rings_the_others() {
+    let world = World::new();
+    let _ = world.in_call(&[]);
+    join_dm(&world);
+    assert_eq!(
+        world.port.announced_calls(),
+        [(DM.to_owned(), CallIntent::Video)]
+    );
+}
+
+#[test]
+fn joining_or_answering_someone_elses_call_rings_nobody() {
+    let world = World::new();
+    let _ = world.in_call(&[BOB]);
+    join_dm(&world);
+    assert!(world.port.announced_calls().is_empty());
+
+    // The room list has not caught up with the caller's membership.
+    let world = World::new();
+    let _ringing = world.hear(CallAlert::Started(from_bob()));
+    join_dm(&world);
+    assert!(world.port.announced_calls().is_empty());
+}

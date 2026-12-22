@@ -25,6 +25,7 @@ use crate::call::state::{CallError, CallState, LeavingProgress, ReconnectPhase};
 use crate::call::status::CallDetail;
 use crate::client_port::{CallsPort, ClientPortError};
 use photon_client::CallAlert;
+use photon_client::CallIntent;
 
 /// What the core asked of the fake call, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,6 +124,8 @@ pub struct FakeCalls {
     commands: Vec<FakeCallCommand>,
     connection: Option<UnboundedSender<ConnectionEvent>>,
     alerts: VecDeque<CallAlert>,
+    /// The room and kind of each call announced, oldest first.
+    announced: Vec<(String, CallIntent)>,
     /// The room and the notification of each call declined, oldest first.
     declined: Vec<(String, String)>,
 }
@@ -152,6 +155,12 @@ impl FakePort {
     #[must_use]
     pub fn declined_calls(&self) -> Vec<(String, String)> {
         lock(&self.calls).declined.clone()
+    }
+
+    /// The room and kind of each call announced to it, oldest first.
+    #[must_use]
+    pub fn announced_calls(&self) -> Vec<(String, CallIntent)> {
+        lock(&self.calls).announced.clone()
     }
 
     /// The builder of fake call tasks that share this port's script and command record.
@@ -189,6 +198,19 @@ impl FakePort {
 impl CallsPort for FakePort {
     fn poll_call_alert(&self) -> Option<CallAlert> {
         lock(&self.calls).alerts.pop_front()
+    }
+
+    fn announce_call(
+        &self,
+        room_id: String,
+        intent: CallIntent,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let port = self.clone();
+        Box::pin(async move {
+            port.log_request("announce_call");
+            lock(&port.calls).announced.push((room_id, intent));
+            Ok(())
+        })
     }
 
     fn decline_call(

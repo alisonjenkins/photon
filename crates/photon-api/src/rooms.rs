@@ -82,6 +82,8 @@ pub struct RoomRow {
     /// The people in the room's call, each once, this account included. Empty when no call is
     /// going.
     pub call: Arc<[CallPerson]>,
+    /// A call rang here and was not taken, and the room has not been opened since.
+    pub missed_call: bool,
     /// The row's place in the list, from 0. The list is already in this order.
     pub order_key: u32,
     /// Present when the user may kick and ban people in the room.
@@ -105,6 +107,7 @@ impl RoomRow {
             mentions: 0,
             avatar: None,
             call: Arc::from([]),
+            missed_call: false,
             order_key: 0,
             moderate: None,
             edit_room: None,

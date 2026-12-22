@@ -22,7 +22,7 @@ use photon_platform::MaybeSend;
 
 use crate::events::Events;
 use crate::request_ui_wake;
-use crate::rooms::person_of;
+use crate::rooms::{RoomsShared, person_of};
 use crate::runtime::{KeyClock, shared_clock};
 
 /// How often the ringtone plays while a call rings.
@@ -51,6 +51,8 @@ pub struct RingingShared {
     vm: Observable<RingingVm>,
     state: Mutex<State>,
     events: Arc<Events>,
+    /// Told of the calls that were missed.
+    rooms: Arc<RoomsShared>,
     clock: Mutex<Arc<dyn KeyClock + Send + Sync>>,
 }
 
@@ -73,11 +75,12 @@ pub struct Attention<'a> {
 
 impl RingingShared {
     #[must_use]
-    pub fn new(events: Arc<Events>) -> Self {
+    pub fn new(events: Arc<Events>, rooms: Arc<RoomsShared>) -> Self {
         Self {
             vm: Observable::new(RingingVm::default(), request_ui_wake),
             state: Mutex::default(),
             events,
+            rooms,
             clock: Mutex::new(shared_clock()),
         }
     }
@@ -121,6 +124,22 @@ impl RingingShared {
                 !stops
             });
         });
+    }
+
+    /// Stop the calls `ended` picks because nobody here took them, and have the room list say
+    /// so.
+    fn miss(&self, why: &'static str, mut ended: impl FnMut(&mut Ringing) -> bool) {
+        let mut missed = Vec::new();
+        self.stop(why, |call| {
+            let ends = ended(call);
+            if ends {
+                missed.push(call.vm.room.clone());
+            }
+            ends
+        });
+        for room in missed {
+            self.rooms.call_missed(&room);
+        }
     }
 
     /// Take in one alert. `me` is the signed-in account, and `in_call` says whether it is in a
@@ -206,18 +225,28 @@ impl RingingShared {
         if self.state().calls.is_empty() {
             return;
         }
-        self.stop("answered on another device, or given up", |call| {
+        self.stop("answered on another device", |call| {
+            let people = people(call.vm.room.as_str());
+            people.iter().any(|user| user == me.as_str())
+        });
+        self.miss("the caller gave up", |call| {
             let people = people(call.vm.room.as_str());
             let caller_in = people.iter().any(|user| user == call.vm.caller.as_str());
             let given_up = call.caller_seen && !caller_in;
             call.caller_seen |= caller_in;
-            given_up || people.iter().any(|user| user == me.as_str())
+            given_up
         });
     }
 
-    /// This device joins `room`'s call.
-    pub fn answered(&self, room: &RoomId) {
-        self.stop("answered", |call| call.vm.room == *room);
+    /// This device joins `room`'s call. Returns whether it rang here.
+    pub fn answered(&self, room: &RoomId) -> bool {
+        let mut rang = false;
+        self.stop("answered", |call| {
+            let this = call.vm.room == *room;
+            rang |= this;
+            this
+        });
+        rang
     }
 
     /// The user declines `room`'s call: it stops, and the notification to answer comes back.
@@ -267,7 +296,7 @@ impl RingingShared {
     /// `None` once nothing rings, and the future that asked is over.
     fn tick(&self) -> Option<u64> {
         let now = self.clock().now_ms();
-        self.stop("no answer", |call| call.ends_ms <= now);
+        self.miss("no answer", |call| call.ends_ms <= now);
         let mut state = self.state();
         let next = state
             .calls

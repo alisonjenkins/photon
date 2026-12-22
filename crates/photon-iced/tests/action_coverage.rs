@@ -25,6 +25,7 @@ use photon_api::timeline::TimelineApi;
 use photon_core::client_port::RoomsPort;
 use photon_core::{Core, FakePort};
 use photon_iced::IcedFrontend;
+use photon_iced::dialogs::DialogMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
 
@@ -192,6 +193,9 @@ impl GuiHarness for Iced {
         if matches!(action, UserAction::RetrySend | UserAction::DeleteUnsent) {
             return self.show_an_unsent_message();
         }
+        if action == UserAction::FindPeople {
+            return self.signed_in_shell();
+        }
         let signed_out = self.signed_out.take().ok_or("already prepared")?;
         self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
         Ok(())
@@ -220,6 +224,12 @@ impl GuiHarness for Iced {
             UserAction::DeclineCall => self.click("Decline")?,
             UserAction::RetrySend => self.click(photon_iced::unsent::RETRY)?,
             UserAction::DeleteUnsent => self.click(photon_iced::unsent::DELETE)?,
+            // The search waits for a pause in the typing, so what the typing starts is run.
+            UserAction::FindPeople => {
+                self.click("Start chat")?;
+                let typed = Message::Dialog(DialogMsg::User("bob".to_owned()));
+                support::send(self.shell()?, typed);
+            }
             // Named one by one: a new action does not build here until the harness drives it.
             UserAction::CancelSignIn
             | UserAction::SignOut
@@ -296,6 +306,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "SignInSso",
         "OpenRoom",
         "LeaveRoom",
+        "FindPeople",
         "RetrySend",
         "DeleteUnsent",
         "AnswerCall",

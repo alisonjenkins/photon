@@ -4,6 +4,7 @@ use photon_matrixrtc::membership_send::SendError;
 use photon_matrixrtc::sfu_grant::{GrantRequest, Jwt, SfuGrant as GrantReply, SfuGrantError};
 use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
 use futures_channel::mpsc::{UnboundedSender, unbounded};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_matrixrtc::keys::{CallKeyRing, KeySource, OsKeySource};
@@ -11,7 +12,7 @@ use photon_matrixrtc::to_device::{ToDeviceError, ToDeviceMessage, ToDevicePort};
 use photon_platform::call_media::{
     CameraView,
     CallMediaBackend, CallMediaCaps, CallState, ConnectError, FrameKey, FrameSlot, MediaSession,
-    SessionError, SfuGrant, TrackId, TransportStats, UnsupportedMedia,
+    SessionError, SfuAddress, SfuGrant, TrackId, TransportStats, UnsupportedMedia,
 };
 use photon_platform::fake::{FakeAudioDevices, FakeCallMedia, FakeCamera, PlaybackChange};
 
@@ -136,6 +137,10 @@ struct HarnessState {
     /// Participants whose microphone is off: the media leaves them out of the microphone
     /// senders.
     microphones_off: Vec<ParticipantId>,
+    /// Where each peer's membership says they publish; nothing for one not listed.
+    sfus: HashMap<ParticipantId, SfuAddress>,
+    /// What the media sessions were last told about where the members publish.
+    told_sfus: Vec<(ParticipantId, SfuAddress)>,
     feed: Option<UnboundedSender<ReceivedToDevice>>,
 }
 
@@ -177,6 +182,7 @@ fn joined_now(state: &HarnessState) -> Vec<Joined> {
             },
             identities: Vec::new(),
             music: false,
+            sfu: state.sfus.get(peer).cloned(),
         })
         .collect()
 }
@@ -313,6 +319,10 @@ impl MediaSession for RecordingSession {
 
     fn screen_sharers(&self) -> Vec<ParticipantId> {
         lock(&self.state).sharers.clone()
+    }
+
+    fn set_participant_sfus(&self, sfus: Vec<(ParticipantId, SfuAddress)>) {
+        lock(&self.state).told_sfus = sfus;
     }
 
     fn on_sfu(&self, participant: &ParticipantId) -> Option<bool> {
@@ -469,6 +479,22 @@ impl FakeCallHarness {
         } else {
             state.rejoins.push((participant.clone(), 1));
         }
+    }
+
+    /// Makes `participant`'s membership name `sfu` as where they publish.
+    pub fn set_sfu(&self, participant: &ParticipantId, sfu: SfuAddress) {
+        lock(&self.state).sfus.insert(participant.clone(), sfu);
+    }
+
+    /// Where the call last told its media session the members publish.
+    #[must_use]
+    pub fn told_sfus(&self) -> Vec<(ParticipantId, SfuAddress)> {
+        lock(&self.state).told_sfus.clone()
+    }
+
+    /// Forgets what [`Self::told_sfus`] holds, to see whether the call says it again.
+    pub fn forget_told_sfus(&self) {
+        lock(&self.state).told_sfus.clear();
     }
 
     /// Replaces who is in the call but not on the SFU yet, as when a Matrix membership

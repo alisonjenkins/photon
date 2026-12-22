@@ -138,7 +138,7 @@ fn content_text(content: &ItemContent, sender: &str) -> String {
         ItemContent::Unsupported { event_type } if event_type == "redacted" => {
             "Message deleted.".to_owned()
         }
-        ItemContent::CallNotice { intent } => call_text(*intent, sender),
+        ItemContent::CallNotice { intent, .. } => call_text(*intent, sender),
         ItemContent::Member {
             user_id,
             name,

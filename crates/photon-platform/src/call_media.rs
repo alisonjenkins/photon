@@ -688,6 +688,11 @@ pub trait MediaSession: MaybeSend + MaybeSync {
     /// any given before. A member whose client joins under a hashed identity (MSC4195) is
     /// found only through this; one joining as `user:device` needs no entry.
     fn set_participant_identities(&self, _identities: Vec<(String, ParticipantId)>) {}
+
+    /// Where each call member publishes, from their memberships, replacing any given before. A
+    /// transport on one SFU takes no notice; one that spans homeservers joins and leaves the
+    /// others' by this. Someone left out is looked for on our own SFU.
+    fn set_participant_sfus(&self, _sfus: Vec<(ParticipantId, SfuAddress)>) {}
 }
 
 impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
@@ -778,6 +783,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
 
     fn set_participant_identities(&self, identities: Vec<(String, ParticipantId)>) {
         (**self).set_participant_identities(identities);
+    }
+
+    fn set_participant_sfus(&self, sfus: Vec<(ParticipantId, SfuAddress)>) {
+        (**self).set_participant_sfus(sfus);
     }
 }
 

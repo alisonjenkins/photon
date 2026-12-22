@@ -33,6 +33,7 @@ mod markdown;
 mod media;
 mod mention_names;
 mod mentions;
+mod people;
 mod permalink;
 mod presence;
 mod profile;
@@ -53,7 +54,8 @@ pub use auth::{
     retire_ended_session, sign_in_with_oauth, sign_in_with_password, sign_out,
 };
 pub use call_alerts::{
-    CallAlert, CallAlerts, CallNotification, DeclineCallError, decline_call,
+    AnnounceCallError, CallAlert, CallAlerts, CallNotification, DeclineCallError, announce_call,
+    decline_call,
 };
 pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
@@ -72,6 +74,7 @@ pub use media::{Media, MediaError, MediaSize, fetch_media};
 pub use mentions::{
     MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,
 };
+pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
 pub use presence::{
     BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,

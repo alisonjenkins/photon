@@ -243,6 +243,9 @@ impl ShownCall<'_, '_> {
     }
 }
 
+/// Bevy shows a formatted message's plain body, which has no code block or spoiler to act on.
+const FORMATTED_MESSAGE: WayIn = WayIn::declined::<VrOnly>();
+
 impl Frontend for BevyFrontend {
     type SignIn = SignInPanel;
     type RoomList = RoomListPanel;
@@ -340,19 +343,18 @@ impl Frontend for BevyFrontend {
             UserAction::PickSpace => control("room_list.rail"),
             UserAction::ToggleRoomList => WayIn::Shortcut(Chord::ToggleRoomList),
             UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
+            UserAction::LeaveRoom
+            | UserAction::FindPeople
+            | UserAction::RetrySend
+            | UserAction::DeleteUnsent
+            | UserAction::AnswerCall
+            | UserAction::DeclineCall => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
             UserAction::DeclineInvite => control("room_list.decline_invite"),
             UserAction::EditDraft => control("composer.field"),
             UserAction::PickMention => control("composer.mention"),
             UserAction::Send => control("composer.send"),
-            UserAction::AnswerCall
-            | UserAction::CopyCode
-            | UserAction::DeclineCall
-            | UserAction::DeleteUnsent
-            | UserAction::LeaveRoom
-            | UserAction::RetrySend
-            | UserAction::RevealSpoiler => WayIn::declined::<VrOnly>(),
             UserAction::Reply => control("timeline.reply"),
             UserAction::Edit => control("timeline.edit"),
             UserAction::Delete => control("timeline.delete"),
@@ -363,6 +365,7 @@ impl Frontend for BevyFrontend {
             UserAction::SaveFile => control("timeline.save_file"),
             UserAction::ViewPicture => control("timeline.picture"),
             UserAction::CopyPermalink => control("timeline.copy_link"),
+            UserAction::CopyCode | UserAction::RevealSpoiler => FORMATTED_MESSAGE,
             UserAction::OpenLink => control("timeline.link"),
             UserAction::LoadOlder => control("timeline.load_older"),
             UserAction::JoinOrLeaveCall => WayIn::Shortcut(Chord::JoinOrLeaveCall),

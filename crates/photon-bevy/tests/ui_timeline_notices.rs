@@ -56,7 +56,7 @@ fn text(id: &str, from: &str, body: &str) -> TimelineItem {
 }
 
 fn call(id: &str, from: &str, intent: CallIntent) -> TimelineItem {
-    event(id, from, ItemContent::CallNotice { intent })
+    event(id, from, ItemContent::call_notice(intent))
 }
 
 fn member(id: &str, actor: &str, whose: &str, change: MemberChange) -> TimelineItem {

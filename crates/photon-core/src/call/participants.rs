@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use photon_client::CallMemberWatch;
 use photon_matrixrtc::membership::{Form, Membership, StateEvent, active_members};
-use photon_platform::call_media::ParticipantId;
+use photon_platform::call_media::{ParticipantId, SfuAddress};
 use photon_platform::{BoxFuture, MaybeSend, MaybeSync};
 use futures_util::future::{Either, select};
 use serde_json::Value;
@@ -35,6 +35,8 @@ pub struct Joined {
     pub identities: Vec<String>,
     /// Its membership says it is sending music (spec 020).
     pub music: bool,
+    /// Where this join publishes. `None` when its membership names no SFU.
+    pub sfu: Option<SfuAddress>,
 }
 
 /// Learns who else is in the call. The real source reads the room's call membership; it is not
@@ -132,15 +134,19 @@ fn join_epoch(member: &Membership) -> JoinEpoch {
 }
 
 /// Adds one membership of `participant` to `joined`. A device announced in two forms is one
-/// entry, with the later join and every identity.
+/// entry, with the later join, the SFU that one names and every identity.
 fn add_joined(
     joined: &mut Vec<Joined>,
     participant: &ParticipantId,
     epoch: JoinEpoch,
     identities: &[String],
     music: bool,
+    sfu: Option<SfuAddress>,
 ) {
     if let Some(held) = joined.iter_mut().find(|j| j.participant == *participant) {
+        if sfu.is_some() && (held.sfu.is_none() || epoch > held.epoch) {
+            held.sfu = sfu;
+        }
         held.epoch = std::mem::take(&mut held.epoch).max(epoch);
         held.identities.extend(identities.iter().cloned());
         held.music |= music;
@@ -151,6 +157,7 @@ fn add_joined(
         epoch,
         identities: identities.to_vec(),
         music,
+        sfu,
     });
 }
 
@@ -167,6 +174,7 @@ pub fn participants_from(events: &[Value], now_ms: u64, own: &ParticipantId) -> 
         let expiry = member.expires_at_ms();
         let backend_identities = member.backend_identities();
         let epoch = join_epoch(&member);
+        let sfu = member.sfu_address();
         let Membership {
             user_id,
             device_id,
@@ -177,7 +185,14 @@ pub fn participants_from(events: &[Value], now_ms: u64, own: &ParticipantId) -> 
         if participant == *own {
             continue;
         }
-        add_joined(&mut joined, &participant, epoch, &backend_identities, music);
+        add_joined(
+            &mut joined,
+            &participant,
+            epoch,
+            &backend_identities,
+            music,
+            sfu,
+        );
         identities.extend(
             backend_identities
                 .into_iter()
@@ -340,6 +355,14 @@ mod tests {
         }
     }
 
+    fn at(server: &str) -> SfuAddress {
+        SfuAddress {
+            service_url: None,
+            url: None,
+            server_name: server.to_owned(),
+        }
+    }
+
     #[test]
     fn a_device_of_another_user_is_a_second_entry() {
         let mut joined = Vec::new();
@@ -349,6 +372,7 @@ mod tests {
             epoch(1),
             &["alice-sfu".to_owned()],
             false,
+            None,
         );
         add_joined(
             &mut joined,
@@ -356,6 +380,7 @@ mod tests {
             epoch(2),
             &["bob-sfu".to_owned()],
             true,
+            None,
         );
         assert_eq!(joined.len(), 2);
         let bob = joined
@@ -371,10 +396,33 @@ mod tests {
     fn a_device_announced_twice_is_one_entry_with_the_later_join() {
         let mut joined = Vec::new();
         let alice = device("@alice:example.org", "DEVICE_A");
-        add_joined(&mut joined, &alice, epoch(5), &["one".to_owned()], false);
-        add_joined(&mut joined, &alice, epoch(9), &["two".to_owned()], true);
+        add_joined(
+            &mut joined,
+            &alice,
+            epoch(5),
+            &["one".to_owned()],
+            false,
+            Some(at("one")),
+        );
+        add_joined(
+            &mut joined,
+            &alice,
+            epoch(9),
+            &["two".to_owned()],
+            true,
+            Some(at("two")),
+        );
         assert_eq!(joined.len(), 1);
         assert_eq!(joined[0].epoch.created_ts_ms, 9);
+        assert_eq!(joined[0].sfu, Some(at("two")), "the later join says where");
+        let older = Some(at("late"));
+        add_joined(&mut joined, &alice, epoch(7), &[], false, older);
+        add_joined(&mut joined, &alice, epoch(11), &[], false, None);
+        assert_eq!(
+            joined[0].sfu,
+            Some(at("two")),
+            "an older join or a silent one does not"
+        );
         assert!(joined[0].music, "either announcement says music");
         assert_eq!(
             joined[0].identities,

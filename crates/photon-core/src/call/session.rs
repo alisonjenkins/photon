@@ -13,9 +13,9 @@ use photon_matrixrtc::http::HttpPort;
 use photon_matrixrtc::membership_send::{self, JoinParams, SendError};
 use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantProvider};
 use photon_platform::call_media::{
-    CameraView,
-    CallMediaBackend, CallState as MediaCallState, FrameKey, FrameSlot, MediaSession, MediaWriter,
-    ParticipantId, PublishSpec, SessionError, SfuGrant, TrackId, TrackKind, TransportStats,
+    CallMediaBackend, CallState as MediaCallState, CameraView, FrameKey, FrameSlot, MediaSession,
+    MediaWriter, ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant, TrackId,
+    TrackKind, TransportStats,
 };
 use photon_platform::{MaybeSend, MaybeSync};
 use photon_types::CorrelationId;
@@ -357,6 +357,8 @@ pub struct CallSession<M, G, S> {
     /// The SFU identities the members may join under, kept so a later media session can be
     /// given them.
     identities: Vec<(String, ParticipantId)>,
+    /// Where each member publishes, kept so a later media session can be given it.
+    sfus: Vec<(ParticipantId, SfuAddress)>,
     /// What is needed of each remote camera, kept across media sessions like `playback`.
     camera_views: Vec<(ParticipantId, CameraView)>,
     /// Our membership's renewal while it is live: when it lapses and when to try next.
@@ -403,6 +405,7 @@ where
             local_previews: Vec::new(),
             playback: RemotePlayback::default(),
             identities: Vec::new(),
+            sfus: Vec::new(),
             camera_views: Vec::new(),
             renewal: None,
         }
@@ -539,6 +542,17 @@ where
         self.identities = identities;
         if let Some(media) = self.media.as_ref() {
             media.set_participant_identities(self.identities.clone());
+        }
+    }
+
+    /// Where each member publishes, from their memberships.
+    pub fn set_participant_sfus(&mut self, sfus: Vec<(ParticipantId, SfuAddress)>) {
+        if sfus == self.sfus {
+            return;
+        }
+        self.sfus = sfus;
+        if let Some(media) = self.media.as_ref() {
+            media.set_participant_sfus(self.sfus.clone());
         }
     }
 
@@ -683,6 +697,9 @@ where
         }
         if !self.identities.is_empty() {
             media.set_participant_identities(self.identities.clone());
+        }
+        if !self.sfus.is_empty() {
+            media.set_participant_sfus(self.sfus.clone());
         }
         if !self.camera_views.is_empty() {
             media.set_camera_views(self.camera_views.clone());

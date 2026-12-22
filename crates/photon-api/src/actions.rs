@@ -71,6 +71,8 @@ user_actions! {
     CreateRoom,
     /// Leave a room, after the card asks.
     LeaveRoom,
+    /// Look for people by name, to chat with or invite.
+    FindPeople,
     /// Start a direct chat.
     StartDm,
     /// Accept an invitation.

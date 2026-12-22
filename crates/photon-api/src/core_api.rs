@@ -17,6 +17,7 @@ use crate::links::LinksApi;
 use crate::media::MediaApi;
 use crate::members::MembersApi;
 use crate::navigation::NavigationApi;
+use crate::people::PeopleApi;
 use crate::profiles::ProfilesApi;
 use crate::ringing::RingingApi;
 use crate::rooms::RoomsApi;
@@ -59,6 +60,7 @@ pub trait PhotonCore:
     + KeymapApi
     + MediaApi
     + EventsApi
+    + PeopleApi
     + ProfilesApi
     + MembersApi
     + VaultApi
@@ -88,6 +90,7 @@ impl<T> PhotonCore for T where
         + KeymapApi
         + MediaApi
         + EventsApi
+        + PeopleApi
         + ProfilesApi
         + MembersApi
         + VaultApi

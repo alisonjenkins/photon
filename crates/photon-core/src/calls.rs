@@ -477,6 +477,13 @@ impl CallShared {
         Ok(())
     }
 
+    /// Run `task` beside the call, where the frontend runs call tasks.
+    pub(crate) fn spawn(&self, task: BoxFuture<'static, ()>) {
+        if let Some(wiring) = self.wiring.get() {
+            (wiring.spawn)(task);
+        }
+    }
+
     /// Free the slot once the task returned; what waited on it hears it ended.
     fn task_ended(&self) {
         let mut task = lock(&self.task);
