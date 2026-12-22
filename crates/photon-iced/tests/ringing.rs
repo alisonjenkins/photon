@@ -41,7 +41,7 @@ fn bob_calls(shell: &mut Shell<FakeCore>, port: &FakePort) {
         ring: true,
         direct: true,
         intent: CallIntent::Video,
-        rings_for: Duration::from_secs(600),
+        rings_for: Duration::from_mins(10),
     }));
     drop(shell.update(Message::CoreChanged));
 }

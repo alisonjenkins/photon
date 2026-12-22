@@ -128,7 +128,7 @@ impl Iced {
                 ring: true,
                 direct: true,
                 intent: CallIntent::Audio,
-                rings_for: Duration::from_secs(600),
+                rings_for: Duration::from_mins(10),
             }));
         self.send(Message::CoreChanged)
     }

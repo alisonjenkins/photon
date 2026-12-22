@@ -23,6 +23,10 @@ pub const TEST_SOUND: SoundId = SoundId::Mention;
 /// What the sounds page keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each one is a switch of its own on the page"
+)]
 pub struct SoundPrefs {
     /// Every sound at once.
     pub enabled: bool,

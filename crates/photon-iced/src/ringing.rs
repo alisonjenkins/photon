@@ -57,6 +57,7 @@ impl RingingArea {
 
     /// `base` with the cards over it. The two always share one stack, so a call that starts to
     /// ring leaves the focus, scroll and text under it as they are.
+    #[must_use]
     pub fn over<'a>(
         &self,
         base: Element<'a, Message>,
