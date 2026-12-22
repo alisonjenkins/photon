@@ -861,7 +861,7 @@ impl TimelineArea {
             .width(iced::Length::Fill)
             .padding([2, 4]);
         if jump::is_target(&self.timeline, message.event_id.as_ref()) {
-            lit = lit.style(jump::target_style).padding([2, 6]);
+            lit = lit.style(jump::target_style);
         } else if message.mentions_me {
             lit = lit.style(mention_style).padding([2, 6]);
         } else if self.bar_open(id) {
