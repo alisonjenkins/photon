@@ -21,6 +21,7 @@ fn suite<C: CameraEffectsApi>() -> Contract<C> {
         .check("a_new_core_applies_no_effect", starts_off)
         .check("a_chosen_effect_is_shown_and_in_effect", chosen_effect)
         .check("the_path_preference_is_kept", path_kept)
+        .check("keeping_others_is_kept", others_kept)
         .check("effects_anyway_is_kept_per_camera", anyway_kept)
 }
 
@@ -51,6 +52,12 @@ fn path_kept<C: CameraEffectsApi>(core: &C) -> Result<(), String> {
         &core.camera_effects().snapshot().prefs.path,
         &EffectPath::Cpu,
     )
+}
+
+fn others_kept<C: CameraEffectsApi>(core: &C) -> Result<(), String> {
+    edit(core, CameraEffectEdit::KeepOthers(true))?;
+    let kept = core.camera_effects().snapshot().prefs.keep_others;
+    expect_eq("keep others", &kept, &true)
 }
 
 fn anyway_kept<C: CameraEffectsApi>(core: &C) -> Result<(), String> {
