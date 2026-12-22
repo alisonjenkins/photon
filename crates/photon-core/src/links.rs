@@ -165,6 +165,21 @@ pub fn classify(href: &str) -> Option<LinkTarget> {
     Some(matrix_target(href).unwrap_or_else(|| LinkTarget::Web(href.to_owned())))
 }
 
+/// The user id of the person a `matrix.to` or `matrix:` link names; `None` for anything else.
+#[must_use]
+pub fn person(href: &str) -> Option<String> {
+    let id = if let Some(rest) = strip_prefix_ignore_case(href, "matrix:") {
+        let path = rest.split_once('?').map_or(rest, |(path, _)| path);
+        format!("@{}", percent_decode(path.strip_prefix("u/")?))
+    } else {
+        let rest = strip_prefix_ignore_case(href, MATRIX_TO)?;
+        percent_decode(rest.split_once('?').map_or(rest, |(path, _)| path))
+    };
+    crate::timeline::parse_user_id(&id)
+        .filter(|_| !id.contains('/') && !id.chars().any(|c| c.is_control() || c.is_whitespace()))
+        .map(|id| id.to_string())
+}
+
 /// The room or message a `matrix.to` or `matrix:` link names; `None` for anything else, such
 /// as a link to a person, which the browser shows.
 fn matrix_target(href: &str) -> Option<LinkTarget> {

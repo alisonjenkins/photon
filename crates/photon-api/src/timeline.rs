@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::capabilities::{CanEdit, CanRedact};
 use crate::drafts::MentionSpan;
+use crate::formatted::FormattedBody;
 use crate::ids::{DraftId, EventId, Millis, RoomId, UserId};
 use crate::links::LinkSpan;
 use crate::observable::Observable;
@@ -434,6 +435,9 @@ pub struct TimelineRow {
     pub mentions: Arc<[MentionSpan]>,
     /// The links in `body`, to underline and open on a press: byte ranges, sorted and apart.
     pub links: Arc<[LinkSpan]>,
+    /// The message as its sender formatted it, when `body` cannot show that; draw it in
+    /// `body`'s place.
+    pub formatted: Option<FormattedBody>,
 }
 
 // Message text stays out of logs: a derived `Debug` would print `body` and `quote`.
@@ -729,6 +733,7 @@ mod tests {
             mentions_me: false,
             mentions: Arc::from([]),
             links: Arc::from([]),
+            formatted: None,
         }
     }
 

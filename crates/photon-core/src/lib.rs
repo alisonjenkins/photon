@@ -19,6 +19,7 @@ pub mod emoji;
 mod encryption;
 mod events;
 pub mod file_uri;
+pub mod formatted;
 pub mod keymap;
 pub mod links;
 pub mod local_time;

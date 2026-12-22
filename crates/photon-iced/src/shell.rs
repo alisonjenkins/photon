@@ -1290,6 +1290,9 @@ impl<C: PhotonCore> Shell<C> {
             Some(TimelineRequest::CopyPermalink { room, event }) => {
                 return self.copy_permalink(&room, &event);
             }
+            Some(TimelineRequest::CopyText { text }) => {
+                return iced::clipboard::write(text.to_string()).discard();
+            }
             Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
             Some(TimelineRequest::LoadOlder) => return self.load_older(),
             Some(TimelineRequest::PlaceLine) => return self.place_line(),

@@ -36,6 +36,7 @@ fn event(id: &str, from: &str, content: ItemContent) -> EventItem {
         reactions: Vec::new(),
         edited: false,
         highlighted: false,
+        formatted: None,
         mentions: Vec::new(),
     }
 }
@@ -717,4 +718,37 @@ fn only_what_people_wrote_holds_links() {
     assert_eq!(rows[0].links.len(), 1, "a message's link is found");
     assert!(rows[1].links.is_empty(), "a notice's text is not linked");
     assert!(rows[1].body.contains("https://a.org"), "the topic is quoted");
+}
+
+/// A message from Alice with this HTML beside its plain `body`.
+fn html(id: &str, body: &str, html: &str) -> TimelineItem {
+    let mut event = event(
+        id,
+        "alice",
+        ItemContent::Text {
+            body: body.to_owned(),
+        },
+    );
+    event.formatted = Some(html.to_owned());
+    item(id, event)
+}
+
+#[test]
+fn a_formatted_message_keeps_its_plain_body_beside_the_formatting() {
+    let rows = rows(&[html("a", "do *this*", "do <em>this</em>")]);
+    assert_eq!(&*rows[0].body, "do *this*");
+    let formatted = rows[0].formatted.as_ref().expect("the formatting");
+    let mut italic = Vec::new();
+    formatted.for_each_run(&mut |run| {
+        if run.style.italic {
+            italic.push(run.text.to_string());
+        }
+    });
+    assert_eq!(italic, ["this"]);
+}
+
+#[test]
+fn html_that_adds_nothing_leaves_the_plain_row() {
+    let rows = rows(&[html("a", "hello", "hello")]);
+    assert_eq!(rows[0].formatted, None);
 }

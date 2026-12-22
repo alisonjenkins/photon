@@ -26,6 +26,7 @@ use iced::widget::sensor;
 use iced::{Element, Font, Rectangle, Size, Theme, Vector, font};
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionSpan;
+use photon_api::formatted::FormattedBody;
 use photon_api::frontend::TimelineView;
 use photon_api::media::{MediaKey, PictureSize};
 use photon_api::links::LinkSpan;
@@ -39,6 +40,7 @@ use photon_api::{EventId, RoomId, UserId};
 
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
+use crate::formatted;
 use crate::look;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::media::{FilesMsg, Pictures, Shown, Wanted};
@@ -103,6 +105,10 @@ pub enum TimelineMsg {
     OpenLink(Arc<str>),
     /// Copy a permalink to `event` of the open room.
     CopyLink(EventId),
+    /// Copy a message's block of code.
+    CopyCode(Arc<str>),
+    /// Show what the spoiler `index` of the message in this row hides.
+    RevealSpoiler { row: Arc<str>, index: u32 },
 }
 
 /// The message the delete card asks about.
@@ -141,6 +147,8 @@ pub enum TimelineRequest {
     OpenLink { href: Arc<str> },
     /// Put a permalink to `event` in `room` on the clipboard, from the core.
     CopyPermalink { room: RoomId, event: EventId },
+    /// Put `text` on the clipboard.
+    CopyText { text: Arc<str> },
     /// Open the emoji picker to react to `event`.
     PickEmoji { event: EventId },
     /// Load the open room's older history, in the core.
@@ -201,6 +209,8 @@ pub struct TimelineArea {
     thread: ThreadVm,
     /// The folds the person opened, by the id of each one's first row.
     open_folds: HashSet<Arc<str>>,
+    /// The spoilers the person opened, by their row's id and their place in its message.
+    open_spoilers: HashSet<(Arc<str>, u32)>,
     /// The "New messages" line is scrolled out of view above, so the pill shows.
     line_above: bool,
     /// Counts the timelines shown, so each one still near its top asks for older history.
@@ -302,6 +312,12 @@ impl TimelineArea {
             TimelineMsg::OpenLink(href) => {
                 self.pinned = None;
                 return Some(TimelineRequest::OpenLink { href });
+            }
+            TimelineMsg::CopyCode(code) => {
+                return Some(TimelineRequest::CopyText { text: code });
+            }
+            TimelineMsg::RevealSpoiler { row, index } => {
+                self.open_spoilers.insert((row, index));
             }
             TimelineMsg::CopyLink(event) => {
                 self.pinned = None;
@@ -566,6 +582,8 @@ impl TimelineArea {
             avatar: None,
             look,
             links: Vec::new(),
+            open_spoilers: &self.open_spoilers,
+            closed_spoiler: None,
             day_line: None,
             face: None,
             head: None,
@@ -930,6 +948,8 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
 
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
+/// The label of the bar button that opens the message's next closed spoiler.
+pub const SHOW_SPOILER: &str = "Show spoiler";
 /// How many of a message's links its bar offers to open.
 const LINK_BUTTONS: usize = 3;
 /// How much of a link its bar button shows, in characters.
@@ -981,6 +1001,10 @@ struct RowLines<'a> {
     look: Look<'a>,
     /// Where the row's links go, kept only while the bar shows; the bar offers to open them.
     links: Vec<Arc<str>>,
+    /// The spoilers the person opened, in every row.
+    open_spoilers: &'a HashSet<(Arc<str>, u32)>,
+    /// The row's first spoiler still closed, kept only while the bar shows; the bar opens it.
+    closed_spoiler: Option<u32>,
     /// The day divider above the row, drawn across the whole width.
     day_line: Option<Element<'a, Message>>,
     /// The sender's disc, beside the row's lines.
@@ -1113,6 +1137,29 @@ impl RowParts for RowLines<'_> {
                 .on_link_click(|href| Message::Timeline(TimelineMsg::OpenLink(href)))
                 .boxed(),
         );
+    }
+
+    fn formatted(
+        &mut self,
+        formatted: &FormattedBody,
+        body: &str,
+        links: &[LinkSpan],
+        mentions_me: bool,
+    ) {
+        if self.kind != RowKind::Message {
+            self.body(body, &[], links, mentions_me);
+            return;
+        }
+        let row = self.id;
+        let opened = self.open_spoilers;
+        let open = |index| opened.contains(&(Arc::clone(row), index));
+        if self.bar_open {
+            self.body = Some(Arc::from(body));
+            self.links = formatted::addresses(formatted, open);
+            self.closed_spoiler = formatted::next_closed(formatted, open);
+        }
+        let spoilers = formatted::Spoilers { row, open: &open };
+        self.push(formatted::view(formatted, spoilers));
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
@@ -1265,15 +1312,7 @@ impl RowParts for RowLines<'_> {
                     .style(look::ghost)
                     .boxed(),
             );
-            // A link in the text is pressed with the pointer; these reach it from the keyboard.
-            for href in self.links.iter().take(LINK_BUTTONS) {
-                let open = Message::Timeline(TimelineMsg::OpenLink(Arc::clone(href)));
-                bar = bar.push(
-                    focusable_button(text(link_label(href)).size(12), open)
-                        .style(look::ghost)
-                        .boxed(),
-                );
-            }
+            bar = bar.extend(self.text_buttons());
             if let Some(cap) = actions.redact {
                 let ask = Message::Timeline(TimelineMsg::AskDelete {
                     event: event.clone(),
@@ -1314,6 +1353,26 @@ impl<'a> RowLines<'a> {
     fn push(&mut self, line: impl Into<Element<'a, Message>>) {
         self.lines.push(line.into());
     }
+
+    /// A spoiler, or a link in the text, is pressed with the pointer; these bar buttons reach
+    /// them from the keyboard.
+    fn text_buttons(&self) -> Vec<Element<'a, Message>> {
+        let button = |label: String, press| {
+            focusable_button(text(label).size(12), Message::Timeline(press))
+                .style(look::ghost)
+                .boxed()
+        };
+        let reveal = self.closed_spoiler.map(|index| {
+            let row = Arc::clone(self.id);
+            let press = TimelineMsg::RevealSpoiler { row, index };
+            button(SHOW_SPOILER.to_owned(), press)
+        });
+        let links = self.links.iter().take(LINK_BUTTONS).map(|href| {
+            let press = TimelineMsg::OpenLink(Arc::clone(href));
+            button(link_label(href), press)
+        });
+        reveal.into_iter().chain(links).collect()
+    }
 }
 
 #[cfg(test)]
@@ -1348,6 +1407,7 @@ mod tests {
             mentions_me: false,
             mentions: Arc::from([]),
             links: Arc::from([]),
+            formatted: None,
         }
     }
 

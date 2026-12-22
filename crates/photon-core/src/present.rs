@@ -13,6 +13,7 @@ use photon_client::{
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::{EventId, UserId};
 use photon_api::drafts::{self, MentionSpan};
+use photon_api::formatted::FormattedBody;
 use photon_api::timeline::{
     Attachment, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow,
 };
@@ -639,8 +640,26 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool) -> TimelineRow {
         kind,
         mentions_me: event.highlighted && event.send_state.is_none(),
         mentions: row_mentions(event, &sender),
+        formatted: formatted_body(event, &sender),
         sender: sender.into(),
     }
+}
+
+/// The formatting of a message whose sender gave it some.
+fn formatted_body(event: &EventItem, sender: &str) -> Option<FormattedBody> {
+    if matches!(event.decryption, Decryption::UnableToDecrypt { .. }) {
+        return None;
+    }
+    let prefix = match event.content {
+        ItemContent::Text { .. } | ItemContent::Notice { .. } => String::new(),
+        ItemContent::Emote { .. } => format!("* {sender} "),
+        _ => return None,
+    };
+    let room = event
+        .mentions
+        .iter()
+        .any(|mention| mention.target == MentionTarget::Room);
+    crate::formatted::parse(event.formatted.as_deref()?, room, &prefix)
 }
 
 /// The mentions of `event` as spans of its row's body: an emote's body starts with its sender.

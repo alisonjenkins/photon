@@ -39,6 +39,7 @@ fn event(id: &str, from: &str, content: ItemContent) -> TimelineItem {
             reactions: Vec::new(),
             edited: false,
             highlighted: false,
+            formatted: None,
             mentions: Vec::new(),
         })),
     }
