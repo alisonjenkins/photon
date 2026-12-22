@@ -10,9 +10,9 @@ use photon_matrixrtc::sfu_grant::SfuGrantError;
 use photon_platform::BoxFuture;
 use photon_platform::call_media::{
     CallMediaBackend, CallMediaCaps, CallState, CallStats, CameraView, ConnectError, FrameKey,
-    FrameSlot, InboundTrackStats, MediaSession, MediaWriter, ParticipantId, SessionError,
-    SfuAddress, SfuGrant, TrackId, TrackKind, TransportStats, UnsupportedMedia, UnsupportedReason,
-    WriteError,
+    FrameSlot, InboundTrackStats, MediaSession, MediaWriter, MissingSfu, MissingSfuReason,
+    ParticipantId, SessionError, SfuAddress, SfuGrant, TrackId, TrackKind, TransportStats,
+    UnsupportedMedia, UnsupportedReason, WriteError,
 };
 use photon_types::PlaintextMedia;
 
@@ -43,6 +43,18 @@ fn dave() -> ParticipantId {
     who("@dave:far.test")
 }
 
+/// What an SFU does with a try to join it.
+#[derive(Clone, Copy, Default)]
+enum Answer {
+    #[default]
+    Join,
+    Refuse,
+    /// Nobody has opened the call's room on it.
+    NoRoom,
+    /// The try never ends.
+    Hang,
+}
+
 /// What one fake SFU was told and says.
 #[derive(Default)]
 struct Sfu {
@@ -51,9 +63,7 @@ struct Sfu {
     tries: u64,
     /// Sessions on it that have not been dropped.
     open: usize,
-    refuse: bool,
-    /// Tries to join never end.
-    hang: bool,
+    answer: Answer,
     /// Sessions from an earlier epoch have ended.
     epoch: u64,
     here: HashSet<ParticipantId>,
@@ -121,15 +131,15 @@ impl CallMediaBackend for World {
 
     fn connect(&self, sfu: SfuGrant) -> BoxFuture<'_, Result<Box<dyn MediaSession>, ConnectError>> {
         Box::pin(async move {
-            let (refuse, hang) = self.at(&sfu.url, |sfu| {
+            let answer = self.at(&sfu.url, |sfu| {
                 sfu.tries += 1;
-                (sfu.refuse, sfu.hang)
+                sfu.answer
             });
-            if hang {
-                std::future::pending::<()>().await;
-            }
-            if refuse {
-                return Err(ConnectError::TimedOut { url: sfu.url });
+            match answer {
+                Answer::Join => {}
+                Answer::Refuse => return Err(ConnectError::TimedOut { url: sfu.url }),
+                Answer::NoRoom => return Err(ConnectError::NoRoom { url: sfu.url }),
+                Answer::Hang => std::future::pending().await,
             }
             let epoch = self.at(&sfu.url, |sfu| {
                 sfu.joins += 1;
@@ -420,8 +430,8 @@ async fn a_call_on_one_homeserver_joins_no_other_server() {
 #[tokio::test(start_paused = true)]
 async fn a_server_that_is_slow_or_down_holds_nobody_else_back() {
     let world = world();
-    world.at(AWAY, |sfu| sfu.hang = true);
-    world.at(FAR, |sfu| sfu.refuse = true);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Hang);
+    world.at(FAR, |sfu| sfu.answer = Answer::Refuse);
     let call = world.call().await;
     call.set_participant_sfus(everyone());
     pass(MOMENT).await;
@@ -435,8 +445,8 @@ async fn a_server_that_is_slow_or_down_holds_nobody_else_back() {
     }
 
     // Both recover by themselves: the silent try is given up on, the refused one repeated.
-    world.at(AWAY, |sfu| sfu.hang = false);
-    world.at(FAR, |sfu| sfu.refuse = false);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Join);
+    world.at(FAR, |sfu| sfu.answer = Answer::Join);
     pass(Duration::from_secs(2)).await;
     assert_eq!(call.on_sfu(&dave()), Some(true));
     pass(Duration::from_secs(32)).await;
@@ -446,7 +456,7 @@ async fn a_server_that_is_slow_or_down_holds_nobody_else_back() {
 #[tokio::test(start_paused = true)]
 async fn a_server_that_stays_down_is_tried_less_and_less() {
     let world = world();
-    world.at(AWAY, |sfu| sfu.refuse = true);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Refuse);
     let call = world.call().await;
     call.set_participant_sfus(everyone());
     pass(Duration::from_secs(62)).await;
@@ -471,7 +481,7 @@ async fn losing_a_server_drops_only_its_people_until_it_is_back() {
 
     world.at(AWAY, |sfu| {
         sfu.epoch += 1;
-        sfu.refuse = true;
+        sfu.answer = Answer::Refuse;
     });
     pass(Duration::from_secs(1)).await;
     assert_eq!(call.on_sfu(&carol()), Some(false));
@@ -480,7 +490,7 @@ async fn losing_a_server_drops_only_its_people_until_it_is_back() {
     assert_eq!(call.on_sfu(&dave()), Some(true));
     assert_eq!(call.stats().call.state, CallState::Connected);
 
-    world.at(AWAY, |sfu| sfu.refuse = false);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Join);
     pass(Duration::from_secs(4)).await;
     assert_eq!(call.on_sfu(&carol()), Some(true));
     let again = call
@@ -528,7 +538,7 @@ async fn a_server_nobody_is_on_any_more_is_left() {
 #[tokio::test(start_paused = true)]
 async fn leaving_while_a_server_is_being_joined_stops_that() {
     let world = world();
-    world.at(AWAY, |sfu| sfu.refuse = true);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Refuse);
     let call = world.call().await;
     call.set_participant_sfus(everyone());
     pass(MOMENT).await;
@@ -716,6 +726,115 @@ async fn a_server_that_closed_a_moment_ago_is_worth_another_try() {
     ));
 }
 
+fn missing(
+    server_name: &str,
+    reason: MissingSfuReason,
+    participants: Vec<ParticipantId>,
+) -> MissingSfu {
+    MissingSfu {
+        server_name: server_name.to_owned(),
+        reason,
+        participants,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_that_never_answers_is_missing_after_three_tries() {
+    let world = world();
+    world.at(AWAY, |sfu| sfu.answer = Answer::Refuse);
+    let call = world.call().await;
+    let erin = who("@erin:away.test");
+    call.set_participant_sfus([everyone(), vec![on_own(erin.clone())]].concat());
+    // Tries at 0 and 1 seconds.
+    pass(Duration::from_secs(2)).await;
+    assert_eq!(call.missing_sfus(), []);
+    pass(Duration::from_secs(2)).await;
+    let gone = missing(
+        "away.test",
+        MissingSfuReason::Unreachable,
+        vec![carol(), erin],
+    );
+    assert_eq!(call.missing_sfus(), [gone]);
+
+    world.at(AWAY, |sfu| sfu.answer = Answer::Join);
+    pass(Duration::from_secs(5)).await;
+    assert_eq!(call.missing_sfus(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_that_was_up_is_missing_as_soon_as_it_is_lost() {
+    let world = world();
+    let call = world.call().await;
+    call.set_participant_sfus(everyone());
+    pass(MOMENT).await;
+    assert_eq!(call.missing_sfus(), []);
+    world.at(AWAY, |sfu| {
+        sfu.epoch += 1;
+        sfu.answer = Answer::Refuse;
+    });
+    pass(Duration::from_secs(1)).await;
+    let gone = missing("away.test", MissingSfuReason::Unreachable, vec![carol()]);
+    assert_eq!(call.missing_sfus(), [gone]);
+    // Its last person left the call, so nobody is missed.
+    call.set_participant_sfus(vec![on_own(bob()), on_own(dave())]);
+    assert_eq!(call.missing_sfus(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_nobody_has_joined_yet_is_not_missing() {
+    let world = world();
+    world.at(AWAY, |sfu| sfu.answer = Answer::NoRoom);
+    let call = world.call().await;
+    call.set_participant_sfus(everyone());
+    pass(Duration::from_mins(5)).await;
+    assert_eq!(call.missing_sfus(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn someone_who_joins_a_server_being_waited_for_has_it_tried_at_once() {
+    let world = world();
+    world.at(AWAY, |sfu| sfu.answer = Answer::NoRoom);
+    let call = world.call().await;
+    call.set_participant_sfus(everyone());
+    pass(Duration::from_secs(62)).await;
+    // The next try would be 29 seconds away.
+    world.at(AWAY, |sfu| sfu.answer = Answer::Join);
+    let erin = on_own(who("@erin:away.test"));
+    call.set_participant_sfus([everyone(), vec![erin]].concat());
+    pass(MOMENT).await;
+    assert_eq!(call.on_sfu(&carol()), Some(true));
+    assert_eq!(world.at(AWAY, |sfu| (sfu.joins, sfu.open)), (1, 1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn someone_new_does_not_make_a_broken_server_look_well() {
+    let world = world();
+    world.at(AWAY, |sfu| sfu.answer = Answer::Refuse);
+    let call = world.call().await;
+    call.set_participant_sfus(everyone());
+    pass(Duration::from_secs(4)).await;
+    let erin = who("@erin:away.test");
+    call.set_participant_sfus([everyone(), vec![on_own(erin.clone())]].concat());
+    pass(MOMENT).await;
+    let gone = missing(
+        "away.test",
+        MissingSfuReason::Unreachable,
+        vec![carol(), erin],
+    );
+    assert_eq!(call.missing_sfus(), [gone]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_with_no_secure_address_is_missing_at_once() {
+    let world = world();
+    let call = world.call().await;
+    let (carol, mut sfu) = on_own(carol());
+    sfu.service_url = Some("http://jwt.away.test".to_owned());
+    call.set_participant_sfus(vec![on_own(bob()), (carol.clone(), sfu)]);
+    let gone = missing("away.test", MissingSfuReason::Insecure, vec![carol]);
+    assert_eq!(call.missing_sfus(), [gone]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_new_track_takes_no_live_one_away() {
     let world = world();
@@ -739,11 +858,11 @@ async fn a_new_track_takes_no_live_one_away() {
 /// after a minute of refusing us.
 async fn back_after(up: Duration) -> u64 {
     let world = world();
-    world.at(AWAY, |sfu| sfu.refuse = true);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Refuse);
     let call = world.call().await;
     call.set_participant_sfus(everyone());
     pass(Duration::from_secs(62)).await;
-    world.at(AWAY, |sfu| sfu.refuse = false);
+    world.at(AWAY, |sfu| sfu.answer = Answer::Join);
     while world.at(AWAY, |sfu| sfu.joins) == 0 {
         pass(Duration::from_secs(1)).await;
     }
@@ -763,4 +882,18 @@ async fn only_a_server_that_stayed_up_is_joined_again_soon() {
     assert!(steady <= 3, "{steady} s after a long time up");
     let flapping = back_after(Duration::from_secs(5)).await;
     assert!(flapping >= 29, "{flapping} s after a short time up");
+}
+
+#[tokio::test(start_paused = true)]
+async fn someone_who_joins_elsewhere_does_not_hurry_a_server_being_waited_for() {
+    let world = world();
+    world.at(AWAY, |sfu| sfu.answer = Answer::NoRoom);
+    let call = world.call().await;
+    call.set_participant_sfus(everyone());
+    pass(Duration::from_secs(62)).await;
+    let tries = world.at(AWAY, |sfu| sfu.tries);
+    let erin = on_own(who("@erin:far.test"));
+    call.set_participant_sfus([everyone(), vec![erin]].concat());
+    pass(MOMENT).await;
+    assert_eq!(world.at(AWAY, |sfu| sfu.tries), tries);
 }

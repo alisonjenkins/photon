@@ -11,7 +11,7 @@ use std::marker::PhantomData;
 
 use crate::DraftId;
 use crate::actions::{UserAction, WayIn};
-use crate::calls::CallVm;
+use crate::calls::{CallVm, MissingServerVm};
 use crate::camera_effects::CameraEffectVm;
 use crate::device_check::DeviceCheckVm;
 use crate::drafts::DraftVm;
@@ -174,6 +174,10 @@ pub trait CallView {
     /// Show where the call stands: status, who is in it, and the local controls.
     fn show_call(&mut self, call: &CallVm);
 
+    /// Say which homeservers' media servers the call cannot join, and so who is missing from
+    /// it. Empty clears it.
+    fn show_missing_servers(&mut self, servers: &[MissingServerVm]);
+
     /// Where the call's decoded video goes.
     fn frames(&mut self) -> &mut impl FrameSink;
 }
@@ -182,6 +186,8 @@ impl<R: Reason> CallView for Unsupported<R> {
     const SUPPORTED: bool = false;
 
     fn show_call(&mut self, _: &CallVm) {}
+
+    fn show_missing_servers(&mut self, _: &[MissingServerVm]) {}
 
     fn frames(&mut self) -> &mut impl FrameSink {
         self
@@ -441,6 +447,8 @@ mod tests {
     struct RealCall(Unsupported<NotYetBuilt>);
     impl CallView for RealCall {
         fn show_call(&mut self, _: &CallVm) {}
+
+        fn show_missing_servers(&mut self, _: &[MissingServerVm]) {}
 
         fn frames(&mut self) -> &mut impl FrameSink {
             &mut self.0

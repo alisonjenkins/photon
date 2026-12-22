@@ -12,7 +12,7 @@ use photon_matrixrtc::to_device::{ToDeviceError, ToDeviceMessage, ToDevicePort};
 use photon_platform::call_media::{
     CameraView,
     CallMediaBackend, CallMediaCaps, CallState, ConnectError, FrameKey, FrameSlot, MediaSession,
-    SessionError, SfuAddress, SfuGrant, TrackId, TransportStats, UnsupportedMedia,
+    MissingSfu, SessionError, SfuAddress, SfuGrant, TrackId, TransportStats, UnsupportedMedia,
 };
 use photon_platform::fake::{FakeAudioDevices, FakeCallMedia, FakeCamera, PlaybackChange};
 
@@ -141,6 +141,8 @@ struct HarnessState {
     sfus: HashMap<ParticipantId, SfuAddress>,
     /// What the media sessions were last told about where the members publish.
     told_sfus: Vec<(ParticipantId, SfuAddress)>,
+    /// What the session says of the SFUs it cannot join.
+    missing_sfus: Vec<MissingSfu>,
     feed: Option<UnboundedSender<ReceivedToDevice>>,
 }
 
@@ -325,6 +327,10 @@ impl MediaSession for RecordingSession {
         lock(&self.state).told_sfus = sfus;
     }
 
+    fn missing_sfus(&self) -> Vec<MissingSfu> {
+        lock(&self.state).missing_sfus.clone()
+    }
+
     fn on_sfu(&self, participant: &ParticipantId) -> Option<bool> {
         Some(!lock(&self.state).off_sfu.contains(participant))
     }
@@ -490,6 +496,11 @@ impl FakeCallHarness {
     #[must_use]
     pub fn told_sfus(&self) -> Vec<(ParticipantId, SfuAddress)> {
         lock(&self.state).told_sfus.clone()
+    }
+
+    /// Makes the session say it cannot join `missing`.
+    pub fn set_missing_sfus(&self, missing: Vec<MissingSfu>) {
+        lock(&self.state).missing_sfus = missing;
     }
 
     /// Forgets what [`Self::told_sfus`] holds, to see whether the call says it again.

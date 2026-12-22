@@ -129,6 +129,7 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.call.moved(version) {
             let shown = call.snapshot();
             self.gui.call().show_call(&shown);
+            self.gui.call().show_missing_servers(&shown.missing_servers);
             // The share area draws the user's own share from what the core shows it.
             self.gui
                 .screen_share
