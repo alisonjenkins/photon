@@ -9,7 +9,9 @@
 use std::sync::{Arc, OnceLock};
 
 use photon_api::camera_effects::{BlurStrength, Rgb};
-use photon_camera_effects::{Background, CpuCompositor, MaskCadence, SegmentError, TractSegmenter};
+use photon_camera_effects::{
+    Background, CpuCompositor, MaskCadence, SegmentError, TractSegmenter, cover,
+};
 use photon_platform::camera_effect::{Backdrop, CameraEffectBackends, EffectError, FrameEffect};
 use photon_types::I420Frame;
 
@@ -48,6 +50,7 @@ impl CameraEffectBackends for NativeCameraEffects {
             cadence: MaskCadence::new(self.segmenter()?),
             compositor: CpuCompositor::new(),
             backdrop: backdrop.clone(),
+            fitted: None,
         }))
     }
 }
@@ -63,10 +66,29 @@ struct NativeEffect {
     cadence: MaskCadence<TractSegmenter>,
     compositor: CpuCompositor,
     backdrop: Backdrop,
+    /// A picture backdrop at the camera's size, scaled when the size changes rather than on
+    /// every frame.
+    fitted: Option<I420Frame>,
+}
+
+impl NativeEffect {
+    /// Scale a picture backdrop to `size` unless it already is. Kept as `None` for the other
+    /// backdrops, and for a size it cannot be scaled to.
+    fn fit(&mut self, size: (u32, u32)) {
+        let fits = |fitted: &I420Frame| (fitted.width(), fitted.height()) == size;
+        if self.fitted.as_ref().is_some_and(fits) {
+            return;
+        }
+        self.fitted = match &self.backdrop {
+            Backdrop::Picture(picture) => cover(picture, size.0, size.1),
+            Backdrop::Blur { .. } | Backdrop::Colour { .. } => None,
+        };
+    }
 }
 
 impl FrameEffect for NativeEffect {
     fn apply(&mut self, frame: &mut I420Frame) -> Result<(), EffectError> {
+        self.fit((frame.width(), frame.height()));
         let Some(mask) = self.cadence.mask_for(frame).map_err(backend)? else {
             return Ok(());
         };
@@ -74,7 +96,9 @@ impl FrameEffect for NativeEffect {
             Backdrop::Blur { strong: true } => Background::Blur(BlurStrength::Strong),
             Backdrop::Blur { strong: false } => Background::Blur(BlurStrength::Light),
             &Backdrop::Colour { red, green, blue } => Background::Colour(Rgb { red, green, blue }),
-            Backdrop::Picture(picture) => Background::Picture(picture),
+            Backdrop::Picture(picture) => {
+                Background::Picture(self.fitted.as_ref().unwrap_or(picture))
+            }
         };
         self.compositor.composite(frame, mask, &background);
         Ok(())
@@ -202,5 +226,22 @@ mod tests {
             mean > 200,
             "the wall is replaced with white, mean luma {mean}"
         );
+    }
+
+    #[test]
+    fn a_picture_is_fitted_again_when_the_camera_changes_size() {
+        let mut effect = NativeEffect {
+            cadence: MaskCadence::new(TractSegmenter::load().unwrap()),
+            compositor: CpuCompositor::new(),
+            backdrop: Backdrop::Picture(Arc::new(flat(200, 64, 36))),
+            fitted: None,
+        };
+        for (width, height) in [(320, 180), (320, 180), (160, 120)] {
+            let mut frame = flat(60, width, height);
+            effect.apply(&mut frame).unwrap();
+            let fitted = effect.fitted.as_ref().unwrap();
+            assert_eq!((fitted.width(), fitted.height()), (width, height));
+            assert!(luma_at(&frame, 0, 0) > 190, "the wall shows the picture");
+        }
     }
 }

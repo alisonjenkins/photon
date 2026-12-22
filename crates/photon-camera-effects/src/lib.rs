@@ -21,7 +21,7 @@ pub mod model;
 pub mod segmenter;
 pub mod tract;
 
-pub use compositor::{Background, CpuCompositor};
+pub use compositor::{Background, CpuCompositor, cover};
 pub use mask::Mask;
 pub use segmenter::{MaskCadence, SegmentError, Segmenter};
 pub use tract::TractSegmenter;

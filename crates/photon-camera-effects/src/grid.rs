@@ -12,12 +12,54 @@ pub struct Plane<'a> {
     pub stride: usize,
 }
 
-impl Plane<'_> {
-    /// The byte at a pixel, or 0 past the plane's end (which a well-formed plane never is).
-    pub fn at(&self, x: usize, y: usize) -> u8 {
-        let at = y.saturating_mul(self.stride).saturating_add(x);
-        self.bytes.get(at).copied().unwrap_or(0)
+impl<'a> Plane<'a> {
+    /// Row `y` without its padding, short or empty past the plane's end (which a
+    /// well-formed plane never is).
+    pub fn row(&self, y: usize) -> &'a [u8] {
+        let row = self
+            .bytes
+            .get(y.saturating_mul(self.stride)..)
+            .unwrap_or_default();
+        row.get(..self.width).unwrap_or(row)
     }
+}
+
+/// How many rows of bytes a `u16` can add up without wrapping: 257 times 255 is its largest
+/// value.
+const ROWS_A_SUM_HOLDS: usize = 257;
+
+/// `source` at half its size each way, rounded to bytes, into `out`: what [`Grid::area`]
+/// gives, for the one size a frame's chroma always asks for. An odd last row or column
+/// stands for itself.
+pub fn halve_into(source: Plane<'_>, out: &mut Vec<u8>) {
+    let (width, height) = (source.width.div_ceil(2), source.height.div_ceil(2));
+    if !(source.width.is_multiple_of(2) && source.height.is_multiple_of(2)) {
+        Grid::area(source, width, height).bytes_into(out);
+        return;
+    }
+    out.clear();
+    out.reserve(width.saturating_mul(height));
+    for y in 0..height {
+        let top = source.row(y.saturating_mul(2));
+        let bottom = source.row(y.saturating_mul(2).saturating_add(1));
+        let pairs = top.as_chunks::<2>().0.iter().zip(bottom.as_chunks::<2>().0);
+        out.extend(pairs.map(|(&[a, b], &[c, d])| quarter(a, b, c, d)));
+    }
+}
+
+/// The mean of four bytes, rounded to nearest, halves up.
+#[allow(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "the mean of four bytes is a byte"
+)]
+const fn quarter(a: u8, b: u8, c: u8, d: u8) -> u8 {
+    // At most 4 * 255 + 2, so nothing wraps.
+    let sum = (a as u16)
+        .wrapping_add(b as u16)
+        .wrapping_add(c as u16)
+        .wrapping_add(d as u16);
+    (sum.wrapping_add(2) >> 2) as u8
 }
 
 /// Reals in a `width` x `height` grid, row by row. Pixel `(x, y)` covers `x..x + 1`, so its
@@ -52,28 +94,31 @@ impl Grid {
         let columns: Vec<Range<usize>> =
             (0..width).map(|at| span(at, width, source.width)).collect();
         let mut values = Vec::with_capacity(width.saturating_mul(height));
-        let mut sums = vec![0usize; width];
+        let mut totals = vec![0u32; width];
+        let mut sums = vec![0u16; source.width];
         for at in 0..height {
-            let rows = span(at, height, source.height);
+            let mut rows = span(at, height, source.height);
             let row_count = rows.len();
-            sums.fill(0);
-            for y in rows {
-                let row = source
-                    .bytes
-                    .get(y.saturating_mul(source.stride)..)
-                    .unwrap_or_default();
-                let row = row.get(..source.width).unwrap_or(row);
-                for (sum, columns) in sums.iter_mut().zip(&columns) {
-                    if let Some(pixels) = row.get(columns.clone()) {
-                        let total: usize = pixels.iter().map(|&b| usize::from(b)).sum();
-                        *sum = sum.saturating_add(total);
+            totals.fill(0);
+            // Whole rows are added up first, column by column, which the compiler vectorises;
+            // then each cell adds up its few columns.
+            while !rows.is_empty() {
+                sums.fill(0);
+                for y in rows.by_ref().take(ROWS_A_SUM_HOLDS) {
+                    for (sum, &pixel) in sums.iter_mut().zip(source.row(y)) {
+                        *sum = sum.wrapping_add(u16::from(pixel));
                     }
                 }
+                for (total, columns) in totals.iter_mut().zip(&columns) {
+                    let sums = sums.get(columns.clone()).unwrap_or_default();
+                    let sum: u32 = sums.iter().map(|&sum| u32::from(sum)).sum();
+                    *total = total.saturating_add(sum);
+                }
             }
-            for (&sum, columns) in sums.iter().zip(&columns) {
+            for (&total, columns) in totals.iter().zip(&columns) {
                 let count = row_count.saturating_mul(columns.len());
                 values.push(if count > 0 {
-                    real(sum) / real(count)
+                    real(usize::try_from(total).unwrap_or(0)) / real(count)
                 } else {
                     0.0
                 });
@@ -92,8 +137,12 @@ impl Grid {
         out.extend(self.values.iter().map(|&v| byte(v)));
     }
 
-    pub const fn width(&self) -> usize {
-        self.width
+    /// Row `y`, empty past the grid's end.
+    pub fn row(&self, y: usize) -> &[f32] {
+        let start = y.saturating_mul(self.width);
+        self.values
+            .get(start..start.saturating_add(self.width))
+            .unwrap_or_default()
     }
 
     /// The value at a pixel, the nearest edge standing in past the grid's border.
@@ -143,27 +192,13 @@ impl Grid {
     }
 
     /// The mean of each pixel's square neighbourhood, `radius` pixels each way, the window
-    /// shrinking at the border rather than reaching past it. A sliding sum makes it cost the
-    /// same whatever the radius.
+    /// shrinking at the border rather than reaching past it.
     pub fn box_blur(&self, radius: usize) -> Self {
         let (width, height) = (self.width, self.height);
         let stride = width.max(1);
         let mut across = Vec::with_capacity(width.saturating_mul(height));
         for row in self.values.chunks(stride) {
-            let mut sum = 0.0;
-            let (mut low, mut high) = (0, 0);
-            for x in 0..width {
-                let (want_low, want_high) = window(x, radius, width);
-                while high < want_high {
-                    sum += read(row, high);
-                    high = high.saturating_add(1);
-                }
-                while low < want_low {
-                    sum -= read(row, low);
-                    low = low.saturating_add(1);
-                }
-                across.push(sum / real(high.saturating_sub(low)));
-            }
+            box_row(row, radius, &mut across);
         }
         // The same down each column, a whole row of running sums at a time.
         let mut values = vec![0.0; across.len()];
@@ -208,9 +243,38 @@ fn window(at: usize, radius: usize, len: usize) -> (usize, usize) {
     (low, high)
 }
 
-/// A value of a slice, 0 past its end.
-fn read(values: &[f32], at: usize) -> f32 {
-    values.get(at).copied().unwrap_or(0.0)
+/// The mean of the window `radius` each way of every value of `row`, added to `out`.
+fn box_row(row: &[f32], radius: usize, out: &mut Vec<f32>) {
+    let edge = |at: usize| {
+        let (low, high) = window(at, radius, row.len());
+        let values = row.get(low..high).unwrap_or_default();
+        values.iter().sum::<f32>() / real(values.len().max(1))
+    };
+    let size = radius.saturating_mul(2).saturating_add(1);
+    // How many windows fit whole.
+    let whole = row.len().saturating_add(1).saturating_sub(size);
+    if whole == 0 {
+        out.extend((0..row.len()).map(edge));
+        return;
+    }
+    out.extend((0..radius).map(edge));
+    let start = out.len();
+    out.resize(start.saturating_add(whole), 0.0);
+    let sums = out.get_mut(start..).unwrap_or_default();
+    // The row added to itself once per window pixel, each time one pixel further along. For
+    // the few pixels a window has, that beats a running sum: the compiler vectorises it, and
+    // a running sum has to finish each addition before the next.
+    for offset in 0..size {
+        let shifted = row.get(offset..).unwrap_or_default();
+        for (sum, &value) in sums.iter_mut().zip(shifted) {
+            *sum += value;
+        }
+    }
+    let count = real(size);
+    for sum in sums.iter_mut() {
+        *sum /= count;
+    }
+    out.extend((radius.saturating_add(whole)..row.len()).map(edge));
 }
 
 /// The source pixels cell `at` of `cells` covers, along an axis `len` pixels long: at least
@@ -249,45 +313,84 @@ impl Taps {
     }
 }
 
-/// Reads a source at a target's size, a row at a time: each row costs one blend per source
-/// pixel and one per target pixel, rather than four reads and three blends per target pixel.
+/// Reads a source at a target's size, a row at a time, from the top down.
+///
+/// A target several times the source's size takes many rows from the same two source rows,
+/// so those two are kept stretched to the target's width, and each target row costs one
+/// blend per pixel of two whole rows, which the compiler vectorises.
 #[derive(Debug)]
 pub struct Resampler {
     across: Taps,
     down: Taps,
-    column: Vec<f32>,
+    top: Stretched,
+    bottom: Stretched,
     row: Vec<f32>,
 }
 
+/// One source row at the target's width.
+#[derive(Debug, Default)]
+struct Stretched {
+    /// Which source row this is; `None` before the first.
+    of: Option<usize>,
+    values: Vec<f32>,
+}
+
+impl Stretched {
+    /// Hold source row `y`, whose pixels are `row`, unless it is held already.
+    fn hold<T: Copy + Default>(&mut self, y: usize, row: &[T], across: &Taps)
+    where
+        f32: From<T>,
+    {
+        if self.of == Some(y) {
+            return;
+        }
+        self.of = Some(y);
+        let read = |x: usize| f32::from(row.get(x).copied().unwrap_or_default());
+        self.values.clear();
+        self.values.extend(
+            across
+                .0
+                .iter()
+                .map(|&(left, right, t)| lerp(read(left), read(right), t)),
+        );
+    }
+}
+
 impl Resampler {
-    pub const fn new(across: Taps, down: Taps) -> Self {
+    pub fn new(across: Taps, down: Taps) -> Self {
         Self {
             across,
             down,
-            column: Vec::new(),
+            top: Stretched::default(),
+            bottom: Stretched::default(),
             row: Vec::new(),
         }
     }
 
-    /// Row `y` of the target, from a source `source_width` wide that `at` reads.
-    pub fn row(
+    /// Row `y` of the target, from the source whose rows `source` gives: the same source on
+    /// every call.
+    pub fn row<'s, T: Copy + Default + 's>(
         &mut self,
         y: usize,
-        source_width: usize,
-        at: impl Fn(usize, usize) -> f32,
-    ) -> &[f32] {
+        source: impl Fn(usize) -> &'s [T],
+    ) -> &[f32]
+    where
+        f32: From<T>,
+    {
         let (top, bottom, down) = self.down.0.get(y).copied().unwrap_or((0, 0, 0.0));
-        self.column.clear();
-        self.column
-            .extend((0..source_width).map(|x| lerp(at(x, top), at(x, bottom), down)));
-        let column = &self.column;
-        let read = |x: usize| column.get(x).copied().unwrap_or(0.0);
+        // Going down the target, the bottom row becomes the top one.
+        if self.top.of != Some(top) && self.bottom.of == Some(top) {
+            std::mem::swap(&mut self.top, &mut self.bottom);
+        }
+        self.top.hold(top, source(top), &self.across);
+        self.bottom.hold(bottom, source(bottom), &self.across);
         self.row.clear();
         self.row.extend(
-            self.across
-                .0
+            self.top
+                .values
                 .iter()
-                .map(|&(left, right, across)| lerp(read(left), read(right), across)),
+                .zip(&self.bottom.values)
+                .map(|(&top, &bottom)| lerp(top, bottom, down)),
         );
         &self.row
     }
@@ -341,9 +444,13 @@ pub const fn byte(v: f32) -> u8 {
 }
 
 #[cfg(test)]
-#[allow(clippy::float_cmp, reason = "the values are exact in f32")]
+#[allow(
+    clippy::arithmetic_side_effects,
+    clippy::float_cmp,
+    reason = "tests build fixed, small grids whose values are exact in f32"
+)]
 mod tests {
-    use super::{Grid, Plane, Resampler, Taps, byte};
+    use super::{Grid, Plane, Resampler, Taps, byte, halve_into};
 
     #[test]
     fn area_means_the_pixels_each_cell_covers() {
@@ -362,9 +469,9 @@ mod tests {
     fn resampling_keeps_the_ends_and_blends_between_them() {
         let grid = Grid::from_fn(2, 1, |x, _| if x == 0 { 0.0 } else { 12.0 });
         let mut wider = Resampler::new(Taps::stretch(4, 2), Taps::stretch(1, 1));
-        assert_eq!(wider.row(0, 2, |x, y| grid.at(x, y)), [0.0, 3.0, 9.0, 12.0]);
+        assert_eq!(wider.row(0, |y| grid.row(y)), [0.0, 3.0, 9.0, 12.0]);
         let mut shifted = Resampler::new(Taps::new(2, 2, |c| c + 9.0), Taps::stretch(1, 1));
-        assert_eq!(shifted.row(0, 2, |x, y| grid.at(x, y)), [12.0, 12.0]);
+        assert_eq!(shifted.row(0, |y| grid.row(y)), [12.0, 12.0]);
     }
 
     #[test]
@@ -382,5 +489,65 @@ mod tests {
     #[test]
     fn bytes_round_and_clamp() {
         assert_eq!((byte(-3.0), byte(1.5), byte(300.0)), (0, 2, 255));
+    }
+
+    /// A byte that jumps about from pixel to pixel.
+    fn noise(at: usize) -> u8 {
+        u8::try_from(at.wrapping_mul(2_654_435_761) >> 7 & 0xff).unwrap_or(0)
+    }
+
+    #[test]
+    fn halving_is_the_area_mean_at_every_size() {
+        for (width, height) in [(8, 6), (7, 6), (8, 5), (2, 2), (1, 1)] {
+            let stride = width + 3;
+            let bytes: Vec<u8> = (0..stride * height).map(noise).collect();
+            let plane = Plane {
+                bytes: &bytes,
+                width,
+                height,
+                stride,
+            };
+            let (mut halved, mut means) = (Vec::new(), Vec::new());
+            halve_into(plane, &mut halved);
+            Grid::area(plane, width.div_ceil(2), height.div_ceil(2)).bytes_into(&mut means);
+            assert_eq!(halved, means, "{width} x {height}");
+        }
+    }
+
+    /// Taller than the rows one running sum holds, at the brightest a pixel can be.
+    #[test]
+    fn a_tall_area_does_not_wrap() {
+        let bytes = vec![255; 2 * 1000];
+        let plane = Plane {
+            bytes: &bytes,
+            width: 2,
+            height: 1000,
+            stride: 2,
+        };
+        assert_eq!(Grid::area(plane, 1, 1).values(), [255.0]);
+    }
+
+    #[test]
+    fn a_box_blur_is_the_mean_of_each_window() {
+        for (width, height) in [(12, 9), (4, 3), (1, 1)] {
+            let grid = Grid::from_fn(width, height, |x, y| f32::from(noise(y * width + x)));
+            for radius in [1, 2, 5] {
+                let blurred = grid.box_blur(radius);
+                for (x, y) in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
+                    let near = |at: usize, len: usize| {
+                        at.saturating_sub(radius)..(at + radius + 1).min(len)
+                    };
+                    let window: Vec<f32> = near(y, height)
+                        .flat_map(|y| near(x, width).map(move |x| (x, y)))
+                        .map(|(x, y)| grid.at(x, y))
+                        .collect();
+                    let mean = window.iter().sum::<f32>() / super::real(window.len());
+                    assert!(
+                        (blurred.at(x, y) - mean).abs() < 0.01,
+                        "{x},{y} radius {radius}"
+                    );
+                }
+            }
+        }
     }
 }
