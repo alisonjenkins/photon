@@ -56,6 +56,27 @@ pub struct SfuAddress {
     pub server_name: String,
 }
 
+/// Another homeserver's SFU the call is not on, and who is not seen or heard for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingSfu {
+    /// The homeserver that runs it.
+    pub server_name: String,
+    pub reason: MissingSfuReason,
+    /// Who publishes there, sorted.
+    pub participants: Vec<ParticipantId>,
+}
+
+/// Why the call is not on an SFU.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MissingSfuReason {
+    /// It does not answer, or refuses us. It is tried again until it does.
+    Unreachable,
+    /// Its address is not a secure one, so it is never dialled.
+    Insecure,
+    /// The call is on as many others as it joins at once.
+    TooMany,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TrackKind {
     Camera,
@@ -105,6 +126,9 @@ pub enum ConnectError {
         #[source]
         source: BoxError,
     },
+    /// The SFU works, but nobody who may open the call's room there has joined it yet.
+    #[error("the call has no room on the SFU at {url} yet")]
+    NoRoom { url: String },
     #[error("timed out connecting to the SFU at {url}")]
     TimedOut { url: String },
     #[error("the SFU signalling failed")]
@@ -693,6 +717,12 @@ pub trait MediaSession: MaybeSend + MaybeSync {
     /// transport on one SFU takes no notice; one that spans homeservers joins and leaves the
     /// others' by this. Someone left out is looked for on our own SFU.
     fn set_participant_sfus(&self, _sfus: Vec<(ParticipantId, SfuAddress)>) {}
+
+    /// The members' SFUs this session should be on and is not, in a stable order. Empty for a
+    /// transport on one SFU.
+    fn missing_sfus(&self) -> Vec<MissingSfu> {
+        Vec::new()
+    }
 }
 
 impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
@@ -787,6 +817,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
 
     fn set_participant_sfus(&self, sfus: Vec<(ParticipantId, SfuAddress)>) {
         (**self).set_participant_sfus(sfus);
+    }
+
+    fn missing_sfus(&self) -> Vec<MissingSfu> {
+        (**self).missing_sfus()
     }
 }
 

@@ -269,29 +269,22 @@ fn percent_decode(text: &str) -> String {
 
 /// Where a press on a link to `target`, written `href`, goes.
 ///
-/// It opens in Photon when `joined` says this account is in the room the link names by id,
-/// and outside otherwise. The room list does not know aliases, so a link by alias goes
-/// outside, where the browser resolves it.
+/// It opens in Photon when `joined` says this account is in the room the link names by id. A
+/// link to any other room is looked up; the room list does not know aliases, so that includes
+/// a room this account is in, linked by its alias, which the lookup then says.
 #[must_use]
 pub fn go(target: LinkTarget, href: &str, joined: impl Fn(&str) -> bool) -> LinkGo {
     let (room, event) = match target {
-        LinkTarget::Message {
-            room: RoomRef::Id(room),
-            event_id,
-            ..
-        } => (room, Some(event_id)),
-        LinkTarget::Room {
-            room: RoomRef::Id(room),
-            ..
-        } => (room, None),
-        _ => return LinkGo::Outside(href.into()),
+        LinkTarget::Message { room, event_id, .. } => (room, Some(event_id)),
+        LinkTarget::Room { room, .. } => (room, None),
+        LinkTarget::Web(_) => return LinkGo::Outside(href.into()),
     };
-    if !joined(&room) {
-        return LinkGo::Outside(href.into());
-    }
-    LinkGo::Room {
-        room: RoomId::new(room),
-        event: event.map(EventId::new),
+    match room {
+        RoomRef::Id(room) if joined(&room) => LinkGo::Room {
+            room: RoomId::new(room),
+            event: event.map(EventId::new),
+        },
+        _ => LinkGo::Join(href.into()),
     }
 }
 
@@ -579,14 +572,17 @@ mod tests {
     }
 
     #[test]
-    fn a_link_to_another_room_an_alias_or_the_web_goes_outside() {
+    fn a_link_to_another_room_or_an_alias_is_looked_up_and_the_web_goes_outside() {
         for href in [
             "https://matrix.to/#/!other:b.org",
+            "https://matrix.to/#/!other:b.org/$ev",
             "https://matrix.to/#/#lounge:b.org",
-            "https://example.org",
         ] {
             let target = classify(href).expect("a safe link");
-            assert_eq!(go(target, href, joined_a), LinkGo::Outside(href.into()), "{href}");
+            assert_eq!(go(target, href, joined_a), LinkGo::Join(href.into()), "{href}");
         }
+        let href = "https://example.org";
+        let target = classify(href).expect("a safe link");
+        assert_eq!(go(target, href, joined_a), LinkGo::Outside(href.into()));
     }
 }

@@ -11,6 +11,7 @@ use photon_api::PhotonCore;
 use photon_api::encryption::direct_person;
 use photon_api::frontend::CallView;
 use photon_api::frontend::CameraEffectsView;
+use photon_api::frontend::DeviceCheckView;
 use photon_api::frontend::EncryptionView;
 use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
@@ -35,7 +36,9 @@ pub(super) struct Shown {
     call: Seen,
     call_prefs: Seen,
     camera_effects: Seen,
+    device_check: Seen,
     encryption: Seen,
+    join: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
     leave: Seen,
@@ -97,7 +100,9 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_frames();
         self.show_call_prefs();
         self.show_camera_effects();
+        self.show_device_check();
         self.show_encryption();
+        self.show_join();
         self.show_keymap();
         self.show_leave();
         self.show_members();
@@ -126,6 +131,7 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.call.moved(version) {
             let shown = call.snapshot();
             self.gui.call().show_call(&shown);
+            self.gui.call().show_missing_servers(&shown.missing_servers);
             // The share area draws the user's own share from what the core shows it.
             self.gui
                 .screen_share
@@ -160,6 +166,15 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_device_check(&mut self) {
+        let check = self.core.device_check();
+        if self.shown.device_check.moved(check.version()) {
+            self.gui
+                .device_check()
+                .show_device_check(check.snapshot().as_ref().as_ref());
+        }
+    }
+
     fn show_encryption(&mut self) {
         let encryption = self.core.encryption();
         let version = encryption.version();
@@ -168,6 +183,15 @@ impl<C: PhotonCore> Shell<C> {
                 .encryption()
                 .show_encryption(&encryption.snapshot());
             tracing::debug!(version, "showed encryption");
+        }
+    }
+
+    fn show_join(&mut self) {
+        let card = self.core.joining();
+        let version = card.version();
+        if self.shown.join.moved(version) {
+            self.gui.join.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the join card");
         }
     }
 

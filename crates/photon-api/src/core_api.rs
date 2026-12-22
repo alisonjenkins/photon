@@ -7,10 +7,12 @@
 
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
+use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
 use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
+use crate::join::JoinApi;
 use crate::keymap::KeymapApi;
 use crate::leave::LeaveApi;
 use crate::links::LinksApi;
@@ -57,6 +59,7 @@ pub trait PhotonCore:
     + SettingsApi
     + SoundsApi
     + StringsApi
+    + JoinApi
     + KeymapApi
     + MediaApi
     + EventsApi
@@ -69,6 +72,7 @@ pub trait PhotonCore:
     + LinksApi
     + EmojiApi
     + SyncApi
+    + DeviceCheckApi
     + RingingApi
 {
 }
@@ -87,6 +91,7 @@ impl<T> PhotonCore for T where
         + SettingsApi
         + SoundsApi
         + StringsApi
+        + JoinApi
         + KeymapApi
         + MediaApi
         + EventsApi
@@ -99,6 +104,7 @@ impl<T> PhotonCore for T where
         + LinksApi
         + EmojiApi
         + SyncApi
+        + DeviceCheckApi
         + RingingApi
 {
 }

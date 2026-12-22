@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 
 use crate::actions::{UserAction, WayIn};
 use crate::frontend::{
-    CallView, CameraEffectsView, ComposerView, EncryptionView, Frontend, KeymapView, MembersView,
+    CallView, CameraEffectsView, ComposerView, DeviceCheckView, EncryptionView, Frontend, KeymapView, MembersView,
     NotificationView, ProfileView, RingingView, RoomListView, ScreenShareView, SettingsView, SignInView,
     TimelineView, VoiceView,
 };
@@ -53,6 +53,10 @@ pub fn declined_views<F: Frontend>() -> Vec<Declined> {
         view::<F::CameraEffects>(
             "Camera effects",
             <F::CameraEffects as CameraEffectsView>::SUPPORTED,
+        ),
+        view::<F::DeviceCheck>(
+            "Device check",
+            <F::DeviceCheck as DeviceCheckView>::SUPPORTED,
         ),
         view::<F::Ringing>("Ringing", <F::Ringing as RingingView>::SUPPORTED),
     ];

@@ -65,15 +65,16 @@ fn a_link_to_a_joined_room_opens_it_in_photon() {
 }
 
 #[test]
-fn a_link_to_a_room_not_joined_goes_to_the_browser() {
+fn a_link_to_a_room_not_joined_is_looked_up() {
     let (core, _session) = listed();
 
     for href in [
         "https://matrix.to/#/!invite:example.org",
         "https://matrix.to/#/!unknown:example.org",
+        "https://matrix.to/#/%23alias%3Aexample.org",
     ] {
-        let Some(LinkGo::Outside(out)) = core.classify_link(href) else {
-            panic!("{href} should go outside");
+        let Some(LinkGo::Join(out)) = core.classify_link(href) else {
+            panic!("{href} should be looked up");
         };
         assert_eq!(&*out, href);
     }

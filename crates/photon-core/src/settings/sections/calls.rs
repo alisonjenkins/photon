@@ -5,14 +5,16 @@
 //! the look and applies the GPU switch itself. The call service tells the page when a call
 //! is held, so the device button shows only then.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_api::Observable;
-use photon_api::calls::{CallDevice, CallPrefs, CallStatus, CallVm, SpeakingLook};
+use photon_api::calls::{CallDevice, CallPrefs, CallStatus, CallVm, DeviceKind, SpeakingLook};
 use photon_api::events::Surface;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use serde::{Deserialize, Serialize};
 
+use crate::device_check::CallStart;
 use crate::request_ui_wake;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
 use crate::speakers::SpeakerChoice;
@@ -28,6 +30,8 @@ pub const PAGE: PageInfo = PageInfo {
 pub const DEVICES: &str = "devices";
 /// The row that picks the speaker; [`crate::speakers::Speakers`] applies it.
 pub const SPEAKER: &str = "speaker";
+/// The row that turns the check of the devices before a call on and off.
+pub const DEVICE_CHECK: &str = "device_check";
 const SPEAKING: &str = "speaking";
 const GPU_JPEG: &str = "gpu_jpeg";
 
@@ -104,6 +108,43 @@ impl Setting for KeptSpeaker {
     const KEY: &'static str = "speaker";
 }
 
+/// The microphone and camera picked last, by id; empty for the system default.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptDevices {
+    microphone: String,
+    camera: String,
+}
+
+impl Setting for KeptDevices {
+    const KEY: &'static str = "call_devices";
+}
+
+/// Whether the devices are checked before a call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptCheck {
+    before_joining: bool,
+}
+
+impl Default for KeptCheck {
+    fn default() -> Self {
+        Self {
+            before_joining: true,
+        }
+    }
+}
+
+impl Setting for KeptCheck {
+    const KEY: &'static str = "device_check";
+}
+
+/// The switch for the check before a call.
+fn device_check_row(on: bool) -> Row {
+    Row::toggle(DEVICE_CHECK, "Check devices before joining", on)
+        .hint("Shows your camera and microphone before you join a call.")
+}
+
 /// The speaker row, or nothing where there is no choice to offer.
 fn speaker_row(speakers: &SpeakerChoice) -> Option<Row> {
     if speakers.listed.is_empty() {
@@ -178,6 +219,8 @@ pub struct CallsPage {
     prefs: Observable<CallPrefs>,
     /// What the speaker row shows.
     speakers: Mutex<SpeakerChoice>,
+    /// Whether the check before a call is there to switch.
+    offers_check: AtomicBool,
 }
 
 impl CallsPage {
@@ -190,6 +233,7 @@ impl CallsPage {
             settings: Mutex::new(settings),
             held: Mutex::new(false),
             speakers: Mutex::default(),
+            offers_check: AtomicBool::new(false),
         };
         page.show(false);
         page
@@ -247,6 +291,71 @@ impl CallsPage {
         settings.set(&kept).map(|_| ())
     }
 
+    fn kept_in(&self) -> Arc<SettingsService> {
+        Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// What a call starts with: the microphone and camera picked last, both on.
+    pub(crate) fn kept_devices(&self) -> CallStart {
+        let kept = self.kept_in().value::<KeptDevices>().unwrap_or_default();
+        let picked = |id: String| (!id.is_empty()).then_some(id);
+        CallStart {
+            microphone: picked(kept.microphone),
+            camera: picked(kept.camera),
+            ..CallStart::default()
+        }
+    }
+
+    /// Keep `device` as the microphone or camera calls start with.
+    ///
+    /// # Errors
+    /// [`SettingsError`] when its file could not be written; the choice holds for this run.
+    pub(crate) fn keep_device(
+        &self,
+        kind: DeviceKind,
+        device: Option<&str>,
+    ) -> Result<(), SettingsError> {
+        let settings = self.kept_in();
+        let mut kept = settings.value::<KeptDevices>().unwrap_or_default();
+        let id = device.unwrap_or_default().to_owned();
+        match kind {
+            DeviceKind::Microphone => kept.microphone = id,
+            DeviceKind::Camera => kept.camera = id,
+            DeviceKind::Speaker => return Ok(()),
+        }
+        settings.set(&kept).map(|_| ())
+    }
+
+    /// Whether the devices are checked before a call.
+    pub(crate) fn checks_devices(&self) -> bool {
+        let kept = self.kept_in().value::<KeptCheck>().unwrap_or_default();
+        kept.before_joining
+    }
+
+    /// There is a device check: show its switch.
+    pub(crate) fn offer_device_check(&self) {
+        self.offers_check.store(true, Ordering::Relaxed);
+        self.show_again();
+    }
+
+    /// Join without a check from now on, or with one again.
+    ///
+    /// # Errors
+    /// [`SettingsError`] when its file could not be written; the choice holds for this run.
+    pub(crate) fn skip_device_check(&self, skip: bool) -> Result<(), SettingsError> {
+        let kept = self.kept_in().set(&KeptCheck {
+            before_joining: !skip,
+        });
+        self.show_again();
+        kept.map(|_| ())
+    }
+
+    fn show_again(&self) {
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        self.show(*held);
+        drop(held);
+    }
+
     /// The call changed; the device button follows whether one is held.
     pub fn call(&self, call: &CallVm) {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
@@ -280,6 +389,11 @@ impl CallsPage {
                     gpu_jpeg_decode: *on,
                 })
             }
+            (DEVICE_CHECK, Edit::Toggle(on)) if self.offers_check.load(Ordering::Relaxed) => {
+                settings.set(&KeptCheck {
+                    before_joining: *on,
+                })
+            }
             (DEVICES, Edit::Action(DEVICES)) if *held => {
                 tracing::debug!("calls page asked for the device picker");
                 return Ok(Some(Surface::DevicePicker));
@@ -298,10 +412,11 @@ impl CallsPage {
     fn show(&self, held: bool) {
         let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
         let prefs = prefs_in(&settings);
-        settings.show(Page {
-            info: PAGE,
-            rows: rows(prefs, held, &self.speakers()),
-        });
+        let mut rows = rows(prefs, held, &self.speakers());
+        if self.offers_check.load(Ordering::Relaxed) {
+            rows.push(device_check_row(self.checks_devices()));
+        }
+        settings.show(Page { info: PAGE, rows });
         if *self.prefs.snapshot() != prefs {
             self.prefs.publish(prefs);
         }
@@ -311,6 +426,8 @@ impl CallsPage {
 /// Keep the page's choices in `settings`, read from where it keeps its files.
 fn keep(settings: &SettingsService) {
     settings.keep::<CallLook>();
+    settings.keep::<KeptCheck>();
+    settings.keep::<KeptDevices>();
     settings.keep::<KeptSpeaker>();
     settings.keep::<VideoPrefs>();
 }

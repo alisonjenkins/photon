@@ -1,5 +1,7 @@
 //! What a running call reports to a front end, beyond the contract's `CallVm`.
 
+use photon_platform::call_media::MissingSfu;
+
 use super::controls::ControlsStatus;
 use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
@@ -47,4 +49,6 @@ pub struct CallDetail {
     pub remote: RemoteMedia,
     /// The others' tracks this client cannot show, each once.
     pub unsupported: UnsupportedNotices,
+    /// The other homeservers' media servers the call should be on and is not.
+    pub missing_sfus: Vec<MissingSfu>,
 }

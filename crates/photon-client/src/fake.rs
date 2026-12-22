@@ -17,6 +17,7 @@ use matrix_sdk::ruma::UserId;
 
 use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
+    FoundRoom, RoomEntry,
     ItemBody, ItemContent, Media, MediaSize, Membership, NewRoom, OlderHistory, QuotedEvent,
     Reaction, RecoveryStatus, ReplyQuote, RoomKind, RoomMember, RoomPrivacy, RoomSummary,
     SendFailure, SendState, Sender, StartDmError, SyncStatus, TimelineItem, UnreadCounts, VerificationState,
@@ -45,6 +46,8 @@ pub enum Operation {
     Typing,
     CreateRoom,
     AcceptInvite,
+    LookUpRoom,
+    JoinRoom,
     DeclineInvite,
     StartDm,
     EncryptionStatus,
@@ -80,6 +83,8 @@ pub enum FakeError {
     NothingToRestore,
     #[error("there is no room {room_id}")]
     UnknownRoom { room_id: String },
+    #[error("the room needs an invite")]
+    NotInvited,
     #[error("there is no user {user_id}")]
     UnknownUser { user_id: String },
     #[error("the recovery key or passphrase is not valid")]
@@ -161,6 +166,8 @@ struct State {
     members: HashMap<String, Vec<RoomMember>>,
     /// Who the user directory knows.
     directory: Vec<crate::FoundUser>,
+    /// Rooms on other servers, by the address that finds them.
+    elsewhere: HashMap<String, FoundRoom>,
     /// Each user's profile fields, by user id.
     profiles: HashMap<String, serde_json::Map<String, serde_json::Value>>,
     /// The presence last set for the signed-in user; `None` until one is set.
@@ -250,6 +257,7 @@ impl FakeClient {
                 typing_sent: HashMap::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
+                elsewhere: HashMap::new(),
                 profiles: HashMap::new(),
                 presence: None,
                 busy_presence: true,
@@ -319,6 +327,13 @@ impl FakeClient {
             .take(usize::try_from(limit).unwrap_or(usize::MAX))
             .cloned()
             .collect())
+    }
+
+    /// Put a room this account is not in at `address`, for it to be looked up and joined.
+    #[must_use]
+    pub fn with_room_elsewhere(self, address: &str, room: FoundRoom) -> Self {
+        self.state().elsewhere.insert(address.to_owned(), room);
+        self
     }
 
     /// Give `user_id` these profile fields.
@@ -1199,6 +1214,61 @@ impl FakeClient {
         };
         state.timelines.insert(summary.room_id.clone(), Vec::new());
         state.rooms.push(summary.clone());
+        Ok(summary)
+    }
+
+    /// The room put at `address` with [`Self::with_room_elsewhere`].
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] when there is none.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn look_up_room(&self, address: &str) -> Result<FoundRoom, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::LookUpRoom)?;
+        Self::signed_in(&state, Operation::LookUpRoom)?;
+        state
+            .elsewhere
+            .get(address)
+            .cloned()
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: address.to_owned(),
+            })
+    }
+
+    /// Join the room put at `address` with [`Self::with_room_elsewhere`], and return its row.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] when there is none; [`FakeError::NotInvited`] when it is
+    /// [`RoomEntry::InviteOnly`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn join_room(&self, address: &str) -> Result<RoomSummary, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::JoinRoom)?;
+        Self::signed_in(&state, Operation::JoinRoom)?;
+        let found = state
+            .elsewhere
+            .get_mut(address)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: address.to_owned(),
+            })?;
+        if found.entry == RoomEntry::InviteOnly {
+            return Err(FakeError::NotInvited);
+        }
+        found.joined = true;
+        let summary = RoomSummary {
+            powers: crate::RoomPowers::default(),
+            call: Vec::new(),
+            avatar: None,
+            room_id: found.room_id.clone(),
+            display_name: found.name.clone().unwrap_or_else(|| address.to_owned()),
+            encrypted: false,
+            unread: UnreadCounts::default(),
+            membership: Membership::Joined,
+            kind: RoomKind::Room,
+        };
+        state.timelines.insert(summary.room_id.clone(), Vec::new());
+        state.rooms.push(summary.clone());
+        drop(state);
         Ok(summary)
     }
 

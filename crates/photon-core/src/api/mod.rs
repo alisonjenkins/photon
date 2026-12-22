@@ -6,9 +6,11 @@
 
 mod calls;
 mod camera_effects;
+mod device_check;
 mod drafts;
 mod emoji;
 mod events;
+mod join;
 mod keymap;
 mod leave;
 mod links;

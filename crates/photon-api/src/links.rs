@@ -39,8 +39,10 @@ pub enum LinkGo {
         room: RoomId,
         event: Option<EventId>,
     },
-    /// Anything else safe, for the system browser or mail app: a web page, or a room or person
-    /// this account is not in.
+    /// A room this account is not in: look it up ([`crate::join::JoinApi::look_up_room`]) by
+    /// this address, the link itself.
+    Join(Arc<str>),
+    /// Anything else safe, for the system browser or mail app: a web page, or a person.
     Outside(Arc<str>),
 }
 
@@ -52,6 +54,7 @@ impl fmt::Debug for LinkGo {
                 .field("room", room)
                 .field("event", event)
                 .finish(),
+            Self::Join(_) => f.write_str("Join"),
             Self::Outside(_) => f.write_str("Outside"),
         }
     }
@@ -108,7 +111,9 @@ mod tests {
 
         assert!(!format!("{span:?}").contains("secret"));
         assert!(format!("{span:?}").contains("start: 3"));
+        let join = LinkGo::Join(Arc::from("https://matrix.to/#/#secret:b.org"));
         assert_eq!(format!("{outside:?}"), "Outside");
+        assert_eq!(format!("{join:?}"), "Join");
         assert!(format!("{room:?}").contains("$e"));
     }
 

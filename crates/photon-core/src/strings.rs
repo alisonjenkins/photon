@@ -112,6 +112,13 @@ const fn later_text(id: MessageId) -> &'static str {
             "Your camera did not start. Check that it is plugged in and switched on."
         }
         MessageId::CameraNotSent => "Your camera could not be sent to the call.",
+        MessageId::MicrophoneNotAllowed => "Photon is not allowed to use your microphone.",
+        MessageId::MicrophoneNotFound => "Your microphone was not found. Check that it is plugged in.",
+        MessageId::MicrophoneInUse => "Your microphone is in use by another app.",
+        MessageId::MicrophoneUnsupported => "Photon cannot use microphones on this system.",
+        MessageId::MicrophoneDidNotStart => {
+            "Your microphone did not start. Check that it is plugged in and switched on."
+        }
         MessageId::Sharing => "Sharing",
         MessageId::ShareScreen => "Share screen",
         MessageId::WaitingForObs => "Waiting for OBS",
@@ -138,7 +145,7 @@ mod tests {
     use super::{MessageId, text};
 
     /// What each id said in the views before the table moved here.
-    const PINNED: [(MessageId, &str); 98] = [
+    const PINNED: [(MessageId, &str); 103] = [
         (MessageId::SignInTitle, "Sign in to Matrix"),
         (MessageId::SignInServer, "Server"),
         (MessageId::SignInUserName, "User name"),
@@ -277,6 +284,26 @@ mod tests {
         (
             MessageId::CameraNotSent,
             "Your camera could not be sent to the call.",
+        ),
+        (
+            MessageId::MicrophoneNotAllowed,
+            "Photon is not allowed to use your microphone.",
+        ),
+        (
+            MessageId::MicrophoneNotFound,
+            "Your microphone was not found. Check that it is plugged in.",
+        ),
+        (
+            MessageId::MicrophoneInUse,
+            "Your microphone is in use by another app.",
+        ),
+        (
+            MessageId::MicrophoneUnsupported,
+            "Photon cannot use microphones on this system.",
+        ),
+        (
+            MessageId::MicrophoneDidNotStart,
+            "Your microphone did not start. Check that it is plugged in and switched on.",
         ),
         (MessageId::Sharing, "Sharing"),
         (MessageId::ShareScreen, "Share screen"),

@@ -14,6 +14,7 @@ use photon_api::rooms::{Activity, NewRoom, RoomPrivacy, RoomsVm};
 
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_radio;
+use crate::join::JoinMsg;
 use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::people::PeoplePicker;
@@ -187,16 +188,17 @@ impl DialogsArea {
     #[must_use]
     pub fn openers() -> Element<'static, Message> {
         column![
-            opener("New room", DialogMsg::OpenCreateRoom),
-            opener("Start chat", DialogMsg::OpenStartDm),
+            opener("New room", dialog(DialogMsg::OpenCreateRoom)),
+            opener("Join room", Message::Join(JoinMsg::Open)),
+            opener("Start chat", dialog(DialogMsg::OpenStartDm)),
         ]
         .spacing(2)
         .boxed()
     }
 }
 
-/// A quiet row under the room list that opens a dialog: a plus sign and its `label`.
-fn opener(label: &'static str, message: DialogMsg) -> Element<'static, Message> {
+/// A quiet row under the room list that opens a card: a plus sign and its `label`.
+fn opener(label: &'static str, message: Message) -> Element<'static, Message> {
     let line = iced::widget::row![
         crate::icons::icon(crate::icons::Icon::Plus, 14.0, crate::look::TEXT_3),
         text(label).size(crate::look::size::BODY),
@@ -204,7 +206,7 @@ fn opener(label: &'static str, message: DialogMsg) -> Element<'static, Message> 
     .spacing(10)
     .height(crate::look::space::ROW)
     .align_y(iced::Alignment::Center);
-    focusable_button(line, dialog(message))
+    focusable_button(line, message)
         .width(iced::Fill)
         .padding([0, 10])
         .style(crate::look::ghost)

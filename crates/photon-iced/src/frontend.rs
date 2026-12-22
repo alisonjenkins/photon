@@ -17,6 +17,7 @@ use photon_api::actions::WayIn;
 use photon_api::frontend::CallView;
 use photon_api::frontend::CameraEffectsView;
 use photon_api::frontend::ComposerView;
+use photon_api::frontend::DeviceCheckView;
 use photon_api::frontend::EncryptionView;
 use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
@@ -41,12 +42,14 @@ use crate::call::CallArea;
 use crate::call_bar;
 use crate::cards;
 use crate::composer::ComposerArea;
+use crate::device_check::DeviceCheckArea;
 use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
 use crate::emoji_picker::EmojiPickerArea;
 use crate::encryption::EncryptionArea;
 use crate::encryption::Words;
 use crate::image_viewer::ViewerArea;
+use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
 use crate::leave::LeaveArea;
@@ -84,11 +87,13 @@ pub struct IcedFrontend {
     pub(crate) call: CallArea,
     pub(crate) camera_effects: CameraEffectsArea,
     pub(crate) composer: ComposerArea,
+    pub(crate) device_check: DeviceCheckArea,
     pub(crate) devices: DevicePickerArea,
     pub(crate) dialogs: DialogsArea,
     /// The emoji picker card, to react to a message with any emoji.
     pub(crate) emoji: EmojiPickerArea,
     pub(crate) encryption: EncryptionArea,
+    pub(crate) join: JoinArea,
     pub(crate) keymap: ShortcutsArea,
     pub(crate) leave: LeaveArea,
     pub(crate) members: MembersArea,
@@ -129,10 +134,12 @@ impl IcedFrontend {
             call: CallArea::default(),
             camera_effects: CameraEffectsArea::default(),
             composer: ComposerArea::default(),
+            device_check: DeviceCheckArea::default(),
             devices: DevicePickerArea::default(),
             dialogs: DialogsArea::default(),
             emoji: EmojiPickerArea::default(),
             encryption: EncryptionArea::new(S::text),
+            join: JoinArea::default(),
             keymap: ShortcutsArea::default(),
             leave: LeaveArea::default(),
             members: MembersArea::default(),
@@ -211,6 +218,10 @@ impl IcedFrontend {
             (
                 "Camera effects",
                 <<Self as Frontend>::CameraEffects as CameraEffectsView>::SUPPORTED,
+            ),
+            (
+                "Device check",
+                <<Self as Frontend>::DeviceCheck as DeviceCheckView>::SUPPORTED,
             ),
             (
                 "Ringing",
@@ -296,10 +307,19 @@ impl IcedFrontend {
         if let Some(card) = self.switcher.card() {
             return Some(card);
         }
+        if let Some(card) = self
+            .device_check
+            .card(self.call.vm(), self.call.video(), self.say)
+        {
+            return Some(card);
+        }
         if let Some(picker) = self.devices.view(self.call.vm()) {
             return Some(picker);
         }
         if let Some(card) = self.leave.card() {
+            return Some(card);
+        }
+        if let Some(card) = self.join.card(&self.pictures) {
             return Some(card);
         }
         if self.dialogs.is_open() {
@@ -344,6 +364,7 @@ impl IcedFrontend {
         wanted.extend(self.ringing.wanted_pictures());
         wanted.extend(self.room_list.wanted_pictures());
         wanted.extend(self.dialogs.wanted_pictures());
+        wanted.extend(self.join.wanted_picture());
         wanted.extend(
             self.call_avatars()
                 .map(|(_, key)| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar)),
@@ -541,6 +562,7 @@ impl Frontend for IcedFrontend {
     type Members = MembersArea;
     type Voice = VoiceArea;
     type CameraEffects = CameraEffectsArea;
+    type DeviceCheck = DeviceCheckArea;
     type Ringing = RingingArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
@@ -599,6 +621,10 @@ impl Frontend for IcedFrontend {
         &mut self.camera_effects
     }
 
+    fn device_check(&mut self) -> &mut Self::DeviceCheck {
+        &mut self.device_check
+    }
+
     fn ringing(&mut self) -> &mut Self::Ringing {
         &mut self.ringing
     }
@@ -635,6 +661,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::LeaveRoom => control("leave.confirm"),
         // The field of the start-chat card, which lists who it finds.
         UserAction::FindPeople => control("start_chat.person"),
+        // Join room under the room list, or a link to a room this account is not in.
+        UserAction::JoinRoom => control("room_list.join_room"),
         UserAction::StartDm => control("room_list.start_chat"),
         UserAction::AcceptInvite => control("invite.accept"),
         UserAction::DeclineInvite => control("invite.decline"),
@@ -679,6 +707,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::OpenSettings => control("settings.open"),
         UserAction::EditSetting => control("settings.row"),
         UserAction::JoinOrLeaveCall => control("call_bar.join_leave"),
+        // The card that opens before a call is joined.
+        UserAction::CheckDevices => control("device_check"),
         // The card that shows over everything while a call rings.
         UserAction::AnswerCall => control("ringing.join"),
         UserAction::DeclineCall => control("ringing.decline"),

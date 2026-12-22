@@ -46,7 +46,8 @@ pub(super) fn open_links(
     for request in requests.read() {
         let (room, event) = match client.core().classify_link(&request.href) {
             None => continue,
-            Some(LinkGo::Outside(href)) => {
+            // The VR GUI has no join card; the browser shows the room.
+            Some(LinkGo::Outside(href) | LinkGo::Join(href)) => {
                 open_outside(&opener, &href);
                 continue;
             }

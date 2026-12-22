@@ -61,6 +61,7 @@ impl<P: CallsPort> CallApi for Core<P> {
 
     fn show_frames(&self, sink: &mut impl FrameSink) {
         self.calls.show_frames(sink);
+        self.device_check.show_frames(sink);
     }
 
     fn show_tile_sights(&self, sights: &[(FrameTarget, TileSight)]) {
@@ -88,6 +89,8 @@ impl<P: CallsPort> CallApi for Core<P> {
             });
         }
         let answers = self.ringing.answered(&room);
+        let (start, released) = self.device_check.finish(&room);
+        self.calls.start_with(start);
         let shared = Arc::clone(&self.calls);
         // An answered call, or one with someone else in it, is theirs: the others were told.
         let me = &session.user().user_id;
@@ -100,6 +103,7 @@ impl<P: CallsPort> CallApi for Core<P> {
         Box::pin(
             async move {
                 let joining = call.begin();
+                released.await;
                 match Arc::clone(&shared).join(room.as_str().to_owned()).await {
                     Ok(()) => {
                         if let Some(announced) = announced {
@@ -149,17 +153,13 @@ impl<P: CallsPort> CallApi for Core<P> {
 
     #[tracing::instrument(name = "call.choose_device", skip_all, fields(?kind))]
     fn choose_device(&self, _call: &Call<Joined>, kind: DeviceKind, device: Option<Arc<str>>) {
-        let id = || device.as_deref().map(str::to_owned);
+        self.keep_device(kind, device.as_deref());
+        let id = device.as_deref().map(str::to_owned);
         match kind {
-            DeviceKind::Microphone => {
-                self.calls.send(CallControlRequest::ChangeMicrophone(id()));
-            }
-            DeviceKind::Camera => self.calls.send(CallControlRequest::ChangeCamera(id())),
-            DeviceKind::Speaker => {
-                if let Err(error) = self.speakers.choose(device.as_deref()) {
-                    tracing::warn!(%error, "the speaker holds until the next start only");
-                }
-            }
+            DeviceKind::Microphone => self.calls.send(CallControlRequest::ChangeMicrophone(id)),
+            DeviceKind::Camera => self.calls.send(CallControlRequest::ChangeCamera(id)),
+            // Everything plays through it, so keeping it is all there is to do.
+            DeviceKind::Speaker => {}
         }
     }
 

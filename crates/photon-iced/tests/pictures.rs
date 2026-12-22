@@ -315,7 +315,7 @@ fn tab_reaches_a_picture_and_the_viewers_buttons() {
     let mut shell = opened();
     let mut keys = Keyboard::new();
     let mut opened = false;
-    for _ in 0..12 {
+    for _ in 0..24 {
         let _ = keys.press(shell.view(), keyboard::Key::Tab);
         let pressed = keys.press(shell.view(), keyboard::Key::Enter);
         if pressed

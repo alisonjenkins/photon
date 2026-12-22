@@ -293,8 +293,7 @@ fn share_obs_waits_for_the_stream_and_stops_on_a_second_press() {
     assert!(shows(&shell, "Share screen"));
 
     click(&mut shell, "Share OBS");
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, "Waiting for OBS"));
+    settle_shows(&mut shell, "Waiting for OBS");
     assert!(
         !shows(&shell, "Share screen"),
         "one share at a time: the screen share steps aside"
@@ -305,12 +304,11 @@ fn share_obs_waits_for_the_stream_and_stops_on_a_second_press() {
     );
 
     click(&mut shell, "Waiting for OBS");
-    send(&mut shell, Message::CoreChanged);
+    settle_shows(&mut shell, "Share OBS");
     assert_eq!(
         port.call_commands().last(),
         Some(&FakeCallCommand::StopShare)
     );
-    assert!(shows(&shell, "Share OBS"));
     assert!(shows(&shell, "Share screen"));
 }
 
@@ -319,8 +317,7 @@ fn share_obs_waits_for_the_stream_and_stops_on_a_second_press() {
 fn a_screen_share_puts_the_obs_button_aside() {
     let (mut shell, _core, _port) = joined_with_obs();
     click(&mut shell, "Share screen");
-    send(&mut shell, Message::CoreChanged);
-    assert!(shows(&shell, "Stop sharing"));
+    settle_shows(&mut shell, "Stop sharing");
     assert!(!shows(&shell, "Share OBS"));
 }
 

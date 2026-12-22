@@ -14,6 +14,7 @@ pub mod camera_backgrounds;
 pub mod camera_effect;
 pub mod camera_upstream;
 pub mod client_port;
+pub mod device_check;
 pub mod download_name;
 mod drafts;
 pub mod emoji;
@@ -21,6 +22,7 @@ mod encryption;
 mod events;
 pub mod file_uri;
 pub mod formatted;
+mod join;
 pub mod keymap;
 mod leave;
 pub mod links;
@@ -112,6 +114,7 @@ pub struct Core<P> {
     speakers: Arc<speakers::Speakers>,
     session: Arc<SessionShared>,
     calls: Arc<CallShared>,
+    device_check: Arc<device_check::DeviceCheck>,
     watch: watch_calm::WatchShared,
     encryption: Arc<EncryptionShared>,
     vault: Arc<VaultShared>,
@@ -135,6 +138,7 @@ pub struct Core<P> {
     calls_page: Arc<CallsPage>,
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
+    join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
     leave: Arc<leave::LeaveShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
@@ -174,6 +178,10 @@ impl<P> Core<P> {
             Arc::clone(&calls_page),
             Arc::clone(&calls),
         ));
+        let device_check = Arc::new(device_check::DeviceCheck::new(
+            Arc::clone(&calls_page),
+            Arc::clone(&calls),
+        ));
         let core = Self {
             port,
             settings,
@@ -184,6 +192,7 @@ impl<P> Core<P> {
                 Arc::clone(&sign_out),
             )),
             calls,
+            device_check,
             encryption: Arc::new(EncryptionShared::new(
                 Arc::clone(&account),
                 Arc::clone(&sign_out),
@@ -213,6 +222,7 @@ impl<P> Core<P> {
             account,
             calls_page,
             camera_page,
+            join: Arc::new(join::JoinShared::new()),
             keymap,
             leave: Arc::new(leave::LeaveShared::new()),
             voice_page,
@@ -281,6 +291,12 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn calls(&self) -> &Arc<CallShared> {
         &self.calls
+    }
+
+    /// The device check before a call. A frontend hands it the devices, or none is offered.
+    #[must_use]
+    pub const fn device_checks(&self) -> &Arc<device_check::DeviceCheck> {
+        &self.device_check
     }
 
     /// The speaker choice. A frontend hands it the platform's output, or none is offered.
