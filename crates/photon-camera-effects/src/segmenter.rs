@@ -70,10 +70,7 @@ const THUMB: (usize, usize) = (16, 9);
 #[derive(Debug)]
 pub struct MaskCadence<S> {
     segmenter: S,
-    /// The runs so far blended together, as sure as the model was.
     kept: Option<Mask>,
-    /// What to composite with: `kept` with the doubtful parts decided.
-    shown: Option<Mask>,
     /// Whether the last run hardly changed `kept`.
     settled: bool,
     last_run_us: Option<u64>,
@@ -85,7 +82,6 @@ impl<S: Segmenter> MaskCadence<S> {
         Self {
             segmenter,
             kept: None,
-            shown: None,
             settled: true,
             last_run_us: None,
             thumbnail: None,
@@ -105,7 +101,9 @@ impl<S: Segmenter> MaskCadence<S> {
         if self.due(now, &thumbnail) {
             self.last_run_us = Some(now);
             self.thumbnail = Some(thumbnail);
-            let fresh = self.segmenter.segment(frame)?;
+            // Decided before blending: the other way round, a person who moves is only 60%
+            // there after one run, and would be taken for doubtful and appear late.
+            let fresh = decided(self.segmenter.segment(frame)?);
             let blended = match &self.kept {
                 Some(kept) => blend(kept, fresh),
                 None => fresh,
@@ -114,10 +112,9 @@ impl<S: Segmenter> MaskCadence<S> {
                 .kept
                 .as_ref()
                 .is_none_or(|kept| mean_change(kept, &blended) < SETTLED_BELOW);
-            self.shown = decided(&blended);
             self.kept = Some(blended);
         }
-        Ok(self.shown.as_ref())
+        Ok(self.kept.as_ref())
     }
 
     fn due(&self, now: u64, thumbnail: &Grid) -> bool {
@@ -166,13 +163,13 @@ fn mean_change(before: &Mask, now: &Mask) -> f32 {
 
 /// `mask` with what the model doubts taken for the room, and what it is fairly sure of for
 /// the person, with a smooth step between so that the outline stays soft.
-fn decided(mask: &Mask) -> Option<Mask> {
+fn decided(mask: Mask) -> Mask {
     let alpha = mask.alpha().iter().map(|&sure| {
         let along = (f32::from(sure) - SHOWN_FROM) / (SHOWN_WHOLE_FROM - SHOWN_FROM);
         let along = along.clamp(0.0, 1.0);
         byte(along * along * (3.0 - 2.0 * along) * 255.0)
     });
-    Mask::from_parts(mask.width(), mask.height(), alpha.collect())
+    Mask::from_parts(mask.width(), mask.height(), alpha.collect()).unwrap_or(mask)
 }
 
 /// `fresh` blended into `kept` by [`NEW_WEIGHT`], or `fresh` alone if the sizes differ.
@@ -273,8 +270,7 @@ mod tests {
         let mask = cadence
             .mask_for(&frame(200, MIN_INTERVAL_US))
             .expect("second");
-        // 60% of the way to 250 is 150, which is a little of the way to being shown.
-        assert_eq!(alpha(mask), 39);
+        assert_eq!(alpha(mask), 153);
     }
 
     /// The room must not show faintly through wherever the model is in two minds.
