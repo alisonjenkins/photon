@@ -153,6 +153,8 @@ pub enum ClientPortError {
     InvalidUserId { user_id: String },
     #[error("A direct message needs someone other than you. Enter their user id.")]
     OwnUserId,
+    #[error("You need an invite to join this room.")]
+    NotInvited,
     #[error("There is no room {room_id}.")]
     UnknownRoom { room_id: String },
     /// A newer request of the same kind replaced this one before it finished, so its result

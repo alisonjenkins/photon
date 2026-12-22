@@ -26,12 +26,15 @@ use photon_core::client_port::RoomsPort;
 use photon_core::{Core, FakePort};
 use photon_iced::IcedFrontend;
 use photon_iced::dialogs::DialogMsg;
+use photon_iced::join::JoinMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
 
 const USER: &str = "@alice:example.org";
 const PASSWORD: &str = "test password";
 const ROOM: &str = "!room:example.org";
+/// Where no room is found, which can still be asked for.
+const ELSEWHERE: &str = "#elsewhere:example.org";
 const HOMESERVER: &str = "https://example.org";
 
 type FakeCore = Core<FakePort>;
@@ -196,6 +199,15 @@ impl GuiHarness for Iced {
         if action == UserAction::FindPeople {
             return self.signed_in_shell();
         }
+        if action == UserAction::JoinRoom {
+            self.signed_in_shell()?;
+            let shell = self.shell()?;
+            support::click(shell, "Join room");
+            let address = JoinMsg::Address(ELSEWHERE.to_owned());
+            support::send(shell, Message::Join(address));
+            support::click(shell, "Look up");
+            return Ok(());
+        }
         let signed_out = self.signed_out.take().ok_or("already prepared")?;
         self.shell = Some(Shell::new(Arc::clone(&self.core), signed_out));
         Ok(())
@@ -230,6 +242,7 @@ impl GuiHarness for Iced {
                 let typed = Message::Dialog(DialogMsg::User("bob".to_owned()));
                 support::send(self.shell()?, typed);
             }
+            UserAction::JoinRoom => self.click("Join anyway")?,
             // Named one by one: a new action does not build here until the harness drives it.
             UserAction::CancelSignIn
             | UserAction::SignOut
@@ -305,6 +318,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "OpenRoom",
         "LeaveRoom",
         "FindPeople",
+        "JoinRoom",
         "RetrySend",
         "DeleteUnsent",
         "AnswerCall",

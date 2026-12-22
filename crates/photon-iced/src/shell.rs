@@ -72,6 +72,7 @@ use crate::encryption::EncryptionRequest;
 use crate::events::Inbox;
 use crate::image_viewer::ViewerMsg;
 use crate::image_viewer::viewer_key;
+use crate::join::JoinMsg;
 use crate::leave::LeaveMsg;
 use crate::look;
 use crate::media::FilesMsg;
@@ -106,6 +107,7 @@ mod emoji_picker;
 mod fullscreen;
 mod idle;
 use idle::IdleNews;
+mod join;
 mod leave;
 mod links;
 mod members;
@@ -198,6 +200,8 @@ pub enum Message {
     Input(window::Id, Instant),
     /// An invite answer ended, or could not.
     InviteAnswered(Result<(), RoomsFailure>),
+    /// Something about joining a room by its address.
+    Join(JoinMsg),
     /// Something about leaving a room: its card, or a step that ended.
     Leave(LeaveMsg),
     /// A refresh of the member list's presences ended: show it and start the next.
@@ -603,6 +607,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Gate(message) => self.gate_message(message),
             Message::Input(id, at) => self.input(id, at),
             Message::InviteAnswered(result) => self.invite_answered(&result),
+            Message::Join(message) => self.join(message),
             Message::Leave(message) => self.leave(message),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
@@ -1024,6 +1029,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
+        } else if self.gui.join.is_open() {
+            return self.join(JoinMsg::Cancel);
         } else if self.gui.dialogs().is_open() {
             self.gui.dialogs_area().close();
         } else if self.gui.viewer_open() {

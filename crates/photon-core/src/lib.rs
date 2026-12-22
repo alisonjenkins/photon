@@ -20,6 +20,7 @@ pub mod emoji;
 mod encryption;
 mod events;
 pub mod file_uri;
+mod join;
 pub mod keymap;
 mod leave;
 pub mod links;
@@ -134,6 +135,7 @@ pub struct Core<P> {
     calls_page: Arc<CallsPage>,
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
+    join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
     leave: Arc<leave::LeaveShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
@@ -212,6 +214,7 @@ impl<P> Core<P> {
             account,
             calls_page,
             camera_page,
+            join: Arc::new(join::JoinShared::new()),
             keymap,
             leave: Arc::new(leave::LeaveShared::new()),
             voice_page,

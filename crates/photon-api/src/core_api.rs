@@ -11,6 +11,7 @@ use crate::drafts::DraftsApi;
 use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
+use crate::join::JoinApi;
 use crate::keymap::KeymapApi;
 use crate::leave::LeaveApi;
 use crate::links::LinksApi;
@@ -57,6 +58,7 @@ pub trait PhotonCore:
     + SettingsApi
     + SoundsApi
     + StringsApi
+    + JoinApi
     + KeymapApi
     + MediaApi
     + EventsApi
@@ -87,6 +89,7 @@ impl<T> PhotonCore for T where
         + SettingsApi
         + SoundsApi
         + StringsApi
+        + JoinApi
         + KeymapApi
         + MediaApi
         + EventsApi

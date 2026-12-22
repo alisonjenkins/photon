@@ -32,6 +32,7 @@ mod legacy_keys;
 mod markdown;
 mod media;
 mod mention_names;
+mod join;
 mod mentions;
 mod people;
 mod permalink;
@@ -71,6 +72,7 @@ pub use http::{CallAccount, CallAccountError, ClientHttp};
 pub use invites::{InviteError, accept_invite, decline_invite};
 pub use leave::{LeaveError, leave_room};
 pub use media::{Media, MediaError, MediaSize, fetch_media};
+pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
     MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,
 };

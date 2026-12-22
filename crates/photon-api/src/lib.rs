@@ -17,6 +17,7 @@ pub mod events;
 pub mod frames;
 pub mod frontend;
 pub mod ids;
+pub mod join;
 pub mod keymap;
 pub mod leave;
 pub mod links;

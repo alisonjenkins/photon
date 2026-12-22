@@ -36,6 +36,7 @@ pub(super) struct Shown {
     call_prefs: Seen,
     camera_effects: Seen,
     encryption: Seen,
+    join: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
     leave: Seen,
@@ -98,6 +99,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_prefs();
         self.show_camera_effects();
         self.show_encryption();
+        self.show_join();
         self.show_keymap();
         self.show_leave();
         self.show_members();
@@ -168,6 +170,15 @@ impl<C: PhotonCore> Shell<C> {
                 .encryption()
                 .show_encryption(&encryption.snapshot());
             tracing::debug!(version, "showed encryption");
+        }
+    }
+
+    fn show_join(&mut self) {
+        let card = self.core.joining();
+        let version = card.version();
+        if self.shown.join.moved(version) {
+            self.gui.join.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the join card");
         }
     }
 
