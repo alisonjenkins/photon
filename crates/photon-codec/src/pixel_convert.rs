@@ -178,6 +178,68 @@ pub fn packed_to_i420(
     Some(convert(&packed, row_bytes))
 }
 
+/// Convert packed YUY2 (`Y0 U Y1 V`, two pixels in four bytes) to I420.
+///
+/// What a webcam that sends uncompressed video sends. It is already YUV, so brightness is
+/// copied as it is and only colour is touched: each pair of rows shares one row of colour,
+/// the mean of the two. Going through RGBA instead computes six channels per pixel pair to
+/// arrive back at the same numbers, and cost half a core for a 1080p camera.
+///
+/// `row_stride` is the bytes from one row to the next. Returns `None` for an empty side, a
+/// stride narrower than a row, or a buffer too short for its geometry (the last row need not
+/// carry its padding).
+#[must_use]
+pub fn yuy2_to_i420(width: u32, height: u32, src: &[u8], row_stride: usize) -> Option<I420Frame> {
+    let (w, h) = (usize::try_from(width).ok()?, usize::try_from(height).ok()?);
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let (uv_w, uv_h) = (chroma_dim(w), chroma_dim(h));
+    // An odd last pixel still arrives as a whole four-byte pair.
+    let row_bytes = uv_w.checked_mul(4)?;
+    if row_stride < row_bytes {
+        return None;
+    }
+    let needed = row_stride
+        .checked_mul(h.checked_sub(1)?)?
+        .checked_add(row_bytes)?;
+    let src = src.get(..needed)?;
+
+    let luma = w.checked_mul(h)?;
+    let chroma = uv_w.checked_mul(uv_h)?;
+    let mut buffer = vec![0u8; luma.checked_add(chroma.checked_mul(2)?)?];
+    let (y_plane, chroma_planes) = buffer.split_at_mut(luma);
+    let (u_plane, v_plane) = chroma_planes.split_at_mut(chroma);
+
+    let source_rows = src.chunks(row_stride.checked_mul(2)?);
+    let target_rows = y_plane
+        .chunks_mut(w.checked_mul(2)?)
+        .zip(u_plane.chunks_exact_mut(uv_w))
+        .zip(v_plane.chunks_exact_mut(uv_w));
+    for (rows, ((y_rows, u_row), v_row)) in source_rows.zip(target_rows) {
+        let top = rows.get(..row_bytes)?;
+        // An odd last row has no partner, and keeps its own colour.
+        let bottom = rows
+            .get(row_stride..)
+            .and_then(|row| row.get(..row_bytes))
+            .unwrap_or(top);
+        for (y_row, row) in y_rows.chunks_mut(w).zip([top, bottom]) {
+            for (y, pixel) in y_row.iter_mut().zip(row.as_chunks::<2>().0) {
+                let [luma, _] = *pixel;
+                *y = luma;
+            }
+        }
+        let pairs = top.as_chunks::<4>().0.iter().zip(bottom.as_chunks::<4>().0);
+        for ((u, v), (above, below)) in u_row.iter_mut().zip(v_row).zip(pairs) {
+            let ([_, u_above, _, v_above], [_, u_below, _, v_below]) = (*above, *below);
+            *u = u_above.midpoint(u_below);
+            *v = v_above.midpoint(v_below);
+        }
+    }
+
+    I420Frame::from_padded(width, height, buffer, w, uv_w, 0)
+}
+
 /// The largest whole factor [`PackedReducer`] shrinks by. Past any monitor-to-1080p ratio,
 /// and small enough that a group's column sums fit their `u16`.
 pub const MAX_PACKED_REDUCTION: usize = 16;
@@ -1151,6 +1213,48 @@ mod strided_tests {
             }
         }
         out
+    }
+
+    /// YUY2 is already YUV: brightness must come out untouched, colour as the mean of the two
+    /// rows that share it, and a row's padding must never be read as pixels.
+    #[test]
+    fn yuy2_keeps_its_brightness_and_averages_colour_between_rows() {
+        #[rustfmt::skip]
+        let src = [
+            10, 100, 20, 200,  30, 60, 40, 80,  0xEE, 0xEE,
+            50, 110, 60, 220,  70, 62, 80, 90,  0xEE, 0xEE,
+        ];
+        let frame = super::yuy2_to_i420(4, 2, &src, 10).expect("converts");
+        assert_eq!(frame.y(), [10, 20, 30, 40, 50, 60, 70, 80]);
+        assert_eq!(frame.u(), [105, 61]);
+        assert_eq!(frame.v(), [210, 85]);
+    }
+
+    /// An odd last column still arrives as a whole pair, and an odd last row has no partner.
+    #[test]
+    fn yuy2_with_odd_sides_keeps_its_last_row_and_column() {
+        #[rustfmt::skip]
+        let src = [
+            1, 10, 2, 20,  3, 30, 0xEE, 40,
+            4, 20, 5, 40,  6, 50, 0xEE, 60,
+            7, 70, 8, 80,  9, 90, 0xEE, 99,
+        ];
+        let frame = super::yuy2_to_i420(3, 3, &src, 8).expect("converts");
+        assert_eq!(frame.y(), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(frame.u(), [15, 40, 70, 90]);
+        assert_eq!(frame.v(), [30, 50, 80, 99]);
+    }
+
+    #[test]
+    fn yuy2_that_does_not_hold_its_geometry_is_refused() {
+        use super::yuy2_to_i420;
+        // 4x2 at a stride of 10: the last row's two bytes of padding may be missing.
+        let src = [128_u8; 20];
+        assert!(yuy2_to_i420(4, 2, &src[..18], 10).is_some());
+        assert!(yuy2_to_i420(4, 2, &src[..17], 10).is_none(), "too short");
+        assert!(yuy2_to_i420(4, 2, &src, 7).is_none(), "stride under a row");
+        assert!(yuy2_to_i420(0, 2, &src, 10).is_none());
+        assert!(yuy2_to_i420(4, 0, &src, 10).is_none());
     }
 
     /// Converting straight from a padded capture buffer must give exactly what packing the

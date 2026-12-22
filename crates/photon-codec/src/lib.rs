@@ -25,7 +25,7 @@ pub use opus_codec::{OpusDecoder, OpusEncoder, OpusEncoderConfig, OpusSignal};
 pub use pixel_convert::{
     MAX_PACKED_REDUCTION, PackedLayout, PackedReducer, bgra_to_i420, halve_i420, halve_rgba,
     i420_to_rgba, packed_to_i420, packed_to_i420_reduced, rgb_to_i420, rgba_to_i420, scale_i420,
-    scaled_dimensions,
+    scaled_dimensions, yuy2_to_i420,
 };
 pub use video::{
     EncodedFrame, EncoderConfig, EncoderKind, NegotiatedDecoder, NegotiatedEncoder, PixelLayout,
