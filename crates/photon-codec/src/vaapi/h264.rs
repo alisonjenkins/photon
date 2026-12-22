@@ -52,7 +52,7 @@ use photon_types::{I420Frame, PlaintextMedia};
 use libva_sys::va_display_drm as va;
 
 use super::display::Display;
-use super::image::SurfaceUpload;
+use super::image::{SurfaceDownload, SurfaceUpload};
 use super::jpeg::JpegDecoder;
 use super::jpeg_headers::Subsampling;
 use super::resource::{Buffer, Config, Context, SurfaceId, SurfacePool};
@@ -284,6 +284,11 @@ struct MjpegPath {
     converter: Option<Converter>,
     /// The size of the JPEGs this path decodes. A camera that changes size gets a new path.
     source: (u32, u32),
+    /// The surface holding the last JPEG at the encoder's size. It belongs to `decoder` or
+    /// `converter`, so it lives as long as they do, and the next decode replaces it.
+    decoded: Option<SurfaceId>,
+    /// Reads `decoded` back. Made the first time somebody asks for the pixels.
+    download: Option<SurfaceDownload>,
 }
 
 /// How a camera's JPEG gets to the encoder's surface without leaving the GPU.
@@ -351,6 +356,55 @@ impl VideoEncoder for H264Encoder {
     }
 
     fn encode_mjpeg(&mut self, jpeg: &[u8]) -> Option<Result<Vec<EncodedFrame>, CodecError>> {
+        if let Err(error) = self.ready_mjpeg_path(jpeg)? {
+            return Some(Err(error));
+        }
+        Some(self.encode_jpeg(jpeg).map_err(vaapi_error))
+    }
+
+    fn decode_mjpeg(&mut self, jpeg: &[u8]) -> Option<Result<I420Frame, CodecError>> {
+        if let Err(error) = self.ready_mjpeg_path(jpeg)? {
+            return Some(Err(error));
+        }
+        Some(
+            self.decode_jpeg(jpeg)
+                .and_then(|surface| self.read_back(surface))
+                .map_err(vaapi_error),
+        )
+    }
+
+    fn mjpeg_picture(&mut self) -> Option<Result<I420Frame, CodecError>> {
+        let surface = self.mjpeg.as_ref()?.decoded?;
+        Some(self.read_back(surface).map_err(vaapi_error))
+    }
+
+    fn request_keyframe(&mut self) {
+        self.force_keyframe = true;
+    }
+
+    // Not really fallible: the bitrate is applied to the next frame's rate-control buffer
+    // (see `rate_control_parameters`) rather than requiring any driver call now, so there is
+    // nothing here that can fail. `Result` stays in the signature because the trait is
+    // shared with backends that genuinely can reject a bitrate (see `Vp8Encoder`), and
+    // per-implementation signatures were exactly what this shared error type exists to avoid.
+    fn set_bitrate(&mut self, kbps: u32) -> Result<(), CodecError> {
+        self.bitrate_kbps = kbps;
+        Ok(())
+    }
+}
+
+/// A driver failure as this encoder's error.
+const fn vaapi_error(status: Status) -> CodecError {
+    CodecError::new(Codec::H264Vaapi, CodecErrorKind::Vaapi(status))
+}
+
+impl H264Encoder {
+    /// Make sure there is a path for JPEGs like this one. `None` when the GPU has none.
+    ///
+    /// # Errors
+    ///
+    /// The JPEG cannot be read, so nothing can be said about a path for it.
+    fn ready_mjpeg_path(&mut self, jpeg: &[u8]) -> Option<Result<(), CodecError>> {
         if self.mjpeg_unavailable {
             return None;
         }
@@ -386,28 +440,9 @@ impl VideoEncoder for H264Encoder {
                 }
             }
         }
-        Some(
-            self.encode_jpeg(jpeg)
-                .map_err(|e| CodecError::new(Codec::H264Vaapi, CodecErrorKind::Vaapi(e))),
-        )
+        Some(Ok(()))
     }
 
-    fn request_keyframe(&mut self) {
-        self.force_keyframe = true;
-    }
-
-    // Not really fallible: the bitrate is applied to the next frame's rate-control buffer
-    // (see `rate_control_parameters`) rather than requiring any driver call now, so there is
-    // nothing here that can fail. `Result` stays in the signature because the trait is
-    // shared with backends that genuinely can reject a bitrate (see `Vp8Encoder`), and
-    // per-implementation signatures were exactly what this shared error type exists to avoid.
-    fn set_bitrate(&mut self, kbps: u32) -> Result<(), CodecError> {
-        self.bitrate_kbps = kbps;
-        Ok(())
-    }
-}
-
-impl H264Encoder {
     /// Build the accelerated MJPEG path for the kind of JPEG this camera sends.
     ///
     /// The display is shared with the encoder's, which is not an optimisation but a
@@ -445,24 +480,51 @@ impl H264Encoder {
             decoder,
             converter,
             source,
+            decoded: None,
+            download: None,
         })
     }
 
     /// Decode a JPEG on the GPU and encode the result, without it leaving the GPU.
     fn encode_jpeg(&mut self, jpeg: &[u8]) -> Result<Vec<EncodedFrame>, Status> {
-        let mut path = self.mjpeg.take().ok_or(Status::detected("no MJPEG path"))?;
-        let result = (|| {
-            let decoded = path.decoder.decode(jpeg)?;
-            // 4:2:0 decodes straight into what the encoder reads; anything else needs
-            // the post-processor.
-            path.converter
-                .as_mut()
-                .map_or(Ok(decoded), |converter| converter.to_nv12(decoded))
-        })();
-        self.mjpeg = Some(path);
-
-        let source = result?;
+        let source = self.decode_jpeg(jpeg)?;
         self.encode_surface(source)
+    }
+
+    /// Decode a JPEG on the GPU into a surface of the encoder's size.
+    fn decode_jpeg(&mut self, jpeg: &[u8]) -> Result<SurfaceId, Status> {
+        let path = self
+            .mjpeg
+            .as_mut()
+            .ok_or(Status::detected("no MJPEG path"))?;
+        // Forgotten first: after a failure there is no telling which picture it holds.
+        path.decoded = None;
+        let decoded = path.decoder.decode(jpeg)?;
+        // 4:2:0 decodes straight into what the encoder reads; anything else needs the
+        // post-processor.
+        let surface = match path.converter.as_mut() {
+            Some(converter) => converter.to_nv12(decoded)?,
+            None => decoded,
+        };
+        path.decoded = Some(surface);
+        Ok(surface)
+    }
+
+    /// Copy a surface of the encoder's size into ordinary memory.
+    fn read_back(&mut self, surface: SurfaceId) -> Result<I420Frame, Status> {
+        let path = self
+            .mjpeg
+            .as_mut()
+            .ok_or(Status::detected("no MJPEG path"))?;
+        let download = match &mut path.download {
+            Some(download) => download,
+            none => none.insert(SurfaceDownload::new(
+                &self.display,
+                self.width,
+                self.height,
+            )?),
+        };
+        download.read_i420(surface, self.width, self.height)
     }
 
     /// Upload one frame and encode it.
@@ -1472,6 +1534,48 @@ mod tests {
                 luma[away * WIDTH + WIDTH / 2] < 110,
                 "frame {n}: row {away} should be background"
             );
+        }
+    }
+
+    /// The pixels read back are the JPEG's picture at the encoder's size, whether it was
+    /// encoded first or only decoded.
+    #[test]
+    fn a_jpeg_decoded_on_the_gpu_reads_back_at_the_encoder_size() {
+        let Some(mut encoder) = encoder() else {
+            return;
+        };
+        assert!(
+            encoder.mjpeg_picture().is_none(),
+            "no JPEG has been decoded yet"
+        );
+        let shows_bar = |frame: &I420Frame, row: usize, how: &str| {
+            assert_eq!((frame.width(), frame.height()), (W, H), "{how}");
+            let luma = |row: usize| frame.y()[row * frame.y_stride() + WIDTH / 2];
+            assert!(luma(row + 20) > 150, "{how}: no bar at {row}");
+            assert!(
+                luma((row + 120) % HEIGHT) < 110,
+                "{how}: the background is not dark"
+            );
+            let grey = |plane: &[u8]| plane.iter().all(|&c| c.abs_diff(128) <= 3);
+            assert!(grey(frame.u()) && grey(frame.v()), "{how}: not grey");
+        };
+        for (n, jpeg) in [
+            jpeg_of_bar(0, jpeg_encoder::SamplingFactor::F_2_1),
+            big_jpeg_of_bar(80),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let row = n * 40;
+            match encoder.encode_mjpeg(jpeg) {
+                Some(Ok(_)) => {}
+                Some(Err(e)) => panic!("the accelerated path failed: {e}"),
+                None => return, // No JPEG decoding or post-processor here.
+            }
+            let kept = encoder.mjpeg_picture().expect("just encoded");
+            shows_bar(&kept.expect("read back"), row, "encoded");
+            let decoded = encoder.decode_mjpeg(jpeg).expect("the path exists");
+            shows_bar(&decoded.expect("decoded"), row, "decoded");
         }
     }
 

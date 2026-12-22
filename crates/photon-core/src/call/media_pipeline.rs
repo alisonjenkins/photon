@@ -71,7 +71,7 @@ use photon_platform::call_media::{
     TransportStats, VideoTrackSource,
 };
 use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
-use photon_platform::codec::VideoCodec;
+use photon_platform::codec::{EncoderError, VideoCodec};
 use photon_platform::{
     AudioTuning, CallAudioEncoder, CallEncoders, CallVideoConfig, CallVideoEncoder, CodecImpl,
 };
@@ -640,6 +640,20 @@ enum Staged {
     Jpeg(MjpegFrame),
 }
 
+/// Counts a JPEG the GPU path took and failed on (a corrupt JPEG, a driver hiccup), and logs
+/// the first and every [`LOG_EVERY`]th. That picture goes through the CPU; the next is tried
+/// on the GPU again.
+fn note_jpeg_failure(failures: &mut u64, error: &EncoderError) {
+    if failures.is_multiple_of(LOG_EVERY) {
+        tracing::warn!(
+            error = %error_chain(error),
+            failures = failures.saturating_add(1),
+            "a camera JPEG failed on the GPU; decoding it on the CPU"
+        );
+    }
+    *failures = failures.saturating_add(1);
+}
+
 /// A camera JPEG as pixels at `size`: decoded on the CPU, then scaled if the JPEG is larger.
 /// `None` when the JPEG is corrupt.
 fn decode_to_fit(
@@ -852,8 +866,8 @@ impl VideoStage {
 
     /// A camera picture with a background effect on (spec 020 T073): always made pixels at
     /// the size the track sends, whatever the camera gave, so the effect runs once on what
-    /// is sent; the self-view gets the same composited picture. A camera JPEG is decoded
-    /// here, so the GPU JPEG path is only taken with no effect.
+    /// is sent; the self-view gets the same composited picture. A camera JPEG is decoded and
+    /// shrunk by the GPU where the encoder has one that can, and here where it has not.
     fn push_with_effect(
         &mut self,
         frame: VideoPicture,
@@ -864,7 +878,9 @@ impl VideoStage {
         mut out: Encoded<(PlaintextMedia, bool)>,
     ) -> Encoded<(PlaintextMedia, bool)> {
         let picture = match frame {
-            VideoPicture::Mjpeg(jpeg) => decode_to_fit(&*self.encoders, &jpeg, size),
+            VideoPicture::Mjpeg(jpeg) => self
+                .decode_on_gpu(&jpeg, size)
+                .or_else(|| decode_to_fit(&*self.encoders, &jpeg, size)),
             VideoPicture::Rgba(frame) => {
                 let wanted = usize::try_from(frame.width)
                     .unwrap_or(usize::MAX)
@@ -909,8 +925,8 @@ impl VideoStage {
     /// ordinary memory. Where the encoder cannot (VP8, software H.264, no JPEG block), it is
     /// decoded here once, scaled, and the self-view gets those pixels.
     ///
-    /// On the GPU path the self-view is the only thing that needs pixels, so it is decoded
-    /// for that alone, and only while someone can see it.
+    /// On the GPU path the self-view is the only thing that needs pixels. It gets a copy of
+    /// what the GPU decoded, at the size that is sent, and only while someone can see it.
     fn push_jpeg(
         &mut self,
         jpeg: MjpegFrame,
@@ -933,13 +949,37 @@ impl VideoStage {
                 // Decoded here because the encoder could not take it: show those pixels
                 // rather than decode the JPEG a second time.
                 Some(Staged::Planar(pixels)) => preview.put(pixels.clone()),
-                Some(Staged::Jpeg(jpeg)) => {
-                    show(&*self.encoders, preview, VideoPicture::Mjpeg(jpeg.clone()));
+                Some(Staged::Jpeg(jpeg)) if preview.is_watched() => {
+                    let jpeg = jpeg.clone();
+                    match self.encoder.as_mut().and_then(|e| e.mjpeg_picture()) {
+                        Some(Ok(pixels)) => preview.put(pixels),
+                        other => {
+                            if let Some(Err(error)) = other {
+                                note_jpeg_failure(&mut self.jpeg_failures, &error);
+                            }
+                            show(&*self.encoders, preview, VideoPicture::Mjpeg(jpeg));
+                        }
+                    }
                 }
-                None => {}
+                Some(Staged::Jpeg(_)) | None => {}
             }
         }
         out
+    }
+
+    /// A camera JPEG as pixels at `size`, decoded and shrunk by the GPU that encodes it.
+    /// `None` when it has no JPEG decoder or failed on this one.
+    fn decode_on_gpu(&mut self, jpeg: &MjpegFrame, size: (u32, u32)) -> Option<I420Frame> {
+        if !self.ensure_encoder(size) {
+            return None;
+        }
+        match self.encoder.as_mut()?.decode_mjpeg(jpeg.bytes())? {
+            Ok(pixels) => Some(pixels),
+            Err(error) => {
+                note_jpeg_failure(&mut self.jpeg_failures, &error);
+                None
+            }
+        }
     }
 
     /// Starts an encoder for `size` unless one already runs at that size. `false` when one
@@ -1037,17 +1077,7 @@ impl VideoStage {
                 Some(Ok(frames)) => (Ok(frames), Staged::Jpeg(jpeg)),
                 fallback => {
                     if let Some(Err(error)) = fallback {
-                        // The GPU path exists and failed on this frame (a corrupt JPEG, a
-                        // driver hiccup). This frame goes through the CPU; the next is tried
-                        // on the GPU again.
-                        if self.jpeg_failures.is_multiple_of(LOG_EVERY) {
-                            tracing::warn!(
-                                error = %error_chain(&error),
-                                failures = self.jpeg_failures.saturating_add(1),
-                                "a camera JPEG failed on the GPU; decoding it on the CPU"
-                            );
-                        }
-                        self.jpeg_failures = self.jpeg_failures.saturating_add(1);
+                        note_jpeg_failure(&mut self.jpeg_failures, &error);
                     }
                     let Some(pixels) = decode_to_fit(&*self.encoders, &jpeg, self.size) else {
                         out.failed = 1;
@@ -2194,6 +2224,77 @@ mod tests {
             matches!(shown, Some(VideoPicture::I420(ref f)) if f.y().iter().all(|&b| b == 77)),
             "the self-view shows the composited picture: {shown:?}"
         );
+    }
+
+    /// Pushes one watched 1080p camera JPEG through a stage; gives back what the self-view
+    /// got and how many JPEGs were decoded on the CPU for it.
+    fn self_view_of_a_jpeg(encoders: &FakeCallEncoders) -> (Option<VideoPicture>, u64) {
+        let mut stage = VideoStage::new(CAMERA_VIDEO, Arc::new(encoders.clone()));
+        let preview = FrameSlot::default();
+        let out = stage.push(
+            jpeg(1920, 1080).into(),
+            Instant::now(),
+            false,
+            Some(&preview),
+        );
+        assert_eq!((out.packets.len(), out.failed), (1, 0));
+        (preview.take_picture(), encoders.decodes())
+    }
+
+    /// The GPU has already decoded the picture it sent, so the self-view gets that one, at
+    /// the size that is sent, and the CPU decodes nothing.
+    #[test]
+    fn the_self_view_gets_the_picture_the_gpu_decoded() {
+        let (shown, decodes) = self_view_of_a_jpeg(&FakeCallEncoders::with_gpu_jpeg());
+        let shown = shown.unwrap();
+        assert_eq!((shown.width(), shown.height()), (1280, 720));
+        assert_eq!(decodes, 0, "decoded again on the CPU");
+    }
+
+    #[test]
+    fn a_self_view_the_gpu_cannot_give_is_decoded_on_the_cpu() {
+        for encoders in [
+            FakeCallEncoders::new(),
+            FakeCallEncoders::with_unreadable_gpu_jpeg(),
+        ] {
+            let (shown, decodes) = self_view_of_a_jpeg(&encoders);
+            assert!(shown.is_some(), "the self-view stayed empty");
+            assert_eq!(decodes, 1);
+        }
+    }
+
+    /// With a background effect on, the GPU decodes and shrinks the JPEG where it can, and
+    /// the CPU does where it cannot: the effect runs on the picture either way.
+    #[test]
+    fn a_camera_effect_runs_on_the_picture_the_gpu_decoded() {
+        for (encoders, decodes) in [
+            (FakeCallEncoders::with_gpu_jpeg(), 0),
+            (FakeCallEncoders::with_unreadable_gpu_jpeg(), 1),
+            (FakeCallEncoders::new(), 1),
+        ] {
+            let effects = Arc::new(CameraEffectControl::default());
+            effects.set_backends(Arc::new(Painting));
+            effects.set(Some(photon_platform::camera_effect::Backdrop::Blur {
+                strong: false,
+            }));
+            let mut stage = VideoStage::new(CAMERA_VIDEO, Arc::new(encoders.clone()));
+            stage.effect = Some(CameraEffectRunner::new(effects));
+            let preview = FrameSlot::default();
+            let out = stage.push(
+                jpeg(1920, 1080).into(),
+                Instant::now(),
+                false,
+                Some(&preview),
+            );
+            assert_eq!((out.packets.len(), out.failed), (1, 0));
+            let shown = preview.take_picture();
+            assert!(
+                matches!(&shown, Some(VideoPicture::I420(f))
+                    if (f.width(), f.height()) == (1280, 720) && f.y().iter().all(|&b| b == 77)),
+                "the self-view shows the composited picture"
+            );
+            assert_eq!(encoders.decodes(), decodes);
+        }
     }
 
     /// The screen never gets the camera's effect.

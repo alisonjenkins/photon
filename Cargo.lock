@@ -9219,6 +9219,7 @@ dependencies = [
 name = "photon-camera-effects"
 version = "0.1.0"
 dependencies = [
+ "fearless_simd",
  "getrandom 0.4.4",
  "photon-api",
  "photon-types",
