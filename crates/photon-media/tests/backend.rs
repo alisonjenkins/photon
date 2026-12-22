@@ -96,13 +96,13 @@ fn the_cpal_audio_backend_offers_input_and_output_but_not_output_choice() {
 }
 
 #[test]
-fn pipewire_camera_maps_to_a_video_input_with_its_node_in_the_id() {
+fn pipewire_camera_maps_to_a_video_input_with_its_name_in_the_id() {
     let devices = camera_devices_from_sources(&[camera(247, "OBSBOT Tiny 2 Lite (V4L2)")]);
     assert_eq!(devices.len(), 1);
     assert_eq!(
         fields(&devices[0]),
         (
-            "video-input-pw-247",
+            "video-input-pw-name-v4l2_input.test-247",
             "OBSBOT Tiny 2 Lite (V4L2)",
             MediaDeviceKind::VideoInput
         )
@@ -110,12 +110,39 @@ fn pipewire_camera_maps_to_a_video_input_with_its_node_in_the_id() {
 }
 
 #[test]
-fn a_listed_camera_id_resolves_to_its_node() {
-    let sources = [camera(247, "A"), camera(301, "B")];
-    assert_eq!(
-        resolve_camera_node(&sources, Some("video-input-pw-247")).ok(),
-        Some(247)
-    );
+fn every_listed_camera_id_resolves_to_its_node() {
+    let unnamed = PipewireVideoSource {
+        name: String::new(),
+        ..camera(5, "No name")
+    };
+    let twin = PipewireVideoSource {
+        name: camera(247, "").name,
+        ..camera(9, "Same name as A")
+    };
+    let sources = [camera(247, "A"), camera(301, "B"), unnamed, twin];
+    let nodes: Vec<_> = camera_devices_from_sources(&sources)
+        .iter()
+        .map(|device| resolve_camera_node(&sources, Some(&device.id)).ok())
+        .collect();
+    assert_eq!(nodes, [Some(247), Some(301), Some(5), Some(9)]);
+}
+
+/// `PipeWire` hands out node numbers afresh, and may give a picked camera's to another.
+#[test]
+fn a_camera_id_names_the_same_camera_once_pipewire_has_renumbered_them() {
+    let obs = camera(80, "OBS");
+    let mjpeg = camera(81, "MJPEG");
+    let picked = camera_devices_from_sources(&[obs.clone(), mjpeg.clone()])[1]
+        .id
+        .clone();
+    let after = [
+        PipewireVideoSource { node_id: 81, ..obs },
+        PipewireVideoSource {
+            node_id: 95,
+            ..mjpeg
+        },
+    ];
+    assert_eq!(resolve_camera_node(&after, Some(&picked)).ok(), Some(95));
 }
 
 #[test]

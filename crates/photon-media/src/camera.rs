@@ -236,16 +236,33 @@ fn start_camera_thread(
     }
 }
 
-/// The cameras `PipeWire` offers, named so that [`resolve_camera_node`] can find them again.
+/// In front of a node's name in a camera id.
+const NAMED_NODE: &str = "video-input-pw-name-";
+/// In front of a node's number in a camera id.
+const NUMBERED_NODE: &str = "video-input-pw-";
+
+/// The id a call opens `source` by.
 ///
-/// Ids are `video-input-pw-{node_id}`. That is the scheme the device picker in the app
-/// already uses, so an id chosen there resolves here without translation.
+/// It is built from the node's name, because a picked camera is kept between runs and
+/// `PipeWire` numbers its nodes afresh each time it starts: a kept number could later name
+/// another camera. A node that shares its name, or has none, can only go by its number.
+fn camera_id(sources: &[PipewireVideoSource], source: &PipewireVideoSource) -> String {
+    let same_name = sources.iter().filter(|other| other.name == source.name);
+    if source.name.is_empty() || same_name.count() > 1 {
+        format!("{NUMBERED_NODE}{}", source.node_id)
+    } else {
+        format!("{NAMED_NODE}{}", source.name)
+    }
+}
+
+/// The cameras `PipeWire` offers, with ids that [`resolve_camera_node`] finds them by, in
+/// this run and in later ones.
 #[must_use]
 pub fn camera_devices_from_sources(sources: &[PipewireVideoSource]) -> Vec<MediaDevice> {
     sources
         .iter()
         .map(|source| MediaDevice {
-            id: format!("video-input-pw-{}", source.node_id),
+            id: camera_id(sources, source),
             label: source.description.clone(),
             kind: MediaDeviceKind::VideoInput,
         })
@@ -266,22 +283,13 @@ pub fn resolve_camera_node(
     sources: &[PipewireVideoSource],
     device_id: Option<&str>,
 ) -> Result<u32, photon_platform::CameraError> {
-    let Some(requested) = device_id else {
-        return sources.first().map(|source| source.node_id).ok_or_else(|| {
-            photon_platform::CameraError::NotFound {
-                device_id: "default".to_owned(),
-            }
-        });
-    };
-    let node = requested
-        .strip_prefix("video-input-pw-")
-        .and_then(|n| n.parse::<u32>().ok());
-    match node {
-        Some(node_id) if sources.iter().any(|s| s.node_id == node_id) => Ok(node_id),
-        _ => Err(photon_platform::CameraError::NotFound {
-            device_id: requested.to_owned(),
-        }),
-    }
+    sources
+        .iter()
+        .find(|source| device_id.is_none_or(|id| camera_id(sources, source) == id))
+        .map(|source| source.node_id)
+        .ok_or_else(|| photon_platform::CameraError::NotFound {
+            device_id: device_id.unwrap_or("default").to_owned(),
+        })
 }
 
 /// Classify a camera that failed to start from `PipeWire`.
