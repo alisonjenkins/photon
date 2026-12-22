@@ -50,7 +50,8 @@ jobs:
       # dev shell comes from the warm host store instead of a fresh install.
       - uses: alisonjenkins/setup-host-nix@v1.0.1
         with:
-          max-jobs: 2
+          # Four, so the slow checks (smoke and the two view-contract halves) start at once.
+          max-jobs: 4
           cores: 16
 
       # The host daemon's auto-GC deletes store paths nothing roots. Root the

@@ -7,6 +7,7 @@
 //! forget it and stop any fetch still in flight.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -78,7 +79,8 @@ impl Pictures {
         wanted: impl IntoIterator<Item = Wanted>,
     ) -> Vec<BoxFuture<()>> {
         let wanted: Vec<Wanted> = wanted.into_iter().collect();
-        self.held.retain(|id, _| wanted.contains(id));
+        let still: HashSet<&Wanted> = wanted.iter().collect();
+        self.held.retain(|id, _| still.contains(id));
         let mut loads = Vec::new();
         for id in wanted {
             if self.held.contains_key(&id) {

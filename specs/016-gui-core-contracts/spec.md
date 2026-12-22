@@ -197,8 +197,8 @@ same figures as Story 1.
   state when it next draws; intermediate states may be skipped, events are not.
 - Secrets (passwords, recovery keys): they keep a single owner across the boundary, are
   zeroised on drop, and are never part of a state snapshot.
-- Software-decoded video on a GPU that cannot import buffers: frames are lent to the GUI for
-  the length of one call, never copied into a new allocation by the contract.
+- Software-decoded video on a GPU that cannot import buffers: frames are moved
+  to the GUI in the decoder's buffer, never copied into a new allocation by the contract.
 - The browser build: the core keeps compiling for wasm32 with the browser event loop and
   IndexedDB store; GUI contracts do not require threads.
 - XR on the Steam Frame: the Bevy GUI keeps its OpenXR path and implements the same
@@ -269,8 +269,9 @@ same figures as Story 1.
 - **FR-020**: Video MUST reach the GUI through a frame-sink contract whose GPU path is a
   required method: a GUI either imports a GPU buffer (DMA-BUF on Linux) on its own device,
   or answers with a named, typed reason it cannot on this platform, which the core then
-  records and falls back from. The contract MUST NOT include an owned CPU frame type; the
-  CPU fallback MUST lend frames for the length of one call. Both the Bevy GUI and the iced
+  records and falls back from. The CPU fallback MUST move the decoder's own buffer to the
+  GUI and MUST NOT copy its pixels to do so (amended 2026-12-22: it was lent for the length
+  of one call, which made a GUI that uploads later copy it; see R8). Both the Bevy GUI and the iced
   GUI MUST implement GPU import on Linux with hardware decode in this feature (Alison,
   2026-12-14), with any new `unsafe` confined to one module per GUI and meeting spec 011's
   bar (bounds checks, fuzzing, fallback).
@@ -313,7 +314,7 @@ same figures as Story 1.
   copied.
 - **Frontend contract**: what every GUI must provide, one view contract per feature area.
 - **Unsupported declaration**: a GUI's named, explicit opt-out of one feature on its platform.
-- **Frame sink**: where video frames go, as imported GPU buffers or lent CPU frames.
+- **Frame sink**: where video frames go, as imported GPU buffers or CPU frames.
 - **Capability**: proof, created only by the core, that a privileged action is allowed.
 
 ## Success Criteria *(mandatory)*

@@ -331,7 +331,7 @@ impl FrameSlot {
         if self.shares_frames() {
             crate::ui_wake::request_soon();
         } else {
-            crate::ui_wake::request();
+            crate::ui_wake::request_picture();
         }
     }
 
