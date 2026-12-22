@@ -252,9 +252,8 @@ fn tab_reaches_the_room_list_buttons() {
 
     let mut keys = Keyboard::new();
     let mut pressed = Vec::new();
-    // The Settings button on the top line, the rail's People and Home, then the room list's
-    // one room, come first.
-    for _ in 0..5 {
+    // The rail's People and Home, then the room list's one room, come first.
+    for _ in 0..4 {
         let _ = keys.press(shell.view(), Key::Tab);
     }
     pressed.extend(keys.press(shell.view(), Key::Enter));

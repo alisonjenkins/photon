@@ -28,8 +28,13 @@ fn the_right_password_signs_in_and_names_the_account() {
     support::sign_in(&mut shell);
 
     assert!(
-        shows(&shell, &format!("Signed in as {USER}")),
-        "the window does not say who is signed in"
+        !shows(&shell, &format!("Signed in as {USER}")),
+        "the account takes a line of its own over the window"
+    );
+    click(&mut shell, "Settings");
+    assert!(
+        shows(&shell, USER),
+        "Settings does not say who is signed in"
     );
 }
 
@@ -55,8 +60,9 @@ fn single_sign_on_signs_in_through_the_browser_and_names_the_account() {
     let _ = shell.update(Message::SignIn(Field::Homeserver, "example.org".to_owned()));
     click(&mut shell, "Sign in with SSO");
 
+    click(&mut shell, "Settings");
     assert!(
-        shows(&shell, "Signed in as @oauth:example.org"),
+        shows(&shell, "@oauth:example.org"),
         "the window does not say who signed in through single sign-on"
     );
 }

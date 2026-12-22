@@ -10,7 +10,10 @@
 //! hook, so a producer may call [`request`] for every item it sends without flooding the event
 //! loop. Before a hook is installed (tests, headless tools) a request does nothing.
 //!
-//! Pictures of a running camera use [`request_soon`], so that several cameras share frames.
+//! A new picture of a video asks with [`request_picture`] instead, or [`request_soon`] for a
+//! running camera's, so that several cameras share frames. [`frame_started`] then says whether
+//! anything but pictures is waiting, so a UI need not look through everything it shows for
+//! each picture of a video.
 //!
 //! A channel or stream that the UI drains each frame can wake it by itself: poll it with
 //! [`waker`] instead of a no-op waker, and the sender's next item calls [`request`].
@@ -27,6 +30,8 @@ type Hook = Arc<dyn Fn() + Send + Sync>;
 static HOOK: RwLock<Option<Hook>> = RwLock::new(None);
 /// Set by the first request after a frame started; cleared when the next frame starts.
 static PENDING: AtomicBool = AtomicBool::new(false);
+/// Set by each request for more than a video's picture; cleared when the next frame starts.
+static CHANGED: AtomicBool = AtomicBool::new(false);
 /// When the last frame started, in microseconds on [`micros`]'s clock, plus one; 0 before the
 /// first.
 static LAST_FRAME: AtomicU64 = AtomicU64::new(0);
@@ -38,6 +43,15 @@ pub const SOON: Duration = Duration::from_millis(25);
 
 /// How many requests reached the hook, for telemetry.
 static WAKES: AtomicU64 = AtomicU64::new(0);
+
+/// What a frame has to show; see [`frame_started`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Waiting {
+    /// Something asked with [`request`]: anything the UI shows may have changed.
+    Anything,
+    /// At most new pictures of videos: nothing else has changed since the last frame.
+    Pictures,
+}
 
 /// Make `hook` the way [`request`] wakes the UI, replacing any earlier one.
 pub fn install(hook: impl Fn() + Send + Sync + 'static) {
@@ -54,6 +68,19 @@ pub fn uninstall() {
 /// Ask for a frame because something the UI shows has changed. Cheap and callable from any
 /// thread; calls the hook at most once between two frames.
 pub fn request() {
+    // Before `PENDING`, so that the frame which answers this request sees it.
+    CHANGED.store(true, Ordering::Release);
+    wake();
+}
+
+/// [`request`], when all that changed is a video's picture waiting in its
+/// [`FrameSlot`](crate::call_media::FrameSlot).
+pub fn request_picture() {
+    wake();
+}
+
+/// Call the hook, unless a frame is already on its way.
+fn wake() {
     if PENDING.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -68,7 +95,7 @@ pub fn request() {
     }
 }
 
-/// [`request`], for something that comes again and again on its own (a camera's pictures):
+/// [`request_picture`], for pictures that come again and again on their own (a camera's):
 /// asks for a frame only if none started within [`SOON`].
 ///
 /// Each camera in a call has its own rhythm, so with a plain request two of them at 30 fps
@@ -78,7 +105,7 @@ pub fn request() {
 /// nothing else would draw it.
 pub fn request_soon() {
     if !just_drew(LAST_FRAME.load(Ordering::Relaxed), micros()) {
-        request();
+        request_picture();
     }
 }
 
@@ -97,9 +124,18 @@ fn micros() -> u64 {
 
 /// Called by the app as a frame starts: the frame picks up everything requested so far, so the
 /// next request must wake the UI again.
-pub fn frame_started() {
+///
+/// Says what was requested, for a UI that shows a video's new picture without looking at
+/// anything else.
+pub fn frame_started() -> Waiting {
     LAST_FRAME.store(micros().saturating_add(1), Ordering::Relaxed);
-    PENDING.store(false, Ordering::Release);
+    // A swap, not a store: it takes in the last request, and so the `CHANGED` set before it.
+    PENDING.swap(false, Ordering::AcqRel);
+    if CHANGED.swap(false, Ordering::AcqRel) {
+        Waiting::Anything
+    } else {
+        Waiting::Pictures
+    }
 }
 
 /// How many requests have woken the UI since start-up.
@@ -185,10 +221,20 @@ mod tests {
         request_soon();
         assert_eq!(calls.load(Ordering::SeqCst), 5, "the last frame is long enough ago");
 
+        assert_eq!(frame_started(), Waiting::Pictures, "only a camera asked");
+        request_picture();
+        assert_eq!(calls.load(Ordering::SeqCst), 6, "a picture need not wait for another");
+        assert_eq!(frame_started(), Waiting::Pictures);
+        request_picture();
+        request();
+        assert_eq!(calls.load(Ordering::SeqCst), 7, "one frame shows both");
+        assert_eq!(frame_started(), Waiting::Anything, "a change behind a picture is not lost");
+        assert_eq!(frame_started(), Waiting::Pictures, "the last frame took the change in");
+
         uninstall();
         frame_started();
         request();
-        assert_eq!(calls.load(Ordering::SeqCst), 5, "no hook, no call");
+        assert_eq!(calls.load(Ordering::SeqCst), 7, "no hook, no call");
         frame_started();
     }
 

@@ -53,7 +53,7 @@ impl FramePump {
         self.tracks = tracks;
     }
 
-    /// Lend each track's newest waiting frame to `sink`. A frame the core rejects is dropped
+    /// Hand each track's newest waiting frame to `sink`. A frame the core rejects is dropped
     /// and logged; the tile keeps its last picture. A GPU frame the sink refuses turns its
     /// track to pictures, through the slot.
     pub fn show(&self, sink: &mut impl FrameSink) {
@@ -71,7 +71,7 @@ impl FramePump {
 
 #[cfg(test)]
 mod tests {
-    use photon_api::frames::{FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture};
+    use photon_api::frames::{CpuPicture, FrameTarget, GpuFrame, GpuImport, GpuRefusal};
     use photon_platform::FrameSlot;
     use photon_platform::call_media::{ParticipantId, TrackId, TrackKind};
 
@@ -84,7 +84,7 @@ mod tests {
     impl FrameSink for Nowhere {
         type Gpu = ();
 
-        fn show_picture(&mut self, _: &FrameTarget, _: LentPicture<'_>) {}
+        fn show_picture(&mut self, _: &FrameTarget, _: CpuPicture) {}
 
         fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame) -> GpuImport {
             GpuImport::Refused(GpuRefusal::NotOnThisPlatform)

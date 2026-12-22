@@ -15,7 +15,7 @@ use crate::calls::CallVm;
 use crate::camera_effects::CameraEffectVm;
 use crate::drafts::DraftVm;
 use crate::encryption::EncryptionVm;
-use crate::frames::{FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture};
+use crate::frames::{CpuPicture, FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal};
 use crate::keymap::KeymapVm;
 use crate::members::MembersVm;
 use crate::profiles::ProfileCardVm;
@@ -44,6 +44,13 @@ impl Reason for NotYetBuilt {
 pub struct NoCaptureOnPlatform;
 impl Reason for NoCaptureOnPlatform {
     const WHY: &'static str = "this platform has no capture device access";
+}
+
+/// This GUI is for VR; the feature belongs to the desktop client's flat window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct VrOnly;
+impl Reason for VrOnly {
+    const WHY: &'static str = "this GUI is for VR; the desktop client has it";
 }
 
 /// The explicit opt-out: implements every `*View` trait with `SUPPORTED = false`.
@@ -183,7 +190,7 @@ impl<R: Reason> CallView for Unsupported<R> {
 impl<R: Reason> FrameSink for Unsupported<R> {
     type Gpu = ();
 
-    fn show_picture(&mut self, _: &FrameTarget, _: LentPicture<'_>) {}
+    fn show_picture(&mut self, _: &FrameTarget, _: CpuPicture) {}
 
     fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame) -> GpuImport {
         GpuImport::Refused(GpuRefusal::NotOnThisPlatform)
@@ -368,6 +375,26 @@ pub trait Frontend {
     fn way_in(action: UserAction) -> WayIn;
 }
 
+/// Whether `F` draws every area. A GUI that must be complete asserts it in a `const`, so an
+/// area it leaves out does not build.
+#[must_use]
+pub const fn draws_every_area<F: Frontend>() -> bool {
+    <F::SignIn as SignInView>::SUPPORTED
+        && <F::RoomList as RoomListView>::SUPPORTED
+        && <F::Timeline as TimelineView>::SUPPORTED
+        && <F::Composer as ComposerView>::SUPPORTED
+        && <F::Encryption as EncryptionView>::SUPPORTED
+        && <F::Call as CallView>::SUPPORTED
+        && <F::ScreenShare as ScreenShareView>::SUPPORTED
+        && <F::Settings as SettingsView>::SUPPORTED
+        && <F::Notifications as NotificationView>::SUPPORTED
+        && <F::Keymap as KeymapView>::SUPPORTED
+        && <F::Profile as ProfileView>::SUPPORTED
+        && <F::Members as MembersView>::SUPPORTED
+        && <F::Voice as VoiceView>::SUPPORTED
+        && <F::CameraEffects as CameraEffectsView>::SUPPORTED
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,7 +440,7 @@ mod tests {
     fn an_unsupported_call_shows_no_frames_and_refuses_gpu_ones() {
         use photon_types::dmabuf::LeaseReturns;
 
-        use crate::frames::{PixelFormat, Plane, VideoTrack};
+        use crate::frames::VideoTrack;
         use crate::ids::{DeviceId, UserId};
 
         let target = FrameTarget {
@@ -421,16 +448,17 @@ mod tests {
             device: DeviceId::new("DEVICE"),
             track: VideoTrack::Screen,
         };
-        let pixel = [0_u8; 4];
-        let planes = [Plane {
-            data: &pixel,
-            stride: 4,
-        }];
+        let pixel = photon_types::VideoFrame {
+            width: 1,
+            height: 1,
+            data: vec![0; 4],
+            timestamp_us: 0,
+        };
         let returns = LeaseReturns::default();
 
         let mut call = Unsupported::<NoCaptureOnPlatform>::new();
         let frames = call.frames();
-        frames.show_picture(&target, LentPicture::new(PixelFormat::Rgba, 1, 1, &planes));
+        frames.show_picture(&target, CpuPicture::rgba(pixel));
         frames.clear(&target);
         assert_eq!(
             frames.show_gpu_frame(&target, crate::frames::tests::lease(&returns, 1)),

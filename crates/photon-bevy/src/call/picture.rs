@@ -17,7 +17,7 @@ use bevy::render::render_resource::{
     AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat,
 };
 use bevy::shader::ShaderRef;
-use photon_api::frames::{LentPicture, PixelFormat};
+use photon_api::frames::{CpuPicture, PixelFormat};
 
 /// The material a tile's quad is drawn with.
 pub type TileMaterial = ExtendedMaterial<StandardMaterial, TilePicture>;
@@ -158,18 +158,18 @@ fn i420_geometry(stride: u32, uv_stride: u32, height: u32) -> Option<I420Geometr
     })
 }
 
-/// Why a lent picture could not be packed for its tile.
+/// Why a picture could not be packed for its tile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Unpackable {
     #[error("the tile shader does not draw {0:?} pictures")]
     Format(PixelFormat),
     #[error("the picture's planes need a texture taller than {MAX_TEXTURE_SIDE} rows")]
     TooTall,
-    #[error("the picture lends {0} planes where its format has a different number")]
+    #[error("the picture has {0} planes where its format has a different number")]
     Planes(usize),
 }
 
-/// Copy a lent picture into the bytes and layout its tile uploads.
+/// Copy a picture into the bytes and layout its tile uploads.
 ///
 /// The core has checked the picture's geometry; this only lays it out. An I420 picture keeps
 /// its strides and its planes back to back, in one single-channel texture of luma-stride rows,
@@ -179,9 +179,9 @@ pub enum Unpackable {
 ///
 /// [`Unpackable`] for a format the shader does not draw, or planes that stacked in rows of the
 /// luma stride would need a texture taller than [`MAX_TEXTURE_SIDE`].
-pub fn pack(picture: &LentPicture<'_>) -> Result<Upload, Unpackable> {
+pub fn pack(picture: &CpuPicture) -> Result<Upload, Unpackable> {
     let (width, height) = (picture.width(), picture.height());
-    match (picture.format(), picture.planes()) {
+    match (picture.format(), &*picture.planes()) {
         (PixelFormat::Rgba, [pixels]) => Ok(Upload {
             layout: rgba_layout(width, height),
             format: RGBA_FORMAT,
@@ -320,14 +320,14 @@ mod tests {
 
     use super::*;
 
-    /// Packs what the core lends it, as a tile would.
+    /// Packs what the core hands it, as a tile would.
     #[derive(Default)]
     struct Packer(Option<Result<Upload, Unpackable>>);
 
     impl FrameSink for Packer {
         type Gpu = ();
 
-        fn show_picture(&mut self, _: &FrameTarget, picture: LentPicture<'_>) {
+        fn show_picture(&mut self, _: &FrameTarget, picture: CpuPicture) {
             self.0 = Some(pack(&picture));
         }
 
@@ -338,7 +338,7 @@ mod tests {
         fn clear(&mut self, _: &FrameTarget) {}
     }
 
-    fn packed(picture: &VideoPicture) -> Result<Upload, Unpackable> {
+    fn packed(picture: VideoPicture) -> Result<Upload, Unpackable> {
         let target = FrameTarget {
             user: UserId::new("@a:example.org"),
             device: DeviceId::new("DEVICE"),
@@ -360,7 +360,7 @@ mod tests {
     fn an_i420_picture_keeps_its_planes_back_to_back() {
         let frame = i420_frame(64, 48, 64, 32);
         let planes = [frame.y(), frame.u(), frame.v()].concat();
-        let upload = packed(&VideoPicture::I420(frame)).unwrap();
+        let upload = packed(VideoPicture::I420(frame)).unwrap();
         assert_eq!(
             upload.data, planes,
             "the shader reads the decoder's own layout"
@@ -374,7 +374,7 @@ mod tests {
 
     #[test]
     fn padded_strides_are_kept_for_the_shader() {
-        let upload = packed(&VideoPicture::I420(i420_frame(60, 30, 64, 40))).unwrap();
+        let upload = packed(VideoPicture::I420(i420_frame(60, 30, 64, 40))).unwrap();
         assert_eq!(upload.layout.y_stride, 64);
         assert_eq!(upload.layout.uv_stride, 40);
         assert_eq!(upload.extent.x, 64);
@@ -386,7 +386,7 @@ mod tests {
 
     #[test]
     fn an_odd_sized_picture_fills_whole_texture_rows() {
-        let upload = packed(&VideoPicture::I420(i420_frame(33, 17, 33, 17))).unwrap();
+        let upload = packed(VideoPicture::I420(i420_frame(33, 17, 33, 17))).unwrap();
         // 33*17 luma + 2 * 17*9 chroma = 867 bytes, so 27 rows of 33.
         assert_eq!(upload.extent, UVec2::new(33, 27));
         assert_eq!(upload.data.len(), 33 * 27);
@@ -401,7 +401,7 @@ mod tests {
             data: pixels.clone(),
             timestamp_us: 0,
         };
-        let upload = packed(&VideoPicture::Rgba(frame)).unwrap();
+        let upload = packed(VideoPicture::Rgba(frame)).unwrap();
         assert_eq!(upload.data, pixels);
         assert_eq!(upload.format, TextureFormat::Rgba8UnormSrgb);
         assert_eq!(upload.extent, UVec2::new(4, 4));
@@ -410,12 +410,12 @@ mod tests {
 
     #[test]
     fn a_same_shaped_picture_reuses_the_texture() {
-        let mut shown = image(packed(&VideoPicture::I420(i420_frame(64, 48, 64, 32))).unwrap());
-        let next = packed(&VideoPicture::I420(i420_frame(64, 48, 64, 32))).unwrap();
+        let mut shown = image(packed(VideoPicture::I420(i420_frame(64, 48, 64, 32))).unwrap());
+        let next = packed(VideoPicture::I420(i420_frame(64, 48, 64, 32))).unwrap();
         let bytes = next.data.as_ptr();
         replace(&mut shown, next);
         assert_eq!(shown.data.as_ref().unwrap().as_ptr(), bytes);
-        let bigger = packed(&VideoPicture::I420(i420_frame(128, 96, 128, 64))).unwrap();
+        let bigger = packed(VideoPicture::I420(i420_frame(128, 96, 128, 64))).unwrap();
         replace(&mut shown, bigger);
         assert_eq!(shown.width(), 128);
     }
