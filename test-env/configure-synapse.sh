@@ -7,12 +7,22 @@
 # across a README. Each setting below has a failure it prevents, named where it is applied.
 #
 # Safe to re-run. Run before `docker compose up`; the config must exist before synapse starts.
+#
+# With no argument, the homeserver every test uses. With `far`, the second one
+# (docker-compose.far.yml), for calls that span homeservers.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
 SYNAPSE_IMAGE="${SYNAPSE_IMAGE:-matrixdotorg/synapse:latest}"
-DATA="$PWD/synapse"
+case "${1:-near}" in
+    near) DATA="$PWD/synapse" SERVER_NAME=localhost CLIENT_PORT=8008 INTERNAL_PORT=8108
+          FEDERATION_PORT=8448 JWT_PORT=8090 ;;
+    # A server name with its port in it, so the other homeserver finds this one with no DNS.
+    far)  DATA="$PWD/synapse-far" SERVER_NAME=localhost:9448 CLIENT_PORT=8009 INTERNAL_PORT=8109
+          FEDERATION_PORT=9448 JWT_PORT=8091 ;;
+    *) echo "usage: configure-synapse.sh [near|far]" >&2; exit 2 ;;
+esac
 
 mkdir -p "$DATA"
 
@@ -22,14 +32,16 @@ in_synapse() {
     # `-i` matters: the configuration step is fed a script on stdin, and without it docker
     # attaches nothing, python reads an empty program, exits 0, and the config is silently
     # left unchanged.
-    docker run --rm -i -v "$DATA:/data" -e SYNAPSE_SERVER_NAME=localhost \
+    docker run --rm -i -v "$DATA:/data" -e SYNAPSE_SERVER_NAME="$SERVER_NAME" \
+        -e CLIENT_PORT="$CLIENT_PORT" -e INTERNAL_PORT="$INTERNAL_PORT" \
+        -e FEDERATION_PORT="$FEDERATION_PORT" -e JWT_PORT="$JWT_PORT" \
         -e SYNAPSE_REPORT_STATS=no -e UID="$(id -u)" -e GID="$(id -g)" \
         --entrypoint "$1" "$SYNAPSE_IMAGE" "${@:2}"
 }
 
 if [[ ! -f "$DATA/homeserver.yaml" ]]; then
     echo "[configure] generating a fresh homeserver config"
-    docker run --rm -v "$DATA:/data" -e SYNAPSE_SERVER_NAME=localhost \
+    docker run --rm -v "$DATA:/data" -e SYNAPSE_SERVER_NAME="$SERVER_NAME" \
         -e SYNAPSE_REPORT_STATS=no -e UID="$(id -u)" -e GID="$(id -g)" \
         "$SYNAPSE_IMAGE" generate >/dev/null
 fi
@@ -54,6 +66,8 @@ fi
 
 echo "[configure] applying test-environment settings"
 in_synapse python - <<'PY'
+import os
+
 import yaml
 
 PATH = "/data/homeserver.yaml"
@@ -66,14 +80,14 @@ with open(PATH) as f:
 # without the proxy every call here silently became a Jitsi call.
 cfg["listeners"] = [
     {
-        "port": 8108,
+        "port": int(os.environ["INTERNAL_PORT"]),
         "type": "http",
         "tls": False,
         "x_forwarded": True,
         "resources": [{"names": ["client", "federation"], "compress": False}],
     },
     {
-        "port": 8448,
+        "port": int(os.environ["FEDERATION_PORT"]),
         "type": "http",
         "tls": True,
         "x_forwarded": True,
@@ -105,13 +119,19 @@ cfg["rc_login"] = {
 
 # Required for synapse to serve `/.well-known/matrix/client` at all, which is how clients
 # discover both the homeserver and the RTC focus.
-cfg["public_baseurl"] = "http://localhost:8008/"
+cfg["public_baseurl"] = f"http://localhost:{os.environ['CLIENT_PORT']}/"
 cfg["serve_server_wellknown"] = True
 cfg["extra_well_known_client_content"] = {
     "org.matrix.msc4143.rtc_foci": [
-        {"type": "livekit", "livekit_service_url": "http://localhost:8090"}
+        {"type": "livekit", "livekit_service_url": f"http://localhost:{os.environ['JWT_PORT']}"}
     ]
 }
+
+# The two test homeservers federate with each other: over loopback, which synapse refuses to
+# dial by default, with self-signed certificates, and asking no public server for keys.
+cfg["federation_verify_certificates"] = False
+cfg["ip_range_blacklist"] = []
+cfg["trusted_key_servers"] = []
 
 with open(PATH, "w") as f:
     yaml.safe_dump(cfg, f, default_flow_style=False, sort_keys=False)
