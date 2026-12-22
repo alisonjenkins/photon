@@ -61,6 +61,7 @@ pub enum Operation {
     Presence,
     RoomName,
     LeaveRoom,
+    FindPeople,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -158,6 +159,8 @@ struct State {
     /// Who else is typing in each room, not yet read.
     others_typing: HashMap<String, Vec<String>>,
     members: HashMap<String, Vec<RoomMember>>,
+    /// Who the user directory knows.
+    directory: Vec<crate::FoundUser>,
     /// Each user's profile fields, by user id.
     profiles: HashMap<String, serde_json::Map<String, serde_json::Value>>,
     /// The presence last set for the signed-in user; `None` until one is set.
@@ -250,6 +253,7 @@ impl FakeClient {
                 profiles: HashMap::new(),
                 presence: None,
                 busy_presence: true,
+                directory: Vec::new(),
                 seen_presence: HashMap::new(),
             })),
         }
@@ -282,6 +286,39 @@ impl FakeClient {
     pub fn with_members(self, room_id: &str, members: Vec<RoomMember>) -> Self {
         self.state().members.insert(room_id.to_owned(), members);
         self
+    }
+
+    /// Put these people in the homeserver's user directory.
+    #[must_use]
+    pub fn with_directory(self, people: Vec<crate::FoundUser>) -> Self {
+        self.state().directory = people;
+        self
+    }
+
+    /// The first `limit` people of the directory whose name or id contains `term`, any case.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn find_people(
+        &self,
+        term: &str,
+        limit: u32,
+    ) -> Result<Vec<crate::FoundUser>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::FindPeople)?;
+        Self::signed_in(&state, Operation::FindPeople)?;
+        let term = term.to_lowercase();
+        let known = |text: &str| text.to_lowercase().contains(&term);
+        Ok(state
+            .directory
+            .iter()
+            .filter(|user| {
+                known(&user.user_id) || user.display_name.as_deref().is_some_and(known)
+            })
+            .take(usize::try_from(limit).unwrap_or(usize::MAX))
+            .cloned()
+            .collect())
     }
 
     /// Give `user_id` these profile fields.

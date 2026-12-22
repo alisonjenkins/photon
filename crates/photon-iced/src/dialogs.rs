@@ -8,10 +8,16 @@
 use iced::Widget as _;
 use iced::widget::{column, container, row, text, text_input};
 use iced::{Element, Fit};
+use photon_api::UserId;
+use photon_api::people::PeopleVm;
 use photon_api::rooms::{Activity, NewRoom, RoomPrivacy, RoomsVm};
 
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_radio;
+use crate::media::Pictures;
+use crate::media::Wanted;
+use crate::people::PeoplePicker;
+use crate::people::Sends;
 use crate::shell::Message;
 
 /// The first field of each dialog, which takes focus when it opens.
@@ -33,8 +39,10 @@ pub enum DialogMsg {
     /// Text typed into the room topic.
     Topic(String),
     Privacy(RoomPrivacy),
-    /// Text typed into the other person's user id.
+    /// Text typed into the field for the other person: a name to look for, or a user id.
     User(String),
+    /// Start a chat with this person, picked from those the field found.
+    PickPerson(UserId),
     /// Send the open dialog: its button, or Enter in a field.
     Submit,
     /// Close the open dialog without sending it.
@@ -53,7 +61,7 @@ struct RoomForm {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Open {
     CreateRoom(RoomForm),
-    StartDm(String),
+    StartDm(PeoplePicker),
 }
 
 /// What the shell sends to the core for the open dialog.
@@ -82,28 +90,48 @@ impl DialogsArea {
             (DialogMsg::OpenCreateRoom, _) => {
                 self.open = Some(Open::CreateRoom(RoomForm::default()));
             }
-            (DialogMsg::OpenStartDm, _) => self.open = Some(Open::StartDm(String::new())),
+            (DialogMsg::OpenStartDm, _) => self.open = Some(Open::StartDm(PeoplePicker::default())),
             (DialogMsg::Cancel, _) => self.open = None,
             (DialogMsg::Name(value), Some(Open::CreateRoom(form))) => form.name = value,
             (DialogMsg::Topic(value), Some(Open::CreateRoom(form))) => form.topic = value,
             (DialogMsg::Privacy(value), Some(Open::CreateRoom(form))) => form.privacy = value,
-            (DialogMsg::User(value), Some(Open::StartDm(user))) => *user = value,
+            (DialogMsg::User(value), Some(Open::StartDm(person))) => person.edit(value),
+            (DialogMsg::PickPerson(user), Some(Open::StartDm(_))) => {
+                return Some(Request::StartDm(user.to_string()));
+            }
             (DialogMsg::Submit, Some(Open::CreateRoom(_))) => {
                 return self.create_request().map(Request::CreateRoom);
             }
-            (DialogMsg::Submit, Some(Open::StartDm(user))) => {
-                return Some(Request::StartDm(user.clone()));
+            (DialogMsg::Submit, Some(Open::StartDm(person))) => {
+                return person.submit().map(Request::StartDm);
             }
             (
                 DialogMsg::Name(_)
                 | DialogMsg::Topic(_)
                 | DialogMsg::Privacy(_)
                 | DialogMsg::User(_)
+                | DialogMsg::PickPerson(_)
                 | DialogMsg::Submit,
                 _,
             ) => {}
         }
         None
+    }
+
+    /// Take the core's people search.
+    pub fn show_people(&mut self, people: &PeopleVm) {
+        if let Some(Open::StartDm(person)) = &mut self.open {
+            person.show(people);
+        }
+    }
+
+    /// The pictures of the people the open dialog lists.
+    #[must_use]
+    pub fn wanted_pictures(&self) -> Vec<Wanted> {
+        match &self.open {
+            Some(Open::StartDm(person)) => person.wanted_pictures().collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// Close whichever dialog is open.
@@ -126,21 +154,25 @@ impl DialogsArea {
         })
     }
 
-    /// The start-chat dialog's user id as typed, while that dialog is open.
+    /// The start-chat dialog's text as typed, while that dialog is open.
     #[must_use]
     pub fn user_id(&self) -> Option<&str> {
         match &self.open {
-            Some(Open::StartDm(user)) => Some(user),
+            Some(Open::StartDm(person)) => Some(person.typed()),
             _ => None,
         }
     }
 
     /// The open dialog's card, with where its request stands in `rooms`.
     #[must_use]
-    pub fn card<'a>(&'a self, rooms: &'a RoomsVm) -> Option<Element<'a, Message>> {
+    pub fn card<'a>(
+        &'a self,
+        rooms: &'a RoomsVm,
+        pictures: &Pictures,
+    ) -> Option<Element<'a, Message>> {
         let card = match self.open.as_ref()? {
             Open::CreateRoom(form) => create_card(form, &rooms.create),
-            Open::StartDm(user) => start_dm_card(user, &rooms.start_dm),
+            Open::StartDm(person) => start_dm_card(person, &rooms.start_dm, pictures),
         };
         Some(
             container(card)
@@ -210,14 +242,20 @@ fn create_card<'a>(form: &'a RoomForm, activity: &'a Activity) -> Element<'a, Me
     .boxed()
 }
 
-fn start_dm_card<'a>(user: &'a str, activity: &'a Activity) -> Element<'a, Message> {
+fn start_dm_card<'a>(
+    person: &'a PeoplePicker,
+    activity: &'a Activity,
+    pictures: &Pictures,
+) -> Element<'a, Message> {
+    let sends = Sends {
+        typed: |value| dialog(DialogMsg::User(value)),
+        submit: || dialog(DialogMsg::Submit),
+        picked: |user| dialog(DialogMsg::PickPerson(user)),
+    };
     column![
         text("Start a chat").size(20),
-        text("Their user id"),
-        text_input("@name:example.org", user)
-            .id(USER_FIELD)
-            .on_input(|value| dialog(DialogMsg::User(value)))
-            .on_submit(dialog(DialogMsg::Submit)),
+        text("Who with?"),
+        person.view(USER_FIELD, sends, pictures),
         buttons("Start"),
         status(activity, "Starting the chat..."),
     ]
@@ -250,6 +288,10 @@ fn status_text(activity: &Activity, busy: &'static str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use photon_api::UserId;
+    use photon_api::people::{FoundPerson, PeopleVm};
     use photon_api::rooms::{NewRoom, RoomPrivacy};
 
     use photon_api::rooms::{Activity, RoomsFailure};
@@ -310,9 +352,35 @@ mod tests {
         let mut area = DialogsArea::default();
         let _ = area.update(DialogMsg::OpenStartDm);
         let _ = area.update(DialogMsg::User("@a:b".to_owned()));
+        area.show_people(&found("@a:b"));
 
         assert_eq!(
             area.update(DialogMsg::Submit),
+            Some(Request::StartDm("@a:b".to_owned()))
+        );
+    }
+
+    fn found(id: &str) -> PeopleVm {
+        PeopleVm {
+            query: Arc::from(id),
+            people: Arc::from([FoundPerson {
+                user: UserId::new(id),
+                name: Arc::from(id),
+                avatar: None,
+            }]),
+            ..PeopleVm::default()
+        }
+    }
+
+    #[test]
+    fn a_picked_person_is_chatted_with_whatever_was_typed() {
+        let mut area = DialogsArea::default();
+        let pick = DialogMsg::PickPerson(UserId::new("@a:b"));
+        assert_eq!(area.update(pick.clone()), None, "no dialog is open");
+        let _ = area.update(DialogMsg::OpenStartDm);
+        let _ = area.update(DialogMsg::User("an".to_owned()));
+        assert_eq!(
+            area.update(pick),
             Some(Request::StartDm("@a:b".to_owned()))
         );
     }

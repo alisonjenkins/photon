@@ -35,6 +35,7 @@ pub mod notifications;
 pub mod obs;
 pub mod passphrase;
 pub mod paths;
+mod people;
 pub mod picture;
 mod presence;
 pub mod present;
@@ -126,6 +127,7 @@ pub struct Core<P> {
     replies: replies::ReplyStore,
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
+    people: Arc<people::PeopleShared>,
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
     presence: Arc<presence::PresenceShared>,
@@ -209,6 +211,7 @@ impl<P> Core<P> {
             replies: replies::ReplyStore::default(),
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
+            people: Arc::new(people::PeopleShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),

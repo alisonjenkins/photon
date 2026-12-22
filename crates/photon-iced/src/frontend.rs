@@ -317,7 +317,7 @@ impl IcedFrontend {
             return Some(card);
         }
         if self.dialogs.is_open() {
-            return self.dialogs.card(self.room_list.state());
+            return self.dialogs.card(self.room_list.state(), &self.pictures);
         }
         if let Some(viewer) = self.viewer.card(&self.pictures) {
             return Some(viewer);
@@ -357,6 +357,7 @@ impl IcedFrontend {
         wanted.extend(self.rail.wanted_pictures());
         wanted.extend(self.ringing.wanted_pictures());
         wanted.extend(self.room_list.wanted_pictures());
+        wanted.extend(self.dialogs.wanted_pictures());
         wanted.extend(
             self.call_avatars()
                 .map(|(_, key)| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar)),
@@ -651,6 +652,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CreateRoom => control("room_list.new_room"),
         // Leave room at the foot of the member list, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
+        // The field of the start-chat card, which lists who it finds.
+        UserAction::FindPeople => control("start_chat.person"),
         UserAction::StartDm => control("room_list.start_chat"),
         UserAction::AcceptInvite => control("invite.accept"),
         UserAction::DeclineInvite => control("invite.decline"),

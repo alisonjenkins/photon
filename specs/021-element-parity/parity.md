@@ -9,6 +9,9 @@ is written: a user story (US) of [spec 015](../015-ux-gaps/spec.md), or a story 
 [this one](spec.md). **Status** is **–**, **part** or **done**; as with spec 017, a batch docs
 PR updates it, not the feature PRs.
 
+Features beyond this table, from Element's issue trackers, Discord, Zoom and Teams, wait in the
+[backlog](backlog.md).
+
 ## Calls
 
 | # | Missing in Photon | Photon on 2026-12-22 | Size | Phase | Spec | Status |
