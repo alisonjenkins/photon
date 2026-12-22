@@ -89,7 +89,7 @@ impl<V: PartialEq> Seen<V> {
 
 impl<C: PhotonCore> Shell<C> {
     /// Copy each view-model the core changed into the GUI.
-    #[tracing::instrument(name = "iced.refresh", skip_all)]
+    #[tracing::instrument(name = "iced.refresh", level = "trace", skip_all)]
     pub(super) fn refresh(&mut self) {
         self.show_call();
         self.show_call_frames();
@@ -134,7 +134,7 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Hand the call's newest video frames to the call area. Not gated on a version: a new
     /// frame wakes the UI without moving any view-model.
-    fn show_call_frames(&mut self) {
+    pub(super) fn show_call_frames(&mut self) {
         self.core.show_frames(self.gui.call().frames());
     }
 

@@ -62,6 +62,7 @@ use crate::settings::SettingsArea;
 use crate::share::ShareArea;
 use crate::shell::Message;
 use crate::shortcuts::ShortcutsArea;
+use crate::side::Side;
 use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
 use crate::switcher::SwitcherArea;
@@ -223,6 +224,9 @@ impl IcedFrontend {
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         let card = self.top_card();
+        let placed = self
+            .panels
+            .place_folded(self.call.held(), self.watch.chat_folded());
         let base = layout::arrange(Areas {
             banner: self.banner.view(),
             sign_in: self.sign_in.view(),
@@ -237,6 +241,10 @@ impl IcedFrontend {
                 )
                 .boxed(),
             composer: self.composer_unless_invited(),
+            side: self.side_page().map(|page| Side {
+                page,
+                covers: !self.panels.side_fits(&placed),
+            }),
             stage: self.watch.over_stage(if self.watch.calm() {
                 self.call.view(&self.call_faces())
             } else {
@@ -261,13 +269,16 @@ impl IcedFrontend {
                 .spacing(8);
                 stage.boxed()
             }),
-            placed: self
-                .panels
-                .place_folded(self.call.held(), self.watch.chat_folded()),
+            placed,
             // The open screen is a card; under any card the opener keeps its place, inert.
             settings: self.settings.opener(),
         });
         self.ringing.over(cards::layer(base, card), &self.pictures)
+    }
+
+    /// The side panel's page, if one is open. A lane that adds a page adds its area here.
+    fn side_page(&self) -> Option<Element<'_, Message>> {
+        self.members.view()
     }
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
@@ -296,7 +307,6 @@ impl IcedFrontend {
         }
         self.profile
             .view()
-            .or_else(|| self.members.view())
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.emoji.card())

@@ -1,16 +1,18 @@
 //! A room's member list (spec 018 US2).
 //!
-//! It opens on the cards layer from the timeline's Members button, groups the members by
+//! It opens in the side panel ([`crate::side`]) from the timeline's Members button, groups the members by
 //! role, and opens a member's profile card when their name is clicked.
 
 use iced::Element;
 use iced::Widget as _;
-use iced::widget::{column, row, scrollable, text};
+use iced::widget::{Column, column, row, text};
 use photon_api::frontend::MembersView;
 use photon_api::members::MembersVm;
 
 use crate::focusable_button::focusable_button;
+use crate::look;
 use crate::shell::Message;
+use crate::side;
 
 /// The open list as the iced GUI draws it.
 #[derive(Debug, Default)]
@@ -35,7 +37,7 @@ impl MembersArea {
     #[must_use]
     pub fn view(&self) -> Option<Element<'_, Message>> {
         let list = self.list.as_ref()?;
-        let mut lines = column![text(format!("Members — {}", list.count)).size(20)].spacing(6);
+        let mut lines = Column::<Element<'_, Message>>::new().spacing(6);
         if list.loading {
             lines = lines.push(text("Loading members…").size(12).boxed());
         }
@@ -44,13 +46,18 @@ impl MembersArea {
         }
         for group in list.groups.iter() {
             let mut rows = column![
-                text(format!("{} — {}", group.group.label(), group.members.len())).size(14)
+                text(format!("{} — {}", group.group.label(), group.members.len()))
+                    .size(look::size::SMALL)
             ]
             .spacing(2);
             for member in group.members.iter() {
                 let name = member.label();
                 let button =
-                    focusable_button(text(name), Message::OpenProfile(member.user.clone()))
+                    focusable_button(
+                        text(name).size(look::size::BODY),
+                        Message::OpenProfile(member.user.clone()),
+                    )
+                        .style(look::plain_row)
                         .width(iced::Fill);
                 rows = rows.push(match member.presence {
                     Some(presence) => row![button, text(presence.line()).size(11)]
@@ -62,8 +69,12 @@ impl MembersArea {
             }
             lines = lines.push(rows.boxed());
         }
-        lines = lines.push(focusable_button(text("Close members"), Message::CloseMembers).boxed());
-        Some(scrollable(lines.padding(16).width(320)).boxed())
+        Some(side::page(
+            format!("Members — {}", list.count),
+            "Close members",
+            Message::CloseMembers,
+            lines.boxed(),
+        ))
     }
 }
 

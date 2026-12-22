@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC1091,SC2034,SC2329
 # (the sourced script is not followed; its variables and the faked functions are used there)
-# Tests for dev-hot-follow.sh: apply() and the follow round, driven with fake pactl/git on
-# PATH, fake dx control functions and throwaway git repos. Never starts dx.
+# Tests for dev-hot-follow.sh: classify() and the follow round, driven with fake pactl/git on
+# PATH, a fake build and app, and throwaway git repos. Never builds or starts Photon.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -34,76 +34,144 @@ cat >"$tmp/bin/pactl" <<SH
 [[ -n "\${FAKE_MIC_PID:-}" ]] && echo "application.process.id = \"\$FAKE_MIC_PID\""
 exit 0
 SH
-chmod +x "$tmp/bin/git" "$tmp/bin/pactl"
+# No desktop notifications from a test run.
+printf '#!%s\nexit 0\n' "$(command -v bash)" >"$tmp/bin/notify-send"
+chmod +x "$tmp/bin/git" "$tmp/bin/pactl" "$tmp/bin/notify-send"
 export PATH="$tmp/bin:$PATH"
 
 sleep 300 &
 sleeper=$!
 
-# Builds origin plus a clone that is one patchable commit behind it. Sets $from and $to.
+# Commits `path` to origin and fetches it into the clone. Sets $to.
+land() {
+  mkdir -p "$tmp/origin/$(dirname "$1")"
+  echo "$RANDOM$RANDOM" >"$tmp/origin/$1"
+  "$real_git" -C "$tmp/origin" add -A
+  "$real_git" -C "$tmp/origin" -c commit.gpgsign=false commit -qm "change $1"
+  "$real_git" -C "$tmp/wt" fetch -q origin main
+  to=$("$real_git" -C "$tmp/wt" rev-parse origin/main)
+}
+
+# Builds origin plus a clone that is level with it. Sets $from.
 fresh_repos() {
-  rm -rf -- "$tmp/origin" "$tmp/wt"
-  : >"$tmp/git-calls"
+  rm -rf -- "$tmp/origin" "$tmp/wt" "$tmp/pause"
   "$real_git" init -q -b main "$tmp/origin"
-  mkdir -p "$tmp/origin/crates/photon-bevy/src"
-  echo 'fn a() { 1 }' >"$tmp/origin/crates/photon-bevy/src/lib.rs"
+  mkdir -p "$tmp/origin/crates/photon-iced/src"
+  echo 'fn a() {}' >"$tmp/origin/crates/photon-iced/src/lib.rs"
   "$real_git" -C "$tmp/origin" add -A
   "$real_git" -C "$tmp/origin" -c commit.gpgsign=false commit -qm base
   "$real_git" clone -q "$tmp/origin" "$tmp/wt"
-  echo 'fn a() { 2 }' >"$tmp/origin/crates/photon-bevy/src/lib.rs"
-  "$real_git" -C "$tmp/origin" -c commit.gpgsign=false commit -qam body-edit
-  "$real_git" -C "$tmp/wt" fetch -q origin main
   from=$("$real_git" -C "$tmp/wt" rev-parse HEAD)
-  to=$("$real_git" -C "$tmp/wt" rev-parse origin/main)
   : >"$tmp/git-calls"
 }
 
-# Runs the body in a subshell with the script sourced and the dx side faked. Prints "stops=N
-# starts=N" afterwards, then the script's stderr. Extra env goes in before the call.
+head_of() { "$real_git" -C "$tmp/wt" rev-parse HEAD; }
+
+# Runs "$@" in a subshell with the script sourced, the app running at $from, and building,
+# starting and stopping faked. Prints what happened; the script's stderr goes to $tmp/stderr.
+# BUILD_FAILS_AT names a commit whose build fails.
 drive() {
   (
     export FOLLOW_WORKTREE="$tmp/wt" FOLLOW_LOG="$tmp/follow.log" FOLLOW_INTERVAL=0
     export FOLLOW_PAUSE_FILE="$tmp/pause"
-    : >"$tmp/follow.log"
     # shellcheck source=../dev-hot-follow.sh
     source "$here/dev-hot-follow.sh"
-    dx_pid=$sleeper
-    stops=0 starts=0
-    stop_dx() { stops=$((stops + 1)); }
-    start_dx() { starts=$((starts + 1)); }
-    wait_for_patch() { return 1; }
-    "$@" && rc=0 || rc=$?
-    echo "rc=$rc stops=$stops starts=$starts"
+    app_pid=$sleeper running_sha=$from
+    builds=0 stops=0 starts=0
+    build_app() { builds=$((builds + 1)); [[ "$1" != "${BUILD_FAILS_AT:-}" ]]; }
+    stop_app() { stops=$((stops + 1)); app_pid=""; }
+    start_app() { starts=$((starts + 1)); app_pid=$sleeper running_sha=$1; }
+    "$@"
+    echo "builds=$builds stops=$stops starts=$starts running=$running_sha"
   ) 2>"$tmp/stderr"
 }
+rounds() { local i; for ((i = 0; i < $1; i++)); do follow_round; done; }
 
-# (a) patch times out while the app is in a call: no restart, worktree back at FROM, return 1.
-fresh_repos
-out=$(FAKE_MIC_PID=$sleeper drive apply "$from" "$to")
-[[ "$out" == *"rc=1 stops=0 starts=0"* ]] || fail "(a) want rc=1 and no dx restart, got '$out'"
-[[ "$("$real_git" -C "$tmp/wt" rev-parse HEAD)" == "$from" ]] || fail "(a) worktree not left at FROM"
-grep -q 'event=skip reason=in-call .*wanted=restart' "$tmp/stderr" ||
-  fail "(a) no in-call skip logged: $(cat "$tmp/stderr")"
+expect() { [[ "$2" == *"$3"* ]] || fail "$1: want '$3', got '$2' ($(cat "$tmp/stderr"))"; }
 
-# (b) not in a call: the failed patch falls back to a restart, as before.
+# (a) An app change is built and swapped in, once.
 fresh_repos
-out=$(FAKE_MIC_PID='' drive apply "$from" "$to")
-[[ "$out" == *"rc=0 stops=1 starts=1"* ]] || fail "(b) want one restart, got '$out'"
-[[ "$("$real_git" -C "$tmp/wt" rev-parse HEAD)" == "$to" ]] || fail "(b) worktree not at TO"
+land crates/photon-core/src/lib.rs
+out=$(drive rounds 2)
+expect "(a)" "$out" "builds=1 stops=1 starts=1 running=$to"
+[[ "$(head_of)" == "$to" ]] || fail "(a) worktree not at main"
 
-# (c) pause file present: a round fetches and checks out nothing, and says so.
+# (b) Docs, the Bevy GUI and the browser build leave the app alone, but the worktree follows.
 fresh_repos
+land docs/a.md
+land crates/photon-bevy/src/lib.rs
+land crates/photon-web/src/lib.rs
+out=$(drive rounds 2)
+expect "(b)" "$out" "builds=0 stops=0 starts=0 running=$from"
+expect "(b)" "$out" "mode=none"
+[[ "$(head_of)" == "$to" ]] || fail "(b) worktree not at main"
+
+# (c) In a call: the new app is built but does not take over.
+fresh_repos
+land Cargo.lock
+out=$(FAKE_MIC_PID=$sleeper drive rounds 2)
+expect "(c)" "$out" "builds=1 stops=0 starts=0 running=$from"
+grep -q 'event=skip reason=in-call .*wanted=restart' "$tmp/stderr" || fail "(c) no in-call skip logged"
+
+# (d) ... and takes over once the call ends, without a second build.
+fresh_repos
+land Cargo.lock
+call_then_end() { FAKE_MIC_PID=$sleeper follow_round; unset FAKE_MIC_PID; follow_round; }
+export FAKE_MIC_PID=""
+out=$(drive call_then_end)
+expect "(d)" "$out" "builds=1 stops=1 starts=1 running=$to"
+
+# (e) A failed build leaves the old app running and is not retried every round.
+fresh_repos
+land crates/photon-iced/src/lib.rs
+out=$(BUILD_FAILS_AT=$to drive rounds 3)
+expect "(e)" "$out" "builds=1 stops=0 starts=0 running=$from"
+expect "(e)" "$out" "mode=build-failed"
+
+# (f) After a failed build, a docs-only commit still builds: the app is behind.
+fresh_repos
+land crates/photon-iced/src/lib.rs
+broken=$to
+docs_then_round() { follow_round; land docs/a.md; follow_round; }
+out=$(BUILD_FAILS_AT=$broken drive docs_then_round)
+expect "(f)" "$out" "builds=2 stops=1 starts=1"
+
+# (g) Paused: a round fetches and checks out nothing, and says so. Removing the file resumes.
+fresh_repos
+land crates/photon-iced/src/lib.rs
 touch "$tmp/pause"
-out=$(FAKE_MIC_PID='' drive follow_round)
-[[ "$out" == *"stops=0 starts=0"* ]] || fail "(c) paused round touched dx: '$out'"
-grep -qE '^(-C [^ ]+ )?(fetch|checkout)' "$tmp/git-calls" && fail "(c) git fetch/checkout ran while paused"
-[[ "$("$real_git" -C "$tmp/wt" rev-parse HEAD)" == "$from" ]] || fail "(c) worktree moved while paused"
-grep -q 'event=paused' "$tmp/stderr" || fail "(c) no paused event logged"
-
-# (c2) removing the pause file lets the round proceed.
+: >"$tmp/git-calls"
+out=$(drive follow_round)
+expect "(g)" "$out" "builds=0 stops=0 starts=0"
+grep -qE '^(-C [^ ]+ )?(fetch|checkout)' "$tmp/git-calls" && fail "(g) fetch or checkout ran while paused"
+grep -q 'event=paused' "$tmp/stderr" || fail "(g) no paused event logged"
 rm "$tmp/pause"
-FAKE_MIC_PID='' drive follow_round >/dev/null
-grep -q ' fetch ' "$tmp/git-calls" || fail "(c2) round did not fetch once unpaused"
+out=$(drive follow_round)
+expect "(g2)" "$out" "builds=1 stops=1 starts=1"
+
+# (h) A worktree with edits is left alone.
+fresh_repos
+land crates/photon-iced/src/lib.rs
+echo edited >"$tmp/wt/crates/photon-iced/src/lib.rs"
+out=$(drive follow_round)
+expect "(h)" "$out" "builds=0 stops=0 starts=0"
+[[ "$(head_of)" == "$from" ]] || fail "(h) worktree moved under local edits"
+
+# (i) A crashed app starts again; a closed one does not, until the next update.
+fresh_repos
+crashed() { bash -c 'exit 3' & app_pid=$!; sleep 0.2; follow_round; }
+closed() { true & app_pid=$!; sleep 0.2; rounds 2; }
+out=$(drive crashed)
+expect "(i) crash" "$out" "starts=1 running=$from"
+out=$(drive closed)
+expect "(i) close" "$out" "starts=0"
+land crates/photon-iced/src/lib.rs
+out=$(drive closed)
+expect "(i) update after close" "$out" "starts=1 running=$to"
+
+# (j) Changes git cannot list count as an app change, not as none.
+out=$(drive classify 0000000000000000000000000000000000000001 "$to")
+expect "(j)" "$out" "restart unknown-changes"
 
 if [[ $failures -gt 0 ]]; then
   echo "$failures failure(s)" >&2

@@ -53,7 +53,7 @@ fn area(tracks: &[VideoTrack]) -> CallArea {
             data: vec![0; 16 * 9 * 4],
             timestamp_us: 0,
         });
-        show(area.frames(), &target(*track), &picture).expect("a valid picture");
+        show(area.frames(), &target(*track), picture).expect("a valid picture");
     }
     area
 }
