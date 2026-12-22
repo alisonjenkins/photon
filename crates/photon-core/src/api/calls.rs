@@ -110,15 +110,23 @@ impl<P: CallsPort> CallApi for Core<P> {
     #[tracing::instrument(name = "call.list_devices", skip_all)]
     fn list_devices(&self, _call: &Call<Joined>) {
         self.calls.send(CallControlRequest::ListDevices);
+        self.speakers.look_up();
     }
 
     #[tracing::instrument(name = "call.choose_device", skip_all, fields(?kind))]
     fn choose_device(&self, _call: &Call<Joined>, kind: DeviceKind, device: Option<Arc<str>>) {
-        let device = device.map(|id| id.to_string());
-        self.calls.send(match kind {
-            DeviceKind::Microphone => CallControlRequest::ChangeMicrophone(device),
-            DeviceKind::Camera => CallControlRequest::ChangeCamera(device),
-        });
+        let id = || device.as_deref().map(str::to_owned);
+        match kind {
+            DeviceKind::Microphone => {
+                self.calls.send(CallControlRequest::ChangeMicrophone(id()));
+            }
+            DeviceKind::Camera => self.calls.send(CallControlRequest::ChangeCamera(id())),
+            DeviceKind::Speaker => {
+                if let Err(error) = self.speakers.choose(device.as_deref()) {
+                    tracing::warn!(%error, "the speaker holds until the next start only");
+                }
+            }
+        }
     }
 
     #[tracing::instrument(name = "call.set_participant_volume", skip_all, fields(%user, percent = volume.percent()))]

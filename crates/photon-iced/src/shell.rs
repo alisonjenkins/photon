@@ -1363,7 +1363,12 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Hand a settings-screen message to the screen, and any edit it makes to the core.
     fn edit_setting(&mut self, message: SettingsMsg) {
-        let Some((page, row, edit)) = self.gui.settings_area().update(message) else {
+        let was_open = self.gui.settings_area().is_open();
+        let edit = self.gui.settings_area().update(message);
+        if !was_open && self.gui.settings_area().is_open() {
+            self.core.settings_opened();
+        }
+        let Some((page, row, edit)) = edit else {
             return;
         };
         if let Err(error) = self.core.edit_setting(page, row, edit) {

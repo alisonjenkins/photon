@@ -111,7 +111,7 @@ subtle = "2.6"
 h264-reader = "0.10"
 
 # Audio
-cpal = "0.18"
+cpal = { version = "0.18", features = ["pipewire"] }
 opus = "0.4"
 
 # Video
