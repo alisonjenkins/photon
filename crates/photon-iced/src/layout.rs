@@ -13,6 +13,8 @@ use crate::look;
 use crate::look::space;
 use crate::panels::{Divider, GAP, PanelMsg, Placed, Rooms, Stage, toggle_label};
 use crate::shell::Message;
+use crate::side;
+use crate::side::Side;
 
 /// The room list's share of a narrow window's height above the chat, as Bevy's.
 const ROOMS_ABOVE_SHARE: u16 = 38;
@@ -29,6 +31,8 @@ pub struct Areas<'a> {
     pub rooms: Element<'a, Message>,
     pub timeline: Element<'a, Message>,
     pub composer: Element<'a, Message>,
+    /// The side panel's page, while one is open.
+    pub side: Option<Side<'a>>,
     pub stage: Element<'a, Message>,
     pub settings: Element<'a, Message>,
     /// Where the panels go in this window.
@@ -64,27 +68,28 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         (None, Some(areas.stage))
     };
     let stage = || island(or_space(stage));
+    let chat = side::beside(
+        column![areas.timeline, areas.composer]
+            .spacing(8)
+            .width(Fill)
+            .height(Fill)
+            .boxed(),
+        areas.side,
+    );
     // The button heads the chat, as Bevy's header button does; while the drawer covers the
     // chat it heads the drawer instead, so it is never under it.
     let (chat, rooms): (Element<'_, Message>, Option<Element<'_, Message>>) = match placed.rooms {
         Rooms::Drawer => {
-            let chat = island(
-                column![areas.timeline, areas.composer]
-                    .extend(foot)
-                    .spacing(8)
-                    .width(Fill)
-                    .height(Fill)
-                    .boxed(),
-            );
+            let chat = chat_column(None, chat, foot);
             let over = column![toggle, rooms].spacing(8);
             (stack![chat, drawer(over.boxed())].boxed(), None)
         }
         Rooms::Hidden | Rooms::Away | Rooms::Rail => (
-            chat_column([toggle, areas.timeline, areas.composer], foot),
+            chat_column(Some(toggle), chat, foot),
             None,
         ),
         Rooms::Column(_) | Rooms::Above => (
-            chat_column([toggle, areas.timeline, areas.composer], foot),
+            chat_column(Some(toggle), chat, foot),
             Some(rooms),
         ),
     };
@@ -175,14 +180,16 @@ fn or_space(element: Option<Element<'_, Message>>) -> Element<'_, Message> {
     element.unwrap_or_else(|| Space::new().boxed())
 }
 
-/// The chat: the room list's button over the timeline and the composer, and under them the
-/// call area out of a call.
+/// The chat: the room list's button over `chat` (the timeline, the composer and the side
+/// panel), and under them the call area out of a call.
 fn chat_column<'a>(
-    parts: [Element<'a, Message>; 3],
+    toggle: Option<Element<'a, Message>>,
+    chat: Element<'a, Message>,
     foot: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     island(
-        iced::widget::Column::with_children(parts)
+        iced::widget::Column::with_children(toggle)
+            .push(chat)
             .extend(foot)
             .spacing(8)
             .width(Fill)
