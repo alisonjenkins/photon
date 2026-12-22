@@ -15,7 +15,7 @@ services:
   # harness creates participants on demand and a rate limiter turns a test suite
   # into a flaky one.
   synapse:
-    image: matrixdotorg/synapse:latest
+    image: ${SYNAPSE_IMAGE:-matrixdotorg/synapse:latest}
     container_name: photon-test-synapse
     network_mode: host
     environment:
@@ -23,8 +23,8 @@ services:
       SYNAPSE_REPORT_STATS: "no"
       # Run as the invoking user so the generated config and database stay
       # editable from outside the container -- otherwise every change needs root.
-      UID: "1000"
-      GID: "100"
+      UID: "${PHOTON_TEST_UID:-1000}"
+      GID: "${PHOTON_TEST_GID:-100}"
     volumes:
       - ./synapse:/data
     command: run
@@ -39,7 +39,7 @@ services:
   # In front of synapse rather than beside it, so the homeserver is still
   # `http://localhost:8008` to clients, to `public_baseurl` and to `.well-known`.
   rtc-transports:
-    image: nginx:alpine
+    image: ${NGINX_IMAGE:-nginx:alpine}
     container_name: photon-test-rtc-transports
     network_mode: host
     volumes:
@@ -50,7 +50,7 @@ services:
   # The SFU itself. `--dev` gives it the well-known devkey/secret pair, which
   # lk-jwt-service is configured with below.
   livekit:
-    image: livekit/livekit-server:latest
+    image: ${LIVEKIT_IMAGE:-livekit/livekit-server:latest}
     container_name: photon-test-livekit-stack
     # On a compose bridge rather than the host's network, so loss can be added to this one
     # container's own network namespace (see `test-env/netem.sh`) without touching a host
@@ -66,7 +66,9 @@ services:
   # verifies it against the homeserver and mints a LiveKit JWT. Without it the
   # call cannot authenticate to the SFU at all.
   lk-jwt:
-    image: ghcr.io/element-hq/lk-jwt-service:latest
+    # Pinned: 0.10 is the last to run beside any homeserver on these variables. Later ones run
+    # only as a homeserver's application service and exit at once without its tokens.
+    image: ghcr.io/element-hq/lk-jwt-service:0.10.1
     container_name: photon-test-lk-jwt
     network_mode: host
     environment:

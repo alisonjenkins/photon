@@ -27,6 +27,7 @@ pub mod observable;
 pub mod parity;
 pub mod parts;
 pub mod profiles;
+pub mod ringing;
 pub mod rooms;
 pub mod session;
 pub mod settings;

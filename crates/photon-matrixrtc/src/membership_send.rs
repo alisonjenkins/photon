@@ -4,9 +4,8 @@
 //! Element Call 0.29.0 sent (`org.matrix.msc3401.call.member`, `A[48]`) is ever emitted;
 //! `m.call.member` and the msc4143 form are read-only (research R15, contract section 3).
 //!
-//! Left open: a delayed leave (MSC4140). No capture holds a delayed-event request, so no
-//! shape is invented; a leave is only sent explicitly, and an unclean exit relies on the
-//! `expires` window.
+//! The leave the homeserver sends when this device stops answering is in
+//! [`crate::delayed_leave`].
 
 use crate::http::{HttpError, HttpPort, HttpRequest, Method};
 use crate::namespace::music_field;
@@ -82,7 +81,7 @@ pub fn leave_content() -> Value {
 }
 
 /// Percent-encodes one URL path segment, keeping RFC 3986 unreserved characters.
-fn encode_segment(s: &str) -> String {
+pub(crate) fn encode_segment(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
@@ -95,7 +94,7 @@ fn encode_segment(s: &str) -> String {
     out
 }
 
-fn host_of(url: &str) -> String {
+pub(crate) fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     rest.split(['/', '?']).next().unwrap_or_default().to_owned()
 }

@@ -25,6 +25,8 @@ futures-channel = "0.3"
 mime = "0.3"
 url = { workspace = true }
 zeroize = { version = "1", features = ["derive"] }
+# Reads the Markdown of a message being sent (markdown.rs). Pure Rust.
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 # Names the error type `matrix-sdk`'s `Client::http_client()` returns; the SDK already builds this version.
 reqwest = { version = "=0.13.5", default-features = false }
 # Channels only: the `full` feature set the workspace asks for does not build for the browser.

@@ -2,6 +2,7 @@
 //! picture (its initial until the picture loads) and the pictures of who is in its call.
 
 use iced::Widget as _;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use iced::alignment::Vertical::Center;
@@ -27,6 +28,10 @@ use crate::look;
 use crate::media::disc_radius;
 use crate::media::round_picture;
 use crate::mentions::{disc_style, initial};
+use crate::near_rows::NearRows;
+use crate::near_rows::Row;
+use crate::near_rows::Versions;
+use crate::near_rows::key;
 use crate::shell::Message;
 
 /// The room list as the iced GUI draws it: the rooms of the rail entry the core shows.
@@ -35,15 +40,35 @@ pub struct RoomListArea {
     rows: Arc<[RoomRow]>,
     state: RoomsVm,
     nav: Arc<NavVm>,
+    /// The rows the rail picks, in list order: each one's index in `rows`, and the row as the
+    /// list places it.
+    visible: Vec<(usize, Row)>,
+    /// The version of each of `rows`.
+    versions: Vec<u64>,
+    counter: Versions,
     /// The core's on-screen text.
     text: fn(MessageId) -> &'static str,
 }
 
 impl RoomListView for RoomListArea {
     fn show_rooms(&mut self, rows: &[RoomRow], state: &RoomsVm) {
+        self.versions = self
+            .counter
+            .update(&self.rows, rows, |row| key(&row.id), looks_the_same);
         self.rows = rows.into();
         self.state.clone_from(state);
+        self.pick_visible();
     }
+}
+
+/// Whether two states of a room draw the same row. Its place in the list, which moves with
+/// every message in any room, is not drawn.
+fn looks_the_same(old: &RoomRow, new: &RoomRow) -> bool {
+    let moved = RoomRow {
+        order_key: new.order_key,
+        ..old.clone()
+    };
+    moved == *new
 }
 
 impl RoomListArea {
@@ -54,6 +79,9 @@ impl RoomListArea {
             rows: Arc::from([]),
             state: RoomsVm::default(),
             nav: Arc::default(),
+            visible: Vec::new(),
+            versions: Vec::new(),
+            counter: Versions::default(),
             text,
         }
     }
@@ -61,6 +89,31 @@ impl RoomListArea {
     /// Keep the core's rail, which picks the rows to show. Shared, not copied.
     pub fn show_nav(&mut self, nav: Arc<NavVm>) {
         self.nav = nav;
+        self.pick_visible();
+    }
+
+    /// Find the rows the rail picks, once for all the frames that draw them.
+    fn pick_visible(&mut self) {
+        let at: HashMap<&RoomId, usize> = self
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| (&row.id, index))
+            .collect();
+        self.visible = self
+            .nav
+            .visible
+            .iter()
+            .filter_map(|id| {
+                let index = *at.get(id)?;
+                let row = Row {
+                    key: key(id),
+                    version: *self.versions.get(index)?,
+                    gap: 2,
+                };
+                Some((index, row))
+            })
+            .collect();
     }
 
     /// The rows last shown, in list order.
@@ -83,7 +136,9 @@ impl RoomListArea {
 
     /// The rows the rail picks, in list order.
     fn visible(&self) -> impl Iterator<Item = &RoomRow> {
-        self.nav.visible.iter().filter_map(|id| self.row(id))
+        self.visible
+            .iter()
+            .filter_map(|&(index, _)| self.rows.get(index))
     }
 
     /// The pictures the list shows: each visible room's, and each picture of who is in its
@@ -101,7 +156,7 @@ impl RoomListArea {
 
     /// The list, with each room's picture from `pictures` once it has loaded.
     #[must_use]
-    pub fn view(&self, pictures: &Pictures) -> Element<'_, Message> {
+    pub fn view<'a>(&'a self, pictures: &'a Pictures) -> Element<'a, Message> {
         let heading = if self.nav.title.is_empty() {
             "Rooms"
         } else {
@@ -120,10 +175,18 @@ impl RoomListArea {
         } else if let Some(empty) = self.nav.empty {
             list = list.push(quiet((self.text)(empty).to_owned()));
         }
-        for row in self.visible() {
-            let mut pieces = RowPieces::default();
-            row.draw(&mut pieces);
-            list = list.push(pieces.view(pictures));
+        if !self.visible.is_empty() {
+            // A row is as tall with its pictures as without, so they are not in its version.
+            let rows = self.visible.iter().map(|&(_, row)| row).collect();
+            let build = |at: usize| {
+                let mut pieces = RowPieces::default();
+                let row = self.visible.get(at);
+                if let Some(row) = row.and_then(|&(index, _)| self.rows.get(index)) {
+                    row.draw(&mut pieces);
+                }
+                pieces.view(pictures)
+            };
+            list = list.push(NearRows::new(rows, build).boxed());
         }
         if self.state.loaded {
             list = list.push(
@@ -272,7 +335,7 @@ fn avatar<'a>(pictures: &'a Pictures, key: &MediaKey) -> Option<&'a Shown> {
 
 /// A round disc `size` across: `picture` once it has loaded, else `name`'s initial in the
 /// colour `id` picks.
-fn disc<'a>(id: &str, name: &str, picture: Option<&Shown>, size: f32) -> Element<'a, Message> {
+pub(crate) fn disc<'a>(id: &str, name: &str, picture: Option<&Shown>, size: f32) -> Element<'a, Message> {
     let style = container::Style {
         border: Border::default().rounded(disc_radius(size)),
         ..disc_style(id)
@@ -371,7 +434,8 @@ mod tests {
             empty: None,
             ..NavVm::default()
         }));
-        let mut ui = simulator(area.view(&Pictures::default()));
+        let pictures = Pictures::default();
+        let mut ui = simulator(area.view(&pictures));
         assert!(ui.find("Work").is_ok());
         assert!(ui.find("design").is_ok());
         assert!(ui.find("general").is_err());
@@ -398,7 +462,8 @@ mod tests {
     #[test]
     fn a_room_shows_its_name_and_its_initial() {
         let area = shown(&[row("!a:example.org", "general")]);
-        let mut ui = simulator(area.view(&Pictures::default()));
+        let pictures = Pictures::default();
+        let mut ui = simulator(area.view(&pictures));
         assert!(ui.find("general").is_ok());
         assert!(ui.find("G").is_ok());
     }
@@ -572,9 +637,33 @@ mod tests {
             call: people,
             ..row("!a:example.org", "Standup")
         }]);
-        let mut ui = simulator(area.view(&Pictures::default()));
+        let pictures = Pictures::default();
+        let mut ui = simulator(area.view(&pictures));
         assert!(ui.find("Ana").is_ok());
         assert!(ui.find("Bo").is_ok());
+    }
+
+    #[test]
+    fn a_room_that_only_moves_is_not_measured_again() {
+        let general = row("!a:example.org", "General");
+        let moved = RoomRow {
+            order_key: 7,
+            ..general.clone()
+        };
+        let called = RoomRow {
+            call: Arc::from([CallPerson {
+                user: UserId::new("@ana:example.org"),
+                name: "Ana".into(),
+                avatar: None,
+            }]),
+            ..moved.clone()
+        };
+        let mut area = shown(std::slice::from_ref(&general));
+        let first = area.visible.clone();
+        area.show_rooms(&[moved], &RoomsVm::default());
+        assert_eq!(area.visible, first);
+        area.show_rooms(&[called], &RoomsVm::default());
+        assert_ne!(area.visible, first, "a call under the row did not count");
     }
 
     #[test]
@@ -583,7 +672,8 @@ mod tests {
             unread: UnreadBadge::Count(3),
             ..row("!a:example.org", "General")
         }]);
-        let mut ui = simulator(area.view(&Pictures::default()));
+        let pictures = Pictures::default();
+        let mut ui = simulator(area.view(&pictures));
         let _ = ui.click("General");
         let opened = ui.into_messages().any(
             |message| matches!(&message, Message::OpenRoom(id) if id.as_str() == "!a:example.org"),

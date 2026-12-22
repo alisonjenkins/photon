@@ -1,0 +1,457 @@
+//! Being told of a call: the notification a caller sends when they start one (MSC4075), and
+//! the declines that answer it (MSC4310), from every joined room.
+//!
+//! [`CallAlerts`] starts before the first sync and hears each room, open or not. It passes on
+//! only what is meant for this account and still in time: a notification that mentions someone
+//! else, comes from an ignored person or a muted room, or has run out, stops here.
+//!
+//! In an encrypted room the notification can arrive a moment before the key that opens it,
+//! since keys come over their own sync. A fresh event that cannot be read in a room with a
+//! call going is tried again for a few seconds, from what the client already has.
+
+use std::time::Duration;
+
+use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use matrix_sdk::Room;
+use matrix_sdk::event_handler::EventHandlerDropGuard;
+use matrix_sdk::notification_settings::RoomNotificationMode;
+use matrix_sdk::ruma::events::AnySyncTimelineEvent;
+use matrix_sdk::ruma::events::room::encrypted::OriginalSyncRoomEncryptedEvent;
+use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::ruma::{EventId, MilliSecondsSinceUnixEpoch, RoomId, UserId};
+use photon_platform::ui_wake;
+use serde_json::{Value, json};
+
+use crate::rooms::{CallMember, call_member};
+use crate::{CallIntent, SignedIn};
+
+/// The notification's type, as clients send it today and as the spec will name it.
+const NOTIFICATION_TYPES: [&str; 2] = ["org.matrix.msc4075.rtc.notification", "m.rtc.notification"];
+/// The decline's type, the one sent first.
+const DECLINE_TYPES: [&str; 2] = ["org.matrix.msc4310.rtc.decline", "m.rtc.decline"];
+
+/// A sender's clock further than this from the homeserver's is not used (MSC4075).
+const MAX_CLOCK_OFFSET_MS: u64 = 20_000;
+/// The longest a caller can ask to ring, whatever lifetime they send.
+const MAX_LIFETIME_MS: u64 = 120_000;
+/// The waits between tries to read an event whose key has not come.
+const RETRY_READ_MS: [u64; 5] = [250, 500, 1_000, 2_000, 4_000];
+
+/// Something about a call to tell the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallAlert {
+    /// Someone started a call and wants this account told.
+    Started(CallNotification),
+    /// `user_id`, who may be this account on another device, declined a notification.
+    Declined {
+        room_id: String,
+        notification_id: String,
+        user_id: String,
+    },
+}
+
+/// A call someone started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallNotification {
+    pub room_id: String,
+    pub room_name: String,
+    /// The notification's event id, which a decline answers.
+    pub notification_id: String,
+    pub caller: CallMember,
+    /// The caller asks to ring, not only to notify.
+    pub ring: bool,
+    /// The chat is between two people.
+    pub direct: bool,
+    pub intent: CallIntent,
+    /// How long from now the notification stands.
+    pub rings_for: Duration,
+}
+
+/// The [`CallAlert`]s of one session. Drop it to stop listening.
+pub struct CallAlerts {
+    alerts: UnboundedReceiver<CallAlert>,
+    _handler: EventHandlerDropGuard,
+}
+
+impl std::fmt::Debug for CallAlerts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CallAlerts").finish_non_exhaustive()
+    }
+}
+
+impl CallAlerts {
+    /// Listen to every room of `client`. Start it before the first sync.
+    #[must_use]
+    pub fn start(client: &matrix_sdk::Client) -> Self {
+        let (sender, alerts) = unbounded();
+        let handle = client.add_event_handler(move |raw: Raw<AnySyncTimelineEvent>, room: Room| {
+            let sender = sender.clone();
+            async move { heard(raw, room, sender).await }
+        });
+        Self {
+            alerts,
+            _handler: client.event_handler_drop_guard(handle),
+        }
+    }
+
+    /// The next alert, or `None` when nothing is waiting. Never blocks.
+    pub fn try_next(&mut self) -> Option<CallAlert> {
+        self.alerts.try_recv().ok()
+    }
+}
+
+/// What an event's type makes it to us.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Notification,
+    Decline,
+    /// Could be either, once it can be read.
+    Encrypted,
+}
+
+fn kind_of(event_type: &str) -> Option<Kind> {
+    if NOTIFICATION_TYPES.contains(&event_type) {
+        Some(Kind::Notification)
+    } else if DECLINE_TYPES.contains(&event_type) {
+        Some(Kind::Decline)
+    } else if event_type == "m.room.encrypted" {
+        Some(Kind::Encrypted)
+    } else {
+        None
+    }
+}
+
+fn kind_of_raw(raw: &Raw<AnySyncTimelineEvent>) -> Option<Kind> {
+    kind_of(&raw.get_field::<String>("type").ok().flatten()?)
+}
+
+async fn heard(raw: Raw<AnySyncTimelineEvent>, room: Room, sender: UnboundedSender<CallAlert>) {
+    match kind_of_raw(&raw) {
+        None => {}
+        Some(Kind::Encrypted) => {
+            if room.has_active_room_call() && is_fresh(&raw) {
+                // Not awaited: sync waits for its handlers.
+                matrix_sdk::executor::spawn(read_later(raw, room, sender));
+            }
+        }
+        Some(_) => pass_on(&raw, &room, &sender).await,
+    }
+}
+
+/// Whether the event is recent enough to still ring for.
+fn is_fresh(raw: &Raw<AnySyncTimelineEvent>) -> bool {
+    raw.get_field::<u64>("origin_server_ts")
+        .ok()
+        .flatten()
+        .is_some_and(|sent| now_ms().saturating_sub(sent) < MAX_LIFETIME_MS)
+}
+
+/// Try to read `raw` as its key arrives, and pass on what it was.
+async fn read_later(
+    raw: Raw<AnySyncTimelineEvent>,
+    room: Room,
+    sender: UnboundedSender<CallAlert>,
+) {
+    let encrypted: Raw<OriginalSyncRoomEncryptedEvent> = raw.cast_unchecked();
+    for wait in RETRY_READ_MS {
+        matrix_sdk::sleep::sleep(Duration::from_millis(wait)).await;
+        let read = room.decrypt_event(&encrypted, None).await;
+        if let Ok(event) = read
+            && matches!(
+                kind_of_raw(event.raw()),
+                Some(Kind::Notification | Kind::Decline)
+            )
+        {
+            pass_on(event.raw(), &room, &sender).await;
+            return;
+        }
+    }
+}
+
+async fn pass_on(
+    raw: &Raw<AnySyncTimelineEvent>,
+    room: &Room,
+    sender: &UnboundedSender<CallAlert>,
+) {
+    let Ok(event) = serde_json::from_str::<Value>(raw.json().get()) else {
+        return;
+    };
+    let alert = match kind_of_raw(raw) {
+        Some(Kind::Notification) => started(&event, room).await.map(CallAlert::Started),
+        Some(Kind::Decline) => declined(&event, room.room_id()),
+        Some(Kind::Encrypted) | None => None,
+    };
+    if let Some(alert) = alert
+        && sender.unbounded_send(alert).is_ok()
+    {
+        ui_wake::request();
+    }
+}
+
+async fn started(event: &Value, room: &Room) -> Option<CallNotification> {
+    let me = room.own_user_id();
+    let read = Notified::read(event, me, now_ms())?;
+    let caller = UserId::parse(&read.caller).ok()?;
+    let room_id = room.room_id();
+    if room.cached_user_defined_notification_mode() == Some(RoomNotificationMode::Mute) {
+        tracing::info!(%room_id, "a call started in a muted room; not telling");
+        return None;
+    }
+    if room.client().is_user_ignored(&caller).await {
+        tracing::info!(%room_id, "an ignored person started a call; not telling");
+        return None;
+    }
+    tracing::info!(%room_id, ring = read.ring, rings_for = ?read.rings_for, "a call started");
+    Some(CallNotification {
+        room_id: room_id.to_string(),
+        room_name: room
+            .cached_display_name()
+            .map_or_else(|| room_id.to_string(), |name| name.to_string()),
+        notification_id: read.id,
+        caller: call_member(room, &caller).await,
+        ring: read.ring,
+        // The person called may not have the chat marked as direct, so two people count too.
+        direct: room.direct_targets_length() > 0 || room.active_members_count() <= 2,
+        intent: read.intent,
+        rings_for: read.rings_for,
+    })
+}
+
+fn declined(event: &Value, room_id: &RoomId) -> Option<CallAlert> {
+    Some(CallAlert::Declined {
+        room_id: room_id.to_string(),
+        notification_id: event
+            .pointer("/content/m.relates_to/event_id")?
+            .as_str()?
+            .to_owned(),
+        user_id: event.get("sender")?.as_str()?.to_owned(),
+    })
+}
+
+/// A notification event, as far as the event alone tells.
+#[derive(Debug, PartialEq, Eq)]
+struct Notified {
+    id: String,
+    caller: String,
+    ring: bool,
+    intent: CallIntent,
+    rings_for: Duration,
+}
+
+impl Notified {
+    /// Read `event` at `now` (Unix, in ms). `None` when it is `me` who called, when it mentions
+    /// others only, or when its time ran out.
+    fn read(event: &Value, me: &UserId, now: u64) -> Option<Self> {
+        let content = event.get("content")?;
+        let caller = event.get("sender")?.as_str()?;
+        if caller == me.as_str() || !mentions(content, me) {
+            return None;
+        }
+        let sent = event.get("origin_server_ts")?.as_u64()?;
+        // Their own clock, unless it is far off the homeserver's.
+        let started = content
+            .get("sender_ts")
+            .and_then(Value::as_u64)
+            .filter(|theirs| theirs.abs_diff(sent) <= MAX_CLOCK_OFFSET_MS)
+            .unwrap_or(sent);
+        let lifetime = content
+            .get("lifetime")
+            .and_then(Value::as_u64)?
+            .min(MAX_LIFETIME_MS);
+        let left = started
+            .saturating_add(lifetime)
+            .saturating_sub(now)
+            .min(lifetime);
+        if left == 0 {
+            return None;
+        }
+        Some(Self {
+            id: event.get("event_id")?.as_str()?.to_owned(),
+            caller: caller.to_owned(),
+            ring: content.get("notification_type").and_then(Value::as_str) == Some("ring"),
+            intent: match content.get("m.call.intent").and_then(Value::as_str) {
+                Some("audio") => CallIntent::Audio,
+                Some("video") => CallIntent::Video,
+                _ => CallIntent::Unspecified,
+            },
+            rings_for: Duration::from_millis(left),
+        })
+    }
+}
+
+/// Whether `content` mentions `me`, by name or with the whole room.
+fn mentions(content: &Value, me: &UserId) -> bool {
+    let Some(mentions) = content.get("m.mentions") else {
+        return false;
+    };
+    mentions.get("room").and_then(Value::as_bool) == Some(true)
+        || mentions
+            .get("user_ids")
+            .and_then(Value::as_array)
+            .is_some_and(|users| users.iter().any(|user| user.as_str() == Some(me.as_str())))
+}
+
+fn now_ms() -> u64 {
+    MilliSecondsSinceUnixEpoch::now().get().into()
+}
+
+/// Why a call was not declined.
+#[derive(Debug, thiserror::Error)]
+pub enum DeclineCallError {
+    #[error("{id} is not a Matrix id")]
+    InvalidId { id: String },
+    #[error("{room_id} is not a room this account knows")]
+    UnknownRoom { room_id: String },
+    #[error("the homeserver did not take the decline")]
+    Request(#[source] matrix_sdk::Error),
+}
+
+/// Decline the call notification `notification_id` in `room_id`: the caller is told, and this
+/// account's other devices stop ringing.
+///
+/// # Errors
+/// [`DeclineCallError::InvalidId`] or [`DeclineCallError::UnknownRoom`] before anything is
+/// sent; [`DeclineCallError::Request`] when the homeserver refuses or cannot be reached.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "call.decline", skip_all, fields(session_id = %signed_in.session_id, room_id))]
+pub async fn decline_call(
+    signed_in: &SignedIn,
+    room_id: &str,
+    notification_id: &str,
+) -> Result<(), DeclineCallError> {
+    let id = RoomId::parse(room_id).map_err(|_| DeclineCallError::InvalidId {
+        id: room_id.to_owned(),
+    })?;
+    let event = EventId::parse(notification_id).map_err(|_| DeclineCallError::InvalidId {
+        id: notification_id.to_owned(),
+    })?;
+    let room = signed_in
+        .client
+        .get_room(&id)
+        .ok_or_else(|| DeclineCallError::UnknownRoom {
+            room_id: room_id.to_owned(),
+        })?;
+    let [event_type, ..] = DECLINE_TYPES;
+    room.send_raw(
+        event_type,
+        json!({"m.relates_to": {"rel_type": "m.reference", "event_id": event}}),
+    )
+    .await
+    .map_err(DeclineCallError::Request)?;
+    tracing::info!("call declined");
+    Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::indexing_slicing)]
+mod tests {
+    use matrix_sdk::ruma::user_id;
+
+    use super::*;
+
+    const SENT: u64 = 1_800_000_000_000;
+
+    fn event() -> Value {
+        json!({
+            "type": "org.matrix.msc4075.rtc.notification",
+            "event_id": "$ring",
+            "sender": "@ana:example.org",
+            "origin_server_ts": SENT,
+            "content": {
+                "sender_ts": SENT,
+                "lifetime": 30_000,
+                "notification_type": "ring",
+                "m.call.intent": "audio",
+                "m.mentions": {"user_ids": ["@me:example.org"]},
+            },
+        })
+    }
+
+    fn read_at(event: &Value, now: u64) -> Option<Notified> {
+        Notified::read(event, user_id!("@me:example.org"), now)
+    }
+
+    #[test]
+    fn a_ring_for_me_is_read_with_the_time_it_has_left() {
+        assert_eq!(
+            read_at(&event(), SENT + 10_000),
+            Some(Notified {
+                id: "$ring".to_owned(),
+                caller: "@ana:example.org".to_owned(),
+                ring: true,
+                intent: CallIntent::Audio,
+                rings_for: Duration::from_secs(20),
+            })
+        );
+    }
+
+    #[test]
+    fn a_ring_whose_time_ran_out_is_dropped() {
+        assert!(read_at(&event(), SENT + 29_999).is_some());
+        assert_eq!(read_at(&event(), SENT + 30_000), None);
+    }
+
+    #[test]
+    fn a_senders_clock_counts_only_near_the_homeservers() {
+        let mut near = event();
+        near["content"]["sender_ts"] = json!(SENT - 20_000);
+        assert_eq!(
+            read_at(&near, SENT).map(|read| read.rings_for),
+            Some(Duration::from_secs(10))
+        );
+        let mut far = event();
+        far["content"]["sender_ts"] = json!(SENT + 20_001);
+        assert_eq!(
+            read_at(&far, SENT).map(|read| read.rings_for),
+            Some(Duration::from_secs(30))
+        );
+    }
+
+    #[test]
+    fn no_caller_can_ring_for_longer_than_two_minutes() {
+        let mut long = event();
+        long["content"]["lifetime"] = json!(u64::MAX);
+        assert_eq!(
+            read_at(&long, SENT).map(|read| read.rings_for),
+            Some(Duration::from_mins(2))
+        );
+        // A slow clock here must not add to it either.
+        assert_eq!(
+            read_at(&event(), SENT - 60_000).map(|read| read.rings_for),
+            Some(Duration::from_secs(30))
+        );
+    }
+
+    #[test]
+    fn my_own_call_and_one_for_others_are_not_for_me() {
+        let mut mine = event();
+        mine["sender"] = json!("@me:example.org");
+        assert_eq!(read_at(&mine, SENT), None);
+        let mut others = event();
+        others["content"]["m.mentions"] = json!({"user_ids": ["@bo:example.org"], "room": false});
+        assert_eq!(read_at(&others, SENT), None);
+        let mut nobody = event();
+        nobody["content"]
+            .as_object_mut()
+            .expect("an object")
+            .remove("m.mentions");
+        assert_eq!(read_at(&nobody, SENT), None);
+    }
+
+    #[test]
+    fn a_call_for_the_whole_room_is_for_me() {
+        let mut room = event();
+        room["content"]["m.mentions"] = json!({"room": true});
+        room["content"]["notification_type"] = json!("notification");
+        room["content"]["m.call.intent"] = json!("video");
+        let read = read_at(&room, SENT).expect("for me");
+        assert!(!read.ring);
+        assert_eq!(read.intent, CallIntent::Video);
+    }
+}

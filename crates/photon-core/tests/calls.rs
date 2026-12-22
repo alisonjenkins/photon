@@ -91,6 +91,16 @@ impl CallApi for Fake {
     fn show_frames(&self, sink: &mut impl photon_api::frames::FrameSink) {
         self.core.show_frames(sink);
     }
+
+    fn show_tile_sights(
+        &self,
+        sights: &[(
+            photon_api::frames::FrameTarget,
+            photon_api::frames::TileSight,
+        )],
+    ) {
+        self.core.show_tile_sights(sights);
+    }
 }
 
 impl ShareApi for Fake {

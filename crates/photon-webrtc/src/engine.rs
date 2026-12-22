@@ -1131,9 +1131,31 @@ struct SessionState {
     /// join under a hashed identity (MSC4195) are only found through this; a `user:device`
     /// identity needs no entry.
     aliases: HashMap<String, platform::ParticipantId>,
+    /// What is needed of each camera, by member: the router wants it by identity.
+    camera_views: Vec<(platform::ParticipantId, platform::CameraView)>,
 }
 
 impl SessionState {
+    /// [`Self::camera_views`] by every identity each member may be in the room under, whether
+    /// or not they are there now.
+    fn camera_views_by_identity(&self) -> HashMap<String, platform::CameraView> {
+        let view_of = |member: &platform::ParticipantId| {
+            self.camera_views
+                .iter()
+                .find(|(who, _)| who == member)
+                .map(|(_, view)| *view)
+        };
+        self.aliases
+            .iter()
+            .filter_map(|(identity, member)| Some((identity.clone(), view_of(member)?)))
+            .chain(
+                self.camera_views
+                    .iter()
+                    .map(|(member, view)| (identity_of(member), *view)),
+            )
+            .collect()
+    }
+
     /// Fold the room events seen since the last call into `participants`.
     fn drain_events(&mut self) {
         use crate::livekit::RoomEvent;
@@ -1215,7 +1237,8 @@ pub struct LiveKitMediaSession {
     e2ee: E2eeContext,
     /// Outside `state` so reading a slot never waits on the session lock.
     video: Arc<crate::livekit::RemoteVideoRouter>,
-    /// Asks the SFU for a remote screen share only while it is watched.
+    /// Asks the SFU for a remote screen share only while it is watched, and for a remote
+    /// camera only while it is seen.
     shares: crate::livekit::room::ShareSubscriptions,
     writer: Arc<LiveKitWriter>,
 }
@@ -1421,6 +1444,7 @@ impl LiveKitMediaSession {
             published: HashMap::new(),
             connection_lost: false,
             aliases: HashMap::new(),
+            camera_views: Vec::new(),
         };
         state.drain_events();
         Self {
@@ -1635,8 +1659,10 @@ impl platform::MediaSession for LiveKitMediaSession {
             }
         }
         state.aliases = aliases;
+        let views = state.camera_views_by_identity();
         drop(state);
         self.video.set_identity_users(users);
+        self.video.set_camera_views(views);
         self.shares.sync();
     }
 
@@ -1651,6 +1677,17 @@ impl platform::MediaSession for LiveKitMediaSession {
 
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         self.video.set_share_volume(user_id, gain);
+    }
+
+    fn set_camera_views(&self, views: Vec<(platform::ParticipantId, platform::CameraView)>) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        state.camera_views = views;
+        let views = state.camera_views_by_identity();
+        drop(state);
+        self.video.set_camera_views(views);
+        self.shares.sync();
     }
 
     fn stats(&self) -> platform::TransportStats {
@@ -1678,6 +1715,7 @@ impl platform::MediaSession for LiveKitMediaSession {
             call: platform::CallStats {
                 state,
                 participants: u32::try_from(participants).unwrap_or(u32::MAX),
+                cameras_paused: u32::try_from(self.video.paused_cameras()).unwrap_or(u32::MAX),
                 ..platform::CallStats::default()
             },
             inbound,
@@ -2320,6 +2358,7 @@ mod livekit_session_tests {
                 published: HashMap::new(),
                 connection_lost: false,
                 aliases: HashMap::new(),
+                camera_views: Vec::new(),
             }),
             e2ee: E2eeContext::new(E2eeOptions::default()),
             video: Arc::clone(&video),
@@ -2421,6 +2460,7 @@ mod livekit_session_tests {
             published: HashMap::new(),
             connection_lost: false,
             aliases: HashMap::new(),
+            camera_views: Vec::new(),
         };
         tx.send(RoomEvent::ConnectionStateChanged {
             room_id: "room".to_owned(),
@@ -2450,6 +2490,7 @@ mod livekit_session_tests {
             published: HashMap::new(),
             connection_lost: false,
             aliases: HashMap::new(),
+            camera_views: Vec::new(),
         };
         tx.send(joined("alice:DEV1")).expect("receiver is open");
         tx.send(joined("bob:DEV2")).expect("receiver is open");
@@ -2502,6 +2543,7 @@ mod livekit_session_tests {
             published: HashMap::new(),
             connection_lost: false,
             aliases: HashMap::new(),
+            camera_views: Vec::new(),
         };
         (tx, state)
     }

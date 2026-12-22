@@ -68,6 +68,8 @@ js-sys = "0.3.107"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 photon-client = { path = "../photon-client" }
+# glibc's malloc controls (allocator.rs).
+libc = "0.2"
 photon-keyring = { workspace = true }
 photon-network = { workspace = true }
 # The desktop portal's file chooser for attaching a file (files.rs). async-io, not tokio: xcap

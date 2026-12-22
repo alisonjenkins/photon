@@ -12,7 +12,8 @@
 mod call_harness;
 use call_harness::Call;
 
-use photon_platform::call_media::{ParticipantId, TrackKind};
+use photon_api::frames::{FrameTarget, TileSight, VideoTrack};
+use photon_platform::call_media::{CameraView, ParticipantId, TrackKind};
 use photon_platform::fake::PlaybackChange;
 use photon_core::call::controls::CallControlRequest;
 use photon_core::call::owner::fake::FakeCallHarness;
@@ -132,5 +133,60 @@ fn a_share_volume_reaches_the_media_apart_from_the_voice() {
             .iter()
             .any(|change| matches!(change, PlaybackChange::Volume { .. })),
         "the voice volume changed too: {changes:?}"
+    );
+}
+
+/// Every answer the media was given to which cameras are needed.
+fn camera_views(harness: &FakeCallHarness) -> Vec<Vec<(ParticipantId, CameraView)>> {
+    harness
+        .playback_changes()
+        .into_iter()
+        .filter_map(|change| match change {
+            PlaybackChange::CameraViews(views) => Some(views),
+            _ => None,
+        })
+        .collect()
+}
+
+fn camera_tile(user: &str, device: &str) -> FrameTarget {
+    FrameTarget {
+        user: photon_api::UserId::new(user),
+        device: photon_api::DeviceId::new(device),
+        track: VideoTrack::Camera,
+    }
+}
+
+#[test]
+fn a_hidden_tile_pauses_its_camera_once_and_a_reconnect_keeps_it_paused() {
+    let harness = FakeCallHarness::new(vec![peer()]);
+    let call = Call::connected(&harness);
+    assert!(call.run_until(|d| !d.tiles.is_empty()));
+
+    let hidden = [(camera_tile(PEER, "PEERDEVICE"), TileSight::Hidden)];
+    let paused = vec![(peer(), CameraView::Hidden)];
+    call.shared.show_tile_sights(&hidden);
+    call.shared.show_tile_sights(&hidden);
+    assert!(call.run_until(|_| !camera_views(&harness).is_empty()));
+    assert_eq!(camera_views(&harness), std::slice::from_ref(&paused));
+
+    harness.restart_sfu_without(Vec::new());
+    assert!(
+        call.run_until(|_| camera_views(&harness).len() == 2),
+        "the new media session was not told: {:?}",
+        camera_views(&harness)
+    );
+    assert_eq!(camera_views(&harness).last(), Some(&paused));
+
+    call.shared.show_tile_sights(&[(
+        camera_tile(PEER, "PEERDEVICE"),
+        TileSight::Drawn {
+            width: 2560,
+            height: 1440,
+        },
+    )]);
+    assert!(call.run_until(|_| camera_views(&harness).len() == 3));
+    assert_eq!(
+        camera_views(&harness).last(),
+        Some(&vec![(peer(), CameraView::Full)])
     );
 }

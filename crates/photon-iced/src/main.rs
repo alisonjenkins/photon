@@ -19,6 +19,8 @@ static TELEMETRY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new
 static DIAGNOSTICS: std::sync::OnceLock<Diagnostics> = std::sync::OnceLock::new();
 
 fn main() -> ExitCode {
+    // Before any thread starts: each new one may otherwise open a heap of its own.
+    let few_arenas = photon_native::allocator::cap_arenas();
     // Kept for the whole run: dropping it flushes and stops the telemetry export.
     let logging = photon_iced::logging::start();
     // `main` runs once, so this is the only set.
@@ -31,7 +33,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    tracing::info!(backend = ?launch.backend, exit_after = ?launch.exit_after, "starting photon-iced");
+    tracing::info!(backend = ?launch.backend, exit_after = ?launch.exit_after, few_arenas, "starting photon-iced");
     match launch.backend {
         Backend::Real => real(&launch),
         Backend::InMemory => in_memory(&launch),

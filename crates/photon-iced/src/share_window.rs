@@ -48,7 +48,8 @@ pub fn view<'a>(
     };
     let zoom = stage.zoom_of(target);
     let tile = shader(ZoomableTile::new(
-        VideoTile::new(target.clone(), picture.clone(), frames.gpu().clone()),
+        VideoTile::new(target.clone(), picture.clone(), frames.gpu().clone())
+            .seen_by(frames.sights()),
         target.clone(),
         zoom,
         (picture.width, picture.height),

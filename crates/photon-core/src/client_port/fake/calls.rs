@@ -7,6 +7,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use std::collections::VecDeque;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use photon_platform::{AudioScope, BoxFuture, ShareSource};
@@ -22,7 +23,8 @@ use crate::call::indicator::ShareIndicator;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::state::{CallError, CallState, LeavingProgress, ReconnectPhase};
 use crate::call::status::CallDetail;
-use crate::client_port::CallsPort;
+use crate::client_port::{CallsPort, ClientPortError};
+use photon_client::CallAlert;
 
 /// What the core asked of the fake call, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,6 +122,9 @@ pub struct FakeCalls {
     fail_next_join: Option<CallError>,
     commands: Vec<FakeCallCommand>,
     connection: Option<UnboundedSender<ConnectionEvent>>,
+    alerts: VecDeque<CallAlert>,
+    /// The room and the notification of each call declined, oldest first.
+    declined: Vec<(String, String)>,
 }
 
 fn lock(calls: &Mutex<FakeCalls>) -> MutexGuard<'_, FakeCalls> {
@@ -138,11 +143,22 @@ impl FakePort {
         lock(&self.calls).commands.clone()
     }
 
+    /// Deliver `alert` with the next poll, as sync does when someone calls.
+    pub fn deliver_call_alert(&self, alert: CallAlert) {
+        lock(&self.calls).alerts.push_back(alert);
+    }
+
+    /// The room and the notification of each call declined, oldest first.
+    #[must_use]
+    pub fn declined_calls(&self) -> Vec<(String, String)> {
+        lock(&self.calls).declined.clone()
+    }
+
     /// The builder of fake call tasks that share this port's script and command record.
     #[must_use]
     pub fn call_builder(&self) -> FakeCallBuilder {
         FakeCallBuilder {
-            calls: Arc::clone(&self.calls),
+            port: self.clone(),
         }
     }
 
@@ -170,12 +186,26 @@ impl FakePort {
     }
 }
 
-impl CallsPort for FakePort {}
+impl CallsPort for FakePort {
+    fn poll_call_alert(&self) -> Option<CallAlert> {
+        lock(&self.calls).alerts.pop_front()
+    }
+
+    fn decline_call(
+        &self,
+        room_id: String,
+        notification_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("decline_call");
+        lock(&self.calls).declined.push((room_id, notification_id));
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
 
 /// Runs fake call tasks; see [`FakePort::call_builder`].
 #[derive(Debug, Clone)]
 pub struct FakeCallBuilder {
-    calls: Arc<Mutex<FakeCalls>>,
+    port: FakePort,
 }
 
 impl CallBuilder for FakeCallBuilder {
@@ -185,8 +215,9 @@ impl CallBuilder for FakeCallBuilder {
         requests: UnboundedReceiver<CallControlRequest>,
         status: Arc<CallShared>,
     ) -> BoxFuture<'static, ()> {
+        self.port.log_request("join_call");
         Box::pin(run_fake_call(
-            Arc::clone(&self.calls),
+            Arc::clone(&self.port.calls),
             room_id,
             requests,
             status,

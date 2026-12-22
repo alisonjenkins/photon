@@ -22,6 +22,7 @@ use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
 use photon_api::frontend::NotificationView;
 use photon_api::frontend::ProfileView;
+use photon_api::frontend::RingingView;
 use photon_api::frontend::RoomListView;
 use photon_api::frontend::ScreenShareView;
 use photon_api::frontend::SettingsView;
@@ -55,6 +56,7 @@ use crate::mentions::MentionPicker;
 use crate::panels::PanelsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
+use crate::ringing::RingingArea;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
 use crate::share::ShareArea;
@@ -98,6 +100,8 @@ pub struct IcedFrontend {
     pub(crate) pictures: Pictures,
     pub(crate) profile: ProfileArea,
     pub(crate) rail: RailArea,
+    /// The cards of the calls that ring, over everything else.
+    pub(crate) ringing: RingingArea,
     pub(crate) room_list: RoomListArea,
     /// The core's on-screen text.
     pub(crate) say: Words,
@@ -136,6 +140,7 @@ impl IcedFrontend {
             pictures: Pictures::default(),
             profile: ProfileArea::default(),
             rail: RailArea::default(),
+            ringing: RingingArea::default(),
             room_list: RoomListArea::new(S::text),
             say: S::text,
             screen_share: ShareArea::default(),
@@ -204,6 +209,10 @@ impl IcedFrontend {
                 "Camera effects",
                 <<Self as Frontend>::CameraEffects as CameraEffectsView>::SUPPORTED,
             ),
+            (
+                "Ringing",
+                <<Self as Frontend>::Ringing as RingingView>::SUPPORTED,
+            ),
         ]
         .into_iter()
         .filter(|(_, built)| !built)
@@ -264,7 +273,7 @@ impl IcedFrontend {
             // The open screen is a card; under any card the opener keeps its place, inert.
             settings: self.settings.opener(),
         });
-        cards::layer(base, card)
+        self.ringing.over(cards::layer(base, card), &self.pictures)
     }
 
     /// The side panel's page, if one is open. A lane that adds a page adds its area here.
@@ -326,6 +335,7 @@ impl IcedFrontend {
         let mut wanted = self.timeline.wanted_pictures();
         wanted.extend(self.viewer.wanted());
         wanted.extend(self.rail.wanted_pictures());
+        wanted.extend(self.ringing.wanted_pictures());
         wanted.extend(self.room_list.wanted_pictures());
         wanted.extend(
             self.call_avatars()
@@ -524,6 +534,7 @@ impl Frontend for IcedFrontend {
     type Members = MembersArea;
     type Voice = VoiceArea;
     type CameraEffects = CameraEffectsArea;
+    type Ringing = RingingArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -579,6 +590,10 @@ impl Frontend for IcedFrontend {
 
     fn camera_effects(&mut self) -> &mut Self::CameraEffects {
         &mut self.camera_effects
+    }
+
+    fn ringing(&mut self) -> &mut Self::Ringing {
+        &mut self.ringing
     }
 
     fn way_in(action: UserAction) -> WayIn {
@@ -653,6 +668,9 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::OpenSettings => control("settings.open"),
         UserAction::EditSetting => control("settings.row"),
         UserAction::JoinOrLeaveCall => control("call_bar.join_leave"),
+        // The card that shows over everything while a call rings.
+        UserAction::AnswerCall => control("ringing.join"),
+        UserAction::DeclineCall => control("ringing.decline"),
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         UserAction::ToggleCamera => control("call_bar.camera"),
         UserAction::PickDevice => control("call_bar.devices"),

@@ -213,6 +213,29 @@ pub trait VideoEncoder: Send {
         None
     }
 
+    /// Decode a JPEG on the hardware that would encode it, into pixels at
+    /// [`VideoEncoder::size`], for a caller that changes the picture before encoding it.
+    ///
+    /// `None` when there is no such hardware, as for [`VideoEncoder::encode_mjpeg`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the encoder's error if the hardware is there and failed.
+    fn decode_mjpeg(&mut self, _jpeg: &[u8]) -> Option<Result<I420Frame, CodecError>> {
+        None
+    }
+
+    /// The pixels, at [`VideoEncoder::size`], of the JPEG [`VideoEncoder::encode_mjpeg`] took
+    /// last. It is already decoded, so this costs one copy and no decode. `None` when there
+    /// is none.
+    ///
+    /// # Errors
+    ///
+    /// Returns the encoder's error if the picture is there and cannot be read.
+    fn mjpeg_picture(&mut self) -> Option<Result<I420Frame, CodecError>> {
+        None
+    }
+
     /// Ask for the next frame to be a keyframe.
     ///
     /// Called when a receiver sends an RTCP PLI/FIR. A request, not a guarantee: the
@@ -428,6 +451,27 @@ impl VideoEncoder for NegotiatedEncoder {
             self.count_keyframes(frames);
         }
         result
+    }
+
+    fn decode_mjpeg(&mut self, jpeg: &[u8]) -> Option<Result<I420Frame, CodecError>> {
+        if !crate::hardware::gpu_jpeg_decode_allowed() {
+            return None;
+        }
+        match &mut self.inner {
+            EncoderImpl::Vp8(e) => e.decode_mjpeg(jpeg),
+            #[cfg(all(target_os = "linux", feature = "vaapi"))]
+            EncoderImpl::VaapiH264(e) => e.decode_mjpeg(jpeg),
+            EncoderImpl::SoftwareH264(e) => e.decode_mjpeg(jpeg),
+        }
+    }
+
+    fn mjpeg_picture(&mut self) -> Option<Result<I420Frame, CodecError>> {
+        match &mut self.inner {
+            EncoderImpl::Vp8(e) => e.mjpeg_picture(),
+            #[cfg(all(target_os = "linux", feature = "vaapi"))]
+            EncoderImpl::VaapiH264(e) => e.mjpeg_picture(),
+            EncoderImpl::SoftwareH264(e) => e.mjpeg_picture(),
+        }
     }
 
     fn request_keyframe(&mut self) {

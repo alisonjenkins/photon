@@ -45,6 +45,11 @@ use crate::look;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::media::{FilesMsg, Pictures, Shown, Wanted};
 use crate::mentions::{disc_style, initial};
+use crate::near_rows::NearRows;
+use crate::near_rows::Row;
+use crate::near_rows::Rows;
+use crate::near_rows::Versions;
+use crate::near_rows::key;
 use crate::shell::Message;
 use crate::unsent;
 
@@ -180,12 +185,6 @@ pub const NEW_MESSAGES: &str = "New messages";
 /// enough that a page is usually in before the person scrolls to it.
 const LOAD_AHEAD: f32 = 600.0;
 
-/// The id of the "New messages" line, which [`line_spot`] looks for.
-#[must_use]
-pub const fn line_id() -> iced::widget::Id {
-    iced::widget::Id::new("timeline.new_messages")
-}
-
 /// Room left above the "New messages" line when the pill jumps to it, in pixels.
 const JUMP_MARGIN: f32 = 8.0;
 
@@ -222,21 +221,115 @@ pub struct TimelineArea {
     open_spoilers: HashSet<(Arc<str>, u32)>,
     /// The "New messages" line is scrolled out of view above, so the pill shows.
     line_above: bool,
+    /// The room's rows as lines, and the open thread's.
+    lines: Lines,
+    thread_lines: Lines,
     /// Counts the timelines shown, so each one still near its top asks for older history.
     shown: u64,
 }
 
+/// What one line of the timeline draws, by its index in the view-model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Line {
+    /// The "New messages" line.
+    New,
+    /// The divider of the day this row opens, above a fold.
+    Day(usize),
+    Row(usize),
+    Fold { fold: usize, open: bool },
+}
+
+/// The lines a list of rows is drawn as, worked out when the rows change.
+#[derive(Debug, Default)]
+struct Lines {
+    placed: Vec<(Line, Row)>,
+    /// The version of each row.
+    of_rows: Vec<u64>,
+    versions: Versions,
+}
+
+impl Lines {
+    /// Take `now` in the place of `before`, the rows last drawn.
+    fn show(&mut self, before: &Arc<[TimelineRow]>, now: &Arc<[TimelineRow]>) {
+        if !Arc::ptr_eq(before, now) {
+            self.of_rows = self
+                .versions
+                .update(before, now, |row| key(&row.id), |old, new| old == new);
+        }
+    }
+
+    /// Lay `rows` out as lines `gap` apart, with each of `folds` folded unless it is in
+    /// `open`, and the "New messages" line above the row that `starts_new`.
+    fn place(
+        &mut self,
+        rows: &[TimelineRow],
+        folds: &[NoticeFold],
+        open: &HashSet<Arc<str>>,
+        gap: u16,
+        starts_new: impl Fn(&TimelineRow) -> bool,
+    ) {
+        self.placed.clear();
+        let mut push = |line, key, version| self.placed.push((line, Row { key, version, gap }));
+        let mut at: usize = 0;
+        // The line goes above an open fold that starts there, and not again above its first row.
+        let mut line_placed = false;
+        for entry in folded(rows, |row| &row.id, folds, |first| open.contains(first)) {
+            if !line_placed && rows.get(at).is_some_and(&starts_new) {
+                line_placed = true;
+                push(Line::New, key("new messages"), 0);
+            }
+            match entry {
+                Folded::Row(row) => {
+                    let version = self.of_rows.get(at).copied().unwrap_or_default();
+                    push(Line::Row(at), key(&row.id), version);
+                    at = at.saturating_add(1);
+                }
+                Folded::Fold { fold, open } => {
+                    if let Some(day) = rows.get(at).and_then(|row| row.day.as_ref()) {
+                        push(Line::Day(at), key(("day", &fold.first)), key(day));
+                    }
+                    if let Some(index) = folds.iter().position(|other| other.first == fold.first) {
+                        push(
+                            Line::Fold { fold: index, open },
+                            key(("fold", &fold.first)),
+                            key((&fold.summary, open)),
+                        );
+                    }
+                    // An open fold's rows come next, each on its own.
+                    if !open {
+                        at = at.saturating_add(fold.len);
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl TimelineView for TimelineArea {
     fn show_timeline(&mut self, timeline: &TimelineVm) {
+        self.lines.show(&self.timeline.rows, &timeline.rows);
         self.timeline.clone_from(timeline);
         self.shown = self.shown.wrapping_add(1);
+        self.place_lines();
     }
 }
 
 impl TimelineArea {
     /// Show `thread`, the core's open thread.
     pub fn show_thread(&mut self, thread: &ThreadVm) {
+        self.thread_lines.show(&self.thread.rows, &thread.rows);
         self.thread.clone_from(thread);
+        self.thread_lines
+            .place(&self.thread.rows, &[], &self.open_folds, 6, |_| false);
+    }
+
+    /// Work out the room's lines again: its rows, its folds or the open ones changed.
+    fn place_lines(&mut self) {
+        let vm = &self.timeline;
+        self.lines
+            .place(&vm.rows, &vm.folds, &self.open_folds, 4, |row| {
+                starts_new(vm, row)
+            });
     }
 
     /// The root of the thread open in the shown room, which is where the composer sends.
@@ -317,6 +410,7 @@ impl TimelineArea {
                 if !self.open_folds.remove(&first) {
                     self.open_folds.insert(first);
                 }
+                self.place_lines();
             }
             TimelineMsg::OpenLink(href) => {
                 self.pinned = None;
@@ -456,7 +550,7 @@ impl TimelineArea {
         if let Some(line) = self.older_line() {
             lines = lines.push(line);
         }
-        lines = self.push_rows(lines, &vm.rows, &vm.folds, true, look);
+        lines = self.push_rows(lines, &vm.rows, &self.lines, true, look);
         if !vm.typing.is_empty() {
             lines = lines.push(
                 text(typing_line(&vm.typing).unwrap_or_default())
@@ -532,49 +626,72 @@ impl TimelineArea {
             lines = lines.push(text(LOADING_THREAD).boxed());
         }
         // A thread's messages are read and answered; acting on them is the room's (as in Bevy).
-        lines = self.push_rows(lines, &self.thread.rows, &[], false, look);
+        lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, false, look);
         scrollable(lines).boxed()
     }
 
-    /// Add a line for each of `rows`, with `folds` folded unless opened, and action bars
-    /// when `acts`.
+    /// Add `of_rows`, the lines of `rows`, with action bars when `acts`.
     fn push_rows<'a>(
         &'a self,
-        mut lines: iced::widget::Column<Element<'a, Message>>,
+        lines: Column<Element<'a, Message>>,
         rows: &'a [TimelineRow],
-        folds: &'a [NoticeFold],
+        of_rows: &'a Lines,
         acts: bool,
         look: Look<'a>,
-    ) -> iced::widget::Column<Element<'a, Message>> {
-        let shown = folded(rows, |row| &row.id, folds, |first| {
-            self.open_folds.contains(first)
-        });
-        for entry in shown {
-            match entry {
-                Folded::Row(message) => {
-                    if acts && self.starts_new(message) {
-                        lines = lines.push(new_messages_line());
-                    }
-                    lines = lines.push(self.row_view(message, acts, look));
-                }
-                Folded::Fold { fold, open } => {
-                    let first = rows.iter().find(|row| row.id == fold.first);
-                    if acts && first.is_some_and(|row| self.starts_new(row)) {
-                        lines = lines.push(new_messages_line());
-                    }
-                    if let Some(day) = first.and_then(|row| row.day.as_deref()) {
-                        lines = lines.push(day_divider(day));
-                    }
-                    lines = lines.push(fold_line(fold, open));
-                }
-            }
+    ) -> Column<Element<'a, Message>> {
+        if of_rows.placed.is_empty() {
+            return lines;
         }
-        lines
+        let line = |at: usize| of_rows.placed.get(at).map(|&(line, _)| line);
+        let sized = of_rows
+            .placed
+            .iter()
+            .map(|&(line, placed)| match line {
+                Line::Row(at) => rows
+                    .get(at)
+                    .map_or(placed, |row| self.with_look(placed, row, acts, look)),
+                _ => placed,
+            })
+            .collect();
+        let mark = of_rows
+            .placed
+            .iter()
+            .position(|&(line, _)| line == Line::New);
+        let build = move |at: usize| {
+            let drawn = match line(at) {
+                Some(Line::New) => Some(new_messages_line()),
+                Some(Line::Day(at)) => rows.get(at).and_then(|row| row.day.as_deref()).map(day_divider),
+                Some(Line::Row(at)) => rows.get(at).map(|row| self.row_view(row, acts, look)),
+                Some(Line::Fold { fold, open }) => {
+                    self.timeline.folds.get(fold).map(|fold| fold_line(fold, open))
+                }
+                None => None,
+            };
+            drawn.unwrap_or_else(|| iced::widget::Space::new().boxed())
+        };
+        lines.push(NearRows::new(sized, build).mark(mark).boxed())
     }
 
-    /// Whether the "New messages" line goes above `row`.
-    fn starts_new(&self, row: &TimelineRow) -> bool {
-        row.event_id.is_some() && row.event_id == self.timeline.new_messages_line
+    /// `placed`, the line of `row`, with what its height hangs on besides the row itself: its
+    /// action bar, and its picture's state.
+    fn with_look(&self, placed: Row, row: &TimelineRow, acts: bool, look: Look<'_>) -> Row {
+        let picture = match &row.attachment {
+            Some(Attachment::Image { key, .. }) => {
+                let key = MediaKey::new(Arc::clone(key));
+                match look.pictures.get(&key, PictureSize::Thumbnail) {
+                    Some(Shown::Ready { width, height, .. }) => Some((*width, *height)),
+                    Some(Shown::Failed(_)) => Some((0, 0)),
+                    Some(Shown::Loading) | None => None,
+                }
+            }
+            _ => None,
+        };
+        let bar = acts && self.bar_open(&row.id);
+        // A plain row in the room is most rows: it keeps its version as it is.
+        if acts && !bar && picture.is_none() {
+            return placed;
+        }
+        placed.with((acts, bar, picture))
     }
 
     /// One row, lit when it mentions this account.
@@ -655,6 +772,11 @@ impl TimelineArea {
     }
 }
 
+/// Whether the "New messages" line of `vm` goes above `row`.
+fn starts_new(vm: &TimelineVm, row: &TimelineRow) -> bool {
+    row.event_id.is_some() && row.event_id == vm.new_messages_line
+}
+
 /// The mark in front of a closed fold's summary.
 pub const FOLD_CLOSED: &str = "▸";
 /// The mark in front of an open fold's summary.
@@ -682,7 +804,6 @@ fn new_messages_line<'a>() -> Element<'a, Message> {
         .spacing(8)
         .align_y(iced::Alignment::Center),
     )
-    .id(line_id())
     .boxed()
 }
 
@@ -747,6 +868,8 @@ struct FindLine {
     sizes: Option<(f32, f32)>,
     /// Where the timeline's content starts.
     content_top: Option<f32>,
+    /// The part of the content in view, in content position.
+    in_view: Option<Rectangle>,
     /// The line's bounds and the part of the content in view, both in content position.
     line: Option<(Rectangle, Rectangle)>,
 }
@@ -772,8 +895,19 @@ impl Operation<Option<LineSpot>> for FindLine {
     fn container(&mut self, id: Option<&iced::widget::Id>, bounds: Rectangle, viewport: &Rectangle) {
         if id == Some(&scroll_id()) {
             self.content_top = Some(bounds.y);
-        } else if id == Some(&line_id()) {
-            self.line = Some((bounds, *viewport));
+            self.in_view = Some(*viewport);
+        }
+    }
+
+    fn custom(
+        &mut self,
+        _id: Option<&iced::widget::Id>,
+        _bounds: Rectangle,
+        state: &mut dyn std::any::Any,
+    ) {
+        // The list knows where the line is, built or not.
+        if let Some(marked) = state.downcast_ref::<Rows>().and_then(|rows| rows.marked) {
+            self.line = self.in_view.map(|in_view| (marked, in_view));
         }
     }
 
@@ -1614,7 +1748,7 @@ mod tests {
         vm.rows = Arc::from([first, second]);
         vm.new_messages_line = Some(EventId::new("$e2"));
         area.show_timeline(&vm);
-        let starts: Vec<bool> = vm.rows.iter().map(|row| area.starts_new(row)).collect();
+        let starts: Vec<bool> = vm.rows.iter().map(|row| starts_new(&vm, row)).collect();
         assert_eq!(starts, [false, true]);
         assert!(shows(&area, NEW_MESSAGES));
         vm.new_messages_line = None;
@@ -1796,12 +1930,115 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_that_loads_is_measured_again_and_an_unchanged_row_is_not() {
+        let mut pictured = row_with("", false);
+        pictured.attachment = Some(Attachment::Image {
+            name: Arc::from("cat.png"),
+            key: Arc::from("mxc://example.org/cat"),
+            width: None,
+            height: None,
+        });
+        let area = area_with(vec![pictured, row_with("", false)]);
+        let sized = |pictures: &Pictures| -> Vec<Row> {
+            let look = Look { pictures, say };
+            let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
+            placed
+                .map(|(&(_, placed), row)| area.with_look(placed, row, true, look))
+                .collect()
+        };
+        let mut loaded = Pictures::default();
+        loaded.hold_ready("mxc://example.org/cat", PictureSize::Thumbnail);
+        let (before, after) = (sized(&Pictures::default()), sized(&loaded));
+        assert_ne!(before.first(), after.first(), "the loaded picture keeps its old height");
+        assert_eq!(before.get(1), after.get(1));
+    }
+
+    /// How tall everything in `ui`'s timeline is.
+    fn content_height(ui: &mut Ui<'_>) -> f32 {
+        let mut finder = FindLine::default();
+        ui.operate(&mut operation::black_box(&mut finder));
+        finder.sizes.map_or(0.0, |(_, content)| content)
+    }
+
+    #[test]
+    fn a_picture_that_loads_out_of_view_changes_the_height_of_the_timeline() {
+        let mut area = numbered(0..100);
+        let mut vm = area.timeline.clone();
+        let mut rows = vm.rows.to_vec();
+        if let Some(first) = rows.first_mut() {
+            first.attachment = Some(Attachment::Image {
+                name: Arc::from("cat.png"),
+                key: Arc::from("mxc://example.org/cat"),
+                width: None,
+                height: None,
+            });
+        }
+        vm.rows = rows.into();
+        area.show_timeline(&vm);
+        let loading = Pictures::default();
+        let mut loaded = Pictures::default();
+        loaded.hold_ready("mxc://example.org/cat", PictureSize::Thumbnail);
+
+        let mut ui = drawn(&area, &loading, 300.0);
+        let was = content_height(&mut ui);
+        let mut ui = ui.rebuild(area.view(&loaded, say));
+        let is = content_height(&mut ui);
+        assert!((is - was).abs() > 1.0, "the picture's row keeps its old height");
+        let fresh = content_height(&mut drawn(&area, &loaded, 300.0));
+        assert!((is - fresh).abs() < 0.01, "{is} tall, yet {fresh} when first drawn");
+    }
+
+    #[test]
+    fn a_row_is_measured_again_when_it_changes_or_its_bar_opens() {
+        let mut area = numbered(0..2);
+        let pictures = Pictures::default();
+        let sized = |area: &TimelineArea, acts| -> Vec<Row> {
+            let look = Look { pictures: &pictures, say };
+            let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
+            placed
+                .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))
+                .collect()
+        };
+        let first = sized(&area, true);
+        assert_ne!(sized(&area, false).first(), first.first(), "a thread's row has no bar");
+
+        area.update(TimelineMsg::ToggleActions(Arc::from("r1")));
+        let open = sized(&area, true);
+        assert_eq!(open.first(), first.first());
+        assert_ne!(open.get(1), first.get(1), "the open bar did not count");
+        area.update(TimelineMsg::ToggleActions(Arc::from("r1")));
+
+        let mut vm = area.timeline.clone();
+        let mut rows = vm.rows.to_vec();
+        if let Some(last) = rows.last_mut() {
+            last.edited = true;
+        }
+        vm.rows = rows.into();
+        area.show_timeline(&vm);
+        let edited = sized(&area, true);
+        assert_eq!(edited.first(), first.first());
+        assert_ne!(edited.get(1), first.get(1), "the edit did not count");
+    }
+
+    #[test]
+    fn an_open_fold_that_starts_the_new_messages_has_one_line() {
+        let mut area = folded_area(false);
+        let mut vm = area.timeline.clone();
+        vm.new_messages_line = Some(EventId::new("$s0"));
+        area.show_timeline(&vm);
+        let first = vm.folds.first().map(|fold| Arc::clone(&fold.first));
+        area.update(TimelineMsg::ToggleFold(first.unwrap_or_else(|| Arc::from(""))));
+        let lines = area.lines.placed.iter();
+        assert_eq!(lines.filter(|(line, _)| *line == Line::New).count(), 1);
+    }
+
+    #[test]
     fn a_local_echo_never_starts_the_new_messages_line() {
         let mut area = opened(true, false);
         let mut vm = area.timeline.clone();
         vm.new_messages_line = None;
         area.show_timeline(&vm);
-        assert!(!area.starts_new(&row_with("", false)), "no event id, yet the line");
+        assert!(!starts_new(&vm, &row_with("", false)), "no event id, yet the line");
     }
 
     #[test]
