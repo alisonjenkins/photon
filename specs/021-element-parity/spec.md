@@ -202,10 +202,11 @@ merged in 2026. Checked against another client that has it, since Element does n
   homeserver. Any other address MUST NOT be fetched.
 - **FR-008**: Custom emoji and stickers MUST be treated as hostile input. The format is told from
   the bytes and is PNG, JPEG, WebP or GIF, never SVG. Download size, picture size, decode memory,
-  frame count, and pictures per message and per pack are all capped, well below the caps for photos.
-  Over a cap, the name shows, or the first frame as FR-010 says. AVIF joins the list, for these and for every other picture, once a
-  decoder without unsafe code or C has been reviewed and fuzzed. The caps are set in the plan, tested at their edges, and the pack and
-  message parsers are fuzzed.
+  frame count, and pictures per message and per pack are all capped, well below the caps for
+  photos. Over a cap, the name shows, or the first frame as FR-010 says. AVIF joins the list, for
+  these and for every other picture, once a decoder without unsafe code or C has been reviewed and
+  fuzzed. The caps are set in the plan, tested at their edges, and the pack and message parsers are
+  fuzzed.
 - **FR-009**: One picture MUST be fetched and decoded once however often it appears, only when it is
   near the view, into a cache with a fixed memory ceiling that counts towards Photon's memory
   target.
