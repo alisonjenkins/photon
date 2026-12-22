@@ -87,6 +87,15 @@ impl Grid {
         }
     }
 
+    /// A grid of whole numbers, one byte each, row by row.
+    pub fn from_bytes(width: usize, height: usize, bytes: &[u8]) -> Self {
+        Self {
+            width,
+            height,
+            values: bytes.iter().copied().map(f32::from).collect(),
+        }
+    }
+
     /// `source` shrunk (or grown) to `width` x `height`, each value the mean of the source
     /// pixels it covers, so that nothing aliases.
     pub fn area(source: Plane<'_>, width: usize, height: usize) -> Self {
@@ -311,6 +320,31 @@ impl Taps {
         let ratio = real(source) / real(target.max(1));
         Self::new(target, source, |centre| centre * ratio)
     }
+
+    /// What target pixel `at` reads: two source pixels, and how far it is from the first.
+    pub fn at(&self, at: usize) -> (usize, usize, f32) {
+        self.0.get(at).copied().unwrap_or((0, 0, 0.0))
+    }
+
+    /// The values target pixels `at` read from a source row.
+    pub fn read<'r, T: Copy + Default>(
+        &'r self,
+        at: Range<usize>,
+        row: &'r [T],
+    ) -> impl Iterator<Item = f32> + 'r
+    where
+        f32: From<T>,
+    {
+        let read = |x: usize| f32::from(row.get(x).copied().unwrap_or_default());
+        let taps = self.0.get(at).unwrap_or_default();
+        taps.iter()
+            .map(move |&(left, right, t)| lerp(read(left), read(right), t))
+    }
+
+    /// What each target pixel reads, in turn.
+    pub fn iter(&self) -> impl Iterator<Item = (usize, usize, f32)> {
+        self.0.iter().copied()
+    }
 }
 
 /// Reads a source at a target's size, a row at a time, from the top down.
@@ -345,14 +379,8 @@ impl Stretched {
             return;
         }
         self.of = Some(y);
-        let read = |x: usize| f32::from(row.get(x).copied().unwrap_or_default());
         self.values.clear();
-        self.values.extend(
-            across
-                .0
-                .iter()
-                .map(|&(left, right, t)| lerp(read(left), read(right), t)),
-        );
+        self.values.extend(across.read(0..across.0.len(), row));
     }
 }
 
@@ -377,7 +405,7 @@ impl Resampler {
     where
         f32: From<T>,
     {
-        let (top, bottom, down) = self.down.0.get(y).copied().unwrap_or((0, 0, 0.0));
+        let (top, bottom, down) = self.down.at(y);
         // Going down the target, the bottom row becomes the top one.
         if self.top.of != Some(top) && self.bottom.of == Some(top) {
             std::mem::swap(&mut self.top, &mut self.bottom);
