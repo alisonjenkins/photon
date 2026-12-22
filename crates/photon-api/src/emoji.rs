@@ -111,7 +111,51 @@ pub struct EmojiVm {
     pub runs: Arc<[EmojiRun]>,
 }
 
-/// The emoji picker's data.
+/// The most emoji a typed `:name` offers at once.
+pub const SUGGESTED_EMOJI: usize = 8;
+
+/// One emoji a typed `:name` offers, and the name it matched under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmojiSuggestion {
+    pub glyph: &'static str,
+    /// The name between the colons of `:arrow_up:`.
+    pub shortcode: String,
+}
+
+/// What the `:name` over bytes `start..end` of a message offers, best first, at most
+/// [`SUGGESTED_EMOJI`] and never none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmojiSuggestions {
+    pub start: usize,
+    pub end: usize,
+    /// A space already follows the name.
+    pub spaced: bool,
+    pub results: Arc<[EmojiSuggestion]>,
+}
+
+impl EmojiSuggestions {
+    /// What picking result `index` puts in: the emoji, and a space unless one follows.
+    #[must_use]
+    pub fn pick(&self, index: usize) -> Option<EmojiPick> {
+        let picked = self.results.get(index)?;
+        let space = if self.spaced { "" } else { " " };
+        Some(EmojiPick {
+            start: self.start,
+            end: self.end,
+            text: format!("{}{space}", picked.glyph),
+        })
+    }
+}
+
+/// An emoji for a typed name: put `text` over bytes `start..end` of the message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmojiPick {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+}
+
+/// The emoji picker's data, and emoji typed by name.
 pub trait EmojiApi: Sized {
     /// What `query` finds, by name or shortcode, best first, as one [`EmojiSection::Matches`]
     /// run. With a blank query: the recent emoji, then every emoji by category.
@@ -120,6 +164,14 @@ pub trait EmojiApi: Sized {
     /// `glyph` was reacted with from the picker: it comes first among the recent emoji, which
     /// the core keeps between launches. Not an emoji: nothing changes.
     fn emoji_used(&self, glyph: &str);
+
+    /// The `:` just typed before byte `caret` of `text` may close a name, as in `:arrow_up:`:
+    /// the emoji to put over it, if so.
+    fn finish_emoji(&self, text: &str, caret: usize) -> Option<EmojiPick>;
+
+    /// The emoji to offer while a `:name` is typed with the caret at byte `caret` of `text`.
+    /// Never at the same place as an `@` of the mention list.
+    fn suggest_emoji(&self, text: &str, caret: usize) -> Option<EmojiSuggestions>;
 }
 
 #[cfg(test)]
