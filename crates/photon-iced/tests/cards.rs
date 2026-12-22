@@ -59,3 +59,25 @@ fn dismissing_with_no_card_open_does_nothing() {
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert!(shows(&shell, "Settings"));
 }
+
+#[test]
+fn the_settings_button_shares_the_top_line_so_no_row_comes_and_goes() {
+    // Under a card the window behind is inert; the button stays in the line over everything
+    // rather than in a row of its own that the card took away and moved everything with.
+    let mut shell = shell(support::client());
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    let mut ui = iced_test::simulator(shell.view());
+    let button = ui.find("Settings").map(|found| found.bounds()).ok();
+    let who = ui
+        .find("Signed in as @alice:example.org")
+        .map(|found| found.bounds())
+        .ok();
+    assert!(
+        button.zip(who).is_some_and(|(button, who)| {
+            let middle = button.center_y();
+            who.y <= middle && middle <= who.y + who.height
+        }),
+        "the Settings button is not on the signed-in line: {button:?} vs {who:?}"
+    );
+}

@@ -124,7 +124,7 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
             .boxed()
         }
     };
-    column![areas.banner, areas.sign_in, body, areas.settings]
+    column![areas.banner, top_line(areas.sign_in, areas.settings), body]
         .spacing(GAP)
         .boxed()
 }
@@ -153,8 +153,20 @@ fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a
             .height(Fill)
             .boxed()
     };
-    column![banner, sign_in, body, settings]
+    column![banner, top_line(sign_in, settings), body]
         .spacing(GAP)
+        .boxed()
+}
+
+/// The line over everything: who is signed in (or the sign-in form) and, at its right end,
+/// the Settings button, so it takes no row of its own.
+fn top_line<'a>(
+    sign_in: Element<'a, Message>,
+    settings: Element<'a, Message>,
+) -> Element<'a, Message> {
+    row![container(sign_in).width(Fill), settings]
+        .spacing(GAP)
+        .align_y(iced::Center)
         .boxed()
 }
 

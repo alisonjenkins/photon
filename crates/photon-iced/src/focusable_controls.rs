@@ -40,7 +40,11 @@ pub fn focusable_toggler<'a, Message: Clone + 'a>(
         clippy::disallowed_methods,
         reason = "a raw iced toggler, built inside its focus wrapper"
     )]
-    let control = toggler(is_on).label(label.into()).on_toggle(on_toggle);
+    let control = toggler(is_on)
+        .label(label.into())
+        .size(18)
+        .text_size(crate::look::size::BODY)
+        .on_toggle(on_toggle);
     ring(control, flipped)
 }
 
@@ -57,6 +61,9 @@ pub fn focusable_radio<'a, Message: Clone + 'a, V: Copy + Eq + 'a>(
         clippy::disallowed_methods,
         reason = "a raw iced radio, built inside its focus wrapper"
     )]
-    let control = radio(label, value, selected, |_| chosen.clone());
+    let control = radio(label, value, selected, |_| chosen.clone())
+        .size(14)
+        .spacing(6)
+        .text_size(crate::look::size::BODY);
     ring(control, chosen)
 }

@@ -7,13 +7,18 @@ use iced::Widget as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use iced::widget::{Column, Row as WidgetRow, column, scrollable, text, text_input};
-use iced::{Element, Fill};
+use iced::widget::{
+    Column, Row as WidgetRow, Space, column, container, row, scrollable, text, text_input,
+};
+use iced::{Center, Element, Fill};
 use photon_api::frontend::SettingsView;
 use photon_api::settings::{Control, Edit, Page, Row, SettingsVm};
 
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::{focusable_radio, focusable_toggler};
+use crate::icons;
+use crate::icons::Icon;
+use crate::look;
 use crate::shell::Message;
 
 /// What the settings screen reacts to.
@@ -142,43 +147,99 @@ impl SettingsArea {
         self.open
     }
 
+    /// The button that opens the screen: a gear and its name. It always holds its place, so
+    /// nothing moves when a card opens over the window.
+    #[must_use]
+    pub fn opener(&self) -> Element<'_, Message> {
+        focusable_button(
+            row![
+                icons::icon(Icon::Settings, 15.0, look::TEXT_2),
+                text("Settings").size(look::size::SMALL).color(look::TEXT_2),
+            ]
+            .spacing(6)
+            .align_y(Center),
+            settings(SettingsMsg::Toggle),
+        )
+        .padding([4, 8])
+        .style(look::ghost)
+        .boxed()
+    }
+
+    /// The screen: the opener while closed; open, a card with the pages listed down the left
+    /// and the chosen page's rows beside them, each row its words on the left and its control
+    /// on the right.
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         if !self.open {
-            return focusable_button(
-                text("Settings").size(crate::look::size::SMALL),
+            return self.opener();
+        }
+        let shown = self.shown_page();
+        let shown_id = shown.map(|page| page.info.id);
+        let nav = self.pages.iter().fold(
+            Column::new().spacing(2).width(NAV_WIDTH),
+            |nav, page| {
+                let id = page.info.id;
+                nav.push(
+                    focusable_button(
+                        text(page.info.title).size(look::size::BODY),
+                        settings(SettingsMsg::Page(id)),
+                    )
+                    .width(Fill)
+                    .padding([6, 10])
+                    .style(if shown_id == Some(id) {
+                        look::selected_row
+                    } else {
+                        look::plain_row
+                    })
+                    .boxed(),
+                )
+            },
+        );
+        let header = row![
+            text("Settings")
+                .size(look::size::TITLE)
+                .color(look::TEXT),
+            Space::new().width(Fill),
+            focusable_button(
+                text("Close settings").size(look::size::SMALL),
                 settings(SettingsMsg::Toggle),
             )
             .padding([4, 10])
-            .style(crate::look::secondary)
-            .boxed();
-        }
-        let shown = self.shown_page();
-        let tabs = self
-            .pages
-            .iter()
-            .fold(WidgetRow::new().spacing(8), |tabs, page| {
-                tabs.push(focusable_radio(
-                    page.info.title,
-                    page.info.id,
-                    shown.map(|page| page.info.id),
-                    |id| settings(SettingsMsg::Page(id)),
-                ))
-            });
-        let mut screen = column![
-            focusable_button(text("Close settings"), settings(SettingsMsg::Toggle)),
-            tabs,
+            .style(look::ghost),
         ]
-        .spacing(8);
+        .align_y(Center);
+        let mut rows = Column::new().spacing(0).width(Fill);
         if let Some(failure) = &self.failure {
-            screen = screen.push(text(failure.as_str()).boxed());
+            rows = rows.push(
+                text(failure.as_str())
+                    .size(look::size::SMALL)
+                    .color(look::DANGER)
+                    .boxed(),
+            );
         }
         if let Some(page) = shown {
-            for line in &page.rows {
-                screen = screen.push(self.row(page.info.id, line));
+            for (index, line) in page.rows.iter().enumerate() {
+                if index > 0 {
+                    rows = rows.push(rule());
+                }
+                rows = rows.push(self.row(page.info.id, line));
             }
         }
-        scrollable(screen).boxed()
+        // The close button comes first in the tree, so Tab reaches it before the pages.
+        column![
+            header,
+            row![
+                nav,
+                container(Space::new().width(1).height(Fill)).style(look::hairline),
+                scrollable(container(rows).padding([0, 16])).height(Fill),
+            ]
+            .spacing(12)
+            .height(Fill),
+        ]
+        .spacing(12)
+        .width(CARD_WIDTH)
+        .height(CARD_HEIGHT)
+        .boxed()
     }
 
     fn row<'a>(&'a self, page: &'static str, line: &'a Row) -> Element<'a, Message> {
@@ -190,17 +251,28 @@ impl SettingsArea {
                 edit,
             })
         };
-        let mut main = WidgetRow::new().spacing(8);
+        let mut words = Column::new()
+            .spacing(2)
+            .width(Fill)
+            .push(text(line.label.as_str()).size(look::size::BODY).color(look::TEXT).boxed());
+        if let Some(hint) = &line.hint {
+            words = words.push(
+                text(hint.as_str())
+                    .size(look::size::SMALL)
+                    .color(look::TEXT_3)
+                    .boxed(),
+            );
+        }
+        let mut controls = WidgetRow::new().spacing(8).align_y(Center);
         match &line.control {
             Control::Toggle(on) => {
-                main = main.push(focusable_toggler(line.label.as_str(), *on, move |on| {
+                controls = controls.push(focusable_toggler("", *on, move |on| {
                     edit(Edit::Toggle(on))
                 }));
             }
             Control::Choice { options, selected } => {
-                main = main.push(text(line.label.as_str()).boxed());
                 for (index, option) in options.iter().enumerate() {
-                    main = main.push(focusable_radio(
+                    controls = controls.push(focusable_radio(
                         option.as_str(),
                         index,
                         Some(*selected),
@@ -214,7 +286,7 @@ impl SettingsArea {
                     .get(&(page, id))
                     .cloned()
                     .unwrap_or_else(|| value.to_string());
-                main = main.push(text(line.label.as_str()).boxed()).push(
+                controls = controls.push(
                     text_input("", shown)
                         .on_input(move |text| {
                             settings(SettingsMsg::Draft {
@@ -225,29 +297,56 @@ impl SettingsArea {
                         })
                         .on_submit(settings(SettingsMsg::Submit { page, row: id }))
                         .width(120)
+                        .style(look::field)
                         .boxed(),
                 );
             }
             Control::Value(value) => {
-                main = main
-                    .push(text(line.label.as_str()).boxed())
-                    .push(text(value.as_str()).boxed());
+                controls = controls.push(
+                    text(value.as_str())
+                        .size(look::size::BODY)
+                        .color(look::TEXT_2)
+                        .boxed(),
+                );
             }
-            Control::None => main = main.push(text(line.label.as_str()).boxed()),
+            Control::None => {}
         }
         for action in &line.actions {
-            main = main.push(
-                focusable_button(text(action.label.as_str()), edit(Edit::Action(action.id)))
-                    .boxed(),
+            controls = controls.push(
+                focusable_button(
+                    text(action.label.as_str()).size(look::size::SMALL),
+                    edit(Edit::Action(action.id)),
+                )
+                .padding([4, 10])
+                .boxed(),
             );
         }
-        let mut lines = Column::new().push(main.width(Fill).boxed());
-        if let Some(hint) = &line.hint {
-            lines = lines.push(text(hint.as_str()).size(12).boxed());
+        // A choice's options are too wide to sit beside its words: they go under them.
+        if matches!(line.control, Control::Choice { .. }) {
+            return column![words, controls.spacing(14)]
+                .spacing(8)
+                .padding([10, 0])
+                .boxed();
         }
-        lines.boxed()
+        row![words, controls]
+            .spacing(16)
+            .padding([10, 0])
+            .align_y(Center)
+            .boxed()
     }
 }
+
+/// A hairline between two rows.
+fn rule<'a>() -> Element<'a, Message> {
+    container(Space::new().width(Fill).height(1))
+        .style(look::hairline)
+        .boxed()
+}
+
+/// The open screen's card and its page list.
+const CARD_WIDTH: f32 = 820.0;
+const CARD_HEIGHT: f32 = 540.0;
+const NAV_WIDTH: f32 = 190.0;
 
 const fn settings(message: SettingsMsg) -> Message {
     Message::Settings(message)

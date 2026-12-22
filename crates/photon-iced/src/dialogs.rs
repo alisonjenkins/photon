@@ -163,10 +163,10 @@ impl DialogsArea {
     }
 }
 
-/// A quiet row under the room list that opens a dialog: a `+` and its `label`.
+/// A quiet row under the room list that opens a dialog: a plus sign and its `label`.
 fn opener(label: &'static str, message: DialogMsg) -> Element<'static, Message> {
     let line = iced::widget::row![
-        text("+").size(crate::look::size::TITLE).color(crate::look::TEXT_3),
+        crate::icons::icon(crate::icons::Icon::Plus, 14.0, crate::look::TEXT_3),
         text(label).size(crate::look::size::BODY),
     ]
     .spacing(10)
