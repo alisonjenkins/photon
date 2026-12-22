@@ -116,13 +116,27 @@ stop_app() {
 }
 
 # Whether the app is in a call, judged by whether it records from a microphone: a call keeps
-# its microphone stream open, muted or not, and nothing else in the app opens one. Without
-# pactl (pipewire-pulse) this cannot tell, and says no.
+# its microphone stream open, muted or not, and nothing else in the app opens one. A stream
+# opened through PipeWire's ALSA plugin, as the app's is, names the process only on its client,
+# so the stream is matched by its client's id as well as by its own process id. Without pactl
+# (pipewire-pulse) this cannot tell, and says no; a pactl that fails counts as a call, so an
+# unanswered question never drops one.
 in_call() {
     [[ "$wait_for_call" == 1 && -n "$app_pid" ]] || return 1
     command -v pactl >/dev/null || return 1
-    pactl list source-outputs 2>/dev/null |
-        grep -qF "application.process.id = \"$app_pid\""
+    local clients streams
+    if ! clients="$(LC_ALL=C pactl list clients 2>/dev/null)" ||
+        ! streams="$(LC_ALL=C pactl list source-outputs 2>/dev/null)"; then
+        say "event=call_check_failed assumed=in-call"
+        return 0
+    fi
+    awk -v pid_line="application.process.id = \"$app_pid\"" '
+        /^Client #/ { client = substr($2, 2) }
+        /^Source Output #/ { client = "" }
+        index($0, pid_line) { if (client == "") found = 1; else ours[client] = 1 }
+        $1 == "Client:" && ($2 in ours) { found = 1 }
+        END { exit !found }
+    ' <<<"$clients"$'\n'"$streams"
 }
 
 report() {

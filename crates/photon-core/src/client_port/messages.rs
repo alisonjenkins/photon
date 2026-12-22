@@ -92,6 +92,37 @@ pub trait MessagesPort {
         })
     }
 
+    /// Send the message queued as `transaction_id` in the open room `room_id`, or in a thread of
+    /// it, again after its send failed. Its new state arrives through [`Self::poll_timeline`],
+    /// or [`Self::poll_thread`](super::ThreadsPort::poll_thread) in a thread.
+    fn retry_send(
+        &self,
+        room_id: String,
+        transaction_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, transaction_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Sending a message again",
+            })
+        })
+    }
+
+    /// Drop the message queued as `transaction_id` in the open room `room_id`, or in a thread of
+    /// it, so it is never sent. Its item goes the way [`Self::retry_send`]'s state comes.
+    fn delete_unsent(
+        &self,
+        room_id: String,
+        transaction_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, transaction_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Deleting an unsent message",
+            })
+        })
+    }
+
     /// Delete the message `event_id` in the open room `room_id`. The deleted placeholder
     /// arrives through [`Self::poll_timeline`].
     fn delete_message(
@@ -171,6 +202,22 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         bytes: Vec<u8>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).send_file(room_id, thread_root, filename, bytes)
+    }
+
+    fn retry_send(
+        &self,
+        room_id: String,
+        transaction_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).retry_send(room_id, transaction_id)
+    }
+
+    fn delete_unsent(
+        &self,
+        room_id: String,
+        transaction_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).delete_unsent(room_id, transaction_id)
     }
 
     fn delete_message(

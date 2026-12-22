@@ -115,6 +115,7 @@ mod shortcuts;
 mod side;
 mod sign_out;
 mod switcher;
+mod unsent;
 mod visibility;
 mod voice;
 mod watch;
@@ -1292,6 +1293,10 @@ impl<C: PhotonCore> Shell<C> {
                 return self.copy_permalink(&room, &event);
             }
             Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
+            Some(TimelineRequest::RetrySend { message }) => return self.retry_send(&message),
+            Some(TimelineRequest::DeleteUnsent { message }) => {
+                return self.delete_unsent(&message);
+            }
             Some(TimelineRequest::LoadOlder) => return self.load_older(),
             Some(TimelineRequest::PlaceLine) => return self.place_line(),
             Some(TimelineRequest::JumpToLine) => return receipts::jump_to_line(),

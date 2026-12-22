@@ -96,6 +96,7 @@ check: check-release-static check-no-platform-cfg check-crate-boundaries check-v
 # Tests for the helper scripts in scripts/ (no cargo, a few seconds)
 test-scripts:
     ./scripts/tests/build-slot-test.sh
+    ./scripts/tests/measure-call-load-test.sh
     ./scripts/tests/measure-footprint-test.sh
     ./scripts/tests/dev-hot-follow-test.sh
 
@@ -333,6 +334,10 @@ audio-dumps:
     if [ "$found" = 0 ]; then
         echo "No dumps in /tmp. Set PHOTON_AUDIO_DUMP=1 or touch /tmp/PHOTON_AUDIO_DUMP, then make a call." >&2
     fi
+
+# What the iced window costs in a made-up call, per thread (default: 2 and 6 cameras)
+measure-call-load *cameras:
+    ./scripts/measure-call-load.sh {{cameras}}
 
 # Sample a running process's RSS, PSS, threads and CPU ticks as CSV every 10 s (spec 016 R11)
 measure-footprint pid secs:
