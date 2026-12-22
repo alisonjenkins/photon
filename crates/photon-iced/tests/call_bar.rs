@@ -356,7 +356,7 @@ fn turning_obs_off_in_settings_takes_the_button_away() {
 }
 
 #[test]
-fn an_open_menu_floats_over_the_stage_and_moves_nothing_under_it() {
+fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
     use iced::widget::{column, container, text};
     use iced::{Fill, Size, Widget as _};
     use iced_test::simulator::Simulator;
@@ -381,16 +381,26 @@ fn an_open_menu_floats_over_the_stage_and_moves_nothing_under_it() {
             call_bar::view(&call, None, None, Some(&camera), menu),
         ]
         .boxed();
-        let over = call_bar::with_menu_over(stage, None, Some(&camera), menu);
-        let mut ui = Simulator::with_size(iced::Settings::default(), Size::new(1000.0, 700.0), over);
+        let mut ui =
+            Simulator::with_size(iced::Settings::default(), Size::new(1000.0, 700.0), stage);
         let tile = ui.find("a tile").map(|found| found.bounds()).ok();
         let caption = ui.find("Mic").map(|found| found.bounds()).ok();
-        (tile, caption, ui.find("Strong blur").is_ok())
+        let caret = ui
+            .find(iced_test::selector::id(BACKGROUND_MENU))
+            .map(|found| found.bounds())
+            .ok();
+        let blur = ui.find("Strong blur").map(|found| found.bounds()).ok();
+        (tile, caption, caret, blur)
     };
-    let (tile, caption, shown) = place(None);
-    assert!(tile.is_some() && caption.is_some() && !shown);
-    let (open_tile, open_caption, open_shown) = place(Some(BarMenu::Background));
-    assert!(open_shown, "the background menu is not drawn");
+    let (tile, caption, _, shut) = place(None);
+    assert!(tile.is_some() && caption.is_some() && shut.is_none());
+    let (open_tile, open_caption, caret, blur) = place(Some(BarMenu::Background));
     assert_eq!(open_tile, tile, "the menu moved the tile");
     assert_eq!(open_caption, caption, "the menu moved the bar");
+    // The menu opens right above the ▾ that opened it, not somewhere else on the stage.
+    assert!(
+        caret.zip(blur).is_some_and(|(caret, blur)| blur.y < caret.y
+            && (caret.x - blur.x).abs() < 260.0),
+        "the menu is not right above its caret: {blur:?} vs {caret:?}"
+    );
 }

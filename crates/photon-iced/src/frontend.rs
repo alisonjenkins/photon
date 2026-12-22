@@ -250,12 +250,7 @@ impl IcedFrontend {
                     ),
                 ]
                 .spacing(8);
-                call_bar::with_menu_over(
-                    stage.boxed(),
-                    self.voice.shown(),
-                    self.camera_effects.shown(),
-                    self.call.bar_menu(),
-                )
+                stage.boxed()
             }),
             placed: self
                 .panels

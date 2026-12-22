@@ -2,7 +2,7 @@
 
 use iced::Element;
 use iced::Widget as _;
-use iced::widget::{Column, Space, column, container, opaque, row, stack, text, tooltip};
+use iced::widget::{Column, column, container, popover, row, text, tooltip};
 use iced::{Center, Fill};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
@@ -39,6 +39,8 @@ pub enum CallBarMsg {
     Background(BackgroundPick),
     /// Open `BarMenu`, or close it when it is the one open.
     Menu(BarMenu),
+    /// Close the open menu: a click outside it, or on the ▾ that opened it.
+    CloseMenu,
 }
 
 /// A menu that opens above the bar.
@@ -198,14 +200,11 @@ fn menu_card<'a>(title: &'a str, items: Vec<(String, CallBarMsg, bool)>) -> Elem
             )
         },
     );
-    container(
-        container(rows)
-            .width(220)
-            .padding(8)
-            .style(look::raised),
-    )
-    .center_x(Fill)
-    .boxed()
+    container(rows)
+        .width(220)
+        .padding(8)
+        .style(look::raised)
+        .boxed()
 }
 
 /// The background menu's buttons for `effects`, as label and pick, the chosen one ticked.
@@ -284,17 +283,18 @@ pub fn view<'a>(
     {
         bar = bar.push(container(quiet(obs_line(endpoint))).center_x(Fill).boxed());
     }
+    let open_card = |which: BarMenu| open_card(which, menu, voice, camera);
     let mut controls = row![with_menu(
         mic(call),
         voice.map(|_| (BarMenu::Microphone, MICROPHONE_MENU)),
-        menu,
+        open_card(BarMenu::Microphone),
     )]
     .spacing(6)
     .align_y(Center);
     controls = controls.push(with_menu(
         camera_control(call),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
-        menu,
+        open_card(BarMenu::Background),
     ));
     // One share at a time: each share button steps aside while the other is in use.
     if !stream {
@@ -360,29 +360,18 @@ pub fn view<'a>(
     .boxed()
 }
 
-/// `stage`, which ends with the bar, with the open `menu` floating over its foot just above
-/// the bar, so the tiles keep their place when it opens.
-#[must_use]
-pub fn with_menu_over<'a>(
-    stage: Element<'a, Message>,
+/// The card of the `which` menu while it is the `open` one.
+fn open_card<'a>(
+    which: BarMenu,
+    open: Option<BarMenu>,
     voice: Option<&VoiceVm>,
     camera: Option<&CameraEffectVm>,
-    menu: Option<BarMenu>,
-) -> Element<'a, Message> {
-    let card = match menu {
-        Some(BarMenu::Microphone) => voice.map(profiles),
-        Some(BarMenu::Background) => camera.map(backgrounds),
-        None => None,
-    };
-    let Some(card) = card else {
-        return stage;
-    };
-    let layer = column![
-        Space::new().height(Fill),
-        opaque(card),
-        Space::new().height(BAR_HEIGHT + MENU_GAP),
-    ];
-    stack![stage, layer].boxed()
+) -> Option<Element<'a, Message>> {
+    match (open == Some(which), which) {
+        (true, BarMenu::Microphone) => voice.map(profiles),
+        (true, BarMenu::Background) => camera.map(backgrounds),
+        (false, _) => None,
+    }
 }
 
 /// A quiet line of words over the bar.
@@ -429,27 +418,36 @@ fn hint<'a>(control: Element<'a, Message>, words: &'a str) -> Element<'a, Messag
     .boxed()
 }
 
-/// `control` with the ▾ that opens its menu beside it, when it has one.
+/// `control` with the ▾ that opens its menu beside it, when it has one; `card` is that
+/// menu while it is open, floating right above the ▾ so the pointer barely moves. A click
+/// outside it, or on the ▾ again, closes it.
 fn with_menu<'a>(
     control: Element<'a, Message>,
     menu: Option<(BarMenu, &'static str)>,
-    open: Option<BarMenu>,
+    card: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let Some((menu, id)) = menu else {
         return control;
     };
+    let open = card.is_some();
     let caret = focusable_button(
         icons::icon(Icon::ChevronUp, 14.0, look::TEXT_2),
-        Message::CallBar(CallBarMsg::Menu(menu)),
+        // The click that lands on the ▾ of an open menu also counts as outside it, so both
+        // close: a toggle here would open it again.
+        Message::CallBar(if open {
+            CallBarMsg::CloseMenu
+        } else {
+            CallBarMsg::Menu(menu)
+        }),
     )
     .padding([20, 4])
-    .style(if open == Some(menu) {
-        look::selected_row
-    } else {
-        look::ghost
-    });
+    .style(if open { look::selected_row } else { look::ghost });
     // The id lets a test find the ▾, which has no words.
-    row![control, container(caret).id(id)]
+    let caret = popover(container(caret).id(id), card)
+        .position(iced::widget::popover::Position::Top)
+        .gap(MENU_GAP)
+        .on_close(Message::CallBar(CallBarMsg::CloseMenu));
+    row![control, caret]
         .spacing(1)
         .align_y(Center)
         .boxed()
@@ -457,10 +455,10 @@ fn with_menu<'a>(
 
 /// How wide each control is, so the bar reads as one even row.
 const CONTROL_WIDTH: f32 = 84.0;
-/// The bar's card: its controls' height and its padding, fixed so a menu can float above it.
+/// The bar's card: its controls' height and its padding, so it keeps one height.
 const BAR_HEIGHT: f32 = 76.0;
 const BAR_PADDING: [f32; 2] = [6.0, 8.0];
-/// The room between an open menu and the bar.
+/// The room between an open menu and its ▾.
 const MENU_GAP: f32 = 6.0;
 /// An icon's size in the bar.
 const ICON_SIZE: f32 = 22.0;
