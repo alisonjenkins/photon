@@ -11,6 +11,7 @@ pub mod camera_effects;
 pub mod drafts;
 pub mod encryption;
 pub mod events;
+pub mod leave;
 pub mod media;
 pub mod mentions;
 pub mod navigation;

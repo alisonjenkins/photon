@@ -60,6 +60,7 @@ impl Iced {
         );
         let port = FakePort::new(client);
         let (core, signed_out) = Core::new(port.clone());
+        core.set_presence_refresh(std::time::Duration::ZERO);
         core.calls()
             .wire(Arc::new(port.call_builder()), support::call_spawn());
         Self {
@@ -111,7 +112,12 @@ impl Iced {
             .block_on(self.core.sign_in_password(signed_out, request))
             .map_err(|failed| failed.failure.to_string())?;
         self.shell = Some(Shell::without_session(Arc::clone(&self.core)));
-        self.send(Message::SignInFinished(Handoff::new(Ok(session))))
+        // What signing in starts is run too, so the room list is there to act on.
+        support::send(
+            self.shell()?,
+            Message::SignInFinished(Handoff::new(Ok(session))),
+        );
+        Ok(())
     }
 
     /// Sign in and have someone call in [`ROOM`].
@@ -170,8 +176,15 @@ impl GuiHarness for Iced {
     }
 
     fn prepare(&mut self, action: UserAction) -> Result<(), String> {
-        if action == UserAction::OpenRoom {
-            return self.signed_in_shell();
+        if matches!(action, UserAction::OpenRoom | UserAction::LeaveRoom) {
+            self.signed_in_shell()?;
+            if action == UserAction::LeaveRoom {
+                let shell = self.shell()?;
+                support::send(shell, Message::CoreChanged);
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::send(shell, Message::OpenMembers);
+            }
+            return Ok(());
         }
         if matches!(action, UserAction::AnswerCall | UserAction::DeclineCall) {
             return self.called();
@@ -196,6 +209,12 @@ impl GuiHarness for Iced {
                 self.click("Sign in with SSO")?;
             }
             UserAction::OpenRoom => self.send(Message::OpenRoom(RoomId::new(ROOM)))?,
+            // The card's Leave waits on a check, so what each click starts is run.
+            UserAction::LeaveRoom => {
+                let shell = self.shell()?;
+                support::click(shell, "Leave room");
+                support::click(shell, "Leave");
+            }
             // The join is asked of the port by the task the click starts, so that runs too.
             UserAction::AnswerCall => support::click(self.shell()?, "Join"),
             UserAction::DeclineCall => self.click("Decline")?,
@@ -272,18 +291,17 @@ impl GuiHarness for Iced {
 fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
     let coverage = actions_contract(Iced::new).unwrap_or_else(|failures| panic!("{failures}"));
     let covered: Vec<_> = coverage.covered().map(UserAction::name).collect();
-    assert_eq!(
-        covered,
-        [
-            "SignInPassword",
-            "SignInSso",
-            "OpenRoom",
-            "RetrySend",
-            "DeleteUnsent",
-            "AnswerCall",
-            "DeclineCall",
-        ]
-    );
+    let expected = [
+        "SignInPassword",
+        "SignInSso",
+        "OpenRoom",
+        "LeaveRoom",
+        "RetrySend",
+        "DeleteUnsent",
+        "AnswerCall",
+        "DeclineCall",
+    ];
+    assert_eq!(covered, expected);
     for (action, why) in coverage.declined() {
         assert!(
             !why.is_empty(),

@@ -60,6 +60,7 @@ pub enum Operation {
     SetPresence,
     Presence,
     RoomName,
+    LeaveRoom,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -165,6 +166,22 @@ struct State {
     busy_presence: bool,
     /// Others' presence, by user id; offline when not set.
     seen_presence: HashMap<String, crate::SeenPresence>,
+}
+
+impl State {
+    /// Take `room_id` off the list with its timeline, as a left room goes.
+    fn drop_room(&mut self, room_id: &str) -> Result<(), FakeError> {
+        let before = self.rooms.len();
+        self.rooms.retain(|room| room.room_id != room_id);
+        if self.rooms.len() == before {
+            return Err(FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            });
+        }
+        self.timelines.remove(room_id);
+        self.history.remove(room_id);
+        Ok(())
+    }
 }
 
 /// What one [`FakeClient::paginate_back`] revealed.
@@ -1177,16 +1194,19 @@ impl FakeClient {
         let mut state = self.state();
         Self::check(&mut state, Operation::DeclineInvite)?;
         Self::signed_in(&state, Operation::DeclineInvite)?;
-        let before = state.rooms.len();
-        state.rooms.retain(|room| room.room_id != room_id);
-        if state.rooms.len() == before {
-            return Err(FakeError::UnknownRoom {
-                room_id: room_id.to_owned(),
-            });
-        }
-        state.timelines.remove(room_id);
-        state.history.remove(room_id);
-        Ok(())
+        state.drop_room(room_id)
+    }
+
+    /// Leave the joined room `room_id`: it leaves the list.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added, or was left before.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn leave_room(&self, room_id: &str) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::LeaveRoom)?;
+        Self::signed_in(&state, Operation::LeaveRoom)?;
+        state.drop_room(room_id)
     }
 
     /// Open a direct message with `user_id` and return its room id: the room already started

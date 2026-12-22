@@ -69,6 +69,8 @@ user_actions! {
     ToggleRoomList,
     /// Create a room.
     CreateRoom,
+    /// Leave a room, after the card asks.
+    LeaveRoom,
     /// Start a direct chat.
     StartDm,
     /// Accept an invitation.

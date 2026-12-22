@@ -379,6 +379,28 @@ impl RoomsShared {
         });
     }
 
+    /// The account left `room`: it goes from the list now, not when a later sync says so, and
+    /// it is not the open room any more.
+    pub fn left(&self, room: &RoomId) {
+        // The row stays in `rooms`, marked, because the port's next diffs count on its place.
+        self.edit_rooms(|rooms| {
+            rooms
+                .iter_mut()
+                .find(|summary| summary.room_id == room.as_str())
+                .is_some_and(|summary| {
+                    summary.membership = PortMembership::Left;
+                    true
+                })
+        });
+        let mut state = self.lock();
+        if navigation::open_room(&state.vm.open) == Some(room) {
+            // A request to open it may still run; its answer is stale now.
+            state.open_seq = state.open_seq.saturating_add(1);
+            state.vm.open = RoomOpenState::Idle;
+            self.vm.publish(state.vm.clone());
+        }
+    }
+
     pub fn forget_dialog_results(&self) {
         self.edit_vm(|vm| {
             vm.create = Activity::default();
@@ -394,6 +416,7 @@ impl RoomsShared {
 fn rows_of(rooms: &[RoomSummary]) -> Vec<RoomRow> {
     rooms
         .iter()
+        .filter(|summary| summary.membership != PortMembership::Left)
         .enumerate()
         .map(|(index, summary)| row_of(index, summary))
         .collect()

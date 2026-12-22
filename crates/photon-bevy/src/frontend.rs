@@ -350,6 +350,7 @@ impl Frontend for BevyFrontend {
             | UserAction::CopyCode
             | UserAction::DeclineCall
             | UserAction::DeleteUnsent
+            | UserAction::LeaveRoom
             | UserAction::RetrySend
             | UserAction::RevealSpoiler => WayIn::declined::<VrOnly>(),
             UserAction::Reply => control("timeline.reply"),

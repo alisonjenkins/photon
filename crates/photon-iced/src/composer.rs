@@ -181,6 +181,15 @@ impl ComposerArea {
         self.load(&draft.text, draft.text.len());
     }
 
+    /// Show no draft: no room is open. The draft shown before stays with the core.
+    pub fn close(&mut self) {
+        self.draft = None;
+        self.notice = None;
+        self.reply = None;
+        self.editing = None;
+        self.load("", 0);
+    }
+
     /// The draft the editor shows.
     #[must_use]
     pub const fn draft(&self) -> Option<&DraftId> {

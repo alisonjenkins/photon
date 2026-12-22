@@ -211,6 +211,18 @@ impl MembersShared {
         self.state().refresh_every = Some(every);
     }
 
+    /// Close the open list if it is `room`'s.
+    pub fn close_room(&self, room: &RoomId) {
+        let open = self
+            .state()
+            .open
+            .as_ref()
+            .is_some_and(|list| list.room == *room);
+        if open {
+            self.close();
+        }
+    }
+
     /// Close the open list; answers still on their way for it are dropped.
     pub fn close(&self) {
         let mut state = self.state();
