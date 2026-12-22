@@ -43,6 +43,7 @@ mod public_rooms;
 pub mod recovery;
 mod room_info;
 mod rooms;
+mod search;
 mod send_queue;
 mod session;
 mod session_watch;
@@ -101,6 +102,12 @@ pub use rooms::{
     ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,
     map_sync_state,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use search::{
+    ClearIndexError, IndexState, SearchMessagesError, clear_index, index_history, index_state,
+    search_messages,
+};
+pub use search::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope, SearchWords};
 pub use send_queue::SendQueueWatch;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
@@ -230,10 +237,14 @@ pub(crate) async fn build_client_with_passphrase(
         .with_encryption_settings(encryption_settings())
         .with_threading_support(threading_support());
     #[cfg(not(target_arch = "wasm32"))]
-    let builder = builder.sqlite_store_with_config_and_cache_path(
-        store_config(store, passphrase),
-        None::<&std::path::Path>,
-    );
+    let builder = builder
+        .sqlite_store_with_config_and_cache_path(
+            store_config(store, passphrase),
+            None::<&std::path::Path>,
+        )
+        .search_index_store(search::index_store(store, passphrase))
+        // What `index_history` reads older messages with; nothing is read without it.
+        .with_enable_automatic_back_pagination(true);
     #[cfg(target_arch = "wasm32")]
     let builder = builder.indexeddb_store(store, passphrase);
     builder.build().await.map_err(|source| ClientError::Build {

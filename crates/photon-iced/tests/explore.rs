@@ -66,7 +66,7 @@ fn a_room_is_searched_for_viewed_and_joined() {
         open.map(photon_api::RoomId::as_str),
         Some("!gardens:example.org")
     );
-    assert!(!shows(&shell, "Search"), "the public rooms stayed open");
+    assert!(!shows(&shell, "View"), "the public rooms stayed open");
 }
 
 #[test]

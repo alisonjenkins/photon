@@ -115,7 +115,7 @@ impl<C: PhotonCore> Shell<C> {
         })
     }
 
-    /// Open the open room's panel in place of the member list, and run the read that fills it.
+    /// Open the open room's panel in place of the page there is, and run the read that fills it.
     pub(super) fn open_room_info(&mut self) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {
             tracing::debug!("room panel ignored: nobody is signed in");
@@ -125,6 +125,8 @@ impl<C: PhotonCore> Shell<C> {
             tracing::debug!("room panel ignored: no room is open");
             return Task::none();
         };
+        // One page shows at a time.
+        self.core.close_search();
         let read = self.core.open_room_info(session, room);
         self.core.close_members();
         self.refresh();

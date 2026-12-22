@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn every_default_label_is_pinned() {
         use Shortcut as S;
-        let expected: [(Shortcut, &str, &str); 24] = [
+        let expected: [(Shortcut, &str, &str); 25] = [
             (S::QuickSwitcher, "Ctrl+K", "\u{2318}K"),
             (S::PreviousRoom, "Alt+\u{2191}", "\u{2325}\u{2191}"),
             (S::NextRoom, "Alt+\u{2193}", "\u{2325}\u{2193}"),
@@ -338,6 +338,7 @@ mod tests {
                 "Ctrl+Alt+Shift+D",
                 "\u{2325}\u{21e7}\u{2318}D",
             ),
+            (S::SearchMessages, "Ctrl+F", "\u{2318}F"),
         ];
         let pc = Keymap::with_style(ModifierStyle::Pc);
         let mac = Keymap::with_style(ModifierStyle::Mac);

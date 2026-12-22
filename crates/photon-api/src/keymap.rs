@@ -274,10 +274,11 @@ pub enum Action {
     Recovery,
     SignOut,
     SaveDiagnostics,
+    SearchMessages,
 }
 
 impl Action {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::QuickSwitcher,
         Self::PreviousRoom,
         Self::NextRoom,
@@ -302,6 +303,7 @@ impl Action {
         Self::Recovery,
         Self::SignOut,
         Self::SaveDiagnostics,
+        Self::SearchMessages,
     ];
 }
 

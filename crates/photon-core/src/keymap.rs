@@ -189,6 +189,8 @@ pub const fn default_chord(action: Action) -> KeyChord {
         Action::Recovery => KeyChord::ctrl_shift(Key::R).with_alt(),
         Action::SignOut => KeyChord::ctrl_shift(Key::O).with_alt(),
         Action::SaveDiagnostics => KeyChord::ctrl_shift(Key::D).with_alt(),
+        // Slack, Discord and Element.
+        Action::SearchMessages => KeyChord::ctrl(Key::F),
     }
 }
 
@@ -220,6 +222,7 @@ pub const fn description(action: Action) -> &'static str {
         Action::Recovery => "Recovery key",
         Action::SignOut => "Sign out",
         Action::SaveDiagnostics => "Save diagnostics",
+        Action::SearchMessages => "Search messages",
     }
 }
 
@@ -236,7 +239,7 @@ pub const fn group(action: Action) -> ActionGroup {
         | Action::OpenSettings
         | Action::StartChat
         | Action::CreateRoom => ActionGroup::Navigation,
-        Action::Upload => ActionGroup::Messages,
+        Action::SearchMessages | Action::Upload => ActionGroup::Messages,
         Action::ToggleMicrophone
         | Action::ToggleCamera
         | Action::ToggleScreenShare

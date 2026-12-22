@@ -65,6 +65,7 @@ use crate::rail::RailArea;
 use crate::ringing::RingingArea;
 use crate::room_info::RoomInfoArea;
 use crate::room_list::RoomListArea;
+use crate::search::SearchArea;
 use crate::settings::SettingsArea;
 use crate::share::ShareArea;
 use crate::shell::Message;
@@ -121,6 +122,7 @@ pub struct IcedFrontend {
     pub(crate) say: Words,
     /// The user's own share and its prompt; other people's shares come from the call.
     pub(crate) screen_share: ShareArea,
+    pub(crate) search: SearchArea,
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
@@ -164,6 +166,7 @@ impl IcedFrontend {
             room_list: RoomListArea::new(S::text),
             say: S::text,
             screen_share: ShareArea::default(),
+            search: SearchArea::default(),
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
@@ -307,8 +310,9 @@ impl IcedFrontend {
 
     /// The side panel's page, if one is open. A lane that adds a page adds its area here.
     fn side_page(&self) -> Option<Element<'_, Message>> {
-        self.members
+        self.search
             .view()
+            .or_else(|| self.members.view())
             .or_else(|| self.room_info.view(&self.pictures))
     }
 
@@ -739,6 +743,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The button after the last row of an older part of the room, and the pill over it.
         UserAction::LoadNewer => control("timeline.load_newer"),
         UserAction::ShowLatest => control("timeline.latest"),
+        // Its shortcut, or the Search button above the timeline.
+        UserAction::SearchMessages => WayIn::Shortcut(KeyAction::SearchMessages),
         // Copy link in the message's action bar.
         UserAction::CopyPermalink => control("timeline.copy_link"),
         // Save in the action bar of a message with a picture or file.
