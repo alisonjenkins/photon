@@ -18,7 +18,7 @@ use photon_media::camera::{
     camera_candidates, camera_devices_from_sources, camera_error_from_pipewire,
     resolve_camera_node,
 };
-use photon_media::device_enumeration::{CpalAudioDevices, audio_devices_from_names};
+use photon_media::device_enumeration::{CpalAudioDevices, Described, audio_devices};
 use photon_media::device_holders::DeviceHolder;
 use photon_media::pipewire_nodes::{PipewireError, PipewireVideoSource};
 use photon_platform::{AudioDevices, CameraBackend, CameraError};
@@ -48,36 +48,42 @@ const fn fields(device: &MediaDevice) -> (&str, &str, MediaDeviceKind) {
 }
 
 #[test]
-fn named_microphone_maps_to_an_audio_input_with_its_index_as_id() {
-    let devices =
-        audio_devices_from_names(MediaDeviceKind::AudioInput, &[Some("USB Mic".to_owned())]);
+fn a_microphone_is_listed_under_its_label_with_the_hosts_name_in_its_id() {
+    let devices = audio_devices(
+        MediaDeviceKind::AudioInput,
+        &[Described {
+            id: Some("alsa:hw:CARD=2,DEV=0".to_owned()),
+            label: Some("USB Mic".to_owned()),
+        }],
+    );
     assert_eq!(devices.len(), 1);
     assert_eq!(
         fields(&devices[0]),
-        ("audio-input-0", "USB Mic", MediaDeviceKind::AudioInput)
+        (
+            "audio-input|alsa:hw:CARD=2,DEV=0|USB Mic",
+            "USB Mic",
+            MediaDeviceKind::AudioInput
+        )
     );
 }
 
 #[test]
-fn unnamed_speaker_is_listed_under_a_label_built_from_its_position() {
-    let devices = audio_devices_from_names(
-        MediaDeviceKind::AudioOutput,
-        &[None, Some("HDMI".to_owned())],
-    );
-    assert_eq!(devices.len(), 2);
+fn an_unnamed_speaker_is_listed_under_a_label_built_from_its_position() {
+    let devices = audio_devices(MediaDeviceKind::AudioOutput, &[Described::default()]);
+    assert_eq!(devices.len(), 1);
     assert_eq!(
         fields(&devices[0]),
-        ("audio-output-0", "Speaker 0", MediaDeviceKind::AudioOutput)
-    );
-    assert_eq!(
-        fields(&devices[1]),
-        ("audio-output-1", "HDMI", MediaDeviceKind::AudioOutput)
+        (
+            "audio-output-0|Speaker 0",
+            "Speaker 0",
+            MediaDeviceKind::AudioOutput
+        )
     );
 }
 
 #[test]
 fn no_audio_devices_is_an_empty_list() {
-    assert!(audio_devices_from_names(MediaDeviceKind::AudioInput, &[]).is_empty());
+    assert!(audio_devices(MediaDeviceKind::AudioInput, &[]).is_empty());
 }
 
 #[test]
