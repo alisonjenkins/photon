@@ -71,6 +71,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::SignOut => Ok("sign_out"),
         UserAction::LeaveRoom => Ok("leave_room"),
         UserAction::OpenRoom => Ok("open_room"),
+        UserAction::AnswerCall => Ok("join_call"),
+        UserAction::DeclineCall => Ok("decline_call"),
         UserAction::RetrySend => Ok("retry_send"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
         UserAction::CancelSignIn
@@ -303,7 +305,9 @@ mod tests {
                 UserAction::OpenRoom,
                 UserAction::LeaveRoom,
                 UserAction::RetrySend,
-                UserAction::DeleteUnsent
+                UserAction::DeleteUnsent,
+                UserAction::AnswerCall,
+                UserAction::DeclineCall
             ]
         );
         assert!(

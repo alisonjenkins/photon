@@ -19,4 +19,25 @@ impl CallsPort for RealPort {
         photon_client::CallAccount::from_client(&client, call_keys)
             .map_err(|_| ClientPortError::NotSignedIn)
     }
+
+    fn poll_call_alert(&self) -> Option<photon_client::CallAlert> {
+        self.inner.live().as_mut()?.call_alerts.try_next()
+    }
+
+    fn decline_call(
+        &self,
+        room_id: String,
+        notification_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let signed_in = signed_in.ok_or(ClientPortError::NotSignedIn)?;
+            photon_client::decline_call(&signed_in, &room_id, &notification_id)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Declining a call",
+                    source: cause(&error),
+                })
+        })
+    }
 }

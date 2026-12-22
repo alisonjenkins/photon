@@ -10,9 +10,12 @@
 mod support;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use photon_client::fake::FakeClient;
-use photon_client::{Membership, RoomSummary, UnreadCounts};
+use photon_client::{
+    CallAlert, CallIntent, CallMember, CallNotification, Membership, RoomSummary, UnreadCounts,
+};
 use photon_api::actions::{UserAction, WayIn};
 use photon_api::contract::actions::{Drive, GuiHarness, actions_contract};
 use photon_api::session::SessionApi;
@@ -58,6 +61,8 @@ impl Iced {
         let port = FakePort::new(client);
         let (core, signed_out) = Core::new(port.clone());
         core.set_presence_refresh(std::time::Duration::ZERO);
+        core.calls()
+            .wire(Arc::new(port.call_builder()), support::call_spawn());
         Self {
             port,
             core: Arc::new(core),
@@ -115,6 +120,27 @@ impl Iced {
         Ok(())
     }
 
+    /// Sign in and have someone call in [`ROOM`].
+    fn called(&mut self) -> Result<(), String> {
+        self.signed_in_shell()?;
+        self.port
+            .deliver_call_alert(CallAlert::Started(CallNotification {
+                room_id: ROOM.to_owned(),
+                room_name: "General".to_owned(),
+                notification_id: "$ring".to_owned(),
+                caller: CallMember {
+                    user_id: "@bob:example.org".to_owned(),
+                    display_name: None,
+                    avatar: None,
+                },
+                ring: true,
+                direct: true,
+                intent: CallIntent::Audio,
+                rings_for: Duration::from_mins(10),
+            }));
+        self.send(Message::CoreChanged)
+    }
+
     /// Sign in with the room open and one message in it that the homeserver refused.
     fn show_an_unsent_message(&mut self) -> Result<(), String> {
         self.signed_in_shell()?;
@@ -160,6 +186,9 @@ impl GuiHarness for Iced {
             }
             return Ok(());
         }
+        if matches!(action, UserAction::AnswerCall | UserAction::DeclineCall) {
+            return self.called();
+        }
         if matches!(action, UserAction::RetrySend | UserAction::DeleteUnsent) {
             return self.show_an_unsent_message();
         }
@@ -186,6 +215,9 @@ impl GuiHarness for Iced {
                 support::click(shell, "Leave room");
                 support::click(shell, "Leave");
             }
+            // The join is asked of the port by the task the click starts, so that runs too.
+            UserAction::AnswerCall => support::click(self.shell()?, "Join"),
+            UserAction::DeclineCall => self.click("Decline")?,
             UserAction::RetrySend => self.click(photon_iced::unsent::RETRY)?,
             UserAction::DeleteUnsent => self.click(photon_iced::unsent::DELETE)?,
             // Named one by one: a new action does not build here until the harness drives it.
@@ -264,6 +296,8 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "LeaveRoom",
         "RetrySend",
         "DeleteUnsent",
+        "AnswerCall",
+        "DeclineCall",
     ];
     assert_eq!(covered, expected);
     for (action, why) in coverage.declined() {

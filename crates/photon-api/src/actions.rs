@@ -115,6 +115,10 @@ user_actions! {
     // Calls and sharing.
     /// Join the open room's call, go back to it, or leave it.
     JoinOrLeaveCall,
+    /// Join the call that rings.
+    AnswerCall,
+    /// Decline the call that rings.
+    DeclineCall,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
     /// Turn the camera on or off.

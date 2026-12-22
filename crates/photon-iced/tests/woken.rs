@@ -15,6 +15,7 @@ use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::call::tiles::TileTrack;
 use photon_core::{Core, FakePort};
 use photon_iced::shell::{Message, Shell};
+use photon_iced::visibility::HIDDEN_AFTER;
 use photon_platform::call_media::TrackKind;
 use photon_platform::ui_wake::{self, Waiting};
 use photon_types::{VideoFrame, VideoPicture};
@@ -119,4 +120,16 @@ fn a_new_picture_is_shown_without_looking_for_other_changes() {
     let _ = shell.update(Message::Woken);
     assert_eq!(width(&mut shell), Some(4));
     assert!(core.encryption().version() > settled, "the change was lost");
+
+    // Nothing here draws the pictures, as in a hidden window. Pictures alone find that out,
+    // and the camera rests.
+    let settled = core.encryption().version();
+    client.change_encryption_status(status());
+    std::thread::sleep(HIDDEN_AFTER);
+    wait_for_quiet();
+    assert!(camera.slot.is_watched(), "hidden before its time");
+    camera.slot.put(picture(5));
+    let _ = shell.update(Message::Woken);
+    assert_eq!(core.encryption().version(), settled, "not a pictures-only wake");
+    assert!(!camera.slot.is_watched(), "the unseen camera still comes");
 }

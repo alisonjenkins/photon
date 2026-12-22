@@ -46,6 +46,7 @@ pub mod room_label;
 pub mod room_panel;
 pub mod room_step;
 pub mod room_switcher;
+mod ringing;
 mod rooms;
 pub mod runtime;
 pub mod saved_file;
@@ -54,6 +55,7 @@ pub mod session_meta;
 pub mod settings;
 pub mod sign_out;
 pub mod sounds;
+pub mod speakers;
 pub mod store_lock;
 pub mod strings;
 pub mod sync;
@@ -104,6 +106,7 @@ pub fn request_ui_wake() {
 pub struct Core<P> {
     port: P,
     settings: Arc<SettingsService>,
+    speakers: Arc<speakers::Speakers>,
     session: Arc<SessionShared>,
     calls: Arc<CallShared>,
     watch: watch_calm::WatchShared,
@@ -112,6 +115,7 @@ pub struct Core<P> {
     timeline: Arc<timeline::TimelineShared>,
     thread: Arc<thread::ThreadShared>,
     media: media::MediaShared,
+    ringing: Arc<ringing::RingingShared>,
     rooms: Arc<RoomsShared>,
     sync: Arc<sync::SyncShared>,
     drafts: DraftStore,
@@ -161,9 +165,14 @@ impl<P> Core<P> {
         ));
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
+        let speakers = Arc::new(speakers::Speakers::new(
+            Arc::clone(&calls_page),
+            Arc::clone(&calls),
+        ));
         let core = Self {
             port,
             settings,
+            speakers,
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
                 Arc::clone(&account),
@@ -180,6 +189,7 @@ impl<P> Core<P> {
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
             media: media::MediaShared::default(),
+            ringing: Arc::new(ringing::RingingShared::new(Arc::clone(&events))),
             rooms: Arc::new(RoomsShared::new()),
             sync: Arc::new(sync::SyncShared::new()),
             drafts: DraftStore::default(),
@@ -222,6 +232,7 @@ impl<P> Core<P> {
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));
+        self.speakers.apply_kept();
         self.camera_page.use_settings(Arc::clone(&settings));
         self.keymap.use_settings(Arc::clone(&settings));
         self.voice_page.use_settings(Arc::clone(&settings));
@@ -246,11 +257,12 @@ impl<P> Core<P> {
         self
     }
 
-    /// The core timing the sounds' repeat gap and the waits between restarts of a failed sync
-    /// by `clock`, in place of the platform's.
+    /// The core timing the sounds' repeat gap, ringing calls and the waits between restarts of a
+    /// failed sync by `clock`, in place of the platform's.
     #[must_use]
     pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {
         self.sync.use_clock(Arc::clone(&clock));
+        self.ringing.use_clock(Arc::clone(&clock));
         self.events.use_clock(clock);
         self
     }
@@ -260,6 +272,12 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn calls(&self) -> &Arc<CallShared> {
         &self.calls
+    }
+
+    /// The speaker choice. A frontend hands it the platform's output, or none is offered.
+    #[must_use]
+    pub const fn speakers(&self) -> &Arc<speakers::Speakers> {
+        &self.speakers
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the

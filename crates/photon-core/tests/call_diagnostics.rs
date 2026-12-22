@@ -17,7 +17,7 @@ use photon_platform::codec::CodecImpl;
 use photon_core::call::diagnostics::{DiagnosticsReporter, format_line};
 
 const GOLDEN_LINE: &str = "call final=false state=connected participants=2 own_key_index=1 \
-    key_rotations=3 keys_sent=4 keys_received=5 reconnects=6 \
+    key_rotations=3 keys_sent=4 keys_received=5 reconnects=6 cameras_paused=7 \
     | video_out track=camera frames_captured=100 frames_encoded=90 frames_dropped_pacer=2 \
     keyframes_encoded=1 keyframe_requests_received=1 keyframe_requests_answered=1 \
     bitrate_target_kbps=1200 bitrate_actual_kbps=1100 encrypt_failures=0 write_failures=0 \
@@ -60,6 +60,7 @@ fn golden_stats() -> TransportStats {
             keys_sent: 4,
             keys_received: 5,
             reconnects: 6,
+            cameras_paused: 7,
         },
         outbound_video: vec![OutboundVideoStats {
             frames_captured: 100,
@@ -151,7 +152,7 @@ fn an_empty_snapshot_still_has_the_call_section() {
     assert_eq!(
         line,
         "call final=false state=connecting participants=0 own_key_index=0 key_rotations=0 \
-         keys_sent=0 keys_received=0 reconnects=0"
+         keys_sent=0 keys_received=0 reconnects=0 cameras_paused=0"
     );
 }
 

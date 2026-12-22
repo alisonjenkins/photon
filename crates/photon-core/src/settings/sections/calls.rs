@@ -8,13 +8,14 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_api::Observable;
-use photon_api::calls::{CallPrefs, CallStatus, CallVm, SpeakingLook};
+use photon_api::calls::{CallDevice, CallPrefs, CallStatus, CallVm, SpeakingLook};
 use photon_api::events::Surface;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use serde::{Deserialize, Serialize};
 
 use crate::request_ui_wake;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
+use crate::speakers::SpeakerChoice;
 
 /// The page's place in the list.
 pub const PAGE: PageInfo = PageInfo {
@@ -25,6 +26,8 @@ pub const PAGE: PageInfo = PageInfo {
 
 /// The row and button that open the device picker.
 pub const DEVICES: &str = "devices";
+/// The row that picks the speaker; [`crate::speakers::Speakers`] applies it.
+pub const SPEAKER: &str = "speaker";
 const SPEAKING: &str = "speaking";
 const GPU_JPEG: &str = "gpu_jpeg";
 
@@ -88,6 +91,36 @@ impl Setting for VideoPrefs {
     const KEY: &'static str = "video_prefs";
 }
 
+/// The picked speaker; empty for the system default. Its name is kept so that it can be
+/// shown while the speaker is unplugged.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptSpeaker {
+    id: String,
+    label: String,
+}
+
+impl Setting for KeptSpeaker {
+    const KEY: &'static str = "speaker";
+}
+
+/// The speaker row, or nothing where there is no choice to offer.
+fn speaker_row(speakers: &SpeakerChoice) -> Option<Row> {
+    if speakers.listed.is_empty() {
+        return None;
+    }
+    let selected = speakers.chosen.as_ref().and_then(|chosen| {
+        let at = speakers.listed.iter().position(|listed| listed.id == *chosen)?;
+        at.checked_add(1)
+    });
+    let options = std::iter::once("System default")
+        .chain(speakers.listed.iter().map(|speaker| &*speaker.label));
+    Some(
+        Row::choice(SPEAKER, "Speaker", options, selected.unwrap_or_default())
+            .hint("Calls and sounds play through it."),
+    )
+}
+
 /// The switch for GPU JPEG decoding. Offered only where there is a GPU path to switch.
 fn gpu_jpeg_row(on: bool) -> Row {
     Row::toggle(GPU_JPEG, "Decode camera video on the GPU", on).hint(
@@ -97,9 +130,9 @@ fn gpu_jpeg_row(on: bool) -> Row {
     )
 }
 
-/// The rows for `prefs`, offering the device picker while a call is `held`.
+/// The rows for `prefs` and `speakers`, offering the device picker while a call is `held`.
 #[must_use]
-pub fn rows(prefs: CallPrefs, held: bool) -> Vec<Row> {
+pub fn rows(prefs: CallPrefs, held: bool, speakers: &SpeakerChoice) -> Vec<Row> {
     let selected = SpeakingLook::ALL
         .iter()
         .position(|candidate| *candidate == prefs.speaking)
@@ -122,6 +155,7 @@ pub fn rows(prefs: CallPrefs, held: bool) -> Vec<Row> {
         .hint("How a call tile shows that its person is talking."),
         devices,
     ];
+    rows.extend(speaker_row(speakers));
     if cfg!(target_os = "linux") {
         rows.push(gpu_jpeg_row(prefs.gpu_jpeg_decode));
     }
@@ -142,6 +176,8 @@ pub struct CallsPage {
     /// racing cannot leave the older one on screen.
     held: Mutex<bool>,
     prefs: Observable<CallPrefs>,
+    /// What the speaker row shows.
+    speakers: Mutex<SpeakerChoice>,
 }
 
 impl CallsPage {
@@ -153,6 +189,7 @@ impl CallsPage {
             prefs: Observable::new(prefs_in(&settings), request_ui_wake),
             settings: Mutex::new(settings),
             held: Mutex::new(false),
+            speakers: Mutex::default(),
         };
         page.show(false);
         page
@@ -171,6 +208,43 @@ impl CallsPage {
     #[must_use]
     pub const fn prefs(&self) -> &Observable<CallPrefs> {
         &self.prefs
+    }
+
+    /// What the speaker row shows.
+    pub(crate) fn speakers(&self) -> SpeakerChoice {
+        let speakers = self.speakers.lock().unwrap_or_else(PoisonError::into_inner);
+        speakers.clone()
+    }
+
+    /// Show these speakers in the speaker row.
+    pub(crate) fn show_speakers(&self, speakers: SpeakerChoice) {
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        *self.speakers.lock().unwrap_or_else(PoisonError::into_inner) = speakers;
+        self.show(*held);
+        drop(held);
+    }
+
+    /// The speaker picked in this run or an earlier one; `None` is the system default.
+    pub(crate) fn kept_speaker(&self) -> Option<CallDevice> {
+        let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
+        let kept = settings.value::<KeptSpeaker>()?;
+        (!kept.id.is_empty()).then(|| CallDevice {
+            id: kept.id.into(),
+            label: kept.label.into(),
+        })
+    }
+
+    /// Keep `speaker` as the one picked.
+    ///
+    /// # Errors
+    /// [`SettingsError`] when its file could not be written; the choice holds for this run.
+    pub(crate) fn keep_speaker(&self, speaker: Option<&CallDevice>) -> Result<(), SettingsError> {
+        let settings = Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner));
+        let kept = speaker.map_or_else(KeptSpeaker::default, |speaker| KeptSpeaker {
+            id: speaker.id.to_string(),
+            label: speaker.label.to_string(),
+        });
+        settings.set(&kept).map(|_| ())
     }
 
     /// The call changed; the device button follows whether one is held.
@@ -226,7 +300,7 @@ impl CallsPage {
         let prefs = prefs_in(&settings);
         settings.show(Page {
             info: PAGE,
-            rows: rows(prefs, held),
+            rows: rows(prefs, held, &self.speakers()),
         });
         if *self.prefs.snapshot() != prefs {
             self.prefs.publish(prefs);
@@ -237,6 +311,7 @@ impl CallsPage {
 /// Keep the page's choices in `settings`, read from where it keeps its files.
 fn keep(settings: &SettingsService) {
     settings.keep::<CallLook>();
+    settings.keep::<KeptSpeaker>();
     settings.keep::<VideoPrefs>();
 }
 
@@ -250,14 +325,14 @@ fn prefs_in(settings: &SettingsService) -> CallPrefs {
     }
 }
 
-fn unknown_row(row: &str) -> SettingsEditError {
+pub(crate) fn unknown_row(row: &str) -> SettingsEditError {
     SettingsEditError::UnknownRow {
         page: PAGE.id.to_owned(),
         row: row.to_owned(),
     }
 }
 
-fn saved_error(error: &SettingsError) -> SettingsEditError {
+pub(crate) fn saved_error(error: &SettingsError) -> SettingsEditError {
     SettingsEditError::Save {
         page: PAGE.id.to_owned(),
         reason: error.to_string(),

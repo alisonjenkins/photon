@@ -138,6 +138,27 @@ Nothing on the host is opened. The app's camera is a generated picture and its
 microphone a tone file, it cannot reach PipeWire, and the spec fails if the process
 holds any `/dev/video*` or `/dev/snd/*` file.
 
+## Calls across homeservers
+
+```sh
+just test-call-homeservers
+```
+
+`docker-compose.far.yml` adds a second homeserver, `localhost:9448`, with its own media
+server, and the two federate. Everyone publishes on their own homeserver's media server and
+may only listen on the other, so each client has to join both. The test puts one
+`photon-headless` on each, checks sound and picture both ways, then stops the second media
+server and checks that only its person drops out.
+
+| Service | Port |
+|---|---|
+| Synapse | 8009 (client), 9448 (federation, TLS) |
+| LiveKit | 7980, 7982/udp |
+| lk-jwt-service | 8091 |
+
+`lk-jwt-service` is pinned to 0.10.1: later releases run only as a homeserver's application
+service, and exit at once on the settings used here.
+
 ## Things that were not obvious, part two
 
 Everything below stopped a call from happening at all, and none of it pointed at

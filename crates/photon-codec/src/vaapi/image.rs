@@ -376,10 +376,9 @@ impl ImageView {
 
 /// Reading a surface back into ordinary memory.
 ///
-/// Separate from [`SurfaceUpload`] because it is not part of the capture path: nothing in a
-/// call reads a surface back, since doing so would undo the point of putting the frame on
-/// the GPU. It exists so a decode or an upload can be checked against what it was supposed
-/// to produce, which is otherwise unobservable.
+/// For the pictures a call needs on the CPU although the GPU made them: a received picture no
+/// tile can import, and a camera's JPEG once the GPU has decoded and shrunk it, for the
+/// self-view and for the background effect. It is also how a test checks what a surface holds.
 pub struct SurfaceDownload {
     display: Arc<Display>,
     image: va::VAImage,
@@ -410,7 +409,42 @@ impl SurfaceDownload {
     /// # Errors
     ///
     /// Returns [`Status`] if the driver will not read the surface or map the result.
+    #[cfg(test)]
     pub fn read(&mut self, surface: SurfaceId) -> Result<Vec<u8>, Status> {
+        self.mapped(surface, <[u8]>::to_vec)
+    }
+
+    /// Read `surface` into ordinary memory as a `width` x `height` I420 frame.
+    ///
+    /// The chroma is split while it is copied out of the driver's mapping, so the picture is
+    /// read once.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Status`] if the driver will not read the surface or map the result, or if
+    /// the image is smaller than the frame.
+    pub fn read_i420(
+        &mut self,
+        surface: SurfaceId,
+        width: u32,
+        height: u32,
+    ) -> Result<I420Frame, Status> {
+        let layout = PlaneLayout::of(&self.image).ok_or(Status::detected(
+            "the read-back image does not describe two planes",
+        ))?;
+        self.mapped(surface, |nv12| nv12_to_i420(nv12, &layout, width, height))?
+            .ok_or(Status::detected(
+                "the read-back image is smaller than the picture",
+            ))
+    }
+
+    /// Copy `surface` into the image and give `read` its bytes, empty if the driver mapped
+    /// nothing.
+    fn mapped<T>(
+        &mut self,
+        surface: SurfaceId,
+        read: impl FnOnce(&[u8]) -> T,
+    ) -> Result<T, Status> {
         check(
             // SAFETY: image and surface belong to this display; the rectangle is the whole
             // image, whose geometry libva reported.
@@ -441,21 +475,23 @@ impl SurfaceDownload {
             "vaMapBuffer",
         )?;
         let len = usize::try_from(self.image.data_size).unwrap_or(0);
-        let copied = if data.is_null() || len == 0 {
-            Vec::new()
+        let out = if data.is_null() || len == 0 {
+            read(&[])
         } else {
-            // SAFETY: the driver's mapping of `data_size` bytes, valid until unmapped below.
-            unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len) }.to_vec()
+            // SAFETY: the driver's mapping of `data_size` bytes, valid until unmapped below,
+            // and `read` cannot keep the borrow.
+            read(unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len) })
         };
         check(
             // SAFETY: mapped immediately above, unmapped exactly once.
             unsafe { va::vaUnmapBuffer(self.display.handle(), self.image.buf) },
             "vaUnmapBuffer",
         )?;
-        Ok(copied)
+        Ok(out)
     }
 
     /// Where each plane sits in what [`SurfaceDownload::read`] returns.
+    #[cfg(test)]
     #[must_use]
     pub fn layout(&self) -> Option<PlaneLayout> {
         PlaneLayout::of(&self.image)
@@ -469,6 +505,44 @@ impl Drop for SurfaceDownload {
             va::vaDestroyImage(self.display.handle(), self.image.image_id);
         }
     }
+}
+
+/// Turn NV12 as the driver laid it out into packed I420.
+///
+/// `None` if `nv12` is too small for a `width` x `height` picture at `layout`.
+fn nv12_to_i420(nv12: &[u8], layout: &PlaneLayout, width: u32, height: u32) -> Option<I420Frame> {
+    let cols = usize::try_from(width).ok()?;
+    let rows = usize::try_from(height).ok()?;
+    let (chroma_cols, chroma_rows) = (cols.div_ceil(2), rows.div_ceil(2));
+    let luma = cols.checked_mul(rows)?;
+    let chroma = chroma_cols.checked_mul(chroma_rows)?;
+
+    let mut data = Vec::with_capacity(luma.checked_add(chroma.checked_mul(2)?)?);
+    for row in 0..rows {
+        let start = layout
+            .luma_offset
+            .checked_add(row.checked_mul(layout.luma_pitch)?)?;
+        data.extend_from_slice(nv12.get(start..start.checked_add(cols)?)?);
+    }
+
+    data.resize(luma.checked_add(chroma.checked_mul(2)?)?, 0);
+    let (blue, red) = data.get_mut(luma..)?.split_at_mut_checked(chroma)?;
+    let rows_out = blue
+        .chunks_exact_mut(chroma_cols.max(1))
+        .zip(red.chunks_exact_mut(chroma_cols.max(1)));
+    for (row, (blue, red)) in (0..chroma_rows).zip(rows_out) {
+        let start = layout
+            .chroma_offset
+            .checked_add(row.checked_mul(layout.chroma_pitch)?)?;
+        let line = nv12.get(start..start.checked_add(chroma_cols.checked_mul(2)?)?)?;
+        let (pairs, _) = line.as_chunks::<2>();
+        for ((blue, red), [u, v]) in blue.iter_mut().zip(red).zip(pairs) {
+            *blue = *u;
+            *red = *v;
+        }
+    }
+
+    I420Frame::from_padded(width, height, data, cols, chroma_cols, 0)
 }
 
 /// Where NV12's two planes sit inside an image.

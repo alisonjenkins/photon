@@ -130,6 +130,18 @@ impl CallVideoEncoder for NativeVideoEncoder {
             .encode_mjpeg(jpeg)
             .map(|result| result.map(packets).map_err(encode_error))
     }
+
+    fn decode_mjpeg(&mut self, jpeg: &[u8]) -> Option<Result<I420Frame, EncoderError>> {
+        self.0
+            .decode_mjpeg(jpeg)
+            .map(|result| result.map_err(encode_error))
+    }
+
+    fn mjpeg_picture(&mut self) -> Option<Result<I420Frame, EncoderError>> {
+        self.0
+            .mjpeg_picture()
+            .map(|result| result.map_err(encode_error))
+    }
 }
 
 struct NativeAudioEncoder(OpusEncoder);

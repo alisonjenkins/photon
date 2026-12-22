@@ -109,6 +109,26 @@ pub trait CallVideoEncoder: Send {
     /// [`EncoderError::Encode`] when the encoder took the JPEG and failed on it. The caller
     /// can still decode it and try [`Self::encode`].
     fn encode_mjpeg(&mut self, jpeg: &[u8]) -> Option<Result<Vec<CallPacket>, EncoderError>>;
+
+    /// Decode a camera JPEG on the GPU into pixels at the configured size, for a caller that
+    /// changes the picture before [`Self::encode`]. `None` when this encoder cannot.
+    ///
+    /// # Errors
+    ///
+    /// [`EncoderError::Encode`] when the GPU took the JPEG and failed on it.
+    fn decode_mjpeg(&mut self, _jpeg: &[u8]) -> Option<Result<I420Frame, EncoderError>> {
+        None
+    }
+
+    /// The pixels, at the configured size, of the JPEG [`Self::encode_mjpeg`] took last:
+    /// already decoded, so this is one copy. `None` when there is none.
+    ///
+    /// # Errors
+    ///
+    /// [`EncoderError::Encode`] when the picture is there and cannot be read.
+    fn mjpeg_picture(&mut self) -> Option<Result<I420Frame, EncoderError>> {
+        None
+    }
 }
 
 /// An Opus encoder at a fixed rate and channel count.

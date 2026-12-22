@@ -12,11 +12,13 @@
 
 use std::sync::Arc;
 
+use iced::time::Instant;
 use photon_api::frames::{
     CpuPicture, FrameSink, FrameTarget, GpuFrame, GpuImport, PixelFormat, Planes,
 };
 
 use crate::gpu::GpuSlot;
+use crate::visibility::TileSights;
 
 /// The pixel layouts the call area draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +59,7 @@ pub struct VideoFrames {
     kept: Vec<(FrameTarget, Arc<Picture>)>,
     generation: u64,
     gpu: GpuSlot,
+    sights: TileSights,
 }
 
 impl VideoFrames {
@@ -64,6 +67,12 @@ impl VideoFrames {
     #[must_use]
     pub const fn gpu(&self) -> &GpuSlot {
         &self.gpu
+    }
+
+    /// Which tiles can be seen; each tile says so as it is drawn.
+    #[must_use]
+    pub const fn sights(&self) -> &TileSights {
+        &self.sights
     }
 
     /// The newest picture shown for `target`, if any.
@@ -81,6 +90,7 @@ impl VideoFrames {
     }
 
     fn keep(&mut self, target: &FrameTarget, picture: Picture) {
+        self.sights.arrived(target, Instant::now());
         let picture = Arc::new(picture);
         match self.kept.iter_mut().find(|(kept, _)| kept == target) {
             Some((_, slot)) => *slot = picture,
@@ -137,5 +147,6 @@ impl FrameSink for VideoFrames {
     fn clear(&mut self, target: &FrameTarget) {
         self.kept.retain(|(kept, _)| kept != target);
         self.gpu.clear(target);
+        self.sights.forget(target);
     }
 }

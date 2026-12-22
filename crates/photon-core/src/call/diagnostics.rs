@@ -26,7 +26,7 @@ pub fn format_line(stats: &TransportStats, final_report: bool) -> String {
     let _ = write!(
         line,
         "call final={final_report} state={} participants={} own_key_index={} key_rotations={} \
-         keys_sent={} keys_received={} reconnects={}",
+         keys_sent={} keys_received={} reconnects={} cameras_paused={}",
         call_state_name(call.state),
         call.participants,
         call.own_key_index,
@@ -34,6 +34,7 @@ pub fn format_line(stats: &TransportStats, final_report: bool) -> String {
         call.keys_sent,
         call.keys_received,
         call.reconnects,
+        call.cameras_paused,
     );
     for video in &stats.outbound_video {
         line.push_str(" | ");

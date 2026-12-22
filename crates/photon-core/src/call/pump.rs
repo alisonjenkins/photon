@@ -9,7 +9,7 @@
 
 use photon_platform::SlotFrame;
 use photon_platform::call_media::TrackKind;
-use photon_api::frames::FrameSink;
+use photon_api::frames::{FrameSink, FrameTarget};
 
 use super::frames::show_frame;
 use super::tiles::TileTrack;
@@ -21,6 +21,8 @@ pub struct FramePump {
     /// before the first read.
     revision: Option<u64>,
     tracks: Vec<TileTrack>,
+    /// The tiles nobody can see, as the frontend last said.
+    hidden: Vec<FrameTarget>,
 }
 
 impl FramePump {
@@ -51,6 +53,30 @@ impl FramePump {
         }
         self.revision = Some(revision);
         self.tracks = tracks;
+        self.tell_slots();
+    }
+
+    /// The tiles in `hidden` cannot be seen, and all others can. Their slots say so to a
+    /// decoder that only feeds a tile, such as the own camera's preview, which then rests.
+    pub fn set_hidden(&mut self, hidden: Vec<FrameTarget>) {
+        self.hidden = hidden;
+        self.tell_slots();
+    }
+
+    /// Whether `target` shows this device's own video rather than someone else's.
+    #[must_use]
+    pub fn is_own(&self, target: &FrameTarget) -> bool {
+        self.tracks
+            .iter()
+            .any(|track| track.participant.is_none() && &track.target == target)
+    }
+
+    fn tell_slots(&self) {
+        for track in &self.tracks {
+            track
+                .slot
+                .set_watched(!self.hidden.contains(&track.target));
+        }
     }
 
     /// Hand each track's newest waiting frame to `sink`. A frame the core rejects is dropped
@@ -116,5 +142,21 @@ mod tests {
         FramePump::default().follow(1, vec![camera.clone(), screen.clone()], &mut Nowhere);
         assert!(camera.slot.shares_frames());
         assert!(!screen.slot.shares_frames());
+    }
+
+    #[test]
+    fn a_hidden_tiles_slot_is_not_watched_even_when_its_track_comes_back() {
+        let camera = track(TrackKind::Camera, VideoTrack::Camera);
+        let mut pump = FramePump::default();
+        pump.follow(1, vec![camera.clone()], &mut Nowhere);
+        pump.set_hidden(vec![camera.target.clone()]);
+        assert!(!camera.slot.is_watched());
+
+        let again = track(TrackKind::Camera, VideoTrack::Camera);
+        pump.follow(2, vec![again.clone()], &mut Nowhere);
+        assert!(!again.slot.is_watched());
+
+        pump.set_hidden(Vec::new());
+        assert!(again.slot.is_watched());
     }
 }

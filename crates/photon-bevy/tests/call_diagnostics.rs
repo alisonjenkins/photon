@@ -79,6 +79,7 @@ fn stats() -> TransportStats {
             keys_sent: 5,
             keys_received: 6,
             reconnects: 1,
+            cameras_paused: 2,
         },
     }
 }
@@ -118,6 +119,7 @@ fn call_section_reports_every_per_call_field() {
             ("keys_sent", "5"),
             ("keys_received", "6"),
             ("reconnects", "1"),
+            ("cameras_paused", "2"),
             ("final", "false"),
         ],
     );

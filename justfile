@@ -52,6 +52,17 @@ test-native-call:
     cd frontend && PHOTON_NATIVE_CALL=1 PHOTON_SKIP_PUBLISHER_BUILD=1 pnpm exec playwright test \
         tests/matrixrtc/native-app-call.spec.ts --reporter=list --workers=1 --retries=0
 
+# Two Photon clients in one call from two homeservers, each with its own media server.
+#
+# Starts the second homeserver beside the usual test stack, runs two `photon-headless` in a
+# call across them and checks sound and picture both ways, then stops one media server and
+# checks that only its people drop out. Opens no camera, microphone or speaker. The stack is
+# left running; `just test-env-down` stops both homeservers.
+test-call-homeservers:
+    cd test-env && ./configure-synapse.sh && ./configure-synapse.sh far
+    cd test-env && docker compose -f docker-compose.yml -f docker-compose.far.yml up -d --wait
+    cargo test -p photon-headless --features test-control --test call_across_homeservers -- --ignored
+
 # SC-005 against the new app: set PHOTON_KEYFRAME_WATCH_MS=600000 for the full ten minutes.
 test-native-keyframe-rate:
     cargo build -p photon-bevy --features test-control
@@ -67,7 +78,7 @@ test-env-clean:
 
 # Stop the local MatrixRTC stack.
 test-env-down:
-    cd test-env && docker compose down
+    cd test-env && docker compose -f docker-compose.yml -f docker-compose.far.yml down
 
 # Browser tests. Bring the stack up and tear it down around the run themselves.
 test-browser:

@@ -1,4 +1,4 @@
-//! The device picker: a card listing the microphones and cameras a call can switch to.
+//! The device picker: a card listing the microphones, cameras and speakers a call can switch to.
 //!
 //! It opens from the call bar's Devices button or when the core asks for it, and each row
 //! marks the device the call uses now. Choosing a row asks the core and leaves the card open,
@@ -47,7 +47,7 @@ impl DevicePickerArea {
             return None;
         }
         let devices = &call.devices;
-        let card = column![
+        let mut card = column![
             text("Devices").size(22),
             section(
                 "Microphone",
@@ -61,14 +61,26 @@ impl DevicePickerArea {
                 &devices.cameras,
                 devices.camera.as_deref()
             ),
-            focusable_button(
-                text("Close devices"),
-                Message::DevicePicker(DevicePickerMsg::Close)
-            ),
-        ]
-        .spacing(12)
-        .padding(16)
-        .width(360);
+        ];
+        if !devices.speakers.is_empty() {
+            card = card.push(section(
+                "Speaker",
+                DeviceKind::Speaker,
+                &devices.speakers,
+                devices.speaker.as_deref(),
+            ));
+        }
+        let card = card
+            .push(
+                focusable_button(
+                    text("Close devices"),
+                    Message::DevicePicker(DevicePickerMsg::Close),
+                )
+                .boxed(),
+            )
+            .spacing(12)
+            .padding(16)
+            .width(360);
         Some(card.boxed())
     }
 }
