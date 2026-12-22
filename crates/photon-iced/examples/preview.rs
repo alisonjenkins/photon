@@ -3,22 +3,27 @@
 //! Signs in to the in-memory homeserver, which holds the same rooms, messages and people as
 //! Bevy's `preview_chat`, and opens General. `PREVIEW_MANY_ROOMS=1` adds more rooms than the
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
+//! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
+//! measure what drawing video costs (`top -H`).
 //!
 //! `cargo run -p photon-iced --features fake --example preview`
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use iced::Task;
+use photon_api::RoomId;
 use photon_client::fake::FakeClient;
 use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, QuotedEvent, Reaction,
     ReplyQuote, RoomMember, RoomSummary, SendState, Sender, TimelineItem, UnreadCounts,
 };
-use iced::Task;
-use photon_api::RoomId;
-use photon_core::{Core, FakePort};
+use photon_core::call::owner::fake::FakeCallHarness;
+use photon_core::{CallShared, Core, FakePort};
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
+use photon_platform::call_media::TrackKind;
+use photon_types::I420Frame;
 
 const USER: &str = "@preview:example.org";
 const PASSWORD: &str = "preview";
@@ -234,7 +239,6 @@ fn conversation() -> Vec<TimelineItem> {
         .collect()
 }
 
-
 /// The extra rooms `PREVIEW_MANY_ROOMS` puts in the space, more than the list has room for.
 const MANY_ROOMS: [&str; 10] = [
     "Gaming",
@@ -359,12 +363,70 @@ fn general_members() -> Vec<RoomMember> {
     .collect()
 }
 
+/// Joins a call over fake media once the preview has settled, and gives its camera tiles a
+/// moving 720p picture `rate` times a second, as a decoder or this user's own camera does.
+fn camera_call(calls: &Arc<CallShared>, rate: u32) -> std::io::Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let handle = runtime.handle().clone();
+    calls.wire(
+        Arc::new(FakeCallHarness::with_default_peer()),
+        Arc::new(move |task| {
+            handle.spawn(task);
+        }),
+    );
+    let calls = Arc::clone(calls);
+    let gap = Duration::from_secs(1)
+        .checked_div(rate)
+        .unwrap_or(Duration::from_secs(1));
+    std::thread::Builder::new()
+        .name("preview-camera".to_owned())
+        .spawn(move || {
+            // Holds the fake call's tasks for as long as pictures are made.
+            let _runtime = runtime;
+            std::thread::sleep(Duration::from_secs(4));
+            if let Err(error) = calls.start("!general:example.org") {
+                tracing::warn!(%error, "the preview call did not start");
+                return;
+            }
+            let pictures: Vec<_> = (0..16_u8).filter_map(camera_picture).collect();
+            // Each camera has its own rhythm: the second's pictures come half way between the
+            // first's, which costs the most frames.
+            let half = gap.checked_div(2).unwrap_or(gap);
+            for (at, picture) in pictures.iter().flat_map(|p| [p, p]).cycle().enumerate() {
+                let cameras = calls.detail().1.tiles;
+                let cameras = cameras.iter().filter(|tile| tile.kind == TrackKind::Camera);
+                for (_, tile) in cameras.enumerate().filter(|(index, _)| index % 2 == at % 2) {
+                    tile.slot.put(picture.clone());
+                }
+                std::thread::sleep(half);
+            }
+        })?;
+    Ok(())
+}
+
+/// A 720p picture of a soft slope that moves with `step`.
+fn camera_picture(step: u8) -> Option<I420Frame> {
+    let luma: Vec<u8> = (0..720_u32)
+        .flat_map(|y| (0..1280_u32).map(move |x| x.wrapping_add(y) / 8))
+        .map(|slope| u8::try_from(slope % 200).unwrap_or(0).wrapping_add(step))
+        .collect();
+    let chroma = vec![120; 640 * 360];
+    I420Frame::from_planes(1280, 720, &luma, &chroma, &chroma, 0)
+}
+
 fn main() -> iced::Result {
     let client = client();
     for (mxc, colour) in AVATARS {
         client.set_media(mxc, avatar_bytes(colour));
     }
     let (core, signed_out) = Core::new(FakePort::new(client));
+    if let Some(rate) = std::env::var("PREVIEW_CAMERA")
+        .ok()
+        .and_then(|rate| rate.parse().ok())
+        && let Err(error) = camera_call(core.calls(), rate)
+    {
+        eprintln!("the preview camera did not start: {error}");
+    }
     let core = Arc::new(core);
     let signed_out = photon_iced::shell::Handoff::new(signed_out);
     let room = std::env::var("PREVIEW_ROOM").unwrap_or_else(|_| "!general:example.org".to_owned());

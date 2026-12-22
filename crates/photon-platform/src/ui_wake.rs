@@ -10,18 +10,32 @@
 //! hook, so a producer may call [`request`] for every item it sends without flooding the event
 //! loop. Before a hook is installed (tests, headless tools) a request does nothing.
 //!
+//! Pictures of a running camera use [`request_soon`], so that several cameras share frames.
+//!
 //! A channel or stream that the UI drains each frame can wake it by itself: poll it with
 //! [`waker`] instead of a no-op waker, and the sender's next item calls [`request`].
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 use std::task::{Context, Wake, Waker};
+use std::time::Duration;
+
+use web_time::Instant;
 
 type Hook = Arc<dyn Fn() + Send + Sync>;
 
 static HOOK: RwLock<Option<Hook>> = RwLock::new(None);
 /// Set by the first request after a frame started; cleared when the next frame starts.
 static PENDING: AtomicBool = AtomicBool::new(false);
+/// When the last frame started, in microseconds on [`micros`]'s clock, plus one; 0 before the
+/// first.
+static LAST_FRAME: AtomicU64 = AtomicU64::new(0);
+
+/// How soon after a frame starts [`request_soon`] lets another be drawn: a little under one
+/// picture of a 30 fps camera, so that a camera arriving a few milliseconds early still gets
+/// a frame of its own.
+pub const SOON: Duration = Duration::from_millis(25);
+
 /// How many requests reached the hook, for telemetry.
 static WAKES: AtomicU64 = AtomicU64::new(0);
 
@@ -54,9 +68,37 @@ pub fn request() {
     }
 }
 
+/// [`request`], for something that comes again and again on its own (a camera's pictures):
+/// asks for a frame only if none started within [`SOON`].
+///
+/// Each camera in a call has its own rhythm, so with a plain request two of them at 30 fps
+/// draw the window 60 times a second, and every frame costs the whole window. A picture that
+/// does not ask is still waiting where the UI looks, and is drawn by the next frame, which
+/// the next picture of any camera asks for. Never use it for a thing that may not come again:
+/// nothing else would draw it.
+pub fn request_soon() {
+    if !just_drew(LAST_FRAME.load(Ordering::Relaxed), micros()) {
+        request();
+    }
+}
+
+/// Whether a frame that started at `last` (as [`LAST_FRAME`] keeps it) is within [`SOON`] of
+/// `now`.
+fn just_drew(last: u64, now: u64) -> bool {
+    last.checked_sub(1)
+        .is_some_and(|last| Duration::from_micros(now.saturating_sub(last)) < SOON)
+}
+
+/// Microseconds since the first look at this clock.
+fn micros() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    u64::try_from(START.get_or_init(Instant::now).elapsed().as_micros()).unwrap_or(u64::MAX)
+}
+
 /// Called by the app as a frame starts: the frame picks up everything requested so far, so the
 /// next request must wake the UI again.
 pub fn frame_started() {
+    LAST_FRAME.store(micros().saturating_add(1), Ordering::Relaxed);
     PENDING.store(false, Ordering::Release);
 }
 
@@ -95,6 +137,11 @@ pub fn poll_once<T>(poll: impl FnOnce(&mut Context<'_>) -> std::task::Poll<T>) -
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "tests over small fixed numbers"
+)]
 mod tests {
     use std::sync::atomic::AtomicUsize;
 
@@ -131,10 +178,42 @@ mod tests {
         }), None);
         assert_eq!(calls.load(Ordering::SeqCst), 4, "poll_once hands its waker on");
 
+        frame_started();
+        request_soon();
+        assert_eq!(calls.load(Ordering::SeqCst), 4, "a frame has only just started");
+        std::thread::sleep(SOON);
+        request_soon();
+        assert_eq!(calls.load(Ordering::SeqCst), 5, "the last frame is long enough ago");
+
         uninstall();
         frame_started();
         request();
-        assert_eq!(calls.load(Ordering::SeqCst), 4, "no hook, no call");
+        assert_eq!(calls.load(Ordering::SeqCst), 5, "no hook, no call");
         frame_started();
+    }
+
+    #[test]
+    fn two_cameras_out_of_step_draw_one_frame_for_each_picture_of_one() {
+        // Thirty pictures a second each, the second camera's half way between the first's,
+        // every picture up to 4 ms early or late.
+        let jitter = |n: u64| [0, 4_000, 1_000, 3_000, 2_000][usize::try_from(n % 5).unwrap_or(0)];
+        let mut arrivals: Vec<u64> = (0..300)
+            .flat_map(|n| [n * 33_333 + jitter(n), n * 33_333 + 16_666 + jitter(n * 3 + 1)])
+            .collect();
+        arrivals.sort_unstable();
+        let (mut last, mut frames) = (0, 0);
+        for now in arrivals {
+            if !just_drew(last, now) {
+                last = now + 1;
+                frames += 1;
+            }
+        }
+        assert!((290..=310).contains(&frames), "{frames} frames for 300 pictures each");
+    }
+
+    #[test]
+    fn the_first_picture_asks_for_a_frame() {
+        assert!(!just_drew(0, 0));
+        assert!(just_drew(1, 0));
     }
 }

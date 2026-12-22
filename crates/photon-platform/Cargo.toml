@@ -16,6 +16,8 @@ tracing = { workspace = true }
 # The job queue and one-shot reply of `local_actor`.
 futures-channel = "0.3"
 futures-util = { workspace = true }
+# A clock that also runs in the browser, for pacing the UI's frames (ui_wake.rs).
+web-time = "1"
 # Wipes frame keys on drop.
 zeroize = "1"
 
