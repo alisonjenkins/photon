@@ -142,3 +142,32 @@ fn opening_the_settings_looks_for_speakers_plugged_in_since() {
         .any(|row| row.id == "speaker");
     assert!(offered);
 }
+
+/// As many speakers as a PC with a few sound cards has.
+struct ManySpeakers;
+
+impl SpeakerOutput for ManySpeakers {
+    fn list(&self, found: SpeakersFound) {
+        found(
+            (0..40)
+                .map(|i| MediaDevice {
+                    id: format!("speaker-{i}"),
+                    label: format!("Speaker {i}"),
+                    kind: MediaDeviceKind::AudioOutput,
+                })
+                .collect(),
+        );
+    }
+
+    fn choose(&self, _speaker: Option<&str>) {}
+}
+
+#[test]
+fn a_long_list_of_devices_can_still_be_closed() {
+    let (mut shell, _port) = in_a_call();
+    shell.core().speakers().use_output(Arc::new(ManySpeakers));
+    click(&mut shell, "Devices");
+    settle_shows(&mut shell, "Speaker 39");
+    click(&mut shell, "Close devices");
+    assert!(!shows(&shell, "Close devices"));
+}
