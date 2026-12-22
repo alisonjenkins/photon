@@ -6,6 +6,7 @@
 )]
 
 use photon_client::FoundRoom;
+use photon_client::RoomDetails;
 
 use super::*;
 use crate::client_port::RoomsPort;
@@ -21,6 +22,29 @@ impl RoomsPort for FakePort {
                 .members(&room_id)
                 .await
                 .map_err(|error| map_error("Reading the room's members", error))
+        })
+    }
+
+    /// Waits for nothing: with `known` still true it refuses, so a test that runs what the app
+    /// starts ends, and one that wants a change makes it before it asks.
+    fn room_details(
+        &self,
+        room_id: String,
+        known: Option<RoomDetails>,
+    ) -> BoxFuture<'static, Result<RoomDetails, ClientPortError>> {
+        self.log_request("room_details");
+        let client = self.client.clone();
+        Box::pin(async move {
+            let details = client
+                .room_details(&room_id)
+                .await
+                .map_err(|error| map_error("Reading the room", error))?;
+            if known.as_ref() == Some(&details) {
+                return Err(ClientPortError::Unsupported {
+                    operation: "Waiting for the room to change",
+                });
+            }
+            Ok(details)
         })
     }
 

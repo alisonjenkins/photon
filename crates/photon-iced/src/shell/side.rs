@@ -5,12 +5,16 @@ use photon_api::PhotonCore;
 
 use super::Message;
 use super::Shell;
+use crate::room_info::RoomInfoMsg;
 
 impl<C: PhotonCore> Shell<C> {
     /// Close the side panel's page, if one is open.
     pub(super) fn close_side(&mut self) -> Task<Message> {
         if self.gui.members_area().is_open() {
             return self.members_changed(true);
+        }
+        if self.gui.room_info.is_open() {
+            return self.room_info(RoomInfoMsg::Close);
         }
         Task::none()
     }
@@ -19,6 +23,9 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn follow_side(&mut self) -> Task<Message> {
         if self.gui.members_area().is_open() {
             return self.open_members();
+        }
+        if self.gui.room_info.is_open() {
+            return self.open_room_info();
         }
         Task::none()
     }

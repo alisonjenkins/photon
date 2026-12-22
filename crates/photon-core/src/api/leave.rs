@@ -58,6 +58,7 @@ impl<P: RoomsPort + Clone + Send + 'static> LeaveApi for Core<P> {
         let thread = Arc::clone(&self.thread);
         let calls = Arc::clone(&self.calls);
         let members = Arc::clone(&self.members);
+        let room_info = Arc::clone(&self.room_info);
         Some(Box::pin(
             async move {
                 // Asked here, not above: some ports send at once, and a GUI may have this
@@ -71,6 +72,7 @@ impl<P: RoomsPort + Clone + Send + 'static> LeaveApi for Core<P> {
                 rooms.left(&room);
                 calls.forget_room(&room);
                 members.close_room(&room);
+                room_info.close_room(&room);
                 if timeline.shows(&room) {
                     thread.close();
                     timeline.show_room(None, 0);

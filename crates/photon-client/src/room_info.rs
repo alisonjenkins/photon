@@ -1,0 +1,88 @@
+//! What a room is: its name, topic, picture, encryption and size, and the wait for a change.
+
+use matrix_sdk::ruma::RoomId;
+use matrix_sdk::{EncryptionState, Room};
+
+use crate::{Media, RoomKind, RoomSummary, SignedIn};
+
+/// What a room's panel shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoomDetails {
+    pub name: String,
+    pub topic: Option<String>,
+    /// The room's picture; in a direct chat without one, the other person's.
+    pub avatar: Option<Media>,
+    /// `None` when the homeserver has not said.
+    pub encrypted: Option<bool>,
+    /// How many people have joined.
+    pub people: u64,
+    pub direct: bool,
+}
+
+/// Why a room's details were not read.
+#[derive(Debug, thiserror::Error)]
+pub enum RoomDetailsError {
+    #[error("{room_id} is not a room this account knows")]
+    UnknownRoom { room_id: String },
+    #[error("{room_id} is no longer kept up to date")]
+    Closed { room_id: String },
+}
+
+/// The details of `room_id`. With `known`, wait until they are no longer that.
+///
+/// # Errors
+/// [`RoomDetailsError::UnknownRoom`] for a room this account does not know;
+/// [`RoomDetailsError::Closed`] when the client stops while this waits.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.details", skip_all, fields(session_id = %signed_in.session_id, room_id, waits = known.is_some()))]
+pub async fn room_details(
+    signed_in: &SignedIn,
+    room_id: &str,
+    known: Option<RoomDetails>,
+) -> Result<RoomDetails, RoomDetailsError> {
+    let unknown = || RoomDetailsError::UnknownRoom {
+        room_id: room_id.to_owned(),
+    };
+    let id = RoomId::parse(room_id).map_err(|_| unknown())?;
+    let room = signed_in.client.get_room(&id).ok_or_else(unknown)?;
+    if known.is_none()
+        && room.encryption_state() == EncryptionState::Unknown
+        && let Err(error) = room.request_encryption_state().await
+    {
+        tracing::debug!(%error, "encryption state not read; shown as not known");
+    }
+    // Subscribed before the read, so a change between the two is not missed.
+    let mut changes = room.subscribe_info();
+    loop {
+        let details = read(&room).await;
+        if known.as_ref() != Some(&details) {
+            return Ok(details);
+        }
+        if changes.next().await.is_none() {
+            return Err(RoomDetailsError::Closed {
+                room_id: room_id.to_owned(),
+            });
+        }
+    }
+}
+
+async fn read(room: &Room) -> RoomDetails {
+    let summary = RoomSummary::from_room(room).await;
+    RoomDetails {
+        name: summary.display_name,
+        topic: room.topic().filter(|topic| !topic.trim().is_empty()),
+        avatar: summary.avatar,
+        encrypted: match room.encryption_state() {
+            EncryptionState::Unknown => None,
+            state => Some(state.is_encrypted()),
+        },
+        people: room.joined_members_count(),
+        direct: summary.kind == RoomKind::Direct,
+    }
+}

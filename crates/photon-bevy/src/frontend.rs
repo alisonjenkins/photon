@@ -352,9 +352,10 @@ impl Frontend for BevyFrontend {
             | UserAction::JoinRoom
             | UserAction::RetrySend
             | UserAction::DeleteUnsent
-            | UserAction::AnswerCall
             | UserAction::CheckDevices
-            | UserAction::DeclineCall => WayIn::declined::<VrOnly>(),
+            | UserAction::AnswerCall
+            | UserAction::DeclineCall
+            | UserAction::ToggleRoomInfo => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
             UserAction::DeclineInvite => control("room_list.decline_invite"),

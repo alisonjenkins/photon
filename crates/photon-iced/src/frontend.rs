@@ -61,6 +61,7 @@ use crate::panels::PanelsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::ringing::RingingArea;
+use crate::room_info::RoomInfoArea;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
 use crate::share::ShareArea;
@@ -109,6 +110,7 @@ pub struct IcedFrontend {
     pub(crate) rail: RailArea,
     /// The cards of the calls that ring, over everything else.
     pub(crate) ringing: RingingArea,
+    pub(crate) room_info: RoomInfoArea,
     pub(crate) room_list: RoomListArea,
     /// The core's on-screen text.
     pub(crate) say: Words,
@@ -151,6 +153,7 @@ impl IcedFrontend {
             profile: ProfileArea::default(),
             rail: RailArea::default(),
             ringing: RingingArea::default(),
+            room_info: RoomInfoArea::default(),
             room_list: RoomListArea::new(S::text),
             say: S::text,
             screen_share: ShareArea::default(),
@@ -292,7 +295,9 @@ impl IcedFrontend {
 
     /// The side panel's page, if one is open. A lane that adds a page adds its area here.
     fn side_page(&self) -> Option<Element<'_, Message>> {
-        self.members.view()
+        self.members
+            .view()
+            .or_else(|| self.room_info.view(&self.pictures))
     }
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
@@ -369,6 +374,7 @@ impl IcedFrontend {
         wanted.extend(self.room_list.wanted_pictures());
         wanted.extend(self.dialogs.wanted_pictures());
         wanted.extend(self.join.wanted_picture());
+        wanted.extend(self.room_info.wanted_picture());
         wanted.extend(
             self.call_avatars()
                 .map(|(_, key)| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar)),
@@ -661,7 +667,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
         UserAction::PickSpace => control("rail.entry"),
         UserAction::CreateRoom => control("room_list.new_room"),
-        // Leave room at the foot of the member list, then the card's Leave.
+        // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
         // The field of the start-chat card, which lists who it finds.
         UserAction::FindPeople => control("start_chat.person"),
@@ -740,6 +746,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::EditProfile => control("profile.save"),
         // The Members button above the timeline, and the list's Close.
         UserAction::ToggleMemberList => control("timeline.members"),
+        // The Room info button above the timeline, and the panel's Close.
+        UserAction::ToggleRoomInfo => control("timeline.room_info"),
         UserAction::SetPresence => control("profile.presence"),
         // The pill at the top right of a watched screen.
         UserAction::ToggleWatchChat => control("watch.chat_pill"),

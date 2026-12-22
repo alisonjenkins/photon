@@ -17,11 +17,10 @@ use matrix_sdk::ruma::UserId;
 
 use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
-    FoundRoom, RoomEntry,
-    ItemBody, ItemContent, Media, MediaSize, Membership, NewRoom, OlderHistory, QuotedEvent,
-    Reaction, RecoveryStatus, ReplyQuote, RoomKind, RoomMember, RoomPrivacy, RoomSummary,
-    SendFailure, SendState, Sender, StartDmError, SyncStatus, TimelineItem, UnreadCounts, VerificationState,
-    dm_target,
+    FoundRoom, ItemBody, ItemContent, Media, MediaSize, Membership, NewRoom, OlderHistory,
+    QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEntry, RoomKind, RoomMember,
+    RoomPrivacy, RoomSummary, SendFailure, SendState, Sender, StartDmError, SyncStatus,
+    TimelineItem, UnreadCounts, VerificationState, dm_target,
 };
 
 /// An operation of [`FakeClient`] that can be scripted to fail.
@@ -57,6 +56,7 @@ pub enum Operation {
     Verify,
     RestartSync,
     Members,
+    RoomDetails,
     Profile,
     MutualRooms,
     SaveProfile,
@@ -170,6 +170,8 @@ struct State {
     directory: Vec<crate::FoundUser>,
     /// Rooms on other servers, by the address that finds them.
     elsewhere: HashMap<String, FoundRoom>,
+    /// Each room's topic, by room id.
+    topics: HashMap<String, String>,
     /// Each user's profile fields, by user id.
     profiles: HashMap<String, serde_json::Map<String, serde_json::Value>>,
     /// The presence last set for the signed-in user; `None` until one is set.
@@ -260,6 +262,7 @@ impl FakeClient {
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
                 elsewhere: HashMap::new(),
+                topics: HashMap::new(),
                 profiles: HashMap::new(),
                 presence: None,
                 busy_presence: true,
@@ -336,6 +339,13 @@ impl FakeClient {
     pub fn with_room_elsewhere(self, address: &str, room: FoundRoom) -> Self {
         self.state().elsewhere.insert(address.to_owned(), room);
         self
+    }
+
+    /// Set `room_id`'s topic, as someone in the room would.
+    pub fn set_topic(&self, room_id: &str, topic: &str) {
+        self.state()
+            .topics
+            .insert(room_id.to_owned(), topic.to_owned());
     }
 
     /// Give `user_id` these profile fields.
@@ -582,6 +592,34 @@ impl FakeClient {
             });
         }
         Ok(state.members.get(room_id).cloned().unwrap_or_default())
+    }
+
+    /// What `room_id`'s panel shows: the room as added, its topic from [`Self::set_topic`], and
+    /// the members given with [`Self::with_members`], counted.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn room_details(&self, room_id: &str) -> Result<RoomDetails, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::RoomDetails)?;
+        Self::signed_in(&state, Operation::RoomDetails)?;
+        let room = state
+            .rooms
+            .iter()
+            .find(|room| room.room_id == room_id)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            })?;
+        let people = state.members.get(room_id).map_or(0, Vec::len);
+        Ok(RoomDetails {
+            name: room.display_name.clone(),
+            topic: state.topics.get(room_id).cloned(),
+            avatar: room.avatar.clone(),
+            encrypted: Some(room.encrypted),
+            people: u64::try_from(people).unwrap_or(u64::MAX),
+            direct: room.kind == RoomKind::Direct,
+        })
     }
 
     /// Every field of `user_id`'s profile, as given with [`Self::with_profile`].
