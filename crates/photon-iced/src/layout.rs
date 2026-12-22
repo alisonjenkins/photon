@@ -26,7 +26,8 @@ const WATCH_DRAWER: f32 = 380.0;
 /// The drawn views of every area, ready to place.
 pub struct Areas<'a> {
     pub banner: Element<'a, Message>,
-    pub sign_in: Element<'a, Message>,
+    /// The sign-in form while signed out; nothing once signed in.
+    pub sign_in: Option<Element<'a, Message>>,
     pub rail: Element<'a, Message>,
     pub rooms: Element<'a, Message>,
     pub timeline: Element<'a, Message>,
@@ -53,6 +54,9 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     if matches!(placed.stage, Some(Stage::Alone)) {
         return watch_party(areas, toggle);
     }
+    // The Settings button shares the row the room list's button already heads, so it
+    // takes no height of its own from the chat or the stage.
+    let toggle = heading(toggle, areas.settings);
     // The spaces rail goes with the room list, as in Bevy: hidden, above or in the drawer
     // together.
     // The rail floats on the sky; the room list sits on its own island.
@@ -129,7 +133,9 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
             .boxed()
         }
     };
-    column![areas.banner, top_line(areas.sign_in, areas.settings), body]
+    column![areas.banner]
+        .extend(areas.sign_in)
+        .push(body)
         .spacing(GAP)
         .boxed()
 }
@@ -149,28 +155,38 @@ fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a
     } = areas;
     let stage = island(stage);
     let body: Element<'_, Message> = if matches!(placed.rooms, Rooms::Drawer) {
-        let over = column![toggle, row![rail, island(rooms)].spacing(GAP)].spacing(8);
+        let over = column![
+            heading(toggle, settings),
+            row![rail, island(rooms)].spacing(GAP)
+        ]
+        .spacing(8);
         let side = container(drawer(over.boxed())).width(WATCH_DRAWER);
         stack![stage, row![side, Space::new().width(Fill)]].boxed()
     } else {
-        row![column![toggle, rail].spacing(8).height(Fill), stage]
-            .spacing(GAP)
-            .height(Fill)
-            .boxed()
+        // The rail column is narrow, so here the Settings button sits at its foot.
+        row![
+            column![toggle, rail, Space::new().height(Fill), settings]
+                .spacing(8)
+                .height(Fill),
+            stage
+        ]
+        .spacing(GAP)
+        .height(Fill)
+        .boxed()
     };
-    column![banner, top_line(sign_in, settings), body]
+    column![banner]
+        .extend(sign_in)
+        .push(body)
         .spacing(GAP)
         .boxed()
 }
 
-/// The line over everything: who is signed in (or the sign-in form) and, at its right end,
-/// the Settings button, so it takes no row of its own.
-fn top_line<'a>(
-    sign_in: Element<'a, Message>,
+/// The room list's button with the Settings button at the row's right end.
+fn heading<'a>(
+    toggle: Element<'a, Message>,
     settings: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    row![container(sign_in).width(Fill), settings]
-        .spacing(GAP)
+    row![toggle, Space::new().width(Fill), settings]
         .align_y(iced::Center)
         .boxed()
 }
