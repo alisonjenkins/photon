@@ -149,6 +149,7 @@ mod tests {
 
     use iced_test::simulator;
     use photon_api::members::{MemberGroup, MemberGroupVm};
+    use photon_api::profiles::Presence;
     use photon_api::{RoomId, UserId};
 
     use super::*;
@@ -204,6 +205,36 @@ mod tests {
             assert!(shows(&area, words), "the list does not show {words:?}");
         }
         assert!(!shows(&area, "Loading members…"));
+    }
+
+    #[test]
+    fn only_a_member_who_changed_is_measured_again() {
+        let list = |presence| MembersVm {
+            groups: Arc::from([MemberGroupVm {
+                group: MemberGroup::Members,
+                members: Arc::from([
+                    row("@a:example.org", "Alice", true),
+                    MemberRow {
+                        presence,
+                        ..row("@b:example.org", "Bob", false)
+                    },
+                ]),
+            }]),
+            count: 2,
+            loading: false,
+            ..MembersVm::opening(RoomId::new("!r:example.org"))
+        };
+        let mut area = MembersArea::default();
+        let mut placed = |presence| -> Vec<Row> {
+            area.show_members(Some(&list(presence)));
+            area.lines.iter().map(|&(_, row)| row).collect()
+        };
+        let first = placed(None);
+        assert_eq!(first.len(), 3, "a heading and two members");
+        assert_eq!(placed(None), first, "nobody changed");
+        let online = placed(Some(Presence::Online));
+        assert_eq!(online.get(..2), first.get(..2));
+        assert_ne!(online.get(2), first.get(2), "Bob changed");
     }
 
     #[test]

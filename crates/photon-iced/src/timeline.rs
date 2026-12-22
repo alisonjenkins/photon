@@ -1876,6 +1876,73 @@ mod tests {
         assert_eq!(before.get(1), after.get(1));
     }
 
+    /// How tall everything in `ui`'s timeline is.
+    fn content_height(ui: &mut Ui<'_>) -> f32 {
+        let mut finder = FindLine::default();
+        ui.operate(&mut operation::black_box(&mut finder));
+        finder.sizes.map_or(0.0, |(_, content)| content)
+    }
+
+    #[test]
+    fn a_picture_that_loads_out_of_view_changes_the_height_of_the_timeline() {
+        let mut area = numbered(0..100);
+        let mut vm = area.timeline.clone();
+        let mut rows = vm.rows.to_vec();
+        if let Some(first) = rows.first_mut() {
+            first.attachment = Some(Attachment::Image {
+                name: Arc::from("cat.png"),
+                key: Arc::from("mxc://example.org/cat"),
+                width: None,
+                height: None,
+            });
+        }
+        vm.rows = rows.into();
+        area.show_timeline(&vm);
+        let loading = Pictures::default();
+        let mut loaded = Pictures::default();
+        loaded.hold_ready("mxc://example.org/cat", PictureSize::Thumbnail);
+
+        let mut ui = drawn(&area, &loading, 300.0);
+        let was = content_height(&mut ui);
+        let mut ui = ui.rebuild(area.view(&loaded, say));
+        let is = content_height(&mut ui);
+        assert!((is - was).abs() > 1.0, "the picture's row keeps its old height");
+        let fresh = content_height(&mut drawn(&area, &loaded, 300.0));
+        assert!((is - fresh).abs() < 0.01, "{is} tall, yet {fresh} when first drawn");
+    }
+
+    #[test]
+    fn a_row_is_measured_again_when_it_changes_or_its_bar_opens() {
+        let mut area = numbered(0..2);
+        let pictures = Pictures::default();
+        let sized = |area: &TimelineArea, acts| -> Vec<Row> {
+            let look = Look { pictures: &pictures, say };
+            let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
+            placed
+                .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))
+                .collect()
+        };
+        let first = sized(&area, true);
+        assert_ne!(sized(&area, false).first(), first.first(), "a thread's row has no bar");
+
+        area.update(TimelineMsg::ToggleActions(Arc::from("r1")));
+        let open = sized(&area, true);
+        assert_eq!(open.first(), first.first());
+        assert_ne!(open.get(1), first.get(1), "the open bar did not count");
+        area.update(TimelineMsg::ToggleActions(Arc::from("r1")));
+
+        let mut vm = area.timeline.clone();
+        let mut rows = vm.rows.to_vec();
+        if let Some(last) = rows.last_mut() {
+            last.edited = true;
+        }
+        vm.rows = rows.into();
+        area.show_timeline(&vm);
+        let edited = sized(&area, true);
+        assert_eq!(edited.first(), first.first());
+        assert_ne!(edited.get(1), first.get(1), "the edit did not count");
+    }
+
     #[test]
     fn an_open_fold_that_starts_the_new_messages_has_one_line() {
         let mut area = folded_area(false);

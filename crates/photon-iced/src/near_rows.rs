@@ -243,10 +243,11 @@ impl<'a, Message> NearRows<'a, Message> {
 
     /// Build the rows of `needed` that are not built, and drop none.
     fn reach(&mut self, tree: &mut Tree, needed: Range<usize>, renderer: &Renderer) {
-        // `at` is in order, so a range is all there when as many of it are as it is long.
-        let start = self.at.partition_point(|&index| index < needed.start);
-        let end = self.at.partition_point(|&index| index < needed.end);
-        if end.saturating_sub(start) == needed.len() {
+        // `at` is in order.
+        if needed
+            .clone()
+            .all(|index| self.at.binary_search(&index).is_ok())
+        {
             return;
         }
         let mut wanted: Vec<usize> = self.at.iter().copied().chain(needed).collect();
@@ -620,6 +621,60 @@ mod tests {
         assert!(built.get() < 40, "built {} of 2000 rows", built.get());
     }
 
+    /// The top of each button built in `ui`, in the list's own position.
+    fn tops(ui: &mut Ui<'_>) -> Vec<f32> {
+        #[derive(Default)]
+        struct Tops(Vec<f32>);
+        impl Operation for Tops {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+            fn focusable(&mut self, _: Option<&Id>, bounds: Rectangle, _: &mut dyn Focusable) {
+                self.0.push(bounds.y);
+            }
+        }
+        let mut tops = Tops::default();
+        ui.operate(&mut tops);
+        tops.0
+    }
+
+    #[test]
+    fn the_built_rows_are_those_within_reach_of_the_view_and_no_others() {
+        // Rows 30 tall and 4 apart, under a heading 100 tall.
+        let row = |at: usize| {
+            container(focusable_button(text(format!("row {at}")), at))
+                .height(30)
+                .boxed()
+        };
+        let mut ui = opened(
+            scrollable(column![
+                container(text("heading")).height(100).boxed(),
+                NearRows::new(rows(1000), row).boxed(),
+            ])
+            .boxed(),
+        );
+        // Row 10 is at 440 to 470: its foot is just the reach above the view.
+        wheel(&mut ui, 670.0);
+        let built = tops(&mut ui);
+        assert_eq!(built.first(), Some(&440.0));
+        // The view ends at 970, and row 31 starts at 1154, the last within its reach of 1170.
+        assert_eq!(built.last(), Some(&1154.0));
+        assert_eq!(built.len(), 22, "rows scrolled away are still built");
+        // A pixel on, row 10 is out of reach.
+        wheel(&mut ui, 1.0);
+        assert_eq!(tops(&mut ui).first(), Some(&474.0));
+    }
+
+    #[test]
+    fn a_row_drawn_as_another_kind_of_widget_starts_afresh() {
+        let mut ui = opened(list(rows(3), |at| text(format!("words {at}")).boxed()));
+        assert!(place(&mut ui, "words 1").is_some());
+        let mut ui = ui.rebuild(list(rows(3), button));
+        settle(&mut ui);
+        assert_eq!(tops(&mut ui).len(), 3);
+        assert!(place(&mut ui, "words 1").is_none());
+    }
+
     #[test]
     fn a_row_is_where_a_plain_column_puts_it() {
         let count = 60;
@@ -684,6 +739,11 @@ mod tests {
             "built {} rows for 50 new ones",
             built.get()
         );
+        wheel(&mut ui, 100_000.0);
+        let mut plain = opened(scrollable(column((0..1000).map(button)).spacing(4)).boxed());
+        wheel(&mut plain, 100_000.0);
+        assert!(place(&mut ui, "row 999").is_some());
+        assert_eq!(place(&mut ui, "row 999"), place(&mut plain, "row 999"));
     }
 
     #[test]
@@ -708,7 +768,7 @@ mod tests {
 
     #[test]
     fn selected_text_is_still_copied_once_it_is_scrolled_away() {
-        let words = |at| text(format!("row {at}")).selectable(true).boxed();
+        let words = |at| container(text(format!("row {at}")).selectable(true)).boxed();
         let mut ui = opened(list(rows(200), words));
         let mut select = operation::text::select(
             iced::Point::new(0.0, 2.0),
@@ -726,6 +786,65 @@ mod tests {
             _ => String::new(),
         };
         assert_eq!(copied, "row 0");
+    }
+
+    // expect: the folder and both pictures are made here by design.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn the_rows_look_as_they_do_in_a_plain_column() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let picture = folder.path().join("rows");
+        for near in [false, true] {
+            let view = if near {
+                list(rows(30), button)
+            } else {
+                let rows = column((0..30).map(button));
+                scrollable(rows.spacing(4).width(Length::Fill)).boxed()
+            };
+            // The first picture is kept, and the second compared with it.
+            let same = opened(view)
+                .snapshot(&Theme::Dark)
+                .and_then(|drawn| drawn.matches_image(&picture))
+                .expect("a picture of the rows");
+            assert!(same, "the rows look different");
+        }
+    }
+
+    // expect: a headless renderer starts wherever the other tests' does.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn the_pointer_shows_that_a_row_can_be_pressed() {
+        use iced::advanced::renderer::Headless as _;
+        use iced_test::runtime::UserInterface;
+        use iced_test::runtime::user_interface::{Cache, State};
+
+        let mut renderer = iced_test::futures::futures::executor::block_on(Renderer::new(
+            renderer::Settings::default(),
+            None,
+        ))
+        .expect("a headless renderer");
+        let mut ui = UserInterface::build(
+            list(rows(30), button),
+            SIZE,
+            Cache::default(),
+            &mut renderer,
+        );
+        let position = iced::Point::new(20.0, 10.0);
+        let (state, _) = ui.update(
+            &window::Headless,
+            &iced::advanced::shell::Waker::noop(),
+            &[Event::Mouse(mouse::Event::CursorMoved { position })],
+            mouse::Cursor::Available(position),
+            &mut renderer,
+            &mut iced::advanced::shell::Bus::new(),
+        );
+        let shown = match state {
+            State::Updated {
+                mouse_interaction, ..
+            } => Some(mouse_interaction),
+            State::Outdated => None,
+        };
+        assert_eq!(shown, Some(mouse::Interaction::Pointer));
     }
 
     #[test]
