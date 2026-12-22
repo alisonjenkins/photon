@@ -84,33 +84,27 @@ impl SignInArea {
         }
     }
 
+    /// The sign-in form, or what it is waiting on; nothing once signed in, so the window
+    /// gives no line to it then. Who is signed in shows on Settings › Account.
     #[must_use]
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn view(&self) -> Option<Element<'_, Message>> {
         if self.sso_waiting {
-            return column![
-                text("Waiting for your browser…"),
-                focusable_button("Cancel", Message::CancelSso),
-            ]
-            .spacing(6)
-            .boxed();
+            return Some(
+                column![
+                    text("Waiting for your browser…"),
+                    focusable_button("Cancel", Message::CancelSso),
+                ]
+                .spacing(6)
+                .boxed(),
+            );
         }
-        match &self.session.state {
-            SessionState::SignedIn => {
-                let who = self
-                    .session
-                    .user
-                    .as_ref()
-                    .map_or_else(String::new, |user| user.user_id.to_string());
-                text(format!("Signed in as {who}"))
-                    .size(look::size::SMALL)
-                    .color(look::TEXT_3)
-                    .boxed()
-            }
+        Some(match &self.session.state {
+            SessionState::SignedIn => return None,
             SessionState::SigningIn => text("Signing in…").boxed(),
             SessionState::SigningOut => text("Signing out…").boxed(),
             SessionState::SignedOut => self.form(None),
             SessionState::Failed(failure) => self.form(Some(failure.to_string())),
-        }
+        })
     }
 
     fn form(&self, failure: Option<String>) -> Element<'_, Message> {

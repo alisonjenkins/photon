@@ -59,3 +59,26 @@ fn dismissing_with_no_card_open_does_nothing() {
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert!(shows(&shell, "Settings"));
 }
+
+#[test]
+fn the_settings_button_shares_the_room_list_buttons_row_so_it_takes_no_height() {
+    // Signed in, nothing sits over the panels: the Settings button heads the chat beside
+    // the room list's button, in a row that is there anyway.
+    let mut shell = shell(support::client());
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    let mut ui = iced_test::simulator(shell.view());
+    let button = ui.find("Settings").map(|found| found.bounds()).ok();
+    let toggle = ui
+        .find("Hide rooms")
+        .or_else(|_| ui.find("Show rooms"))
+        .map(|found| found.bounds())
+        .ok();
+    assert!(
+        button.zip(toggle).is_some_and(|(button, toggle)| {
+            let middle = button.center_y();
+            toggle.y <= middle && middle <= toggle.y + toggle.height
+        }),
+        "the Settings button is not on the room list button's row: {button:?} vs {toggle:?}"
+    );
+}

@@ -116,13 +116,6 @@ const STILL_AFTER: u32 = 2;
 /// Enough to refine the picture and keep a receiver's stream alive; a keyframe request does
 /// not wait for it.
 const STILL_EVERY: u32 = 6;
-/// The least time between two self-view pictures decoded from a camera's JPEG while the
-/// GPU encodes that JPEG itself: 15 a second.
-///
-/// On that path the CPU decodes nothing for the encoder, so the self-view is the only
-/// reason left to decode at all. Every decode it skips is a whole JPEG decode saved, and a
-/// self-view at 15 fps looks the same in a small tile.
-const PREVIEW_JPEG_GAP: Duration = Duration::from_micros(66_667);
 
 /// How one video track is encoded.
 #[derive(Clone, Copy)]
@@ -626,8 +619,6 @@ struct VideoStage {
     size: (u32, u32),
     /// The last picture, ready for the encoder, kept so a repeat skips the conversion.
     picture: Option<Staged>,
-    /// When the self-view last got a picture decoded from a JPEG (see [`PREVIEW_JPEG_GAP`]).
-    jpeg_preview_at: Option<Instant>,
     /// GPU JPEG encodes that failed, for logging the first and every [`LOG_EVERY`]th.
     jpeg_failures: u64,
     last_keyframe: Option<Instant>,
@@ -664,31 +655,15 @@ fn decode_to_fit(
     }
 }
 
-/// Whether the self-view should get a picture decoded from a JPEG now. Never while nobody can
-/// see it, and at most once per [`PREVIEW_JPEG_GAP`]. Records the answer.
-fn jpeg_preview_due(last: &mut Option<Instant>, now: Instant, watched: bool) -> bool {
-    if !watched {
-        return false;
-    }
-    if last.is_some_and(|at| now.saturating_duration_since(at) < PREVIEW_JPEG_GAP) {
-        return false;
-    }
-    *last = Some(now);
-    true
-}
-
-/// Puts a picture in the self-view slot. A JPEG is decoded first, paced by
-/// [`jpeg_preview_due`]: the tile draws pixels, never compressed bytes.
-fn show(
-    encoders: &dyn CallEncoders,
-    preview: &FrameSlot,
-    picture: VideoPicture,
-    last_jpeg: &mut Option<Instant>,
-    now: Instant,
-) {
+/// Puts a picture in the self-view slot. The tile draws pixels, never compressed bytes, so a
+/// JPEG is decoded first, and only while someone can see the tile.
+///
+/// Every JPEG is shown. The self-view was once held to 15 a second to save decodes, and next
+/// to a camera that sends pixels, whose self-view runs at the full rate, that looked broken.
+fn show(encoders: &dyn CallEncoders, preview: &FrameSlot, picture: VideoPicture) {
     match picture {
         VideoPicture::Mjpeg(jpeg) => {
-            if !jpeg_preview_due(last_jpeg, now, preview.is_watched()) {
+            if !preview.is_watched() {
                 return;
             }
             if let Some(pixels) = encoders.decode_mjpeg(&jpeg) {
@@ -736,7 +711,6 @@ impl VideoStage {
             encoder: None,
             size: (0, 0),
             picture: None,
-            jpeg_preview_at: None,
             jpeg_failures: 0,
             last_keyframe: None,
             keyframe_pending: false,
@@ -936,7 +910,7 @@ impl VideoStage {
     /// decoded here once, scaled, and the self-view gets those pixels.
     ///
     /// On the GPU path the self-view is the only thing that needs pixels, so it is decoded
-    /// for that alone, only while someone can see it, and at most 15 times a second.
+    /// for that alone, and only while someone can see it.
     fn push_jpeg(
         &mut self,
         jpeg: MjpegFrame,
@@ -948,13 +922,7 @@ impl VideoStage {
         if !self.ensure_encoder(size) {
             out.failed = 1;
             if let Some(preview) = preview {
-                show(
-                    &*self.encoders,
-                    preview,
-                    VideoPicture::Mjpeg(jpeg),
-                    &mut self.jpeg_preview_at,
-                    now,
-                );
+                show(&*self.encoders, preview, VideoPicture::Mjpeg(jpeg));
             }
             return out;
         }
@@ -965,13 +933,9 @@ impl VideoStage {
                 // Decoded here because the encoder could not take it: show those pixels
                 // rather than decode the JPEG a second time.
                 Some(Staged::Planar(pixels)) => preview.put(pixels.clone()),
-                Some(Staged::Jpeg(jpeg)) => show(
-                    &*self.encoders,
-                    preview,
-                    VideoPicture::Mjpeg(jpeg.clone()),
-                    &mut self.jpeg_preview_at,
-                    now,
-                ),
+                Some(Staged::Jpeg(jpeg)) => {
+                    show(&*self.encoders, preview, VideoPicture::Mjpeg(jpeg.clone()));
+                }
                 None => {}
             }
         }
@@ -1194,13 +1158,7 @@ fn run_video(
                 // Kept to send once a transport is bound, so the self-view gets a copy. Only
                 // until then: once bound, the picture itself goes to the preview.
                 if arrived && let Some(preview) = preview {
-                    show(
-                        &*shared.encoders,
-                        preview,
-                        frame.clone(),
-                        &mut stage.jpeg_preview_at,
-                        started,
-                    );
+                    show(&*shared.encoders, preview, frame.clone());
                 }
             }
             // Wake on the next picture, or on the next interval to look for a transport.
@@ -2300,30 +2258,24 @@ mod tests {
         );
     }
 
-    /// The self-view decodes a JPEG only while it can be seen, and at most once per
-    /// [`PREVIEW_JPEG_GAP`].
+    /// The self-view shows every JPEG a camera sends, as it does every raw picture, and
+    /// decodes none while nobody can see it.
     #[test]
-    fn jpeg_previews_are_paced_and_skipped_while_unwatched() {
-        let start = Instant::now();
-        let mut last = None;
-        assert!(
-            !jpeg_preview_due(&mut last, start, false),
-            "nobody is looking"
-        );
-        assert_eq!(last, None, "a skipped preview does not start the gap");
-        assert!(jpeg_preview_due(&mut last, start, true));
-        let after = |gap: Duration| start.checked_add(gap).unwrap();
-        assert!(!jpeg_preview_due(
-            &mut last,
-            after(Duration::from_millis(30)),
-            true
-        ));
-        assert!(jpeg_preview_due(&mut last, after(PREVIEW_JPEG_GAP), true));
-        assert!(!jpeg_preview_due(
-            &mut last,
-            after(PREVIEW_JPEG_GAP.saturating_mul(2)),
-            false
-        ));
+    fn every_camera_jpeg_reaches_a_watched_self_view_and_none_an_unwatched_one() {
+        let encoders = FakeCallEncoders::new();
+        let preview = FrameSlot::default();
+        preview.set_watched(false);
+        show(&encoders, &preview, jpeg(320, 240).into());
+        assert!(preview.take_picture().is_none(), "nobody is looking");
+
+        preview.set_watched(true);
+        for picture in 1..=3 {
+            show(&encoders, &preview, jpeg(320, 240).into());
+            assert!(
+                matches!(preview.take_picture(), Some(VideoPicture::I420(_))),
+                "picture {picture} was not shown"
+            );
+        }
     }
 
     /// Decoding for an encoder that needs pixels fits the picture to the track's size, and a

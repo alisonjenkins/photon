@@ -1,8 +1,9 @@
 //! The iced application over any `PhotonCore`.
 //!
 //! The core publishes each area's view-model in an `Observable` and calls the UI wake hook
-//! when one changes. The shell turns that hook into a [`Message::CoreChanged`], copies every
-//! view-model that moved into the [`IcedFrontend`], and `view()` draws what the frontend holds.
+//! when one changes. The shell turns that hook into a [`Message::Woken`], copies every view-model
+//! that moved into the [`IcedFrontend`], and `view()` draws what the frontend holds. A wake for
+//! nothing but a video's new picture only hands the picture on (`shell/woken.rs`).
 
 // One item per `use` line, not brace groups: rustfmt re-wraps a whole group when one name
 // is added, so two lanes adding imports here used to collide. Add a line in sorted order.
@@ -112,10 +113,12 @@ mod presence;
 mod receipts;
 mod refresh;
 mod shortcuts;
+mod side;
 mod sign_out;
 mod switcher;
 mod voice;
 mod watch;
+mod woken;
 mod zoom;
 
 pub use fullscreen::input_event;
@@ -267,6 +270,8 @@ pub enum Message {
     WindowClosed(window::Id),
     /// The window gained (`true`) or lost keyboard focus.
     WindowFocused(bool),
+    /// The core asked for a frame: it published something new, or a video has a new picture.
+    Woken,
     /// A zoom key (Ctrl+=, Ctrl+−, Ctrl+0), before the shell knows whether a text field has it.
     ZoomKey(ZoomMsg),
     /// A zoom key no text field has: zoom the watched screen.
@@ -584,7 +589,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
-            Message::OpenMembers => self.open_members(),
+            Message::OpenMembers => self.toggle_members(),
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
             Message::Panels(message) => self.panels(message),
@@ -620,6 +625,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Watch(message) => self.watch(message),
             Message::WindowClosed(id) => self.window_closed(id),
             Message::WindowFocused(focused) => self.window_focused(focused),
+            Message::Woken => self.woken(),
             Message::ZoomKey(step) => zoom_key_pressed(step),
             Message::ZoomWatched(step) => self.zoom_watched(step),
         }
@@ -753,6 +759,11 @@ impl<C: PhotonCore> Shell<C> {
         // Everything published before this point is copied below; a later change must wake
         // the shell again.
         ui_wake::frame_started();
+        self.copy_core()
+    }
+
+    /// [`Self::core_changed`], once the wake that asked for it has been taken.
+    fn copy_core(&mut self) -> Task<Message> {
         self.drain();
         self.refresh();
         let mut tasks: Vec<_> = self
@@ -999,16 +1010,16 @@ impl<C: PhotonCore> Shell<C> {
             let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
         } else if self.gui.profile_area().is_open() {
             return self.profile_changed(true);
-        } else if self.gui.members_area().is_open() {
-            return self.members_changed(true);
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
         } else if self.gui.emoji.is_open() {
             self.gui.emoji.close();
         } else if self.gui.panels().drawer_open() {
             self.gui.panels_update(PanelMsg::CloseDrawer);
-        } else {
+        } else if self.gui.timeline_area().delete_card().is_some() {
             let _ = self.gui.timeline_area().update(TimelineMsg::CancelDelete);
+        } else {
+            return self.close_side();
         }
         Task::none()
     }
@@ -1441,7 +1452,8 @@ impl<C: PhotonCore> Shell<C> {
         self.core.show_room(Some(room.as_str()));
         self.gui.show_open_room(room.clone());
         tracing::info!(%room, "opening room");
-        Task::perform(self.core.open_room(session, room), Message::RoomOpened)
+        let opened = Task::perform(self.core.open_room(session, room), Message::RoomOpened);
+        Task::batch([opened, self.follow_side()])
     }
 
     /// Show the profile card as the core now has it, closing it first when `close` is set.
@@ -1763,7 +1775,7 @@ fn core_wakes() -> impl iced::futures::Stream<Item = Message> {
             let _ = sender
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .try_send(Message::CoreChanged);
+                .try_send(Message::Woken);
         });
         std::future::pending::<()>().await;
     })

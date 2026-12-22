@@ -1,0 +1,284 @@
+//! Every call the core offers a GUI says which [`UserAction`] it serves, or why no user asks
+//! for it.
+//!
+//! This is the first link in the chain that makes the compiler the list of what is left to
+//! build: a new method on an `*Api` trait fails here until it names its action, a new action
+//! does not build until each GUI says where its user reaches it (`Frontend::way_in`), and the
+//! desktop client may not decline one (`photon-iced/src/frontend.rs`).
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a test that cannot read its input should stop"
+)]
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+use photon_api::actions::UserAction::{self, *};
+use syn::{Item, TraitItem};
+
+/// Who calls a method of the core.
+enum By {
+    /// The user, by one of these actions.
+    User(&'static [UserAction]),
+    /// The GUI itself, with no user asking; the string says when.
+    Gui(&'static str),
+}
+use By::{Gui, User};
+
+const SHOWN: &str = "read to draw an area; the area's View trait makes the GUI show it";
+const CLOSES: &str = "puts away what another action opened";
+const LOOP: &str = "called as the app wakes";
+const START: &str = "called once as the app starts";
+const PARSES: &str = "turns text into an id or a decision; asks for nothing";
+
+/// Every method, by trait. Sorted, so lanes adding calls do not collide.
+const METHODS: &[(&str, &str, By)] = &[
+    ("CallApi", "call", Gui(SHOWN)),
+    ("CallApi", "choose_device", User(&[PickDevice])),
+    ("CallApi", "idle_call", Gui(START)),
+    ("CallApi", "join", User(&[JoinOrLeaveCall])),
+    ("CallApi", "leave", User(&[JoinOrLeaveCall])),
+    ("CallApi", "list_devices", User(&[PickDevice])),
+    ("CallApi", "set_camera_on", User(&[ToggleCamera])),
+    ("CallApi", "set_microphone_muted", User(&[ToggleMicrophone])),
+    ("CallApi", "set_participant_volume", User(&[SetParticipantVolume])),
+    ("CallApi", "show_frames", Gui(LOOP)),
+    ("CallApi", "watch", Gui(SHOWN)),
+    ("CallApi", "watch_activity", Gui(LOOP)),
+    ("CameraEffectsApi", "camera_effects", Gui(SHOWN)),
+    ("CameraEffectsApi", "edit_camera_effect", User(&[EditSetting])),
+    ("DraftsApi", "attach", User(&[AttachFile, PastePicture])),
+    ("DraftsApi", "cancel_reply", Gui(CLOSES)),
+    ("DraftsApi", "clear_draft", Gui(CLOSES)),
+    ("DraftsApi", "composer_draft_id", Gui(PARSES)),
+    ("DraftsApi", "discard_attachment", Gui(CLOSES)),
+    ("DraftsApi", "draft", Gui(SHOWN)),
+    ("DraftsApi", "edit_draft", User(&[EditDraft])),
+    ("DraftsApi", "mention_caret", User(&[EditDraft])),
+    ("DraftsApi", "mentions", Gui(SHOWN)),
+    ("DraftsApi", "outgoing", User(&[Send])),
+    ("DraftsApi", "outgoing_mentions", User(&[Send])),
+    ("DraftsApi", "pick_mention", User(&[PickMention])),
+    ("DraftsApi", "reply", Gui(SHOWN)),
+    ("DraftsApi", "reply_sent", Gui(CLOSES)),
+    ("DraftsApi", "reply_to", User(&[Reply])),
+    ("EmojiApi", "emoji", Gui(SHOWN)),
+    ("EmojiApi", "emoji_used", User(&[React])),
+    ("EncryptionApi", "encryption", Gui(SHOWN)),
+    ("EncryptionApi", "forget_encryption", Gui(CLOSES)),
+    ("EncryptionApi", "poll_encryption", Gui(LOOP)),
+    ("EncryptionApi", "refresh_encryption", Gui(LOOP)),
+    ("EncryptionApi", "restore_recovery", User(&[RestoreRecovery])),
+    ("EncryptionApi", "setup_recovery", User(&[SetUpRecovery])),
+    ("EncryptionApi", "start_verification", User(&[StartVerification])),
+    ("EncryptionApi", "verification_step", User(&[AnswerVerification])),
+    ("EncryptionApi", "verify_user", User(&[StartVerification])),
+    ("EventsApi", "attach_events", Gui(START)),
+    ("EventsApi", "detach_events", Gui(CLOSES)),
+    ("KeymapApi", "keymap", Gui(SHOWN)),
+    ("KeymapApi", "rebind", User(&[EditSetting])),
+    ("LinksApi", "classify_link", User(&[OpenLink])),
+    ("LinksApi", "copy_permalink", User(&[CopyPermalink])),
+    ("MediaApi", "open_saved", User(&[SaveFile])),
+    ("MediaApi", "picture", User(&[ViewPicture])),
+    ("MediaApi", "save_file", User(&[SaveFile])),
+    ("MediaApi", "saving_line", Gui(SHOWN)),
+    ("MembersApi", "close_members", User(&[ToggleMemberList])),
+    ("MembersApi", "members", Gui(SHOWN)),
+    ("MembersApi", "members_presence_refresh", Gui(LOOP)),
+    ("MembersApi", "open_members", User(&[ToggleMemberList])),
+    ("NavigationApi", "move_rail", User(&[PickSpace])),
+    ("NavigationApi", "navigation", Gui(SHOWN)),
+    ("NavigationApi", "show_rail_entry", User(&[PickSpace])),
+    (
+        "NavigationApi",
+        "step_room",
+        User(&[NextRoom, PreviousRoom, NextUnreadRoom, PreviousUnreadRoom]),
+    ),
+    ("NavigationApi", "switcher", User(&[OpenSwitcher])),
+    ("ProfilesApi", "close_profile", Gui(CLOSES)),
+    ("ProfilesApi", "my_presence", Gui(SHOWN)),
+    ("ProfilesApi", "notice_idle", Gui(LOOP)),
+    ("ProfilesApi", "open_profile", User(&[OpenProfile])),
+    ("ProfilesApi", "presence_refresh", Gui(LOOP)),
+    ("ProfilesApi", "profile_card", Gui(SHOWN)),
+    ("ProfilesApi", "save_profile", User(&[EditProfile])),
+    ("ProfilesApi", "set_presence", User(&[SetPresence])),
+    ("RoomsApi", "answer_invite", User(&[AcceptInvite, DeclineInvite])),
+    ("RoomsApi", "create_room", User(&[CreateRoom])),
+    ("RoomsApi", "forget_dialog_results", Gui(CLOSES)),
+    ("RoomsApi", "forget_invite_failure", Gui(CLOSES)),
+    ("RoomsApi", "open_room", User(&[OpenRoom])),
+    ("RoomsApi", "parse_room_id", Gui(PARSES)),
+    ("RoomsApi", "poll_room_list", Gui(LOOP)),
+    ("RoomsApi", "reject_open_room", User(&[OpenRoom])),
+    ("RoomsApi", "room_list", Gui(SHOWN)),
+    ("RoomsApi", "rooms", Gui(SHOWN)),
+    ("RoomsApi", "start_dm", User(&[StartDm])),
+    ("RoomsApi", "start_room_list", Gui(START)),
+    ("SessionApi", "ask_sign_out", User(&[SignOut])),
+    ("SessionApi", "cancel_sign_in", User(&[CancelSignIn])),
+    ("SessionApi", "confirm_sign_out", User(&[SignOut])),
+    ("SessionApi", "keep_session", Gui(CLOSES)),
+    ("SessionApi", "poll_session_ended", Gui(LOOP)),
+    ("SessionApi", "poll_sign_out", Gui(LOOP)),
+    ("SessionApi", "replace_sign_in", User(&[SignInPassword, SignInSso])),
+    ("SessionApi", "restore", Gui(START)),
+    ("SessionApi", "session", Gui(SHOWN)),
+    ("SessionApi", "sign_in_password", User(&[SignInPassword])),
+    ("SessionApi", "sign_in_sso", User(&[SignInSso])),
+    ("SessionApi", "sign_out", User(&[SignOut])),
+    ("SessionApi", "sign_out_card", Gui(SHOWN)),
+    ("SettingsApi", "call_prefs", Gui(SHOWN)),
+    ("SettingsApi", "edit_setting", User(&[EditSetting])),
+    ("SettingsApi", "settings", User(&[OpenSettings])),
+    ("SettingsApi", "show_telemetry", Gui(START)),
+    ("ShareApi", "next_share_audio", User(&[NextShareAudio])),
+    ("ShareApi", "set_follow_active_tab", User(&[FollowActiveTab])),
+    ("ShareApi", "start_screen_share", User(&[ToggleScreenShare])),
+    ("ShareApi", "start_stream_share", User(&[ToggleObsShare])),
+    ("ShareApi", "stop_share", User(&[ToggleScreenShare, ToggleObsShare])),
+    ("ShareApi", "watch_share", User(&[WatchShare])),
+    ("StringsApi", "text", Gui(SHOWN)),
+    ("SyncApi", "poll_sync", Gui(LOOP)),
+    ("SyncApi", "restart_sync", Gui("the core restarts sync itself; no GUI needs to ask")),
+    ("SyncApi", "sync", Gui(SHOWN)),
+    ("TimelineApi", "close_thread", Gui(CLOSES)),
+    ("TimelineApi", "edit", User(&[Edit])),
+    ("TimelineApi", "focus_changed", Gui(LOOP)),
+    ("TimelineApi", "load_older", User(&[LoadOlder])),
+    ("TimelineApi", "mark_read", Gui(LOOP)),
+    ("TimelineApi", "notice_typing", User(&[EditDraft])),
+    ("TimelineApi", "open_thread", User(&[OpenThread])),
+    ("TimelineApi", "parse_event_id", Gui(PARSES)),
+    ("TimelineApi", "parse_user_id", Gui(PARSES)),
+    ("TimelineApi", "pump", Gui(LOOP)),
+    ("TimelineApi", "react", User(&[React])),
+    ("TimelineApi", "redact", User(&[Delete])),
+    ("TimelineApi", "send", User(&[Send])),
+    ("TimelineApi", "send_file", User(&[Send, AttachFile])),
+    ("TimelineApi", "show_room", User(&[OpenRoom])),
+    ("TimelineApi", "thread", Gui(SHOWN)),
+    ("TimelineApi", "timeline", Gui(SHOWN)),
+    ("VaultApi", "forget_saved", User(&[ForgetSavedSignIn])),
+    ("VaultApi", "gate", Gui(START)),
+    ("VaultApi", "opened", Gui(START)),
+    ("VaultApi", "probe", Gui(START)),
+    ("VaultApi", "retry", User(&[UnlockStore])),
+    ("VaultApi", "submit", User(&[UnlockStore])),
+    ("VaultApi", "vault", Gui(SHOWN)),
+    ("VoiceApi", "edit_voice", User(&[EditSetting])),
+    ("VoiceApi", "set_mic_test", User(&[EditSetting])),
+    ("VoiceApi", "voice", Gui(SHOWN)),
+];
+
+/// Actions a GUI answers with no call to the core.
+const GUI_ONLY: &[(UserAction, &str)] = &[
+    (SaveDiagnostics, "photon-native keeps and writes the lines"),
+    (ShowShortcuts, "the GUI opens the card the keymap describes"),
+    (ToggleRoomList, "each GUI lays out its own panels"),
+    (ToggleWatchChat, "each GUI lays out its own panels"),
+];
+
+/// `trait method` of every `pub trait *Api` in photon-api, outside its contract suites.
+fn api_methods() -> BTreeSet<(String, String)> {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found = BTreeSet::new();
+    for entry in fs::read_dir(&src).expect("photon-api has a src directory") {
+        let path = entry.expect("a readable entry").path();
+        if path.extension().is_none_or(|ext| ext != "rs") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("a readable source file");
+        let file = syn::parse_file(&text)
+            .unwrap_or_else(|error| panic!("parsing {}: {error}", path.display()));
+        for item in file.items {
+            let Item::Trait(item) = item else { continue };
+            let name = item.ident.to_string();
+            if !name.ends_with("Api") {
+                continue;
+            }
+            for member in item.items {
+                if let TraitItem::Fn(method) = member {
+                    found.insert((name.clone(), method.sig.ident.to_string()));
+                }
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn every_core_call_names_the_action_it_serves() {
+    let listed: BTreeSet<_> = METHODS
+        .iter()
+        .map(|(api, method, _)| ((*api).to_owned(), (*method).to_owned()))
+        .collect();
+    let real = api_methods();
+    let unlisted: Vec<_> = real.difference(&listed).collect();
+    assert!(
+        unlisted.is_empty(),
+        "add these core calls to METHODS with the UserAction that asks for each: {unlisted:?}"
+    );
+    let gone: Vec<_> = listed.difference(&real).collect();
+    assert!(gone.is_empty(), "no longer on the contract: {gone:?}");
+}
+
+#[test]
+fn every_action_reaches_a_core_call_or_says_why_not() {
+    for &action in UserAction::ALL {
+        let served = METHODS
+            .iter()
+            .any(|(_, _, by)| matches!(by, User(actions) if actions.contains(&action)));
+        let gui_only = GUI_ONLY.iter().any(|(listed, _)| *listed == action);
+        assert!(
+            served != gui_only,
+            "{} must be in METHODS or GUI_ONLY, and not both",
+            action.name()
+        );
+    }
+}
+
+#[test]
+fn every_exception_has_a_reason() {
+    for (api, method, by) in METHODS {
+        match by {
+            Gui(why) => assert!(!why.is_empty(), "{api}::{method}"),
+            User(actions) => assert!(!actions.is_empty(), "{api}::{method}"),
+        }
+    }
+    assert!(GUI_ONLY.iter().all(|(_, why)| !why.is_empty()));
+}
+
+#[test]
+fn the_list_is_sorted() {
+    assert!(METHODS.is_sorted_by_key(|(api, method, _)| (*api, *method)));
+}
+
+/// An area added to `Frontend` must also be in the check the desktop client asserts and in the
+/// parity report; both name each area as `F::Area`.
+#[test]
+fn every_frontend_area_is_checked_and_reported() {
+    let source = include_str!("../src/frontend.rs");
+    let report = include_str!("../src/parity.rs");
+    let file = syn::parse_file(source).expect("frontend.rs parses");
+    let mut areas = 0;
+    for item in file.items {
+        let Item::Trait(item) = item else { continue };
+        if item.ident != "Frontend" {
+            continue;
+        }
+        for member in item.items {
+            let TraitItem::Type(area) = member else {
+                continue;
+            };
+            areas += 1;
+            let named = format!("<F::{} as ", area.ident);
+            assert!(source.contains(&named), "draws_every_area skips {}", area.ident);
+            assert!(report.contains(&named), "declined_views skips {}", area.ident);
+        }
+    }
+    assert!(areas > 0, "Frontend has no areas");
+}

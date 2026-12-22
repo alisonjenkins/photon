@@ -4,6 +4,10 @@
 //! every one with a [`WayIn`], so a new action fails to build in every GUI until each says
 //! how its user reaches it, or declines with a [`Reason`].
 //!
+//! This is what makes the compiler the list of what is left to build. A core call a user asks
+//! for must name its action (`tests/api_methods.rs`), and the desktop client may not decline
+//! one (`photon-iced/src/frontend.rs`), so what the core offers and iced lacks does not build.
+//!
 //! [`Frontend::way_in`]: crate::Frontend::way_in
 
 use crate::frontend::Reason;
@@ -42,6 +46,10 @@ user_actions! {
     CancelSignIn,
     /// Sign out of the account.
     SignOut,
+    /// Open the passphrase-protected store, or create it, before signing in.
+    UnlockStore,
+    /// Delete the saved sign-in because its passphrase is lost.
+    ForgetSavedSignIn,
     // Rooms.
     /// Pick a room in the list.
     OpenRoom,
@@ -117,11 +125,15 @@ user_actions! {
     FollowActiveTab,
     /// Show or fold the chat while a screen is watched.
     ToggleWatchChat,
+    /// Watch another person's shared screen, or stop.
+    WatchShare,
     /// Set how loud one participant is, for the user only.
     SetParticipantVolume,
     // People.
     /// Open a person's profile card from their name or picture.
     OpenProfile,
+    /// Change something on one's own profile.
+    EditProfile,
     /// Show or close the open room's member list.
     ToggleMemberList,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.

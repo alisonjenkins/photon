@@ -1,16 +1,14 @@
 //! Decoded video to the GUI (contracts/frames.md).
 //!
-//! The core checks a picture's geometry once, here, and lends its planes to the GUI's
-//! [`FrameSink`] for one call. Nothing on this path allocates: the planes are slices of the
-//! decoder's buffer and the plane table lives on the stack.
+//! The core checks a picture's geometry once, here, and moves it to the GUI's [`FrameSink`].
+//! Nothing on this path allocates or copies pixels: the GUI gets the decoder's own buffer.
 
 use photon_platform::call_media::{ParticipantId, TrackKind};
 use photon_platform::{FrameSlot, SlotFrame};
 use photon_types::dmabuf::DmaBufLease;
 use photon_types::{I420Frame, VideoFrame, VideoPicture};
 use photon_api::frames::{
-    FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, LentPicture, PixelFormat, Plane,
-    VideoTrack,
+    CpuPicture, FrameSink, FrameTarget, GpuFrame, GpuImport, GpuRefusal, VideoTrack,
 };
 use photon_api::ids::{DeviceId, UserId};
 
@@ -73,7 +71,7 @@ pub fn show_frame(
 ) -> Result<(), Rejected> {
     match frame {
         SlotFrame::Picture(picture) => {
-            show(sink, target, &picture)?;
+            show(sink, target, picture)?;
             slot.count_cpu_copy();
             Ok(())
         }
@@ -102,7 +100,7 @@ fn show_gpu(
     }
 }
 
-/// Lend `picture` to `sink` for `target`, once its geometry has been checked.
+/// Hand `picture` to `sink` for `target`, once its geometry has been checked.
 ///
 /// # Errors
 ///
@@ -111,7 +109,7 @@ fn show_gpu(
 pub fn show(
     sink: &mut impl FrameSink,
     target: &FrameTarget,
-    picture: &VideoPicture,
+    picture: VideoPicture,
 ) -> Result<(), Rejected> {
     match picture {
         VideoPicture::Rgba(frame) => rgba(sink, target, frame),
@@ -133,7 +131,7 @@ const fn sides(width: u32, height: u32) -> Result<(), Rejected> {
 fn rgba(
     sink: &mut impl FrameSink,
     target: &FrameTarget,
-    frame: &VideoFrame,
+    frame: VideoFrame,
 ) -> Result<(), Rejected> {
     let (width, height) = (frame.width, frame.height);
     sides(width, height)?;
@@ -149,22 +147,11 @@ fn rgba(
     if frame.data.len() != bytes {
         return Err(Rejected::Malformed);
     }
-    let planes = [Plane {
-        data: &frame.data,
-        stride,
-    }];
-    sink.show_picture(
-        target,
-        LentPicture::new(PixelFormat::Rgba, width, height, &planes),
-    );
+    sink.show_picture(target, CpuPicture::rgba(frame));
     Ok(())
 }
 
-fn i420(
-    sink: &mut impl FrameSink,
-    target: &FrameTarget,
-    frame: &I420Frame,
-) -> Result<(), Rejected> {
+fn i420(sink: &mut impl FrameSink, target: &FrameTarget, frame: I420Frame) -> Result<(), Rejected> {
     let (width, height) = (frame.width(), frame.height());
     sides(width, height)?;
     let (stride, uv_stride) = (frame.y_stride(), frame.uv_stride());
@@ -186,21 +173,7 @@ fn i420(
     if y.len() != luma || u.len() != chroma || v.len() != chroma {
         return Err(Rejected::Malformed);
     }
-    let planes = [
-        Plane { data: y, stride },
-        Plane {
-            data: u,
-            stride: uv_stride,
-        },
-        Plane {
-            data: v,
-            stride: uv_stride,
-        },
-    ];
-    sink.show_picture(
-        target,
-        LentPicture::new(PixelFormat::I420, width, height, &planes),
-    );
+    sink.show_picture(target, CpuPicture::i420(frame));
     Ok(())
 }
 
@@ -213,7 +186,7 @@ fn i420(
 )]
 mod tests {
     use super::*;
-    use photon_api::frames::{GpuFrame, GpuImport, GpuRefusal};
+    use photon_api::frames::{GpuFrame, GpuImport, GpuRefusal, PixelFormat};
 
     /// Each plane's length and stride.
     type Planes = Vec<(usize, usize)>;
@@ -226,7 +199,7 @@ mod tests {
     impl FrameSink for Recorder {
         type Gpu = ();
 
-        fn show_picture(&mut self, target: &FrameTarget, picture: LentPicture<'_>) {
+        fn show_picture(&mut self, target: &FrameTarget, picture: CpuPicture) {
             let planes = picture
                 .planes()
                 .iter()
@@ -263,7 +236,7 @@ mod tests {
         I420Frame::from_padded(width, height, data, y_stride, uv_stride, 7).unwrap()
     }
 
-    fn rejection(picture: &VideoPicture) -> Rejected {
+    fn rejection(picture: VideoPicture) -> Rejected {
         let mut sink = Recorder::default();
         let reason = show(&mut sink, &target(), picture).unwrap_err();
         assert!(sink.shown.is_empty(), "a refused picture reaches no GUI");
@@ -274,7 +247,7 @@ mod tests {
     fn an_i420_picture_is_lent_as_three_planes_at_their_strides() {
         let mut sink = Recorder::default();
         let picture = VideoPicture::I420(i420_frame(60, 30, 64, 40));
-        show(&mut sink, &target(), &picture).unwrap();
+        show(&mut sink, &target(), picture).unwrap();
         assert_eq!(
             sink.shown,
             vec![(
@@ -292,7 +265,7 @@ mod tests {
         struct Pointer(Option<*const u8>);
         impl FrameSink for Pointer {
             type Gpu = ();
-            fn show_picture(&mut self, _: &FrameTarget, picture: LentPicture<'_>) {
+            fn show_picture(&mut self, _: &FrameTarget, picture: CpuPicture) {
                 self.0 = picture.planes().first().map(|plane| plane.data.as_ptr());
             }
             fn show_gpu_frame(&mut self, _: &FrameTarget, _: GpuFrame) -> GpuImport {
@@ -303,7 +276,7 @@ mod tests {
         let frame = i420_frame(64, 48, 64, 32);
         let decoded = frame.y().as_ptr();
         let mut sink = Pointer(None);
-        show(&mut sink, &target(), &VideoPicture::I420(frame)).unwrap();
+        show(&mut sink, &target(), VideoPicture::I420(frame)).unwrap();
         assert_eq!(sink.0, Some(decoded), "no copy between decoder and GUI");
     }
 
@@ -316,7 +289,7 @@ mod tests {
             data: vec![0; 32],
             timestamp_us: 0,
         });
-        show(&mut sink, &target(), &picture).unwrap();
+        show(&mut sink, &target(), picture).unwrap();
         assert_eq!(
             sink.shown,
             vec![(target(), PixelFormat::Rgba, 4, 2, vec![(32, 16)])]
@@ -326,13 +299,13 @@ mod tests {
     #[test]
     fn a_picture_wider_than_a_texture_is_refused() {
         let frame = i420_frame(9000, 2, 9000, 4500);
-        assert_eq!(rejection(&VideoPicture::I420(frame)), Rejected::TooLarge);
+        assert_eq!(rejection(VideoPicture::I420(frame)), Rejected::TooLarge);
     }
 
     #[test]
     fn a_chroma_stride_wider_than_the_luma_stride_is_refused() {
         let frame = i420_frame(16, 16, 16, 32);
-        assert_eq!(rejection(&VideoPicture::I420(frame)), Rejected::Malformed);
+        assert_eq!(rejection(VideoPicture::I420(frame)), Rejected::Malformed);
     }
 
     #[test]
@@ -343,14 +316,14 @@ mod tests {
             data: vec![0; 63],
             timestamp_us: 0,
         };
-        assert_eq!(rejection(&VideoPicture::Rgba(short)), Rejected::Malformed);
+        assert_eq!(rejection(VideoPicture::Rgba(short)), Rejected::Malformed);
         let empty = VideoFrame {
             width: 0,
             height: 4,
             data: vec![],
             timestamp_us: 0,
         };
-        assert_eq!(rejection(&VideoPicture::Rgba(empty)), Rejected::Empty);
+        assert_eq!(rejection(VideoPicture::Rgba(empty)), Rejected::Empty);
     }
 
     #[test]
@@ -361,7 +334,7 @@ mod tests {
             data: vec![0; 4 * 8193],
             timestamp_us: 0,
         };
-        assert_eq!(rejection(&VideoPicture::Rgba(tall)), Rejected::TooLarge);
+        assert_eq!(rejection(VideoPicture::Rgba(tall)), Rejected::TooLarge);
     }
 
     #[test]
@@ -373,7 +346,7 @@ mod tests {
             timestamp_us: 0,
         };
         let mut sink = Recorder::default();
-        show(&mut sink, &target(), &VideoPicture::Rgba(wide)).unwrap();
+        show(&mut sink, &target(), VideoPicture::Rgba(wide)).unwrap();
         assert_eq!(sink.shown.len(), 1);
         let tall = VideoFrame {
             width: 1,
@@ -381,7 +354,7 @@ mod tests {
             data: vec![0; 4 * usize::try_from(MAX_TEXTURE_SIDE).unwrap()],
             timestamp_us: 0,
         };
-        show(&mut sink, &target(), &VideoPicture::Rgba(tall)).unwrap();
+        show(&mut sink, &target(), VideoPicture::Rgba(tall)).unwrap();
         assert_eq!(sink.shown.len(), 2);
     }
 
@@ -389,7 +362,7 @@ mod tests {
     fn an_i420_luma_stride_exactly_a_texture_wide_is_lent() {
         let frame = i420_frame(2, 2, usize::try_from(MAX_TEXTURE_SIDE).unwrap(), 1);
         let mut sink = Recorder::default();
-        show(&mut sink, &target(), &VideoPicture::I420(frame)).unwrap();
+        show(&mut sink, &target(), VideoPicture::I420(frame)).unwrap();
         assert_eq!(sink.shown.len(), 1);
     }
 
@@ -397,7 +370,7 @@ mod tests {
     fn an_i420_chroma_stride_equal_to_the_luma_stride_is_lent() {
         let frame = i420_frame(4, 4, 4, 4);
         let mut sink = Recorder::default();
-        show(&mut sink, &target(), &VideoPicture::I420(frame)).unwrap();
+        show(&mut sink, &target(), VideoPicture::I420(frame)).unwrap();
         assert_eq!(sink.shown.len(), 1);
     }
 
@@ -405,7 +378,7 @@ mod tests {
     #[test]
     fn a_compressed_picture_is_refused() {
         let jpeg = photon_types::MjpegFrame::new(64, 48, vec![0xFF, 0xD8, 0xFF, 0xD9], 0);
-        assert_eq!(rejection(&VideoPicture::Mjpeg(jpeg)), Rejected::Compressed);
+        assert_eq!(rejection(VideoPicture::Mjpeg(jpeg)), Rejected::Compressed);
     }
 
     #[cfg(unix)]
@@ -437,7 +410,7 @@ mod tests {
 
         impl FrameSink for Gpu {
             type Gpu = ();
-            fn show_picture(&mut self, _: &FrameTarget, _: LentPicture<'_>) {}
+            fn show_picture(&mut self, _: &FrameTarget, _: CpuPicture) {}
             fn show_gpu_frame(&mut self, _: &FrameTarget, frame: GpuFrame) -> GpuImport {
                 self.asked += 1;
                 if let Some(reason) = self.refuse {

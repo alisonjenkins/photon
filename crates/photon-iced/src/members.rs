@@ -1,21 +1,23 @@
 //! A room's member list (spec 018 US2).
 //!
-//! It opens on the cards layer from the timeline's Members button, groups the members by
+//! It opens in the side panel ([`crate::side`]) from the timeline's Members button, groups the members by
 //! role, and opens a member's profile card when their name is clicked.
 
 use iced::Element;
 use iced::Widget as _;
-use iced::widget::{Space, column, row, scrollable, text};
+use iced::widget::{Column, Space, row, text};
 use photon_api::frontend::MembersView;
 use photon_api::members::MemberRow;
 use photon_api::members::MembersVm;
 
 use crate::focusable_button::focusable_button;
+use crate::look;
 use crate::near_rows::NearRows;
 use crate::near_rows::Row;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
 use crate::shell::Message;
+use crate::side;
 
 /// The open list as the iced GUI draws it.
 #[derive(Debug, Default)]
@@ -91,7 +93,7 @@ impl MembersArea {
     #[must_use]
     pub fn view(&self) -> Option<Element<'_, Message>> {
         let list = self.list.as_ref()?;
-        let mut lines = column![text(format!("Members — {}", list.count)).size(20)].spacing(6);
+        let mut lines = Column::<Element<'_, Message>>::new().spacing(6);
         if list.loading {
             lines = lines.push(text("Loading members…").size(12).boxed());
         }
@@ -103,8 +105,12 @@ impl MembersArea {
             let build = |at: usize| line_view(list, self.lines.get(at).map(|&(line, _)| line));
             lines = lines.push(NearRows::new(rows, build).boxed());
         }
-        lines = lines.push(focusable_button(text("Close members"), Message::CloseMembers).boxed());
-        Some(scrollable(lines.padding(16).width(320)).boxed())
+        Some(side::page(
+            format!("Members — {}", list.count),
+            "Close members",
+            Message::CloseMembers,
+            lines.boxed(),
+        ))
     }
 }
 
@@ -114,7 +120,7 @@ fn line_view(list: &MembersVm, line: Option<Line>) -> Element<'_, Message> {
     match line {
         Some(Line::Heading(group)) => list.groups.get(group).map_or_else(nothing, |group| {
             text(format!("{} — {}", group.group.label(), group.members.len()))
-                .size(14)
+                .size(look::size::SMALL)
                 .boxed()
         }),
         Some(Line::Member(group, member)) => list
@@ -129,9 +135,10 @@ fn line_view(list: &MembersVm, line: Option<Line>) -> Element<'_, Message> {
 /// A member's name, which opens their profile, and their presence when it is known.
 fn member_view(member: &MemberRow) -> Element<'_, Message> {
     let button = focusable_button(
-        text(member.label()),
+        text(member.label()).size(look::size::BODY),
         Message::OpenProfile(member.user.clone()),
     )
+    .style(look::plain_row)
     .width(iced::Fill);
     match member.presence {
         Some(presence) => row![button, text(presence.line()).size(11)]

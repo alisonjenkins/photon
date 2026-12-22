@@ -278,11 +278,6 @@ pub fn view<'a>(
         return bar.boxed();
     }
     let stream = sharing_stream(call);
-    if let Some(endpoint) = &call.obs_endpoint
-        && call.local_share.is_none()
-    {
-        bar = bar.push(container(quiet(obs_line(endpoint))).center_x(Fill).boxed());
-    }
     let open_card = |which: BarMenu| open_card(which, menu, voice, camera);
     let mut controls = row![with_menu(
         mic(call),
@@ -306,12 +301,17 @@ pub fn view<'a>(
     }
     if call.obs_endpoint.is_some() && (stream || call.local_share.is_none()) {
         let style = if stream { Style::On } else { Style::Quiet };
-        controls = controls.push(control(
+        let button = control(
             Icon::Radio,
             obs_label(call),
             CallBarMsg::ToggleObsShare,
             style,
-        ));
+        );
+        // Where to point OBS shows on hover, not as a line of its own over the bar.
+        controls = controls.push(match &call.obs_endpoint {
+            Some(endpoint) if call.local_share.is_none() => tip(button, obs_line(endpoint)),
+            _ => button,
+        });
     }
     if let Some(share) = &call.local_share {
         if share.audio_can_change {
@@ -407,6 +407,11 @@ fn camera_control<'a>(call: &CallVm) -> Element<'a, Message> {
 
 /// `control` with `words` in a tooltip above it while the pointer rests on it.
 fn hint<'a>(control: Element<'a, Message>, words: &'a str) -> Element<'a, Message> {
+    tip(control, words)
+}
+
+/// `control` with `words` in a tip over it while the pointer rests on it.
+fn tip<'a>(control: Element<'a, Message>, words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     tooltip(
         control,
         container(text(words).size(look::size::SMALL))

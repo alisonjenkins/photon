@@ -18,11 +18,12 @@ fn drawn(panels: &PanelsArea) -> impl Fn(&str) -> bool + use<> {
     move |words: &str| {
         let areas = Areas {
             banner: label(""),
-            sign_in: label(""),
+            sign_in: None,
             rail: label("the spaces rail"),
             rooms: label("the room list"),
             timeline: label("the chat"),
             composer: label("the composer"),
+            side: None,
             stage: label("the shared screen"),
             settings: label(""),
             placed,
