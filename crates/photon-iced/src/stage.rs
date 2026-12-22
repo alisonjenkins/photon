@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use iced::widget::{Space, column, container, responsive, row, shader, slider, text};
+use iced::widget::{Space, column, container, opaque, responsive, row, shader, slider, stack, text};
 use iced::{Element, Length};
 use photon_api::calls::{ParticipantRow, SpeakingLook};
 use photon_api::frames::{FrameTarget, VideoTrack};
@@ -18,6 +18,9 @@ use photon_api::share_zoom::ShareZoom;
 use photon_api::{UserId, Volume};
 
 use crate::focusable_button::focusable_button;
+use crate::icons;
+use crate::icons::Icon;
+use crate::look;
 use crate::share_window::{self, BRING_BACK};
 use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
 use crate::tile::VideoTile;
@@ -262,7 +265,10 @@ pub struct TileSizes {
     pub strip: f32,
 }
 
-/// Room under each picture for its controls (Volume, the share's buttons) and the gaps.
+/// The speaker in the corner of each other person's tile, which opens their volume card.
+pub const VOLUME_BUTTON: &str = "stage-tile-volume";
+
+/// Room under each picture for a share's buttons and the gaps.
 const TILE_EXTRAS: f32 = 48.0;
 
 impl TileSizes {
@@ -505,45 +511,82 @@ impl Stage {
         }) {
             cell = cell.push(share_zoom::bar(target, &self.zoom_of(target)));
         }
-        cell = cell.push(focusable_button(face, StageMsg::Focus(slot.clone())).boxed());
+        let face: Element<'a, StageMsg> =
+            focusable_button(face, StageMsg::Focus(slot.clone())).boxed();
         let user = slot.user();
         // Only other people have a volume; the local preview is not in the call's list.
         if people.iter().any(|person| &person.user == user) {
-            cell = cell.push(self.menu(user));
+            cell = cell.push(
+                stack(std::iter::once(face).chain(self.volume_layers(user))).boxed(),
+            );
+        } else {
+            cell = cell.push(face);
         }
         cell.boxed()
     }
 
-    fn menu<'a>(&self, user: &UserId) -> Element<'a, StageMsg> {
-        let toggle = focusable_button(text("Volume"), StageMsg::ToggleMenu(user.clone()));
-        if self.menu.as_ref() != Some(user) {
-            return toggle.boxed();
-        }
+    /// The layers over a person's tile: a small speaker in its top right corner, and while
+    /// it is open their volume card along the tile's foot. Nothing is stacked under the tile,
+    /// so opening it moves no tile.
+    fn volume_layers<'a>(&self, user: &UserId) -> Vec<Element<'a, StageMsg>> {
         let (volume, muted) = self.level(user);
+        let open = self.menu.as_ref() == Some(user);
+        let speaker = focusable_button(
+            icons::icon(
+                if muted { Icon::VolumeX } else { Icon::Volume },
+                16.0,
+                if muted { look::DANGER } else { look::TEXT },
+            ),
+            StageMsg::ToggleMenu(user.clone()),
+        )
+        .padding(6)
+        .style(if open { look::selected_row } else { look::secondary });
+        let corner = container(container(speaker).id(VOLUME_BUTTON))
+            .align_right(Length::Fill)
+            .padding(8);
+        let mut layers = vec![corner.boxed()];
+        if !open {
+            return layers;
+        }
         let percent = volume.percent();
         let id = user.clone();
-        let mute = focusable_button(
-            text(if muted {
-                "Unmute for me"
-            } else {
-                "Mute for me"
-            }),
-            StageMsg::ToggleMute(user.clone()),
-        );
-        column![
-            toggle,
-            row![
-                slider(0..=Volume::MAX, percent, move |p| StageMsg::SetVolume(
-                    id.clone(),
-                    p
-                )),
-                text(format!("{percent}%")),
-            ]
-            .spacing(8),
-            mute,
+        let card = row![
+            slider(0..=Volume::MAX, percent, move |p| StageMsg::SetVolume(
+                id.clone(),
+                p
+            ))
+            .width(140),
+            text(format!("{percent}%"))
+                .size(look::size::SMALL)
+                .color(look::TEXT_2)
+                .width(40),
+            focusable_button(
+                text(if muted {
+                    "Unmute for me"
+                } else {
+                    "Mute for me"
+                })
+                .size(look::size::SMALL),
+                StageMsg::ToggleMute(user.clone()),
+            )
+            .padding([4, 8])
+            .style(if muted { look::selected_row } else { look::ghost }),
         ]
-        .spacing(4)
-        .boxed()
+        .spacing(10)
+        .align_y(iced::Center);
+        let card = opaque(
+            container(card)
+                .padding([6, 10])
+                .style(look::raised),
+        );
+        layers.push(
+            container(card)
+                .align_bottom(Length::Fill)
+                .center_x(Length::Fill)
+                .padding(10)
+                .boxed(),
+        );
+        layers
     }
 }
 
