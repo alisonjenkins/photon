@@ -45,6 +45,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("CallApi", "set_microphone_muted", User(&[ToggleMicrophone])),
     ("CallApi", "set_participant_volume", User(&[SetParticipantVolume])),
     ("CallApi", "show_frames", Gui(LOOP)),
+    ("CallApi", "show_tile_sights", Gui(LOOP)),
     ("CallApi", "watch", Gui(SHOWN)),
     ("CallApi", "watch_activity", Gui(LOOP)),
     ("CameraEffectsApi", "camera_effects", Gui(SHOWN)),

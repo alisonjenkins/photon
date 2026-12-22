@@ -49,7 +49,8 @@ Applying constitution II: every counter that comes in pairs separates "never ask
 ## Per call
 
 `state`, `participants`, `own_key_index`, `key_rotations`, `keys_sent`,
-`keys_received`, `reconnects`.
+`keys_received`, `reconnects`, `cameras_paused` (remote cameras the SFU was asked not to send
+now, because nobody can see them).
 
 ## Export (FR-026)
 

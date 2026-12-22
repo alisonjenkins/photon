@@ -117,6 +117,7 @@ mod side;
 mod sign_out;
 mod switcher;
 mod unsent;
+mod visibility;
 mod voice;
 mod watch;
 mod woken;

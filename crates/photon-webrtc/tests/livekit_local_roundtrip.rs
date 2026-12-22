@@ -626,3 +626,135 @@ async fn watching_an_unwatched_share_brings_its_pictures() {
     eprintln!("decoded once watched: {watched}");
     assert!(watched > 0, "watching the share brought no pictures");
 }
+
+/// Send a moving VP8 test pattern as `alice`'s camera, 25 pictures a second, until `done`. A
+/// receiver's ask for a keyframe is answered at once, as Photon's own camera does.
+#[allow(clippy::as_conversions, clippy::arithmetic_side_effects)]
+async fn send_camera_until(
+    alice: &LiveKitRoom,
+    encoder: &mut photon_codec::NegotiatedEncoder,
+    (width, height): (u32, u32),
+    done: impl Fn() -> bool,
+) -> Duration {
+    let start = tokio::time::Instant::now();
+    let (cols, rows) = (width as usize, height as usize);
+    let chroma = vec![120; (cols / 2) * (rows / 2)];
+    let mut tick = tokio::time::interval(Duration::from_millis(40));
+    let mut step = 0;
+    while !done() {
+        tick.tick().await;
+        step += 4;
+        if alice
+            .keyframe_requests()
+            .take(photon_platform::call_media::TrackKind::Camera)
+        {
+            photon_codec::VideoEncoder::request_keyframe(encoder);
+        }
+        let luma: Vec<u8> = (0..cols * rows)
+            .map(|i| if ((i % cols + step) / 16 + (i / cols) / 16).is_multiple_of(2) { 30 } else { 210 })
+            .collect();
+        let Some(frame) =
+            photon_types::I420Frame::from_planes(width, height, &luma, &chroma, &chroma, 0)
+        else {
+            continue;
+        };
+        for packet in photon_codec::VideoEncoder::encode(encoder, &frame).unwrap_or_default() {
+            let _ = alice
+                .write_video(
+                    MediaTrackKey::camera(),
+                    packet.data,
+                    photon_codec::VideoCodec::Vp8,
+                )
+                .await;
+        }
+    }
+    start.elapsed()
+}
+
+/// A camera nobody sees sends nothing, and comes back within a keyframe once it is seen.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the local SFU; run with --ignored"]
+#[allow(clippy::expect_used, clippy::arithmetic_side_effects)]
+async fn a_hidden_camera_stops_arriving_and_comes_back_when_seen() {
+    use photon_platform::call_media::CameraView;
+
+    silence_speakers();
+    let room_name = format!(
+        "photon-hidden-{}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_millis()
+    );
+    let connect = |identity: &'static str| {
+        let token = mint_token(identity, &room_name);
+        async move {
+            LiveKitRoom::connect(
+                SFU_URL,
+                &token,
+                CorrelationId::new(),
+                photon_webrtc::EncryptionPolicy::ExplicitlyUnencrypted,
+            )
+            .await
+            .expect("connects")
+        }
+    };
+    let (mut alice, _ae) = connect("alice").await;
+    let size = (320, 240);
+    alice
+        .publish_video_track(
+            MediaTrackKey::camera(),
+            photon_codec::VideoCodec::Vp8,
+            size.0,
+            size.1,
+        )
+        .expect("publish the camera");
+    let (bob, _be) = connect("bob").await;
+    let mut encoder = photon_codec::NegotiatedEncoder::new(
+        photon_codec::VideoCodec::Vp8,
+        photon_codec::EncoderConfig {
+            width: size.0,
+            height: size.1,
+            bitrate_kbps: 500,
+            max_framerate: 25,
+        },
+    )
+    .expect("a VP8 encoder");
+    let after = |wait: Duration| {
+        let until = std::time::Instant::now() + wait;
+        move || std::time::Instant::now() >= until
+    };
+    let seen_as = |view: CameraView| {
+        bob.video_router()
+            .set_camera_views(std::collections::HashMap::from([("alice".to_owned(), view)]));
+        bob.share_subscriptions().sync();
+    };
+
+    let give_up = after(Duration::from_secs(20));
+    send_camera_until(&alice, &mut encoder, size, || {
+        decoded_pictures(&bob) >= 25 || give_up()
+    })
+    .await;
+    assert!(decoded_pictures(&bob) >= 25, "the camera never arrived");
+
+    seen_as(CameraView::Hidden);
+    // What was on its way when the SFU was told still arrives.
+    send_camera_until(&alice, &mut encoder, size, after(Duration::from_millis(500))).await;
+    let paused_at = decoded_pictures(&bob);
+    send_camera_until(&alice, &mut encoder, size, after(Duration::from_secs(4))).await;
+    assert_eq!(
+        decoded_pictures(&bob),
+        paused_at,
+        "pictures of a hidden camera still arrive"
+    );
+    assert_eq!(bob.video_router().paused_cameras(), 1);
+
+    seen_as(CameraView::Full);
+    let give_up = after(Duration::from_secs(5));
+    let back = send_camera_until(&alice, &mut encoder, size, || {
+        decoded_pictures(&bob) > paused_at || give_up()
+    })
+    .await;
+    eprintln!("first picture {} ms after it was seen again", back.as_millis());
+    assert!(back < Duration::from_secs(1), "the picture took {back:?}");
+}

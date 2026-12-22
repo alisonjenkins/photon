@@ -13,6 +13,7 @@ use photon_matrixrtc::http::HttpPort;
 use photon_matrixrtc::membership_send::{self, JoinParams, SendError};
 use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantProvider};
 use photon_platform::call_media::{
+    CameraView,
     CallMediaBackend, CallState as MediaCallState, FrameKey, FrameSlot, MediaSession, MediaWriter,
     ParticipantId, PublishSpec, SessionError, SfuGrant, TrackId, TrackKind, TransportStats,
 };
@@ -356,6 +357,8 @@ pub struct CallSession<M, G, S> {
     /// The SFU identities the members may join under, kept so a later media session can be
     /// given them.
     identities: Vec<(String, ParticipantId)>,
+    /// What is needed of each remote camera, kept across media sessions like `playback`.
+    camera_views: Vec<(ParticipantId, CameraView)>,
     /// Our membership's renewal while it is live: when it lapses and when to try next.
     renewal: Option<Renewal>,
 }
@@ -400,6 +403,7 @@ where
             local_previews: Vec::new(),
             playback: RemotePlayback::default(),
             identities: Vec::new(),
+            camera_views: Vec::new(),
             renewal: None,
         }
     }
@@ -558,6 +562,23 @@ where
         }
     }
 
+    /// Receives of each remote camera only what `views` says is needed, replacing any said
+    /// before; a camera not named is received in full.
+    pub fn set_camera_views(&mut self, views: Vec<(ParticipantId, CameraView)>) {
+        if self.camera_views == views {
+            return;
+        }
+        let hidden = views
+            .iter()
+            .filter(|(_, view)| *view == CameraView::Hidden)
+            .count();
+        tracing::debug!(call_id = %self.call_id, cameras = views.len(), hidden, "camera views set");
+        self.camera_views = views;
+        if let Some(media) = self.media.as_ref() {
+            media.set_camera_views(self.camera_views.clone());
+        }
+    }
+
     /// Starts or stops watching `user_id`'s screen share: its tile and its audio. Watching
     /// subscribes to the share of each of their devices sharing now.
     pub async fn watch_share(&mut self, user_id: &str, watched: bool) {
@@ -662,6 +683,9 @@ where
         }
         if !self.identities.is_empty() {
             media.set_participant_identities(self.identities.clone());
+        }
+        if !self.camera_views.is_empty() {
+            media.set_camera_views(self.camera_views.clone());
         }
     }
 

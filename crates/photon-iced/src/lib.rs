@@ -58,6 +58,7 @@ pub mod timeline;
 pub mod unsent;
 pub mod vault_gate;
 pub mod video;
+pub mod visibility;
 pub mod voice;
 pub mod watch;
 pub mod windows;

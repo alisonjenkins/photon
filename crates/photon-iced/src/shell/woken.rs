@@ -21,10 +21,12 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Hand each video's newest picture to its tile. A video's first picture also changes what
     /// is on the stage, which the watch party, the windows and the timeline's height follow,
-    /// so it is treated as any other change.
+    /// so it is treated as any other change. A camera nobody sees is found here too: when its
+    /// window is hidden, pictures may be all that wakes the shell.
     fn new_pictures(&mut self) -> Task<Message> {
         let before = self.gui.call.video().pictures().count();
         self.show_call_frames();
+        self.show_tile_sights();
         if self.gui.call.video().pictures().count() == before {
             return Task::none();
         }
