@@ -18,6 +18,8 @@ use photon_api::timeline::{NotificationKind, NotificationVm};
 pub const MENTIONED: &str = "Mentioned you";
 /// The body when the user is invited to a room.
 pub const INVITED: &str = "Invited you";
+/// The body when someone starts a call.
+pub const CALLED: &str = "Started a call";
 /// The body for one unread message.
 pub const ONE_MESSAGE: &str = "New message";
 
@@ -118,6 +120,8 @@ fn body_of(kind: NotificationKind) -> String {
         NotificationKind::Mention => MENTIONED.to_owned(),
         NotificationKind::Invite => INVITED.to_owned(),
         NotificationKind::Messages(count) => unread_line(count),
+        // Announced by `crate::ringing`, which knows the caller; the room list never says it.
+        NotificationKind::Call => CALLED.to_owned(),
     }
 }
 

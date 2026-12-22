@@ -335,7 +335,7 @@ fn avatar<'a>(pictures: &'a Pictures, key: &MediaKey) -> Option<&'a Shown> {
 
 /// A round disc `size` across: `picture` once it has loaded, else `name`'s initial in the
 /// colour `id` picks.
-fn disc<'a>(id: &str, name: &str, picture: Option<&Shown>, size: f32) -> Element<'a, Message> {
+pub(crate) fn disc<'a>(id: &str, name: &str, picture: Option<&Shown>, size: f32) -> Element<'a, Message> {
     let style = container::Style {
         border: Border::default().rounded(disc_radius(size)),
         ..disc_style(id)

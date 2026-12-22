@@ -721,6 +721,8 @@ pub enum NotificationKind {
     Invite,
     /// This many messages are unread that notify.
     Messages(u64),
+    /// Someone started a call in the room.
+    Call,
 }
 
 #[cfg(test)]

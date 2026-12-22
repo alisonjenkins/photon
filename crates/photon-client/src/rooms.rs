@@ -260,25 +260,30 @@ async fn call_members(room: &Room) -> Vec<CallMember> {
         if !seen.insert(user_id.clone()) {
             continue;
         }
-        let member = room
-            .get_member_no_sync(&user_id)
-            .await
-            .unwrap_or_else(|error| {
-                tracing::debug!(%error, "cannot read a call member");
-                None
-            });
-        members.push(CallMember {
-            user_id: user_id.to_string(),
-            display_name: member
-                .as_ref()
-                .and_then(|member| member.display_name().map(ToOwned::to_owned)),
-            avatar: member
-                .as_ref()
-                .and_then(|member| member.avatar_url())
-                .map(|url| Media::new(MediaSource::Plain(url.to_owned()), None)),
-        });
+        members.push(call_member(room, &user_id).await);
     }
     members
+}
+
+/// `user_id` as `room`'s stored member list knows them; someone not in it yet has only an id.
+pub async fn call_member(room: &Room, user_id: &UserId) -> CallMember {
+    let member = room
+        .get_member_no_sync(user_id)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::debug!(%error, "cannot read a call member");
+            None
+        });
+    CallMember {
+        user_id: user_id.to_string(),
+        display_name: member
+            .as_ref()
+            .and_then(|member| member.display_name().map(ToOwned::to_owned)),
+        avatar: member
+            .as_ref()
+            .and_then(|member| member.avatar_url())
+            .map(|url| Media::new(MediaSource::Plain(url.to_owned()), None)),
+    }
 }
 
 /// The picture of the first person a direct message is with, for a DM with none of its own.

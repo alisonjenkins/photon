@@ -98,6 +98,8 @@ struct Live {
     pending: VecDeque<VerificationUpdate>,
     /// Call keys from the first sync on, for calls joined later.
     call_keys: photon_client::CallKeyInbox,
+    /// Calls started and declined in any room, from the first sync on.
+    call_alerts: photon_client::CallAlerts,
     /// The runtime the session went live on, entered again when the session is dropped.
     #[cfg(not(target_arch = "wasm32"))]
     runtime: Option<tokio::runtime::Handle>,
@@ -200,6 +202,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         incoming,
         pending,
         call_keys: _,
+        call_alerts,
         #[cfg(not(target_arch = "wasm32"))]
             runtime: _,
     } = live;
@@ -213,6 +216,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         verification,
         incoming,
         pending,
+        call_alerts,
     ));
     sync.stop().await;
     drop(sync);
@@ -310,6 +314,7 @@ impl Inner {
         };
         // Before the first sync: a peer can send its key in that sync, before any call is open.
         let call_keys = photon_client::CallKeyInbox::start(&signed_in.client);
+        let call_alerts = photon_client::CallAlerts::start(&signed_in.client);
         let sync = SyncHandle::new(signed_in.client.clone(), &signed_in.session_id)
             .await
             .map_err(|source| ClientPortError::Failed {
@@ -339,6 +344,7 @@ impl Inner {
             timeline: None,
             thread: None,
             call_keys,
+            call_alerts,
             #[cfg(not(target_arch = "wasm32"))]
             runtime: tokio::runtime::Handle::try_current().ok(),
         });

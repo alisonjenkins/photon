@@ -38,6 +38,7 @@ pub mod panels;
 pub mod platform;
 pub mod profile;
 pub mod rail;
+pub mod ringing;
 pub mod room_list;
 pub mod settings;
 pub mod share;
