@@ -7,7 +7,8 @@
 //! change keeps its place. A draft the core changed, or another draft the field was pointed
 //! at, goes back into the editor with [`ComposerView::show_draft`].
 //!
-//! Enter sends; Shift+Enter starts a new line; Tab and Shift+Tab leave the field.
+//! Enter sends; Shift+Enter starts a new line; Tab and Shift+Tab leave the field. While a
+//! suggestion list is open, Tab and Enter accept from it instead ([`crate::suggestions`]).
 //!
 //! Editing a sent message puts its text in the field, and the next send replaces it. Up in an
 //! empty field edits this account's last message, as in Discord, Slack and Element; Escape,
@@ -35,6 +36,7 @@ use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::media::handle_of;
 use crate::shell::Message;
+use crate::suggestions::suggestion_key;
 
 /// What the composer reacts to.
 #[derive(Debug, Clone, PartialEq)]
@@ -109,6 +111,8 @@ pub fn preview(body: &str) -> Arc<str> {
 }
 
 /// What the composer's keys depend on besides the key.
+// Each is a separate fact about the composer, and any mix of them can hold at once.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct KeyState {
     /// A sent message is being edited, so Escape drops the edit.
@@ -117,6 +121,8 @@ pub struct KeyState {
     pub empty: bool,
     /// The draft holds an attachment, so Escape drops it.
     pub attached: bool,
+    /// A suggestion list is open above the field, so Tab, Enter, Escape and the arrows are its.
+    pub suggesting: bool,
 }
 
 /// Shown under the field when the message being edited was deleted and the text stayed.
@@ -282,13 +288,14 @@ impl ComposerArea {
         }
     }
 
-    /// What the composer's keys depend on now.
+    /// What the composer's keys depend on now. `suggesting` says a suggestion list is open.
     #[must_use]
-    pub fn key_state(&self) -> KeyState {
+    pub fn key_state(&self, suggesting: bool) -> KeyState {
         KeyState {
             editing: self.editing().is_some(),
             empty: self.editor.text().is_empty(),
             attached: self.attachment().is_some(),
+            suggesting,
         }
     }
 
@@ -368,8 +375,9 @@ impl ComposerArea {
         });
     }
 
+    /// The composer. `suggesting` says a suggestion list is open above it and takes its keys.
     #[must_use]
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn view(&self, suggesting: bool) -> Element<'_, Message> {
         if self.draft.is_none() {
             return Column::<Element<'_, Message>>::new().boxed();
         }
@@ -377,7 +385,7 @@ impl ComposerArea {
             .placeholder("Write a message")
             .on_action(|action| Message::Composer(ComposerMsg::Edit(action)))
             .key_binding({
-                let state = self.key_state();
+                let state = self.key_state(suggesting);
                 move |press| composer_keys(press, state)
             })
             .id(FIELD_ID)
@@ -494,13 +502,18 @@ fn editor_style(theme: &iced::Theme, status: text_editor::Status) -> text_editor
 /// Enter sends, Shift+Enter breaks the line, Up in an empty field edits the last message,
 /// Escape drops an edit or else the attachment, Ctrl+Shift+U attaches a file, Ctrl+V also looks
 /// for a picture, and everything else is the editor's usual binding. Tab is left to the
-/// shell, which moves the focus.
+/// shell, which moves the focus. While a suggestion list is open its keys come first.
 #[must_use]
 // text_editor::key_binding hands the key press by value.
 #[allow(clippy::needless_pass_by_value)]
 pub fn composer_keys(press: KeyPress, state: KeyState) -> Option<Binding<Message>> {
     if !press.is_focused {
         return None;
+    }
+    if state.suggesting
+        && let Some(key) = suggestion_key(&press.key, press.modifiers)
+    {
+        return Some(Binding::Custom(Message::Suggestion(key)));
     }
     let bare = press.modifiers.is_empty();
     match press.key.as_ref() {
@@ -850,8 +863,9 @@ mod tests {
     fn the_line_under_the_field_says_a_send_is_on_its_way_then_why_it_failed() {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
-        let shows =
-            |area: &ComposerArea, text: &str| iced_test::simulator(area.view()).find(text).is_ok();
+        let shows = |area: &ComposerArea, text: &str| {
+            iced_test::simulator(area.view(false)).find(text).is_ok()
+        };
         assert!(!shows(&area, "Sending…"));
         area.sending();
         assert!(shows(&area, "Sending…"), "a send in flight is not shown");
@@ -907,7 +921,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         area.show_reply(Some(reply("$a")));
-        let mut ui = iced_test::simulator(area.view());
+        let mut ui = iced_test::simulator(area.view(false));
         assert!(
             ui.find("Replying to Bob: hello").is_ok(),
             "the reply is not named"
@@ -981,7 +995,7 @@ mod tests {
         assert_eq!(area.editing(), Some(&editing("$a")));
         assert_eq!(area.reply(), None, "the reply stayed");
         assert_eq!(
-            area.key_state(),
+            area.key_state(false),
             KeyState {
                 editing: true,
                 empty: false,
@@ -1069,7 +1083,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let _ = area.start_edit(editing("$a"), "lunch at 12?");
-        let mut ui = iced_test::simulator(area.view());
+        let mut ui = iced_test::simulator(area.view(false));
         assert!(
             ui.find("Editing: lunch at 12?").is_ok(),
             "the edit is not named"
