@@ -153,7 +153,7 @@ fn open_switcher(
         return;
     }
     panels.room_switcher = true;
-    let listed = client.core().switcher();
+    let listed = client.core().switcher("");
     switcher.selected = listed.first.as_ref().map(ToString::to_string);
     switcher.listed = listed;
     focus.stop = FocusStop::RoomSwitcher;
@@ -185,7 +185,7 @@ fn handle_keys(
     if let Some(client) = client
         && (rooms_changed || call_changed)
     {
-        let listed = client.core().switcher();
+        let listed = client.core().switcher("");
         if switcher.listed != listed {
             switcher.listed = listed;
         }

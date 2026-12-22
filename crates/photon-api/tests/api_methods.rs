@@ -71,6 +71,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("DraftsApi", "reply", Gui(SHOWN)),
     ("DraftsApi", "reply_sent", Gui(CLOSES)),
     ("DraftsApi", "reply_to", User(&[Reply])),
+    ("EditRoomApi", "edit_room", User(&[EditRoom])),
     ("EmojiApi", "emoji", Gui(SHOWN)),
     ("EmojiApi", "emoji_used", User(&[React])),
     ("EncryptionApi", "encryption", Gui(SHOWN)),
@@ -128,6 +129,10 @@ const METHODS: &[(&str, &str, By)] = &[
     ("RingingApi", "decline_call", User(&[DeclineCall])),
     ("RingingApi", "poll_ringing", Gui(LOOP)),
     ("RingingApi", "ringing", Gui(SHOWN)),
+    ("RoomInfoApi", "close_room_info", User(&[ToggleRoomInfo])),
+    ("RoomInfoApi", "follow_room_info", Gui(LOOP)),
+    ("RoomInfoApi", "open_room_info", User(&[ToggleRoomInfo])),
+    ("RoomInfoApi", "room_info", Gui(SHOWN)),
     ("RoomsApi", "answer_invite", User(&[AcceptInvite, DeclineInvite])),
     ("RoomsApi", "create_room", User(&[CreateRoom])),
     ("RoomsApi", "forget_dialog_results", Gui(CLOSES)),
@@ -201,6 +206,8 @@ const METHODS: &[(&str, &str, By)] = &[
 
 /// Actions a GUI answers with no call to the core.
 const GUI_ONLY: &[(UserAction, &str)] = &[
+    (CopyCode, "the code is in the row; the GUI has the clipboard"),
+    (RevealSpoiler, "each GUI keeps what its user has opened"),
     (SaveDiagnostics, "photon-native keeps and writes the lines"),
     (ShowShortcuts, "the GUI opens the card the keymap describes"),
     (ToggleRoomList, "each GUI lays out its own panels"),

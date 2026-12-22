@@ -61,6 +61,7 @@ use crate::panels::PanelsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::ringing::RingingArea;
+use crate::room_info::RoomInfoArea;
 use crate::room_list::RoomListArea;
 use crate::settings::SettingsArea;
 use crate::share::ShareArea;
@@ -109,6 +110,7 @@ pub struct IcedFrontend {
     pub(crate) rail: RailArea,
     /// The cards of the calls that ring, over everything else.
     pub(crate) ringing: RingingArea,
+    pub(crate) room_info: RoomInfoArea,
     pub(crate) room_list: RoomListArea,
     /// The core's on-screen text.
     pub(crate) say: Words,
@@ -151,6 +153,7 @@ impl IcedFrontend {
             profile: ProfileArea::default(),
             rail: RailArea::default(),
             ringing: RingingArea::default(),
+            room_info: RoomInfoArea::default(),
             room_list: RoomListArea::new(S::text),
             say: S::text,
             screen_share: ShareArea::default(),
@@ -292,7 +295,9 @@ impl IcedFrontend {
 
     /// The side panel's page, if one is open. A lane that adds a page adds its area here.
     fn side_page(&self) -> Option<Element<'_, Message>> {
-        self.members.view()
+        self.members
+            .view()
+            .or_else(|| self.room_info.view(&self.pictures))
     }
 
     /// The card in front, if one is open. A lane that adds a card adds its area here.
@@ -304,7 +309,10 @@ impl IcedFrontend {
         if let Some(card) = self.sign_out.card() {
             return Some(card);
         }
-        if let Some(card) = self.switcher.card() {
+        if let Some(card) = self
+            .switcher
+            .card(&self.room_list.state().start_dm, &self.pictures)
+        {
             return Some(card);
         }
         if let Some(card) = self
@@ -359,12 +367,14 @@ impl IcedFrontend {
     #[must_use]
     pub fn wanted_pictures(&self) -> Vec<Wanted> {
         let mut wanted = self.timeline.wanted_pictures();
+        wanted.extend(self.switcher.wanted_pictures());
         wanted.extend(self.viewer.wanted());
         wanted.extend(self.rail.wanted_pictures());
         wanted.extend(self.ringing.wanted_pictures());
         wanted.extend(self.room_list.wanted_pictures());
         wanted.extend(self.dialogs.wanted_pictures());
         wanted.extend(self.join.wanted_picture());
+        wanted.extend(self.room_info.wanted_picture());
         wanted.extend(
             self.call_avatars()
                 .map(|(_, key)| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar)),
@@ -657,7 +667,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
         UserAction::PickSpace => control("rail.entry"),
         UserAction::CreateRoom => control("room_list.new_room"),
-        // Leave room at the foot of the member list, then the card's Leave.
+        // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
         // The field of the start-chat card, which lists who it finds.
         UserAction::FindPeople => control("start_chat.person"),
@@ -675,6 +685,10 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PickMention => control("composer.mention"),
         // The composer's Attach button, or Ctrl+Shift+U in its field.
         UserAction::AttachFile => control("composer.attach"),
+        // Copy above a block of code.
+        UserAction::CopyCode => control("timeline.copy_code"),
+        // The spoiler itself, or Show spoiler in the message's action menu.
+        UserAction::RevealSpoiler => control("timeline.spoiler"),
         // Under a message whose send failed.
         UserAction::RetrySend => control("timeline.retry_send"),
         UserAction::DeleteUnsent => control("timeline.delete_unsent"),
@@ -731,6 +745,10 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::EditProfile => control("profile.save"),
         // The Members button above the timeline, and the list's Close.
         UserAction::ToggleMemberList => control("timeline.members"),
+        // The Room info button above the timeline, and the panel's Close.
+        UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        // Edit or Change picture on the room panel.
+        UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetPresence => control("profile.presence"),
         // The pill at the top right of a watched screen.
         UserAction::ToggleWatchChat => control("watch.chat_pill"),

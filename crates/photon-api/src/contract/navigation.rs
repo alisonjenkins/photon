@@ -60,6 +60,7 @@ fn suite<C: NavigationSubject>() -> Contract<C> {
             "the_switcher_lists_rooms_and_starts_on_the_open_one",
             switcher,
         )
+        .check("the_switcher_finds_rooms_by_what_is_typed", switcher_search)
 }
 
 fn id<C: NavigationSubject>(subject: &C, text: &str) -> Result<RoomId, String> {
@@ -270,7 +271,7 @@ fn switcher<C: NavigationSubject>(subject: &C) -> Result<(), String> {
     let session = loaded(subject)?;
     let seed = subject.seed();
     let core = subject.core();
-    let listed = core.switcher();
+    let listed = core.switcher("");
     let rows: Vec<RoomId> = listed.rows.iter().map(|row| row.room.clone()).collect();
     expect_eq(
         "rows, spaces left out",
@@ -285,7 +286,33 @@ fn switcher<C: NavigationSubject>(subject: &C) -> Result<(), String> {
     open(subject, &session, seed.design)?;
     expect_eq(
         "first, a room open",
-        &core.switcher().first,
+        &core.switcher("").first,
         &Some(id(subject, seed.design)?),
     )
+}
+
+fn switcher_search<C: NavigationSubject>(subject: &C) -> Result<(), String> {
+    let session = loaded(subject)?;
+    let seed = subject.seed();
+    let core = subject.core();
+    open(subject, &session, seed.lone)?;
+    for wanted in [seed.team, seed.direct] {
+        let wanted = id(subject, wanted)?;
+        let rows = core.room_list().snapshot();
+        let name = rows
+            .iter()
+            .find(|row| row.id == wanted)
+            .map(|row| row.name.to_uppercase())
+            .ok_or("a seeded room is not listed")?;
+        let found = core.switcher(&name);
+        expect_eq(
+            "the best match for a room's name",
+            &found.rows.first().map(|row| &row.room),
+            &Some(&wanted),
+        )?;
+        expect_eq("the row to start on", &found.first, &Some(wanted))?;
+    }
+    let nothing = core.switcher("no room is called this");
+    expect_eq("rows for a name no room has", &nothing.rows.len(), &0)?;
+    expect_eq("first of no rows", &nothing.first, &None)
 }

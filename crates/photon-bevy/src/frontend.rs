@@ -245,6 +245,9 @@ impl ShownCall<'_, '_> {
     }
 }
 
+/// Bevy shows a formatted message's plain body, which has no code block or spoiler to act on.
+const FORMATTED_MESSAGE: WayIn = WayIn::declined::<VrOnly>();
+
 impl Frontend for BevyFrontend {
     type SignIn = SignInPanel;
     type RoomList = RoomListPanel;
@@ -352,9 +355,11 @@ impl Frontend for BevyFrontend {
             | UserAction::JoinRoom
             | UserAction::RetrySend
             | UserAction::DeleteUnsent
-            | UserAction::AnswerCall
             | UserAction::CheckDevices
-            | UserAction::DeclineCall => WayIn::declined::<VrOnly>(),
+            | UserAction::AnswerCall
+            | UserAction::DeclineCall
+            | UserAction::ToggleRoomInfo
+            | UserAction::EditRoom => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
             UserAction::DeclineInvite => control("room_list.decline_invite"),
@@ -371,6 +376,7 @@ impl Frontend for BevyFrontend {
             UserAction::SaveFile => control("timeline.save_file"),
             UserAction::ViewPicture => control("timeline.picture"),
             UserAction::CopyPermalink => control("timeline.copy_link"),
+            UserAction::CopyCode | UserAction::RevealSpoiler => FORMATTED_MESSAGE,
             UserAction::OpenLink => control("timeline.link"),
             UserAction::LoadOlder => control("timeline.load_older"),
             UserAction::JoinOrLeaveCall => WayIn::Shortcut(Chord::JoinOrLeaveCall),

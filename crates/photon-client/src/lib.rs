@@ -21,6 +21,7 @@ mod call_members;
 mod create_room;
 mod diff;
 mod dm;
+mod edit_room;
 mod error;
 #[cfg(feature = "fake")]
 pub mod fake;
@@ -39,6 +40,7 @@ mod permalink;
 mod presence;
 mod profile;
 pub mod recovery;
+mod room_info;
 mod rooms;
 mod send_queue;
 mod session;
@@ -63,6 +65,7 @@ pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
 pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
 pub use dm::{StartDmError, dm_target, start_dm};
 pub use photon_types::CorrelationId;
+pub use edit_room::{EditRoomError, RoomEdit, RoomEditPowers, edit_room, picture_type};
 pub use error::{
     ClientError, ListDiffError, OAuthSignInError, OpenBrowserError, PasswordSignInError,
     RecoveryRestoreError, RecoverySetupError, SessionRestoreError, SessionSaveError,
@@ -89,6 +92,7 @@ pub use profile::{
 pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
 };
+pub use room_info::{RoomDetails, RoomDetailsError, room_details};
 pub use rooms::{
     CallMember, ClientCounts, Membership, RoomKind, RoomListUpdates, RoomPowers, RoomSummary,
     ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,

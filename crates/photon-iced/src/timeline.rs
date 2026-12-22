@@ -26,6 +26,7 @@ use iced::widget::sensor;
 use iced::{Element, Font, Rectangle, Size, Theme, Vector, font};
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionSpan;
+use photon_api::formatted::FormattedBody;
 use photon_api::frontend::TimelineView;
 use photon_api::media::{MediaKey, PictureSize};
 use photon_api::links::LinkSpan;
@@ -39,6 +40,7 @@ use photon_api::{EventId, RoomId, UnsentId, UserId};
 
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
+use crate::formatted;
 use crate::look;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::media::{FilesMsg, Pictures, Shown, Wanted};
@@ -48,6 +50,7 @@ use crate::near_rows::Row;
 use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::room_info::RoomInfoMsg;
 use crate::shell::Message;
 use crate::unsent;
 
@@ -116,6 +119,10 @@ pub enum TimelineMsg {
     OpenLink(Arc<str>),
     /// Copy a permalink to `event` of the open room.
     CopyLink(EventId),
+    /// Copy a message's block of code.
+    CopyCode(Arc<str>),
+    /// Show what the spoiler `index` of the message in this row hides.
+    RevealSpoiler { row: Arc<str>, index: u32 },
     /// Send this message, whose send failed, again.
     RetrySend(UnsentId),
     /// Drop this message, whose send failed.
@@ -158,6 +165,8 @@ pub enum TimelineRequest {
     OpenLink { href: Arc<str> },
     /// Put a permalink to `event` in `room` on the clipboard, from the core.
     CopyPermalink { room: RoomId, event: EventId },
+    /// Put `text` on the clipboard.
+    CopyText { text: Arc<str> },
     /// Send a message whose send failed again, in the core.
     RetrySend { message: UnsentId },
     /// Drop a message whose send failed, in the core.
@@ -218,6 +227,8 @@ pub struct TimelineArea {
     thread: ThreadVm,
     /// The folds the person opened, by the id of each one's first row.
     open_folds: HashSet<Arc<str>>,
+    /// The spoilers the person opened, by their row's id and their place in its message.
+    open_spoilers: HashSet<(Arc<str>, u32)>,
     /// The "New messages" line is scrolled out of view above, so the pill shows.
     line_above: bool,
     /// The room's rows as lines, and the open thread's.
@@ -448,6 +459,13 @@ impl TimelineArea {
                 self.menu = None;
                 return Some(TimelineRequest::OpenLink { href });
             }
+            TimelineMsg::CopyCode(code) => {
+                return Some(TimelineRequest::CopyText { text: code });
+            }
+            TimelineMsg::RevealSpoiler { row, index } => {
+                self.menu = None;
+                self.open_spoilers.insert((row, index));
+            }
             TimelineMsg::RetrySend(message) => {
                 return Some(TimelineRequest::RetrySend { message });
             }
@@ -571,11 +589,19 @@ impl TimelineArea {
         }
         let mut lines = Column::<Element<'_, Message>>::new()
             .push(
-                focusable_button(
-                    text("Members").size(look::size::SMALL),
-                    Message::OpenMembers,
-                )
-                .style(look::ghost)
+                row![
+                    focusable_button(
+                        text("Room info").size(look::size::SMALL),
+                        Message::RoomInfo(RoomInfoMsg::Toggle),
+                    )
+                    .style(look::ghost),
+                    focusable_button(
+                        text("Members").size(look::size::SMALL),
+                        Message::OpenMembers,
+                    )
+                    .style(look::ghost),
+                ]
+                .spacing(4)
                 .boxed(),
             )
             .spacing(4);
@@ -748,6 +774,8 @@ impl TimelineArea {
             avatar: None,
             look,
             links: Vec::new(),
+            open_spoilers: &self.open_spoilers,
+            closed_spoiler: None,
             day_line: None,
             face: None,
             head: None,
@@ -1141,6 +1169,8 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
 
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
+/// The label of the menu line that opens the message's next closed spoiler.
+pub const SHOW_SPOILER: &str = "Show spoiler";
 /// How many of a message's links its bar offers to open.
 const LINK_BUTTONS: usize = 3;
 /// How much of a link its bar button shows, in characters.
@@ -1196,6 +1226,10 @@ struct RowLines<'a> {
     look: Look<'a>,
     /// Where the row's links go, kept only while the bar shows; the bar offers to open them.
     links: Vec<Arc<str>>,
+    /// The spoilers the person opened, in every row.
+    open_spoilers: &'a HashSet<(Arc<str>, u32)>,
+    /// The row's first spoiler still closed, kept only while the bar shows; the bar opens it.
+    closed_spoiler: Option<u32>,
     /// The day divider above the row, drawn across the whole width.
     day_line: Option<Element<'a, Message>>,
     /// The sender's disc, beside the row's lines.
@@ -1326,6 +1360,29 @@ impl RowParts for RowLines<'_> {
                 .on_link_click(|href| Message::Timeline(TimelineMsg::OpenLink(href)))
                 .boxed(),
         );
+    }
+
+    fn formatted(
+        &mut self,
+        formatted: &FormattedBody,
+        body: &str,
+        links: &[LinkSpan],
+        mentions_me: bool,
+    ) {
+        if self.kind != RowKind::Message {
+            self.body(body, &[], links, mentions_me);
+            return;
+        }
+        let row = self.id;
+        let opened = self.open_spoilers;
+        let open = |index| opened.contains(&(Arc::clone(row), index));
+        if self.bar_open {
+            self.body = Some(Arc::from(body));
+            self.links = formatted::addresses(formatted, open);
+            self.closed_spoiler = formatted::next_closed(formatted, open);
+        }
+        let spoilers = formatted::Spoilers { row, open: &open };
+        self.push(formatted::view(formatted, spoilers));
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
@@ -1488,7 +1545,7 @@ impl<'a> RowLines<'a> {
     }
 
     /// The actions past the bar's, as a menu card under its "⋯": edit, copy link, the
-    /// message's links, delete, and save or open its file.
+    /// message's next spoiler and links, delete, and save or open its file.
     fn menu(&mut self, event: &EventId, actions: &RowActions<'_>) -> Element<'a, Message> {
         let mut menu = Column::<Element<'a, Message>>::new().spacing(2);
         if let Some(cap) = actions.edit {
@@ -1505,7 +1562,15 @@ impl<'a> RowLines<'a> {
             COPY_LINK,
             Message::Timeline(TimelineMsg::CopyLink(event.clone())),
         ));
-        // A link in the text is pressed with the pointer; these reach it from the keyboard.
+        // A spoiler, or a link in the text, is pressed with the pointer; these reach them from
+        // the keyboard.
+        if let Some(index) = self.closed_spoiler {
+            let row = Arc::clone(self.id);
+            menu = menu.push(menu_line(
+                SHOW_SPOILER,
+                Message::Timeline(TimelineMsg::RevealSpoiler { row, index }),
+            ));
+        }
         for href in self.links.iter().take(LINK_BUTTONS) {
             menu = menu.push(menu_line(
                 link_label(href),
@@ -1574,6 +1639,7 @@ mod tests {
             mentions_me: false,
             mentions: Arc::from([]),
             links: Arc::from([]),
+            formatted: None,
         }
     }
 

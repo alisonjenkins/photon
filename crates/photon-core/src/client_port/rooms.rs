@@ -8,6 +8,8 @@
 use photon_platform::BoxFuture;
 
 use photon_client::FoundRoom;
+use photon_client::RoomDetails;
+use photon_client::RoomEdit;
 
 use super::*;
 
@@ -100,6 +102,35 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Joining a room",
+            })
+        })
+    }
+
+    /// Change the room `room_id`'s name, topic or picture.
+    fn edit_room(
+        &self,
+        room_id: String,
+        edit: RoomEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, edit));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing the room",
+            })
+        })
+    }
+
+    /// What the room `room_id` is: its name, topic, picture, encryption and size. With `known`,
+    /// wait until it is no longer that.
+    fn room_details(
+        &self,
+        room_id: String,
+        known: Option<RoomDetails>,
+    ) -> BoxFuture<'static, Result<RoomDetails, ClientPortError>> {
+        drop((room_id, known));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the room",
             })
         })
     }
@@ -209,6 +240,22 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).leave_room(room_id)
+    }
+
+    fn room_details(
+        &self,
+        room_id: String,
+        known: Option<RoomDetails>,
+    ) -> BoxFuture<'static, Result<RoomDetails, ClientPortError>> {
+        (**self).room_details(room_id, known)
+    }
+
+    fn edit_room(
+        &self,
+        room_id: String,
+        edit: RoomEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).edit_room(room_id, edit)
     }
 
     fn room_members(

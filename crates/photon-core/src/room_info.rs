@@ -1,0 +1,248 @@
+//! The open room panel, served through `RoomInfoApi`.
+//!
+//! Each open bumps a generation, so an answer for a panel that was closed or replaced is
+//! dropped, and closing aborts the wait for the room's next change.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use futures_util::future::{AbortHandle, AbortRegistration};
+use photon_api::Observable;
+use photon_api::RoomId;
+use photon_api::edit_room::{RoomEdit, RoomEditFailure, RoomEditPowers};
+use photon_api::room_info::RoomInfoVm;
+use photon_client::RoomDetails;
+
+use crate::client_port::ClientPortError;
+use crate::request_ui_wake;
+
+/// The open room panel.
+#[derive(Debug)]
+pub struct RoomInfoShared {
+    vm: Observable<Option<RoomInfoVm>>,
+    state: Mutex<State>,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    generation: u64,
+    open: Option<Open>,
+}
+
+#[derive(Debug)]
+struct Open {
+    vm: RoomInfoVm,
+    /// What was last read, which the next change differs from.
+    read: Option<RoomDetails>,
+    /// Stops the wait for the next change, while one runs.
+    following: Option<AbortHandle>,
+}
+
+/// A wait for the open panel's next change.
+pub struct Follow {
+    pub generation: u64,
+    pub room_id: String,
+    pub known: RoomDetails,
+    pub stop: AbortRegistration,
+}
+
+impl Default for RoomInfoShared {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RoomInfoShared {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            vm: Observable::new(None, request_ui_wake),
+            state: Mutex::new(State::default()),
+        }
+    }
+
+    pub const fn vm(&self) -> &Observable<Option<RoomInfoVm>> {
+        &self.vm
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Open the panel as `vm`, replacing any open one. Returns the generation its room is read
+    /// for.
+    pub fn open(&self, vm: RoomInfoVm) -> u64 {
+        let mut state = self.state();
+        state.stop();
+        state.generation = state.generation.wrapping_add(1);
+        let generation = state.generation;
+        state.open = Some(Open {
+            vm: vm.clone(),
+            read: None,
+            following: None,
+        });
+        drop(state);
+        self.vm.publish(Some(vm));
+        generation
+    }
+
+    /// The details read for the panel opened as `generation` arrived, or could not be read.
+    /// Whether to go on following the room.
+    pub fn arrived(&self, generation: u64, answer: Result<RoomDetails, ClientPortError>) -> bool {
+        let mut state = self.state();
+        if state.generation != generation {
+            return false;
+        }
+        let Some(open) = state.open.as_mut() else {
+            return false;
+        };
+        open.following = None;
+        open.vm.loading = false;
+        let goes_on = answer.is_ok();
+        match answer {
+            Ok(details) => {
+                open.vm.failed = false;
+                fill(&mut open.vm, &details);
+                open.read = Some(details);
+            }
+            Err(error) => {
+                tracing::debug!(%error, "room details not read; the panel shows what it has");
+                // A panel that was read keeps what it shows; only the first read's failure
+                // leaves gaps to explain.
+                open.vm.failed = open.read.is_none();
+            }
+        }
+        let vm = open.vm.clone();
+        drop(state);
+        self.vm.publish(Some(vm));
+        goes_on
+    }
+
+    /// Start waiting for the open panel's next change, unless a wait runs or nothing was read.
+    pub fn follow(&self) -> Option<Follow> {
+        let mut state = self.state();
+        let generation = state.generation;
+        let open = state.open.as_mut()?;
+        if open.following.is_some() {
+            return None;
+        }
+        let known = open.read.clone()?;
+        let (handle, stop) = AbortHandle::new_pair();
+        open.following = Some(handle);
+        let room_id = open.vm.room.to_string();
+        drop(state);
+        Some(Follow {
+            generation,
+            room_id,
+            known,
+            stop,
+        })
+    }
+
+    /// Start saving `edits` to the open panel's room: the panel's generation, the room, and
+    /// the edits that change something, trimmed. `None` when they are not to be sent.
+    pub fn start_save(&self, edits: Vec<RoomEdit>) -> Option<(u64, RoomId, Vec<RoomEdit>)> {
+        let mut state = self.state();
+        let generation = state.generation;
+        let open = state.open.as_mut()?;
+        let read = open.read.as_ref()?;
+        if open.vm.saving {
+            return None;
+        }
+        let refused = edits.iter().find_map(|edit| match edit {
+            edit if !open.vm.may.allows(edit) => Some(RoomEditFailure::NotAllowed),
+            RoomEdit::Picture(bytes) if photon_client::picture_type(bytes).is_none() => {
+                Some(RoomEditFailure::NotAPicture)
+            }
+            _ => None,
+        });
+        let edits = edits
+            .into_iter()
+            .filter_map(|edit| changed(edit, read))
+            .collect();
+        open.vm.save_failure = refused;
+        open.vm.saving = refused.is_none();
+        let vm = open.vm.clone();
+        drop(state);
+        let room = vm.room.clone();
+        self.vm.publish(Some(vm));
+        refused.is_none().then_some((generation, room, edits))
+    }
+
+    /// The save for the panel opened as `generation` ended.
+    pub fn save_ended(&self, generation: u64, saved: bool) {
+        let mut state = self.state();
+        if state.generation != generation {
+            return;
+        }
+        let Some(open) = state.open.as_mut() else {
+            return;
+        };
+        open.vm.saving = false;
+        open.vm.save_failure = (!saved).then_some(RoomEditFailure::Failed);
+        let vm = open.vm.clone();
+        drop(state);
+        self.vm.publish(Some(vm));
+    }
+
+    /// Close the panel if it shows `room`, which is gone.
+    pub fn close_room(&self, room: &RoomId) {
+        let shows = self
+            .state()
+            .open
+            .as_ref()
+            .is_some_and(|open| open.vm.room == *room);
+        if shows {
+            self.close();
+        }
+    }
+
+    /// Close the open panel; answers still on their way for it are dropped.
+    pub fn close(&self) {
+        let mut state = self.state();
+        state.stop();
+        if state.open.take().is_none() {
+            return;
+        }
+        drop(state);
+        self.vm.publish(None);
+    }
+}
+
+impl State {
+    fn stop(&self) {
+        if let Some(following) = self.open.as_ref().and_then(|open| open.following.as_ref()) {
+            following.abort();
+        }
+    }
+}
+
+/// `edit` with its text trimmed, unless the room is already like that.
+fn changed(edit: RoomEdit, read: &RoomDetails) -> Option<RoomEdit> {
+    match edit {
+        RoomEdit::Name(name) => {
+            let name = name.trim();
+            (name != read.name).then(|| RoomEdit::Name(name.to_owned()))
+        }
+        RoomEdit::Topic(topic) => {
+            let topic = topic.trim();
+            let now = read.topic.as_deref().unwrap_or_default().trim();
+            (topic != now).then(|| RoomEdit::Topic(topic.to_owned()))
+        }
+        RoomEdit::Picture(bytes) => Some(RoomEdit::Picture(bytes)),
+        RoomEdit::NoPicture => read.avatar.is_some().then_some(RoomEdit::NoPicture),
+    }
+}
+
+fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
+    vm.name = Arc::from(details.name.as_str());
+    vm.topic = details.topic.as_deref().map(Arc::from);
+    vm.avatar = details.avatar.as_ref().map(|media| Arc::from(media.key()));
+    vm.encrypted = details.encrypted;
+    vm.people = Some(details.people);
+    vm.direct = details.direct;
+    vm.may = RoomEditPowers {
+        name: details.may.name,
+        topic: details.may.topic,
+        picture: details.may.picture,
+    };
+}

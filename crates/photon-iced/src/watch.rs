@@ -440,6 +440,7 @@ mod tests {
             mentions_me: false,
             mentions: Arc::from([]),
             links: Arc::from([]),
+            formatted: None,
         }
     }
 

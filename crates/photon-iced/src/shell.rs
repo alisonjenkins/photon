@@ -83,6 +83,7 @@ use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::profile::ProfileMsg;
+use crate::room_info::RoomInfoMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
 use crate::share_zoom::ZoomMsg;
@@ -120,6 +121,7 @@ mod presence;
 mod receipts;
 mod refresh;
 mod ringing;
+mod room_info;
 mod shortcuts;
 mod side;
 mod sign_out;
@@ -238,6 +240,8 @@ pub enum Message {
     ReceiptDue,
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
+    /// Something about the open room's panel.
+    RoomInfo(RoomInfoMsg),
     /// The room list stream opened, or could not.
     RoomListStarted(Result<(), RoomsFailure>),
     /// A room finished opening, or could not.
@@ -629,6 +633,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Quit => quit(),
             Message::ReceiptDue => self.mark_read(),
             Message::Restored(slot) => self.restored(&slot),
+            Message::RoomInfo(message) => self.room_info(message),
             Message::RoomListStarted(result) => self.room_list_started(&result),
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::SaveDiagnostics => self.save_diagnostics(),
@@ -1046,7 +1051,7 @@ impl<C: PhotonCore> Shell<C> {
         } else if self.gui.sign_out.is_open() {
             return self.sign_out(SignOutMsg::Keep);
         } else if self.gui.switcher.is_open() {
-            self.gui.switcher.close();
+            return self.close_switcher();
         } else if self.gui.device_check.is_open() {
             return self.device_check(DeviceCheckMsg::Cancel);
         } else if self.gui.device_picker_area().is_open() {
@@ -1346,6 +1351,9 @@ impl<C: PhotonCore> Shell<C> {
             Some(TimelineRequest::CopyPermalink { room, event }) => {
                 return self.copy_permalink(&room, &event);
             }
+            Some(TimelineRequest::CopyText { text }) => {
+                return iced::clipboard::write(text.to_string()).discard();
+            }
             Some(TimelineRequest::PickEmoji { event }) => return self.open_emoji_picker(event),
             Some(TimelineRequest::RetrySend { message }) => return self.retry_send(&message),
             Some(TimelineRequest::DeleteUnsent { message }) => {
@@ -1637,7 +1645,12 @@ impl<C: PhotonCore> Shell<C> {
             Ok(room) => {
                 tracing::info!(%room, "dialog done; opening its room");
                 self.gui.dialogs_area().close();
-                self.open_room(room)
+                let keys = if self.gui.switcher.is_open() {
+                    self.close_switcher()
+                } else {
+                    Task::none()
+                };
+                Task::batch([self.open_room(room), keys])
             }
             Err(failure) => {
                 tracing::info!(%failure, "dialog request refused");
@@ -1755,7 +1768,11 @@ impl<C: PhotonCore> Shell<C> {
             iced::event::listen_with(window_key),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             crate::sign_out::deadline(self.sign_out.wait),
-            iced::keyboard::listen().filter_map(crate::switcher::key),
+            if self.gui.switcher.is_open() {
+                iced::event::listen_with(crate::switcher::key)
+            } else {
+                Subscription::none()
+            },
             iced::window::resize_events().map(|(_, size)| Message::Panels(PanelMsg::Resized(size))),
             drag,
             zoom,

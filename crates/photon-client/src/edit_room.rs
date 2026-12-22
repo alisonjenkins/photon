@@ -1,0 +1,119 @@
+//! Changing a room's name, topic and picture.
+
+use matrix_sdk::Room;
+use matrix_sdk::ruma::RoomId;
+use matrix_sdk::ruma::events::StateEventType;
+
+use crate::SignedIn;
+
+/// Which of a room's details the account may change.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RoomEditPowers {
+    pub name: bool,
+    pub topic: bool,
+    pub picture: bool,
+}
+
+/// One change to a room.
+#[derive(Clone, PartialEq, Eq)]
+pub enum RoomEdit {
+    Name(String),
+    Topic(String),
+    /// A picture's file, in a format [`picture_type`] knows.
+    Picture(Vec<u8>),
+    NoPicture,
+}
+
+/// Why a room was not changed.
+#[derive(Debug, thiserror::Error)]
+pub enum EditRoomError {
+    #[error("{room_id} is not a room this account knows")]
+    UnknownRoom { room_id: String },
+    #[error("the file is not a picture")]
+    NotAPicture,
+    #[error("the homeserver did not take the change")]
+    Request(#[source] matrix_sdk::Error),
+}
+
+/// The type of the picture in `bytes`, from how it starts, of those every client shows.
+#[must_use]
+pub fn picture_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// Make `edit` to the room `room_id`.
+///
+/// # Errors
+/// [`EditRoomError::UnknownRoom`] and [`EditRoomError::NotAPicture`] before anything is sent;
+/// [`EditRoomError::Request`] when the homeserver refuses or cannot be reached.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.edit", skip_all, fields(session_id = %signed_in.session_id, room_id))]
+pub async fn edit_room(
+    signed_in: &SignedIn,
+    room_id: &str,
+    edit: RoomEdit,
+) -> Result<(), EditRoomError> {
+    let unknown = || EditRoomError::UnknownRoom {
+        room_id: room_id.to_owned(),
+    };
+    let id = RoomId::parse(room_id).map_err(|_| unknown())?;
+    let room = signed_in.client.get_room(&id).ok_or_else(unknown)?;
+    match edit {
+        RoomEdit::Name(name) => room.set_name(name).await,
+        RoomEdit::Topic(topic) => room.set_room_topic(&topic).await,
+        RoomEdit::Picture(bytes) => {
+            let kind = picture_type(&bytes)
+                .and_then(|kind| kind.parse().ok())
+                .ok_or(EditRoomError::NotAPicture)?;
+            room.upload_avatar(&kind, bytes, None).await
+        }
+        RoomEdit::NoPicture => room.remove_avatar().await,
+    }
+    .map_err(EditRoomError::Request)?;
+    tracing::info!("room changed");
+    Ok(())
+}
+
+/// What the account may change in `room`.
+pub async fn edit_powers(room: &Room) -> RoomEditPowers {
+    let levels = room.power_levels_or_default().await;
+    let me = room.own_user_id();
+    let may = |kind| levels.user_can_send_state(me, kind);
+    RoomEditPowers {
+        name: may(StateEventType::RoomName),
+        topic: may(StateEventType::RoomTopic),
+        picture: may(StateEventType::RoomAvatar),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_is_known_by_how_it_starts_not_by_its_name() {
+        assert_eq!(picture_type(b"\x89PNG\r\n\x1a\nrest"), Some("image/png"));
+        assert_eq!(picture_type(b"\xff\xd8\xff\xe0"), Some("image/jpeg"));
+        assert_eq!(picture_type(b"GIF89a"), Some("image/gif"));
+        assert_eq!(picture_type(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        for other in [&b"RIFF\0\0\0\0WAVEfmt "[..], b"RIFF", b"<svg/>", b""] {
+            assert_eq!(picture_type(other), None);
+        }
+    }
+}

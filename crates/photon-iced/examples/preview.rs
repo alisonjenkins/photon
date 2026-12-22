@@ -3,6 +3,7 @@
 //! Signs in to the in-memory homeserver, which holds the same rooms, messages and people as
 //! Bevy's `preview_chat`, and opens General. `PREVIEW_MANY_ROOMS=1` adds more rooms than the
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
+//! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
@@ -93,6 +94,18 @@ fn avatar_bytes(colour: [u8; 3]) -> Vec<u8> {
     bytes
 }
 
+/// People this account has no chat with yet, for the people search to find.
+fn directory() -> Vec<photon_client::FoundUser> {
+    [("Grace", Some(AVATARS[2].0)), ("Graham", None), ("Linus", None)]
+        .into_iter()
+        .map(|(name, avatar)| photon_client::FoundUser {
+            user_id: format!("@{}:example.org", name.to_lowercase()),
+            display_name: Some(name.to_owned()),
+            avatar: avatar.map(ToOwned::to_owned),
+        })
+        .collect()
+}
+
 /// The space the preview opens on: it holds the first three rooms.
 const SPACE: &str = "!photon:example.org";
 
@@ -121,6 +134,7 @@ fn message(index: u64, from: &str, body: &str) -> TimelineItem {
             reactions: Vec::new(),
             edited: false,
             highlighted: false,
+            formatted: None,
             mentions: Vec::new(),
         })),
     }
@@ -234,6 +248,13 @@ fn conversation() -> Vec<TimelineItem> {
         .into_iter()
         .zip(20_u64..)
         .map(|((from, body), index)| in_thread(message(index, from, body)));
+    let formatted = std::env::var_os("PREVIEW_FORMATTED").map(|_| {
+        let mut item = message(31, "Ada", "Release notes");
+        if let ItemBody::Event(event) = &mut item.body {
+            event.formatted = Some(FORMATTED.to_owned());
+        }
+        item
+    });
     let unsent = std::env::var_os("PREVIEW_UNSENT").map(|_| {
         let mut item = message(30, "Ada", "Here is the recording.");
         if let ItemBody::Event(event) = &mut item.body {
@@ -249,9 +270,23 @@ fn conversation() -> Vec<TimelineItem> {
     std::iter::once(day)
         .chain(messages)
         .chain(replies)
+        .chain(formatted)
         .chain(unsent)
         .collect()
 }
+
+/// Formatting of every kind the timeline draws.
+const FORMATTED: &str = "<h2>Release notes</h2>\
+<p>Calls are <strong>much</strong> <em>smoother</em>, \
+<a href=\"https://matrix.to/#/@grace:example.org\">Grace</a>. \
+See <a href=\"https://example.org/notes\">the notes</a> or run <code>just dev-hot</code>; \
+<del>no restart needed</del> <u>restart once</u>.</p>\
+<ul><li>Pictures load faster</li><li>Threads:<ol><li>open beside the room</li>\
+<li>keep their place</li></ol></li></ul>\
+<blockquote><p>It just works now.</p></blockquote>\
+<pre><code class=\"language-rust\">fn main() {\n    println!(\"hello, a line long enough that it \
+has to scroll sideways in the block instead of wrapping, however wide the window may be\");\n}\n\
+</code></pre><hr><p>The film: <span data-mx-spoiler=\"the ending\">they get home</span></p>";
 
 /// The extra rooms `PREVIEW_MANY_ROOMS` puts in the space, more than the list has room for.
 const MANY_ROOMS: [&str; 10] = [
@@ -286,6 +321,7 @@ fn client() -> FakeClient {
     });
     client
         .with_account(USER, PASSWORD)
+        .with_directory(directory())
         .with_room(room("!general:example.org", "General", 0), conversation())
         .with_members("!general:example.org", general_members())
         .with_profile("@ada:example.org", ada_profile())

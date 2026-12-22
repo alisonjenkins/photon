@@ -9,6 +9,7 @@ use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
+use crate::edit_room::EditRoomApi;
 use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
@@ -22,6 +23,7 @@ use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
 use crate::profiles::ProfilesApi;
 use crate::ringing::RingingApi;
+use crate::room_info::RoomInfoApi;
 use crate::rooms::RoomsApi;
 use crate::session::SessionApi;
 use crate::settings::SettingsApi;
@@ -52,6 +54,7 @@ pub trait PhotonCore:
     + NavigationApi
     + TimelineApi
     + DraftsApi
+    + EditRoomApi
     + EncryptionApi
     + CallApi
     + CameraEffectsApi
@@ -66,6 +69,7 @@ pub trait PhotonCore:
     + PeopleApi
     + ProfilesApi
     + MembersApi
+    + RoomInfoApi
     + VaultApi
     + VoiceApi
     + LeaveApi
@@ -84,6 +88,7 @@ impl<T> PhotonCore for T where
         + NavigationApi
         + TimelineApi
         + DraftsApi
+        + EditRoomApi
         + EncryptionApi
         + CallApi
     + CameraEffectsApi
@@ -98,6 +103,7 @@ impl<T> PhotonCore for T where
         + PeopleApi
         + ProfilesApi
         + MembersApi
+        + RoomInfoApi
         + VaultApi
     + VoiceApi
         + LeaveApi
