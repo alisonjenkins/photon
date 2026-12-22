@@ -9,7 +9,7 @@ use std::fmt;
 
 use photon_types::media::I420Frame;
 
-use crate::grid::{Grid, Plane};
+use crate::grid::{Grid, Plane, byte, real};
 use crate::mask::Mask;
 
 /// Says where the person is in a frame.
@@ -44,9 +44,24 @@ pub const MIN_INTERVAL_US: u64 = 66_666;
 /// jumps for one frame moves only part of the way.
 const NEW_WEIGHT: f32 = 0.6;
 
+/// How sure, out of 255, the model must be that a pixel is the person before any of it is
+/// shown, and from where all of it is. A pixel it cannot decide on is more often the room
+/// than the person, and showing a third of the room is worse than losing a wisp of hair.
+const SHOWN_FROM: f32 = 128.0;
+const SHOWN_WHOLE_FROM: f32 = 217.0;
+
 /// The mean change in a tiny thumbnail's brightness, out of 255, below which the picture is
 /// still and the model is not run again.
 const STILL_BELOW: f32 = 1.5;
+
+/// The change in any one part of the thumbnail that counts as movement however still the
+/// rest is: a person who leans aside changes only the few parts they leave.
+const PART_STILL_BELOW: f32 = 6.0;
+
+/// The mean change a run makes to the kept mask, out of 255, below which it has settled.
+/// Until then the model runs on, even if the picture holds still: each run moves the mask
+/// only part of the way, so stopping early would leave where the person was uncovered.
+const SETTLED_BELOW: f32 = 0.5;
 
 /// Thumbnail size the stillness check compares.
 const THUMB: (usize, usize) = (16, 9);
@@ -56,6 +71,8 @@ const THUMB: (usize, usize) = (16, 9);
 pub struct MaskCadence<S> {
     segmenter: S,
     kept: Option<Mask>,
+    /// Whether the last run hardly changed `kept`.
+    settled: bool,
     last_run_us: Option<u64>,
     thumbnail: Option<Grid>,
 }
@@ -65,6 +82,7 @@ impl<S: Segmenter> MaskCadence<S> {
         Self {
             segmenter,
             kept: None,
+            settled: true,
             last_run_us: None,
             thumbnail: None,
         }
@@ -83,11 +101,18 @@ impl<S: Segmenter> MaskCadence<S> {
         if self.due(now, &thumbnail) {
             self.last_run_us = Some(now);
             self.thumbnail = Some(thumbnail);
-            let fresh = self.segmenter.segment(frame)?;
-            self.kept = Some(match self.kept.take() {
-                Some(kept) => blend(&kept, fresh),
+            // Decided before blending: the other way round, a person who moves is only 60%
+            // there after one run, and would be taken for doubtful and appear late.
+            let fresh = decided(self.segmenter.segment(frame)?);
+            let blended = match &self.kept {
+                Some(kept) => blend(kept, fresh),
                 None => fresh,
-            });
+            };
+            self.settled = self
+                .kept
+                .as_ref()
+                .is_none_or(|kept| mean_change(kept, &blended) < SETTLED_BELOW);
+            self.kept = Some(blended);
         }
         Ok(self.kept.as_ref())
     }
@@ -104,7 +129,7 @@ impl<S: Segmenter> MaskCadence<S> {
             return false;
         }
         match (&self.kept, &self.thumbnail) {
-            (Some(_), Some(kept)) => moved(kept, thumbnail),
+            (Some(_), Some(kept)) => !self.settled || moved(kept, thumbnail),
             // Nothing kept yet (the last run failed): try again, at the same pace.
             _ => true,
         }
@@ -122,10 +147,29 @@ fn thumbnail(frame: &I420Frame) -> Grid {
     Grid::area(luma, THUMB.0, THUMB.1)
 }
 
-/// Whether two thumbnails differ by more than [`STILL_BELOW`] on average.
+/// Whether two thumbnails differ by [`STILL_BELOW`] on average, or by [`PART_STILL_BELOW`]
+/// anywhere.
 fn moved(before: &Grid, now: &Grid) -> bool {
     let change = before.zip(now, |a, b| (a - b).abs());
-    change.mean() >= STILL_BELOW
+    change.mean() >= STILL_BELOW || change.values().iter().any(|&v| v >= PART_STILL_BELOW)
+}
+
+/// The mean change from `before` to `now`, two masks of one size, out of 255.
+fn mean_change(before: &Mask, now: &Mask) -> f32 {
+    let pairs = before.alpha().iter().zip(now.alpha());
+    let total: f32 = pairs.map(|(&a, &b)| f32::from(a.abs_diff(b))).sum();
+    total / real(now.alpha().len().max(1))
+}
+
+/// `mask` with what the model doubts taken for the room, and what it is fairly sure of for
+/// the person, with a smooth step between so that the outline stays soft.
+fn decided(mask: Mask) -> Mask {
+    let alpha = mask.alpha().iter().map(|&sure| {
+        let along = (f32::from(sure) - SHOWN_FROM) / (SHOWN_WHOLE_FROM - SHOWN_FROM);
+        let along = along.clamp(0.0, 1.0);
+        byte(along * along * (3.0 - 2.0 * along) * 255.0)
+    });
+    Mask::from_parts(mask.width(), mask.height(), alpha.collect()).unwrap_or(mask)
 }
 
 /// `fresh` blended into `kept` by [`NEW_WEIGHT`], or `fresh` alone if the sizes differ.
@@ -139,7 +183,7 @@ fn blend(kept: &Mask, fresh: Mask) -> Mask {
         .zip(fresh.alpha())
         .map(|(&old, &new)| {
             let (old, new) = (f32::from(old), f32::from(new));
-            crate::grid::byte((new - old) * NEW_WEIGHT + old)
+            byte((new - old) * NEW_WEIGHT + old)
         })
         .collect();
     Mask::from_parts(fresh.width(), fresh.height(), alpha).unwrap_or(fresh)
@@ -188,13 +232,13 @@ mod tests {
 
     #[test]
     fn the_first_frame_is_segmented_and_a_still_picture_is_not_again() {
-        let mut cadence = cadence(vec![Ok(200)]);
-        assert_eq!(alpha(cadence.mask_for(&frame(50, 0)).expect("runs")), 200);
+        let mut cadence = cadence(vec![Ok(255)]);
+        assert_eq!(alpha(cadence.mask_for(&frame(50, 0)).expect("runs")), 255);
         for second in 1..5 {
             let mask = cadence
                 .mask_for(&frame(50, second * 1_000_000))
                 .expect("kept");
-            assert_eq!(alpha(mask), 200);
+            assert_eq!(alpha(mask), 255);
         }
         assert_eq!(cadence.segmenter.runs, 1);
     }
@@ -226,7 +270,48 @@ mod tests {
         let mask = cadence
             .mask_for(&frame(200, MIN_INTERVAL_US))
             .expect("second");
-        assert_eq!(alpha(mask), 150);
+        assert_eq!(alpha(mask), 153);
+    }
+
+    /// The room must not show faintly through wherever the model is in two minds.
+    #[test]
+    fn what_the_model_doubts_is_not_shown() {
+        for (sure, shown) in [(0, 0), (77, 0), (128, 0), (217, 255), (255, 255)] {
+            let mut cadence = cadence(vec![Ok(sure)]);
+            let mask = cadence.mask_for(&frame(50, 0)).expect("runs");
+            assert_eq!(alpha(mask), shown, "{sure} sure");
+        }
+    }
+
+    /// The person leaves, and the picture then holds still.
+    #[test]
+    fn a_mask_settles_after_the_picture_stops_moving() {
+        let mut cadence = cadence(vec![Ok(255), Ok(0)]);
+        cadence.mask_for(&frame(0, 0)).expect("first");
+        for run in 1..=20 {
+            cadence
+                .mask_for(&frame(200, run * MIN_INTERVAL_US))
+                .expect("runs");
+        }
+        assert_eq!(alpha(cadence.kept.as_ref()), 0);
+        let runs = cadence.segmenter.runs;
+        assert!(runs < 12, "{runs} runs: it stops once settled");
+    }
+
+    /// One part of sixteen by nine changes a lot; the mean barely moves.
+    #[test]
+    fn movement_in_one_part_of_the_picture_is_movement() {
+        let mut cadence = cadence(vec![Ok(255), Ok(0)]);
+        cadence.mask_for(&frame(100, 0)).expect("first");
+        let mut luma = vec![100; 32 * 18];
+        for pixel in luma.iter_mut().take(2) {
+            *pixel = 160;
+        }
+        let chroma = vec![128; 16 * 9];
+        let moved = I420Frame::from_planes(32, 18, &luma, &chroma, &chroma, MIN_INTERVAL_US)
+            .expect("valid frame");
+        cadence.mask_for(&moved).expect("runs");
+        assert_eq!(cadence.segmenter.runs, 2);
     }
 
     #[test]
