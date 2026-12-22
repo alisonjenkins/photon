@@ -1,24 +1,30 @@
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::BTreeSet,
     fmt, io,
-    iter::FusedIterator,
+    iter::{self, FusedIterator},
     rc::{Rc, Weak},
 };
 
 use as_variant::as_variant;
 use html5ever::{
-    Attribute, LocalName, ParseOpts, QualName, local_name, ns, parse_fragment,
+    Attribute, LocalName, QualName, TokenizerResult,
+    buffer_queue::BufferQueue,
+    local_name, ns,
     serialize::{Serialize, SerializeOpts, Serializer, TraversalScope, serialize},
-    tendril::{StrTendril, TendrilSink},
-    tree_builder::{NodeOrText, TreeSink},
+    tendril::StrTendril,
+    tokenizer::{Tokenizer, TokenizerOpts},
+    tree_builder::{ElementFlags, NodeOrText, TreeBuilder, TreeBuilderOpts, TreeSink},
 };
 use tracing::debug;
 
 #[cfg(feature = "matrix")]
 pub mod matrix;
 
-use crate::SanitizerConfig;
+use crate::{
+    SanitizerConfig,
+    limits::{LimitedTreeBuilder, MAX_DEPTH, MAX_NODES},
+};
 
 /// An HTML fragment.
 ///
@@ -27,6 +33,12 @@ use crate::SanitizerConfig;
 #[derive(Debug)]
 pub struct Html {
     document: NodeRef,
+
+    /// Photon change: how many nodes parsing has created.
+    node_count: Cell<usize>,
+
+    /// Photon change: whether parsing has nested an element past `MAX_DEPTH`.
+    too_deep: Cell<bool>,
 }
 
 impl Html {
@@ -35,16 +47,46 @@ impl Html {
     /// This is infallible, any error encountered while parsing the HTML is logged with
     /// `tracing::debug!`.
     pub fn parse(string: &str) -> Self {
+        // Photon change: what `html5ever::parse_fragment` does, with a limit between the tokenizer
+        // and the tree builder.
         let sink = Self::default();
-        let mut parser = parse_fragment(
-            sink,
-            ParseOpts::default(),
+        let context = sink.create_element(
             QualName::new(None, ns!(html), local_name!("div")),
             Vec::new(),
-            true,
+            ElementFlags::default(),
         );
-        parser.process(string.into());
-        parser.finish()
+        let tree_builder =
+            TreeBuilder::new_for_fragment(sink, context, None, TreeBuilderOpts::default());
+        let options = TokenizerOpts {
+            initial_state: Some(tree_builder.tokenizer_state_for_context_elem(true)),
+            ..Default::default()
+        };
+        let tokenizer = Tokenizer::new(LimitedTreeBuilder(tree_builder), options);
+
+        let input = BufferQueue::default();
+        input.push_back(string.into());
+        while !matches!(tokenizer.feed(&input), TokenizerResult::Done) {}
+        tokenizer.end();
+
+        tokenizer.sink.finish()
+    }
+
+    /// Photon change: whether the tree has reached a limit and must not grow further.
+    pub(crate) fn is_full(&self) -> bool {
+        self.too_deep.get() || self.node_count.get() >= MAX_NODES
+    }
+
+    /// Photon change: construct a node that counts towards the limit.
+    fn new_node(&self, data: NodeData) -> NodeRef {
+        self.node_count.set(self.node_count.get() + 1);
+        NodeRef::new(data)
+    }
+
+    /// Photon change: note whether the given node, just placed in the tree, is past the limit.
+    fn check_depth(&self, node: &NodeRef) {
+        if node.is_deeper_than(MAX_DEPTH) {
+            self.too_deep.set(true);
+        }
     }
 
     /// Sanitize this HTML according to the Matrix specification.
@@ -93,7 +135,11 @@ impl Html {
 
 impl Default for Html {
     fn default() -> Self {
-        Self { document: NodeRef::new(NodeData::Document) }
+        Self {
+            document: NodeRef::new(NodeData::Document),
+            node_count: Cell::new(0),
+            too_deep: Cell::new(false),
+        }
     }
 }
 
@@ -122,25 +168,28 @@ impl TreeSink for Html {
         &self,
         name: QualName,
         attrs: Vec<Attribute>,
-        _flags: html5ever::tree_builder::ElementFlags,
+        _flags: ElementFlags,
     ) -> Self::Handle {
-        NodeRef::new(NodeData::Element(ElementData {
+        self.new_node(NodeData::Element(ElementData {
             name,
             attrs: RefCell::new(attrs.into_iter().collect()),
         }))
     }
 
     fn create_comment(&self, _text: StrTendril) -> Self::Handle {
-        NodeRef::new(NodeData::Other)
+        self.new_node(NodeData::Other)
     }
 
     fn create_pi(&self, _target: StrTendril, _data: StrTendril) -> Self::Handle {
-        NodeRef::new(NodeData::Other)
+        self.new_node(NodeData::Other)
     }
 
     fn append(&self, parent: &Self::Handle, child: NodeOrText<Self::Handle>) {
         match child {
-            NodeOrText::AppendNode(node) => parent.append_child(node),
+            NodeOrText::AppendNode(node) => {
+                parent.append_child(node.clone());
+                self.check_depth(&node);
+            }
             NodeOrText::AppendText(text) => {
                 // If the previous sibling is also text, add this text to it.
                 if let Some(prev_text) =
@@ -148,7 +197,7 @@ impl TreeSink for Html {
                 {
                     prev_text.borrow_mut().push_tendril(&text);
                 } else {
-                    let node = NodeRef::new(NodeData::Text(text.into()));
+                    let node = self.new_node(NodeData::Text(text.into()));
                     parent.append_child(node);
                 }
             }
@@ -188,7 +237,10 @@ impl TreeSink for Html {
 
     fn append_before_sibling(&self, sibling: &Self::Handle, new_node: NodeOrText<Self::Handle>) {
         match new_node {
-            NodeOrText::AppendNode(node) => node.insert_before_sibling(sibling),
+            NodeOrText::AppendNode(node) => {
+                node.insert_before_sibling(sibling);
+                self.check_depth(&node);
+            }
             NodeOrText::AppendText(text) => {
                 // If the previous sibling is also text, add this text to it.
                 if let Some(prev_text) =
@@ -196,7 +248,7 @@ impl TreeSink for Html {
                 {
                     prev_text.borrow_mut().push_tendril(&text);
                 } else {
-                    let node = NodeRef::new(NodeData::Text(text.into()));
+                    let node = self.new_node(NodeData::Text(text.into()));
                     node.insert_before_sibling(sibling);
                 }
             }
@@ -291,6 +343,20 @@ impl Node {
     }
 }
 
+/// Photon change: frees the descendants in a loop.
+impl Drop for Node {
+    fn drop(&mut self) {
+        let mut pending = self.children.take();
+
+        while let Some(child) = pending.pop() {
+            // Only the last reference to a node frees its children.
+            if let Some(node) = Rc::into_inner(child.0) {
+                pending.append(&mut node.children.borrow_mut());
+            }
+        }
+    }
+}
+
 /// The data of a `Node`.
 #[derive(Debug, Clone)]
 #[allow(clippy::exhaustive_enums)]
@@ -346,6 +412,16 @@ impl NodeRef {
             parent.0.children.borrow_mut().remove(index);
             self.0.parent.take();
         }
+    }
+
+    /// Photon change: whether this node has more than `limit` ancestors.
+    fn is_deeper_than(&self, limit: usize) -> bool {
+        iter::successors(self.0.parent(), |node| node.0.parent()).nth(limit).is_some()
+    }
+
+    /// Photon change: the children of this node as they are now, unaffected by later moves.
+    pub(crate) fn child_nodes(&self) -> Vec<NodeRef> {
+        self.0.children.borrow().clone()
     }
 
     /// Append the given child node to this node.
@@ -478,31 +554,40 @@ impl NodeRef {
     where
         S: Serializer,
     {
-        match self.data() {
-            NodeData::Element(data) => {
-                serializer.start_elem(
-                    data.name.clone(),
-                    data.attrs.borrow().iter().map(|attr| (&attr.name, &*attr.value)),
-                )?;
-
-                for child in self.children() {
-                    child.serialize(serializer)?;
-                }
-
-                serializer.end_elem(data.name.clone())?;
-
-                Ok(())
-            }
-            NodeData::Document => {
-                for child in self.children() {
-                    child.serialize(serializer)?;
-                }
-
-                Ok(())
-            }
-            NodeData::Text(text) => serializer.write_text(&text.borrow()),
-            _ => Ok(()),
+        // Photon change: an explicit stack.
+        enum Step {
+            Open(NodeRef),
+            Close(QualName),
         }
+
+        let mut steps = vec![Step::Open(self.clone())];
+
+        while let Some(step) = steps.pop() {
+            let node = match step {
+                Step::Open(node) => node,
+                Step::Close(name) => {
+                    serializer.end_elem(name)?;
+                    continue;
+                }
+            };
+
+            match node.data() {
+                NodeData::Element(data) => {
+                    serializer.start_elem(
+                        data.name.clone(),
+                        data.attrs.borrow().iter().map(|attr| (&attr.name, &*attr.value)),
+                    )?;
+                    steps.push(Step::Close(data.name.clone()));
+                }
+                NodeData::Document => {}
+                NodeData::Text(text) => serializer.write_text(&text.borrow())?,
+                NodeData::Other => {}
+            }
+
+            steps.extend(node.child_nodes().into_iter().rev().map(Step::Open));
+        }
+
+        Ok(())
     }
 }
 
@@ -535,7 +620,7 @@ impl FusedIterator for Children {}
 
 #[cfg(test)]
 mod tests {
-    use super::Html;
+    use super::{Html, MAX_DEPTH, MAX_NODES};
 
     #[test]
     fn sanity() {
@@ -548,5 +633,47 @@ mod tests {
         assert_eq!(Html::parse(html).to_string(), html);
 
         assert_eq!(Html::parse("").to_string(), "");
+    }
+
+    /// The most ancestors any node of the tree has below the root.
+    fn depth(html: &Html) -> usize {
+        let mut deepest = 0;
+        let mut pending: Vec<_> = html.children().map(|node| (node, 1)).collect();
+        while let Some((node, depth)) = pending.pop() {
+            deepest = deepest.max(depth);
+            pending.extend(node.child_nodes().into_iter().map(|child| (child, depth + 1)));
+        }
+        deepest
+    }
+
+    #[test]
+    fn nesting_within_the_limit_is_kept() {
+        let html = format!("{}text{}", "<b>".repeat(200), "</b>".repeat(200));
+        assert_eq!(Html::parse(&html).to_string(), html);
+    }
+
+    #[test]
+    fn markup_past_the_nesting_limit_becomes_text() {
+        let html = Html::parse(&format!("{}one<i>two</i>", "<div>".repeat(MAX_DEPTH * 2)));
+
+        assert!(depth(&html) <= MAX_DEPTH + 1, "{}", depth(&html));
+        let html = html.to_string();
+        assert!(html.contains("onetwo"), "{html}");
+    }
+
+    #[test]
+    fn a_tree_stops_growing_at_the_node_limit() {
+        let html = Html::parse(&"<hr>".repeat(MAX_NODES * 2));
+
+        assert!(html.node_count.get() <= MAX_NODES + 1, "{}", html.node_count.get());
+    }
+
+    #[test]
+    fn a_node_kept_by_the_caller_outlives_the_tree() {
+        let html = Html::parse("<div><p>one</p></div><b>two</b>");
+        let kept = html.first_child().unwrap();
+        drop(html);
+
+        assert!(kept.first_child().unwrap().first_child().unwrap().as_text().is_some());
     }
 }

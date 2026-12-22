@@ -21,30 +21,31 @@ impl SanitizerConfig {
 
     /// Clean the given HTML with this sanitizer.
     pub(crate) fn clean(&self, html: &Html) {
-        for child in html.children() {
-            self.clean_node(child, 0);
-        }
-    }
+        // Photon change: an explicit stack.
+        let mut pending: Vec<_> = html.children().map(|node| (node, 0)).collect();
+        pending.reverse();
 
-    fn clean_node(&self, node: NodeRef, depth: u32) {
-        let node = self.apply_replacements(node);
+        while let Some((node, depth)) = pending.pop() {
+            let node = self.apply_replacements(node);
+            let action = self.node_action(&node, depth);
 
-        let action = self.node_action(&node, depth);
+            if action != NodeAction::Remove {
+                let children = node.child_nodes();
 
-        if action != NodeAction::Remove {
-            for child in node.children() {
                 if action == NodeAction::Ignore {
-                    child.insert_before_sibling(&node);
+                    for child in &children {
+                        child.insert_before_sibling(&node);
+                    }
                 }
 
-                self.clean_node(child, depth + 1);
+                pending.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
             }
-        }
 
-        if matches!(action, NodeAction::Ignore | NodeAction::Remove) {
-            node.detach();
-        } else if let Some(data) = node.as_element() {
-            self.clean_element_attributes(data);
+            if matches!(action, NodeAction::Ignore | NodeAction::Remove) {
+                node.detach();
+            } else if let Some(data) = node.as_element() {
+                self.clean_element_attributes(data);
+            }
         }
     }
 

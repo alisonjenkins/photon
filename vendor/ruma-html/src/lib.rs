@@ -21,6 +21,7 @@ pub use html5ever::{Attribute, LocalName, Namespace, Prefix, QualName, tendril::
 
 mod helpers;
 mod html;
+mod limits;
 mod sanitizer_config;
 
 pub use self::{helpers::*, html::*, sanitizer_config::*};
