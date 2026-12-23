@@ -46,6 +46,7 @@ pub(super) struct Shown {
     join: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
+    keys: Seen,
     leave: Seen,
     members: Seen,
     mentions: Seen,
@@ -120,6 +121,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_forward();
         self.show_join();
         self.show_keymap();
+        self.show_keys();
         self.show_leave();
         self.show_report();
         self.show_members();
@@ -273,6 +275,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.report.moved(version) {
             self.gui.report.show(card.snapshot().as_ref().as_ref());
             tracing::debug!(version, "showed the report card");
+        }
+    }
+
+    fn show_keys(&mut self) {
+        let keys = self.core.keys();
+        let version = keys.version();
+        if self.shown.keys.moved(version) {
+            self.gui.keys.show(&keys.snapshot());
+            tracing::debug!(version, "showed the keys");
         }
     }
 
