@@ -37,6 +37,16 @@ impl MessagesPort for WebClientPort {
         })
     }
 
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::MessageVersion>, ClientPortError>> {
+        self.forward("Reading a message's edits", move |port| {
+            port.message_edits(room_id, event_id)
+        })
+    }
+
     fn toggle_reaction(
         &self,
         room_id: String,

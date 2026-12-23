@@ -5,6 +5,7 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
+use photon_client::MessageVersion;
 use photon_platform::BoxFuture;
 
 use super::*;
@@ -36,6 +37,20 @@ pub trait MessagesPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Replying to a message",
+            })
+        })
+    }
+
+    /// Read every version of the message `event_id` of the open room `room_id`, newest first.
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<MessageVersion>, ClientPortError>> {
+        drop((room_id, event_id));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading a message's edits",
             })
         })
     }
@@ -190,6 +205,14 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         body: String,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).send_reply(room_id, in_reply_to, body)
+    }
+
+    fn message_edits(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Vec<MessageVersion>, ClientPortError>> {
+        (**self).message_edits(room_id, event_id)
     }
 
     fn toggle_reaction(

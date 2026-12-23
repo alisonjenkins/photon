@@ -188,6 +188,8 @@ user_actions! {
     PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// See what an edited message said before.
+    SeeEdits,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Choose which of a room's messages notify.

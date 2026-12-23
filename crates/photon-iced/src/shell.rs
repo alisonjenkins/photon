@@ -104,6 +104,7 @@ use crate::shortcuts::Pressed;
 use crate::shortcuts::ShortcutsMsg;
 use crate::sign_in::Field;
 use crate::sign_out::SignOutMsg;
+use crate::edits::EditsMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
 use crate::suggestions::SuggestionKey;
@@ -120,6 +121,7 @@ mod attach;
 mod camera_effects;
 mod device_check;
 mod diagnostics;
+mod edits;
 mod emoji_picker;
 mod emoji_suggestions;
 mod explore;
@@ -213,6 +215,8 @@ pub enum Message {
     DialogDone(Result<RoomId, RoomsFailure>),
     /// A task ended with nothing to report.
     Done,
+    /// Something about how a message was edited.
+    Edits(EditsMsg),
     /// Something on the emoji picker card.
     EmojiPicker(EmojiPickerMsg),
     /// Something on the list a typed `:name` opens.
@@ -660,6 +664,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Dialog(message) => self.dialog(message),
             Message::DialogDone(result) => self.dialog_done(result),
             Message::Done => Task::none(),
+            Message::Edits(message) => self.edits(message),
             Message::EmojiPicker(message) => self.pick_emoji(message),
             Message::EmojiSuggestion(message) => self.emoji_suggestion(message),
             Message::Encryption(message) => self.encryption(message),
@@ -1156,6 +1161,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.leave(LeaveMsg::Keep);
         } else if self.gui.forward.is_open() {
             return self.forward(ForwardMsg::Close);
+        } else if self.gui.edits.is_open() {
+            return self.edits(EditsMsg::Close);
         } else if self.gui.join.is_open() {
             return self.join(JoinMsg::Cancel);
         } else if self.gui.explore.is_open() {

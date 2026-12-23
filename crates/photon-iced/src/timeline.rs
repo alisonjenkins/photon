@@ -44,6 +44,7 @@ use crate::focusable_button::focusable_button;
 use crate::formatted;
 use crate::forward::ForwardMsg;
 use crate::look;
+use crate::edits::EditsMsg;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
 use crate::jump::JumpMsg;
@@ -1331,6 +1332,8 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
 
 /// The menu line that sends a message on to other rooms.
 pub const FORWARD: &str = "Forward…";
+/// The mark on an edited message, which shows what it said before.
+pub const EDITED: &str = "(edited)";
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
 /// The label of the menu line that opens the message's next closed spoiler.
@@ -1679,12 +1682,15 @@ impl RowParts for RowLines<'_> {
     }
 
     fn edited(&mut self) {
-        self.push(
-            text("(edited)")
-                .size(look::size::SMALL)
-                .color(look::TEXT_3)
-                .boxed(),
-        );
+        let mark = text(EDITED).size(look::size::SMALL).color(look::TEXT_3);
+        // Only the room's own rows know their event.
+        let mark = if let Some(event) = self.event {
+            let see = Message::Edits(EditsMsg::Open(event.clone()));
+            focusable_button(mark, see).padding(0).style(look::ghost).boxed()
+        } else {
+            mark.boxed()
+        };
+        self.push(mark);
     }
 
     fn actions(&mut self, actions: RowActions<'_>) {

@@ -1365,6 +1365,19 @@ impl TimelineSender {
         unsent::delete(self.timeline.room(), transaction_id).await
     }
 
+    /// Every version of the message `event_id`, newest first, asked of the homeserver.
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::Edits`] when they
+    /// cannot be fetched.
+    #[tracing::instrument(name = "timeline.edits", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn edits(
+        &self,
+        event_id: &str,
+    ) -> Result<Vec<crate::MessageVersion>, TimelineError> {
+        crate::edits::message_edits(self.timeline.room(), event_id).await
+    }
+
     /// Add this account's `key` reaction, such as "👍", to the event `event_id`, or take it
     /// back when it is already there. The change shows at once in
     /// [`EventItem::reactions`].
