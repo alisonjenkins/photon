@@ -47,6 +47,7 @@ fn picture(at: usize) -> TimelineItem {
         media: Media::plain(&format!("mxc://example.org/{at}")),
         width: Some(32),
         height: Some(16),
+        moves: false,
     };
     sent(at, content)
 }

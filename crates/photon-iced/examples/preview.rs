@@ -154,6 +154,7 @@ fn files() -> Vec<TimelineItem> {
                 media: photon_client::Media::plain(key),
                 width: Some(64),
                 height: Some(64),
+                moves: false,
             };
         }
         item
