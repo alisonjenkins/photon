@@ -121,7 +121,7 @@ pub fn rows_show_placeholders_for_what_cannot_be_read() {
         (
             &mut sticker,
             ItemContent::Unsupported {
-                event_type: "m.sticker".to_owned(),
+                event_type: "m.beacon_info".to_owned(),
             },
             None,
         ),
@@ -151,7 +151,7 @@ pub fn rows_show_placeholders_for_what_cannot_be_read() {
         [
             "Unable to decrypt this message.",
             "Message deleted.",
-            "alice sent a sticker",
+            "alice shared their live location",
             "* alice waves"
         ]
     );
