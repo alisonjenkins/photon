@@ -107,7 +107,7 @@ pub use media::{Media, MediaError, MediaSize, fetch_media};
 pub use forward::forwarded_content;
 pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
-    MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,
+    MembersError, Mention, MentionTarget, MessageStyle, RoomMember, mention_content, room_members,
 };
 pub use moderation::{
     MemberPowers, Moderation, ModerationError, Standing, banned_members, member_powers, moderate,

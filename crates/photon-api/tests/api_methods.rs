@@ -51,6 +51,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("CallApi", "watch_activity", Gui(LOOP)),
     ("CameraEffectsApi", "camera_effects", Gui(SHOWN)),
     ("CameraEffectsApi", "edit_camera_effect", User(&[EditSetting])),
+    ("CommandsApi", "read_command", User(&[Send])),
+    ("CommandsApi", "suggest_commands", User(&[PickCommand])),
     ("DeviceCheckApi", "choose_checked_device", User(&[CheckDevices])),
     ("DeviceCheckApi", "close_device_check", Gui(CLOSES)),
     ("DeviceCheckApi", "device_check", Gui(SHOWN)),
