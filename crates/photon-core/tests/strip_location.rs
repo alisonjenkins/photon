@@ -17,6 +17,7 @@ use photon_api::timeline::SendFileFailed;
 use photon_api::timeline::TimelineApi;
 use photon_client::RoomPowers;
 use photon_client::fake::FakeClient;
+use photon_core::client_port::RoomsPort;
 use support::block_on;
 use support::fake_client;
 use support::fake_core;
