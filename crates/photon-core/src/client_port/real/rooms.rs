@@ -20,6 +20,7 @@ use photon_client::PinsError;
 use photon_client::RoomDetails;
 use photon_client::RoomDetailsError;
 use photon_client::RoomEdit;
+use photon_client::RoomMarkError;
 use photon_client::SetRoomNotifyError;
 use photon_client::edit_room;
 use photon_client::invite_user;
@@ -499,6 +500,36 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::mark_room_read(&signed_in, &room_id)
+                .await
+                .map_err(|error| map_mark("Marking the room read", error))
+        })
+    }
+
+    fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::mark_room_unread(&signed_in, &room_id)
+                .await
+                .map_err(|error| map_mark("Marking the room unread", error))
+        })
+    }
+
+    fn set_room_tag(&self, room_id: String, tag: photon_client::RoomTag) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::set_room_tag(&signed_in, &room_id, tag)
+                .await
+                .map_err(|error| map_mark("Moving the room in the list", error))
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
@@ -536,5 +567,15 @@ fn pins_failed(operation: &'static str, room_id: String, error: &PinsError) -> C
                 source: cause(error),
             }
         }
+    }
+}
+
+fn map_mark(operation: &'static str, error: RoomMarkError) -> ClientPortError {
+    match error {
+        RoomMarkError::UnknownRoom { room_id } => ClientPortError::UnknownRoom { room_id },
+        RoomMarkError::Request(_) | RoomMarkError::Open(_) => ClientPortError::Failed {
+            operation,
+            source: cause(&error),
+        },
     }
 }

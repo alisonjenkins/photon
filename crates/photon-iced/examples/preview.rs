@@ -40,6 +40,7 @@ const MINUTE_MS: u64 = 60_000;
 fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
+        marks: photon_client::RoomMarks::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -535,6 +536,7 @@ fn main() -> iced::Result {
         Shell::view_of,
     )
     .title(Shell::title)
+    .scale_factor(|shell, _| shell.scale_factor())
     .theme(photon_iced::look::theme())
     .style(|_, theme| photon_iced::look::window(theme))
     .subscription(Shell::subscription)

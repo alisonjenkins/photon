@@ -17,7 +17,11 @@ use photon_api::settings::{Edit, SettingsApi};
 use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm, TimelineApi};
 use photon_core::notifications::{INVITED, MENTIONED, unread_line};
+use photon_core::call::indicator::ShareIndicator;
+use photon_core::call::state::CallState;
+use photon_core::call::status::CallDetail;
 use photon_core::{FakeCore, FakePort};
+use photon_platform::{AudioScope, ShareSource};
 use support::{SECRET, SteppingClock, USER, block_on, fake_client, room_summary, signed_in};
 
 const GENERAL: &str = "!general:example.org";
@@ -266,6 +270,64 @@ fn with_desktop_notifications_off_no_notice_is_pushed_but_the_mention_sound_is()
         vec![SoundId::Mention],
         "the mention sound follows the sound settings only"
     );
+}
+
+/// The call as it stands with this device in it, sharing a screen or not.
+fn in_call(sharing: bool) -> CallDetail {
+    let mut detail = CallDetail::default();
+    detail.call.room_id = Some(GENERAL.to_owned());
+    detail.call.state = CallState::Connected;
+    detail.controls.screen_live = sharing;
+    detail.controls.screen_indicator = sharing.then(|| {
+        ShareIndicator::for_share(
+            ShareSource::Monitor {
+                id: "1".to_owned(),
+                name: "DP-1".to_owned(),
+            },
+            AudioScope::NoAudio,
+        )
+    });
+    detail
+}
+
+/// How many notices one more message makes, out of a call, in one, and sharing in one.
+fn told_with(silence: Option<usize>) -> [usize; 3] {
+    [CallDetail::default(), in_call(false), in_call(true)].map(|detail| {
+        let world = World::new();
+        if let Some(index) = silence {
+            world
+                .core
+                .edit_setting("notifications", "silence", Edit::Choose(index))
+                .expect("the notifications page takes the edit");
+        }
+        world.core.calls().publish_detail(detail);
+        world.list(vec![joined(GENERAL, 0, 0)]);
+        world.list(vec![joined(GENERAL, 1, 0)]);
+        world.notices().len()
+    })
+}
+
+#[test]
+fn a_call_holds_notices_back_as_the_user_chose() {
+    assert_eq!(told_with(None), [1, 1, 0], "while sharing, unless chosen");
+    assert_eq!(told_with(Some(0)), [1, 1, 1], "never");
+    assert_eq!(told_with(Some(2)), [1, 0, 0], "in any call");
+}
+
+#[test]
+fn notices_come_again_once_the_share_ends() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 0, 0)]);
+    world.core.calls().publish_detail(in_call(true));
+    world.list(vec![joined(GENERAL, 1, 1)]);
+    assert_eq!(world.notices(), Vec::new());
+    assert_eq!(world.sounds(), vec![SoundId::Mention], "sounds have their own settings");
+
+    world.core.calls().publish_detail(in_call(false));
+    world.list(vec![joined(GENERAL, 1, 1)]);
+    assert_eq!(world.notices(), Vec::new(), "the one held back is not replayed");
+    world.list(vec![joined(GENERAL, 2, 1)]);
+    assert_eq!(world.notices().len(), 1);
 }
 
 #[test]

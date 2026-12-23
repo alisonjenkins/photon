@@ -83,15 +83,15 @@ impl<C: PhotonCore> Shell<C> {
         Task::future(loading).discard()
     }
 
-    /// Go back to the room's newest messages. Nothing while they show.
+    /// Go back to the room's newest messages, and scroll down to them.
     pub(super) fn show_latest(&mut self) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {
             return Task::none();
         };
-        let Some(going) = self.core.show_latest(session) else {
-            return Task::none();
-        };
-        tracing::info!("going back to the newest messages");
+        // `None` while the newest messages are loaded, though the view may be scrolled up.
+        let going = self.core.show_latest(session);
+        tracing::info!(loading = going.is_some(), "going back to the newest messages");
+        self.gui.timeline_area().going_to_newest();
         self.refresh();
         // The timeline is anchored at its foot, so this holds when the newest rows come in.
         let foot = AbsoluteOffset {
@@ -99,7 +99,7 @@ impl<C: PhotonCore> Shell<C> {
             y: Some(0.0),
         };
         Task::batch([
-            Task::future(going).discard(),
+            going.map_or_else(Task::none, |going| Task::future(going).discard()),
             scrollable::scroll_to(scroll_id(), foot, Animation::Instant),
         ])
     }
