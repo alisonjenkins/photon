@@ -14,7 +14,7 @@ use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
 use photon_core::sounds::synth;
 use photon_core::{Core, FakeCore, FakePort};
-use photon_iced::alerts::{Alerts, Clicked, Notice, Notifier, OnClick, SoundPlayer};
+use photon_iced::alerts::{Alerts, Clicked, Notice, Notifier, OnClick, Pressed, SoundPlayer};
 use photon_iced::jump::SHOW_LATEST;
 use photon_iced::shell::{Message, Shell};
 use support::{client, message_from_bob, room, send, shows};
@@ -68,6 +68,10 @@ impl Desktop {
 
     /// Click the first notice shown, as the desktop would: its room id to the handler.
     fn click_first(&self) {
+        self.press_first(Pressed::Open);
+    }
+
+    fn press_first(&self, pressed: Pressed) {
         let room = self
             .notices()
             .first()
@@ -79,7 +83,7 @@ impl Desktop {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
             .expect("the wiring gave the notifier a click handler");
-        on_click(room);
+        on_click(room, pressed);
     }
 }
 
@@ -247,6 +251,7 @@ fn a_click_is_acted_on_once() {
     alerts.notify(&notice);
     desktop.click_first();
     let clicked = Clicked {
+        pressed: Pressed::Open,
         room: RoomId::new(GENERAL),
         kind: NotificationKind::Mention,
     };
@@ -258,7 +263,7 @@ fn a_click_is_acted_on_once() {
 fn a_click_for_a_room_never_notified_opens_nothing() {
     let desktop = Arc::new(Desktop::default());
     let alerts = alerts(&desktop);
-    (alerts.on_click())("!elsewhere:example.org".to_owned());
+    (alerts.on_click())("!elsewhere:example.org".to_owned(), Pressed::Open);
     assert_eq!(alerts.take_clicked(), Vec::<Clicked>::new());
 }
 
@@ -288,8 +293,46 @@ fn a_notice_carries_its_room_title_and_body() {
             room_id: GENERAL.to_owned(),
             title: "General".to_owned(),
             body: "Bob mentioned you".to_owned(),
+            can_mark_read: true,
         }]
     );
+}
+
+#[test]
+fn only_a_notice_about_messages_can_be_marked_read() {
+    let desktop = Arc::new(Desktop::default());
+    let alerts = alerts(&desktop);
+    for kind in [
+        NotificationKind::Mention,
+        NotificationKind::Messages(2),
+        NotificationKind::Invite,
+        NotificationKind::Call,
+    ] {
+        alerts.notify(&NotificationVm {
+            room: RoomId::new(GENERAL),
+            title: "General".to_owned(),
+            body: String::new(),
+            kind,
+        });
+    }
+    let offered: Vec<bool> = desktop
+        .notices()
+        .iter()
+        .map(|notice| notice.can_mark_read)
+        .collect();
+    assert_eq!(offered, [true, true, false, false]);
+}
+
+#[test]
+fn marking_a_notice_read_leaves_the_open_room_open() {
+    let (mut shell, port, desktop) = told_about("$m4");
+    assert_eq!(port.client().receipts_sent(GENERAL), 0);
+
+    desktop.press_first(Pressed::MarkRead);
+    send(&mut shell, Message::CoreChanged);
+
+    assert_eq!(port.client().receipts_sent(GENERAL), 1);
+    assert!(shows(&shell, "in random"), "the window moved");
 }
 
 #[test]

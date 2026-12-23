@@ -87,6 +87,11 @@ fn content_text(content: &ItemContent, sender: &str) -> String {
         ItemContent::Text { body } | ItemContent::Notice { body } => body.clone(),
         ItemContent::Emote { body } => format!("* {sender} {body}"),
         ItemContent::Image { body, .. } => format!("Image: {body}"),
+        ItemContent::File {
+            name,
+            caption: Some(caption),
+            ..
+        } => format!("{name}: {caption}"),
         ItemContent::Sticker { body, .. } => format!("Sticker: {body}"),
         ItemContent::File { name, .. } => format!("File: {name}"),
         ItemContent::Poll(poll) => crate::polls::poll_text(poll),
@@ -379,10 +384,16 @@ fn attachment(event: &EventItem) -> Option<Attachment> {
             name: body.as_str().into(),
             key: media.key().into(),
         }),
-        ItemContent::File { name, size, media } => Some(Attachment::File {
+        ItemContent::File {
+            name,
+            size,
+            media,
+            caption,
+        } => Some(Attachment::File {
             name: name.as_str().into(),
             size: *size,
             key: media.key().into(),
+            caption: caption.as_deref().map(Arc::from),
         }),
         _ => None,
     }

@@ -566,6 +566,7 @@ fn a_picture_and_a_file_carry_their_attachment_and_text_does_not() {
         "alice",
         ItemContent::File {
             name: "notes.pdf".to_owned(),
+            caption: None,
             size: Some(2048),
             media: Media::plain("mxc://example.org/notes"),
         },
@@ -588,6 +589,7 @@ fn a_picture_and_a_file_carry_their_attachment_and_text_does_not() {
         rows[1].attachment,
         Some(Attachment::File {
             name: "notes.pdf".into(),
+            caption: None,
             size: Some(2048),
             key: "mxc://example.org/notes".into(),
         })
