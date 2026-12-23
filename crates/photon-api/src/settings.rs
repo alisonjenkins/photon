@@ -235,11 +235,17 @@ pub trait SettingsApi: Sized {
 pub struct Appearance {
     /// The size of text, and of everything laid out around it, in percent of the usual.
     pub text_size: u16,
+    /// Messages take as little room as they can: no pictures of people, and the name on the
+    /// message's own line.
+    pub compact: bool,
 }
 
 impl Default for Appearance {
     fn default() -> Self {
-        Self { text_size: 100 }
+        Self {
+            text_size: 100,
+            compact: false,
+        }
     }
 }
 
