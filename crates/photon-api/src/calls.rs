@@ -138,9 +138,12 @@ pub struct ParticipantRow {
 
 /// The local controls, as they stand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools, reason = "each is a separate light on the call bar")]
 pub struct MuteVm {
     pub microphone_muted: bool,
     pub camera_on: bool,
+    /// The user talks although the microphone is muted, and asked to be told of it.
+    pub talking_muted: bool,
     /// Nobody is heard, and the microphone is muted with it.
     pub deafened: bool,
 }

@@ -184,3 +184,16 @@ fn an_edit_the_page_does_not_take_is_refused_with_its_row() {
         Err(SettingsEditError::UnknownRow { .. })
     ));
 }
+
+/// It keeps the microphone open while muted, so nobody gets it without asking.
+#[test]
+fn the_warning_about_talking_while_muted_is_off_until_asked_for_and_then_kept() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let core = core_in(dir.path());
+    let is_on = |core: &FakeCore| row(core, "talking-muted").control;
+    assert_eq!(is_on(&core), Control::Toggle(false));
+    core.edit_setting("calls", "talking-muted", Edit::Toggle(true))
+        .expect("the page takes it");
+    assert_eq!(is_on(&core), Control::Toggle(true));
+    assert_eq!(is_on(&core_in(dir.path())), Control::Toggle(true), "the next start");
+}

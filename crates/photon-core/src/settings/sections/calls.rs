@@ -20,6 +20,7 @@ use crate::keep_awake::KeepAwake;
 use crate::request_ui_wake;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
 use crate::speakers::SpeakerChoice;
+use crate::voice::OverhearChoice;
 
 /// The page's place in the list.
 pub const PAGE: PageInfo = PageInfo {
@@ -35,6 +36,7 @@ pub const SPEAKER: &str = "speaker";
 /// The row that turns the check of the devices before a call on and off.
 pub const DEVICE_CHECK: &str = "device_check";
 const KEEP_AWAKE: &str = "keep-awake";
+const TALKING_MUTED: &str = "talking-muted";
 const SPEAKING: &str = "speaking";
 const GPU_JPEG: &str = "gpu_jpeg";
 
@@ -159,6 +161,26 @@ impl Setting for KeptAwake {
     const KEY: &'static str = "keep_awake";
 }
 
+/// Whether the user is told when they talk while muted. Off until asked for, as it keeps the
+/// microphone open.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptTalkingMuted {
+    warn: bool,
+}
+
+impl Setting for KeptTalkingMuted {
+    const KEY: &'static str = "talking_muted";
+}
+
+/// The switch for the warning about talking while muted.
+fn talking_muted_row(on: bool) -> Row {
+    Row::toggle(TALKING_MUTED, "Warn me when I talk while muted", on).hint(
+        "Photon then listens to your microphone while you are muted in a call, so your desktop \
+         shows it in use. Nothing is sent or kept.",
+    )
+}
+
 /// The switch for keeping the screen on.
 fn keep_awake_row(on: bool) -> Row {
     Row::toggle(KEEP_AWAKE, "Keep the screen on in a call", on)
@@ -249,6 +271,8 @@ pub struct CallsPage {
     offers_check: AtomicBool,
     /// Keeps the screen on through a call.
     awake: KeepAwake,
+    /// Tell the user when they talk while muted.
+    talking_muted: OverhearChoice,
 }
 
 impl CallsPage {
@@ -263,6 +287,7 @@ impl CallsPage {
             speakers: Mutex::default(),
             offers_check: AtomicBool::new(false),
             awake: KeepAwake::default(),
+            talking_muted: OverhearChoice::default(),
         };
         page.show(false);
         page
@@ -379,6 +404,11 @@ impl CallsPage {
         kept.map(|_| ())
     }
 
+    /// Whether the user asked to be told when they talk while muted.
+    pub(crate) fn overhears_muted(&self) -> bool {
+        self.talking_muted.is_on()
+    }
+
     /// Keep the screen on through calls with `desktop`, and show the switch for it.
     pub(crate) fn use_stay_awake(&self, desktop: Arc<dyn StayAwake>) {
         self.awake.use_desktop(desktop);
@@ -435,6 +465,7 @@ impl CallsPage {
             (KEEP_AWAKE, Edit::Toggle(on)) if self.awake.is_offered() => {
                 settings.set(&KeptAwake { in_calls: *on })
             }
+            (TALKING_MUTED, Edit::Toggle(on)) => settings.set(&KeptTalkingMuted { warn: *on }),
             (DEVICES, Edit::Action(DEVICES)) if *held => {
                 tracing::debug!("calls page asked for the device picker");
                 return Ok(Some(Surface::DevicePicker));
@@ -457,6 +488,9 @@ impl CallsPage {
         if self.offers_check.load(Ordering::Relaxed) {
             rows.push(device_check_row(self.checks_devices()));
         }
+        let warn = settings.value::<KeptTalkingMuted>().unwrap_or_default().warn;
+        self.talking_muted.set(warn);
+        rows.push(talking_muted_row(warn));
         let awake = settings.value::<KeptAwake>().unwrap_or_default().in_calls;
         self.awake.set_wanted(awake);
         if self.awake.is_offered() {
@@ -476,6 +510,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptCheck>();
     settings.keep::<KeptDevices>();
     settings.keep::<KeptSpeaker>();
+    settings.keep::<KeptTalkingMuted>();
     settings.keep::<VideoPrefs>();
 }
 

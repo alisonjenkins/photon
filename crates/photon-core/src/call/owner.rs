@@ -272,6 +272,11 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     changed |= controls.end_share_if_gone(&mut session).await;
                     changed |= controls.start_stream_share_if_ready(&mut session).await;
                     changed |= controls.follow_share_audio(keys.now()).await;
+                    // Only used while the own microphone is muted, so these are the others.
+                    let others_talking = !session.active_speakers().is_empty();
+                    changed |= controls
+                        .overhear(status.overhears_muted(), others_talking)
+                        .await;
                     changed |= sharers_changed(&mut session, &own, &mut sharing);
                     changed |= cameras_changed(&session, &shown_cameras);
                     changed |= missing_changed(&session, &mut missing);

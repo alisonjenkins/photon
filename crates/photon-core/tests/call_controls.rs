@@ -28,7 +28,7 @@ use photon_platform::devices::{
 };
 use photon_platform::fake::{FakeAudioDevices, FakeCallMedia, FakeCamera};
 use photon_platform::{AudioScope, BoxFuture, MaybeSend};
-use photon_types::MediaDevice;
+use photon_types::{AudioFrame, MediaDevice};
 use photon_api::strings::MessageId;
 use photon_core::call::controls::{
     CallControlRequest, CallControls, ControlsError, ControlsStatus, ShareChange, ShareControl,
@@ -40,8 +40,10 @@ use photon_core::call::state::{CallState, ReconnectPolicy};
 const NOW: Duration = Duration::ZERO;
 
 /// What the spy devices saw. A capture is live while it was started and not yet stopped.
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Log {
+    /// Where the microphone opened last puts its frames.
+    mic_sink: Mutex<Option<AudioFrameSink>>,
     mic_started: Mutex<Vec<Option<String>>>,
     camera_started: Mutex<Vec<Option<String>>>,
     mic_stopped: AtomicUsize,
@@ -93,6 +95,7 @@ impl AudioDevices for SpyAudio {
         sink: AudioFrameSink,
     ) -> BoxFuture<'_, Result<CaptureHandle, AudioDeviceError>> {
         let log = Arc::clone(&self.log);
+        *log.mic_sink.lock().unwrap() = Some(Arc::clone(&sink));
         let starting = self.fake.start_capture(device_id.clone(), sink);
         Box::pin(async move {
             let handle = starting.await?;
@@ -458,6 +461,80 @@ async fn unmuting_while_deafened_hears_everyone_again() {
 
     assert!(h.status().microphone_live);
     assert!(!h.status().deafened && !h.session.deafened());
+}
+
+/// A second of talking into the microphone opened last.
+fn talk(rig: &Rig) {
+    let sink = rig.log.mic_sink.lock().unwrap().clone().unwrap();
+    for _ in 0..100 {
+        sink(AudioFrame {
+            sample_rate: 48_000,
+            channels: 1,
+            data: vec![0.2; 480],
+            timestamp_us: 0,
+        });
+    }
+}
+
+#[tokio::test]
+async fn talking_while_muted_is_told_when_asked_for_and_never_sent() {
+    let (mut h, rig) = joined_call().await;
+    h.controls.overhear(true, false).await;
+    assert_eq!(rig.log.mic_live(), 1, "live: nothing to listen for");
+
+    h.send(CallControlRequest::SetMuted(true)).await;
+    h.controls.overhear(false, false).await;
+    assert_eq!(rig.log.mic_live(), 0, "not asked for");
+
+    let sent = rig.log.audio_frames.load(Ordering::SeqCst);
+    assert!(!h.controls.overhear(true, false).await);
+    assert_eq!(rig.log.mic_live(), 1);
+    talk(&rig);
+    assert!(h.controls.overhear(true, false).await, "it changed");
+    assert!(h.status().talking_muted && !h.status().microphone_live);
+    assert!(!h.controls.overhear(true, false).await, "still told");
+    assert_eq!(rig.log.audio_frames.load(Ordering::SeqCst), sent);
+
+    h.send(CallControlRequest::SetMuted(false)).await;
+    assert!(!h.status().talking_muted);
+    assert_eq!(rig.log.mic_live(), 1, "only the call's own");
+}
+
+#[tokio::test]
+async fn it_listens_on_the_chosen_microphone_and_not_when_deafened_or_left() {
+    let (mut h, rig) = joined_call().await;
+    h.send(CallControlRequest::SetMuted(true)).await;
+    h.controls.overhear(true, false).await;
+    h.send(CallControlRequest::ChangeMicrophone(Some("usb".to_owned())))
+        .await;
+    h.controls.overhear(true, false).await;
+    assert_eq!(rig.log.mic_live(), 1);
+    assert_eq!(rig.log.mic_devices().last(), Some(&Some("usb".to_owned())));
+
+    h.send(CallControlRequest::SetDeafened(true)).await;
+    h.controls.overhear(true, false).await;
+    assert_eq!(rig.log.mic_live(), 0);
+    h.send(CallControlRequest::SetDeafened(false)).await;
+    h.controls.overhear(true, false).await;
+    assert_eq!(rig.log.mic_live(), 1);
+    h.send(CallControlRequest::Leave).await;
+    assert_eq!(rig.log.mic_live(), 0);
+}
+
+#[tokio::test]
+async fn a_microphone_that_does_not_open_to_listen_is_tried_once_per_mute() {
+    let (mut h, rig) = joined_call().await;
+    h.send(CallControlRequest::SetMuted(true)).await;
+    rig.audio.capture.set(AudioDeviceError::NotFound {
+        device_id: "usb".to_owned(),
+    });
+    h.controls.overhear(true, false).await;
+    h.controls.overhear(true, false).await;
+    assert_eq!(rig.log.mic_live(), 0, "not again every second");
+    h.send(CallControlRequest::SetMuted(false)).await;
+    h.send(CallControlRequest::SetMuted(true)).await;
+    h.controls.overhear(true, false).await;
+    assert_eq!(rig.log.mic_live(), 1);
 }
 
 #[tokio::test]

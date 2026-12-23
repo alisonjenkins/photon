@@ -399,7 +399,12 @@ fn quiet<'a>(line: String) -> Element<'a, Message> {
 fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>) -> Element<'a, Message> {
     let toggle = CallBarMsg::ToggleMicrophone;
     let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
-    if call.mute.microphone_muted {
+    if call.mute.talking_muted {
+        hint(
+            control(Icon::MicOff, "Muted!", toggle, Style::End),
+            "You are talking, but nobody hears you. Press to unmute.",
+        )
+    } else if call.mute.microphone_muted {
         hint(control(Icon::MicOff, "Muted", toggle, Style::Off), "Unmute")
     } else if let Some(voice) = talk {
         let words = format!(
@@ -518,7 +523,7 @@ enum Style {
     On,
     /// Something the user turned off, such as a muted microphone: tinted, so it shows.
     Off,
-    /// Ends the call.
+    /// Ends the call, or needs seeing to at once: red.
     End,
 }
 
