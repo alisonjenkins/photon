@@ -8,6 +8,7 @@
 use super::*;
 use photon_client::identity_reset::ResetStep;
 use photon_core::client_port::IdentityResetPort;
+use photon_core::client_port::Password;
 
 const OPERATION: &str = "Resetting your identity";
 
