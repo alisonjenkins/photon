@@ -52,6 +52,7 @@ mod readers;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+pub mod quiet_hours;
 pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
@@ -134,6 +135,7 @@ pub struct Core<P> {
     appearance: Observable<Appearance>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
+    startup: settings::sections::startup::StartupPage,
     session: Arc<SessionShared>,
     sessions: Arc<sessions::SessionsShared>,
     calls: Arc<CallShared>,
@@ -220,6 +222,7 @@ impl<P> Core<P> {
             appearance: Observable::new(Appearance::default(), request_ui_wake),
             settings,
             speakers,
+            startup: settings::sections::startup::StartupPage::default(),
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
                 Arc::clone(&account),
@@ -358,6 +361,14 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn device_checks(&self) -> &Arc<device_check::DeviceCheck> {
         &self.device_check
+    }
+
+    /// Offer the switch that starts Photon at login, which `desktop` keeps.
+    pub fn use_start_at_login(
+        &self,
+        desktop: Arc<dyn photon_platform::start_at_login::StartAtLogin>,
+    ) {
+        self.startup.use_desktop(desktop, &self.settings);
     }
 
     /// The speaker choice. A frontend hands it the platform's output, or none is offered.

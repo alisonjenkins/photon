@@ -142,6 +142,7 @@ pub fn room_summary(id: &str) -> RoomSummary {
         room_id: id.to_owned(),
         display_name: id.to_owned(),
         encrypted: false,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts {
             messages: 0,
             notifications: 0,

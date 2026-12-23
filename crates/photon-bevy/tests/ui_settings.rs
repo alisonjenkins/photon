@@ -45,6 +45,7 @@ fn fake() -> FakeClient {
             room_id: ROOM.to_owned(),
             display_name: "General".to_owned(),
             encrypted: true,
+            call_intent: photon_client::CallIntent::Unspecified,
             unread: UnreadCounts::default(),
             membership: Membership::Joined,
             kind: photon_client::RoomKind::Room,

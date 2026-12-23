@@ -6,7 +6,7 @@
 )]
 
 use super::*;
-use crate::client_port::EncryptionPort;
+use crate::client_port::{EncryptionPort, IdentitiesUpdate};
 
 impl EncryptionPort for FakePort {
     fn poll_encryption_status(&self) -> Option<EncryptionStatus> {
@@ -35,6 +35,52 @@ impl EncryptionPort for FakePort {
                 other_user_id: String::new(),
                 we_started: true,
                 is_self: true,
+            });
+            port.push_verification(VerificationUpdate::State(state));
+            Ok(())
+        })
+    }
+
+    fn poll_changed_identities(&self) -> Option<IdentitiesUpdate> {
+        let room_id = self
+            .timeline
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .room_id
+            .clone()?;
+        let people = self.client.take_changed_identities(&room_id)?;
+        Some(IdentitiesUpdate { room_id, people })
+    }
+
+    fn accept_identity(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("accept_identity");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .accept_identity(&user_id)
+                .await
+                .map_err(|error| map_error("Accepting the new identity", error))
+        })
+    }
+
+    fn start_person_verification(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let port = self.clone();
+        Box::pin(async move {
+            let state = port
+                .client
+                .start_verification()
+                .await
+                .map_err(|error| map_error("Starting verification", error))?;
+            port.push_verification(VerificationUpdate::Began {
+                other_user_id: user_id,
+                we_started: true,
+                is_self: false,
             });
             port.push_verification(VerificationUpdate::State(state));
             Ok(())

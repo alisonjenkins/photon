@@ -13,6 +13,7 @@
 
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::{Client, ThreadingSupport};
+use matrix_sdk_base::crypto::CollectStrategy;
 
 mod account_notify;
 mod attachment;
@@ -29,6 +30,7 @@ mod error;
 pub mod fake;
 mod forward;
 mod http;
+mod identity_changes;
 mod invite_user;
 mod invites;
 mod key_backfill;
@@ -61,6 +63,7 @@ mod timeline;
 mod to_device;
 mod typing;
 mod unsent;
+mod unsigned_devices;
 pub mod verification;
 
 pub use account_notify::{
@@ -91,6 +94,9 @@ pub use error::{
     SessionSignOutError, SignOutError, SyncError, TimelineError, VerificationError,
 };
 pub use http::{CallAccount, CallAccountError, ClientHttp};
+pub use identity_changes::{
+    AcceptIdentityError, ChangedIdentity, IdentityWatch, accept_identity,
+};
 pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
 pub use leave::{LeaveError, leave_room};
@@ -149,6 +155,7 @@ pub use timeline::{
 pub use to_device::{CallKeyFeed, CallKeyInbox, ClientToDevice, FeedGuard};
 pub use typing::TypingWatch;
 pub use unsent::SendFailure;
+pub use unsigned_devices::UnsignedDevices;
 pub use verification::{
     IncomingRequests, StateStream, VerificationHandle, VerificationState, direct_target,
 };
@@ -262,6 +269,9 @@ pub(crate) async fn build_client_with_passphrase(
         // stored refresh token is never used and a restored session ends in `M_UNKNOWN_TOKEN`.
         .handle_refresh_tokens()
         .with_encryption_settings(encryption_settings())
+        // A message to someone verified whose identity changed is held back instead of sent.
+        // `UnsignedDevices` undoes the other half of this setting.
+        .with_room_key_recipient_strategy(CollectStrategy::ErrorOnVerifiedUserProblem)
         .with_threading_support(threading_support());
     #[cfg(not(target_arch = "wasm32"))]
     let builder = builder

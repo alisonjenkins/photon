@@ -169,6 +169,7 @@ fn incoming(state: VerificationState) -> EncryptionVm {
             ..VerificationVm::default()
         },
         recovery: RecoveryVm::default(),
+        ..EncryptionVm::default()
     }
 }
 

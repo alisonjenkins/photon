@@ -5,6 +5,7 @@
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
+//! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_PINS=1` pins two messages in General.
@@ -50,6 +51,7 @@ fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
         room_id: id.to_owned(),
         display_name: name.to_owned(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts {
             messages: 0,
             notifications: unread,
@@ -545,6 +547,14 @@ fn main() -> iced::Result {
     let client = client();
     for (mxc, colour) in AVATARS {
         client.set_media(mxc, avatar_bytes(colour));
+    }
+    if std::env::var_os("PREVIEW_IDENTITY").is_some() {
+        let ada = photon_client::ChangedIdentity {
+            user_id: "@ada:example.org".to_owned(),
+            name: "Ada".to_owned(),
+            was_verified: true,
+        };
+        client.set_changed_identities("!general:example.org", vec![ada]);
     }
     let (core, signed_out) = Core::new(FakePort::new(client));
     if let Some(rate) = std::env::var("PREVIEW_CAMERA")
