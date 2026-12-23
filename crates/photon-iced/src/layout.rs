@@ -36,6 +36,8 @@ pub struct Areas<'a> {
     pub side: Option<Side<'a>>,
     pub stage: Element<'a, Message>,
     pub settings: Element<'a, Message>,
+    /// The button that folds the chat of a call away, or shows it again.
+    pub chat_button: Option<Element<'a, Message>>,
     /// Where the panels go in this window.
     pub placed: Placed,
 }
@@ -54,6 +56,10 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     if matches!(placed.stage, Some(Stage::Alone)) {
         return watch_party(areas, toggle);
     }
+    let toggle = iced::widget::Row::with_children([toggle])
+        .extend(areas.chat_button)
+        .spacing(4)
+        .boxed();
     // The Settings button shares the row the room list's button already heads, so it
     // takes no height of its own from the chat or the stage.
     let toggle = heading(toggle, areas.settings);
@@ -151,6 +157,7 @@ fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a
         stage,
         settings,
         placed,
+        chat_button,
         ..
     } = areas;
     let stage = island(stage);
@@ -165,7 +172,11 @@ fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a
     } else {
         // The rail column is narrow, so here the Settings button sits at its foot.
         row![
-            column![toggle, rail, Space::new().height(Fill), settings]
+            column![toggle]
+                .extend(chat_button)
+                .push(rail)
+                .push(Space::new().height(Fill).boxed())
+                .push(settings)
                 .spacing(8)
                 .height(Fill),
             stage
