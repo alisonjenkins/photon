@@ -133,7 +133,7 @@ pub fn mention_content(body: &str, mentions: &[Mention]) -> RoomMessageEventCont
 }
 
 /// [`mention_content`], with the text going as `style` says.
-pub(crate) fn styled_content(
+pub fn styled_content(
     body: &str,
     mentions: &[Mention],
     style: MessageStyle,

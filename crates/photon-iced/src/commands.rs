@@ -7,7 +7,6 @@
 use iced::Element;
 use iced::Length;
 use iced::Widget as _;
-use iced::widget::Column;
 use iced::widget::column;
 use iced::widget::row;
 use iced::widget::text;
@@ -94,14 +93,14 @@ impl CommandArea {
     /// there, if a row was picked.
     pub fn update(&mut self, message: CommandMsg) -> Option<(DraftId, usize, String)> {
         let (draft, list) = self.list.as_ref()?;
-        let last = list.results.len().saturating_sub(1);
+        let bottom = list.results.len().saturating_sub(1);
         let index = match message {
             CommandMsg::Up => {
-                self.selected = self.selected.checked_sub(1).unwrap_or(last);
+                self.selected = self.selected.checked_sub(1).unwrap_or(bottom);
                 return None;
             }
             CommandMsg::Down => {
-                self.selected = if self.selected >= last {
+                self.selected = if self.selected >= bottom {
                     0
                 } else {
                     self.selected.saturating_add(1)
@@ -172,7 +171,6 @@ impl CommandArea {
             .width(Length::Fill)
             .boxed()
         });
-        let rows: Column<'_, Element<'_, CommandMsg>> = column(rows);
-        rows.spacing(2).boxed()
+        column(rows).spacing(2).boxed()
     }
 }
