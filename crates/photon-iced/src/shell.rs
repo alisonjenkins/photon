@@ -76,6 +76,7 @@ use crate::events::Inbox;
 use crate::explore::ExploreMsg;
 use crate::image_viewer::ViewerMsg;
 use crate::image_viewer::viewer_key;
+use crate::forward::ForwardMsg;
 use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
 use crate::leave::LeaveMsg;
@@ -115,6 +116,7 @@ mod diagnostics;
 mod emoji_picker;
 mod emoji_suggestions;
 mod explore;
+mod forward;
 mod fullscreen;
 mod idle;
 use idle::IdleNews;
@@ -214,6 +216,8 @@ pub enum Message {
     FocusNext,
     /// Shift+Tab: move keyboard focus to the previous text field.
     FocusPrevious,
+    /// Something about sending a message on to other rooms.
+    Forward(ForwardMsg),
     /// F11 in a window: its screen goes full screen, or leaves it.
     Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
@@ -636,6 +640,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Files(message) => self.files(message),
             Message::FocusNext => iced::advanced::widget::operate(near_rows::focus_next()).discard(),
             Message::FocusPrevious => iced::advanced::widget::operate(near_rows::focus_previous()).discard(),
+            Message::Forward(message) => self.forward(message),
             Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
             Message::Input(id, at) => self.input(id, at),
@@ -1096,6 +1101,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.device_picker_area().set_open(false);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
+        } else if self.gui.forward.is_open() {
+            return self.forward(ForwardMsg::Close);
         } else if self.gui.join.is_open() {
             return self.join(JoinMsg::Cancel);
         } else if self.gui.explore.is_open() {

@@ -77,6 +77,8 @@ user_actions! {
     BrowseRooms,
     /// List the rooms of a space that the user is not in.
     ExploreSpace,
+    /// Send a message on to another room.
+    Forward,
     /// Look up a room by its address or a link to it, and join it.
     JoinRoom,
     /// Start a direct chat.

@@ -17,6 +17,7 @@ pub mod emoji;
 pub mod encryption;
 pub mod events;
 pub mod formatted;
+pub mod forward;
 pub mod frames;
 pub mod explore;
 pub mod frontend;

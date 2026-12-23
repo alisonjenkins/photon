@@ -22,6 +22,7 @@ pub mod explore;
 pub mod focusable_button;
 pub mod focusable_controls;
 pub mod formatted;
+pub mod forward;
 pub mod frontend;
 pub mod gpu;
 pub mod icons;

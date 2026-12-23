@@ -48,6 +48,7 @@ fn message(at: usize) -> TimelineRow {
         edited: false,
         edit: None,
         redact: None,
+        acts: photon_api::timeline::MessageActs::default(),
         attachment: None,
         kind: RowKind::Message,
         mentions_me: false,

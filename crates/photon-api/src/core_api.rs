@@ -15,6 +15,7 @@ use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::explore::ExploreApi;
 use crate::invite::InviteApi;
+use crate::forward::ForwardApi;
 use crate::join::JoinApi;
 use crate::jump::JumpApi;
 use crate::keymap::KeymapApi;
@@ -67,6 +68,7 @@ pub trait PhotonCore:
     + SettingsApi
     + SoundsApi
     + StringsApi
+    + ForwardApi
     + JoinApi
     + KeymapApi
     + MediaApi
@@ -105,6 +107,7 @@ impl<T> PhotonCore for T where
         + SettingsApi
         + SoundsApi
         + StringsApi
+        + ForwardApi
         + JoinApi
         + KeymapApi
         + MediaApi

@@ -57,6 +57,7 @@ pub enum Operation {
     SendFile,
     RetrySend,
     DeleteUnsent,
+    Forward,
     React,
     Edit,
     Redact,
@@ -1204,6 +1205,32 @@ impl FakeClient {
                 event.send_state = Some(SendState::Sent);
             }
         })
+    }
+
+    /// Send the message `event_id` of `room_id` on to the room `to`, as this account's own.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added;
+    /// [`FakeError::UnknownEvent`] when `room_id` has no such message.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn forward(&self, room_id: &str, event_id: &str, to: &str) -> Result<(), FakeError> {
+        let content = self
+            .state()
+            .timelines
+            .get(room_id)
+            .into_iter()
+            .flatten()
+            .find_map(|item| match &item.body {
+                ItemBody::Event(event) if remote_id(event) == Some(event_id) => {
+                    Some(event.content.clone())
+                }
+                _ => None,
+            })
+            .ok_or_else(|| FakeError::UnknownEvent {
+                room_id: room_id.to_owned(),
+                event_id: event_id.to_owned(),
+            })?;
+        self.append_own(to, Operation::Forward, content, None, None)
     }
 
     /// Drop the unsent message queued as `transaction_id`.

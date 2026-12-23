@@ -41,6 +41,7 @@ use photon_api::{EventId, RoomId, UnsentId, UserId};
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::formatted;
+use crate::forward::ForwardMsg;
 use crate::look;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
@@ -406,6 +407,12 @@ impl TimelineArea {
     pub fn thread_root(&self) -> Option<&EventId> {
         let open = self.thread.room.is_some() && self.thread.room == self.timeline.room;
         self.thread.root.as_ref().filter(|_| open)
+    }
+
+    /// Close the action bar and menu that a button opened, as one of their actions is taken.
+    pub fn close_actions(&mut self) {
+        self.pinned = None;
+        self.menu = None;
     }
 
     /// Open or close a row's action bar or menu, as the pointer or a button asks.
@@ -1261,6 +1268,8 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
     kept
 }
 
+/// The menu line that sends a message on to other rooms.
+pub const FORWARD: &str = "Forward…";
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
 /// The label of the menu line that opens the message's next closed spoiler.
@@ -1660,6 +1669,10 @@ impl<'a> RowLines<'a> {
             COPY_LINK,
             Message::Timeline(TimelineMsg::CopyLink(event.clone())),
         ));
+        if actions.acts.forward {
+            let forward = Message::Forward(ForwardMsg::Open(event.clone()));
+            menu = menu.push(menu_line(FORWARD, forward));
+        }
         // A spoiler, or a link in the text, is pressed with the pointer; these reach them from
         // the keyboard.
         if let Some(index) = self.closed_spoiler {
@@ -1733,6 +1746,7 @@ pub(crate) mod tests {
             edited,
             edit: None,
             redact: None,
+            acts: photon_api::timeline::MessageActs::default(),
             attachment: None,
             kind: RowKind::Message,
             mentions_me: false,

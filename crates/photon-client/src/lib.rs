@@ -25,6 +25,7 @@ mod edit_room;
 mod error;
 #[cfg(feature = "fake")]
 pub mod fake;
+mod forward;
 mod http;
 mod invite_user;
 mod invites;
@@ -80,6 +81,7 @@ pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
 pub use leave::{LeaveError, leave_room};
 pub use media::{Media, MediaError, MediaSize, fetch_media};
+pub use forward::forwarded_content;
 pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
     MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,

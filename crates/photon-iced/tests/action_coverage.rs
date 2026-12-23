@@ -27,6 +27,7 @@ use photon_core::{Core, FakePort};
 use photon_iced::IcedFrontend;
 use photon_iced::dialogs::DialogMsg;
 use photon_iced::explore::ExploreMsg;
+use photon_iced::forward::ForwardMsg;
 use photon_iced::join::JoinMsg;
 use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::search::SearchMsg;
@@ -237,6 +238,16 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
                 support::click(shell, "Room info");
             }
+            UserAction::Forward => {
+                let said = support::message_from_bob("said", "worth passing on");
+                drop(self.port.client().clone().with_history(ROOM, vec![said]));
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::draw(shell);
+                let open = ForwardMsg::Open(photon_api::EventId::new("$said"));
+                support::send(shell, Message::Forward(open));
+            }
             UserAction::JoinRoom => {
                 self.signed_in_shell()?;
                 let shell = self.shell()?;
@@ -321,6 +332,7 @@ impl GuiHarness for Iced {
                 let space = RoomId::new(SPACE);
                 self.send(Message::Explore(ExploreMsg::Space(space)))?;
             }
+            UserAction::Forward => self.click("Send")?,
             UserAction::JoinRoom => self.click("Join anyway")?,
             UserAction::ShowMessage => {
                 support::click(self.shell()?, OLD_QUOTE);
@@ -415,6 +427,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "FindPeople",
         "BrowseRooms",
         "ExploreSpace",
+        "Forward",
         "JoinRoom",
         "RetrySend",
         "DeleteUnsent",

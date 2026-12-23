@@ -51,6 +51,7 @@ use crate::encryption::EncryptionArea;
 use crate::encryption::Words;
 use crate::explore::ExploreArea;
 use crate::image_viewer::ViewerArea;
+use crate::forward::ForwardArea;
 use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
@@ -100,6 +101,7 @@ pub struct IcedFrontend {
     pub(crate) emoji_suggestions: EmojiSuggester,
     pub(crate) encryption: EncryptionArea,
     pub(crate) explore: ExploreArea,
+    pub(crate) forward: ForwardArea,
     pub(crate) join: JoinArea,
     pub(crate) keymap: ShortcutsArea,
     pub(crate) leave: LeaveArea,
@@ -150,6 +152,7 @@ impl IcedFrontend {
             emoji_suggestions: EmojiSuggester::default(),
             encryption: EncryptionArea::new(S::text),
             explore: ExploreArea::default(),
+            forward: ForwardArea::default(),
             join: JoinArea::default(),
             keymap: ShortcutsArea::default(),
             leave: LeaveArea::default(),
@@ -343,6 +346,9 @@ impl IcedFrontend {
         if let Some(card) = self.leave.card() {
             return Some(card);
         }
+        if let Some(card) = self.forward.card(&self.pictures) {
+            return Some(card);
+        }
         if let Some(card) = self.join.card(&self.pictures) {
             return Some(card);
         }
@@ -393,6 +399,7 @@ impl IcedFrontend {
         wanted.extend(self.ringing.wanted_pictures());
         wanted.extend(self.room_list.wanted_pictures());
         wanted.extend(self.dialogs.wanted_pictures());
+        wanted.extend(self.forward.wanted_pictures());
         wanted.extend(self.join.wanted_picture());
         wanted.extend(self.explore.wanted_pictures());
         wanted.extend(self.room_info.wanted_pictures());
@@ -703,6 +710,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::BrowseRooms => control("room_list.browse"),
         // Rooms in this space, under a space's rooms.
         UserAction::ExploreSpace => control("room_list.explore_space"),
+        // Forward in the message's action menu, then Send beside a room.
+        UserAction::Forward => control("timeline.forward"),
         // Join room under the room list, or a link to a room this account is not in.
         UserAction::JoinRoom => control("room_list.join_room"),
         UserAction::StartDm => control("room_list.start_chat"),
