@@ -3,40 +3,42 @@
 
 use iced::Center;
 use iced::Element;
+use iced::Widget as _;
 use iced::widget::progress_bar;
 use iced::widget::row;
 use iced::widget::text;
 use photon_api::media::Download;
 
 use crate::look;
+use crate::shell::Message;
 
 /// The bar's own size: as wide as a short message, as thin as a line.
 const WIDE: u32 = 160;
 const THICK: u32 = 4;
 
-fn bar<'a, M: 'a>(percent: u8) -> Element<'a, M> {
+fn bar<'a>(percent: u8) -> Element<'a, Message> {
     progress_bar(0.0..=100.0, f32::from(percent))
         .length(WIDE)
         .girth(THICK)
-        .into()
+        .boxed()
 }
 
 /// "uploading 42%" and the bar for it.
-pub fn upload<'a, M: 'a>(label: String, percent: u8) -> Element<'a, M> {
+pub fn upload<'a>(label: String, percent: u8) -> Element<'a, Message> {
     row![
-        text(label).size(look::size::SMALL).color(look::TEXT_3),
+        text(label).size(look::size::SMALL).color(look::TEXT_3).boxed(),
         bar(percent),
     ]
     .spacing(8)
     .align_y(Center)
-    .into()
+    .boxed()
 }
 
 /// "Saving notes.pdf… 42% of 2.4 MB" and the bar for it, once the size is known.
-pub fn download<'a, M: 'a>(file: &Download) -> Element<'a, M> {
-    row![text(file.line())]
-        .push(file.percent.map(bar))
-        .spacing(8)
-        .align_y(Center)
-        .into()
+pub fn download<'a>(file: &Download) -> Element<'a, Message> {
+    let mut line = row![text(file.line()).boxed()].spacing(8).align_y(Center);
+    if let Some(percent) = file.percent {
+        line = line.push(bar(percent));
+    }
+    line.boxed()
 }
