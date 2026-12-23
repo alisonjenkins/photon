@@ -76,6 +76,7 @@ use crate::shortcuts::ShortcutsArea;
 use crate::side::Side;
 use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
+use crate::source::SourceArea;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
 use crate::timeline::TimelineArea;
@@ -132,6 +133,7 @@ pub struct IcedFrontend {
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
+    pub(crate) source: SourceArea,
     pub(crate) switcher: SwitcherArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
@@ -179,6 +181,7 @@ impl IcedFrontend {
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
+            source: SourceArea::default(),
             switcher: SwitcherArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
@@ -364,6 +367,9 @@ impl IcedFrontend {
             return Some(card);
         }
         if let Some(card) = self.forward.card(&self.pictures) {
+            return Some(card);
+        }
+        if let Some(card) = self.source.card() {
             return Some(card);
         }
         if let Some(card) = self.join.card(&self.pictures) {
@@ -707,6 +713,7 @@ const fn control(name: &'static str) -> WayIn {
 /// the core gains does not build until it is reached from here, and the check below refuses a
 /// decline. That makes the build errors the list of what is left to build.
 #[deny(clippy::wildcard_enum_match_arm)]
+#[allow(clippy::too_many_lines, reason = "one line for each action")]
 const fn way_in_for(action: UserAction) -> WayIn {
     match action {
         UserAction::UnlockStore => control("vault.unlock"),
@@ -835,6 +842,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        // View source in the message's action menu.
+        UserAction::ViewSource => control("timeline.view_source"),
         // Edit or Change picture on the room panel.
         UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetRoomNotify => control("room_info.notify"),
