@@ -14,7 +14,7 @@ use photon_client::{ItemBody, ItemContent, Media, ShowMedia, TimelineItem};
 use photon_core::FakeCore;
 use photon_iced::settings::SettingsMsg;
 use photon_iced::shell::{Message, Shell};
-use photon_iced::timeline::SHOW_PICTURE;
+use photon_iced::timeline::{SHOW_PICTURE, TimelineMsg};
 use support::{click, client, message_from_bob, room, send, shell, shows};
 
 const CAT: &str = "mxc://example.org/cat";
@@ -37,6 +37,7 @@ fn cat(sender: &str) -> TimelineItem {
             media: Media::plain(CAT),
             width: Some(32),
             height: Some(16),
+            moves: false,
         };
     }
     item
@@ -65,7 +66,11 @@ fn opened(client: FakeClient) -> Shell<FakeCore> {
 
 fn fetched(shell: &mut Shell<FakeCore>) -> bool {
     let cat = MediaKey::new(CAT);
-    let sizes = [PictureSize::Thumbnail, PictureSize::Full];
+    let sizes = [
+        PictureSize::Thumbnail,
+        PictureSize::Full,
+        PictureSize::Moving,
+    ];
     sizes
         .into_iter()
         .any(|size| shell.gui().pictures().get(&cat, size).is_some())
@@ -110,6 +115,27 @@ fn a_covered_picture_is_not_fetched_until_it_is_pressed() {
     send(&mut shell, Message::CoreChanged);
     assert!(!shows(&shell, SHOW_PICTURE), "the picture is still covered");
     assert!(fetched(&mut shell), "the uncovered picture was not fetched");
+}
+
+#[test]
+fn pointing_at_a_covered_picture_that_moves_does_not_fetch_it() {
+    let mut item = cat(BOB);
+    if let ItemBody::Event(event) = &mut item.body
+        && let ItemContent::Image { moves, .. } = &mut event.content
+    {
+        *moves = true;
+    }
+    let row = item.id.as_str().into();
+    let general = room("!general:example.org", "General");
+    let client = client()
+        .with_room(general, vec![item])
+        .with_show_media(ShowMedia::Never);
+    client.set_media(CAT, png());
+    let mut shell = opened(client);
+    send(&mut shell, Message::Timeline(TimelineMsg::Hover(row)));
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, SHOW_PICTURE), "the picture is not covered");
+    assert!(!fetched(&mut shell), "pointing at the picture fetched it");
 }
 
 #[test]

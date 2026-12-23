@@ -688,12 +688,12 @@ impl TimelineArea {
             .any(|open| **open == *row)
     }
 
-    /// The animated picture of `row`, while its actions are open.
+    /// The animated picture of `row`, while its actions are open and it is not covered.
     fn plays<'a>(&self, row: &'a TimelineRow) -> Option<&'a Arc<str>> {
         match &row.attachment {
             Some(Attachment::Image {
                 key, moves: true, ..
-            }) if self.bar_open(&row.id) => Some(key),
+            }) if self.bar_open(&row.id) && !self.covered(row) => Some(key),
             _ => None,
         }
     }
