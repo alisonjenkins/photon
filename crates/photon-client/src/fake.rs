@@ -9,7 +9,7 @@
     reason = "each method holds the one state lock for its whole body, on purpose"
 )]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -25,10 +25,11 @@ use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
     AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
-    Membership, Moderation, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, QuotedEvent,
-    Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit, RoomEditPowers, RoomEntry,
-    RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary, SendFailure, SendState, Sender,
-    Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts, VerificationState, dm_target,
+    Membership, Moderation, NewPoll, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, Poll,
+    PollAnswer, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
+    RoomEditPowers, RoomEntry, RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
+    SendFailure, SendState, Sender, Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
+    VerificationState, dm_target,
 };
 
 /// The two of `rooms` that the page `since` names, or the first two.
@@ -60,8 +61,12 @@ pub enum Operation {
     PaginateBack,
     SendMessage,
     SendFile,
+    Source,
     RetrySend,
     DeleteUnsent,
+    VotePoll,
+    EndPoll,
+    CreatePoll,
     Forward,
     React,
     Edit,
@@ -81,6 +86,8 @@ pub enum Operation {
     VerificationState,
     Recover,
     SetupRecovery,
+    ChangeRecoveryKey,
+    ExportRoomKeys,
     Verify,
     RestartSync,
     Members,
@@ -107,7 +114,10 @@ pub enum Operation {
     TagRoom,
     MarkUnread,
     FindPeople,
+    Ignored,
+    SetIgnored,
     EventContext,
+    EventNear,
     PaginateForward,
     SearchMessages,
 }
@@ -213,6 +223,8 @@ struct State {
     /// Who else is typing in each room, not yet read.
     others_typing: HashMap<String, Vec<String>>,
     members: HashMap<String, Vec<RoomMember>>,
+    /// The ids of the people the account ignores, sorted.
+    ignored: BTreeSet<String>,
     /// Who is banned from each room, by room id.
     banned: HashMap<String, Vec<RoomMember>>,
     /// What was done with [`FakeClient::moderate`], as (room id, user id, what), oldest first.
@@ -333,6 +345,7 @@ impl FakeClient {
                 unread_identities: HashSet::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
+                ignored: BTreeSet::new(),
                 banned: HashMap::new(),
                 moderated: Vec::new(),
                 space_rooms: HashMap::new(),
@@ -420,6 +433,46 @@ impl FakeClient {
             .take(usize::try_from(limit).unwrap_or(usize::MAX))
             .cloned()
             .collect())
+    }
+
+    /// Ignore `user_id` already.
+    #[must_use]
+    pub fn with_ignored(self, user_id: &str) -> Self {
+        self.state().ignored.insert(user_id.to_owned());
+        self
+    }
+
+    /// The people the account ignores.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn ignored_people(&self) -> Result<Vec<String>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Ignored)?;
+        Self::signed_in(&state, Operation::Ignored)?;
+        Ok(state.ignored.iter().cloned().collect())
+    }
+
+    /// Ignore `user_id`, or stop ignoring them, and return who is then ignored.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_ignored(
+        &self,
+        user_id: &str,
+        ignored: bool,
+    ) -> Result<Vec<String>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SetIgnored)?;
+        Self::signed_in(&state, Operation::SetIgnored)?;
+        if ignored {
+            state.ignored.insert(user_id.to_owned());
+        } else {
+            state.ignored.remove(user_id);
+        }
+        Ok(state.ignored.iter().cloned().collect())
     }
 
     /// Give the space `space_id` these rooms, as its server lists them.
@@ -1224,6 +1277,36 @@ impl FakeClient {
         })
     }
 
+    /// The id of the first message of `room_id` at `unix_ms` or after it, or else the last before
+    /// it, among all it has.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`]; [`FakeError::UnknownRoom`] for a room without
+    /// messages.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn event_near(&self, room_id: &str, unix_ms: u64) -> Result<String, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::EventNear)?;
+        let hidden = state.history.get(room_id).into_iter().flatten();
+        let shown = state.timelines.get(room_id).into_iter().flatten();
+        let mut last = None;
+        for item in hidden.chain(shown) {
+            let ItemBody::Event(event) = &item.body else {
+                continue;
+            };
+            let EventRef::Remote { event_id } = &event.event_ref else {
+                continue;
+            };
+            last = Some(event_id);
+            if event.timestamp_ms >= unix_ms {
+                break;
+            }
+        }
+        last.cloned().ok_or_else(|| FakeError::UnknownRoom {
+            room_id: room_id.to_owned(),
+        })
+    }
+
     /// Every item of `room_id`'s timeline, those paging back has not revealed too, oldest first,
     /// and the root of the thread `event_id` replies in: what a timeline opened around that event
     /// is a part of.
@@ -1384,6 +1467,100 @@ impl FakeClient {
             })?;
         toggle_own_reaction(&mut event.reactions, key);
         Ok(())
+    }
+
+    /// Change the poll `event_id` of `room_id` with `change`.
+    fn change_poll(
+        &self,
+        operation: Operation,
+        room_id: &str,
+        event_id: &str,
+        change: impl FnOnce(&mut Poll),
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, operation)?;
+        Self::signed_in(&state, operation)?;
+        let poll = state
+            .timelines
+            .get_mut(room_id)
+            .into_iter()
+            .flatten()
+            .find_map(|item| match &mut item.body {
+                ItemBody::Event(event) if remote_id(event) == Some(event_id) => {
+                    match &mut event.content {
+                        ItemContent::Poll(poll) => Some(poll),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
+            .ok_or_else(|| FakeError::UnknownEvent {
+                room_id: room_id.to_owned(),
+                event_id: event_id.to_owned(),
+            })?;
+        change(poll);
+        Ok(())
+    }
+
+    /// Vote for `answers` in the poll `event_id`, in place of any earlier vote.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownEvent`] when `room_id` has no such poll.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn vote(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        answers: &[String],
+    ) -> Result<(), FakeError> {
+        self.change_poll(Operation::VotePoll, room_id, event_id, |poll| {
+            let voted = poll.answers.iter().any(|answer| answer.mine);
+            for answer in &mut poll.answers {
+                if std::mem::take(&mut answer.mine) {
+                    answer.votes = answer.votes.saturating_sub(1);
+                }
+                if answers.contains(&answer.id) {
+                    answer.mine = true;
+                    answer.votes = answer.votes.saturating_add(1);
+                }
+            }
+            let others = poll.voters.saturating_sub(u32::from(voted));
+            poll.voters = others.saturating_add(u32::from(!answers.is_empty()));
+        })
+    }
+
+    /// End the poll `event_id`.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownEvent`] when `room_id` has no such poll.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn end_poll(&self, room_id: &str, event_id: &str) -> Result<(), FakeError> {
+        self.change_poll(Operation::EndPoll, room_id, event_id, |poll| {
+            poll.ended = true;
+        })
+    }
+
+    /// Start `poll` in `room_id`.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn create_poll(&self, room_id: &str, poll: &NewPoll) -> Result<(), FakeError> {
+        let answers = (1_u32..).zip(&poll.answers).map(|(id, text)| PollAnswer {
+            id: id.to_string(),
+            text: text.clone(),
+            votes: 0,
+            mine: false,
+        });
+        let content = ItemContent::Poll(Poll {
+            question: poll.question.clone(),
+            answers: answers.collect(),
+            max_choices: poll.max_choices,
+            disclosed: poll.disclosed,
+            voters: 0,
+            ended: false,
+        });
+        self.append_own(room_id, Operation::CreatePoll, content, None, None)
     }
 
     /// Send a read receipt for `room_id`: its unread counts go back to zero.
@@ -1584,6 +1761,23 @@ impl FakeClient {
         self.append_own(to, Operation::Forward, content, None, None)
     }
 
+    /// A stand-in for the source of the message `event_id` of `room_id`: only its id.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn message_source(
+        &self,
+        _room_id: &str,
+        event_id: &str,
+    ) -> Result<crate::MessageSource, FakeError> {
+        Self::check(&mut self.state(), Operation::Source)?;
+        Ok(crate::MessageSource {
+            original: format!("{{\n  \"event_id\": \"{event_id}\"\n}}"),
+            edit: None,
+        })
+    }
+
     /// Drop the unsent message queued as `transaction_id`.
     ///
     /// # Errors
@@ -1678,6 +1872,7 @@ impl FakeClient {
                 media,
                 width: None,
                 height: None,
+                moves: filename.to_lowercase().ends_with(".gif"),
             }
         } else {
             ItemContent::File {
@@ -2115,6 +2310,13 @@ impl FakeClient {
         state.incoming = Some(user_id.to_owned());
     }
 
+    /// Who is signed in, by user id.
+    #[must_use]
+    pub fn signed_in_as(&self) -> Option<String> {
+        let state = self.state();
+        state.session.as_ref().map(|session| session.user_id.clone())
+    }
+
     /// Test helper: the homeserver ends the session, as when a token refresh is refused. The
     /// account is signed out and nothing is saved. Read it with [`Self::take_session_ended`].
     pub fn end_session(&self) {
@@ -2365,6 +2567,44 @@ impl FakeClient {
             older_history: OlderHistory::Available,
         };
         Ok(key)
+    }
+
+    /// Replace the recovery key; `recover` then takes the new one and no longer the old.
+    ///
+    /// # Errors
+    /// [`FakeError`] when scripted, or nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn change_recovery_key(&self, passphrase: Option<&str>) -> Result<String, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ChangeRecoveryKey)?;
+        Self::signed_in(&state, Operation::ChangeRecoveryKey)?;
+        let key = "EsTj changed 1111 2222 3333 4444 5555 6666 7777 8888".to_owned();
+        state.recovery_key = Some(key.clone());
+        state.recovery_passphrase = passphrase.map(str::to_owned);
+        drop(state);
+        Ok(key)
+    }
+
+    /// Write a stand-in for the room keys to `path`. It does not hold the passphrase.
+    ///
+    /// # Errors
+    /// [`FakeError`] when scripted, or nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn export_room_keys(
+        &self,
+        path: &std::path::Path,
+        _passphrase: &str,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ExportRoomKeys)?;
+        Self::signed_in(&state, Operation::ExportRoomKeys)?;
+        drop(state);
+        std::fs::write(path, "-----BEGIN MEGOLM SESSION DATA-----\n").map_err(|error| {
+            FakeError::Scripted {
+                operation: Operation::ExportRoomKeys,
+                message: error.to_string(),
+            }
+        })
     }
 }
 

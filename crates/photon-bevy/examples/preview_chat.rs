@@ -368,6 +368,7 @@ fn media_messages() -> Vec<TimelineItem> {
                 media: Media::plain(PICTURE),
                 width: Some(640),
                 height: Some(400),
+                moves: false,
             },
         ),
         (

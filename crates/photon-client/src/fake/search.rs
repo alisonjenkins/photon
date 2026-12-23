@@ -1,7 +1,7 @@
 //! Searching the fake's messages, with the same words and filters as the real index.
 
 use super::{EventItem, FakeClient, FakeError, ItemBody, ItemContent, Operation, remote_id};
-use crate::{Holds, MentionTarget, RoomKind, SearchHit, SearchPage, SearchQuery, SearchScope};
+use crate::{Holds, MentionTarget, RoomKind, SearchHit, SearchPage, SearchQuery, SearchScope, Sender};
 
 /// How many messages one page of a search holds; small, so a test can page.
 const PAGE: usize = 3;
@@ -33,9 +33,12 @@ impl FakeClient {
                 let shown = state.timelines.get(&room.room_id).into_iter().flatten();
                 hidden.chain(shown).map(|item| (&room.room_id, item))
             })
-            .filter_map(|(room, item)| match &item.body {
-                ItemBody::Event(event) => hit(room, event, query),
-                _ => None,
+            .flat_map(|(room, item)| match &item.body {
+                ItemBody::Event(event) if query.reacted_to.is_empty() => {
+                    hit(room, event, query).into_iter().collect()
+                }
+                ItemBody::Event(event) => reactions(room, event, query),
+                _ => Vec::new(),
             })
             .collect();
         // Stable, so messages sent at the same time stay newest first once turned around.
@@ -57,7 +60,7 @@ fn hit(room_id: &str, event: &EventItem, query: &SearchQuery) -> Option<SearchHi
         return None;
     };
     let holds = |held: &Holds| *held == Holds::Link && text.contains("://");
-    let matches = query.words.iter().all(|words| says(text, words))
+    let matches = query.words.iter().all(|words| words.are_in(text))
         && (query.senders.is_empty() || query.senders.contains(&event.sender.user_id))
         && (query.mentions.is_empty() || mentions_any(event, &query.mentions))
         && query.has.iter().all(holds)
@@ -72,26 +75,41 @@ fn hit(room_id: &str, event: &EventItem, query: &SearchQuery) -> Option<SearchHi
             sender: event.sender.clone(),
             sent_ms: event.timestamp_ms,
             text: text.clone(),
+            reaction: None,
         })
     })?
+}
+
+/// The reactions by others to `event`, all as old as it is.
+fn reactions(room_id: &str, event: &EventItem, query: &SearchQuery) -> Vec<SearchHit> {
+    let about_the_message = SearchQuery {
+        senders: query.reacted_to.clone(),
+        ..query.clone()
+    };
+    let Some(message) = hit(room_id, event, &about_the_message) else {
+        return Vec::new();
+    };
+    let given = event.reactions.iter().flat_map(|reaction| {
+        let by = reaction.others.iter();
+        by.map(|by| (reaction.key.clone(), by))
+    });
+    given
+        .filter(|(_, by)| query.senders.is_empty() || query.senders.contains(&by.user_id))
+        .map(|(key, by)| SearchHit {
+            sender: Sender {
+                user_id: by.user_id.clone(),
+                display_name: by.display_name.clone(),
+                avatar: None,
+            },
+            reaction: Some(key),
+            ..message.clone()
+        })
+        .collect()
 }
 
 fn mentions_any(event: &EventItem, users: &[String]) -> bool {
     event.mentions.iter().any(|mention| match &mention.target {
         MentionTarget::User(user) => users.contains(user),
         MentionTarget::Room => true,
-    })
-}
-
-fn says(text: &str, words: &crate::SearchWords) -> bool {
-    let text = text.to_lowercase();
-    let wanted = words.text.to_lowercase();
-    text.match_indices(&wanted).any(|(at, _)| {
-        let edge = |letter: Option<char>| letter.is_none_or(|letter| !letter.is_alphanumeric());
-        let before = text.get(..at).and_then(|text| text.chars().next_back());
-        let after = text
-            .get(at.saturating_add(wanted.len())..)
-            .and_then(|text| text.chars().next());
-        edge(before) && (words.unfinished || edge(after))
     })
 }

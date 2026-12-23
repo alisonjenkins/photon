@@ -99,6 +99,7 @@ fn the_call_lists_who_is_in_it() {
             speaking: true,
             microphone_muted: false,
             music: false,
+            connection: photon_api::calls::LinkQuality::Fine,
         }]),
         ..call(CallStatus::Connected)
     });

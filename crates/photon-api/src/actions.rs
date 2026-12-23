@@ -73,6 +73,8 @@ user_actions! {
     CreateRoom,
     /// Leave a room, after the card asks.
     LeaveRoom,
+    /// Mark every room the list shows read.
+    MarkAllRead,
     /// Mark a room in the list read, without opening it.
     MarkRoomRead,
     /// Mark a room in the list unread, to come back to.
@@ -98,6 +100,8 @@ user_actions! {
     // Timeline and composer.
     /// Type into the composer or edit its draft.
     EditDraft,
+    /// Pick a command from the list a typed `/` opens.
+    PickCommand,
     /// Pick an emoji from the list a typed `:name` opens.
     PickEmoji,
     /// Pick a person from the mention list.
@@ -120,6 +124,12 @@ user_actions! {
     RevealSpoiler,
     /// React to a message.
     React,
+    /// Vote in a poll, or take the vote back.
+    VotePoll,
+    /// End a poll of one's own.
+    EndPoll,
+    /// Start a poll.
+    CreatePoll,
     /// Open a message's thread.
     OpenThread,
     /// Attach a file to the draft.
@@ -142,6 +152,8 @@ user_actions! {
     LoadNewer,
     /// Go back from an older message to the newest ones.
     ShowLatest,
+    /// Go to a day in the open room.
+    JumpToDate,
     /// Search the messages of a room or of every room.
     SearchMessages,
     /// List the messages that mention the user, from every room.
@@ -155,6 +167,10 @@ user_actions! {
     AnswerCall,
     /// Decline the call that rings.
     DeclineCall,
+    /// Raise a hand in the call, or lower it.
+    RaiseHand,
+    /// Show an emoji on your tile for everyone in the call.
+    ReactInCall,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
     /// Hold a key to be heard, while push to talk is on.
@@ -188,6 +204,8 @@ user_actions! {
     PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// See the JSON a message came as.
+    ViewSource,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Choose which of a room's messages notify.
@@ -196,6 +214,8 @@ user_actions! {
     InvitePerson,
     /// Remove, ban or unban someone, or change their role in the open room.
     ModeratePerson,
+    /// Ignore someone, or hear them again.
+    IgnorePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.
     SetPresence,
     // Sessions.
@@ -218,6 +238,10 @@ user_actions! {
     SetUpRecovery,
     /// Restore from a recovery key.
     RestoreRecovery,
+    /// Replace the recovery key with a new one.
+    ChangeRecoveryKey,
+    /// Save the room keys to a file behind a passphrase.
+    ExportRoomKeys,
     // App.
     /// Open the settings.
     OpenSettings,

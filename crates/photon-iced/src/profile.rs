@@ -4,10 +4,14 @@
 //! with them. It opens on the cards layer when a sender's name is clicked and fills in as their
 //! server answers.
 
+use std::sync::Arc;
+
 use iced::Element;
 use iced::Widget as _;
 use iced::widget::{column, row, scrollable, text, text_input};
 use photon_api::frontend::ProfileView;
+use photon_api::media::MediaKey;
+use photon_api::media::PictureSize;
 use photon_api::profiles::MyPresenceVm;
 use photon_api::profiles::PresenceChoice;
 use photon_api::profiles::{
@@ -15,8 +19,16 @@ use photon_api::profiles::{
 };
 
 use crate::focusable_button::focusable_button;
+use crate::ignore::IgnoreArea;
+use crate::media::Pictures;
+use crate::media::Wanted;
 use crate::moderation::ModerationArea;
+use crate::own_picture::OwnPictureArea;
+use crate::room_list::disc;
 use crate::shell::Message;
+
+/// The person's picture across.
+const PICTURE: f32 = 72.0;
 
 /// The open card as the iced GUI draws it, and the editor over one's own card.
 #[derive(Debug, Default)]
@@ -25,8 +37,12 @@ pub struct ProfileArea {
     draft: Option<Draft>,
     /// Their place in the room the card was opened from.
     pub(crate) moderation: ModerationArea,
+    /// Who is ignored, for the card to say and change.
+    pub(crate) ignore: IgnoreArea,
     /// One's own presence, which one's own card offers to change.
     mine: MyPresenceVm,
+    /// Changing one's own picture, which one's own card offers.
+    pub(crate) own_picture: OwnPictureArea,
 }
 
 /// Something on the profile editor, or a save it started that ended.
@@ -52,6 +68,7 @@ impl ProfileView for ProfileArea {
     fn show_profile(&mut self, card: Option<&ProfileCardVm>) {
         if card.is_none() {
             self.draft = None;
+            self.own_picture.forget_failure();
         }
         self.card = card.cloned();
     }
@@ -67,6 +84,13 @@ impl ProfileArea {
     #[must_use]
     pub const fn is_open(&self) -> bool {
         self.card.is_some()
+    }
+
+    /// The open card's picture, at avatar size.
+    #[must_use]
+    pub fn wanted_picture(&self) -> Option<Wanted> {
+        let key = self.card.as_ref()?.avatar.as_ref()?;
+        Some((MediaKey::new(Arc::clone(key)), PictureSize::Avatar))
     }
 
     /// Apply an editor message; returns the edits a Save asks the core to make, in order.
@@ -119,7 +143,7 @@ impl ProfileArea {
 
     /// The open card, or the editor over it, or nothing when no card is open.
     #[must_use]
-    pub fn view(&self) -> Option<Element<'_, Message>> {
+    pub fn view(&self, pictures: &Pictures) -> Option<Element<'_, Message>> {
         let card = self.card.as_ref()?;
         if let Some(draft) = &self.draft {
             return Some(editor(draft));
@@ -127,7 +151,13 @@ impl ProfileArea {
         if let Some(question) = self.moderation.question(&card.user, &card.title) {
             return Some(question);
         }
-        let mut lines = column![text(card.title.as_ref()).size(22)].spacing(6);
+        let picture = self
+            .wanted_picture()
+            .and_then(|(key, size)| pictures.get(&key, size));
+        let mut lines = column![disc(card.user.as_str(), &card.title, picture, PICTURE)]
+            .extend(card.is_me.then(|| self.own_picture.view(card.avatar.is_some())))
+            .push(text(card.title.as_ref()).size(22).boxed())
+            .spacing(6);
         if card.title.as_ref() != card.user.as_str() {
             lines = lines.push(text(card.user.as_str()).size(12).boxed());
         }
@@ -165,6 +195,11 @@ impl ProfileArea {
         }
         if let Some(place) = self.moderation.section(&card.user) {
             lines = lines.push(place);
+        }
+        if !card.is_me
+            && let Some(ignore) = self.ignore.section(&card.user)
+        {
+            lines = lines.push(ignore);
         }
         if card.loading {
             lines = lines.push(text("Loading profile…").size(12).boxed());
@@ -248,8 +283,6 @@ fn status_line(status: &StatusVm) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use iced_test::simulator;
     use photon_api::profiles::{MutualRoom, Presence};
     use photon_api::{RoomId, UserId};
@@ -257,7 +290,7 @@ mod tests {
     use super::*;
 
     fn shows(area: &ProfileArea, words: &str) -> bool {
-        area.view()
+        area.view(&Pictures::default())
             .is_some_and(|view| simulator(view).find(words).is_ok())
     }
 
@@ -269,7 +302,7 @@ mod tests {
     fn no_card_is_drawn_until_one_is_shown() {
         let area = ProfileArea::default();
         assert!(!area.is_open());
-        assert!(area.view().is_none());
+        assert!(area.view(&Pictures::default()).is_none());
     }
 
     #[test]
@@ -340,6 +373,20 @@ mod tests {
         assert_eq!(only(None, Some("Away")).as_deref(), Some("Away"));
         assert_eq!(only(Some("🌙"), None).as_deref(), Some("🌙"));
         assert_eq!(only(None, None), None);
+    }
+
+    #[test]
+    fn a_cards_picture_is_wanted_while_it_is_open() {
+        let mut area = ProfileArea::default();
+        area.show_profile(Some(&bob()));
+        assert_eq!(area.wanted_picture(), None);
+        area.show_profile(Some(&ProfileCardVm {
+            avatar: Some(Arc::from("mxc://example.org/bob")),
+            ..bob()
+        }));
+        assert!(area.wanted_picture().is_some());
+        area.show_profile(None);
+        assert_eq!(area.wanted_picture(), None);
     }
 
     fn me() -> ProfileCardVm {

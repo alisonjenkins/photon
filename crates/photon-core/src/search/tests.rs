@@ -81,6 +81,7 @@ fn hit(event: &str, text: &str) -> SearchHit {
         },
         sent_ms: NOW,
         text: text.to_owned(),
+        reaction: None,
     }
 }
 
@@ -300,4 +301,12 @@ fn members_of_a_room_left_behind_are_not_offered() {
     );
     assert_eq!(try_ask(&shared, "from:late"), None);
     assert_eq!(try_ask(&shared, "from:bobby"), None);
+}
+
+#[test]
+fn a_reaction_is_shown_on_one_short_line() {
+    assert_eq!(&*reaction_shown("👩‍👩‍👧"), "👩‍👩‍👧");
+    assert_eq!(&*reaction_shown("a\nb"), "ab");
+    assert_eq!(&*reaction_shown("mxc://x.org/cat"), "a picture");
+    assert_eq!(reaction_shown(&"x".repeat(500)).chars().count(), 25);
 }

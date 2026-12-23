@@ -11,6 +11,7 @@ use crate::jump::Jump;
 use crate::jump::Past;
 use crate::links::LinkSpan;
 use crate::observable::Observable;
+use crate::polls::PollRow;
 use crate::session::{BoxFuture, Session, SignedIn};
 
 /// Why a timeline action did not happen, in a form a GUI can match on.
@@ -305,6 +306,19 @@ pub struct OutgoingMessage {
     pub in_reply_to: Option<EventId>,
     /// The people the body mentions, by where their names sit in it.
     pub mentions: Vec<MentionSpan>,
+    pub style: MessageStyle,
+}
+
+/// How a message's text goes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MessageStyle {
+    /// Something the sender does: "* Alice waves".
+    Action,
+    /// With its Markdown as formatting.
+    #[default]
+    Markdown,
+    /// As it is written.
+    Plain,
 }
 
 impl OutgoingMessage {
@@ -503,6 +517,8 @@ pub enum Attachment {
         key: Arc<str>,
         width: Option<u32>,
         height: Option<u32>,
+        /// It is animated: [`PictureSize::Moving`](crate::media::PictureSize) plays it.
+        moves: bool,
     },
     /// A sticker: a small picture that is the whole message, so a row with one has no body to
     /// draw.
@@ -591,6 +607,8 @@ pub struct TimelineRow {
     /// What else the user may do to the message.
     pub acts: MessageActs,
     pub attachment: Option<Attachment>,
+    /// The poll, drawn in place of [`Self::body`], which only names it.
+    pub poll: Option<PollRow>,
     pub kind: RowKind,
     /// Someone else's message that mentions the user.
     pub mentions_me: bool,
@@ -909,6 +927,7 @@ mod tests {
             redact: None,
             acts: MessageActs::default(),
             attachment: None,
+            poll: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),
