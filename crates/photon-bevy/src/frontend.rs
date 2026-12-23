@@ -360,7 +360,9 @@ impl Frontend for BevyFrontend {
             | UserAction::FindPeople
             | UserAction::BrowseRooms
             | UserAction::SearchMessages
+            | UserAction::ShowMentions
             | UserAction::ExploreSpace
+            | UserAction::Forward
             | UserAction::JoinRoom
             | UserAction::RetrySend
             | UserAction::DeleteUnsent
@@ -373,6 +375,10 @@ impl Frontend for BevyFrontend {
             | UserAction::SetRoomNotify
             | UserAction::InvitePerson
             | UserAction::ModeratePerson
+            | UserAction::ManageSessions
+            | UserAction::RenameSession
+            | UserAction::EndSession
+            | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
             | UserAction::ExportRoomKeys => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),

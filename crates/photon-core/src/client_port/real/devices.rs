@@ -1,0 +1,93 @@
+//! The account's sessions.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
+)]
+
+use photon_client::AccountDevice;
+use photon_client::DeviceSignOut;
+use photon_client::account_devices;
+use photon_client::rename_device;
+use photon_client::sign_out_device;
+
+use super::*;
+use crate::client_port::DevicesPort;
+use crate::client_port::Password;
+
+impl DevicesPort for RealPort {
+    fn account_devices(&self) -> BoxFuture<'static, Result<Vec<AccountDevice>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            account_devices(&signed_in)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Listing your sessions",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn rename_device(
+        &self,
+        device_id: String,
+        name: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            rename_device(&signed_in, &device_id, &name)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Renaming the session",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn sign_out_device(
+        &self,
+        device_id: String,
+        password: Option<Password>,
+    ) -> BoxFuture<'static, Result<DeviceSignOut, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            sign_out_device(
+                &signed_in,
+                &device_id,
+                password.as_ref().map(Password::expose),
+            )
+            .await
+            .map_err(|error| ClientPortError::Failed {
+                operation: "Signing the session out",
+                source: cause(&error),
+            })
+        })
+    }
+
+    fn start_device_verification(
+        &self,
+        device_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            let own = signed_in.session.meta.user_id.clone();
+            let handle = VerificationHandle::request_device(
+                &signed_in.client,
+                &signed_in.session_id,
+                &own,
+                &device_id,
+            )
+            .await
+            .map_err(|error| ClientPortError::Failed {
+                operation: "Starting verification",
+                source: cause(&error),
+            })?;
+            inner.track_verification(handle, String::new(), true);
+            Ok(())
+        })
+    }
+}

@@ -303,7 +303,8 @@ fn signing_out_from_the_account_page_hands_over_to_the_sign_out_card() {
     let mut app = signed_in_app(&client, None);
     open_settings(&mut app);
 
-    // The account page is first: Tab to its buttons, the second being "Sign out…".
+    // The account page is first: Tab to its buttons, the third being "Sign out…".
+    tap(&mut app, &[KeyCode::Tab]);
     tap(&mut app, &[KeyCode::Tab]);
     tap(&mut app, &[KeyCode::Tab]);
     tap(&mut app, &[KeyCode::Enter]);
