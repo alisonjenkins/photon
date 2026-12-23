@@ -78,7 +78,7 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> ExportApi for Core<P> {
                         return;
                     }
                 };
-                let past = part.latest_ms.is_some_and(|at| at < since);
+                let covered = part.latest_ms.is_some_and(|at| at < since);
                 for event in part.events {
                     if event.timestamp_ms >= since {
                         gathered.take(event);
@@ -87,7 +87,7 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> ExportApi for Core<P> {
                 shared.goes(generation, ExportState::Reading(gathered.count()));
                 full = gathered.count() >= MOST;
                 // A homeserver that points back at the same part would never end.
-                if part.next.is_none() || part.next == from || past || full {
+                if part.next.is_none() || part.next == from || covered || full {
                     break;
                 }
                 from = part.next;
