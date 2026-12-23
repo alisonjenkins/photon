@@ -335,6 +335,7 @@ impl Frontend for BevyFrontend {
 
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
     #[deny(clippy::wildcard_enum_match_arm)]
+    #[allow(clippy::too_many_lines, reason = "one line for each action")]
     fn way_in(action: UserAction) -> WayIn {
         let control = |name| WayIn::Control(ControlId::new(name));
         match action {
