@@ -18,6 +18,8 @@ use tracing::Instrument as _;
 
 use crate::client_port::MessagesPort;
 use crate::download_name::{may_open, safe_name};
+use crate::moving::MovingLimits;
+use crate::moving::decode_moving;
 use crate::picture::decode_bounded;
 use crate::saved_file::{OpenFile, saving_line, write_new};
 use crate::{Core, request_ui_wake};
@@ -106,7 +108,7 @@ const fn limits(size: PictureSize) -> Limits {
             max_side: THUMBNAIL_SIDE,
             max_bytes: crate::picture::MAX_DECODE_BYTES,
         },
-        PictureSize::Full => Limits {
+        PictureSize::Full | PictureSize::Moving => Limits {
             fetch: MediaSize::Full,
             max_side: FULL_SIDE,
             max_bytes: FULL_DECODE_BYTES,
@@ -147,7 +149,21 @@ pub(crate) async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Sen
     Some(work())
 }
 
-fn decode(bytes: &[u8], limits: &Limits) -> Result<Picture, MediaFailed> {
+fn decode(
+    bytes: &[u8],
+    size: PictureSize,
+    limits: &Limits,
+) -> Result<PictureState, MediaFailed> {
+    if size == PictureSize::Moving {
+        let moving = decode_moving(bytes, MovingLimits::default()).map_err(|error| {
+            MediaFailed::Decode {
+                cause: error.to_string().into(),
+            }
+        })?;
+        if let Some(moving) = moving {
+            return Ok(PictureState::Moving(moving));
+        }
+    }
     let decoded = decode_bounded(bytes, limits.max_side, limits.max_bytes).map_err(|error| {
         MediaFailed::Decode {
             cause: error.to_string().into(),
@@ -155,11 +171,11 @@ fn decode(bytes: &[u8], limits: &Limits) -> Result<Picture, MediaFailed> {
     })?;
     let rgba = decoded.into_rgba8();
     let (width, height) = rgba.dimensions();
-    Ok(Picture {
+    Ok(PictureState::Ready(Picture {
         width,
         height,
         rgba: rgba.into_raw().into(),
-    })
+    }))
 }
 
 impl<P> Core<P> {
@@ -209,7 +225,7 @@ impl<P: MessagesPort> MediaApi for Core<P> {
                 return;
             }
             let outcome = match fetched {
-                Ok(bytes) => off_thread(move || decode(&bytes, &limits))
+                Ok(bytes) => off_thread(move || decode(&bytes, size, &limits))
                     .await
                     .unwrap_or(Err(MediaFailed::DecodeStopped)),
                 Err(error) => Err(MediaFailed::Fetch {
@@ -218,7 +234,7 @@ impl<P: MessagesPort> MediaApi for Core<P> {
                 }),
             };
             let next = match outcome {
-                Ok(picture) => PictureState::Ready(picture),
+                Ok(ready) => ready,
                 Err(failed) => {
                     tracing::warn!(%key, error = %failed, "picture not loaded");
                     PictureState::Failed(failed)

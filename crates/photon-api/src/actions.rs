@@ -190,6 +190,8 @@ user_actions! {
     ToggleRoomInfo,
     /// Save a chat to a file.
     ExportChat,
+    /// See the JSON a message came as.
+    ViewSource,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Choose which of a room's messages notify.
