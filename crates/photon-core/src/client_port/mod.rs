@@ -11,7 +11,7 @@
 
 use photon_client::CallAccount;
 use photon_client::{
-    CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention, NewRoom, RecoveryKey,
+    ChangedIdentity, CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention, NewRoom, RecoveryKey,
     RoomMember, RoomSummary, SyncStatus, TimelineItem, VerificationState,
 };
 use photon_platform::{BoxError, MaybeSend, MaybeSync};
@@ -88,6 +88,14 @@ pub struct OpenedAt {
     /// The root of the thread the event replies in. The timeline is then around the root, as a
     /// room's timeline leaves thread replies out.
     pub thread_root: Option<String>,
+}
+
+/// The people in the open room whose identity changed; empty when nobody's did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentitiesUpdate {
+    /// The room they are in, so an update that outlives a room switch is dropped.
+    pub room_id: String,
+    pub people: Vec<ChangedIdentity>,
 }
 
 /// Who else is typing in the open room, by display name; empty when nobody is.
@@ -210,6 +218,25 @@ pub(crate) fn cause(error: &(dyn std::error::Error + 'static)) -> BoxError {
         next = inner.source();
     }
     Box::new(Cause(text))
+}
+
+/// A file to send as a message.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OutgoingFile {
+    pub filename: String,
+    pub bytes: Vec<u8>,
+    /// What is written with it.
+    pub caption: Option<String>,
+}
+
+// The file and its caption stay out of logs.
+impl std::fmt::Debug for OutgoingFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OutgoingFile")
+            .field("filename", &self.filename)
+            .field("bytes", &self.bytes.len())
+            .finish_non_exhaustive()
+    }
 }
 
 /// A text message to send: where it goes, its plain text, and who in it is mentioned.

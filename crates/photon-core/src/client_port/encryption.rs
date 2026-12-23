@@ -40,6 +40,39 @@ pub trait EncryptionPort {
         })
     }
 
+    /// Ask `user_id` to verify, in the direct message with them. The flow shows up through
+    /// [`Self::poll_verification`].
+    fn start_person_verification(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = user_id;
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Verifying someone else",
+            })
+        })
+    }
+
+    /// Whose identity changed in the open room, once each time that changes; `None` when it has
+    /// not or no room is open. Never blocks.
+    fn poll_changed_identities(&self) -> Option<IdentitiesUpdate> {
+        None
+    }
+
+    /// Take the new identity of `user_id` as theirs, withdrawing that they were verified.
+    fn accept_identity(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = user_id;
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Accepting the new identity",
+            })
+        })
+    }
+
     /// Take a step in the running verification. The new state shows up through
     /// [`Self::poll_verification`].
     fn verification_command(
@@ -81,6 +114,24 @@ impl<T: EncryptionPort + ?Sized> EncryptionPort for std::sync::Arc<T> {
         room_id: String,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).start_user_verification(room_id)
+    }
+
+    fn start_person_verification(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).start_person_verification(user_id)
+    }
+
+    fn poll_changed_identities(&self) -> Option<IdentitiesUpdate> {
+        (**self).poll_changed_identities()
+    }
+
+    fn accept_identity(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).accept_identity(user_id)
     }
 
     fn verification_command(

@@ -126,6 +126,7 @@ impl RoomsPort for RealPort {
                 opened.map_err(|error| map_timeline("Opening the room", &room_id, &error))?;
             let sender = handle.sender();
             let typing = handle.typing();
+            let identities = handle.identity_changes();
             if let Some(live) = inner.live().as_mut() {
                 // Checked under the lock the install happens under. A room asked for after
                 // this one owns the slot, even while it is still opening: installing this
@@ -140,6 +141,7 @@ impl RoomsPort for RealPort {
                     handle,
                     sender,
                     typing,
+                    identities,
                 });
                 live.thread = None;
             }
@@ -174,6 +176,7 @@ impl RoomsPort for RealPort {
                     .map_err(|error| map_timeline("Going to a message", &room_id, &error))?;
             let sender = handle.sender();
             let typing = handle.typing();
+            let identities = handle.identity_changes();
             if let Some(live) = inner.live().as_mut() {
                 if !inner.room_opens.is_latest(ticket) {
                     tracing::debug!(%room_id, "message found after another room was asked for; dropped");
@@ -185,6 +188,7 @@ impl RoomsPort for RealPort {
                     handle,
                     sender,
                     typing,
+                    identities,
                 });
             }
             Ok(OpenedAt {

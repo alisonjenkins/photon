@@ -31,7 +31,7 @@ use photon_api::frontend::ComposerView;
 use photon_api::timeline::EditFailed;
 use photon_api::{DraftId, EventId};
 
-use crate::attach::{Chosen, Pasted};
+use crate::attach::Pasted;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::media::handle_of;
@@ -72,10 +72,6 @@ pub enum ComposerMsg {
     },
     /// The Attach button or Ctrl+Shift+U: open the file chooser.
     Attach,
-    /// The chooser answered.
-    Chosen(Chosen),
-    /// A chosen file's send ended.
-    FileSent(Result<(), String>),
     /// Ctrl+V: look for a picture on the clipboard.
     Paste,
     /// The clipboard read ended.
