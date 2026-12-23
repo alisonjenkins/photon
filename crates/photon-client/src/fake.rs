@@ -117,6 +117,7 @@ pub enum Operation {
     Ignored,
     SetIgnored,
     EventContext,
+    EventNear,
     PaginateForward,
     SearchMessages,
 }
@@ -1276,6 +1277,36 @@ impl FakeClient {
         Ok(OlderPage {
             items,
             reached_start,
+        })
+    }
+
+    /// The id of the first message of `room_id` at `unix_ms` or after it, or else the last before
+    /// it, among all it has.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`]; [`FakeError::UnknownRoom`] for a room without
+    /// messages.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn event_near(&self, room_id: &str, unix_ms: u64) -> Result<String, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::EventNear)?;
+        let hidden = state.history.get(room_id).into_iter().flatten();
+        let shown = state.timelines.get(room_id).into_iter().flatten();
+        let mut last = None;
+        for item in hidden.chain(shown) {
+            let ItemBody::Event(event) = &item.body else {
+                continue;
+            };
+            let EventRef::Remote { event_id } = &event.event_ref else {
+                continue;
+            };
+            last = Some(event_id);
+            if event.timestamp_ms >= unix_ms {
+                break;
+            }
+        }
+        last.cloned().ok_or_else(|| FakeError::UnknownRoom {
+            room_id: room_id.to_owned(),
         })
     }
 
