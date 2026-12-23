@@ -60,6 +60,7 @@ pub mod runtime;
 pub mod saved_file;
 mod search;
 mod session;
+mod sessions;
 pub mod session_meta;
 pub mod settings;
 pub mod shortcodes;
@@ -118,6 +119,7 @@ pub struct Core<P> {
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
     session: Arc<SessionShared>,
+    sessions: Arc<sessions::SessionsShared>,
     calls: Arc<CallShared>,
     device_check: Arc<device_check::DeviceCheck>,
     watch: watch_calm::WatchShared,
@@ -199,6 +201,7 @@ impl<P> Core<P> {
                 Arc::clone(&account),
                 Arc::clone(&sign_out),
             )),
+            sessions: Arc::new(sessions::SessionsShared::new()),
             calls,
             device_check,
             encryption: Arc::new(EncryptionShared::new(

@@ -25,6 +25,7 @@ mod ringing;
 mod room_info;
 mod search;
 mod session;
+mod sessions;
 mod settings;
 mod share;
 mod sounds;

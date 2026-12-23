@@ -85,6 +85,10 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ToggleRoomInfo => Ok("room_details"),
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::InvitePerson => Ok("invite_user"),
+        UserAction::ManageSessions => Ok("account_devices"),
+        UserAction::RenameSession => Ok("rename_device"),
+        UserAction::EndSession => Ok("sign_out_device"),
+        UserAction::VerifySession => Ok("start_device_verification"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
         | UserAction::OpenSettings
@@ -332,7 +336,11 @@ mod tests {
                 UserAction::DeclineCall,
                 UserAction::ToggleRoomInfo,
                 UserAction::EditRoom,
-                UserAction::InvitePerson
+                UserAction::InvitePerson,
+                UserAction::ManageSessions,
+                UserAction::RenameSession,
+                UserAction::EndSession,
+                UserAction::VerifySession
             ]
         );
         assert!(

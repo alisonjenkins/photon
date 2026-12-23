@@ -40,6 +40,7 @@ pub mod room_info;
 pub mod rooms;
 pub mod search;
 pub mod session;
+pub mod sessions;
 pub mod settings;
 pub mod share;
 pub mod share_zoom;
