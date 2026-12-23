@@ -183,6 +183,7 @@ struct Failure {
     remaining: Option<u32>,
 }
 
+#[allow(clippy::struct_excessive_bools, reason = "switches a test sets, each on its own")]
 struct State {
     password: Option<(String, String)>,
     oauth_user: String,
