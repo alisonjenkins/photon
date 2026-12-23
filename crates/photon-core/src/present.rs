@@ -375,11 +375,13 @@ pub fn attachment_of(content: &ItemContent) -> Option<Attachment> {
             media,
             width,
             height,
+            moves,
         } => Some(Attachment::Image {
             name: body.as_str().into(),
             key: media.key().into(),
             width: *width,
             height: *height,
+            moves: *moves,
         }),
         ItemContent::Sticker { body, media } => Some(Attachment::Sticker {
             name: body.as_str().into(),
