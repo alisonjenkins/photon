@@ -86,21 +86,25 @@ use drafts::DraftStore;
 use encryption::EncryptionShared;
 use events::Events;
 use mentions::MentionsShared;
+use photon_api::Observable;
 use photon_api::sealed::Sealed;
 use photon_api::session::Session;
 use photon_api::session::SignedOut;
+use photon_api::settings::Appearance;
 use rooms::RoomsShared;
 #[cfg(feature = "fake")]
 pub use rooms::row_of;
 use session::SessionShared;
 use settings::SettingsService;
 use settings::sections::account::AccountPage;
+use settings::sections::appearance as appearance_page;
 use settings::sections::calls::CallsPage;
 use settings::sections::telemetry as telemetry_page;
 use vault::VaultShared;
 
 /// The pages whose values the core itself reads: whether notices and sounds go out.
 fn register_core_pages(settings: &SettingsService) {
+    settings.register::<settings::sections::appearance::AppearancePrefs>();
     settings.register::<settings::sections::notifications::NotificationPrefs>();
     settings.register::<settings::sections::sounds::SoundPrefs>();
     settings.register::<settings::sections::time::TimePrefs>();
@@ -117,6 +121,7 @@ pub fn request_ui_wake() {
 #[derive(Debug)]
 pub struct Core<P> {
     port: P,
+    appearance: Observable<Appearance>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
     session: Arc<SessionShared>,
@@ -195,6 +200,7 @@ impl<P> Core<P> {
         ));
         let core = Self {
             port,
+            appearance: Observable::new(Appearance::default(), request_ui_wake),
             settings,
             speakers,
             session: Arc::new(SessionShared::new(
@@ -263,6 +269,7 @@ impl<P> Core<P> {
     pub fn with_settings(self, settings: SettingsService) -> Self {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
+        self.appearance.publish(appearance_page::chosen(&settings));
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));

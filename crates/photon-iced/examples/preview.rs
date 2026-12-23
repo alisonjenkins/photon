@@ -529,6 +529,7 @@ fn main() -> iced::Result {
         Shell::view_of,
     )
     .title(Shell::title)
+    .scale_factor(|shell, _| shell.scale_factor())
     .theme(photon_iced::look::theme())
     .style(|_, theme| photon_iced::look::window(theme))
     .subscription(Shell::subscription)
