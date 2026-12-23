@@ -1586,8 +1586,11 @@ impl RowParts for RowLines<'_> {
         if self.bar_open {
             self.file = Some((media.clone(), Arc::clone(name)));
         }
-        if matches!(attachment, Attachment::File { .. }) {
+        if let Attachment::File { caption, .. } = attachment {
             self.push(text(name.to_string()).size(12).boxed());
+            if let Some(caption) = caption {
+                self.push(text(caption.to_string()).size(look::size::BODY).boxed());
+            }
             return;
         }
         let sticker = matches!(attachment, Attachment::Sticker { .. });

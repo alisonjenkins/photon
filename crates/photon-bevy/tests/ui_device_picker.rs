@@ -71,6 +71,7 @@ fn in_a_call() -> App {
             room_id: CALL_ROOM.to_owned(),
             display_name: "Standup".to_owned(),
             encrypted: true,
+            call_intent: photon_client::CallIntent::Unspecified,
             unread: UnreadCounts::default(),
             membership: Membership::Joined,
             kind: RoomKind::Room,

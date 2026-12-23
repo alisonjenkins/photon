@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::client_port::MessagesPort;
+use crate::client_port::OutgoingFile;
 
 impl MessagesPort for RealPort {
     fn poll_timeline(&self) -> Option<TimelineUpdate> {
@@ -129,15 +130,14 @@ impl MessagesPort for RealPort {
         &self,
         room_id: String,
         thread_root: Option<String>,
-        filename: String,
-        bytes: Vec<u8>,
+        file: OutgoingFile,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             // The thread's own timeline marks what it sends as in the thread.
             let sender = live_sender(inner.live().as_ref(), &room_id, thread_root.as_deref())?;
             sender
-                .send_file(&filename, bytes)
+                .send_file(&file.filename, file.bytes, file.caption.as_deref())
                 .await
                 .map_err(|error| map_timeline("Sending a file", &room_id, &error))
         })
