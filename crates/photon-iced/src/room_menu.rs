@@ -1,5 +1,5 @@
 //! The menu of a room in the list: mark it read or unread, keep it as a favourite or low
-//! priority, or leave it (parity row R5).
+//! priority, mute it, or leave it (parity rows R5 and R7).
 //!
 //! A right click on the room's row opens it, and so does the Menu key or Shift+F10 while the
 //! row holds the keyboard focus. It floats under the row, so opening it moves nothing. What is
@@ -30,6 +30,8 @@ pub enum RoomMenuMsg {
     MarkRead,
     /// Mark its room unread.
     MarkUnread,
+    /// Mute its room, or let it notify again.
+    Mute(bool),
     /// Open the menu of a room, with the pointer.
     Open(RoomId),
     /// Open the menu of a room with the keyboard, which moves into it.
@@ -49,6 +51,8 @@ pub const FAVOURITE: &str = "Add to favourites";
 pub const NOT_FAVOURITE: &str = "Remove from favourites";
 pub const LOW_PRIORITY: &str = "Make low priority";
 pub const NOT_LOW_PRIORITY: &str = "Remove from low priority";
+pub const MUTE: &str = "Mute room";
+pub const UNMUTE: &str = "Unmute room";
 pub const LEAVE: &str = "Leave room";
 
 /// The name the row of `room` takes the keyboard focus by.
@@ -88,11 +92,13 @@ fn card<'a>(menu: &RoomMenuVm) -> Element<'a, Message> {
     } else {
         (LOW_PRIORITY, RoomTag::LowPriority)
     };
+    let mute = if menu.muted { UNMUTE } else { MUTE };
     let mut lines = Column::new()
         .spacing(2)
         .push(line(mark, Message::RoomMenu(marked)).id(FIRST_LINE).boxed())
         .push(line(favourite, Message::RoomMenu(RoomMenuMsg::Tag(to_favourite))).boxed())
         .push(line(low, Message::RoomMenu(RoomMenuMsg::Tag(to_low))).boxed())
+        .push(line(mute, Message::RoomMenu(RoomMenuMsg::Mute(!menu.muted))).boxed())
         .push(line(LEAVE, Message::Leave(LeaveMsg::Ask(menu.room.clone()))).boxed());
     if let Some(failure) = &menu.failure {
         lines = lines.push(
