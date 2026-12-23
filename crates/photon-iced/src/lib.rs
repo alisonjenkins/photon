@@ -54,6 +54,7 @@ pub mod room_info;
 pub mod room_list;
 pub mod room_menu;
 pub mod search;
+pub mod sessions;
 pub mod settings;
 pub mod share;
 pub mod share_window;

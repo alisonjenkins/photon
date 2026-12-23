@@ -67,6 +67,7 @@ use crate::ringing::RingingArea;
 use crate::room_info::RoomInfoArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
+use crate::sessions::SessionsArea;
 use crate::settings::SettingsArea;
 use crate::share::ShareArea;
 use crate::shell::Message;
@@ -125,6 +126,7 @@ pub struct IcedFrontend {
     /// The user's own share and its prompt; other people's shares come from the call.
     pub(crate) screen_share: ShareArea,
     pub(crate) search: SearchArea,
+    pub(crate) sessions: SessionsArea,
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
@@ -170,6 +172,7 @@ impl IcedFrontend {
             say: S::text,
             screen_share: ShareArea::default(),
             search: SearchArea::default(),
+            sessions: SessionsArea::default(),
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
@@ -364,6 +367,9 @@ impl IcedFrontend {
         }
         if self.encryption.is_open() {
             return Some(self.encryption.view());
+        }
+        if let Some(card) = self.sessions.card() {
+            return Some(card);
         }
         self.profile
             .view()
@@ -791,6 +797,11 @@ const fn way_in_for(action: UserAction) -> WayIn {
             ControlId::new("call.tile_volume"),
             ControlId::new("call.tile_volume.slider"),
         ),
+        // Manage… beside Your sessions on the settings' account page, then a row's buttons.
+        UserAction::ManageSessions => control("settings.sessions"),
+        UserAction::RenameSession => control("sessions.rename"),
+        UserAction::EndSession => control("sessions.sign_out"),
+        UserAction::VerifySession => control("sessions.verify"),
         UserAction::StartVerification => control("encryption.start_verification"),
         UserAction::AnswerVerification => control("encryption.verification_step"),
         UserAction::SetUpRecovery => control("encryption.set_up"),

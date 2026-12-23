@@ -31,6 +31,7 @@ use crate::session_meta::SessionMetaFile;
 use crate::store_lock::StoreLock;
 use crate::store_lock::StoreLockError;
 mod calls;
+mod devices;
 mod encryption;
 mod messages;
 mod profiles;

@@ -20,6 +20,7 @@ pub mod auth;
 mod call_alerts;
 mod call_members;
 mod create_room;
+mod devices;
 mod diff;
 mod dm;
 mod edit_room;
@@ -74,6 +75,10 @@ pub use call_alerts::{
 };
 pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use create_room::{CreateRoomError, NewRoom, RoomPrivacy, create_room};
+pub use devices::{
+    AccountDevice, DeviceSignOut, DeviceTrust, DevicesError, account_devices, rename_device,
+    sign_out_device,
+};
 pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
 pub use dm::{StartDmError, dm_target, start_dm};
 pub use photon_types::CorrelationId;

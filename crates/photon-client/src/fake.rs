@@ -16,6 +16,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::events::room::MediaSource;
 
+mod devices;
+pub use devices::SignOutBy;
 mod search;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
@@ -83,6 +85,9 @@ pub enum Operation {
     Members,
     RoomDetails,
     EditRoom,
+    AccountDevices,
+    RenameDevice,
+    SignOutDevice,
     SetRoomNotify,
     ChangeAccountNotify,
     InviteUser,
@@ -211,6 +216,10 @@ struct State {
     no_invites: Vec<String>,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
+    /// The account's sessions.
+    devices: Vec<crate::AccountDevice>,
+    /// How the homeserver has sessions signed out.
+    device_sign_out: devices::SignOutBy,
     /// What was chosen for a room's notifications; every room's default is all messages.
     room_notify: HashMap<String, NotifyMode>,
     account_notify: AccountNotify,
@@ -328,6 +337,8 @@ impl FakeClient {
                 profiles: HashMap::new(),
                 presence: None,
                 busy_presence: true,
+                devices: Vec::new(),
+                device_sign_out: devices::SignOutBy::default(),
                 directory: Vec::new(),
                 seen_presence: HashMap::new(),
             })),

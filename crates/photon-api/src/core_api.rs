@@ -35,6 +35,7 @@ use crate::room_notify::RoomNotifyApi;
 use crate::rooms::RoomsApi;
 use crate::search::SearchApi;
 use crate::session::SessionApi;
+use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
@@ -80,6 +81,7 @@ pub trait PhotonCore:
     + PeopleApi
     + ExploreApi
     + SearchApi
+    + SessionsApi
     + ProfilesApi
     + MembersApi
     + ModerationApi
@@ -123,6 +125,7 @@ impl<T> PhotonCore for T where
         + PeopleApi
         + ExploreApi
         + SearchApi
+        + SessionsApi
         + ProfilesApi
         + MembersApi
         + ModerationApi

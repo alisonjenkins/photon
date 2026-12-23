@@ -30,6 +30,7 @@ mod room_menu;
 mod room_notify;
 mod search;
 mod session;
+mod sessions;
 mod settings;
 mod share;
 mod sounds;

@@ -45,6 +45,7 @@ pub mod room_notify;
 pub mod rooms;
 pub mod search;
 pub mod session;
+pub mod sessions;
 pub mod settings;
 pub mod share;
 pub mod share_zoom;

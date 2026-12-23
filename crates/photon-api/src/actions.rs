@@ -192,9 +192,18 @@ user_actions! {
     ModeratePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.
     SetPresence,
+    // Sessions.
+    /// List the account's sessions, everywhere it is signed in.
+    ManageSessions,
+    /// Change the name of one of the account's sessions.
+    RenameSession,
+    /// Sign another of the account's sessions out, after the list asks.
+    EndSession,
     // Encryption.
     /// Start verifying this device or another user.
     StartVerification,
+    /// Verify one of the account's other sessions from the list of them.
+    VerifySession,
     /// Answer a verification step.
     AnswerVerification,
     /// Set up recovery.
