@@ -27,6 +27,7 @@ use photon_api::strings::MessageId;
 pub type Words = fn(MessageId) -> &'static str;
 
 use crate::focusable_button::focusable_button;
+use crate::keys::KeysArea;
 use crate::shell::{Handoff, Message};
 
 /// What the encryption panel reacts to.
@@ -234,8 +235,8 @@ impl EncryptionArea {
 
     /// The open panel, for the cards layer to show while [`Self::is_open`].
     #[must_use]
-    pub fn view(&self) -> Element<'_, Message> {
-        column![
+    pub fn view<'a>(&'a self, keys: &'a KeysArea) -> Element<'a, Message> {
+        let panel = column![
             focusable_button(
                 text((self.say)(MessageId::Close)),
                 encryption(EncryptionMsg::Toggle)
@@ -244,9 +245,14 @@ impl EncryptionArea {
             self.recovery(),
         ]
         .spacing(12)
-        .width(Fit.max(520))
-        .extend(self.reset_opener())
-        .boxed()
+        .width(Fit.max(520));
+        // While a new key shows, writing it down is the only thing to do.
+        let status = self.vm.status.as_ref().filter(|_| self.new_key.is_none());
+        let panel = match status {
+            Some(status) => panel.push(keys.view(status.recovery == RecoveryStatus::Enabled)),
+            None => panel,
+        };
+        panel.extend(self.reset_opener()).boxed()
     }
 
     /// The way out for someone who cannot restore: only then is it any use.

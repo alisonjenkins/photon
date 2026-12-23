@@ -82,6 +82,7 @@ use crate::forward::ForwardMsg;
 use crate::identity_reset::IdentityResetMsg;
 use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
+use crate::keys::KeysMsg;
 use crate::leave::LeaveMsg;
 use crate::moderation::ModerationMsg;
 use crate::look;
@@ -137,6 +138,7 @@ mod idle;
 use idle::IdleNews;
 mod join;
 mod jump;
+mod keys;
 mod leave;
 mod links;
 mod members;
@@ -256,6 +258,8 @@ pub enum Message {
     Join(JoinMsg),
     /// Something about going to one message, or back to the newest.
     Jump(JumpMsg),
+    /// Changing the recovery key or exporting the room keys.
+    Keys(KeysMsg),
     /// Something about leaving a room: its card, or a step that ended.
     Leave(LeaveMsg),
     /// A refresh of the member list's presences ended: show it and start the next.
@@ -698,6 +702,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::Join(message) => self.join(message),
             Message::Jump(message) => self.jump(message),
+            Message::Keys(message) => self.keys(message),
             Message::Leave(message) => self.leave(message),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
@@ -880,6 +885,9 @@ impl<C: PhotonCore> Shell<C> {
             message,
             EncryptionMsg::Finished | EncryptionMsg::SetUpFinished(_)
         );
+        if message == EncryptionMsg::Toggle {
+            self.close_keys_form();
+        }
         let closes = message == EncryptionMsg::Toggle && self.gui.encryption_area().is_open();
         let request = self.gui.encryption_area().update(message);
         if ended {
@@ -1205,6 +1213,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.viewer(ViewerMsg::Close);
         } else if self.gui.identity_reset.is_open() {
             return self.identity_reset(IdentityResetMsg::Cancel);
+        } else if self.gui.encryption_area().is_open() && self.gui.keys.asks() {
+            return self.keys(KeysMsg::Cancel);
         } else if self.gui.encryption_area().is_open() {
             return self.encryption(EncryptionMsg::Toggle);
         } else if self.gui.sessions.is_open() {

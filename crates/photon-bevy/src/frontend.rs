@@ -384,6 +384,8 @@ impl Frontend for BevyFrontend {
             | UserAction::RenameSession
             | UserAction::EndSession
             | UserAction::VerifySession
+            | UserAction::ChangeRecoveryKey
+            | UserAction::ExportRoomKeys
             | UserAction::ResetIdentity => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),

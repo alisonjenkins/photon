@@ -29,8 +29,10 @@ use photon_iced::IcedFrontend;
 use photon_iced::dialogs::DialogMsg;
 use photon_iced::explore::ExploreMsg;
 use photon_iced::forward::ForwardMsg;
+use photon_iced::encryption::EncryptionMsg;
 use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::join::JoinMsg;
+use photon_iced::keys::KeysMsg;
 use photon_iced::pins::PinsMsg;
 use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::room_menu::RoomMenuMsg;
@@ -59,6 +61,8 @@ struct Iced {
     core: Arc<FakeCore>,
     signed_out: Option<Session<SignedOut>>,
     shell: Option<Shell<FakeCore>>,
+    /// Where exported files go, removed at the end.
+    downloads: tempfile::TempDir,
 }
 
 impl Iced {
@@ -109,6 +113,7 @@ impl Iced {
             core: Arc::new(core),
             signed_out: Some(signed_out),
             shell: None,
+            downloads: tempfile::tempdir().expect("temp dir"),
         }
     }
 
@@ -345,6 +350,21 @@ impl GuiHarness for Iced {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::Sessions(SessionsMsg::Open));
             }
+            UserAction::ChangeRecoveryKey | UserAction::ExportRoomKeys => {
+                let status = photon_client::EncryptionStatus {
+                    recovery: photon_client::RecoveryStatus::Enabled,
+                    backup: photon_client::BackupStatus::Disabled,
+                    older_history: photon_client::OlderHistory::Available,
+                };
+                self.port.client().set_encryption_status(status);
+                self.signed_in_shell()?;
+                let folder = self.downloads.path().to_owned();
+                let shell = self.shell()?;
+                shell
+                    .core()
+                    .use_downloads(Some(folder), std::sync::Arc::new(|_| Ok(())));
+                support::send(shell, Message::Encryption(EncryptionMsg::Toggle));
+            }
             UserAction::ResetIdentity => {
                 self.signed_in_shell()?;
                 self.send(Message::IdentityReset(IdentityResetMsg::Ask))?;
@@ -464,6 +484,21 @@ impl GuiHarness for Iced {
                 support::click(shell, "Sign it out");
             }
             UserAction::VerifySession => support::click(self.shell()?, "Verify"),
+            UserAction::ChangeRecoveryKey => {
+                let shell = self.shell()?;
+                support::click(shell, photon_iced::keys::ASK_CHANGE);
+                support::click(shell, photon_iced::keys::CHANGE);
+            }
+            UserAction::ExportRoomKeys => {
+                let shell = self.shell()?;
+                support::click(shell, photon_iced::keys::ASK_EXPORT);
+                for field in [KeysMsg::Passphrase, KeysMsg::Again] {
+                    let typed = photon_api::encryption::RecoveryKey::new("pass".to_owned());
+                    let typed = photon_iced::shell::Handoff::new(typed);
+                    support::send(shell, Message::Keys(field(typed)));
+                }
+                support::click(shell, photon_iced::keys::EXPORT);
+            }
             UserAction::ResetIdentity => {
                 support::click(self.shell()?, photon_iced::identity_reset::RESET);
             }
@@ -578,6 +613,8 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "EndSession",
         "VerifySession",
         "AcceptIdentity",
+        "ChangeRecoveryKey",
+        "ExportRoomKeys",
         "ResetIdentity",
     ];
     assert_eq!(covered, expected);
