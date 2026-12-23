@@ -450,3 +450,38 @@ fn escape_closes_the_list_and_enter_then_sends_what_was_typed() {
     press(&mut shell, &mut keys, Key::Enter);
     assert_eq!(text(&shell, &id), "", "Enter did not send");
 }
+
+#[test]
+fn a_hash_offers_rooms_and_the_pick_is_sent_as_a_link() {
+    let mut direct = room("!bob:example.org", "Design Bob");
+    direct.kind = photon_client::RoomKind::Direct;
+    let client = client()
+        .with_room(room(GENERAL, "General"), Vec::new())
+        .with_room(room("!design:example.org", "Web design"), Vec::new())
+        .with_room(direct, Vec::new());
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+
+    let id = shell.core().composer_draft_id(GENERAL, None);
+    shell
+        .core()
+        .edit_draft(&id, DraftEdit::ReplaceAll("ask in #des".to_owned()))
+        .expect("the draft takes the text");
+    let task = shell.mention_caret(id.clone(), 11);
+    run(&mut shell, task);
+    assert!(shows(&shell, "#Web design"), "the room is not offered");
+    assert!(!shows(&shell, "#Design Bob"), "a direct chat is offered");
+
+    send(&mut shell, Message::Mention(MentionMsg::PickHighlighted));
+
+    assert_eq!(shell.core().draft(&id).text.as_ref(), "ask in #Web design ");
+    let out = shell.core().outgoing(&id).and_then(|out| out.message);
+    let mentions = out.expect("there is something to send").mentions;
+    assert_eq!(
+        mentions.iter().map(|m| &m.target).collect::<Vec<_>>(),
+        [&MentionTarget::OtherRoom(photon_api::RoomId::new(
+            "!design:example.org"
+        ))]
+    );
+}

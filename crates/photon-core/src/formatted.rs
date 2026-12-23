@@ -767,6 +767,9 @@ mod tests {
                         marks.push_str(user.as_str());
                     }
                     Some(RunLink::Mention(MentionTarget::Room)) => marks.push_str("@room"),
+                    Some(RunLink::Mention(MentionTarget::OtherRoom(room))) => {
+                        marks.push_str(room.as_str());
+                    }
                     None => {}
                 }
                 if let Some(Spoiler { index, reason }) = &run.spoiler {

@@ -25,6 +25,9 @@ use photon_api::timeline::{
     FileToSend, OutgoingMessage, SendFileFailed, ThreadFailed, TimelineApi, TimelineError,
 };
 use photon_core::Core;
+use photon_core::links;
+use photon_core::links::LinkTarget;
+use photon_core::links::RoomRef;
 
 mod create_room;
 mod encryption;
@@ -778,6 +781,13 @@ fn outgoing_message(core: &AppCore, request: &SendMessageRequested) -> Option<Ou
         .map(|mention| {
             let target = match &mention.target {
                 ClientMentionTarget::Room => Some(MentionTarget::Room),
+                ClientMentionTarget::RoomLink(href) => match links::classify(href) {
+                    Some(LinkTarget::Room {
+                        room: RoomRef::Id(room),
+                        ..
+                    }) => Some(MentionTarget::OtherRoom(RoomId::new(room.as_str()))),
+                    _ => None,
+                },
                 ClientMentionTarget::User(user_id) => {
                     let user = core.parse_user_id(user_id);
                     if user.is_none() {

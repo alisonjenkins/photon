@@ -27,6 +27,7 @@ fn user_of(target: &MentionTarget) -> &str {
     match target {
         MentionTarget::User(user) => user.as_str(),
         MentionTarget::Room => "@room",
+        MentionTarget::OtherRoom(room) => room.as_str(),
     }
 }
 
@@ -35,7 +36,7 @@ fn names(found: &[MentionCandidate]) -> Vec<&str> {
 }
 
 fn query(text: &str, caret: usize) -> Option<(usize, usize, String)> {
-    mention_query(text, caret).map(|q| (q.start, q.end, q.text.to_string()))
+    typed_query(text, caret).map(|(_, q)| (q.start, q.end, q.text.to_string()))
 }
 
 #[test]
@@ -156,11 +157,11 @@ fn a_read_that_ends_after_the_caret_moved_answers_where_it_is_now() {
     let first = DraftId::Composer(room.clone());
     let other = DraftId::Composer(RoomId::new("!b:example.org"));
     assert!(matches!(
-        shared.caret(&first, "@bo".into(), 3, false),
+        shared.caret(&first, "@bo".into(), 3, false, Vec::new),
         Caret::ReadMembers(_)
     ));
     // The user moved to another room's composer before the read of the first ended.
-    shared.caret(&other, "hello".into(), 5, false);
+    shared.caret(&other, "hello".into(), 5, false, Vec::new);
     shared.members_read(
         &room,
         &UserId::new("@me:example.org"),
@@ -170,7 +171,7 @@ fn a_read_that_ends_after_the_caret_moved_answers_where_it_is_now() {
     assert_eq!(vm.draft.as_ref(), Some(&other));
     assert!(vm.results.is_empty());
     // Back in the first room the members read are there.
-    shared.caret(&first, "@bo".into(), 3, false);
+    shared.caret(&first, "@bo".into(), 3, false, Vec::new);
     assert_eq!(names(&shared.vm().snapshot().results), ["Bob"]);
 }
 
@@ -179,13 +180,13 @@ fn one_read_runs_per_room_at_a_time() {
     let shared = MentionsShared::new();
     let id = DraftId::Composer(RoomId::new("!a:example.org"));
     assert!(matches!(
-        shared.caret(&id, "@".into(), 1, false),
+        shared.caret(&id, "@".into(), 1, false, Vec::new),
         Caret::ReadMembers(_)
     ));
-    shared.caret(&id, "@ x".into(), 3, false);
+    shared.caret(&id, "@ x".into(), 3, false, Vec::new);
     // A new `@` opens a list again, but the first read is still running.
     assert!(matches!(
-        shared.caret(&id, "@ x @".into(), 5, false),
+        shared.caret(&id, "@ x @".into(), 5, false, Vec::new),
         Caret::Settled
     ));
 }
@@ -196,11 +197,11 @@ fn a_caret_in_another_draft_opens_its_own_list_even_at_the_same_start() {
     let first = DraftId::Composer(RoomId::new("!a:example.org"));
     let second = DraftId::Composer(RoomId::new("!b:example.org"));
     assert!(matches!(
-        shared.caret(&first, "@".into(), 1, false),
+        shared.caret(&first, "@".into(), 1, false, Vec::new),
         Caret::ReadMembers(_)
     ));
     assert!(matches!(
-        shared.caret(&second, "@".into(), 1, false),
+        shared.caret(&second, "@".into(), 1, false, Vec::new),
         Caret::ReadMembers(_)
     ));
 }
@@ -212,12 +213,12 @@ fn a_moved_at_sign_opens_its_list_again_once_the_read_has_ended() {
     let id = DraftId::Composer(room.clone());
     let own = UserId::new("@me:example.org");
     assert!(matches!(
-        shared.caret(&id, "@".into(), 1, false),
+        shared.caret(&id, "@".into(), 1, false, Vec::new),
         Caret::ReadMembers(_)
     ));
     shared.members_read(&room, &own, Ok(Vec::new()));
     assert!(matches!(
-        shared.caret(&id, "hi @".into(), 4, false),
+        shared.caret(&id, "hi @".into(), 4, false, Vec::new),
         Caret::ReadMembers(_)
     ));
 }
@@ -226,7 +227,7 @@ fn a_moved_at_sign_opens_its_list_again_once_the_read_has_ended() {
 fn forgetting_a_draft_closes_its_list() {
     let shared = MentionsShared::new();
     let id = DraftId::Composer(RoomId::new("!a:example.org"));
-    shared.caret(&id, "@".into(), 1, false);
+    shared.caret(&id, "@".into(), 1, false, Vec::new);
     assert_eq!(shared.vm.snapshot().draft.as_ref(), Some(&id));
     shared.forget(&id);
     assert!(shared.vm.snapshot().draft.is_none());
@@ -250,7 +251,7 @@ fn the_room_leads_the_list_only_where_it_may_be_notified_and_asked_for() {
         Ok(vec![member("@rob:x", Some("Robin"))]),
     );
     let names_at = |text: &str, notify_room: bool| {
-        shared.caret(&id, text.into(), text.len(), notify_room);
+        shared.caret(&id, text.into(), text.len(), notify_room, Vec::new);
         shared
             .vm()
             .snapshot()
@@ -282,4 +283,51 @@ fn a_picked_room_is_found_as_a_room_mention() {
             target: MentionTarget::Room
         }]
     );
+}
+
+/// What typing `text` in a room's composer offers in an account that is in `rooms`.
+fn offered_rooms(text: &str, rooms: &[(&str, &str)]) -> Vec<String> {
+    let shared = MentionsShared::new();
+    let id = DraftId::Composer(RoomId::new("!here:example.org"));
+    let read = shared.caret(&id, text.into(), text.len(), true, || {
+        rooms
+            .iter()
+            .map(|(id, name)| (RoomId::new(*id), Arc::from(*name)))
+            .collect()
+    });
+    assert!(matches!(read, Caret::Settled), "the members were read");
+    let vm = shared.vm().snapshot();
+    names(&vm.results)
+        .into_iter()
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_hash_offers_the_rooms_whose_name_it_matches() {
+    let rooms = [
+        ("!general:x", "Web design"),
+        ("!b:x", "Design"),
+        ("!c:x", "Redesign"),
+        ("!d:x", "Random"),
+        ("!e:x", "#designers"),
+    ];
+    // An id says nothing to anyone, so `general` finds no room by it.
+    assert_eq!(offered_rooms("#gen", &rooms), Vec::<String>::new());
+    assert_eq!(
+        offered_rooms("see #des", &rooms),
+        ["#Design", "#designers", "#Web design", "#Redesign"]
+    );
+    assert_eq!(offered_rooms("#", &rooms).len(), rooms.len());
+    assert_eq!(offered_rooms("# Heading", &rooms), Vec::<String>::new());
+    assert_eq!(offered_rooms("C#", &rooms), Vec::<String>::new());
+}
+
+#[test]
+fn the_room_picked_last_is_meant_when_two_share_a_name() {
+    let of = |id: &str| other_room((RoomId::new(id), Arc::from("General")));
+    let found = mentions_in("in #General now", &[of("!a:x"), of("!b:x")]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].target, MentionTarget::OtherRoom(RoomId::new("!b:x")));
+    assert_eq!(found[0].start..found[0].end, 3..11);
 }

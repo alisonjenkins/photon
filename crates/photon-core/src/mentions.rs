@@ -1,4 +1,4 @@
-//! The mention list, served through `DraftsApi`: which `@` is being typed in a draft, the room
+//! The mention list, served through `DraftsApi`: which `@` or `#` is being typed in a draft, the room
 //! members it offers, and whom the names picked into each draft mean.
 //!
 //! An `@` at the start of the text or after a space or opening bracket, followed by what is
@@ -7,6 +7,9 @@
 //! members read before. Picking replaces `@query` with the person's name and a space and
 //! remembers whom that name means, per draft, until the draft is cleared. A name the user edits
 //! afterwards no longer matches, and is sent as plain text.
+//!
+//! A `#` works the same way and offers the rooms the account is in, by the names the room list
+//! has at that moment. A pick puts `#name` in the text, which goes out as a link to the room.
 //!
 //! Draft text is the user's message, so nothing here logs it.
 
@@ -43,6 +46,8 @@ struct State {
     picks: HashMap<DraftId, Vec<MentionCandidate>>,
     /// The draft the caret was last reported in, its text then, and the caret.
     caret: Option<(DraftId, Arc<str>, usize)>,
+    /// The rooms that could be linked to, while a `#` is being typed.
+    rooms: Vec<MentionCandidate>,
     /// The user may notify everyone in the room of the draft the caret is in.
     notify_room: bool,
 }
@@ -72,9 +77,24 @@ impl MentionsShared {
     /// The caret is at byte `caret` of `text`, draft `id`'s text, where the user may or may
     /// not `notify_room`. Publishes the list, and says whether a list just opened and needs the
     /// room's members read.
-    pub fn caret(&self, id: &DraftId, text: Arc<str>, caret: usize, notify_room: bool) -> Caret {
+    ///
+    /// `rooms` gives the names of the rooms to offer, and is asked only for a `#`.
+    pub fn caret(
+        &self,
+        id: &DraftId,
+        text: Arc<str>,
+        caret: usize,
+        notify_room: bool,
+        rooms: impl FnOnce() -> Vec<(RoomId, Arc<str>)>,
+    ) -> Caret {
         let before = self.vm.snapshot();
+        let typed = typed_query(&text, caret).map(|(sign, _)| sign);
+        let rooms = match typed {
+            Some(Sign::Room) => rooms().into_iter().map(other_room).collect(),
+            Some(Sign::Person) | None => Vec::new(),
+        };
         let mut state = self.state();
+        state.rooms = rooms;
         state.caret = Some((id.clone(), text, caret));
         state.notify_room = notify_room;
         let next = settle(&state);
@@ -86,7 +106,7 @@ impl MentionsShared {
                     .is_none_or(|was| was.start != query.start)
         });
         let read = match room_of(id) {
-            Some(room) if opened && state.loading.as_ref() != Some(room) => {
+            Some(room) if opened && typed == Some(Sign::Person) && state.loading.as_ref() != Some(room) => {
                 state.loading = Some(room.clone());
                 Caret::ReadMembers(room.clone())
             }
@@ -193,19 +213,34 @@ fn settle(state: &State) -> MentionsVm {
     let Some((id, text, caret)) = &state.caret else {
         return MentionsVm::default();
     };
-    let query = room_of(id).and_then(|_| mention_query(text, *caret));
-    let mut results = match (&query, room_of(id).and_then(|room| state.members.get(room))) {
-        (Some(query), Some(members)) => matching(members, &query.text),
-        _ => Vec::new(),
+    let typed = room_of(id).and_then(|room| Some((room, typed_query(text, *caret)?)));
+    let results = match &typed {
+        Some((room, (Sign::Person, query))) => {
+            let members = state.members.get(*room).map(|members| &**members);
+            let mut people = matching(members.unwrap_or_default(), &query.text);
+            if state.notify_room && offers_room(&query.text) {
+                people.insert(0, room_candidate());
+                people.truncate(MENTION_ROWS);
+            }
+            people
+        }
+        Some((_, (Sign::Room, query))) => matching(&state.rooms, &query.text),
+        None => Vec::new(),
     };
-    if state.notify_room && query.as_ref().is_some_and(|query| offers_room(&query.text)) {
-        results.insert(0, room_candidate());
-        results.truncate(MENTION_ROWS);
-    }
+    let query = typed.map(|(_, (_, query))| query);
     MentionsVm {
         draft: Some(id.clone()),
         query,
         results: results.into(),
+    }
+}
+
+/// The room `id` as the list offers it.
+fn other_room((id, name): (RoomId, Arc<str>)) -> MentionCandidate {
+    MentionCandidate {
+        target: MentionTarget::OtherRoom(id),
+        name: format!("#{}", name.trim_start_matches('#')).into(),
+        avatar: None,
     }
 }
 
@@ -236,6 +271,8 @@ pub const fn room_of(id: &DraftId) -> Option<&RoomId> {
 /// order. Longer names are placed first, so "Alice Smith" wins over "Alice".
 fn mentions_in(body: &str, picked: &[MentionCandidate]) -> Vec<MentionSpan> {
     let mut names: Vec<&MentionCandidate> = picked.iter().collect();
+    // Of two rooms with one name, the one picked last is meant.
+    names.reverse();
     names.sort_by_key(|candidate| std::cmp::Reverse(candidate.name.len()));
     names.dedup_by(|a, b| a.name == b.name);
     let mut found: Vec<MentionSpan> = Vec::new();
@@ -274,11 +311,26 @@ fn word_edges(body: &str, start: usize, end: usize) -> bool {
     before && after
 }
 
-/// The `@` being typed when the caret is at byte `caret` of `text`, if any: an `@` at the start
-/// or after a space or opening bracket, with no space between it and the caret.
-fn mention_query(text: &str, caret: usize) -> Option<MentionQuery> {
+/// What the character that opens the list asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sign {
+    /// `@`
+    Person,
+    /// `#`
+    Room,
+}
+
+/// The `@` or `#` being typed when the caret is at byte `caret` of `text`, if any: one at the
+/// start or after a space or opening bracket, with no space between it and the caret.
+fn typed_query(text: &str, caret: usize) -> Option<(Sign, MentionQuery)> {
+    mention_query(text, caret, '@')
+        .map(|query| (Sign::Person, query))
+        .or_else(|| mention_query(text, caret, '#').map(|query| (Sign::Room, query)))
+}
+
+fn mention_query(text: &str, caret: usize, sign: char) -> Option<MentionQuery> {
     let head = text.get(..caret)?;
-    let start = head.rfind('@')?;
+    let start = head.rfind(sign)?;
     let typed = head.get(start.saturating_add(1)..)?;
     if typed.chars().any(char::is_whitespace) || typed.len() > MAX_QUERY {
         return None;
@@ -294,7 +346,7 @@ fn mention_query(text: &str, caret: usize) -> Option<MentionQuery> {
     })
 }
 
-/// The people `members` offers for `query`, best first, at most [`MENTION_ROWS`].
+/// The people or rooms `members` offers for `query`, best first, at most [`MENTION_ROWS`].
 ///
 /// Names that start with it come first, then names with a word that does, then user ids (their
 /// local part) that do, then names or local parts holding it. Ties go alphabetically. Case does
@@ -304,18 +356,24 @@ fn matching(members: &[MentionCandidate], query: &str) -> Vec<MentionCandidate> 
     let mut ranked: Vec<(u8, String, &MentionCandidate)> = members
         .iter()
         .filter_map(|candidate| {
-            let name = candidate.name.to_lowercase();
-            // The local part only: every id holds its server, which would match everyone.
-            let MentionTarget::User(user) = &candidate.target else {
-                return None;
+            let (name, id) = match &candidate.target {
+                // The local part only: every id holds its server, which would match everyone.
+                MentionTarget::User(user) => (
+                    candidate.name.to_lowercase(),
+                    user.as_str()
+                        .trim_start_matches('@')
+                        .split(':')
+                        .next()
+                        .unwrap_or_default()
+                        .to_lowercase(),
+                ),
+                // Nobody knows a room by its id.
+                MentionTarget::OtherRoom(_) => (
+                    candidate.name.trim_start_matches('#').to_lowercase(),
+                    String::new(),
+                ),
+                MentionTarget::Room => return None,
             };
-            let id = user
-                .as_str()
-                .trim_start_matches('@')
-                .split(':')
-                .next()
-                .unwrap_or_default()
-                .to_lowercase();
             let rank = if name.starts_with(&query) {
                 0
             } else if name
@@ -323,7 +381,7 @@ fn matching(members: &[MentionCandidate], query: &str) -> Vec<MentionCandidate> 
                 .any(|word| word.starts_with(&query))
             {
                 1
-            } else if id.starts_with(&query) {
+            } else if !id.is_empty() && id.starts_with(&query) {
                 2
             } else if name.contains(&query) || id.contains(&query) {
                 3

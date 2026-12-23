@@ -1295,7 +1295,8 @@ impl TimelineSender {
         body: &str,
         mentions: &[crate::Mention],
     ) -> Result<(), TimelineError> {
-        let content: RoomMessageEventContent = crate::mention_content(body, mentions).into();
+        let mentions = crate::mentions::routed(&self.timeline.room().client(), mentions).await;
+        let content: RoomMessageEventContent = crate::mention_content(body, &mentions).into();
         self.timeline
             .send(content.into())
             .await
@@ -1334,7 +1335,8 @@ impl TimelineSender {
                 event_id: in_reply_to.to_owned(),
                 source,
             })?;
-        let content = crate::mention_content(body, mentions);
+        let mentions = crate::mentions::routed(&self.timeline.room().client(), mentions).await;
+        let content = crate::mention_content(body, &mentions);
         self.timeline
             .send_reply(content, event_id)
             .await
@@ -1460,7 +1462,7 @@ impl TimelineSender {
     /// Replaces the text of a message this account sent. The timeline shows the new text, marked
     /// edited, once the edit is sent.
     ///
-    /// People the message mentions stay mentioned while their name still stands in the new text;
+    /// People the message mentions, and rooms it links to, stay mentioned while their name still stands in the new text;
     /// the others are dropped. The edit notifies nobody the message already mentioned.
     ///
     /// # Errors
@@ -1506,13 +1508,14 @@ impl TimelineSender {
             .map(|mentions| mentions.user_ids.iter().cloned().collect())
             .unwrap_or_default();
         let room = message.mentions().is_some_and(|mentions| mentions.room);
-        let links = text
+        let formatted = text
             .formatted
             .as_ref()
-            .map(|formatted| crate::mentions::user_links(&formatted.body))
-            .unwrap_or_default();
+            .map_or("", |formatted| formatted.body.as_str());
+        let links = crate::mentions::user_links(formatted);
         let links = mention_names::shown_links(self.timeline.room(), body, links).await;
-        crate::mentions::kept_mentions(body, links, &mentioned, room)
+        let kept = crate::mentions::kept_mentions(body, links, &mentioned, room);
+        crate::mentions::with_kept_rooms(body, formatted, kept)
     }
 
     /// Send the message `event_id` on to the room `to`, as it reads now: see

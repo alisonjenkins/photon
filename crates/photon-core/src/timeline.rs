@@ -16,6 +16,8 @@ use photon_client::{
 };
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionTarget;
+use crate::links::room_link;
+use crate::links::server_of;
 use photon_api::jump::Jump;
 use photon_api::jump::Past;
 use photon_api::session::{BoxFuture, Session, SignedIn};
@@ -749,6 +751,11 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                     target: match span.target {
                         MentionTarget::User(user) => ClientMentionTarget::User(user.to_string()),
                         MentionTarget::Room => ClientMentionTarget::Room,
+                        // The client finds a better way in when it knows the room.
+                        MentionTarget::OtherRoom(room) => {
+                            let via = server_of(room.as_str()).map(ToOwned::to_owned);
+                            ClientMentionTarget::RoomLink(room_link(room.as_str(), via.as_slice()))
+                        }
                     },
                     start: span.start,
                     end: span.end,

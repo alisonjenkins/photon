@@ -81,7 +81,9 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
         let text = self.drafts.get(id).text;
         let notify_room =
             mentions::room_of(id).is_some_and(|room| self.rooms.notify_room_in(room.as_str()));
-        let Caret::ReadMembers(room) = self.mentions.caret(id, text, caret, notify_room) else {
+        let Caret::ReadMembers(room) = self
+            .mentions
+            .caret(id, text, caret, notify_room, || self.rooms.linkable()) else {
             return None;
         };
         let read = self.port.room_members(room.as_str().to_owned());
@@ -99,7 +101,11 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
     #[tracing::instrument(name = "mentions.pick", skip_all)]
     fn pick_mention(&self, id: &DraftId, target: &MentionTarget) -> Option<MentionPick> {
         let (query, candidate) = self.mentions.offered(id, target)?;
-        let typed = format!("@{}", query.text);
+        let sign = match target {
+            MentionTarget::User(_) | MentionTarget::Room => '@',
+            MentionTarget::OtherRoom(_) => '#',
+        };
+        let typed = format!("{sign}{}", query.text);
         if self.drafts.get(id).text.get(query.start..query.end) != Some(typed.as_str()) {
             tracing::warn!("the draft changed under the mention list; pick dropped");
             return None;

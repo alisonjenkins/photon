@@ -9,8 +9,8 @@
 //! [user mentions]: https://spec.matrix.org/v1.17/client-server-api/#user-and-room-mentions
 
 use std::borrow::Cow;
-use std::fmt::Write as _;
 
+use matrix_sdk::Client;
 use matrix_sdk::RoomMemberships;
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
@@ -37,6 +37,8 @@ pub enum MentionTarget {
     User(String),
     /// Everyone in the room (`@room`).
     Room,
+    /// Another room, by its `matrix.to` address. It notifies nobody.
+    RoomLink(String),
 }
 
 /// A joined member of a room, to offer when the user types `@`.
@@ -122,11 +124,12 @@ pub fn mention_content(body: &str, mentions: &[Mention]) -> RoomMessageEventCont
         .iter()
         .filter_map(|(_, target)| match target {
             Valid::User(user_id) => Some(user_id.clone()),
-            Valid::Room => None,
+            Valid::Room | Valid::RoomLink(_) => None,
         })
         .collect();
+    let links = valid.iter().any(|(_, target)| *target != Valid::Room);
     let formatted = markdown::html(body, verbatim(body, &valid))
-        .or_else(|| (!user_ids.is_empty()).then(|| mention_html(body, &valid)));
+        .or_else(|| links.then(|| mention_html(body, &valid)));
     let content = formatted.map_or_else(
         || RoomMessageEventContentWithoutRelation::text_plain(body),
         |html| RoomMessageEventContentWithoutRelation::text_html(body, html),
@@ -136,11 +139,12 @@ pub fn mention_content(body: &str, mentions: &[Mention]) -> RoomMessageEventCont
     content.add_mentions(marked)
 }
 
-/// A mention that can go out: a parsed user id, or the room.
+/// A mention that can go out: a parsed user id, the room, or the address of another.
 #[derive(Debug, PartialEq, Eq)]
 enum Valid {
     User(OwnedUserId),
     Room,
+    RoomLink(MatrixToUri),
 }
 
 /// The mentions that can go out, in body order, each with its parsed target.
@@ -159,6 +163,10 @@ fn valid_mentions<'a>(body: &str, mentions: &'a [Mention]) -> Vec<(&'a Mention, 
                 Err(_) => continue,
             },
             MentionTarget::Room => Valid::Room,
+            MentionTarget::RoomLink(href) => match room_of(href) {
+                Some(room) => Valid::RoomLink(room),
+                None => continue,
+            },
         };
         if fits {
             taken = mention.end;
@@ -168,42 +176,53 @@ fn valid_mentions<'a>(body: &str, mentions: &'a [Mention]) -> Vec<(&'a Mention, 
     valid
 }
 
-/// The people in `mentions` as the links they become, kept out of the Markdown around them.
+/// The people and rooms in `mentions` as the links they become, kept out of the Markdown around them.
 fn verbatim(body: &str, mentions: &[(&Mention, Valid)]) -> Vec<Verbatim> {
     mentions
         .iter()
-        .filter_map(|(mention, target)| match target {
-            Valid::User(user_id) => {
-                let mut html = String::new();
-                let text = body.get(mention.start..mention.end).unwrap_or_default();
-                push_user_link(&mut html, user_id, text);
-                Some(Verbatim {
-                    start: mention.start,
-                    end: mention.end,
-                    html: Some(html),
-                })
-            }
-            Valid::Room => None,
+        .filter_map(|(mention, target)| {
+            let uri = target.uri()?;
+            let mut html = String::new();
+            let text = body.get(mention.start..mention.end).unwrap_or_default();
+            push_link(&mut html, &uri, text);
+            Some(Verbatim {
+                start: mention.start,
+                end: mention.end,
+                html: Some(html),
+            })
         })
         .collect()
 }
 
-fn push_user_link(html: &mut String, user_id: &UserId, text: &str) {
-    let _ = write!(html, "<a href=\"{}\">", user_id.matrix_to_uri());
+impl Valid {
+    /// The address its name links to, if it does.
+    fn uri(&self) -> Option<MatrixToUri> {
+        match self {
+            Self::User(user_id) => Some(user_id.matrix_to_uri()),
+            Self::Room => None,
+            Self::RoomLink(room) => Some(room.clone()),
+        }
+    }
+}
+
+fn push_link(html: &mut String, uri: &MatrixToUri, text: &str) {
+    html.push_str("<a href=\"");
+    push_escaped(html, &uri.to_string());
+    html.push_str("\">");
     push_escaped(html, text);
     html.push_str("</a>");
 }
 
-/// The HTML body: the text escaped, line breaks as `<br>`, each person a `matrix.to` link.
+/// The HTML body: the text escaped, line breaks as `<br>`, each person and room a `matrix.to` link.
 fn mention_html(body: &str, mentions: &[(&Mention, Valid)]) -> String {
     let mut html = String::with_capacity(body.len().saturating_mul(2));
     let mut at = 0;
     for (mention, target) in mentions {
         push_escaped(&mut html, body.get(at..mention.start).unwrap_or_default());
         let text = body.get(mention.start..mention.end).unwrap_or_default();
-        match target {
-            Valid::User(user_id) => push_user_link(&mut html, user_id, text),
-            Valid::Room => push_escaped(&mut html, text),
+        match target.uri() {
+            Some(uri) => push_link(&mut html, &uri, text),
+            None => push_escaped(&mut html, text),
         }
         at = mention.end;
     }
@@ -350,34 +369,99 @@ fn place_mentions(
 /// do not.
 pub fn user_links(html: &str) -> Vec<(OwnedUserId, String)> {
     let mut links = Vec::new();
-    collect_user_links(Html::parse(html).children(), &mut links);
+    collect_links(Html::parse(html).children(), user_of, &mut links);
     links
 }
 
-fn collect_user_links(
+/// The links to rooms in an HTML body, in document order: the address of each and its text.
+fn room_links(html: &str) -> Vec<(String, String)> {
+    let mut links = Vec::new();
+    let address = |href: &str| room_of(href).map(|uri| uri.to_string());
+    collect_links(Html::parse(html).children(), address, &mut links);
+    links
+}
+
+/// The links whose address is one `read` takes, and what it makes of each.
+fn collect_links<T>(
     nodes: impl Iterator<Item = NodeRef>,
-    links: &mut Vec<(OwnedUserId, String)>,
+    read: impl Fn(&str) -> Option<T> + Copy,
+    links: &mut Vec<(T, String)>,
 ) {
     for node in nodes {
-        if let Some(user_id) = node.as_element().and_then(linked_user) {
+        let named = node.as_element().and_then(address).and_then(|href| read(&href));
+        if let Some(named) = named {
             let mut text = String::new();
             push_text(&node, &mut text);
             if !text.is_empty() {
-                links.push((user_id, text));
+                links.push((named, text));
             }
         } else {
-            collect_user_links(node.children(), links);
+            collect_links(node.children(), read, links);
         }
     }
 }
 
-fn linked_user(element: &ElementData) -> Option<OwnedUserId> {
+fn address(element: &ElementData) -> Option<String> {
     if &*element.name.local != "a" {
         return None;
     }
     let attrs = element.attrs.borrow();
     let href = attrs.iter().find(|attr| &*attr.name.local == "href")?;
-    user_of(&href.value)
+    Some(href.value.to_string())
+}
+
+/// `href`, when it is the `matrix.to` address of a room and not of a message in it.
+fn room_of(href: &str) -> Option<MatrixToUri> {
+    MatrixToUri::parse(href)
+        .ok()
+        .filter(|uri| matches!(uri.id(), MatrixId::Room(_) | MatrixId::RoomAlias(_)))
+}
+
+/// `mentions` with the address of each room `client` knows made one that reaches it from any
+/// server: its alias when it has one, else its id and the servers its members are on.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+pub async fn routed(client: &Client, mentions: &[Mention]) -> Vec<Mention> {
+    let mut routed = mentions.to_vec();
+    for mention in &mut routed {
+        let MentionTarget::RoomLink(href) = &mut mention.target else {
+            continue;
+        };
+        let Some(room) = room_of(href).and_then(|uri| match uri.id() {
+            MatrixId::Room(id) => client.get_room(id),
+            _ => None,
+        }) else {
+            continue;
+        };
+        match room.matrix_to_permalink().await {
+            Ok(uri) => *href = uri.to_string(),
+            Err(error) => tracing::warn!(%error, "a room's link goes out without its servers"),
+        }
+    }
+    routed
+}
+
+/// `kept`, and each room linked in a message's `formatted` body whose link text still stands
+/// as a whole word in its `new_body`. Sorted by place.
+pub fn with_kept_rooms(new_body: &str, formatted: &str, mut kept: Vec<Mention>) -> Vec<Mention> {
+    for (href, text) in room_links(formatted) {
+        let place = whole_word_places(new_body, &text)
+            .find(|(start, end)| kept.iter().all(|k| *end <= k.start || *start >= k.end));
+        if let Some((start, end)) = place {
+            kept.push(Mention {
+                target: MentionTarget::RoomLink(href),
+                start,
+                end,
+            });
+        }
+    }
+    kept.sort_by_key(|mention| mention.start);
+    kept
 }
 
 /// The person a `matrix.to` URL or `matrix:` URI names.

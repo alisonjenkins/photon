@@ -79,6 +79,7 @@ fn hit(room_id: &str, event: &EventItem, query: &SearchQuery) -> Option<SearchHi
 fn mentions_any(event: &EventItem, users: &[String]) -> bool {
     event.mentions.iter().any(|mention| match &mention.target {
         MentionTarget::User(user) => users.contains(user),
+        MentionTarget::RoomLink(_) => false,
         MentionTarget::Room => true,
     })
 }

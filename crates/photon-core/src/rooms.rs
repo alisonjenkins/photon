@@ -110,6 +110,24 @@ impl RoomsShared {
         }
     }
 
+    /// The rooms the account is in that a message can link to, and their names: no direct
+    /// chats, which nobody else could open, and no spaces.
+    pub fn linkable(&self) -> Vec<(RoomId, Arc<str>)> {
+        self.lock()
+            .rooms
+            .iter()
+            .filter(|summary| {
+                summary.membership == PortMembership::Joined && summary.kind == PortKind::Room
+            })
+            .map(|summary| {
+                (
+                    RoomId::new(summary.room_id.as_str()),
+                    summary.display_name.trim().into(),
+                )
+            })
+            .collect()
+    }
+
     /// Whether `room` is a direct chat.
     pub fn is_direct(&self, room: &str) -> bool {
         self.lock()

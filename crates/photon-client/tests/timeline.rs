@@ -1909,6 +1909,129 @@ async fn sent_bodies(server: &MatrixMockServer) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// The bodies of the messages sent, once there are `count`.
+async fn sent_once(server: &MatrixMockServer, count: usize) -> Vec<serde_json::Value> {
+    for _ in 0..500 {
+        let sent = sent_bodies(server).await;
+        if sent.len() >= count {
+            return sent;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("{count} messages were not sent");
+}
+
+#[tokio::test]
+async fn a_room_link_goes_by_the_rooms_alias_or_the_servers_of_its_members() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let sender = user_id!("@bob:example.org");
+    let named = room_id!("!named:example.org");
+    let bare = room_id!("!bare:example.org");
+    let events = EventFactory::new().sender(sender);
+    server.mock_room_state_encryption().plain().mount().await;
+    server.mock_room_send().ok(event_id!("$sent")).mount().await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(named).add_state_event(
+                events.canonical_alias(
+                    Some(matrix_sdk::ruma::room_alias_id!("#general:example.org").to_owned()),
+                    Vec::new(),
+                ),
+            ),
+        )
+        .await;
+    let room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(bare)
+                .add_state_event(events.member(user_id!("@ann:far.example"))),
+        )
+        .await;
+    let handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+
+    let body = "#General or #Bare";
+    let link = |id: &str, start, end| Mention {
+        target: MentionTarget::RoomLink(format!("https://matrix.to/#/{id}")),
+        start,
+        end,
+    };
+    handle
+        .sender()
+        .send_mentioning(body, &[link(named.as_str(), 0, 8), link(bare.as_str(), 12, 17)])
+        .await
+        .expect("queued");
+
+    let sent = sent_once(&server, 1).await;
+    let html = sent[0]["formatted_body"].as_str().expect("html");
+    assert!(
+        html.contains("general:example.org\">#General</a>") && !html.contains("!named"),
+        "{html}"
+    );
+    assert!(
+        html.contains("!bare:example.org?via=far.example\">#Bare</a>"),
+        "{html}"
+    );
+}
+
+#[tokio::test]
+async fn an_edit_keeps_the_room_links_still_in_its_text() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:example.org");
+    let own = client.user_id().expect("signed in").to_owned();
+    let original = || {
+        EventFactory::new()
+            .room(room_id)
+            .sender(&own)
+            .text_html(
+                "see #General and #Old",
+                "see <a href=\"https://matrix.to/#/!g:example.org?via=a.org\">#General</a> and \
+                 <a href=\"https://matrix.to/#/!o:example.org\">#Old</a>",
+            )
+            .event_id(event_id!("$orig"))
+    };
+    server
+        .mock_room_event()
+        .match_event_id()
+        .ok(original().into())
+        .mount()
+        .await;
+    server.mock_room_state_encryption().plain().mount().await;
+    server.mock_room_send().ok(event_id!("$edit")).mount().await;
+    let room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id).add_timeline_event(original()),
+        )
+        .await;
+    let mut handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let mut items: Vec<TimelineItem> = Vec::new();
+    while !items
+        .iter()
+        .any(|item| matches!(&item.body, ItemBody::Event(_)))
+    {
+        apply_diffs(&mut items, next_batch(&mut handle.updates).await).expect("fits");
+    }
+
+    handle
+        .sender()
+        .edit("$orig", "go to #General")
+        .await
+        .expect("edit sent");
+
+    let sent = sent_once(&server, 1).await;
+    assert_eq!(
+        sent[0]["m.new_content"]["formatted_body"],
+        "go to <a href=\"https://matrix.to/#/!g:example.org?via=a.org\">#General</a>"
+    );
+}
+
 #[tokio::test]
 async fn an_edit_keeps_the_mentions_still_in_its_text_and_pings_nobody_again() {
     use matrix_sdk::ruma::events::Mentions;

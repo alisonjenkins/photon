@@ -1,4 +1,5 @@
-//! The @mention picker (spec 017, T039): typing `@` in the composer offers the room's members.
+//! The @mention picker (spec 017, T039): typing `@` in the composer offers the room's members, and `#`
+//! the rooms the account is in.
 //!
 //! The core finds the `@` being typed, reads the members and ranks them
 //! ([`DraftsApi::mentions`](photon_api::drafts::DraftsApi::mentions)); a pick replaces `@query`
@@ -198,6 +199,12 @@ fn row_content(candidate: &MentionCandidate) -> Element<'_, MentionMsg> {
         MentionTarget::Room => row![text(candidate.name.as_ref()), text(ROOM_HINT).size(12)]
             .spacing(8)
             .boxed(),
+        MentionTarget::OtherRoom(room) => row![
+            disc(room.as_str(), &candidate.name),
+            text(candidate.name.as_ref()),
+        ]
+        .spacing(8)
+        .boxed(),
     }
 }
 
@@ -235,10 +242,10 @@ pub fn disc_style(user: &str) -> container::Style {
 }
 
 /// The letter on a disc: the name's first character, upper case, skipping the `@` a user id
-/// starts with.
+/// starts with and the `#` before a room.
 #[must_use]
 pub fn initial(name: &str) -> String {
-    name.trim_start_matches('@')
+    name.trim_start_matches(['@', '#'])
         .chars()
         .next()
         .map(|c| c.to_uppercase().collect())

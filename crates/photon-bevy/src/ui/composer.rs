@@ -22,6 +22,7 @@ use bevy::text::{EditableText, TextCursorStyle, TextEdit};
 use bevy::ui_widgets::TextInput;
 use photon_client::{Mention, MentionTarget as ClientMentionTarget};
 use photon_api::{DraftId, EventId};
+use photon_core::links::room_link;
 use photon_api::drafts::{DraftVm, DraftsApi, MentionTarget};
 use photon_api::frontend::ComposerView;
 
@@ -151,6 +152,9 @@ fn sent_mentions(client: &ClientHandle, draft: &DraftId, text: &str) -> Vec<Ment
             target: match span.target {
                 MentionTarget::User(user) => ClientMentionTarget::User(user.as_str().to_owned()),
                 MentionTarget::Room => ClientMentionTarget::Room,
+                MentionTarget::OtherRoom(room) => {
+                    ClientMentionTarget::RoomLink(room_link(room.as_str(), &[]))
+                }
             },
             start: span.start,
             end: span.end,

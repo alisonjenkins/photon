@@ -14,13 +14,15 @@ use crate::media::{Picture, format_size};
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::timeline::{FileToSend, OutgoingMessage};
-use crate::{DraftId, EventId, UserId};
+use crate::{DraftId, EventId, RoomId, UserId};
 
-/// Whom a mention means: one person, or everyone in the room (`@room`).
+/// What a mention means: one person, everyone in the room (`@room`), or another room, which is
+/// linked and notifies nobody.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum MentionTarget {
     User(UserId),
     Room,
+    OtherRoom(RoomId),
 }
 
 /// A mention inside a draft: the bytes `start..end` of the text name `target`.
@@ -143,18 +145,19 @@ pub const MENTION_ROWS: usize = 8;
 /// The text that mentions everyone in a room.
 pub const ROOM_MENTION: &str = "@room";
 
-/// Someone the mention list offers: whom, the name a pick inserts, and their picture.
+/// Someone, or a room, the mention list offers: whom, the name a pick inserts, and their
+/// picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MentionCandidate {
     pub target: MentionTarget,
     /// Their display name, or their user id when they have none or share it with another
-    /// member. For the whole room, [`ROOM_MENTION`].
+    /// member. For the whole room, [`ROOM_MENTION`]. For another room, `#` and its name.
     pub name: Arc<str>,
     /// Their picture's `mxc://` URI, if they set one.
     pub avatar: Option<Arc<str>>,
 }
 
-/// The `@` being typed: its byte offset, the caret's, and the text between them.
+/// The `@` or `#` being typed: its byte offset, the caret's, and the text between them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MentionQuery {
     pub start: usize,
@@ -162,11 +165,12 @@ pub struct MentionQuery {
     pub text: Arc<str>,
 }
 
-/// The mention list: the draft the caret is in, the `@` being typed there, and its matches.
+/// The mention list: the draft the caret is in, the `@` or `#` being typed there, and its matches.
 ///
 /// The members matching it come best first, at most [`MENTION_ROWS`]. Where the user may notify
 /// the whole room, [`ROOM_MENTION`] leads the list once the query starts "room"; a bare `@` never offers
-/// it, so a quick pick cannot notify everyone by accident. No query means no list.
+/// it, so a quick pick cannot notify everyone by accident. A `#` offers the rooms the account is in,
+/// direct chats and spaces left out. No query means no list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MentionsVm {
     pub draft: Option<DraftId>,
@@ -226,8 +230,8 @@ pub trait DraftsApi: Sized {
     fn mentions(&self) -> &Observable<MentionsVm>;
 
     /// The caret of the field holding draft `id` is at byte `caret` of the draft's text. The
-    /// core works out the `@` being typed there and publishes what matches in
-    /// [`Self::mentions`]. When a list opens, the room's members need reading: the future does
+    /// core works out the `@` or `#` being typed there and publishes what matches in
+    /// [`Self::mentions`]. When a list of people opens, the room's members need reading: the future does
     /// that and updates the list when it ends. A failed read leaves the list empty.
     fn mention_caret(
         &self,
@@ -236,7 +240,7 @@ pub trait DraftsApi: Sized {
         caret: usize,
     ) -> Option<BoxFuture<()>>;
 
-    /// Pick `target` from the open list of draft `id`: the core replaces the `@` being typed
+    /// Pick `target` from the open list of draft `id`: the core replaces the `@` or `#` being typed
     /// with their name and a space, remembers whom the name means, and closes the list. `None`
     /// when the list does not offer `target` or the text changed under it.
     fn pick_mention(&self, id: &DraftId, target: &MentionTarget) -> Option<MentionPick>;

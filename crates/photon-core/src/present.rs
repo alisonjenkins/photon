@@ -777,6 +777,8 @@ fn span(mention: &Mention, shift: usize) -> Option<MentionSpan> {
     let target = match &mention.target {
         MentionTarget::User(user_id) => drafts::MentionTarget::User(UserId::new(user_id.as_str())),
         MentionTarget::Room => drafts::MentionTarget::Room,
+        // A received message's links to rooms are links in its formatted body.
+        MentionTarget::RoomLink(_) => return None,
     };
     Some(MentionSpan {
         start: mention.start.checked_add(shift)?,
