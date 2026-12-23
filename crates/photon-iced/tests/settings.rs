@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use photon_api::frontend::SettingsView;
 use photon_api::settings::{Control, Edit, Page, PageInfo, Row, SettingsApi, SettingsVm};
-use photon_iced::settings::{SettingsArea, SettingsMsg};
+use photon_iced::settings::{NOTHING_FOUND, SettingsArea, SettingsMsg};
 use photon_iced::shell::Message;
 use support::keyboard::{Key, Keyboard};
 
@@ -79,7 +79,7 @@ fn a_closed_screen_is_one_settings_button_tab_reaches() {
 }
 
 #[test]
-fn the_close_button_comes_first_then_one_tab_stop_per_page() {
+fn the_close_button_comes_first_then_the_search_then_one_tab_stop_per_page() {
     let area = open_area();
 
     assert_eq!(
@@ -87,16 +87,16 @@ fn the_close_button_comes_first_then_one_tab_stop_per_page() {
         vec![Message::Settings(SettingsMsg::Toggle)]
     );
     assert_eq!(
-        after_tabs(&area, 3, Key::Enter),
+        after_tabs(&area, 4, Key::Enter),
         vec![Message::Settings(SettingsMsg::Page("network"))],
-        "the third Tab stop is not the second page"
+        "the fourth Tab stop is not the second page"
     );
 }
 
 #[test]
 fn enter_on_a_focused_toggle_sends_the_flipped_state() {
     assert_eq!(
-        after_tabs(&open_area(), 4, Key::Enter),
+        after_tabs(&open_area(), 5, Key::Enter),
         vec![edit("general", "sounds", Edit::Toggle(false))]
     );
 }
@@ -104,11 +104,11 @@ fn enter_on_a_focused_toggle_sends_the_flipped_state() {
 #[test]
 fn each_option_of_a_choice_is_a_tab_stop_that_space_picks() {
     assert_eq!(
-        after_tabs(&open_area(), 5, Key::Space),
+        after_tabs(&open_area(), 6, Key::Space),
         vec![edit("general", "size", Edit::Choose(0))]
     );
     assert_eq!(
-        after_tabs(&open_area(), 7, Key::Space),
+        after_tabs(&open_area(), 8, Key::Space),
         vec![edit("general", "size", Edit::Choose(2))]
     );
 }
@@ -116,7 +116,7 @@ fn each_option_of_a_choice_is_a_tab_stop_that_space_picks() {
 #[test]
 fn a_row_button_after_the_number_field_sends_its_action() {
     assert_eq!(
-        after_tabs(&open_area(), 9, Key::Enter),
+        after_tabs(&open_area(), 10, Key::Enter),
         vec![edit("general", "about", Edit::Action("reset"))],
         "the Tab after the number field is not the row's button"
     );
@@ -132,8 +132,8 @@ fn a_line_of_text_is_sent_with_enter_and_put_back_if_refused() {
         }]),
     });
     let _ = area.update(SettingsMsg::Toggle);
-    // Close, the page, then the field.
-    let submit = after_tabs(&area, 3, Key::Enter);
+    // Close, the search, the page, then the field.
+    let submit = after_tabs(&area, 4, Key::Enter);
     let page = "general";
     let row = "zone";
     assert_eq!(submit, vec![Message::Settings(SettingsMsg::Submit { page, row })]);
@@ -156,9 +156,41 @@ fn picking_another_page_shows_its_rows() {
     let _ = area.update(SettingsMsg::Page("network"));
 
     assert_eq!(
-        after_tabs(&area, 4, Key::Enter),
+        after_tabs(&area, 5, Key::Enter),
         vec![edit("network", "proxy", Edit::Toggle(true))]
     );
+}
+
+#[test]
+fn a_search_shows_the_rows_it_finds_from_every_page() {
+    let mut area = open_area();
+    let shows = |area: &SettingsArea, words: &str| {
+        iced_test::simulator(area.view()).find(words).is_ok()
+    };
+    assert!(shows(&area, "Port") && !shows(&area, "Use a proxy"));
+
+    let _ = area.update(SettingsMsg::Search("proxy".to_owned()));
+    assert!(shows(&area, "Use a proxy") && !shows(&area, "Port"));
+    // Close, the search, both pages, then the row found, which works as on its page.
+    assert_eq!(
+        after_tabs(&area, 5, Key::Enter),
+        vec![edit("network", "proxy", Edit::Toggle(true))]
+    );
+
+    let _ = area.update(SettingsMsg::Search("nonsense".to_owned()));
+    assert!(shows(&area, NOTHING_FOUND));
+
+    let _ = area.update(SettingsMsg::Page("general"));
+    assert!(shows(&area, "Port"), "picking a page did not end the search");
+}
+
+#[test]
+fn a_search_is_gone_when_the_screen_opens_again() {
+    let mut area = open_area();
+    let _ = area.update(SettingsMsg::Search("proxy".to_owned()));
+    let _ = area.update(SettingsMsg::Toggle);
+    let _ = area.update(SettingsMsg::Toggle);
+    assert!(iced_test::simulator(area.view()).find("Port").is_ok());
 }
 
 #[test]

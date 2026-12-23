@@ -363,6 +363,8 @@ pub enum Message {
     Switcher(SwitcherMsg),
     /// A key that can be the push-to-talk key went down or up.
     TalkKey(TalkKeyMsg),
+    /// Wait for a person to come online and be told, or stop waiting.
+    TellWhenOnline { user: UserId, on: bool },
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
     Tick(Instant),
     /// Something in the timeline.
@@ -764,6 +766,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Suggestion(key) => self.suggestion(key),
             Message::Switcher(message) => self.switcher(message),
             Message::TalkKey(message) => self.talk_key(message),
+            Message::TellWhenOnline { user, on } => self.tell_when_online(user, on),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
