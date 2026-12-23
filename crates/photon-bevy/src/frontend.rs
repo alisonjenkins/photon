@@ -381,6 +381,7 @@ impl Frontend for BevyFrontend {
             | UserAction::DeclineCall
             | UserAction::RaiseHand
             | UserAction::ReactInCall
+            | UserAction::PlayCallSound
             | UserAction::PushToTalk
             | UserAction::PinMessage
             | UserAction::ToggleRoomInfo

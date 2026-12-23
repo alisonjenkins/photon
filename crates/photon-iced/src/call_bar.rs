@@ -10,6 +10,7 @@ use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
+use photon_api::sounds::BoardSound;
 use photon_api::voice::{InputProfile, VoiceVm};
 
 use crate::device_picker::DevicePickerMsg;
@@ -47,6 +48,8 @@ pub enum CallBarMsg {
     RaiseHand(bool),
     /// Show this emoji on this user's tile for everyone.
     React(CallEmoji),
+    /// Play this sound into the call.
+    PlaySound(BoardSound),
     /// Open `BarMenu`, or close it when it is the one open.
     Menu(BarMenu),
     /// Close the open menu: a click outside it, or on the ▾ that opened it.
@@ -62,6 +65,8 @@ pub enum BarMenu {
     Microphone,
     /// The emoji to react with.
     Reactions,
+    /// The sounds to play into the call.
+    Soundboard,
 }
 
 /// The ▾ beside the microphone, which opens its profiles.
@@ -354,6 +359,10 @@ pub fn view<'a>(
     controls = controls
         .push(crate::call_reactions::hand(reactions))
         .push(crate::call_reactions::react(menu == Some(BarMenu::Reactions)))
+        .push(crate::soundboard::board(
+            menu == Some(BarMenu::Soundboard),
+            call.mute.microphone_muted,
+        ))
         .push(icon_button(
             Icon::Sliders,
             "Devices",
@@ -413,8 +422,8 @@ fn open_card<'a>(
     match (open == Some(which), which) {
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
-        // Opens from its own control; see `call_reactions::react`.
-        (_, BarMenu::Reactions) | (false, _) => None,
+        // Each opens from its own control; see `call_reactions::react` and `soundboard::board`.
+        (_, BarMenu::Reactions | BarMenu::Soundboard) | (false, _) => None,
     }
 }
 

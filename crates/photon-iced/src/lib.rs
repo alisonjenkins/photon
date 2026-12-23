@@ -73,6 +73,7 @@ pub mod shortcuts;
 pub mod sign_out;
 pub mod side;
 pub mod sign_in;
+mod soundboard;
 pub mod source;
 pub mod stage;
 pub mod suggestions;

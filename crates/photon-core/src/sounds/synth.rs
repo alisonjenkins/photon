@@ -49,7 +49,7 @@ pub const fn length(sound: Sound) -> f32 {
         Sound::CallDropped => 0.8,
         Sound::Mention => 0.6,
         Sound::Ring => 1.6,
-        Sound::Board(BoardSound::RightAnswer) => 0.8,
+        Sound::Board(BoardSound::RightAnswer) => 0.9,
         Sound::Board(BoardSound::Buzzer | BoardSound::AirHorn) => 1.0,
         Sound::Board(BoardSound::TaDa) => 1.2,
         Sound::Board(BoardSound::SadTrombone) => 2.0,
