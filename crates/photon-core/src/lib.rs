@@ -15,6 +15,7 @@ pub mod camera_backgrounds;
 pub mod camera_effect;
 pub mod camera_upstream;
 pub mod client_port;
+mod commands;
 pub mod device_check;
 pub mod download_name;
 mod drafts;
@@ -27,6 +28,7 @@ pub mod export_file;
 pub mod file_uri;
 pub mod formatted;
 mod forward;
+mod ignore;
 mod join;
 mod keep_awake;
 pub mod keymap;
@@ -49,6 +51,7 @@ pub mod paths;
 mod people;
 mod pins;
 pub mod picture;
+pub mod polls;
 mod presence;
 pub mod present;
 mod reactors;
@@ -67,6 +70,7 @@ pub mod room_panel;
 mod room_search;
 pub mod room_step;
 pub mod room_switcher;
+mod call_reactions;
 pub mod ringing;
 mod rooms;
 pub mod runtime;
@@ -149,6 +153,7 @@ pub struct Core<P> {
     timeline: Arc<timeline::TimelineShared>,
     thread: Arc<thread::ThreadShared>,
     media: media::MediaShared,
+    call_reactions: Arc<call_reactions::CallReactionsShared>,
     ringing: Arc<ringing::RingingShared>,
     rooms: Arc<RoomsShared>,
     sync: Arc<sync::SyncShared>,
@@ -175,6 +180,7 @@ pub struct Core<P> {
     explore: Arc<explore::ExploreShared>,
     export: Arc<export::ExportShared>,
     forward: Arc<forward::ForwardShared>,
+    ignore: Arc<ignore::IgnoreShared>,
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
@@ -254,6 +260,7 @@ impl<P> Core<P> {
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
             media: media::MediaShared::default(),
+            call_reactions: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
                 Arc::clone(&events),
                 Arc::clone(&rooms),
@@ -281,6 +288,7 @@ impl<P> Core<P> {
             explore: Arc::new(explore::ExploreShared::new()),
             export: Arc::new(export::ExportShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
+            ignore: Arc::new(ignore::IgnoreShared::new()),
             join: Arc::new(join::JoinShared::new()),
             keymap,
             keys: Arc::new(keys::KeysShared::new()),
@@ -363,6 +371,7 @@ impl<P> Core<P> {
     pub fn with_clock(self, clock: Arc<dyn runtime::KeyClock + Send + Sync>) -> Self {
         self.sync.use_clock(Arc::clone(&clock));
         self.ringing.use_clock(Arc::clone(&clock));
+        self.call_reactions.use_clock(Arc::clone(&clock));
         self.events.use_clock(clock);
         self
     }

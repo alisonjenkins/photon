@@ -18,6 +18,8 @@ use iced::widget::text_input;
 use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::search::HitRow;
+use photon_api::search::MENTIONS_ME;
+use photon_api::search::REACTIONS_TO_ME;
 use photon_api::search::SearchScope;
 use photon_api::search::SearchVm;
 use photon_api::search::Suggestion;
@@ -39,6 +41,10 @@ pub const MORE: &str = "Search older messages";
 pub const CLOSE: &str = "Close search";
 /// The button at the top of the room list that lists what mentions the user.
 pub const MENTIONS: &str = "Mentions";
+/// The button over the user's mentions that lists them.
+pub const TO_ME: &str = "Mentions of you";
+/// The button beside it that lists the reactions to the user's messages.
+pub const REACTIONS: &str = "Reactions to you";
 
 /// Something on the search page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +105,9 @@ impl SearchArea {
             .on_submit(send(SearchMsg::Submit))
             .style(look::field);
         let mut head = column![field].spacing(6);
+        if let Some(kinds) = about_me(&search.text) {
+            head = head.push(kinds);
+        }
         if let Some(room) = &search.room_name {
             head = head.push(scopes(search.scope, room));
         }
@@ -141,6 +150,29 @@ fn quiet(line: &str) -> Element<'_, Message> {
         .size(look::size::SMALL)
         .color(look::TEXT_2)
         .boxed()
+}
+
+/// The buttons that go between what is about the user, while one of those is what is searched
+/// for.
+fn about_me<'a>(searched: &str) -> Option<Element<'a, Message>> {
+    let button = |label: &'static str, words: &'static str| {
+        focusable_button(
+            text(label).size(look::size::SMALL),
+            send(SearchMsg::Suggested(words.to_owned())),
+        )
+        .padding([3, 8])
+        .style(look::row(searched.trim() == words.trim()))
+        .boxed()
+    };
+    let kinds = [(TO_ME, MENTIONS_ME), (REACTIONS, REACTIONS_TO_ME)];
+    let shown = kinds
+        .iter()
+        .any(|(_, words)| searched.trim() == words.trim());
+    shown.then(|| {
+        row(kinds.map(|(label, words)| button(label, words)))
+            .spacing(4)
+            .boxed()
+    })
 }
 
 /// The buttons that choose where to search.
@@ -213,7 +245,7 @@ fn hit_view<'a>(hit: &'a HitRow, search: &SearchVm) -> Element<'a, Message> {
     });
     let words: Vec<iced::widget::text::Span<'a, ()>> = words.collect();
     let mut lines = column![
-        text(hit.sender.as_ref()).size(look::size::BODY),
+        text(hit.who()).size(look::size::BODY),
         text(hit.sent.as_ref())
             .size(look::size::SMALL)
             .color(look::TEXT_2),
@@ -253,6 +285,7 @@ mod tests {
             room_name: Arc::from("Food"),
             sender: Arc::from("Dan"),
             sent: Arc::from("Sunday 15 March 2026 12:00"),
+            reaction: None,
             in_thread,
             text: Arc::from([
                 HitText {
@@ -334,6 +367,27 @@ mod tests {
             click(&area, "from:"),
             [send(SearchMsg::Suggested("lunch from:".to_owned()))]
         );
+    }
+
+    #[test]
+    fn mentions_and_reactions_are_a_click_apart() {
+        let mentions = SearchVm {
+            text: Arc::from(MENTIONS_ME),
+            ..vm(Vec::new())
+        };
+        assert_eq!(
+            click(&area(&mentions), REACTIONS),
+            [send(SearchMsg::Suggested(REACTIONS_TO_ME.to_owned()))]
+        );
+        let reactions = SearchVm {
+            text: Arc::from(REACTIONS_TO_ME),
+            ..vm(Vec::new())
+        };
+        assert_eq!(
+            click(&area(&reactions), TO_ME),
+            [send(SearchMsg::Suggested(MENTIONS_ME.to_owned()))]
+        );
+        assert!(!shows(&area(&vm(Vec::new())), REACTIONS));
     }
 
     #[test]

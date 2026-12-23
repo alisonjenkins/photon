@@ -4,11 +4,12 @@ use iced::Element;
 use iced::Widget as _;
 use iced::widget::{Column, column, container, popover, row, text, tooltip};
 use iced::{Center, Fill};
+use photon_api::call_reactions::{CallEmoji, CallReactionsVm};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
-use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, SharedVideo};
+use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
 use photon_api::voice::{InputProfile, VoiceVm};
 
 use crate::device_picker::DevicePickerMsg;
@@ -42,6 +43,10 @@ pub enum CallBarMsg {
     PushToTalk(bool),
     /// Pick what goes behind the person on camera (spec 020).
     Background(BackgroundPick),
+    /// Raise this user's hand, or lower it.
+    RaiseHand(bool),
+    /// Show this emoji on this user's tile for everyone.
+    React(CallEmoji),
     /// Open `BarMenu`, or close it when it is the one open.
     Menu(BarMenu),
     /// Close the open menu: a click outside it, or on the ▾ that opened it.
@@ -55,6 +60,8 @@ pub enum BarMenu {
     Background,
     /// The microphone's input profiles.
     Microphone,
+    /// The emoji to react with.
+    Reactions,
 }
 
 /// The ▾ beside the microphone, which opens its profiles.
@@ -291,6 +298,7 @@ pub fn view<'a>(
     open: Option<&RoomRow>,
     voice: Option<&VoiceVm>,
     camera: Option<&CameraEffectVm>,
+    reactions: &CallReactionsVm,
     menu: Option<BarMenu>,
 ) -> Element<'a, Message> {
     let mut bar = Column::<Element<'a, Message>>::new().spacing(6);
@@ -342,31 +350,10 @@ pub fn view<'a>(
             _ => button,
         });
     }
-    if let Some(share) = &call.local_share {
-        if share.audio_can_change {
-            controls = controls.push(control(
-                Icon::Volume,
-                "Share audio",
-                CallBarMsg::NextShareAudio,
-                Style::Quiet,
-            ));
-        }
-        controls = controls.push(control(
-            Icon::MonitorUp,
-            if share.follow_active_tab {
-                "Stop following tab"
-            } else {
-                "Follow active tab"
-            },
-            CallBarMsg::ToggleFollowTab,
-            if share.follow_active_tab {
-                Style::On
-            } else {
-                Style::Quiet
-            },
-        ));
-    }
+    controls = controls.extend(call.local_share.iter().flat_map(share_controls));
     controls = controls
+        .push(crate::call_reactions::hand(reactions))
+        .push(crate::call_reactions::react(menu == Some(BarMenu::Reactions)))
         .push(icon_button(
             Icon::Sliders,
             "Devices",
@@ -374,11 +361,19 @@ pub fn view<'a>(
             look::secondary,
         ))
         .push(control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End));
-    // The controls float as one card, centred at the foot of the stage.
+    if let Some(failure) = reactions.failure {
+        bar = bar.push(
+            text(failure.to_string())
+                .size(look::size::SMALL)
+                .color(look::DANGER)
+                .boxed(),
+        );
+    }
+    // The controls float as one card, centred at the foot of the stage. Where the stage is too
+    // narrow for them they go on in a second line, so that none, Leave above all, is cut off.
     bar.push(
         container(
-            container(controls)
-                .height(BAR_HEIGHT)
+            container(controls.wrap().vertical_spacing(6))
                 .padding(BAR_PADDING)
                 .align_y(Center)
                 .style(look::raised),
@@ -387,6 +382,25 @@ pub fn view<'a>(
         .boxed(),
     )
     .boxed()
+}
+
+/// The controls of a live share: its audio, when there is a choice, and following the tab.
+fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
+    let audio = share.audio_can_change.then(|| {
+        control(
+            Icon::Volume,
+            "Share audio",
+            CallBarMsg::NextShareAudio,
+            Style::Quiet,
+        )
+    });
+    let (words, style) = if share.follow_active_tab {
+        ("Stop following tab", Style::On)
+    } else {
+        ("Follow active tab", Style::Quiet)
+    };
+    let follow = control(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
+    audio.into_iter().chain([follow]).collect()
 }
 
 /// The card of the `which` menu while it is the `open` one.
@@ -399,7 +413,8 @@ fn open_card<'a>(
     match (open == Some(which), which) {
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
-        (false, _) => None,
+        // Opens from its own control; see `call_reactions::react`.
+        (_, BarMenu::Reactions) | (false, _) => None,
     }
 }
 
@@ -503,17 +518,16 @@ fn with_menu<'a>(
 
 /// How wide each control is, so the bar reads as one even row.
 const CONTROL_WIDTH: f32 = 84.0;
-/// The bar's card: its controls' height and its padding, so it keeps one height.
-const BAR_HEIGHT: f32 = 76.0;
-const BAR_PADDING: [f32; 2] = [6.0, 8.0];
+/// The bar's card around its controls.
+const BAR_PADDING: [f32; 2] = [8.0, 8.0];
 /// The room between an open menu and its ▾.
-const MENU_GAP: f32 = 6.0;
+pub(crate) const MENU_GAP: f32 = 6.0;
 /// An icon's size in the bar.
 const ICON_SIZE: f32 = 22.0;
 
 /// How a control in the bar is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Style {
+pub(crate) enum Style {
     /// On, and nothing to warn of: a faint frost.
     Quiet,
     /// Something going out, such as a live share: the accent, faint.
@@ -525,7 +539,7 @@ enum Style {
 }
 
 /// A control: its icon over a caption of `label`, which is also what it does.
-fn control(icon: Icon, label: &str, message: CallBarMsg, style: Style) -> Element<'_, Message> {
+pub(crate) fn control(icon: Icon, label: &str, message: CallBarMsg, style: Style) -> Element<'_, Message> {
     icon_button(
         icon,
         label,
@@ -583,7 +597,7 @@ fn off(theme: &iced::Theme, status: iced::widget::button::Status) -> iced::widge
 mod tests {
     use std::sync::Arc;
 
-    use photon_api::share::{ShareVm, SharedAudio};
+    use photon_api::share::SharedAudio;
 
     use super::*;
 
