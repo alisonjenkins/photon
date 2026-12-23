@@ -18,6 +18,7 @@ use std::time::Duration;
 use iced::Task;
 use photon_api::RoomId;
 use photon_client::Reactor;
+use photon_client::Reader;
 use photon_client::fake::FakeClient;
 use photon_client::{
     AccountDevice, Decryption, DeviceTrust, EventItem, EventRef, ItemBody, ItemContent, Membership,
@@ -141,6 +142,7 @@ fn message(index: u64, from: &str, body: &str) -> TimelineItem {
             edited: false,
             highlighted: false,
             formatted: None,
+            readers: Vec::new(),
             mentions: Vec::new(),
         })),
     }
@@ -184,6 +186,14 @@ fn reactions() -> Vec<Reaction> {
             .collect(),
     })
     .collect()
+}
+
+fn reader(name: &str) -> Reader {
+    Reader {
+        user_id: format!("@{}:example.org", name.to_lowercase()),
+        display_name: Some(name.to_owned()),
+        avatar: None,
+    }
 }
 
 fn quote_of(index: u64) -> ReplyQuote {
@@ -254,6 +264,9 @@ fn conversation() -> Vec<TimelineItem> {
                 event.reactions = reactions();
             }
             event.edited = index == EDITED;
+            if index == REPLY {
+                event.readers = ["Ada", "Linus"].map(reader).to_vec();
+            }
         }
         item
     });

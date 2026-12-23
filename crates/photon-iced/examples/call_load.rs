@@ -266,6 +266,7 @@ mod linux {
                 edited: false,
                 highlighted: false,
                 formatted: None,
+                readers: Vec::new(),
                 mentions: Vec::new(),
             })),
         }

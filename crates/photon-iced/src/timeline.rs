@@ -37,6 +37,7 @@ use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill, typing_line,
 };
+use photon_api::readers::ReadersRow;
 use photon_api::{EventId, RoomId, UnsentId, UserId};
 
 use crate::encryption::Words;
@@ -56,6 +57,7 @@ use crate::near_rows::Row;
 use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::readers;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
 use crate::shell::Message;
@@ -657,7 +659,8 @@ impl TimelineArea {
                     .avatar
                     .as_ref()
                     .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
-                picture.into_iter().chain(avatar)
+                let readers = row.readers.iter().flat_map(readers::wanted);
+                picture.into_iter().chain(avatar).chain(readers)
             })
             // A sender's picture is wanted once, however many of their messages show.
             .filter(|wanted| seen.insert(wanted.clone()))
@@ -873,6 +876,7 @@ impl TimelineArea {
             day_line: None,
             face: None,
             head: None,
+            readers: None,
         };
         message.draw(&mut parts);
         let id = &message.id;
@@ -883,6 +887,7 @@ impl TimelineArea {
             face,
             head,
             bar,
+            readers,
             ..
         } = parts;
         let mut words = Column::<Element<'_, Message>>::new()
@@ -897,6 +902,7 @@ impl TimelineArea {
                 .align_y(iced::Alignment::Center)
                 .height(BAR_HEIGHT)
                 .push(iced::widget::Space::new().width(iced::Length::Fill).boxed())
+                .extend(readers)
                 .extend(bar);
             words = words.push(head.boxed());
         }
@@ -1370,6 +1376,8 @@ struct RowLines<'a> {
     /// The row's picture or file, once drawn, kept only while the bar shows; Save and Open
     /// act on it.
     file: Option<(MediaKey, Arc<str>)>,
+    /// Who has read up to the message, at the name line's end.
+    readers: Option<Element<'a, Message>>,
     /// The sender's picture, which the header draws.
     avatar: Option<MediaKey>,
     look: Look<'a>,
@@ -1438,6 +1446,10 @@ impl RowParts for RowLines<'_> {
         if let Some(head) = &mut self.head {
             head.push(trust::mark(issue));
         }
+    }
+
+    fn readers(&mut self, readers: &ReadersRow) {
+        self.readers = Some(readers::faces(readers, self.look.pictures));
     }
 
     fn quote(&mut self, quote: &str, quoted: Option<&EventId>) {
@@ -1828,6 +1840,7 @@ pub(crate) mod tests {
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 

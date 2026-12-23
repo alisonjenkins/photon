@@ -10,6 +10,7 @@
 )]
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -193,6 +194,8 @@ struct State {
     sync_restarts: u32,
     /// Read receipts sent, by room id.
     receipts: HashMap<String, u32>,
+    /// The rooms whose last read receipt was private.
+    read_in_private: HashSet<String>,
     failures: HashMap<Operation, Failure>,
     next_local: u64,
     /// Why the next own message is queued but not sent.
@@ -314,6 +317,7 @@ impl FakeClient {
                 status_change: None,
                 sync_restarts: 0,
                 receipts: HashMap::new(),
+                read_in_private: HashSet::new(),
                 failures: HashMap::new(),
                 next_local: 0,
                 next_unsent: None,
@@ -1301,7 +1305,7 @@ impl FakeClient {
     /// # Errors
     /// [`FakeError::UnknownRoom`] for a room that was not added.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
-    pub async fn mark_read(&self, room_id: &str) -> Result<(), FakeError> {
+    pub async fn mark_read(&self, room_id: &str, private: bool) -> Result<(), FakeError> {
         let mut state = self.state();
         Self::check(&mut state, Operation::MarkRead)?;
         Self::signed_in(&state, Operation::MarkRead)?;
@@ -1314,6 +1318,11 @@ impl FakeClient {
             })?;
         room.unread = UnreadCounts::default();
         room.marks.unread = false;
+        if private {
+            state.read_in_private.insert(room_id.to_owned());
+        } else {
+            state.read_in_private.remove(room_id);
+        }
         let sent = state.receipts.entry(room_id.to_owned()).or_default();
         *sent = sent.saturating_add(1);
         Ok(())
@@ -1356,6 +1365,12 @@ impl FakeClient {
         change(&mut room.marks);
         drop(state);
         Ok(())
+    }
+
+    /// Whether the last receipt [`Self::mark_read`] sent was private.
+    #[must_use]
+    pub fn last_receipt_was_private(&self, room_id: &str) -> bool {
+        self.state().read_in_private.contains(room_id)
     }
 
     /// How many read receipts [`Self::mark_read`] has sent for `room_id`.
@@ -1672,6 +1687,7 @@ impl FakeClient {
                 edited: false,
                 highlighted: false,
                 formatted: None,
+                readers: Vec::new(),
                 mentions: Vec::new(),
             })),
         };

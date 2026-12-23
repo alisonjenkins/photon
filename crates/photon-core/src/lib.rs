@@ -48,6 +48,7 @@ pub mod picture;
 mod presence;
 pub mod present;
 mod reactors;
+mod readers;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
@@ -113,6 +114,7 @@ use vault::VaultShared;
 fn register_core_pages(settings: &SettingsService) {
     settings.register::<settings::sections::appearance::AppearancePrefs>();
     settings.register::<settings::sections::notifications::NotificationPrefs>();
+    settings.register::<settings::sections::privacy::PrivacyPrefs>();
     settings.register::<settings::sections::sounds::SoundPrefs>();
     settings.register::<settings::sections::time::TimePrefs>();
     settings.show(telemetry_page::page(None));

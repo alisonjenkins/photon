@@ -48,6 +48,7 @@ pub mod people;
 pub mod platform;
 pub mod profile;
 pub mod push_to_talk;
+pub mod readers;
 pub mod rail;
 pub mod ringing;
 pub mod room_info;

@@ -88,9 +88,10 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
     }
 
     fn mark_room_read(&self, _: &Session<SignedIn>) -> Option<BoxFuture<()>> {
+        let private = !self.read_receipts_shown();
         self.mark_room(
             "Marking the room read",
-            RoomsPort::mark_room_read,
+            |port, room| port.mark_room_read(room, private),
             |marks| marks.unread = false,
         )
     }
