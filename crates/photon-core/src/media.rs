@@ -81,6 +81,17 @@ impl Default for MediaShared {
     }
 }
 
+impl MediaShared {
+    /// The folder files are saved to, when there is one.
+    pub(crate) fn downloads(&self) -> Option<PathBuf> {
+        self.files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .dir
+            .clone()
+    }
+}
+
 /// How one picture size is fetched and decoded.
 struct Limits {
     fetch: MediaSize,
@@ -129,7 +140,7 @@ static OFF_THREAD: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(OF
         reason = "the page has no threads to move work to"
     )
 )]
-async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(crate) async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         if tokio::runtime::Handle::try_current().is_ok() {
@@ -253,14 +264,7 @@ impl<P: MessagesPort> MediaApi for Core<P> {
         key: &MediaKey,
         name: &str,
     ) -> Result<BoxFuture<Result<SavedFile, MediaFailed>>, MediaFailed> {
-        let dir = self
-            .media
-            .files
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .dir
-            .clone()
-            .ok_or(MediaFailed::NoDownloads)?;
+        let dir = self.media.downloads().ok_or(MediaFailed::NoDownloads)?;
         let name: Arc<str> = safe_name(name).into();
         let fetch = self.port.fetch_media(self.media_of(key), MediaSize::Full);
         let work = async move {
