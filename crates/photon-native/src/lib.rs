@@ -38,6 +38,7 @@ pub mod otlp;
 pub mod obs;
 #[cfg(target_os = "linux")]
 pub mod real;
+pub mod running;
 #[cfg(target_os = "linux")]
 pub mod screen;
 #[cfg(target_os = "linux")]
