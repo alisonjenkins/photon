@@ -11,7 +11,7 @@
 use std::collections::HashSet;
 
 use photon_api::RoomId;
-use photon_api::navigation::RoomFilter;
+use photon_api::navigation::{RoomFilter, RoomSort};
 pub use photon_api::navigation::{RailEntry, RailUnread};
 use photon_api::room_menu::RoomTag;
 use photon_api::rooms::{Membership, RoomKind, RoomRow};
@@ -129,6 +129,22 @@ pub fn filtered_rooms<'a>(
     };
     rows.retain(|room| kept == Some(&room.id) || lets_through(filter, room));
     rows
+}
+
+/// Put `rows`, which are in room-list order, in the order of `sort`.
+pub fn in_order(rows: &mut [&RoomRow], sort: RoomSort) {
+    match sort {
+        RoomSort::Newest => {}
+        RoomSort::Name => rows.sort_by_cached_key(|row| {
+            let kept = match row.tag {
+                _ if row.membership == Membership::Invited => 0,
+                RoomTag::Favourite => 1,
+                RoomTag::None => 2,
+                RoomTag::LowPriority => 3,
+            };
+            (kept, row.name.to_lowercase())
+        }),
+    }
 }
 
 fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {

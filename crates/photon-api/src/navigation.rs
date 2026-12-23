@@ -46,6 +46,30 @@ pub struct RailItem {
     pub unread: RailUnread,
 }
 
+/// How the room list is ordered. Favourites come first and low priority rooms last either way.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum RoomSort {
+    /// The room with the newest message first.
+    #[default]
+    Newest,
+    /// By name, whatever its case, after the invites.
+    Name,
+}
+
+impl RoomSort {
+    /// The orders in the order a picker lists them.
+    pub const ALL: [Self; 2] = [Self::Newest, Self::Name];
+
+    /// What a picker calls it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Newest => "Newest",
+            Self::Name => "A to Z",
+        }
+    }
+}
+
 /// Which rooms the list shows of those its rail entry holds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum RoomFilter {
@@ -94,7 +118,9 @@ pub struct NavVm {
     pub title: Arc<str>,
     /// Which of its rooms the list shows.
     pub filter: RoomFilter,
-    /// The rooms the list shows under `shown` and `filter`, in list order. Spaces are never
+    /// How it orders them.
+    pub sort: RoomSort,
+    /// The rooms the list shows under `shown` and `filter`, in the order of `sort`. Spaces are never
     /// listed. A filter on Home looks through every chat, those in a space and People too. The
     /// open room stays when reading it takes it out of the filter, until another is opened.
     pub visible: Arc<[RoomId]>,
@@ -113,6 +139,7 @@ impl Default for NavVm {
             shown: RailEntry::Home,
             title: Arc::from(""),
             filter: RoomFilter::All,
+            sort: RoomSort::Newest,
             visible: Arc::from([]),
             unread: false,
             empty: Some(MessageId::LoadingRooms),
@@ -173,6 +200,9 @@ pub trait NavigationApi: Sized {
     /// Show only the rooms `filter` lets through, under whichever entry is shown. Kept between
     /// launches.
     fn filter_rooms(&self, filter: RoomFilter);
+
+    /// Order the list by `sort`. Kept between launches.
+    fn sort_rooms(&self, sort: RoomSort);
 
     /// Show the entry below the shown one (`down`), or above it. Stops at either end.
     fn move_rail(&self, down: bool);

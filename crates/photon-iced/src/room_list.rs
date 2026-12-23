@@ -227,12 +227,7 @@ impl RoomListArea {
         .padding([6, 8]);
         let heading = row![
             heading,
-            room_filter::view(
-                self.nav.filter,
-                self.picking_filter,
-                self.nav.unread,
-                &self.marking,
-            )
+            room_filter::view(&self.nav, self.picking_filter, &self.marking)
         ]
         .align_y(Center);
         let mut list = column![heading.boxed()].spacing(2).width(iced::Fill);

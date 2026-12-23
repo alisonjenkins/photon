@@ -5,7 +5,7 @@
 mod support;
 
 use iced_test::simulator;
-use photon_api::navigation::RoomFilter;
+use photon_api::navigation::{NavigationApi, RoomFilter, RoomSort};
 use photon_client::{RoomKind, RoomSummary, UnreadCounts};
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
@@ -104,4 +104,19 @@ fn a_refused_mark_says_so_in_the_menu() {
     click(&mut shell, MARK_ALL_READ);
     assert!(shows(&shell, "Marking the room read failed. The log has details."));
     assert!(shows(&shell, MARK_ALL_READ), "it cannot be tried again");
+}
+
+#[test]
+fn the_menu_sorts_the_list_by_name_and_back() {
+    let mut shell = listed();
+    let order = |shell: &Shell<FakeCore>| shell.core().navigation().snapshot().visible.clone();
+    let newest = order(&shell);
+    send(&mut shell, Message::RoomFilter(FilterMsg::Open));
+    click(&mut shell, RoomSort::Name.label());
+    let names: Vec<String> = order(&shell).iter().map(ToString::to_string).collect();
+    assert_eq!(names, ["!busy:example.org", "!quiet:example.org"]);
+    assert!(!shows(&shell, "Favourites"), "the menu stayed open");
+    send(&mut shell, Message::RoomFilter(FilterMsg::Open));
+    click(&mut shell, RoomSort::Newest.label());
+    assert_eq!(order(&shell), newest);
 }

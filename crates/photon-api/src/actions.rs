@@ -67,6 +67,8 @@ user_actions! {
     PickSpace,
     /// Show only the unread rooms of the list, or the people, favourites or mentions.
     FilterRooms,
+    /// Order the room list by newest message or by name.
+    SortRooms,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.

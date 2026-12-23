@@ -317,7 +317,9 @@ impl<P> Core<P> {
     pub fn with_settings(self, settings: SettingsService) -> Self {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
-        self.rooms.filter(room_filter::kept_in(&settings));
+        let (filter, sort) = room_filter::kept_in(&settings);
+        self.rooms.filter(filter);
+        self.rooms.sort(sort);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));

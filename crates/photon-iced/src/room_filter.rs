@@ -1,4 +1,4 @@
-//! The room list's filter: a button at the end of the list's heading, and the menu it opens.
+//! The room list's filter and order: a button at the end of the list's heading, and the menu it opens.
 
 use iced::Center;
 use iced::Element;
@@ -10,9 +10,12 @@ use iced::widget::popover;
 use iced::widget::popover::Position;
 use iced::widget::row;
 use iced::widget::rule;
+use iced::widget::scrollable;
 use iced::widget::text;
 use photon_api::mark_all_read::MarkAllReadVm;
+use photon_api::navigation::NavVm;
 use photon_api::navigation::RoomFilter;
+use photon_api::navigation::RoomSort;
 
 use crate::focusable_button::focusable_button;
 use crate::icons;
@@ -26,6 +29,7 @@ pub enum FilterMsg {
     Open,
     Close,
     Pick(RoomFilter),
+    Sort(RoomSort),
     /// Mark every room listed read.
     MarkAllRead,
     /// The run that marks them ended.
@@ -41,13 +45,9 @@ pub const MARKING: &str = "Marking as read…";
 pub const BUTTON: &str = "room-filter";
 
 /// The button, which says the filter while there is one, and under it the menu while `open`.
-/// `unread` says whether a listed room can be marked read, and `marking` how marking them goes.
-pub fn view<'a>(
-    filter: RoomFilter,
-    open: bool,
-    unread: bool,
-    marking: &MarkAllReadVm,
-) -> Element<'a, Message> {
+/// `marking` says how marking the listed rooms read goes.
+pub fn view<'a>(nav: &NavVm, open: bool, marking: &MarkAllReadVm) -> Element<'a, Message> {
+    let filter = nav.filter;
     let filters = filter != RoomFilter::All;
     let colour = if filters { look::ACCENT } else { look::TEXT_3 };
     let mut label = row![icons::icon(Icon::Sliders, 14.0, colour)]
@@ -72,32 +72,44 @@ pub fn view<'a>(
         .id(BUTTON)
         .padding([4, 8])
         .style(look::ghost);
-    popover(button, open.then(|| menu(filter, unread, marking)))
+    popover(button, open.then(|| menu(nav, marking)))
         .position(Position::Bottom)
         .gap(2)
         .on_close(Message::RoomFilter(FilterMsg::Close))
         .boxed()
 }
 
-fn menu<'a>(shown: RoomFilter, unread: bool, marking: &MarkAllReadVm) -> Element<'a, Message> {
-    let lines = RoomFilter::ALL.into_iter().map(|filter| {
-        focusable_button(
-            text(filter.label()).size(look::size::SMALL),
-            Message::RoomFilter(FilterMsg::Pick(filter)),
-        )
-        .width(Fill)
-        .padding([5, 10])
-        .style(if filter == shown {
-            look::selected_row
-        } else {
-            look::plain_row
-        })
-        .boxed()
+/// One line to pick, lit when it is the one `picked`.
+fn choice(label: &str, picked: bool, pick: FilterMsg) -> Element<'_, Message> {
+    focusable_button(
+        text(label).size(look::size::SMALL),
+        Message::RoomFilter(pick),
+    )
+    .width(Fill)
+    .padding([5, 10])
+    .style(if picked {
+        look::selected_row
+    } else {
+        look::plain_row
+    })
+    .boxed()
+}
+
+fn menu<'a>(nav: &NavVm, marking: &MarkAllReadVm) -> Element<'a, Message> {
+    let filters = RoomFilter::ALL.into_iter().map(|filter| {
+        choice(filter.label(), filter == nav.filter, FilterMsg::Pick(filter))
     });
-    let mut lines = column(lines).spacing(2);
+    let orders = RoomSort::ALL
+        .into_iter()
+        .map(|sort| choice(sort.label(), sort == nav.sort, FilterMsg::Sort(sort)));
+    let mut lines = column(filters)
+        .push(rule::horizontal(1).boxed())
+        // Side by side, as the menu is no taller than the list it opens over.
+        .push(row(orders).spacing(2).boxed())
+        .spacing(2);
     if marking.busy {
         lines = lines.push(note(MARKING.to_owned(), look::TEXT_3));
-    } else if unread {
+    } else if nav.unread {
         let mark = focusable_button(
             text(MARK_ALL_READ).size(look::size::SMALL),
             Message::RoomFilter(FilterMsg::MarkAllRead),
@@ -110,7 +122,7 @@ fn menu<'a>(shown: RoomFilter, unread: bool, marking: &MarkAllReadVm) -> Element
     if let Some(failure) = &marking.failure {
         lines = lines.push(note(failure.to_string(), look::DANGER));
     }
-    container(lines)
+    container(scrollable(lines))
         .width(170)
         .padding(4)
         .style(look::raised)
