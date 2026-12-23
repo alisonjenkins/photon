@@ -132,7 +132,7 @@ fn rows_tell_the_time_and_day_where_the_reader_is() {
         ("23:30".to_owned(), Some("Wednesday 1 July 2026".to_owned()))
     );
     // The rows kept from the last update follow the reader to another zone.
-    cache.set_clock(Clock::new(TimeZone::get("Europe/London").unwrap(), false));
+    cache.set_clock(Clock::new(TimeZone::get("Europe/London").expect("a known zone"), false));
     assert_eq!(
         shown(&mut cache),
         ("00:30".to_owned(), Some("Thursday 2 July 2026".to_owned()))

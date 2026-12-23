@@ -251,17 +251,18 @@ impl SettingsArea {
 
     /// The field of row `id`, showing `value` until something is typed, sent with Enter.
     fn field<'a>(
-        &self,
+        &'a self,
         page: &'static str,
         id: &'static str,
-        value: &str,
-        placeholder: &str,
+        value: String,
+        placeholder: &'a str,
         width: f32,
     ) -> Element<'a, Message> {
         let shown = self
             .drafts
             .get(&(page, id))
-            .map_or(value, String::as_str);
+            .cloned()
+            .unwrap_or(value);
         text_input(placeholder, shown)
             .on_input(move |text| {
                 settings(SettingsMsg::Draft {
@@ -315,10 +316,10 @@ impl SettingsArea {
                 }
             }
             Control::Number { value, .. } => {
-                controls = controls.push(self.field(page, id, &value.to_string(), "", 120.0));
+                controls = controls.push(self.field(page, id, value.to_string(), "", 120.0));
             }
             Control::Text { value, placeholder } => {
-                controls = controls.push(self.field(page, id, value, placeholder, 240.0));
+                controls = controls.push(self.field(page, id, value.clone(), placeholder, 240.0));
             }
             Control::Value(value) => {
                 controls = controls.push(
