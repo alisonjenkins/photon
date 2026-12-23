@@ -56,6 +56,20 @@ fn marking_a_room_read_from_the_list_is_private_too() {
 }
 
 #[test]
+fn marking_a_room_read_from_its_notification_is_private_too() {
+    let client = fake_client().with_room(room_summary(ROOM), vec![message_from_other("a", "hi")]);
+    let core = fake_core(&client);
+    let session = fresh_signed_in(&core);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    core.edit_setting("privacy", "read_receipts", Edit::Toggle(false))
+        .expect("the page takes it");
+    block_on(core.mark_notified_read(&session, &RoomId::new(ROOM)).expect("it asks"));
+    assert_eq!(client.receipts_sent(ROOM), 1);
+    assert!(client.last_receipt_was_private(ROOM));
+}
+
+#[test]
 fn a_receipt_is_private_only_when_the_user_hides_what_they_read() {
     assert!(!is_private(true));
     assert!(is_private(false));

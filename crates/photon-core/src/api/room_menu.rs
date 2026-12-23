@@ -92,7 +92,8 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
         rows.iter()
             .find(|row| row.id == *room && row.membership == Membership::Joined)?;
         let span = tracing::info_span!("notification.mark_read", %room);
-        let asked = self.port.mark_room_read(room.to_string());
+        let private = !self.read_receipts_shown();
+        let asked = self.port.mark_room_read(room.to_string(), private);
         let rooms = Arc::clone(&self.rooms);
         let room = room.clone();
         Some(Box::pin(

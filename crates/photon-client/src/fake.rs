@@ -10,7 +10,6 @@
 )]
 
 use std::collections::{HashMap, HashSet};
-use std::collections::HashSet;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
