@@ -68,6 +68,7 @@ impl Iced {
                     ..photon_client::RoomPowers::default()
                 },
                 marks: photon_client::RoomMarks::default(),
+                versions: photon_client::RoomVersions::default(),
                 call: Vec::new(),
                 call_intent: photon_client::CallIntent::Unspecified,
                 avatar: None,

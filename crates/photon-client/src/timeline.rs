@@ -219,7 +219,10 @@ pub enum CallIntent {
 /// What a room state event other than `m.room.member` changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RoomChange {
-    Created,
+    /// `from` is the older room this one replaced, if it came from an upgrade.
+    Created {
+        from: Option<String>,
+    },
     /// `None` when the name was removed.
     Name(Option<String>),
     /// `None` when the topic was removed.
@@ -286,7 +289,15 @@ pub fn map_room_change(change: &AnyOtherStateEventContentChange) -> RoomChange {
         event_type: change.event_type().to_string(),
     };
     match change {
-        Any::RoomCreate(_) => RoomChange::Created,
+        Any::RoomCreate(content) => RoomChange::Created {
+            from: match content {
+                Original { content, .. } => content
+                    .predecessor
+                    .as_ref()
+                    .map(|old| old.room_id.to_string()),
+                Redacted(_) => None,
+            },
+        },
         Any::RoomName(Original { content, .. }) => {
             RoomChange::Name(Some(content.name.clone()).filter(|name| !name.is_empty()))
         }

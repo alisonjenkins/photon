@@ -483,7 +483,7 @@ fn creating_a_room_is_its_own_row_kind() {
         "c",
         "alice",
         ItemContent::Room {
-            change: RoomChange::Created,
+            change: RoomChange::Created { from: None },
         },
     );
     let rows = rows(&[item("c", created)]);
