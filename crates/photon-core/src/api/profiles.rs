@@ -21,7 +21,7 @@ use photon_api::session::SignedIn;
 use std::sync::Arc;
 use tracing::Instrument;
 
-impl<P: ProfilesPort> ProfilesApi for Core<P> {
+impl<P: ProfilesPort + Clone + Send + 'static> ProfilesApi for Core<P> {
     fn profile_card(&self) -> &Observable<Option<ProfileCardVm>> {
         self.profiles.vm()
     }
@@ -82,18 +82,22 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
         session: &Session<SignedIn>,
         edit: ProfileEdit,
     ) -> BoxFuture<Result<(), ProfileSaveFailure>> {
-        let (key, value) = match profile::field_for(edit) {
-            Ok(field) => field,
+        let save = match profile::save_for(edit) {
+            Ok(save) => save,
             Err(failure) => return Box::pin(async move { Err(failure) }),
         };
         let own = session.user().user_id.clone();
-        let save = self.port.save_profile_field(key, value);
-        // Lazy: it asks the server only if awaited, once the save is through.
-        let reload = self.port.fetch_profile(own.as_str().to_owned());
+        let port = self.port.clone();
         let shared = Arc::clone(&self.profiles);
         Box::pin(
             async move {
-                save.await.map_err(|error| match error {
+                let (saved, sent) = match save {
+                    profile::Save::Field(key, value) => {
+                        (key, port.save_profile_field(key, value))
+                    }
+                    profile::Save::Picture(picture) => ("picture", port.set_own_picture(picture)),
+                };
+                sent.await.map_err(|error| match error {
                     ClientPortError::Unsupported { .. } => ProfileSaveFailure::Unsupported,
                     ClientPortError::NotSignedIn | ClientPortError::SessionEnded => {
                         ProfileSaveFailure::NotSignedIn
@@ -102,9 +106,11 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
                         reason: other.to_string(),
                     },
                 })?;
-                tracing::info!(key, "profile field saved");
+                tracing::info!(saved, "profile saved");
                 if let Some(generation) = shared.own_changed(&own) {
-                    let answer = reload.await;
+                    // Asked only now: some ports start asking at once, and would read what the
+                    // save replaced.
+                    let answer = port.fetch_profile(own.as_str().to_owned()).await;
                     shared.profile_arrived(generation, &own, answer, web_time::Instant::now());
                 }
                 Ok(())

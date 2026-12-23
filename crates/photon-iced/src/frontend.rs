@@ -372,7 +372,7 @@ impl IcedFrontend {
             return Some(card);
         }
         self.profile
-            .view()
+            .view(&self.pictures)
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.emoji.card())
@@ -408,6 +408,7 @@ impl IcedFrontend {
         wanted.extend(self.forward.wanted_pictures());
         wanted.extend(self.join.wanted_picture());
         wanted.extend(self.explore.wanted_pictures());
+        wanted.extend(self.profile.wanted_picture());
         wanted.extend(self.room_info.wanted_pictures());
         wanted.extend(
             self.call_avatars()

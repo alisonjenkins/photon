@@ -88,6 +88,7 @@ use crate::near_rows;
 use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
+use crate::own_picture::OwnPictureMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
@@ -131,6 +132,7 @@ mod leave;
 mod links;
 mod members;
 mod moderation;
+mod own_picture;
 mod people;
 mod pictures;
 mod pop_out;
@@ -254,6 +256,8 @@ pub enum Message {
     OpenProfile(UserId),
     /// The user picked a room.
     OpenRoom(RoomId),
+    /// Something about one's own picture, on one's own profile card.
+    OwnPicture(OwnPictureMsg),
     /// The window's size, the room list's handle, or the rooms drawer.
     Panels(PanelMsg),
     /// The permalink asked for is made, to go on the clipboard, or it could not be.
@@ -674,6 +678,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenMembers => self.toggle_members(),
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
+            Message::OwnPicture(message) => self.own_picture(message),
             Message::Panels(message) => self.panels(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
             Message::PresenceRefreshed => self.presence_refreshed(),
