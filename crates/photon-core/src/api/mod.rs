@@ -14,6 +14,7 @@ mod events;
 mod explore;
 mod ignore;
 mod invite;
+mod invite_block;
 mod join;
 mod jump;
 mod keymap;

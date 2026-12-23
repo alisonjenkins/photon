@@ -127,6 +127,22 @@ pub trait ProfilesPort {
             })
         })
     }
+
+    /// Whether the account refuses every invite; `None` when its homeserver cannot. Ports that
+    /// cannot tell answer the same.
+    fn invites_blocked(&self) -> BoxFuture<'static, Result<Option<bool>, ClientPortError>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Refuse every invite, or take them again.
+    fn block_invites(&self, block: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = block;
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing who may invite you",
+            })
+        })
+    }
 }
 
 impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
@@ -192,5 +208,13 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         ignored: bool,
     ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
         (**self).set_ignored(user_id, ignored)
+    }
+
+    fn invites_blocked(&self) -> BoxFuture<'static, Result<Option<bool>, ClientPortError>> {
+        (**self).invites_blocked()
+    }
+
+    fn block_invites(&self, block: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).block_invites(block)
     }
 }

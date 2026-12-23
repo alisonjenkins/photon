@@ -262,4 +262,16 @@ impl ProfilesPort for WebClientPort {
             port.set_ignored(user_id, ignored)
         })
     }
+
+    fn invites_blocked(&self) -> BoxFuture<'static, Result<Option<bool>, ClientPortError>> {
+        self.forward("Reading who may invite you", move |port| {
+            port.invites_blocked()
+        })
+    }
+
+    fn block_invites(&self, block: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing who may invite you", move |port| {
+            port.block_invites(block)
+        })
+    }
 }

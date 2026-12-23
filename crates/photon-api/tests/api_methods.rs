@@ -96,6 +96,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("IgnoreApi", "read_ignored", Gui(LOOP)),
     ("IgnoreApi", "set_ignored", User(&[IgnorePerson])),
     ("InviteApi", "invite", User(&[InvitePerson])),
+    ("InviteBlockApi", "block_invites", User(&[EditSetting])),
+    ("InviteBlockApi", "read_invite_block", Gui(LOOP)),
     ("JoinApi", "close_join", Gui(CLOSES)),
     ("JoinApi", "confirm_join", User(&[JoinRoom])),
     ("JoinApi", "joining", Gui(SHOWN)),

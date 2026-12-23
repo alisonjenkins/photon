@@ -24,6 +24,7 @@ mod explore;
 pub mod file_uri;
 pub mod formatted;
 mod ignore;
+mod invite_block;
 mod join;
 pub mod keymap;
 mod leave;
@@ -152,6 +153,7 @@ pub struct Core<P> {
     keymap: Arc<keymap::KeymapShared>,
     leave: Arc<leave::LeaveShared>,
     ignore: Arc<ignore::IgnoreShared>,
+    invite_block: Arc<invite_block::InviteBlockShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(target_os = "linux")]
@@ -240,6 +242,7 @@ impl<P> Core<P> {
             join: Arc::new(join::JoinShared::new()),
             keymap,
             leave: Arc::new(leave::LeaveShared::new()),
+            invite_block: Arc::default(),
             ignore: Arc::new(ignore::IgnoreShared::new()),
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,

@@ -796,12 +796,15 @@ impl<C: PhotonCore> Shell<C> {
         let was_open = self.gui.settings_area().is_open();
         self.edit_setting(message);
         let opened = !was_open && self.gui.settings_area().is_open();
-        let index = if opened {
-            self.search_index(C::read_search_index)
+        let read = if opened {
+            Task::batch([
+                self.search_index(C::read_search_index),
+                self.read_invite_block(),
+            ])
         } else {
             Task::none()
         };
-        Task::batch([index, self.take_events()])
+        Task::batch([read, self.take_events()])
     }
 
     fn timeline_acted(
@@ -1082,6 +1085,7 @@ impl<C: PhotonCore> Shell<C> {
                     self.core.ask_sign_out();
                     self.refresh();
                 }
+                Event::BlockInvites(block) => tasks.push(self.block_invites(block)),
                 Event::ClearSearchIndex => {
                     tasks.push(self.search_index(C::clear_search_index));
                 }
@@ -1543,6 +1547,7 @@ impl<C: PhotonCore> Shell<C> {
             self.encryption_call(Some(EncryptionRequest::Refresh)),
             self.index_messages(),
             self.read_ignored(),
+            self.read_invite_block(),
         ])
     }
 

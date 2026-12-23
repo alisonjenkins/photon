@@ -7,8 +7,9 @@
 
 use photon_client::{
     IgnoreError, MutualRoomsError, OwnPresence, PresenceError, ProfileError, RoomNameError,
-    SaveProfileError, SeenPresence, fetch_presence, fetch_profile, find_people, ignored_people,
-    mutual_rooms, room_name_of, save_own_profile_field, set_ignored, set_own_presence,
+    SaveProfileError, SeenPresence, block_invites, fetch_presence, fetch_profile, find_people,
+    ignored_people, invites_blocked, mutual_rooms, room_name_of, save_own_profile_field,
+    set_ignored, set_own_presence,
 };
 use serde_json::{Map, Value};
 
@@ -176,6 +177,32 @@ impl ProfilesPort for RealPort {
             set_ignored(&signed_in, &user_id, ignored)
                 .await
                 .map_err(|error| ignore_error(&error, "Changing who you ignore"))
+        })
+    }
+
+    fn invites_blocked(&self) -> BoxFuture<'static, Result<Option<bool>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            invites_blocked(&signed_in)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Reading who may invite you",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn block_invites(&self, block: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            block_invites(&signed_in, block)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Changing who may invite you",
+                    source: cause(&error),
+                })
         })
     }
 }

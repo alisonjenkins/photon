@@ -1,4 +1,5 @@
-//! Ignoring people, from their profile card or the card of ignored people.
+//! Ignoring people, from their profile card or the card of ignored people, and refusing every
+//! invite, from the privacy settings.
 
 use iced::Task;
 use photon_api::PhotonCore;
@@ -53,5 +54,28 @@ impl<C: PhotonCore> Shell<C> {
             .map_or_else(Task::none, |change| {
                 Task::perform(change, |()| Message::Ignore(IgnoreMsg::Done))
             })
+    }
+
+    /// Ask whether invites are refused, for the privacy page to show.
+    pub(super) fn read_invite_block(&self) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        Task::perform(self.core.read_invite_block(session), |()| {
+            Message::CoreChanged
+        })
+    }
+
+    /// Refuse every invite, or take them again.
+    pub(super) fn block_invites(&mut self, block: bool) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            tracing::debug!("blocking invites ignored: nobody is signed in");
+            return Task::none();
+        };
+        let change = self.core.block_invites(session, block);
+        self.refresh();
+        change.map_or_else(Task::none, |change| {
+            Task::perform(change, |()| Message::CoreChanged)
+        })
     }
 }

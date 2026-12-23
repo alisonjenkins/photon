@@ -62,6 +62,13 @@ impl<P> SettingsApi for Core<P> {
             return Ok(());
         }
         if page == privacy_page::PAGE.id
+            && row == privacy_page::BLOCK_INVITES
+            && let Edit::Toggle(block) = edit
+        {
+            self.events.push(Event::BlockInvites(block));
+            return Ok(());
+        }
+        if page == privacy_page::PAGE.id
             && let Edit::Action(action) = edit
             && let Some(surface) = privacy_page::surface_of(action)
         {

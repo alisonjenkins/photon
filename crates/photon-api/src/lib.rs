@@ -23,6 +23,7 @@ pub mod frontend;
 pub mod ids;
 pub mod ignore;
 pub mod invite;
+pub mod invite_block;
 pub mod join;
 pub mod jump;
 pub mod keymap;

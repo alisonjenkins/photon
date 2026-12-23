@@ -131,4 +131,25 @@ impl ProfilesPort for FakePort {
                 .map_err(|error| map_error("Changing who you ignore", error))
         })
     }
+
+    fn invites_blocked(&self) -> BoxFuture<'static, Result<Option<bool>, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .invites_blocked()
+                .await
+                .map_err(|error| map_error("Reading who may invite you", error))
+        })
+    }
+
+    fn block_invites(&self, block: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("block_invites");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .block_invites(block)
+                .await
+                .map_err(|error| map_error("Changing who may invite you", error))
+        })
+    }
 }

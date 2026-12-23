@@ -16,6 +16,7 @@ use crate::events::EventsApi;
 use crate::explore::ExploreApi;
 use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
+use crate::invite_block::InviteBlockApi;
 use crate::join::JoinApi;
 use crate::jump::JumpApi;
 use crate::keymap::KeymapApi;
@@ -79,6 +80,7 @@ pub trait PhotonCore:
     + ProfilesApi
     + MembersApi
     + IgnoreApi
+    + InviteBlockApi
     + ModerationApi
     + RoomInfoApi
     + VaultApi
@@ -119,6 +121,7 @@ impl<T> PhotonCore for T where
         + ProfilesApi
         + MembersApi
         + IgnoreApi
+        + InviteBlockApi
         + ModerationApi
         + RoomInfoApi
         + VaultApi
