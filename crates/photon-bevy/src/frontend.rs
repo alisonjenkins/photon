@@ -364,6 +364,7 @@ impl Frontend for BevyFrontend {
             | UserAction::CheckDevices
             | UserAction::AnswerCall
             | UserAction::DeclineCall
+            | UserAction::PushToTalk
             | UserAction::ToggleRoomInfo
             | UserAction::EditRoom
             | UserAction::InvitePerson => WayIn::declined::<VrOnly>(),

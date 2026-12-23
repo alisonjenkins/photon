@@ -10,8 +10,9 @@ use photon_api::Observable;
 use photon_api::ids::{Millis, Volume};
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use photon_api::voice::{
-    Decibels, Encoding, InputProfile, NoiseSuppression, Sensitivity, THRESHOLD_MAX, THRESHOLD_MIN,
-    VoiceEdit, VoiceEditError, VoicePrefs, VoiceStages, VoiceVm,
+    Decibels, Encoding, InputProfile, NoiseSuppression, PushToTalk, RELEASE_DELAY_MAX, Sensitivity,
+    THRESHOLD_MAX, THRESHOLD_MIN, TalkKey, VoiceEdit, VoiceEditError, VoicePrefs, VoiceStages,
+    VoiceVm,
 };
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +42,9 @@ const DEFER_ECHO: &str = "defer_echo";
 /// What processes the microphone before Photon, with "Use Photon's anyway".
 const UPSTREAM: &str = "upstream";
 const PHONE: &str = "phone";
+const PUSH_TO_TALK: &str = "push_to_talk";
+const TALK_KEY: &str = "talk_key";
+const RELEASE_DELAY: &str = "release_delay";
 /// The mic test's row and button.
 pub const TEST: &str = "test";
 
@@ -81,6 +85,51 @@ enum SavedEncoding {
     Music,
 }
 
+/// The push-to-talk key as the file names it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SavedTalkKey {
+    #[default]
+    RightCtrl,
+    RightAlt,
+    RightShift,
+    Pause,
+    F8,
+    F9,
+    F10,
+    Backquote,
+}
+
+impl From<TalkKey> for SavedTalkKey {
+    fn from(key: TalkKey) -> Self {
+        match key {
+            TalkKey::RightCtrl => Self::RightCtrl,
+            TalkKey::RightAlt => Self::RightAlt,
+            TalkKey::RightShift => Self::RightShift,
+            TalkKey::Pause => Self::Pause,
+            TalkKey::F8 => Self::F8,
+            TalkKey::F9 => Self::F9,
+            TalkKey::F10 => Self::F10,
+            TalkKey::Backquote => Self::Backquote,
+        }
+    }
+}
+
+impl From<SavedTalkKey> for TalkKey {
+    fn from(key: SavedTalkKey) -> Self {
+        match key {
+            SavedTalkKey::RightCtrl => Self::RightCtrl,
+            SavedTalkKey::RightAlt => Self::RightAlt,
+            SavedTalkKey::RightShift => Self::RightShift,
+            SavedTalkKey::Pause => Self::Pause,
+            SavedTalkKey::F8 => Self::F8,
+            SavedTalkKey::F9 => Self::F9,
+            SavedTalkKey::F10 => Self::F10,
+            SavedTalkKey::Backquote => Self::Backquote,
+        }
+    }
+}
+
 /// The default manual threshold, about a quiet voice at arm's length.
 const DEFAULT_THRESHOLD: i16 = -50;
 
@@ -104,6 +153,10 @@ struct SavedVoice {
     defer_echo_to_upstream: bool,
     app_processing_on_phone: bool,
     ignore_upstream_on: Vec<String>,
+    push_to_talk: bool,
+    talk_key: SavedTalkKey,
+    /// In milliseconds.
+    release_delay: u64,
 }
 
 impl Default for SavedVoice {
@@ -152,6 +205,9 @@ impl From<&VoicePrefs> for SavedVoice {
                 .iter()
                 .map(ToString::to_string)
                 .collect(),
+            push_to_talk: prefs.push_to_talk.on,
+            talk_key: prefs.push_to_talk.key.into(),
+            release_delay: prefs.push_to_talk.release_delay.0,
         }
     }
 }
@@ -199,6 +255,11 @@ impl SavedVoice {
             defer_echo_to_upstream: self.defer_echo_to_upstream,
             app_processing_on_phone: self.app_processing_on_phone,
             ignore_upstream_on,
+            push_to_talk: PushToTalk {
+                on: self.push_to_talk,
+                key: self.talk_key.into(),
+                release_delay: Millis(self.release_delay).min(RELEASE_DELAY_MAX),
+            },
         }
     }
 }
@@ -214,10 +275,15 @@ pub const fn added_delay(stages: &VoiceStages) -> Millis {
     }
 }
 
-/// What the page publishes for `prefs`, given what the platform found upstream.
+/// What the page publishes for `prefs`, given what the platform found upstream. The
+/// push-to-talk key counts as up: a change of the voice choices lets it go.
 fn vm_for(prefs: VoicePrefs, testing: bool, upstream: Option<&UpstreamFinding>) -> VoiceVm {
     let upstream = upstream.map(|finding| finding.vm(&prefs));
-    let stages = in_effect(&prefs, upstream.as_ref());
+    let mut stages = in_effect(&prefs, upstream.as_ref());
+    if prefs.push_to_talk.on {
+        // The key says when the microphone is open, not the level.
+        stages.sensitivity = Sensitivity::Off;
+    }
     VoiceVm {
         in_effect: stages,
         added_delay: added_delay(&stages),
@@ -226,6 +292,7 @@ fn vm_for(prefs: VoicePrefs, testing: bool, upstream: Option<&UpstreamFinding>) 
         level: None,
         failed_stage: None,
         testing,
+        talking: false,
     }
 }
 
@@ -273,8 +340,38 @@ pub fn rows(vm: &VoiceVm) -> Vec<Row> {
                 .hint(upstream_note(upstream, prefs)),
         );
     }
+    rows.extend(talk_rows(prefs.push_to_talk));
     rows.extend(stage_rows(stages, prefs.music_stereo));
     rows.extend(preference_rows(prefs, vm.testing));
+    rows
+}
+
+/// Push to talk, with its key and release delay while it is on.
+fn talk_rows(talk: PushToTalk) -> Vec<Row> {
+    let mut rows =
+        vec![Row::toggle(PUSH_TO_TALK, "Push to talk", talk.on).hint(
+            "In a call you are heard only while you hold a key, with Photon's window in front.",
+        )];
+    if talk.on {
+        rows.push(Row::choice(
+            TALK_KEY,
+            "Key to hold",
+            TalkKey::ALL.into_iter().map(TalkKey::label),
+            TalkKey::ALL
+                .iter()
+                .position(|key| *key == talk.key)
+                .unwrap_or_default(),
+        ));
+        rows.push(
+            Row::number(
+                RELEASE_DELAY,
+                "Release delay (ms)",
+                i64::try_from(talk.release_delay.0).unwrap_or(i64::MAX),
+                0..=i64::try_from(RELEASE_DELAY_MAX.0).unwrap_or(i64::MAX),
+            )
+            .hint("How long you are still heard after letting go, so the last word is whole."),
+        );
+    }
     rows
 }
 
@@ -428,6 +525,11 @@ fn voice_edit(
             ignore: *on,
         },
         (PHONE, Edit::Toggle(on)) => VoiceEdit::AppProcessingOnPhone(*on),
+        (PUSH_TO_TALK, Edit::Toggle(on)) => VoiceEdit::PushToTalk(*on),
+        (TALK_KEY, Edit::Choose(index)) => VoiceEdit::TalkKey(*TalkKey::ALL.get(*index).ok_or(())?),
+        (RELEASE_DELAY, Edit::Number(value)) => {
+            VoiceEdit::ReleaseDelay(Millis(u64::try_from(*value).map_err(|_| ())?))
+        }
         (TEST, Edit::Action(TEST)) => return Ok(None),
         _ => return Err(()),
     };
@@ -495,6 +597,7 @@ impl VoicePage {
             stages: vm.in_effect,
             ..MicVoice::from(&vm.prefs)
         });
+        self.control.hold_to_talk(vm.talking);
         self.vm.publish(vm);
     }
 
@@ -565,6 +668,25 @@ impl VoicePage {
         self.show();
     }
 
+    /// See [`photon_api::voice::VoiceApi::push_to_talk`].
+    pub fn push_to_talk(&self, held: bool) {
+        let _edit = self
+            .edit_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let vm = self.vm.snapshot();
+        let talking = held && vm.prefs.push_to_talk.on;
+        if vm.talking == talking {
+            return;
+        }
+        let mut next = VoiceVm::clone(&vm);
+        drop(vm);
+        next.talking = talking;
+        // Not through `publish`: only the key changed, and the microphone hears it first.
+        self.control.hold_to_talk(talking);
+        self.vm.publish(next);
+    }
+
     /// Applies a settings-screen `edit` to `row`.
     ///
     /// # Errors
@@ -590,7 +712,8 @@ impl VoicePage {
                 },
                 refused @ (VoiceEditError::CustomIsNotPickable
                 | VoiceEditError::ThresholdOutOfRange { .. }
-                | VoiceEditError::MaxReductionOutOfRange { .. }) => SettingsEditError::Refused {
+                | VoiceEditError::MaxReductionOutOfRange { .. }
+                | VoiceEditError::ReleaseDelayOutOfRange { .. }) => SettingsEditError::Refused {
                     page: PAGE.id.to_owned(),
                     reason: refused.to_string(),
                 },
@@ -789,6 +912,81 @@ mod tests {
             MicVoice::from(&page.vm().snapshot().prefs)
         );
         assert!(page.control().voice().stereo());
+    }
+
+    #[test]
+    fn push_to_talk_shows_its_key_and_delay_only_while_on_and_keeps_them() {
+        let settings = Arc::new(SettingsService::in_memory(|| {}));
+        let page = VoicePage::new(Arc::clone(&settings));
+        let ids = row_ids(&page);
+        assert!(ids.contains(&PUSH_TO_TALK));
+        assert!(!ids.contains(&TALK_KEY) && !ids.contains(&RELEASE_DELAY));
+
+        assert_eq!(page.edit(PUSH_TO_TALK, &Edit::Toggle(true)), Ok(()));
+        let ids = row_ids(&page);
+        assert!(ids.contains(&TALK_KEY) && ids.contains(&RELEASE_DELAY));
+        assert_eq!(page.edit(TALK_KEY, &Edit::Choose(5)), Ok(()));
+        assert_eq!(page.edit(RELEASE_DELAY, &Edit::Number(350)), Ok(()));
+        let kept = PushToTalk {
+            on: true,
+            key: TalkKey::F9,
+            release_delay: Millis(350),
+        };
+        assert_eq!(page.vm().snapshot().prefs.push_to_talk, kept);
+        assert_eq!(
+            VoicePage::new(settings).vm().snapshot().prefs.push_to_talk,
+            kept,
+            "the next start has them too"
+        );
+        assert!(page.edit(RELEASE_DELAY, &Edit::Number(-1)).is_err());
+        assert!(page.edit(TALK_KEY, &Edit::Choose(99)).is_err());
+    }
+
+    #[test]
+    fn every_talk_key_round_trips_through_the_file() {
+        for key in TalkKey::ALL {
+            assert_eq!(TalkKey::from(SavedTalkKey::from(key)), key);
+        }
+        let saved = parse::<SavedVoice>(br#"{"push_to_talk":true,"release_delay":99999}"#);
+        assert_eq!(
+            saved.ok().map(|saved| saved.prefs().push_to_talk),
+            Some(PushToTalk {
+                on: true,
+                key: TalkKey::RightCtrl,
+                release_delay: RELEASE_DELAY_MAX
+            })
+        );
+    }
+
+    #[test]
+    fn the_key_opens_the_microphone_only_while_push_to_talk_is_on() {
+        let page = page();
+        page.push_to_talk(true);
+        assert!(!page.vm().snapshot().talking && !page.control().held_to_talk());
+        assert_eq!(page.control().voice().talk_release, None);
+
+        assert_eq!(page.edit(PUSH_TO_TALK, &Edit::Toggle(true)), Ok(()));
+        assert_eq!(
+            page.control().voice().talk_release,
+            Some(std::time::Duration::from_millis(200))
+        );
+        assert_eq!(
+            page.control().voice().stages.sensitivity,
+            Sensitivity::Off,
+            "the key opens the microphone, not the level"
+        );
+        page.push_to_talk(true);
+        assert!(page.vm().snapshot().talking && page.control().held_to_talk());
+        page.push_to_talk(false);
+        assert!(!page.vm().snapshot().talking && !page.control().held_to_talk());
+
+        page.push_to_talk(true);
+        assert_eq!(page.edit(PUSH_TO_TALK, &Edit::Toggle(false)), Ok(()));
+        assert!(!page.vm().snapshot().talking && !page.control().held_to_talk());
+        assert_eq!(
+            page.control().voice().stages.sensitivity,
+            Sensitivity::Automatic
+        );
     }
 
     #[test]

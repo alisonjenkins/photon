@@ -17,6 +17,10 @@ impl<P> VoiceApi for Core<P> {
         self.voice_page.edit_voice(edit)
     }
 
+    fn push_to_talk(&self, held: bool) {
+        self.voice_page.push_to_talk(held);
+    }
+
     fn set_mic_test(&self, on: bool) {
         self.voice_page.set_mic_test(on);
     }

@@ -88,6 +88,10 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.focused = focused;
         self.core.focus_changed(focused);
+        if !focused {
+            // The talk key's release goes to another window now.
+            self.core.push_to_talk(false);
+        }
         self.mark_read()
     }
 

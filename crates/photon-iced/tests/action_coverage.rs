@@ -345,6 +345,7 @@ impl GuiHarness for Iced {
             | UserAction::PreviousUnreadRoom
             | UserAction::OpenSwitcher
             | UserAction::PickSpace
+            | UserAction::PushToTalk
             | UserAction::ToggleRoomList
             | UserAction::CreateRoom
             | UserAction::StartDm

@@ -221,6 +221,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("VaultApi", "submit", User(&[UnlockStore])),
     ("VaultApi", "vault", Gui(SHOWN)),
     ("VoiceApi", "edit_voice", User(&[EditSetting])),
+    ("VoiceApi", "push_to_talk", User(&[PushToTalk])),
     ("VoiceApi", "set_mic_test", User(&[EditSetting])),
     ("VoiceApi", "voice", Gui(SHOWN)),
 ];
