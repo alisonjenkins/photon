@@ -596,6 +596,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         remote_shares: remote_shares_of(&detail.remote),
         own_camera: own_camera_of(&detail.tiles),
         volumes: volumes_of(&detail.remote),
+        minutes: detail.minutes,
     }
 }
 
