@@ -7,9 +7,12 @@
 
 use photon_platform::BoxFuture;
 
+use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::MemberPowers;
+use photon_client::Moderation;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -184,6 +187,48 @@ pub trait RoomsPort {
         })
     }
 
+    /// `user_id`'s place in the room `room_id`, and what the account may do about them.
+    fn member_powers(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<MemberPowers, ClientPortError>> {
+        drop((room_id, user_id));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading what you may do here",
+            })
+        })
+    }
+
+    /// The people banned from the room `room_id`.
+    fn banned_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading who is banned",
+            })
+        })
+    }
+
+    /// Do `moderation` to `user_id` in the room `room_id`.
+    fn moderate(
+        &self,
+        room_id: String,
+        user_id: String,
+        moderation: Moderation,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, user_id, moderation));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing their place in the room",
+            })
+        })
+    }
+
     /// Change the room `room_id`'s name, topic or picture.
     fn edit_room(
         &self,
@@ -208,6 +253,32 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Changing the room's notifications",
+            })
+        })
+    }
+
+    /// The account's notification rules. With `known`, wait until they are no longer that.
+    fn account_notify(
+        &self,
+        known: Option<AccountNotify>,
+    ) -> BoxFuture<'static, Result<AccountNotify, ClientPortError>> {
+        drop(known);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the account's notifications",
+            })
+        })
+    }
+
+    /// Make `change` to the account's notification rules.
+    fn change_account_notify(
+        &self,
+        change: NotifyChange,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop(change);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing the account's notifications",
             })
         })
     }
@@ -432,12 +503,50 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).set_room_notify(room_id, choice)
     }
 
+    fn account_notify(
+        &self,
+        known: Option<AccountNotify>,
+    ) -> BoxFuture<'static, Result<AccountNotify, ClientPortError>> {
+        (**self).account_notify(known)
+    }
+
+    fn change_account_notify(
+        &self,
+        change: NotifyChange,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).change_account_notify(change)
+    }
+
     fn edit_room(
         &self,
         room_id: String,
         edit: RoomEdit,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).edit_room(room_id, edit)
+    }
+
+    fn member_powers(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<MemberPowers, ClientPortError>> {
+        (**self).member_powers(room_id, user_id)
+    }
+
+    fn banned_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        (**self).banned_members(room_id)
+    }
+
+    fn moderate(
+        &self,
+        room_id: String,
+        user_id: String,
+        moderation: Moderation,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).moderate(room_id, user_id, moderation)
     }
 
     fn invite_user(

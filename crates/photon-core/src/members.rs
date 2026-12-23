@@ -8,7 +8,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use photon_client::{RoomMember, SeenPresence};
+use photon_client::{Moderation, RoomMember, SeenPresence};
 use photon_api::members::{MemberGroup, MemberGroupVm, MemberRow, MembersVm};
 use photon_api::profiles::Presence;
 use photon_api::{Observable, RoomId, UserId};
@@ -77,11 +77,13 @@ impl MembersShared {
         generation
     }
 
-    /// The members of the list opened as `generation` arrived, or could not be read.
+    /// The members of the list opened as `generation` arrived, or could not be read. `banned` are
+    /// the people kept out of the room, when the user may let them back in.
     pub fn arrived(
         &self,
         generation: u64,
         answer: Result<Vec<RoomMember>, ClientPortError>,
+        banned: Vec<RoomMember>,
         own: &UserId,
     ) {
         let mut state = self.state();
@@ -94,9 +96,7 @@ impl MembersShared {
         list.loading = false;
         match answer {
             Ok(members) => {
-                let groups = group(members, own);
-                list.count = groups.iter().map(|group| group.members.len()).sum();
-                list.groups = groups.into();
+                place(list, rows_of(members, banned, own));
                 list.failed = false;
             }
             Err(error) => {
@@ -119,6 +119,7 @@ impl MembersShared {
         let targets = state.open.as_ref().map(|list| {
             list.groups
                 .iter()
+                .filter(|group| group.group != MemberGroup::Banned)
                 .flat_map(|group| group.members.iter())
                 .filter(|row| !row.is_me)
                 .take(PRESENCE_LIMIT)
@@ -127,6 +128,36 @@ impl MembersShared {
         });
         drop(state);
         targets
+    }
+
+    /// `moderation` was done to `user` in `room`: the open list, if it is that room's, says so
+    /// at once.
+    pub fn moderated(&self, room: &RoomId, user: &UserId, moderation: &Moderation) {
+        let mut state = self.state();
+        let Some(list) = state.open.as_mut().filter(|list| list.room == *room) else {
+            return;
+        };
+        let to = match moderation {
+            Moderation::Remove { .. } | Moderation::Unban => None,
+            Moderation::Ban { .. } => Some(MemberGroup::Banned),
+            Moderation::SetLevel(level) => Some(group_of(*level)),
+        };
+        let rows = list
+            .groups
+            .iter()
+            .flat_map(|group| group.members.iter().map(|row| (group.group, row.clone())))
+            .filter_map(|(group, row)| {
+                if row.user != *user {
+                    return Some((group, row));
+                }
+                let presence = row.presence.filter(|_| to != Some(MemberGroup::Banned));
+                to.map(|to| (to, MemberRow { presence, ..row }))
+            })
+            .collect();
+        place(list, rows);
+        let list = list.clone();
+        drop(state);
+        self.vm.publish(Some(list));
     }
 
     /// The presences asked for the list opened as `generation` arrived; one that could not
@@ -242,29 +273,56 @@ const fn group_of(power_level: i64) -> MemberGroup {
     }
 }
 
-/// `members` in [`MemberGroup`] order, each group sorted by name ignoring case, then by
-/// user id; empty groups left out.
-fn group(members: Vec<RoomMember>, own: &UserId) -> Vec<MemberGroupVm> {
-    let mut rows: Vec<(MemberGroup, String, MemberRow)> = members
+/// A row for each of `members`, in the group their role puts them in, and of `banned`.
+fn rows_of(
+    members: Vec<RoomMember>,
+    banned: Vec<RoomMember>,
+    own: &UserId,
+) -> Vec<(MemberGroup, MemberRow)> {
+    let row = |member: RoomMember| {
+        let name = member
+            .display_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(&member.user_id);
+        let user = UserId::new(member.user_id.as_str());
+        MemberRow {
+            is_me: &user == own,
+            user,
+            name: Arc::from(name),
+            avatar: member.avatar.as_deref().map(Arc::from),
+            presence: None,
+        }
+    };
+    members
         .into_iter()
-        .map(|member| {
-            let name = member
-                .display_name
-                .as_deref()
-                .map(str::trim)
-                .filter(|name| !name.is_empty())
-                .unwrap_or(&member.user_id)
-                .to_owned();
-            let user = UserId::new(member.user_id.as_str());
-            let row = MemberRow {
-                is_me: &user == own,
-                user,
-                name: Arc::from(name.as_str()),
-                avatar: member.avatar.as_deref().map(Arc::from),
-                presence: None,
-            };
-            (group_of(member.power_level), name.to_lowercase(), row)
-        })
+        .map(|member| (group_of(member.power_level), row(member)))
+        .chain(
+            banned
+                .into_iter()
+                .map(|member| (MemberGroup::Banned, row(member))),
+        )
+        .collect()
+}
+
+/// Show `rows` in `list`, and count the members among them.
+fn place(list: &mut MembersVm, rows: Vec<(MemberGroup, MemberRow)>) {
+    let groups = group(rows);
+    list.count = groups
+        .iter()
+        .filter(|group| group.group != MemberGroup::Banned)
+        .map(|group| group.members.len())
+        .sum();
+    list.groups = groups.into();
+}
+
+/// `rows` in [`MemberGroup`] order, each group sorted by name ignoring case, then by
+/// user id; empty groups left out.
+fn group(rows: Vec<(MemberGroup, MemberRow)>) -> Vec<MemberGroupVm> {
+    let mut rows: Vec<(MemberGroup, String, MemberRow)> = rows
+        .into_iter()
+        .map(|(group, row)| (group, row.name.to_lowercase(), row))
         .collect();
     rows.sort_by(|a, b| (a.0, &a.1, a.2.user.as_str()).cmp(&(b.0, &b.1, b.2.user.as_str())));
     let mut groups: Vec<MemberGroupVm> = Vec::new();
@@ -366,6 +424,7 @@ mod tests {
                 member("@bea:example.org", Some("Bea"), 100),
                 member("@al:example.org", Some("  "), 10),
             ]),
+            Vec::new(),
             &me(),
         );
 
@@ -391,6 +450,57 @@ mod tests {
     }
 
     #[test]
+    fn the_banned_are_listed_last_and_neither_counted_nor_asked_about() {
+        let shared = MembersShared::new();
+        let generation = shared.open(room());
+        let members = vec![member("@bob:example.org", Some("Bob"), 0)];
+        let banned = vec![member("@al:example.org", Some("Al"), 0)];
+        shared.arrived(generation, Ok(members), banned, &me());
+        let shown = list(&shared);
+        assert_eq!(shown.count, 1);
+        assert_eq!(shown.groups[1].group, MemberGroup::Banned);
+        assert_eq!(names(&shown.groups[1]), ["Al"]);
+        assert_eq!(
+            shared.presence_targets(generation),
+            Some(vec![UserId::new("@bob:example.org")])
+        );
+    }
+
+    #[test]
+    fn moderating_someone_moves_them_in_the_open_list_at_once() {
+        let shared = MembersShared::new();
+        let generation = shared.open(room());
+        let members = vec![
+            member("@me:example.org", Some("Me"), 100),
+            member("@bob:example.org", Some("Bob"), 0),
+        ];
+        shared.arrived(generation, Ok(members), Vec::new(), &me());
+        let bob = UserId::new("@bob:example.org");
+        let groups = |shared: &MembersShared| {
+            let shown = list(shared);
+            let groups: Vec<_> = shown
+                .groups
+                .iter()
+                .map(|group| (group.group, group.members.len()))
+                .collect();
+            (groups, shown.count)
+        };
+        let ban = Moderation::Ban { reason: None };
+
+        shared.moderated(&RoomId::new("!other:example.org"), &bob, &ban);
+        assert_eq!(names(&list(&shared).groups[1]), ["Bob"]);
+        shared.moderated(&room(), &bob, &Moderation::SetLevel(100));
+        assert_eq!(groups(&shared), (vec![(MemberGroup::Admins, 2)], 2));
+        shared.moderated(&room(), &bob, &ban);
+        assert_eq!(
+            groups(&shared),
+            (vec![(MemberGroup::Admins, 1), (MemberGroup::Banned, 1)], 1)
+        );
+        shared.moderated(&room(), &bob, &Moderation::Unban);
+        assert_eq!(groups(&shared), (vec![(MemberGroup::Admins, 1)], 1));
+    }
+
+    #[test]
     fn presence_is_asked_for_the_top_of_the_list_leaving_out_oneself() {
         let shared = MembersShared::new();
         let generation = shared.open(room());
@@ -398,7 +508,7 @@ mod tests {
             .map(|n| member(&format!("@user{n:03}:example.org"), None, 0))
             .collect();
         members.push(member("@me:example.org", None, 100));
-        shared.arrived(generation, Ok(members), &me());
+        shared.arrived(generation, Ok(members), Vec::new(), &me());
 
         let targets = shared
             .presence_targets(generation)
@@ -413,9 +523,9 @@ mod tests {
     fn presences_for_a_replaced_list_are_dropped_and_a_failed_one_shows_none() {
         let shared = MembersShared::new();
         let first = shared.open(room());
-        shared.arrived(first, Ok(vec![member("@a:example.org", None, 0)]), &me());
+        shared.arrived(first, Ok(vec![member("@a:example.org", None, 0)]), Vec::new(), &me());
         let second = shared.open(room());
-        shared.arrived(second, Ok(vec![member("@a:example.org", None, 0)]), &me());
+        shared.arrived(second, Ok(vec![member("@a:example.org", None, 0)]), Vec::new(), &me());
         let a = UserId::new("@a:example.org");
 
         shared.presences_arrived(first, vec![(a.clone(), Ok(SeenPresence::Online))]);
@@ -434,7 +544,7 @@ mod tests {
     fn a_failed_read_says_so_and_stops_loading() {
         let shared = MembersShared::new();
         let generation = shared.open(room());
-        shared.arrived(generation, Err(ClientPortError::NotSignedIn), &me());
+        shared.arrived(generation, Err(ClientPortError::NotSignedIn), Vec::new(), &me());
         let shown = list(&shared);
         assert!(shown.failed);
         assert!(!shown.loading);
@@ -445,11 +555,11 @@ mod tests {
         let shared = MembersShared::new();
         let first = shared.open(room());
         let second = shared.open(RoomId::new("!other:example.org"));
-        shared.arrived(first, Ok(vec![member("@a:example.org", None, 0)]), &me());
+        shared.arrived(first, Ok(vec![member("@a:example.org", None, 0)]), Vec::new(), &me());
         assert!(list(&shared).loading, "the first room's answer was drawn");
 
         shared.close();
-        shared.arrived(second, Ok(vec![member("@a:example.org", None, 0)]), &me());
+        shared.arrived(second, Ok(vec![member("@a:example.org", None, 0)]), Vec::new(), &me());
         assert!(shared.vm().snapshot().is_none());
     }
 }

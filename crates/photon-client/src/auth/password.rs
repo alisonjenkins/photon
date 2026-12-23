@@ -158,5 +158,6 @@ async fn sign_in(
         session,
         client,
         session_id,
+        push_rules: crate::PushRules::default(),
     })
 }

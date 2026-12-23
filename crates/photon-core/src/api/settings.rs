@@ -5,6 +5,7 @@ use crate::settings::sections::account as account_page;
 use crate::settings::sections::appearance as appearance_page;
 use crate::settings::sections::calls as calls_page;
 use crate::settings::sections::camera as camera_page;
+use crate::settings::sections::notifications as notifications_page;
 use crate::settings::sections::search as search_page;
 use crate::settings::sections::sounds as sounds_page;
 use crate::settings::sections::telemetry as telemetry_page;
@@ -68,6 +69,7 @@ impl<P> SettingsApi for Core<P> {
             // Also when the choice could not be kept: it holds until the next start.
             self.appearance
                 .publish(appearance_page::chosen(&self.settings));
+            self.timeline.hide(appearance_page::hidden(&self.settings));
             return edited;
         }
         if page == calls_page::PAGE.id && row == calls_page::SPEAKER {
@@ -91,6 +93,9 @@ impl<P> SettingsApi for Core<P> {
                 self.events.push(Event::Copy(text));
             }
             return Ok(());
+        }
+        if page == notifications_page::PAGE.id && crate::account_notify::takes(row) {
+            return self.account_notify.edit(row, &edit);
         }
         let edited = self.settings.edit(page, row, &edit);
         if page == time_page::PAGE.id {
