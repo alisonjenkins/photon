@@ -231,6 +231,8 @@ struct State {
     public_rooms: Vec<ListedRoom>,
     /// Rooms on other servers, by the address that finds them.
     elsewhere: HashMap<String, FoundRoom>,
+    /// The newest message each room notified about, and its newest mention, by whether it is one.
+    notified: HashMap<(String, bool), String>,
     /// Each user's profile fields, by user id.
     profiles: HashMap<String, serde_json::Map<String, serde_json::Value>>,
     /// The presence last set for the signed-in user; `None` until one is set.
@@ -325,6 +327,7 @@ impl FakeClient {
                 space_rooms: HashMap::new(),
                 public_rooms: Vec::new(),
                 elsewhere: HashMap::new(),
+                notified: HashMap::new(),
                 invited: Vec::new(),
                 no_invites: Vec::new(),
                 topics: HashMap::new(),
@@ -426,6 +429,22 @@ impl FakeClient {
     pub fn with_room_elsewhere(self, address: &str, room: FoundRoom) -> Self {
         self.state().elsewhere.insert(address.to_owned(), room);
         self
+    }
+
+    /// Make `event_id` the newest message `room_id` notified about, or its newest mention.
+    pub fn set_notified(&self, room_id: &str, mention: bool, event_id: &str) {
+        self.state()
+            .notified
+            .insert((room_id.to_owned(), mention), event_id.to_owned());
+    }
+
+    /// The message put there with [`Self::set_notified`].
+    #[must_use]
+    pub fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
+        self.state()
+            .notified
+            .get(&(room_id.to_owned(), mention))
+            .cloned()
     }
 
     /// Set `room_id`'s topic, as someone in the room would.

@@ -40,6 +40,7 @@ mod mention_names;
 mod join;
 mod mentions;
 mod moderation;
+mod notified;
 mod people;
 mod permalink;
 mod presence;
@@ -101,6 +102,7 @@ pub use mentions::{
 pub use moderation::{
     MemberPowers, Moderation, ModerationError, Standing, banned_members, member_powers, moderate,
 };
+pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
 pub use presence::{
