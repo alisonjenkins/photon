@@ -63,6 +63,20 @@ pub trait ProfilesPort {
         })
     }
 
+    /// Make the file `picture`, already known to be one, the signed-in user's own picture, or
+    /// take their picture away for `None`. Ports that cannot say so.
+    fn set_own_picture(
+        &self,
+        picture: Option<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = picture;
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing your picture",
+            })
+        })
+    }
+
     /// `user_id`'s presence, asked of their server once. Ports that cannot read presence say so.
     fn fetch_presence(
         &self,
@@ -134,6 +148,13 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         value: Option<Value>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).save_profile_field(key, value)
+    }
+
+    fn set_own_picture(
+        &self,
+        picture: Option<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_own_picture(picture)
     }
 
     fn set_presence(

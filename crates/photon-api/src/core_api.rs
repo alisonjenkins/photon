@@ -20,6 +20,7 @@ use crate::forward::ForwardApi;
 use crate::join::JoinApi;
 use crate::jump::JumpApi;
 use crate::keymap::KeymapApi;
+use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
 use crate::links::LinksApi;
 use crate::media::MediaApi;
@@ -40,6 +41,7 @@ use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
+use crate::source::SourceApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
 use crate::timeline::TimelineApi;
@@ -73,10 +75,12 @@ pub trait PhotonCore:
     + ShareApi
     + SettingsApi
     + SoundsApi
+    + SourceApi
     + StringsApi
     + ForwardApi
     + JoinApi
     + KeymapApi
+    + KeysApi
     + MediaApi
     + EventsApi
     + PeopleApi
@@ -118,10 +122,12 @@ impl<T> PhotonCore for T where
         + ShareApi
         + SettingsApi
         + SoundsApi
+        + SourceApi
         + StringsApi
         + ForwardApi
         + JoinApi
         + KeymapApi
+        + KeysApi
         + MediaApi
         + EventsApi
         + PeopleApi

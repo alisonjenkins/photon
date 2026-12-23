@@ -82,9 +82,6 @@ use photon_platform::loudness::EvenLoudness;
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
 
-/// The `m.call.intent` we announce. Decided overnight, review: always video, as in the capture.
-const INTENT: &str = "video";
-
 /// Runs each call over the signed-in client of `port`.
 #[derive(Clone)]
 pub struct RealCallBuilder {
@@ -308,7 +305,7 @@ fn assemble(
         device_id: device_id.clone(),
         livekit_service_url: livekit_service_url.to_owned(),
         livekit_alias: room_id.to_owned(),
-        intent: INTENT.to_owned(),
+        intent: start.intent().to_owned(),
         expires_ms: MEMBERSHIP_EXPIRES_MS,
         sent: SentJoin::default(),
         held: HeldLeave::default(),

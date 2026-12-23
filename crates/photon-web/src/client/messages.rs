@@ -7,6 +7,7 @@
 
 use super::*;
 use photon_core::client_port::MessagesPort;
+use photon_core::client_port::OutgoingFile;
 
 /// The browser build keeps no index of messages yet.
 impl photon_core::client_port::SearchPort for WebClientPort {}
@@ -37,6 +38,16 @@ impl MessagesPort for WebClientPort {
         })
     }
 
+    fn message_source(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<photon_client::MessageSource, ClientPortError>> {
+        self.forward("Reading a message's source", move |port| {
+            port.message_source(room_id, event_id)
+        })
+    }
+
     fn toggle_reaction(
         &self,
         room_id: String,
@@ -63,11 +74,10 @@ impl MessagesPort for WebClientPort {
         &self,
         room_id: String,
         thread_root: Option<String>,
-        filename: String,
-        bytes: Vec<u8>,
+        file: OutgoingFile,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Sending a file", move |port| {
-            port.send_file(room_id, thread_root, filename, bytes)
+            port.send_file(room_id, thread_root, file)
         })
     }
 
