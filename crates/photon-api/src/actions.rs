@@ -165,7 +165,7 @@ user_actions! {
     NextShareAudio,
     /// Follow the active browser tab while sharing.
     FollowActiveTab,
-    /// Show or fold the chat while a screen is watched.
+    /// Show or fold the chat in a call.
     ToggleWatchChat,
     /// Watch another person's shared screen, or stop.
     WatchShare,

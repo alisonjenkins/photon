@@ -217,7 +217,7 @@ pub const fn description(action: Action) -> &'static str {
         Action::JoinOrLeaveCall => "Join, return to, or leave the call",
         Action::DevicePicker => "Choose microphone and camera",
         Action::ToggleRoomList => "Show or hide the room list",
-        Action::ToggleWatchChat => "Show or fold the chat while watching",
+        Action::ToggleWatchChat => "Show or fold the chat in a call",
         Action::VerifyDevice => "Verify this device",
         Action::Recovery => "Recovery key",
         Action::SignOut => "Sign out",
