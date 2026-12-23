@@ -941,7 +941,7 @@ let look = Look {
             event: message.event_id.as_ref().filter(|_| acts),
             bar_open: acts && self.bar_open(&message.id),
             menu_open: acts && self.menu_open(&message.id),
-            picture_menu: self.picture_menu.as_ref() == Some(&message.id),
+            picture_menu: self.picture_menu.as_ref(),
             bar: None,
             kind: RowKind::Message,
             time: None,
@@ -1468,8 +1468,8 @@ struct RowLines<'a> {
     bar_open: bool,
     /// The row's action menu, with the actions past the bar's, is open.
     menu_open: bool,
-    /// The menu of the row's picture is open.
-    picture_menu: bool,
+    /// The row whose picture has its menu open.
+    picture_menu: Option<&'a Arc<str>>,
     /// The row's "⋯" and, while open, its action bar before it, at the name line's end.
     bar: Option<Element<'a, Message>>,
     /// What kind of row this is: a message, or a notice drawn as one quiet line.
@@ -1745,7 +1745,7 @@ impl RowParts for RowLines<'_> {
                         .boxed(),
                     self.id,
                     (&media, name),
-                    self.picture_menu,
+                    self.picture_menu == Some(self.id),
                 ),
             );
             return;
@@ -1766,7 +1766,7 @@ impl RowParts for RowLines<'_> {
             button,
             self.id,
             (&media, name),
-            self.picture_menu,
+            self.picture_menu == Some(self.id),
         ));
     }
 
