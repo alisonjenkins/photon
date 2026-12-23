@@ -127,6 +127,8 @@ fn unsupported_text(event_type: &str, sender: &str) -> String {
 
 /// The end of an upgraded room's notice, which links to the room that took its place.
 const OPEN_NEW_ROOM: &str = "Open the new room";
+/// The end of the first notice in a room that replaced another, which links to that one.
+const OPEN_OLD_ROOM: &str = "See older messages";
 
 /// How much of a new topic its notice quotes, in characters.
 const TOPIC_CHARS: usize = 80;
@@ -134,7 +136,10 @@ const TOPIC_CHARS: usize = 80;
 /// A room change as a sentence, said of `actor`.
 fn room_text(change: &RoomChange, actor: &str) -> String {
     match change {
-        RoomChange::Created => format!("{actor} created the room"),
+        RoomChange::Created { from: None } => format!("{actor} created the room"),
+        RoomChange::Created { from: Some(_) } => {
+            format!("{actor} created the room. {OPEN_OLD_ROOM}")
+        }
         RoomChange::Name(Some(name)) => format!("{actor} changed the room name to {name}"),
         RoomChange::Name(None) => format!("{actor} removed the room name"),
         RoomChange::Topic(Some(topic)) => format!(
@@ -240,7 +245,7 @@ fn row_kind(event: &EventItem) -> RowKind {
     match &event.content {
         ItemContent::Unsupported { event_type } if event_type == "redacted" => RowKind::Message,
         ItemContent::Room {
-            change: RoomChange::Created,
+            change: RoomChange::Created { .. },
         } => RowKind::Created,
         ItemContent::Member { .. } | ItemContent::Room { .. } | ItemContent::Unsupported { .. } => {
             RowKind::State
@@ -667,7 +672,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
     let links = if kind == RowKind::Message {
         crate::links::link_spans(&body).into()
     } else {
-        new_room_link(event, &body).into_iter().collect()
+        other_room_link(event, &body).into_iter().collect()
     };
     TimelineRow {
         id: id.into(),
@@ -707,21 +712,24 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
     }
 }
 
-/// The link at the end of an upgraded room's notice, whose text is `body`.
-fn new_room_link(event: &EventItem, body: &str) -> Option<LinkSpan> {
-    let ItemContent::Room {
-        change: RoomChange::Upgraded { to: Some(room) },
-    } = &event.content
-    else {
+/// The link at the end of a notice, whose text is `body`, that this room replaced another or
+/// was replaced.
+fn other_room_link(event: &EventItem, body: &str) -> Option<LinkSpan> {
+    let ItemContent::Room { change } = &event.content else {
         return None;
     };
-    // Whoever upgraded the room was the first in the new one, so their server has it.
+    let (room, words) = match change {
+        RoomChange::Upgraded { to: Some(room) } => (room, OPEN_NEW_ROOM),
+        RoomChange::Created { from: Some(room) } => (room, OPEN_OLD_ROOM),
+        _ => return None,
+    };
+    // Whoever upgraded the room was in both, so their server has the other one.
     let via: Vec<String> = crate::links::server_of(&event.sender.user_id)
         .map(ToOwned::to_owned)
         .into_iter()
         .collect();
     Some(LinkSpan {
-        start: body.len().checked_sub(OPEN_NEW_ROOM.len())?,
+        start: body.len().checked_sub(words.len())?,
         end: body.len(),
         href: crate::links::room_link(room, &via).into(),
     })
