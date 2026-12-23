@@ -1,5 +1,7 @@
 //! The JSON a message came as, for reading.
 
+use std::fmt::Write as _;
+
 use matrix_sdk::ruma::EventId;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk_ui::timeline::Timeline;
@@ -64,7 +66,8 @@ fn spelled_out(json: &str) -> String {
     for letter in json.chars() {
         if is_unseen(letter) {
             for unit in letter.encode_utf16(&mut [0; 2]) {
-                shown.push_str(&format!("\\u{unit:04x}"));
+                // Writing to a `String` cannot fail.
+                let _ = write!(shown, "\\u{unit:04x}");
             }
         } else {
             shown.push(letter);

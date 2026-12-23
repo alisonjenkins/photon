@@ -12,6 +12,7 @@ use photon_api::session::SessionApi;
 use photon_api::session::SignedIn;
 use photon_api::source::SourceApi;
 use photon_api::source::SourceState;
+use photon_api::timeline::TimelineApi;
 use photon_client::fake::FakeClient;
 use photon_client::fake::Operation;
 use photon_core::FakeCore;

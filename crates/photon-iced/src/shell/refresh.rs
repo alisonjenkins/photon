@@ -65,8 +65,8 @@ pub(super) struct Shown {
     session: Seen,
     sessions: Seen,
     settings: Seen,
-    source: Seen,
     sign_out: Seen,
+    source: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
