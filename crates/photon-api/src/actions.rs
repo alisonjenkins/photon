@@ -226,6 +226,10 @@ user_actions! {
     SetUpRecovery,
     /// Restore from a recovery key.
     RestoreRecovery,
+    /// Replace the recovery key with a new one.
+    ChangeRecoveryKey,
+    /// Save the room keys to a file behind a passphrase.
+    ExportRoomKeys,
     // App.
     /// Open the settings.
     OpenSettings,

@@ -41,7 +41,7 @@ fn failed(error: impl std::error::Error + Send + Sync + 'static) -> ClientPortEr
 /// [`MAX_ATTACH_BYTES`].
 #[cfg(target_os = "linux")]
 pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
-    let Some(path) = ask_portal(false).await?.into_iter().next() else {
+    let Some(path) = ask_for_file("Attach a file", "Attach", None).await? else {
         return Ok(None);
     };
     read_file(path).await.map(Some)
@@ -54,19 +54,37 @@ pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
 /// [`ClientPortError`] when the portal fails or a file is not local.
 #[cfg(target_os = "linux")]
 pub async fn choose_files() -> Result<Vec<PathBuf>, ClientPortError> {
-    ask_portal(true).await
+    ask_portal("Attach files", "Attach", true, None).await
+}
+
+/// Ask the desktop portal for one local file, of the `kinds` given if any. `Ok(None)` when the
+/// chooser is closed without a file.
+#[cfg(target_os = "linux")]
+pub(crate) async fn ask_for_file(
+    title: &str,
+    accept: &str,
+    kinds: Option<ashpd::desktop::file_chooser::FileFilter>,
+) -> Result<Option<PathBuf>, ClientPortError> {
+    let files = ask_portal(title, accept, false, kinds).await?;
+    Ok(files.into_iter().next())
 }
 
 #[cfg(target_os = "linux")]
-async fn ask_portal(several: bool) -> Result<Vec<PathBuf>, ClientPortError> {
+async fn ask_portal(
+    title: &str,
+    accept: &str,
+    several: bool,
+    kinds: Option<ashpd::desktop::file_chooser::FileFilter>,
+) -> Result<Vec<PathBuf>, ClientPortError> {
     use ashpd::desktop::ResponseError;
     use ashpd::desktop::file_chooser::SelectedFiles;
 
     let request = SelectedFiles::open_file()
-        .title(if several { "Attach files" } else { "Attach a file" })
-        .accept_label("Attach")
+        .title(title)
+        .accept_label(accept)
         .modal(true)
         .multiple(several)
+        .filters(kinds)
         .send()
         .await
         .map_err(failed)?;

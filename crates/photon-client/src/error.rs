@@ -268,6 +268,9 @@ pub enum RecoverySetupError {
     /// A key backup already exists on the server; setting up again would overwrite it.
     #[error("a key backup already exists on the homeserver")]
     BackupExists,
+    /// Recovery is off, or this session lacks its secrets, so its key cannot be replaced.
+    #[error("recovery is not enabled on this session")]
+    NotEnabled,
     #[error("setting up recovery")]
     Setup {
         #[source]
