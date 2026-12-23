@@ -348,6 +348,14 @@ impl<P> Core<P> {
         self.calls_page.use_stay_awake(desktop);
     }
 
+    /// Ask `desktop` whether Do Not Disturb is on before a mention or a call makes a sound.
+    pub fn use_do_not_disturb(
+        &self,
+        desktop: Arc<dyn photon_platform::do_not_disturb::DoNotDisturb>,
+    ) {
+        self.events.use_desktop(desktop);
+    }
+
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the
     /// secret store and a runtime with [`settings::sections::obs::ObsPage::start`].
     #[cfg(target_os = "linux")]

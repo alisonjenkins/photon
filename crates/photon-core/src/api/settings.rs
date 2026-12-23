@@ -39,7 +39,7 @@ impl<P> SettingsApi for Core<P> {
             && row == sounds_page::TEST_ROW
             && edit == Edit::Action(sounds_page::TEST_ACTION)
         {
-            self.events.play(sounds_page::TEST_SOUND);
+            self.events.play_sample(sounds_page::TEST_SOUND);
             return Ok(());
         }
         if page == telemetry_page::PAGE.id
