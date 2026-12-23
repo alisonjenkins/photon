@@ -14,6 +14,7 @@
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::{Client, ThreadingSupport};
 
+mod account_notify;
 mod attachment;
 pub mod auth;
 mod call_alerts;
@@ -60,6 +61,9 @@ mod typing;
 mod unsent;
 pub mod verification;
 
+pub use account_notify::{
+    AccountNotifyError, PushRules, account_notify, change_account_notify,
+};
 pub use attachment::{content_type, is_image};
 pub use auth::{
     CarriedOver, OAuthSignInRequest, PasswordCredentials, carry_over_room_keys,
@@ -126,6 +130,7 @@ pub use send_queue::SendQueueWatch;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
 pub use space_rooms::{SpaceRoomsError, space_rooms};
+pub use timeline::Reactor;
 pub use timeline::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendState,

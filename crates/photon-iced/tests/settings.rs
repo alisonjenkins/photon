@@ -289,3 +289,43 @@ fn the_shell_shows_an_edit_the_core_refused() {
         "the refusal is not on screen"
     );
 }
+
+#[test]
+fn every_choice_is_drawn_whole_when_they_do_not_fit_on_one_line() {
+    let options = ["Choice 1", "Choice 2", "Choice 3", "Choice 4", "Choice 5", "Choice 6"];
+    let mut area = SettingsArea::default();
+    area.show_settings(&SettingsVm {
+        pages: Arc::from([Page {
+            info: GENERAL,
+            rows: vec![Row::choice("size", "Size", options, 0)],
+        }]),
+    });
+    let _ = area.update(SettingsMsg::Toggle);
+    let mut sim = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        iced::Size::new(680.0, 500.0),
+        area.view(),
+    );
+    // Press all over the window: a choice cut short takes fewer presses than a whole one.
+    for y in (0..500_u16).step_by(7) {
+        for x in (200..680_u16).step_by(8) {
+            sim.point_at(iced::Point::new(f32::from(x), f32::from(y)));
+            let _ = sim.simulate(iced_test::simulator::click());
+        }
+    }
+    let sent: Vec<Message> = sim.into_messages().collect();
+    let presses = |index| {
+        sent.iter()
+            .filter(|sent| **sent == edit("general", "size", Edit::Choose(index)))
+            .count()
+    };
+    let first = presses(0);
+    assert!(first > 5, "the first choice took {first} presses");
+    for index in 1..options.len() {
+        let taken = presses(index);
+        assert!(
+            taken * 3 >= first * 2,
+            "choice {index} took {taken} presses, and the first {first}"
+        );
+    }
+}

@@ -27,7 +27,7 @@ fn open_profile(shell: &mut Shell<FakeCore>, user: &str) {
     send(shell, Message::OpenProfile(UserId::new(user)));
 }
 
-fn ignored(shell: &mut Shell<FakeCore>) -> usize {
+fn ignored(shell: &Shell<FakeCore>) -> usize {
     let shown = shell.core().ignored().snapshot();
     shown.people.as_ref().map_or(0, |people| people.len())
 }
@@ -37,9 +37,9 @@ fn someone_is_ignored_and_heard_again_from_their_profile() {
     let mut shell = signed_in(client());
     open_profile(&mut shell, BOB);
     click(&mut shell, "Ignore");
-    assert_eq!(ignored(&mut shell), 1);
+    assert_eq!(ignored(&shell), 1);
     click(&mut shell, STOP);
-    assert_eq!(ignored(&mut shell), 0);
+    assert_eq!(ignored(&shell), 0);
     assert!(shows(&shell, "Ignore"));
 }
 

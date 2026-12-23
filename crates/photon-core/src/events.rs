@@ -12,7 +12,7 @@ use photon_api::timeline::NotificationVm;
 use crate::request_ui_wake;
 use crate::runtime::{KeyClock, shared_clock};
 use crate::settings::SettingsService;
-use crate::settings::sections::notifications::NotificationPrefs;
+use crate::settings::sections::notifications::{NotificationPrefs, OwnCall};
 use crate::settings::sections::sounds::SoundPrefs;
 use crate::sounds::Gate;
 
@@ -29,6 +29,8 @@ struct Gates {
     sounds: Gate,
     /// Do Not Disturb: nothing goes out until it is lifted.
     quiet: bool,
+    /// What this device does in a call, which can hold notices back.
+    call: OwnCall,
 }
 
 impl Default for Events {
@@ -55,6 +57,7 @@ impl Events {
                 clock: shared_clock(),
                 sounds: Gate::default(),
                 quiet: false,
+                call: OwnCall::None,
             }),
         }
     }
@@ -74,19 +77,31 @@ impl Events {
         self.gates().quiet = quiet;
     }
 
-    /// Push `notice`, unless the user turned desktop notifications off. One held back is
+    /// This device's part in a call is `call` from now on.
+    pub fn set_call(&self, call: OwnCall) {
+        self.gates().call = call;
+    }
+
+    /// Push `notice`, unless the user turned desktop notifications off or has them held back
+    /// in a call like the one they are in. One held back is
     /// gone: turning them on again does not replay it.
     pub fn notify(&self, notice: NotificationVm) {
-        let (wanted, quiet) = {
+        let (wanted, quiet, in_call) = {
             let gates = self.gates();
             let prefs = gates
                 .settings
                 .value::<NotificationPrefs>()
                 .unwrap_or_default();
-            (prefs.desktop, gates.quiet)
+            (
+                prefs.desktop,
+                gates.quiet,
+                prefs.silence.holds(gates.call),
+            )
         };
         if quiet {
             tracing::debug!("notice held back; do not disturb");
+        } else if in_call {
+            tracing::debug!("notice held back; the user is in a call");
         } else if wanted {
             self.push(Event::Notify(notice));
         } else {
