@@ -434,12 +434,8 @@ impl ComposerArea {
         });
     }
 
-    /// The composer. `suggesting` says a suggestion list is open above it and takes its keys.
-    #[must_use]
-    pub fn view(&self, suggesting: bool) -> Element<'_, Message> {
-        if self.draft.is_none() {
-            return Column::<Element<'_, Message>>::new().boxed();
-        }
+    /// The field, with its misspelled words marked and corrections a right-click away.
+    fn field(&self, suggesting: bool) -> Element<'_, Message> {
         let editor = iced::widget::text_editor(&self.editor)
             .placeholder("Write a message")
             .on_action(|action| Message::Composer(ComposerMsg::Edit(action)))
@@ -453,12 +449,21 @@ impl ComposerArea {
             .style(editor_style)
             .height(Length::Shrink)
             .highlight_with::<crate::spelling::Marker>(self.marks.clone(), mark);
-        let editor = right_click(editor, |at| {
+        right_click(editor, |at| {
             // The editor counts from where its text starts.
             #[expect(clippy::arithmetic_side_effects, reason = "floats, a few pixels apart")]
             let inside = at - Vector::new(FIELD_PADDING.left, FIELD_PADDING.top);
             Message::Spelling(SpellingMsg::Ask(Some(inside)))
-        });
+        })
+        .boxed()
+    }
+
+    /// The composer. `suggesting` says a suggestion list is open above it and takes its keys.
+    #[must_use]
+    pub fn view(&self, suggesting: bool) -> Element<'_, Message> {
+        if self.draft.is_none() {
+            return Column::<Element<'_, Message>>::new().boxed();
+        }
         let mut lines = Column::<Element<'_, Message>>::new().spacing(4);
         if let Some(editing) = self.editing() {
             let cancel = Message::Composer(ComposerMsg::CancelEdit);
@@ -523,7 +528,7 @@ impl ComposerArea {
         .padding([8, 12])
         .style(look::secondary);
         let mut lines = lines.push(
-            row![editor, attach, poll]
+            row![self.field(suggesting), attach, poll]
                 .spacing(8)
                 .align_y(iced::Center)
                 .boxed(),
