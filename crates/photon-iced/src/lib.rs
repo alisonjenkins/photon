@@ -44,6 +44,7 @@ pub mod moderation;
 pub mod near_rows;
 pub mod panels;
 pub mod people;
+pub mod pins;
 #[cfg(all(feature = "bin", target_os = "linux"))]
 pub mod platform;
 pub mod profile;
@@ -51,6 +52,7 @@ pub mod push_to_talk;
 pub mod rail;
 pub mod report;
 pub mod ringing;
+pub mod room_filter;
 pub mod room_info;
 pub mod room_list;
 pub mod room_menu;

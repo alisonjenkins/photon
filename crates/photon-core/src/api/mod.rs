@@ -23,6 +23,7 @@ mod links;
 mod members;
 mod moderation;
 mod people;
+mod pins;
 mod profiles;
 mod report;
 mod ringing;

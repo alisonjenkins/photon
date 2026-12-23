@@ -57,6 +57,7 @@ use crate::near_rows::Row;
 use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::pins::PinsArea;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
 use crate::shell::Message;
@@ -71,6 +72,9 @@ pub const THUMBNAIL_BOX: Size = Size::new(480.0, 360.0);
 
 /// How wide the names of who reacted may grow before they wrap, in logical pixels.
 const WHO_WIDTH: f32 = 280.0;
+
+/// The largest a sticker is drawn, in logical pixels.
+const STICKER_BOX: Size = Size::new(192.0, 192.0);
 
 /// The label of the button that opens and closes a message's action bar.
 pub const ACTIONS_LABEL: &str = "⋯";
@@ -243,6 +247,8 @@ pub struct TimelineArea {
     deleting: Option<PendingDelete>,
     /// The open thread, of whichever room it is in.
     thread: ThreadVm,
+    /// The messages pinned in the open room.
+    pub pins: PinsArea,
     /// The folds the person opened, by the id of each one's first row.
     open_folds: HashSet<Arc<str>>,
     /// The spoilers the person opened, by their row's id and their place in its message.
@@ -649,7 +655,7 @@ impl TimelineArea {
             .chain(thread.into_iter().flatten())
             .flat_map(|row| {
                 let picture = match &row.attachment {
-                    Some(Attachment::Image { key, .. }) => {
+                    Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) => {
                         Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
                     }
                     _ => None,
@@ -672,7 +678,11 @@ impl TimelineArea {
         if vm.room.is_none() {
             return text("Pick a room.").boxed();
         }
-        let look = Look { pictures, say };
+let look = Look {
+            pictures,
+            pins: &self.pins,
+            say,
+        };
         if self.thread_root().is_some() {
             return self.thread_view(look);
         }
@@ -720,10 +730,15 @@ impl TimelineArea {
                     .then_some(Message::Timeline(TimelineMsg::Scrolled { away }))
             });
         let pills = [self.pill().map(new_messages_pill_button), jump::pill(vm, self.away)];
-        if pills.iter().all(Option::is_none) {
-            return rows.boxed();
-        }
-        stack(std::iter::once(rows.boxed()).chain(pills.into_iter().flatten())).boxed()
+        let rows = if pills.iter().all(Option::is_none) {
+            rows.boxed()
+        } else {
+            stack(std::iter::once(rows.boxed()).chain(pills.into_iter().flatten())).boxed()
+        };
+        let Some(banner) = self.pins.banner() else {
+            return rows;
+        };
+        column![banner, rows].spacing(6).boxed()
     }
 
     /// The line above the oldest row: older history is on its way, or could not be loaded.
@@ -829,7 +844,7 @@ impl TimelineArea {
     /// action bar, and its picture's state.
     fn with_look(&self, placed: Row, row: &TimelineRow, acts: bool, look: Look<'_>) -> Row {
         let picture = match &row.attachment {
-            Some(Attachment::Image { key, .. }) => {
+            Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) => {
                 let key = MediaKey::new(Arc::clone(key));
                 match look.pictures.get(&key, PictureSize::Thumbnail) {
                     Some(Shown::Ready { width, height, .. }) => Some((*width, *height)),
@@ -1343,6 +1358,7 @@ pub fn link_label(href: &str) -> String {
 #[derive(Clone, Copy)]
 struct Look<'a> {
     pictures: &'a Pictures,
+    pins: &'a PinsArea,
     say: Words,
 }
 
@@ -1563,8 +1579,9 @@ impl RowParts for RowLines<'_> {
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
-        let (Attachment::Image { name, key, .. } | Attachment::File { name, key, .. }) =
-            attachment;
+        let (Attachment::Image { name, key, .. }
+        | Attachment::Sticker { name, key }
+        | Attachment::File { name, key, .. }) = attachment;
         let media = MediaKey::new(Arc::clone(key));
         if self.bar_open {
             self.file = Some((media.clone(), Arc::clone(name)));
@@ -1573,6 +1590,8 @@ impl RowParts for RowLines<'_> {
             self.push(text(name.to_string()).size(12).boxed());
             return;
         }
+        let sticker = matches!(attachment, Attachment::Sticker { .. });
+        let area = if sticker { STICKER_BOX } else { THUMBNAIL_BOX };
         let picture: Element<'_, Message> =
             match self.look.pictures.get(&media, PictureSize::Thumbnail) {
                 Some(Shown::Ready {
@@ -1580,7 +1599,7 @@ impl RowParts for RowLines<'_> {
                     width,
                     height,
                 }) => {
-                    let drawn = fit_within((*width, *height), THUMBNAIL_BOX);
+                    let drawn = fit_within((*width, *height), area);
                     image(handle.clone())
                         .width(drawn.width)
                         .height(drawn.height)
@@ -1591,6 +1610,18 @@ impl RowParts for RowLines<'_> {
                 }
                 Some(Shown::Loading) | None => text(LOADING_PICTURE).boxed(),
             };
+        if sticker {
+            let says = container(text(name.to_string()).size(look::size::SMALL))
+                .padding([4, 8])
+                .style(look::raised);
+            self.push(
+                tooltip(picture, says)
+                    .position(tooltip::Position::Bottom)
+                    .gap(4)
+                    .boxed(),
+            );
+            return;
+        }
         let open = Message::Viewer(ViewerMsg::Open {
             key: Arc::clone(key),
             name: Arc::clone(name),
@@ -1743,6 +1774,9 @@ impl<'a> RowLines<'a> {
             COPY_LINK,
             Message::Timeline(TimelineMsg::CopyLink(event.clone())),
         ));
+        if let Some((label, press)) = self.look.pins.offer(event) {
+            menu = menu.push(menu_line(label, press));
+        }
         if actions.acts.forward {
             let forward = Message::Forward(ForwardMsg::Open(event.clone()));
             menu = menu.push(menu_line(FORWARD, forward));
@@ -2262,7 +2296,11 @@ pub(crate) mod tests {
         });
         let area = area_with(vec![pictured, row_with("", false)]);
         let sized = |pictures: &Pictures| -> Vec<Row> {
-            let look = Look { pictures, say };
+            let look = Look {
+                pictures,
+                pins: &area.pins,
+                say,
+            };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, true, look))
@@ -2273,6 +2311,27 @@ pub(crate) mod tests {
         let (before, after) = (sized(&Pictures::default()), sized(&loaded));
         assert_ne!(before.first(), after.first(), "the loaded picture keeps its old height");
         assert_eq!(before.get(1), after.get(1));
+    }
+
+    #[test]
+    fn a_sticker_is_its_picture_alone() {
+        let mut sticker = row_with("", false);
+        sticker.quote = None;
+        sticker.body = Arc::from("Sticker: wave");
+        sticker.attachment = Some(Attachment::Sticker {
+            name: Arc::from("wave"),
+            key: Arc::from("mxc://example.org/wave"),
+        });
+        let area = area_with(vec![sticker]);
+        assert_eq!(
+            area.wanted_pictures(),
+            [(
+                MediaKey::new(Arc::from("mxc://example.org/wave")),
+                PictureSize::Thumbnail
+            )]
+        );
+        assert!(shows(&area, LOADING_PICTURE));
+        assert!(!shows(&area, "Sticker: wave"), "its words show as a message");
     }
 
     /// How tall everything in `ui`'s timeline is.
@@ -2315,7 +2374,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, say };
+            let look = Look { pictures: &pictures, pins: &area.pins, say };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))

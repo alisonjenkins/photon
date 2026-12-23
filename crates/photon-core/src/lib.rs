@@ -43,6 +43,7 @@ pub mod obs;
 pub mod passphrase;
 pub mod paths;
 mod people;
+mod pins;
 pub mod picture;
 mod presence;
 pub mod present;
@@ -54,6 +55,7 @@ pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
 mod report;
+mod room_filter;
 mod room_info;
 pub mod room_label;
 mod room_menu;
@@ -150,6 +152,7 @@ pub struct Core<P> {
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
+    pins: Arc<pins::PinsShared>,
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
     room_info: Arc<room_info::RoomInfoShared>,
@@ -247,6 +250,7 @@ impl<P> Core<P> {
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             people: Arc::new(people::PeopleShared::new()),
+            pins: Arc::new(pins::PinsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
             room_info: Arc::new(room_info::RoomInfoShared::new()),
@@ -288,6 +292,7 @@ impl<P> Core<P> {
     pub fn with_settings(self, settings: SettingsService) -> Self {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
+        self.rooms.filter(room_filter::kept_in(&settings));
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));
