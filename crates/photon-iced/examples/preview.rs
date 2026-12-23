@@ -135,6 +135,7 @@ fn files() -> Vec<TimelineItem> {
         event.content = ItemContent::File {
             name: "Release notes, second draft.pdf".to_owned(),
             size: Some(2_400_000),
+            caption: None,
             media: photon_client::Media::plain("mxc://example.org/notes"),
         };
     }
