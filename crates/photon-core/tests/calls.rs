@@ -55,6 +55,10 @@ impl CallApi for Fake {
         self.core.leave(call)
     }
 
+    fn set_deafened(&self, call: &Call<Joined>, deafened: bool) {
+        self.core.set_deafened(call, deafened);
+    }
+
     fn set_microphone_muted(&self, call: &Call<Joined>, muted: bool) {
         self.core.set_microphone_muted(call, muted);
     }

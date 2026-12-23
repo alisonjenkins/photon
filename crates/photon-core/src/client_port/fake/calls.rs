@@ -37,6 +37,9 @@ pub enum FakeCallCommand {
     Microphone {
         muted: bool,
     },
+    Deafen {
+        on: bool,
+    },
     Camera {
         on: bool,
     },
@@ -337,6 +340,7 @@ async fn run_fake_call(
     detail.controls.camera_device = start.camera;
     status.publish_detail(detail.clone());
 
+    let mut live_before = false;
     let mut inputs = stream::select(
         requests
             .map(Input::Request)
@@ -358,6 +362,16 @@ async fn run_fake_call(
             Input::Request(CallControlRequest::SetMuted(muted)) => {
                 record(FakeCallCommand::Microphone { muted });
                 detail.controls.microphone_live = !muted;
+                detail.controls.deafened &= muted;
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::SetDeafened(on)) => {
+                record(FakeCallCommand::Deafen { on });
+                if on {
+                    live_before = detail.controls.microphone_live;
+                }
+                detail.controls.deafened = on;
+                detail.controls.microphone_live = !on && live_before;
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::SetCameraOn(on)) => {

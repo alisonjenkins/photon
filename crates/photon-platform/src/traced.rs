@@ -381,6 +381,11 @@ impl<B: MediaSession> MediaSession for Traced<B> {
         self.inner.set_share_volume(user_id, gain);
     }
 
+    fn set_deafened(&self, deafened: bool) {
+        tracing::debug!(deafened, "call.set_deafened");
+        self.inner.set_deafened(deafened);
+    }
+
     fn set_camera_views(&self, views: Vec<(ParticipantId, CameraView)>) {
         tracing::debug!(cameras = views.len(), "call.set_camera_views");
         self.inner.set_camera_views(views);

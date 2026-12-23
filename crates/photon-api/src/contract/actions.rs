@@ -100,7 +100,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PushToTalk
         | UserAction::CopyCode
         | UserAction::RevealSpoiler
-        | UserAction::ShowShortcuts => Err(NO_PORT_REQUEST),
+        | UserAction::ShowShortcuts
+        | UserAction::ToggleDeafen => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom
         | UserAction::NextUnreadRoom

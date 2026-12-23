@@ -140,6 +140,11 @@ impl<P: CallsPort> CallApi for Core<P> {
         self.calls.send(CallControlRequest::SetMuted(muted));
     }
 
+    #[tracing::instrument(name = "call.set_deafened", skip_all, fields(deafened = deafened))]
+    fn set_deafened(&self, _call: &Call<Joined>, deafened: bool) {
+        self.calls.send(CallControlRequest::SetDeafened(deafened));
+    }
+
     #[tracing::instrument(name = "call.set_camera_on", skip_all, fields(on = on))]
     fn set_camera_on(&self, _call: &Call<Joined>, on: bool) {
         self.calls.send(CallControlRequest::SetCameraOn(on));

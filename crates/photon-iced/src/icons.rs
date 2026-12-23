@@ -12,6 +12,8 @@ use iced::{Color, Length};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     ChevronUp,
+    Headphones,
+    HeadphonesOff,
     Mic,
     MicOff,
     MonitorUp,
@@ -33,6 +35,12 @@ impl Icon {
     const fn body(self) -> &'static str {
         match self {
             Self::ChevronUp => r#"<path d="m18 15-6-6-6 6"/>"#,
+            Self::Headphones => {
+                r#"<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>"#
+            }
+            Self::HeadphonesOff => {
+                r#"<path d="M21 14h-1.343"/><path d="M9.128 3.47A9 9 0 0 1 21 12v3.343"/><path d="m2 2 20 20"/><path d="M20.414 20.414A2 2 0 0 1 19 21h-1a2 2 0 0 1-2-2v-3"/><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 2.636-6.364"/>"#
+            }
             Self::Mic => {
                 r#"<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>"#
             }
@@ -86,8 +94,10 @@ impl Icon {
     }
 
     /// Every icon, for the handles and the tests.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::ChevronUp,
+        Self::Headphones,
+        Self::HeadphonesOff,
         Self::Mic,
         Self::MicOff,
         Self::MonitorUp,

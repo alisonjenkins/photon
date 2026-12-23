@@ -584,6 +584,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         mute: MuteVm {
             microphone_muted: !detail.controls.microphone_live,
             camera_on: detail.controls.camera_live,
+            deafened: detail.controls.deafened,
         },
         devices: devices_of(&detail.controls),
         local_share: share_of(&detail.controls),
@@ -904,7 +905,8 @@ mod tests {
             vm_of(&detail).mute,
             MuteVm {
                 microphone_muted: false,
-                camera_on: true
+                camera_on: true,
+                deafened: false
             }
         );
         // No call: nothing is captured, so the microphone shows muted and the camera off.
@@ -912,7 +914,8 @@ mod tests {
             vm_of(&CallDetail::default()).mute,
             MuteVm {
                 microphone_muted: true,
-                camera_on: false
+                camera_on: false,
+                deafened: false
             }
         );
     }

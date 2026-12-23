@@ -538,6 +538,8 @@ pub enum PlaybackChange {
     Volume { user_id: String, gain: f32 },
     ShareAudioHeard { user_id: String, heard: bool },
     ShareVolume { user_id: String, gain: f32 },
+    /// Whether nobody is heard.
+    Deafened(bool),
     /// How much of each remote camera is needed.
     CameraViews(Vec<(ParticipantId, CameraView)>),
 }
@@ -838,6 +840,10 @@ impl MediaSession for FakeMediaSession {
             user_id: user_id.to_owned(),
             heard,
         });
+    }
+
+    fn set_deafened(&self, deafened: bool) {
+        lock(&self.playback).push(PlaybackChange::Deafened(deafened));
     }
 
     fn set_share_volume(&self, user_id: &str, gain: f32) {

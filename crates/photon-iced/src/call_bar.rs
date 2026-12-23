@@ -24,6 +24,7 @@ pub enum CallBarMsg {
     Join,
     Leave,
     ToggleMicrophone,
+    ToggleDeafen,
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
     ToggleShare,
@@ -295,6 +296,7 @@ pub fn view<'a>(
     )]
     .spacing(6)
     .align_y(Center);
+    controls = controls.push(deafen(call));
     controls = controls.push(with_menu(
         camera_control(call),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
@@ -354,11 +356,11 @@ pub fn view<'a>(
             look::secondary,
         ))
         .push(control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End));
-    // The controls float as one card, centred at the foot of the stage.
+    // The controls float as one card, centred at the foot of the stage. Where the stage is too
+    // narrow for them they go on in a second line, so that none, Leave above all, is cut off.
     bar.push(
         container(
-            container(controls)
-                .height(BAR_HEIGHT)
+            container(controls.wrap().vertical_spacing(6))
                 .padding(BAR_PADDING)
                 .align_y(Center)
                 .style(look::raised),
@@ -414,6 +416,23 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>) -> Element<'a, Message> {
         )
     } else {
         hint(control(Icon::Mic, "Mic", toggle, Style::Quiet), "Mute")
+    }
+}
+
+/// The control that silences everybody and the microphone at once, named for its state like
+/// [`mic`]: struck through and tinted while nobody is heard.
+fn deafen<'a>(call: &CallVm) -> Element<'a, Message> {
+    let toggle = CallBarMsg::ToggleDeafen;
+    if call.mute.deafened {
+        hint(
+            control(Icon::HeadphonesOff, "Deafened", toggle, Style::Off),
+            "Hear everyone again",
+        )
+    } else {
+        hint(
+            control(Icon::Headphones, "Sound", toggle, Style::Quiet),
+            "Deafen: mute everyone and your microphone",
+        )
     }
 }
 
@@ -483,9 +502,8 @@ fn with_menu<'a>(
 
 /// How wide each control is, so the bar reads as one even row.
 const CONTROL_WIDTH: f32 = 84.0;
-/// The bar's card: its controls' height and its padding, so it keeps one height.
-const BAR_HEIGHT: f32 = 76.0;
-const BAR_PADDING: [f32; 2] = [6.0, 8.0];
+/// The bar's card around its controls.
+const BAR_PADDING: [f32; 2] = [8.0, 8.0];
 /// The room between an open menu and its ▾.
 const MENU_GAP: f32 = 6.0;
 /// An icon's size in the bar.

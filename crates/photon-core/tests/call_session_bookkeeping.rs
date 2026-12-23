@@ -155,6 +155,10 @@ impl MediaSession for SpySession {
         self.inner.set_share_audio_heard(user_id, heard);
     }
 
+    fn set_deafened(&self, deafened: bool) {
+        self.inner.set_deafened(deafened);
+    }
+
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         self.inner.set_share_volume(user_id, gain);
     }
@@ -334,6 +338,7 @@ async fn playback_settings_are_given_to_the_media_when_it_connects() {
     let (mut session, handles) = rig(Vec::new());
     session.set_volume(BOB, 50);
     session.set_share_volume(BOB, 40);
+    session.set_deafened(true);
     session.watch_share(BOB, true).await;
     assert!(
         handles.fake.playback_changes().is_empty(),
@@ -353,6 +358,7 @@ async fn playback_settings_are_given_to_the_media_when_it_connects() {
                 user_id: BOB.to_owned(),
                 gain: gain_of(40),
             },
+            PlaybackChange::Deafened(true),
             PlaybackChange::ShareAudioHeard {
                 user_id: BOB.to_owned(),
                 heard: true,
