@@ -11,6 +11,7 @@ use std::marker::PhantomData;
 
 use crate::DraftId;
 use crate::actions::{UserAction, WayIn};
+use crate::call_reactions::CallReactionsVm;
 use crate::calls::{CallVm, MissingServerVm};
 use crate::camera_effects::CameraEffectVm;
 use crate::device_check::DeviceCheckVm;
@@ -349,6 +350,21 @@ impl<R: Reason> RingingView for Unsupported<R> {
     fn show_ringing(&mut self, _: &RingingVm) {}
 }
 
+/// The hands and emoji of the running call (spec 021 C5).
+pub trait CallReactionsView {
+    /// False only on [`Unsupported`]; the core hides the feature when it is false.
+    const SUPPORTED: bool = true;
+
+    /// Show whose hand is up, in the order they went up, and each emoji on its sender's tile.
+    fn show_call_reactions(&mut self, reactions: &CallReactionsVm);
+}
+
+impl<R: Reason> CallReactionsView for Unsupported<R> {
+    const SUPPORTED: bool = false;
+
+    fn show_call_reactions(&mut self, _: &CallReactionsVm) {}
+}
+
 /// The camera's background effect (spec 020), for the call's camera menu. The page's rows
 /// come through [`SettingsView`].
 pub trait CameraEffectsView {
@@ -394,6 +410,7 @@ pub trait Frontend {
     type CameraEffects: CameraEffectsView;
     type DeviceCheck: DeviceCheckView;
     type Ringing: RingingView;
+    type CallReactions: CallReactionsView;
 
     fn sign_in(&mut self) -> &mut Self::SignIn;
     fn room_list(&mut self) -> &mut Self::RoomList;
@@ -411,6 +428,7 @@ pub trait Frontend {
     fn camera_effects(&mut self) -> &mut Self::CameraEffects;
     fn device_check(&mut self) -> &mut Self::DeviceCheck;
     fn ringing(&mut self) -> &mut Self::Ringing;
+    fn call_reactions(&mut self) -> &mut Self::CallReactions;
 
     /// Where this GUI's user asks for `action`. The match must name every [`UserAction`]
     /// (the GUI crates deny `clippy::wildcard_enum_match_arm`), so a new action fails to
@@ -438,6 +456,7 @@ pub const fn draws_every_area<F: Frontend>() -> bool {
         && <F::CameraEffects as CameraEffectsView>::SUPPORTED
         && <F::DeviceCheck as DeviceCheckView>::SUPPORTED
         && <F::Ringing as RingingView>::SUPPORTED
+        && <F::CallReactions as CallReactionsView>::SUPPORTED
 }
 
 #[cfg(test)]
@@ -480,6 +499,7 @@ mod tests {
             <U as CameraEffectsView>::SUPPORTED,
             <U as DeviceCheckView>::SUPPORTED,
             <U as RingingView>::SUPPORTED,
+            <U as CallReactionsView>::SUPPORTED,
         ];
         assert!(all.iter().all(|supported| !supported), "{all:?}");
     }
@@ -557,6 +577,7 @@ mod tests {
         type CameraEffects = Unsupported<NotYetBuilt>;
         type DeviceCheck = Unsupported<NotYetBuilt>;
         type Ringing = Unsupported<NotYetBuilt>;
+        type CallReactions = Unsupported<NotYetBuilt>;
 
         unsupported_accessors!(
             sign_in: SignIn,
@@ -573,7 +594,8 @@ mod tests {
             voice: Voice,
             camera_effects: CameraEffects,
             device_check: DeviceCheck,
-            ringing: Ringing
+            ringing: Ringing,
+            call_reactions: CallReactions
         );
 
         fn call(&mut self) -> &mut RealCall {

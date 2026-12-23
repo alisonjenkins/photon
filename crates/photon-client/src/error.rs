@@ -375,6 +375,8 @@ pub enum TimelineError {
         #[source]
         source: matrix_sdk_ui::timeline::Error,
     },
+    #[error("a poll with {answers} answers for {room_id}: it takes 1 to 20")]
+    PollAnswers { room_id: String, answers: usize },
     #[error("reacting with {key} to {event_id} in {room_id}")]
     React {
         room_id: String,
