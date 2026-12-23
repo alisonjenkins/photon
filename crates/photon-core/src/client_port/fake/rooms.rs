@@ -285,6 +285,21 @@ impl RoomsPort for FakePort {
         self.client.notified_message(room_id, mention)
     }
 
+    fn event_near(
+        &self,
+        room_id: String,
+        unix_ms: u64,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.log_request("event_near");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .event_near(&room_id, unix_ms)
+                .await
+                .map_err(|error| map_error("Finding a day", error))
+        })
+    }
+
     fn open_room_at(
         &self,
         room_id: String,
