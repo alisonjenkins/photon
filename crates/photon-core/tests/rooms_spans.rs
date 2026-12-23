@@ -31,6 +31,7 @@ fn every_request_runs_in_its_own_span() {
         room_id: INVITE.to_owned(),
         display_name: "Book club".to_owned(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts::default(),
         membership: Membership::Invited,
         kind: RoomKind::Room,

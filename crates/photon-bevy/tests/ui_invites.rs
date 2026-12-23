@@ -41,6 +41,7 @@ fn room(id: &str, name: &str, membership: Membership) -> RoomSummary {
         room_id: id.to_owned(),
         display_name: name.to_owned(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts::default(),
         membership,
         kind: RoomKind::Room,

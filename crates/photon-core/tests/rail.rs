@@ -20,6 +20,7 @@ fn summary(id: &str, name: &str, kind: RoomKind, unread: u64, highlights: u64) -
         room_id: id.to_owned(),
         display_name: name.to_owned(),
         encrypted: true,
+        call_intent: photon_client::CallIntent::Unspecified,
         unread: UnreadCounts {
             messages: 0,
             notifications: unread,

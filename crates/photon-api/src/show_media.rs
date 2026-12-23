@@ -52,7 +52,8 @@ impl ShowMediaVm {
     /// `public_room` says whether anyone can join the row's room.
     #[must_use]
     pub fn covers(&self, row: &TimelineRow, public_room: bool) -> bool {
-        let Some(Attachment::Image { key, .. }) = &row.attachment else {
+        let Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) = &row.attachment
+        else {
             return false;
         };
         let covered = match self.choice {

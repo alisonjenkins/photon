@@ -8,9 +8,16 @@ use iced::{Subscription, Task};
 use photon_api::PhotonCore;
 use photon_api::session::{Session, SignedOut};
 use photon_iced::alerts::Alerts;
+use photon_iced::asked::{Ask, Asks};
 use photon_iced::diagnostics::Diagnostics;
 use photon_iced::launch::{Backend, Launch};
 use photon_iced::shell::{Handoff, Message, Shell};
+#[cfg(target_os = "linux")]
+use photon_core::store_lock::StoreLockError;
+#[cfg(target_os = "linux")]
+use photon_native::running;
+#[cfg(target_os = "linux")]
+use photon_native::wire::WireError;
 
 /// Where this run sends telemetry, set once at start.
 static TELEMETRY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
@@ -53,6 +60,7 @@ fn in_memory(launch: &Launch) -> ExitCode {
         Arc::new(core),
         signed_out,
         Alerts::default(),
+        Asks::default(),
         |core, session| (Shell::new(core, session), Task::none()),
     )
 }
@@ -77,13 +85,38 @@ fn real(launch: &Launch) -> ExitCode {
                 alerts,
                 ..
             } = account;
-            run(launch, core, signed_out, alerts, Shell::restoring)
+            let asks = Asks::default();
+            hear_other_starts(&asks);
+            run(launch, core, signed_out, alerts, asks, Shell::restoring)
+        }
+        Err(WireError::Store(StoreLockError::AlreadyRunning { path }))
+            if running::hand_over(&path, &asked_by(launch)) =>
+        {
+            println!("Photon is already running. It was asked to come to the front.");
+            ExitCode::SUCCESS
         }
         Err(error) => {
             eprintln!("photon-iced: {error}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// What this start asks of a Photon that already runs.
+#[cfg(target_os = "linux")]
+fn asked_by(launch: &Launch) -> Ask {
+    launch.link.clone().map_or(Ask::Show, Ask::Open)
+}
+
+/// Do what later starts of Photon ask, while this one runs.
+#[cfg(target_os = "linux")]
+fn hear_other_starts(asks: &Asks) {
+    let Some(store) = photon_core::paths::default_store_location() else {
+        return;
+    };
+    let asks = asks.clone();
+    let lock = photon_core::store_lock::lock_path_for(&store);
+    running::listen(&lock, move |ask| asks.ask(ask));
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -110,6 +143,7 @@ fn test_account(launch: &Launch) -> ExitCode {
                 Arc::new(core),
                 signed_out,
                 Alerts::default(),
+                Asks::default(),
                 Shell::restoring,
             )
         }
@@ -172,7 +206,7 @@ fn with_saved_panels<C: PhotonCore>(shell: Shell<C>) -> Shell<C> {
 }
 
 /// Open the window over `core`; `first` builds the first shell from the signed-out session,
-/// and it shows notices and plays sounds through `alerts`.
+/// and it shows notices and plays sounds through `alerts`, and does what `asks` gets.
 #[cfg_attr(
     not(any(feature = "fake", feature = "test-account", target_os = "linux")),
     allow(dead_code, reason = "a build with no back-end never opens the window")
@@ -182,6 +216,7 @@ fn run<C>(
     core: Arc<C>,
     signed_out: Session<SignedOut>,
     alerts: Alerts,
+    asks: Asks,
     first: FirstShell<C>,
 ) -> ExitCode
 where
@@ -197,6 +232,9 @@ where
         photon_native::idle::os_idle_watch().and_then(|watch| photon_native::idle::follow(&*watch)),
     );
     let exit_after = launch.exit_after;
+    if let Some(link) = &launch.link {
+        asks.ask(Ask::Open(link.clone()));
+    }
     let result = iced::daemon(
         move || {
             let (shell, task) = signed_out.take().map_or_else(
@@ -204,6 +242,7 @@ where
                 |session| first(Arc::clone(&core), session),
             );
             let mut shell = with_saved_panels(shell)
+                .with_asks(asks.clone())
                 .with_diagnostics(DIAGNOSTICS.get().cloned().unwrap_or_default());
             if let Some(idle) = idle.take().flatten() {
                 shell = shell.with_idle(move || idle.take());

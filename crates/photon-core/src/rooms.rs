@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::error::Error as _;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use photon_client::CallIntent;
 use photon_client::{
     CallMember, ListDiff, Membership as PortMembership, RoomKind as PortKind,
     RoomMarks, RoomPrivacy as PortPrivacy, RoomSummary, RoomTag as PortTag, UnreadCounts,
@@ -12,8 +13,9 @@ use photon_client::{
 };
 use photon_api::calls::CallVm;
 use photon_api::capabilities::{CanEditRoom, CanModerate};
-use photon_api::navigation::{NavVm, RailEntry, RoomStep, SwitcherVm};
+use photon_api::navigation::{NavVm, RailEntry, RoomFilter, RoomStep, SwitcherVm};
 use photon_api::people::PeopleVm;
+use photon_api::ringing::CallKind;
 use photon_api::rooms::{
     Activity, CallPerson, Membership, NewRoom, RoomKind, RoomOpenState, RoomRow, RoomsFailure,
     RoomsVm, UnreadBadge,
@@ -44,6 +46,8 @@ struct State {
     open_seq: u64,
     /// The rail entry whose rooms the list shows.
     shown: RailEntry,
+    /// Which of them it shows.
+    filter: RoomFilter,
     /// The rooms of the calls that rang out since the room was last opened.
     missed: HashSet<String>,
 }
@@ -147,13 +151,23 @@ impl RoomsShared {
         drop(state);
     }
 
-    /// The room `step` leads to from the open one, among the shown entry's rooms.
+    /// Show only the rooms `filter` lets through.
+    pub fn filter(&self, filter: RoomFilter) {
+        let mut state = self.lock();
+        if state.filter != filter {
+            state.filter = filter;
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
+        drop(state);
+    }
+
+    /// The room `step` leads to from the open one, among those listed.
     pub fn step_room(&self, step: RoomStep) -> Option<RoomId> {
         let state = self.lock();
         let rows = self.list.snapshot();
         navigation::stepped(
             &rows,
-            &state.shown,
+            &self.nav.snapshot().visible,
             navigation::open_room(&state.vm.open),
             step,
         )
@@ -188,8 +202,21 @@ impl RoomsShared {
     }
 
     fn publish_nav(&self, rows: &[RoomRow], state: &mut State) {
-        let nav = navigation::nav_of(rows, &mut state.shown, state.vm.loaded);
-        if *self.nav.snapshot() != nav {
+        let before = self.nav.snapshot();
+        // Reading a room takes it out of Unread, but not from under the pointer.
+        let kept = navigation::open_room(&state.vm.open).filter(|open| {
+            before.filter == state.filter
+                && before.shown == state.shown
+                && before.visible.contains(open)
+        });
+        let nav = navigation::nav_of(
+            rows,
+            &mut state.shown,
+            state.filter,
+            kept,
+            state.vm.loaded,
+        );
+        if *before != nav {
             self.nav.publish(nav);
         }
     }
@@ -253,6 +280,7 @@ impl RoomsShared {
         let mut state = self.lock();
         *state = State {
             open_seq: state.open_seq.saturating_add(1),
+            filter: state.filter,
             ..State::default()
         };
         self.publish_rooms(&mut state);
@@ -525,6 +553,11 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
         },
         avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
         call: summary.call.iter().map(person_of).collect(),
+        call_kind: match summary.call_intent {
+            CallIntent::Audio => Some(CallKind::Voice),
+            CallIntent::Video => Some(CallKind::Video),
+            CallIntent::Unspecified => None,
+        },
         missed_call: false,
         order_key: u32::try_from(index).unwrap_or(u32::MAX),
         moderate: summary.powers.moderate.then(CanModerate::granted),

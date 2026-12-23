@@ -113,6 +113,30 @@ fn a_covered_picture_is_not_fetched_until_it_is_pressed() {
 }
 
 #[test]
+fn a_sticker_is_covered_like_a_picture() {
+    let mut item = cat(BOB);
+    if let ItemBody::Event(event) = &mut item.body {
+        event.content = ItemContent::Sticker {
+            body: "Waving cat".to_owned(),
+            media: Media::plain(CAT),
+        };
+    }
+    let general = room("!general:example.org", "General");
+    let client = client()
+        .with_room(general, vec![item])
+        .with_show_media(ShowMedia::Never);
+    client.set_media(CAT, png());
+    let mut shell = opened(client);
+    assert!(shows(&shell, "Waving cat"), "nothing says what it is");
+    assert!(!fetched(&mut shell), "a covered sticker was fetched");
+
+    click(&mut shell, SHOW_PICTURE);
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, SHOW_PICTURE), "the sticker is still covered");
+    assert!(fetched(&mut shell), "the uncovered sticker was not fetched");
+}
+
+#[test]
 fn private_rooms_only_covers_the_pictures_of_a_public_room() {
     for public in [true, false] {
         let mut shell = opened(account(ShowMedia::Private, public, BOB));
