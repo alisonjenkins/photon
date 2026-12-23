@@ -354,6 +354,9 @@ impl Frontend for BevyFrontend {
             UserAction::ToggleRoomList => WayIn::Shortcut(Chord::ToggleRoomList),
             UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
             UserAction::LeaveRoom
+            | UserAction::MarkRoomRead
+            | UserAction::MarkRoomUnread
+            | UserAction::TagRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
             | UserAction::SearchMessages
@@ -364,8 +367,10 @@ impl Frontend for BevyFrontend {
             | UserAction::CheckDevices
             | UserAction::AnswerCall
             | UserAction::DeclineCall
+            | UserAction::PushToTalk
             | UserAction::ToggleRoomInfo
             | UserAction::EditRoom
+            | UserAction::SetRoomNotify
             | UserAction::InvitePerson
             | UserAction::ModeratePerson
             | UserAction::IgnorePerson => WayIn::declined::<VrOnly>(),

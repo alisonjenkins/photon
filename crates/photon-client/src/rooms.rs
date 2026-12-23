@@ -15,7 +15,7 @@ use matrix_sdk::{Client, Room, RoomState};
 use matrix_sdk_ui::sync_service::{State, SyncService};
 use tokio::sync::{mpsc, watch};
 
-use crate::{CorrelationId, ListDiff, ListUpdates, Media, SyncError};
+use crate::{CorrelationId, ListDiff, ListUpdates, Media, RoomMarks, SyncError};
 
 /// Wakes when the sync status changes; named so callers need no tokio of their own.
 pub type SyncStatusReceiver = watch::Receiver<SyncStatus>;
@@ -156,6 +156,8 @@ pub struct RoomSummary {
     /// account included. Empty when no call is going.
     pub call: Vec<CallMember>,
     pub powers: RoomPowers,
+    /// What the account has set about the room for itself.
+    pub marks: RoomMarks,
 }
 
 /// One person in a room's call, as the room's member list knows them.
@@ -187,6 +189,7 @@ impl RoomSummary {
             avatar: None,
             call: Vec::new(),
             powers: RoomPowers::default(),
+            marks: RoomMarks::default(),
         }
     }
 
@@ -230,6 +233,7 @@ impl RoomSummary {
             avatar,
             call: call_members(room).await,
             powers: room_powers(room).await,
+            marks: RoomMarks::of(room),
             ..summary
         }
     }

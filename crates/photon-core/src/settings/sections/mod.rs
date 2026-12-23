@@ -12,4 +12,5 @@ pub mod search;
 pub mod shortcuts;
 pub mod sounds;
 pub mod telemetry;
+pub mod time;
 pub mod voice;

@@ -56,6 +56,8 @@ pub enum Control {
     },
     /// A whole number the user types, kept inside `min..=max`.
     Number { value: i64, min: i64, max: i64 },
+    /// A line of text the user types; `placeholder` shows while it is empty.
+    Text { value: String, placeholder: String },
     /// Text shown and not edited, such as an address.
     Value(String),
 }
@@ -66,7 +68,7 @@ impl Control {
     pub const fn is_interactive(&self) -> bool {
         matches!(
             self,
-            Self::Toggle(_) | Self::Choice { .. } | Self::Number { .. }
+            Self::Toggle(_) | Self::Choice { .. } | Self::Number { .. } | Self::Text { .. }
         )
     }
 }
@@ -125,6 +127,24 @@ impl Row {
         )
     }
 
+    /// A row with a line of text the user types.
+    #[must_use]
+    pub fn text(
+        id: &'static str,
+        label: impl Into<String>,
+        value: impl Into<String>,
+        placeholder: impl Into<String>,
+    ) -> Self {
+        Self::new(
+            id,
+            label,
+            Control::Text {
+                value: value.into(),
+                placeholder: placeholder.into(),
+            },
+        )
+    }
+
     /// A row showing `value`, not editable.
     #[must_use]
     pub fn value(id: &'static str, label: impl Into<String>, value: impl Into<String>) -> Self {
@@ -171,6 +191,8 @@ pub enum Edit {
     Choose(usize),
     /// Entered this number, already inside the row's range.
     Number(i64),
+    /// Entered this line of text.
+    Text(String),
     /// Pressed the button with this id.
     Action(&'static str),
 }
@@ -261,6 +283,7 @@ mod tests {
         assert!(Control::Toggle(false).is_interactive());
         assert!(choice.is_interactive());
         assert!(number.is_interactive());
+        assert!(Row::text("zone", "Zone", "", "UTC").control.is_interactive());
         assert!(!Control::None.is_interactive());
         assert!(!Control::Value("x".to_owned()).is_interactive());
     }

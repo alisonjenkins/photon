@@ -5,6 +5,7 @@ use photon_api::PhotonCore;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::edit_room::RoomEdit;
+use photon_api::room_notify::NotifyMode;
 
 use super::Held;
 use super::Message;
@@ -92,7 +93,8 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 Task::none()
             }
-            RoomInfoMsg::PictureSaved => {
+            RoomInfoMsg::Notify(choice) => self.set_room_notify(choice),
+            RoomInfoMsg::PictureSaved | RoomInfoMsg::NotifySaved => {
                 self.refresh();
                 Task::none()
             }
@@ -137,6 +139,19 @@ impl<C: PhotonCore> Shell<C> {
         self.refresh();
         invite.map_or_else(Task::none, |invite| {
             Task::perform(invite, |sent| Message::RoomInfo(RoomInfoMsg::Invited(sent)))
+        })
+    }
+
+    fn set_room_notify(&mut self, choice: Option<NotifyMode>) -> Task<Message> {
+        let (Held::SignedIn(session), Some(room)) = (&self.session, self.gui.room_info.room())
+        else {
+            tracing::debug!("notification choice ignored: no panel is open");
+            return Task::none();
+        };
+        let save = self.core.set_room_notify(session, room.clone(), choice);
+        self.refresh();
+        save.map_or_else(Task::none, |save| {
+            Task::perform(save, |_| Message::RoomInfo(RoomInfoMsg::NotifySaved))
         })
     }
 

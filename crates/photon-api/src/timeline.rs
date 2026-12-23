@@ -420,6 +420,75 @@ impl NotSentReason {
     }
 }
 
+/// Why a message may not be from who it says, or was not private.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrustIssue {
+    /// Its key came from somewhere that does not show who made it, such as an old backup.
+    KeySource,
+    /// The device it came from is not known, or was deleted since.
+    UnknownDevice,
+    /// The sender has not verified the device it came from.
+    UnsignedDevice,
+    /// This account has not verified the sender.
+    UnverifiedSender,
+    /// The sender's identity changed since this account verified them.
+    IdentityChanged,
+    /// The device it came from belongs to someone other than the sender.
+    WrongSender,
+    /// It was sent without encryption, in a room that is encrypted.
+    NotEncrypted,
+}
+
+impl TrustIssue {
+    /// The few words beside the message. Every GUI words it the same way.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::KeySource => "Sender not confirmed",
+            Self::UnknownDevice => "Unknown device",
+            Self::UnsignedDevice => "Unverified device",
+            Self::UnverifiedSender => "Unverified sender",
+            Self::IdentityChanged => "Identity changed",
+            Self::WrongSender => "Sender mismatch",
+            Self::NotEncrypted => "Not encrypted",
+        }
+    }
+
+    /// The sentence that explains it.
+    #[must_use]
+    pub const fn why(self) -> &'static str {
+        match self {
+            Self::KeySource => {
+                "The key for this message came from a backup or another device, so who sent it \
+                 can't be confirmed."
+            }
+            Self::UnknownDevice => {
+                "This message came from a device that is unknown or has been deleted."
+            }
+            Self::UnsignedDevice => {
+                "This message came from a device its owner has not verified."
+            }
+            Self::UnverifiedSender => "You have not verified the person who sent this message.",
+            Self::IdentityChanged => {
+                "The sender's identity has changed since you verified them."
+            }
+            Self::WrongSender => {
+                "The device this message came from does not belong to the person it names."
+            }
+            Self::NotEncrypted => {
+                "This message was not encrypted, though the room is. The homeserver could read it."
+            }
+        }
+    }
+
+    /// Whether to warn. The other issues are common and usually harmless, so a GUI says them
+    /// quietly.
+    #[must_use]
+    pub const fn is_warning(self) -> bool {
+        !matches!(self, Self::KeySource | Self::UnverifiedSender)
+    }
+}
+
 /// A picture or file in a message. `key` names the uploaded file; a GUI that fetches the
 /// bytes asks for them by that key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -476,13 +545,13 @@ pub struct TimelineRow {
     /// The sender's picture in this room, once their profile has one: a key that
     /// [`crate::media::MediaApi::picture`] takes.
     pub avatar: Option<Arc<str>>,
-    /// `HH:MM`, UTC.
+    /// `HH:MM`, where this machine is.
     pub time: Arc<str>,
     pub body: Arc<str>,
     /// Set for the user's own messages in flight.
     pub status: Option<SendStatus>,
-    /// The day this message opens, such as "Tuesday 14 November 2023" in UTC, when it is the
-    /// first message after a date divider.
+    /// The day this message opens, such as "Tuesday 14 November 2023" where this machine
+    /// is, when it is the first message after a date divider.
     pub day: Option<Arc<str>>,
     /// The thread this message starts, when it has replies.
     pub thread: Option<ThreadLink>,
@@ -510,6 +579,9 @@ pub struct TimelineRow {
     /// The message as its sender formatted it, when `body` cannot show that; draw it in
     /// `body`'s place.
     pub formatted: Option<FormattedBody>,
+    /// Why the message may not be from `sender`, or was not private. `None` when nothing is
+    /// known to be wrong.
+    pub trust: Option<TrustIssue>,
 }
 
 // Message text stays out of logs: a derived `Debug` would print `body` and `quote`.
@@ -818,6 +890,7 @@ mod tests {
             mentions: Arc::from([]),
             links: Arc::from([]),
             formatted: None,
+            trust: None,
         }
     }
 
