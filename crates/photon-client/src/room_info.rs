@@ -1,9 +1,15 @@
 //! What a room is: its name, topic, picture, encryption and size, and the wait for a change.
 
+use std::pin::pin;
+
+use futures_util::future::{Either, select};
+use matrix_sdk::notification_settings::NotificationSettings;
 use matrix_sdk::ruma::RoomId;
 use matrix_sdk::{EncryptionState, Room};
+use photon_api::room_notify::RoomNotify;
 
 use crate::edit_room::edit_powers;
+use crate::room_notify::room_notify;
 use crate::{Media, RoomEditPowers, RoomKind, RoomSummary, SignedIn};
 
 /// What a room's panel shows.
@@ -22,6 +28,8 @@ pub struct RoomDetails {
     pub may: RoomEditPowers,
     /// The account may invite people.
     pub may_invite: bool,
+    /// Which messages notify.
+    pub notify: RoomNotify,
 }
 
 /// Why a room's details were not read.
@@ -64,12 +72,20 @@ pub async fn room_details(
     }
     // Subscribed before the read, so a change between the two is not missed.
     let mut changes = room.subscribe_info();
+    let settings = room.client().notification_settings().await;
+    let mut push_rules = settings.subscribe_to_changes();
     loop {
-        let details = read(&room).await;
+        let details = read(&room, &settings).await;
         if known.as_ref() != Some(&details) {
             return Ok(details);
         }
-        if changes.next().await.is_none() {
+        let goes_on = match select(pin!(changes.next()), pin!(push_rules.recv())).await {
+            Either::Left((info, _)) => info.is_some(),
+            // Missed changes are changes too; the read above sees them all. The rules cannot
+            // close while `settings` is held.
+            Either::Right(_) => true,
+        };
+        if !goes_on {
             return Err(RoomDetailsError::Closed {
                 room_id: room_id.to_owned(),
             });
@@ -77,7 +93,7 @@ pub async fn room_details(
     }
 }
 
-async fn read(room: &Room) -> RoomDetails {
+async fn read(room: &Room, settings: &NotificationSettings) -> RoomDetails {
     let summary = RoomSummary::from_room(room).await;
     let levels = room.power_levels_or_default().await;
     let me = room.own_user_id();
@@ -93,5 +109,6 @@ async fn read(room: &Room) -> RoomDetails {
         direct: summary.kind == RoomKind::Direct,
         may: edit_powers(&levels, me),
         may_invite: levels.user_can_invite(me),
+        notify: room_notify(room, settings).await,
     }
 }

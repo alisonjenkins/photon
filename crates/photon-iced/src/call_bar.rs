@@ -36,6 +36,8 @@ pub enum CallBarMsg {
     ToggleObsShare,
     /// Pick the microphone's input profile (spec 020 T015).
     Profile(InputProfile),
+    /// Turn push to talk on or off.
+    PushToTalk(bool),
     /// Pick what goes behind the person on camera (spec 020).
     Background(BackgroundPick),
     /// Raise this user's hand, or lower it.
@@ -162,8 +164,8 @@ pub fn profile_label(profile: InputProfile, current: InputProfile) -> String {
     }
 }
 
-/// The microphone menu: the profiles to pick from, the one in use ticked. Stages changed one
-/// by one read as Custom, which is not a button.
+/// The microphone menu: the profiles to pick from, the one in use ticked, then push to talk.
+/// Stages changed one by one read as Custom, which is not a button.
 fn profiles<'a>(voice: &VoiceVm) -> Element<'a, Message> {
     let current = voice.prefs.profile();
     let mut items: Vec<(String, CallBarMsg, bool)> = InputProfile::PICKABLE
@@ -176,6 +178,13 @@ fn profiles<'a>(voice: &VoiceVm) -> Element<'a, Message> {
             )
         })
         .collect();
+    let talk = voice.prefs.push_to_talk.on;
+    let tick = if talk { "\u{2713} " } else { "" };
+    items.push((
+        format!("{tick}Push to talk"),
+        CallBarMsg::PushToTalk(!talk),
+        talk,
+    ));
     let custom = (current == InputProfile::Custom).then(|| profile_label(current, current));
     let menu = menu_card("Microphone", std::mem::take(&mut items));
     match custom {
@@ -288,7 +297,7 @@ pub fn view<'a>(
     let stream = sharing_stream(call);
     let open_card = |which: BarMenu| open_card(which, menu, voice, camera);
     let mut controls = row![with_menu(
-        mic(call),
+        mic(call, voice),
         voice.map(|_| (BarMenu::Microphone, MICROPHONE_MENU)),
         open_card(BarMenu::Microphone),
     )]
@@ -399,11 +408,25 @@ fn quiet<'a>(line: String) -> Element<'a, Message> {
 
 /// The microphone control, named for the device and its state, so the ▾ beside it reads as
 /// the microphone's settings: struck through and tinted while muted. What a press does is
-/// its tooltip.
-fn mic<'a>(call: &CallVm) -> Element<'a, Message> {
+/// its tooltip. With push to talk on it says whether the key is held, and names the key.
+fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>) -> Element<'a, Message> {
     let toggle = CallBarMsg::ToggleMicrophone;
+    let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
     if call.mute.microphone_muted {
         hint(control(Icon::MicOff, "Muted", toggle, Style::Off), "Unmute")
+    } else if let Some(voice) = talk {
+        let words = format!(
+            "Hold {} to talk. Press to mute.",
+            voice.prefs.push_to_talk.key.label()
+        );
+        tip(
+            if voice.talking {
+                control(Icon::Mic, "Talking", toggle, Style::On)
+            } else {
+                control(Icon::Mic, "Push to talk", toggle, Style::Quiet)
+            },
+            words,
+        )
     } else {
         hint(control(Icon::Mic, "Mic", toggle, Style::Quiet), "Mute")
     }

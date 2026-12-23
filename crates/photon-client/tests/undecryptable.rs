@@ -192,10 +192,11 @@ async fn synced_undecryptable_event_is_marked_and_its_neighbour_is_not() {
         2,
         "one text and one undecryptable: {events:?}"
     );
-    assert!(matches!(
+    assert_eq!(
         events[0].decryption,
-        Decryption::Plain | Decryption::Decrypted { .. }
-    ));
+        Decryption::SentInClear,
+        "a message sent without encryption in an encrypted room is not marked"
+    );
     assert!(matches!(
         events[1].decryption,
         Decryption::UnableToDecrypt { .. }

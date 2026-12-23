@@ -12,6 +12,7 @@ use photon_api::UserId;
 use photon_api::edit_room::{RoomEdit, RoomEditFailure, RoomEditPowers};
 use photon_api::invite::{InviteFailure, InviteState};
 use photon_api::room_info::RoomInfoVm;
+use photon_api::room_notify::NotifyMode;
 use photon_client::RoomDetails;
 
 use crate::client_port::ClientPortError;
@@ -46,6 +47,10 @@ pub struct Follow {
     pub known: RoomDetails,
     pub stop: AbortRegistration,
 }
+
+/// A notification choice being saved: the generation of the panel that shows it, if one does.
+#[derive(Debug, Clone, Copy)]
+pub struct NotifyTicket(Option<u64>);
 
 impl Default for RoomInfoShared {
     fn default() -> Self {
@@ -186,6 +191,48 @@ impl RoomInfoShared {
         self.vm.publish(Some(vm));
     }
 
+    /// Start making `room` notify as `choice`, shown at once if `room`'s panel is open.
+    /// `None` when that panel is still saving a choice.
+    pub fn start_notify(&self, room: &RoomId, choice: Option<NotifyMode>) -> Option<NotifyTicket> {
+        let mut state = self.state();
+        let generation = state.generation;
+        let Some(open) = state.open.as_mut().filter(|open| open.vm.room == *room) else {
+            return Some(NotifyTicket(None));
+        };
+        if open.vm.notify_saving {
+            return None;
+        }
+        open.vm.notify_saving = true;
+        open.vm.notify_failed = false;
+        if let Some(notify) = &mut open.vm.notify {
+            notify.chosen = choice;
+        }
+        let vm = open.vm.clone();
+        drop(state);
+        self.vm.publish(Some(vm));
+        Some(NotifyTicket(Some(generation)))
+    }
+
+    /// The choice started with `ticket` was saved, or not: then the panel shows what the room
+    /// still does.
+    pub fn notify_ended(&self, ticket: NotifyTicket, saved: bool) {
+        let mut state = self.state();
+        if ticket.0 != Some(state.generation) {
+            return;
+        }
+        let Some(open) = state.open.as_mut() else {
+            return;
+        };
+        open.vm.notify_saving = false;
+        open.vm.notify_failed = !saved;
+        if !saved {
+            open.vm.notify = open.read.as_ref().map(|read| read.notify);
+        }
+        let vm = open.vm.clone();
+        drop(state);
+        self.vm.publish(Some(vm));
+    }
+
     /// Start inviting `user` to the open panel's room: the panel's generation and the room.
     /// `None` when nothing is to be sent.
     pub fn start_invite(&self, user: &UserId) -> Option<(u64, RoomId)> {
@@ -280,6 +327,10 @@ fn fill(vm: &mut RoomInfoVm, details: &RoomDetails) {
     vm.people = Some(details.people);
     vm.direct = details.direct;
     vm.may_invite = details.may_invite;
+    // What is being saved shows until it is known to have failed.
+    if !vm.notify_saving {
+        vm.notify = Some(details.notify);
+    }
     vm.may = RoomEditPowers {
         name: details.may.name,
         topic: details.may.topic,

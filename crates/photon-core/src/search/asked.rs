@@ -6,6 +6,7 @@
 
 use std::ops::Range;
 
+use jiff::tz::TimeZone;
 use photon_client::Holds;
 use photon_client::SearchWords;
 
@@ -95,9 +96,9 @@ pub struct Asked {
 }
 
 impl Asked {
-    /// Read `text`, typed at `now_ms`.
+    /// Read `text`, typed at `now_ms` by someone in `zone`.
     #[must_use]
-    pub fn read(text: &str, now_ms: u64) -> Self {
+    pub fn read(text: &str, now_ms: u64, zone: &TimeZone) -> Self {
         let mut asked = Self::default();
         let tokens = tokens(text);
         let last = tokens.len().saturating_sub(1);
@@ -106,7 +107,7 @@ impl Asked {
             match Filter::of(&token.text) {
                 Some((_, "")) => {}
                 Some((filter, value)) => {
-                    if asked.take(filter, value, now_ms).is_none() {
+                    if asked.take(filter, value, now_ms, zone).is_none() {
                         asked.unclear.push(token.text.clone());
                     }
                 }
@@ -132,7 +133,13 @@ impl Asked {
             }
     }
 
-    fn take(&mut self, filter: Filter, value: &str, now_ms: u64) -> Option<()> {
+    fn take(
+        &mut self,
+        filter: Filter,
+        value: &str,
+        now_ms: u64,
+        zone: &TimeZone,
+    ) -> Option<()> {
         match filter {
             Filter::From => self.from.push(value.to_owned()),
             Filter::In => self.rooms.push(value.to_owned()),
@@ -143,10 +150,10 @@ impl Asked {
                 "dm" => self.direct = true,
                 _ => return None,
             },
-            Filter::Before => self.until(date(value, now_ms)?.start),
-            Filter::After => self.since(date(value, now_ms)?.end),
+            Filter::Before => self.until(date(value, now_ms, zone)?.start),
+            Filter::After => self.since(date(value, now_ms, zone)?.end),
             Filter::On | Filter::During => {
-                let time = date(value, now_ms)?;
+                let time = date(value, now_ms, zone)?;
                 self.since(time.start);
                 self.until(time.end);
             }
@@ -180,14 +187,14 @@ fn kind(value: &str) -> Option<Holds> {
         .map(|(_, kind)| *kind)
 }
 
-/// The time `value` means: a day, a month or a year. Days are UTC ones, as the timeline shows
-/// them.
-fn date(value: &str, now_ms: u64) -> Option<Range<u64>> {
+/// The time `value` means: a day, a month or a year. Days are those of `zone`, as the timeline
+/// shows them.
+fn date(value: &str, now_ms: u64, zone: &TimeZone) -> Option<Range<u64>> {
     use jiff::ToSpan as _;
 
     let today = jiff::Timestamp::from_millisecond(i64::try_from(now_ms).ok()?)
         .ok()?
-        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(zone.clone())
         .date();
     let day = |at: jiff::civil::Date| Some((at, at.tomorrow().ok()?));
     let (start, end) = match value.to_ascii_lowercase().as_str() {
@@ -204,7 +211,7 @@ fn date(value: &str, now_ms: u64) -> Option<Range<u64>> {
         }
         other => written(other)?,
     };
-    Some(unix_ms(start)?..unix_ms(end)?)
+    Some(unix_ms(start, zone)?..unix_ms(end, zone)?)
 }
 
 /// `2026`, `2026-03` or `2026-03-01`.
@@ -227,8 +234,8 @@ fn written(value: &str) -> Option<(jiff::civil::Date, jiff::civil::Date)> {
     Some((start, start.checked_add(long).ok()?))
 }
 
-fn unix_ms(date: jiff::civil::Date) -> Option<u64> {
-    let start = date.to_zoned_datetime(jiff::tz::TimeZone::UTC).ok()?;
+fn unix_ms(date: jiff::civil::Date, zone: &TimeZone) -> Option<u64> {
+    let start = date.to_zoned_datetime(zone.clone()).ok()?;
     u64::try_from(start.timestamp().as_millisecond()).ok()
 }
 
@@ -285,7 +292,7 @@ mod tests {
     const TODAY: u64 = 1_773_532_800_000;
 
     fn read(text: &str) -> Asked {
-        Asked::read(text, NOW)
+        Asked::read(text, NOW, &TimeZone::UTC)
     }
 
     fn words(asked: &Asked) -> Vec<(&str, bool)> {
@@ -361,6 +368,17 @@ mod tests {
         assert_eq!(time("on:today"), time("on:2026-03-15"));
         assert_eq!(time("on:yesterday"), (Some(TODAY - DAY), Some(TODAY)));
         assert_eq!(time("during:week"), (Some(TODAY - 6 * DAY), Some(TODAY + DAY)));
+    }
+
+    #[test]
+    fn a_day_is_one_where_the_reader_is() {
+        let kolkata = TimeZone::get("Asia/Kolkata").unwrap_or_else(|_| panic!("no zones"));
+        let asked = Asked::read("on:today", NOW, &kolkata);
+        let midnight = TODAY - 330 * 60_000;
+        assert_eq!(
+            (asked.from_ms, asked.until_ms),
+            (Some(midnight), Some(midnight + DAY))
+        );
     }
 
     #[test]

@@ -442,6 +442,7 @@ async fn the_join_says_music_and_a_change_of_music_is_a_changed_join() {
         )
         .expect("music has its stages"),
         music_stereo: true,
+        talk_release: None,
     };
     voice.set(music);
     assert!(
