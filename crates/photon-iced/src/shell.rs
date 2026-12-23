@@ -92,6 +92,7 @@ use crate::pins::PinsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
+use crate::room_filter::FilterMsg;
 use crate::room_menu::RoomMenuMsg;
 use crate::search::SearchMsg;
 use crate::sessions::SessionsMsg;
@@ -140,6 +141,7 @@ mod presence;
 mod receipts;
 mod refresh;
 mod ringing;
+mod room_filter;
 mod room_info;
 mod room_menu;
 mod search;
@@ -277,6 +279,8 @@ pub enum Message {
     ReceiptDue,
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
+    /// Something about which rooms the list shows.
+    RoomFilter(FilterMsg),
     /// Something about the open room's panel.
     RoomInfo(RoomInfoMsg),
     /// The room list stream opened, or could not.
@@ -689,6 +693,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Quit => quit(),
             Message::ReceiptDue => self.mark_read(),
             Message::Restored(slot) => self.restored(&slot),
+            Message::RoomFilter(message) => self.room_filter(message),
             Message::RoomInfo(message) => self.room_info(message),
             Message::RoomListStarted(result) => self.room_list_started(&result),
             Message::RoomMenu(message) => self.room_menu(message),
@@ -1173,6 +1178,8 @@ impl<C: PhotonCore> Shell<C> {
             self.edit_setting(SettingsMsg::Toggle);
         } else if self.gui.emoji.is_open() {
             self.gui.emoji.close();
+        } else if self.gui.room_list.is_picking_filter() {
+            return self.dismiss_room_filter();
         } else if self.gui.room_list.menu().is_some() {
             return self.dismiss_room_menu();
         } else if self.gui.panels().drawer_open() {
