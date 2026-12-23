@@ -75,6 +75,8 @@ user_actions! {
     LeaveRoom,
     /// Report a message to whoever runs the homeserver.
     ReportMessage,
+    /// Mark every room the list shows read.
+    MarkAllRead,
     /// Mark a room in the list read, without opening it.
     MarkRoomRead,
     /// Mark a room in the list unread, to come back to.
@@ -152,6 +154,8 @@ user_actions! {
     LoadNewer,
     /// Go back from an older message to the newest ones.
     ShowLatest,
+    /// Go to a day in the open room.
+    JumpToDate,
     /// Search the messages of a room or of every room.
     SearchMessages,
     /// List the messages that mention the user, from every room.
