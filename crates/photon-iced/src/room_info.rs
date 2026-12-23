@@ -20,6 +20,7 @@ use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::people::PeopleVm;
 use photon_api::room_info::RoomInfoVm;
+use photon_api::room_notify::NotifyMode;
 
 use crate::attach::Chosen;
 use crate::focusable_button::focusable_button;
@@ -78,6 +79,10 @@ pub enum RoomInfoMsg {
     PickPerson(UserId),
     /// An invite ended; `true` when it was sent.
     Invited(bool),
+    /// Make the room notify as this, or as the account's default.
+    Notify(Option<NotifyMode>),
+    /// That was saved, or not; the panel says which.
+    NotifySaved,
     /// A save of the picture ended; the panel says how.
     PictureSaved,
 }
@@ -306,6 +311,7 @@ impl RoomInfoArea {
             );
         }
         lines = lines.extend(self.invite_lines(panel, pictures));
+        lines = lines.extend(notify_lines(panel));
         lines = lines.push(LeaveArea::opener(panel.room.clone()));
         Some(side::page(
             "Room info".to_owned(),
@@ -320,6 +326,38 @@ fn small(label: &'static str, message: RoomInfoMsg) -> Element<'static, Message>
     focusable_button(text(label).size(look::size::SMALL), send(message))
         .style(look::ghost)
         .boxed()
+}
+
+/// Which messages notify, once the room is read.
+fn notify_lines(panel: &RoomInfoVm) -> Vec<Element<'_, Message>> {
+    let Some(notify) = panel.notify else {
+        return Vec::new();
+    };
+    let words = |words| text(words).size(look::size::SMALL).width(Fill).boxed();
+    let mut lines = vec![words("Notifications")];
+    let choices = std::iter::once((None, notify.default_label()))
+        .chain(NotifyMode::ALL.map(|mode| (Some(mode), mode.label())));
+    let rows = choices.map(|(choice, label)| {
+        focusable_button(
+            text(label).size(look::size::BODY),
+            send(RoomInfoMsg::Notify(choice)),
+        )
+        .width(Fill)
+        .padding([5, 10])
+        .style(if notify.chosen == choice {
+            look::selected_row
+        } else {
+            look::plain_row
+        })
+        .boxed()
+    });
+    lines.push(Column::with_children(rows).spacing(2).boxed());
+    if panel.notify_failed {
+        lines.push(words(
+            "The notification choice could not be saved. The log has details.",
+        ));
+    }
+    lines
 }
 
 /// Change and Remove under the picture, for an account that may.
@@ -417,6 +455,9 @@ mod tests {
             save_failure: None,
             may_invite: false,
             invite: InviteState::Idle,
+            notify: None,
+            notify_saving: false,
+            notify_failed: false,
         }
     }
 

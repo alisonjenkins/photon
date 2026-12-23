@@ -192,6 +192,7 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
             "camera",
             "notifications",
             "sounds",
+            "time",
             "obs",
             "telemetry",
             "shortcuts",
@@ -204,6 +205,7 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
             "camera",
             "notifications",
             "sounds",
+            "time",
             "telemetry",
             "shortcuts",
         ]

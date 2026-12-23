@@ -24,6 +24,7 @@ mod profiles;
 mod ringing;
 mod room_info;
 mod room_menu;
+mod room_notify;
 mod search;
 mod session;
 mod settings;

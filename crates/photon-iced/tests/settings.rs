@@ -123,6 +123,34 @@ fn a_row_button_after_the_number_field_sends_its_action() {
 }
 
 #[test]
+fn a_line_of_text_is_sent_with_enter_and_put_back_if_refused() {
+    let mut area = SettingsArea::default();
+    area.show_settings(&SettingsVm {
+        pages: Arc::from([Page {
+            info: GENERAL,
+            rows: vec![Row::text("zone", "Zone", "UTC", "Europe/London")],
+        }]),
+    });
+    let _ = area.update(SettingsMsg::Toggle);
+    // Close, the page, then the field.
+    let submit = after_tabs(&area, 3, Key::Enter);
+    let page = "general";
+    let row = "zone";
+    assert_eq!(submit, vec![Message::Settings(SettingsMsg::Submit { page, row })]);
+    let submit = || SettingsMsg::Submit { page, row };
+    assert_eq!(area.update(submit()), None, "nothing was typed");
+    let text = "Asia/Kolkata".to_owned();
+    let _ = area.update(SettingsMsg::Draft {
+        page,
+        row,
+        text: text.clone(),
+    });
+    assert_eq!(area.update(submit()), Some((page, row, Edit::Text(text.clone()))));
+    area.refused("no".to_owned());
+    assert_eq!(area.update(submit()), Some((page, row, Edit::Text(text))));
+}
+
+#[test]
 fn picking_another_page_shows_its_rows() {
     let mut area = open_area();
     let _ = area.update(SettingsMsg::Page("network"));
