@@ -34,6 +34,7 @@ pub mod media;
 mod members;
 mod mentions;
 mod moderation;
+mod moving;
 mod navigation;
 pub mod network;
 pub mod notifications;

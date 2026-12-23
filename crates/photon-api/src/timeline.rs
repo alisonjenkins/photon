@@ -500,6 +500,8 @@ pub enum Attachment {
         key: Arc<str>,
         width: Option<u32>,
         height: Option<u32>,
+        /// It is animated: [`PictureSize::Moving`](crate::media::PictureSize) plays it.
+        moves: bool,
     },
     /// A file to name. Video and audio show as files until they can play.
     File {

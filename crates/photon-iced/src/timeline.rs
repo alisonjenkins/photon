@@ -48,6 +48,7 @@ use crate::jump;
 use crate::jump::JumpMsg;
 use crate::jump::Land;
 use crate::jump::Landing;
+use crate::playing::playing;
 use crate::media::{FilesMsg, Pictures, Shown, Wanted};
 use crate::mentions::{disc_style, initial};
 use crate::near_rows::NearRows;
@@ -66,6 +67,9 @@ pub const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢"
 
 /// The box a message's picture is drawn inside, in logical pixels.
 pub const THUMBNAIL_BOX: Size = Size::new(480.0, 360.0);
+
+/// What goes before the name of a picture that plays while the pointer is on its message.
+pub const MOVES: &str = "▶ ";
 
 /// How wide the names of who reacted may grow before they wrap, in logical pixels.
 const WHO_WIDTH: f32 = 280.0;
@@ -644,11 +648,20 @@ impl TimelineArea {
                     }
                     _ => None,
                 };
+                // Its frames are fetched only while it plays.
+                let playing = match &row.attachment {
+                    Some(Attachment::Image {
+                        key, moves: true, ..
+                    }) if self.bar_open(&row.id) => {
+                        Some((MediaKey::new(Arc::clone(key)), PictureSize::Moving))
+                    }
+                    _ => None,
+                };
                 let avatar = row
                     .avatar
                     .as_ref()
                     .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
-                picture.into_iter().chain(avatar)
+                picture.into_iter().chain(playing).chain(avatar)
             })
             // A sender's picture is wanted once, however many of their messages show.
             .filter(|wanted| seen.insert(wanted.clone()))
@@ -824,7 +837,7 @@ impl TimelineArea {
                 match look.pictures.get(&key, PictureSize::Thumbnail) {
                     Some(Shown::Ready { width, height, .. }) => Some((*width, *height)),
                     Some(Shown::Failed(_)) => Some((0, 0)),
-                    Some(Shown::Loading) | None => None,
+                    Some(Shown::Moving { .. } | Shown::Loading) | None => None,
                 }
             }
             _ => None,
@@ -1567,22 +1580,36 @@ impl RowParts for RowLines<'_> {
                     height,
                 }) => {
                     let drawn = fit_within((*width, *height), THUMBNAIL_BOX);
-                    image(handle.clone())
-                        .width(drawn.width)
-                        .height(drawn.height)
-                        .boxed()
+                    // Held only while it plays. It fills the still picture's place, so nothing
+                    // around it moves.
+                    match self.look.pictures.get(&media, PictureSize::Moving) {
+                        Some(Shown::Moving { frames, .. }) => {
+                            playing(frames.clone(), drawn).boxed()
+                        }
+                        _ => image(handle.clone())
+                            .width(drawn.width)
+                            .height(drawn.height)
+                            .boxed(),
+                    }
                 }
                 Some(Shown::Failed(_)) => {
                     text((self.look.say)(MessageId::ImageUnavailable)).boxed()
                 }
-                Some(Shown::Loading) | None => text(LOADING_PICTURE).boxed(),
+                Some(Shown::Moving { .. } | Shown::Loading) | None => {
+                    text(LOADING_PICTURE).boxed()
+                }
             };
+        let moves = matches!(attachment, Attachment::Image { moves: true, .. });
+        let mark = if moves { MOVES } else { "" };
         let open = Message::Viewer(ViewerMsg::Open {
             key: Arc::clone(key),
             name: Arc::clone(name),
         });
         self.push(
-            focusable_button(column![picture, text(name.to_string()).size(12)], open)
+            focusable_button(
+                column![picture, text(format!("{mark}{name}")).size(12)],
+                open,
+            )
                 .style(look::ghost)
                 .boxed(),
         );
@@ -2232,6 +2259,7 @@ pub(crate) mod tests {
             key: Arc::from("mxc://example.org/cat"),
             width: None,
             height: None,
+            moves: false,
         });
         let area = area_with(vec![pictured, row_with("", false)]);
         let sized = |pictures: &Pictures| -> Vec<Row> {
@@ -2266,6 +2294,7 @@ pub(crate) mod tests {
                 key: Arc::from("mxc://example.org/cat"),
                 width: None,
                 height: None,
+                moves: false,
             });
         }
         vm.rows = rows.into();

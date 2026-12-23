@@ -45,6 +45,7 @@ pub mod panels;
 pub mod people;
 #[cfg(all(feature = "bin", target_os = "linux"))]
 pub mod platform;
+pub mod playing;
 pub mod profile;
 pub mod push_to_talk;
 pub mod rail;

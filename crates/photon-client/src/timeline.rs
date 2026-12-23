@@ -10,6 +10,7 @@ use std::sync::Arc;
 use matrix_sdk::Room;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
+use matrix_sdk::ruma::events::room::ImageInfo;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::member::Change;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
@@ -147,6 +148,8 @@ pub enum ItemContent {
         /// The size the sender gave, in pixels, if any.
         width: Option<u32>,
         height: Option<u32>,
+        /// It is animated, as far as the sender said.
+        moves: bool,
     },
     /// A file, video or voice message, shown as a card with its name and size.
     File {
@@ -545,6 +548,12 @@ pub const fn map_utd_reason(cause: UtdCause) -> UtdReason {
     }
 }
 
+/// Whether a picture is animated. Few clients say so yet, and a GIF nearly always is.
+fn moves(info: &ImageInfo) -> bool {
+    info.is_animated
+        .unwrap_or_else(|| info.mimetype.as_deref() == Some("image/gif"))
+}
+
 fn pixels(value: matrix_sdk::ruma::UInt) -> Option<u32> {
     u32::try_from(u64::from(value)).ok()
 }
@@ -585,6 +594,7 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
                 ),
                 width: info.and_then(|info| info.width).and_then(pixels),
                 height: info.and_then(|info| info.height).and_then(pixels),
+                moves: info.is_some_and(moves),
             }
         }
         MessageType::File(file) => {

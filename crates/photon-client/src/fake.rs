@@ -1529,6 +1529,7 @@ impl FakeClient {
                 media,
                 width: None,
                 height: None,
+                moves: filename.to_lowercase().ends_with(".gif"),
             }
         } else {
             ItemContent::File {

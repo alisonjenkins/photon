@@ -357,11 +357,13 @@ fn attachment(event: &EventItem) -> Option<Attachment> {
             media,
             width,
             height,
+            moves,
         } => Some(Attachment::Image {
             name: body.as_str().into(),
             key: media.key().into(),
             width: *width,
             height: *height,
+            moves: *moves,
         }),
         ItemContent::File { name, size, media } => Some(Attachment::File {
             name: name.as_str().into(),

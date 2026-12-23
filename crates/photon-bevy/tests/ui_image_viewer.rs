@@ -93,6 +93,7 @@ fn picture(id: &str, mxc: &str, name: &str, size: Option<(u32, u32)>) -> Timelin
             media: Media::plain(mxc),
             width: size.map(|(w, _)| w),
             height: size.map(|(_, h)| h),
+            moves: false,
         },
     )
 }

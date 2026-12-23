@@ -524,6 +524,7 @@ pub fn rows_carry_pictures_and_files_but_not_what_cannot_be_read() {
                 media: Media::plain("mxc://example.org/picture"),
                 width: Some(800),
                 height: Some(600),
+                moves: false,
             },
         ),
         (
@@ -541,6 +542,7 @@ pub fn rows_carry_pictures_and_files_but_not_what_cannot_be_read() {
                 media: Media::plain("mxc://example.org/hidden"),
                 width: None,
                 height: None,
+                moves: false,
             },
         ),
     ] {

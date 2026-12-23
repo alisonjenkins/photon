@@ -82,7 +82,7 @@ photon-client = { path = "../photon-client", features = ["fake"] }
 # Builds pictures and GPU leases for the call area's frame sink.
 photon-types = { workspace = true }
 # Builds the pictures the fake client serves.
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "gif"] }
 # The Downloads folder the save tests write to.
 tempfile = "3"
 
