@@ -59,6 +59,7 @@ pub trait RowParts {
         links: &[LinkSpan],
         mentions_me: bool,
     );
+    /// The message's picture or file. A sticker comes in place of [`Self::body`].
     fn attachment(&mut self, attachment: &Attachment);
     /// The poll, called in place of [`Self::body`]. `body` names it on one line.
     fn poll(&mut self, poll: &PollRow, body: &str);
@@ -116,10 +117,13 @@ impl TimelineRow {
         if let Some(quote) = quote {
             parts.quote(quote, quoted.as_ref());
         }
-        match (poll, formatted) {
-            (Some(poll), _) => parts.poll(poll, body),
-            (None, Some(formatted)) => parts.formatted(formatted, body, links, *mentions_me),
-            (None, None) => parts.body(body, mentions, links, *mentions_me),
+        match (attachment, poll, formatted) {
+            (Some(Attachment::Sticker { .. }), ..) => {}
+            (_, Some(poll), _) => parts.poll(poll, body),
+            (_, None, Some(formatted)) => {
+                parts.formatted(formatted, body, links, *mentions_me);
+            }
+            (_, None, None) => parts.body(body, mentions, links, *mentions_me),
         }
         if let Some(attachment) = attachment {
             parts.attachment(attachment);
@@ -346,7 +350,9 @@ mod tests {
         }
         fn attachment(&mut self, attachment: &Attachment) {
             let name = match attachment {
-                Attachment::Image { name, .. } | Attachment::File { name, .. } => name,
+                Attachment::Image { name, .. }
+                | Attachment::Sticker { name, .. }
+                | Attachment::File { name, .. } => name,
             };
             self.0.push(format!("attachment {name}"));
         }
