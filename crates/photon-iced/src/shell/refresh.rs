@@ -47,7 +47,6 @@ pub(super) struct Shown {
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
     leave: Seen,
-    report: Seen,
     members: Seen,
     mentions: Seen,
     moderation: Seen,
@@ -55,6 +54,7 @@ pub(super) struct Shown {
     nav: Seen,
     people: Seen,
     profile: Seen,
+    report: Seen,
     ringing: Seen,
     room_info: Seen,
     room_menu: Seen,

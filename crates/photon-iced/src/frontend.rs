@@ -107,7 +107,6 @@ pub struct IcedFrontend {
     pub(crate) join: JoinArea,
     pub(crate) keymap: ShortcutsArea,
     pub(crate) leave: LeaveArea,
-    pub(crate) report: ReportArea,
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     pub(crate) mentions: MentionPicker,
@@ -120,6 +119,7 @@ pub struct IcedFrontend {
     pub(crate) profile: ProfileArea,
     pub(crate) rail: RailArea,
     /// The cards of the calls that ring, over everything else.
+    pub(crate) report: ReportArea,
     pub(crate) ringing: RingingArea,
     pub(crate) room_info: RoomInfoArea,
     pub(crate) room_list: RoomListArea,
@@ -160,7 +160,6 @@ impl IcedFrontend {
             join: JoinArea::default(),
             keymap: ShortcutsArea::default(),
             leave: LeaveArea::default(),
-            report: ReportArea::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
             notifications: NoticesArea,
@@ -169,6 +168,7 @@ impl IcedFrontend {
             pictures: Pictures::default(),
             profile: ProfileArea::default(),
             rail: RailArea::default(),
+            report: ReportArea::default(),
             ringing: RingingArea::default(),
             room_info: RoomInfoArea::default(),
             room_list: RoomListArea::new(S::text),
