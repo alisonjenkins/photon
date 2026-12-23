@@ -408,6 +408,8 @@ pub enum TimelineError {
         #[source]
         source: matrix_sdk::send_queue::RoomSendQueueError,
     },
+    #[error("{event_id} in {room_id} has no source to show")]
+    NoSource { room_id: String, event_id: String },
     #[error("marking {room_id} read")]
     MarkRead {
         room_id: String,
