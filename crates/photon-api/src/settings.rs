@@ -238,6 +238,8 @@ pub struct Appearance {
     /// Messages take as little room as they can: no pictures of people, and the name on the
     /// message's own line.
     pub compact: bool,
+    /// Each person's name over a message has their own colour, not the colour of the words.
+    pub name_colours: bool,
 }
 
 impl Default for Appearance {
@@ -245,6 +247,7 @@ impl Default for Appearance {
         Self {
             text_size: 100,
             compact: false,
+            name_colours: true,
         }
     }
 }
