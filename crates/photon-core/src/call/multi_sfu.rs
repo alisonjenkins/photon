@@ -23,6 +23,7 @@ use photon_matrixrtc::http::HttpPort;
 use photon_matrixrtc::sfu_grant::remote::RemoteGrants;
 use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantError};
 use photon_matrixrtc::sfu_plan::HomeSfu;
+use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::{
     CallMediaBackend, CallMediaCaps, CameraView, ConnectError, FrameKey, FrameSlot, MediaSession,
     MediaWriter, MissingSfu, ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant,
@@ -244,6 +245,20 @@ impl MediaSession for MultiSession {
     fn active_speakers(&self) -> Vec<ParticipantId> {
         self.gather(|session| Some(session.active_speakers()))
             .unwrap_or_default()
+    }
+
+    fn weak_links(&self) -> Vec<(ParticipantId, LinkQuality)> {
+        let mut found = self.home.weak_links();
+        found.retain(|(participant, _)| self.links.is_on(participant, None));
+        for (key, session) in self.links.sessions() {
+            found.extend(
+                session
+                    .weak_links()
+                    .into_iter()
+                    .filter(|(participant, _)| self.links.is_on(participant, Some(&key))),
+            );
+        }
+        found
     }
 
     fn screen_sharers(&self) -> Vec<ParticipantId> {

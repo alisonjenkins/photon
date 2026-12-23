@@ -6,6 +6,7 @@ use crate::settings::sections::appearance as appearance_page;
 use crate::settings::sections::calls as calls_page;
 use crate::settings::sections::camera as camera_page;
 use crate::settings::sections::notifications as notifications_page;
+use crate::settings::sections::privacy as privacy_page;
 use crate::settings::sections::search as search_page;
 use crate::settings::sections::sounds as sounds_page;
 use crate::settings::sections::startup as startup_page;
@@ -20,6 +21,8 @@ use photon_api::settings::Edit;
 use photon_api::settings::SettingsApi;
 use photon_api::settings::SettingsEditError;
 use photon_api::settings::SettingsVm;
+
+use crate::sounds::own::OwnSounds;
 
 impl<P> SettingsApi for Core<P> {
     fn settings(&self) -> &Observable<SettingsVm> {
@@ -45,6 +48,12 @@ impl<P> SettingsApi for Core<P> {
             self.events.play_sample(sounds_page::TEST_SOUND);
             return Ok(());
         }
+        if page == sounds_page::PAGE.id && OwnSounds::has(row) {
+            if let Some(sound) = self.own_sounds.edit(row, &edit)? {
+                self.events.play(sound);
+            }
+            return Ok(());
+        }
         if page == telemetry_page::PAGE.id
             && row == telemetry_page::DIAGNOSTICS_ROW
             && edit == Edit::Action(telemetry_page::SAVE_ACTION)
@@ -62,6 +71,13 @@ impl<P> SettingsApi for Core<P> {
         if page == account_page::PAGE.id
             && let Edit::Action(action) = edit
             && let Some(surface) = account_page::surface_of(action)
+        {
+            self.events.push(Event::Open(surface));
+            return Ok(());
+        }
+        if page == privacy_page::PAGE.id
+            && let Edit::Action(action) = edit
+            && let Some(surface) = privacy_page::surface_of(action)
         {
             self.events.push(Event::Open(surface));
             return Ok(());

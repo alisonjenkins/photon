@@ -20,6 +20,8 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 futures-util = { workspace = true }
+# Finds the first emoji of a call reaction, which can be several code points.
+unicode-segmentation = "1"
 futures-channel = "0.3"
 # Names the media type `send_attachment` takes; the SDK already builds this version.
 mime = "0.3"

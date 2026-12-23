@@ -66,6 +66,15 @@ impl ProfilesPort for FakePort {
         })
     }
 
+    fn set_own_picture(
+        &self,
+        picture: Option<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("set_own_picture");
+        let url = picture.map(|_| Value::from("mxc://fake.invalid/own-picture"));
+        self.save_profile_field("avatar_url", url)
+    }
+
     fn set_presence(
         &self,
         presence: OwnPresence,
@@ -104,6 +113,31 @@ impl ProfilesPort for FakePort {
                 .find_people(&term, limit)
                 .await
                 .map_err(|error| map_error("Finding people", error))
+        })
+    }
+
+    fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .ignored_people()
+                .await
+                .map_err(|error| map_error("Reading who you ignore", error))
+        })
+    }
+
+    fn set_ignored(
+        &self,
+        user_id: String,
+        ignored: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.log_request("set_ignored");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .set_ignored(&user_id, ignored)
+                .await
+                .map_err(|error| map_error("Changing who you ignore", error))
         })
     }
 }

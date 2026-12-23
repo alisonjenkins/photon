@@ -295,6 +295,15 @@ impl ProfilesPort for WebClientPort {
         })
     }
 
+    fn set_own_picture(
+        &self,
+        picture: Option<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing your picture", move |port| {
+            port.set_own_picture(picture)
+        })
+    }
+
     fn set_presence(
         &self,
         presence: photon_client::OwnPresence,
@@ -319,5 +328,19 @@ impl ProfilesPort for WebClientPort {
         limit: u32,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
         self.forward("Finding people", move |port| port.find_people(term, limit))
+    }
+
+    fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.forward("Reading who you ignore", move |port| port.ignored_people())
+    }
+
+    fn set_ignored(
+        &self,
+        user_id: String,
+        ignored: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.forward("Changing who you ignore", move |port| {
+            port.set_ignored(user_id, ignored)
+        })
     }
 }
