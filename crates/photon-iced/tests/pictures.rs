@@ -71,6 +71,7 @@ fn file(id: &str, name: &str, mxc: &str) -> TimelineItem {
         id,
         ItemContent::File {
             name: name.to_owned(),
+            caption: None,
             size: Some(3),
             media: Media::plain(mxc),
         },

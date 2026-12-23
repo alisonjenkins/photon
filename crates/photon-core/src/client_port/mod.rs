@@ -212,6 +212,25 @@ pub(crate) fn cause(error: &(dyn std::error::Error + 'static)) -> BoxError {
     Box::new(Cause(text))
 }
 
+/// A file to send as a message.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OutgoingFile {
+    pub filename: String,
+    pub bytes: Vec<u8>,
+    /// What is written with it.
+    pub caption: Option<String>,
+}
+
+// The file and its caption stay out of logs.
+impl std::fmt::Debug for OutgoingFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OutgoingFile")
+            .field("filename", &self.filename)
+            .field("bytes", &self.bytes.len())
+            .finish_non_exhaustive()
+    }
+}
+
 /// A text message to send: where it goes, its plain text, and who in it is mentioned.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutgoingText {

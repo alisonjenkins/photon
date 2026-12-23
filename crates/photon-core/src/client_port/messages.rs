@@ -73,7 +73,7 @@ pub trait MessagesPort {
         })
     }
 
-    /// Send `bytes` as the file `filename` to the open room `room_id`, or to the thread at
+    /// Send `file` to the open room `room_id`, or to the thread at
     /// `thread_root`, which must be the open thread: a picture when the name says it is one,
     /// a file card otherwise. Its echo arrives through [`Self::poll_timeline`], or
     /// [`Self::poll_thread`] in a thread.
@@ -81,10 +81,9 @@ pub trait MessagesPort {
         &self,
         room_id: String,
         thread_root: Option<String>,
-        filename: String,
-        bytes: Vec<u8>,
+        file: OutgoingFile,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        let _ = (room_id, thread_root, filename, bytes);
+        drop((room_id, thread_root, file));
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Sending a file",
@@ -214,10 +213,9 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         &self,
         room_id: String,
         thread_root: Option<String>,
-        filename: String,
-        bytes: Vec<u8>,
+        file: OutgoingFile,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).send_file(room_id, thread_root, filename, bytes)
+        (**self).send_file(room_id, thread_root, file)
     }
 
     fn retry_send(

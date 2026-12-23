@@ -93,6 +93,7 @@ use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
 use crate::room_menu::RoomMenuMsg;
 use crate::search::SearchMsg;
+use crate::send_files::SendFilesMsg;
 use crate::sessions::SessionsMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
@@ -141,6 +142,7 @@ mod ringing;
 mod room_info;
 mod room_menu;
 mod search;
+mod send_files;
 mod sessions;
 mod shortcuts;
 mod side;
@@ -284,6 +286,8 @@ pub enum Message {
     SaveDiagnostics,
     /// Something in the message search.
     Search(SearchMsg),
+    /// Something about files to send.
+    SendFiles(SendFilesMsg),
     /// Something on the list of the account's sessions.
     Sessions(SessionsMsg),
     /// Pick one's own presence from one's own card.
@@ -689,6 +693,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::SaveDiagnostics => self.save_diagnostics(),
             Message::Search(message) => self.search(message),
+            Message::SendFiles(message) => self.send_files(message),
             Message::Sessions(message) => self.sessions(message),
             Message::SetPresence(choice) => self.set_presence(choice),
             Message::Settings(message) => self.settings(message),
@@ -1141,6 +1146,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.device_check(DeviceCheckMsg::Cancel);
         } else if self.gui.device_picker_area().is_open() {
             self.gui.device_picker_area().set_open(false);
+        } else if self.gui.send_files.is_open() {
+            return self.send_files(SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
         } else if self.gui.forward.is_open() {
@@ -1253,8 +1260,6 @@ impl<C: PhotonCore> Shell<C> {
                 self.typing()
             }
             ComposerMsg::Attach => self.choose_file(),
-            ComposerMsg::Chosen(chosen) => self.chosen(chosen),
-            ComposerMsg::FileSent(result) => self.file_sent(result),
             ComposerMsg::Paste => self.paste(),
             ComposerMsg::Pasted(pasted) => self.pasted(pasted),
             ComposerMsg::RemoveAttachment => self.remove_attachment(),
@@ -1907,6 +1912,7 @@ impl<C: PhotonCore> Shell<C> {
             window::close_events().map(Message::WindowClosed),
             self.calm_subscription(),
             iced::event::listen_with(receipts::window_focus),
+            iced::event::listen_with(crate::send_files::dropped),
             self.receipt_retry(),
             self.talk_subscription(),
         ])
