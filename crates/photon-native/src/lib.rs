@@ -40,6 +40,8 @@ pub mod real;
 pub mod screen;
 #[cfg(target_os = "linux")]
 pub mod secrets;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod own_sounds;
 pub mod share;
 pub mod sounds;
 #[cfg(target_os = "linux")]

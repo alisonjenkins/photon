@@ -25,6 +25,7 @@ use photon_core::session_meta::SessionMetaFile;
 use photon_core::settings::FsStorage;
 use photon_core::settings::SettingsService;
 use photon_native::obs::Obs;
+use photon_native::own_sounds::NativeSoundFiles;
 use photon_native::wire::{Options, WireError, Wired};
 
 use crate::alerts::Alerts;
@@ -121,6 +122,7 @@ fn assemble(
         network,
         calls,
     } = wired;
+    let sound_files = NativeSoundFiles::new(sounds.clone());
     let alerts = alerts.with_back_ends(Some(notifier), Some(sounds));
     let presence = ClientPresence::new(Arc::new(port.clone()));
     let (core, signed_out) = Core::new(port);
@@ -146,6 +148,7 @@ fn assemble(
     obs.start(Some(executor.spawner()));
     core.speakers()
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
+    core.use_sound_files(Arc::new(sound_files));
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
     let calls = calls.with_stream_provider(obs.provider());
     let spawner = executor.spawner();

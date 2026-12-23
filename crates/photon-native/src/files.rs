@@ -29,22 +29,23 @@ fn failed(error: impl std::error::Error + Send + Sync + 'static) -> ClientPortEr
     }
 }
 
-/// Ask the desktop portal for one file and read it. `Ok(None)` when the chooser is closed
-/// without a file.
-///
-/// # Errors
-/// [`ClientPortError`] when the portal fails, the file is not local, or it is over
-/// [`MAX_ATTACH_BYTES`].
+/// Ask the desktop portal for one local file, of the `kinds` given if any. `Ok(None)` when the
+/// chooser is closed without a file.
 #[cfg(target_os = "linux")]
-pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
+pub(crate) async fn ask_for_file(
+    title: &str,
+    accept: &str,
+    kinds: Option<ashpd::desktop::file_chooser::FileFilter>,
+) -> Result<Option<std::path::PathBuf>, ClientPortError> {
     use ashpd::desktop::ResponseError;
     use ashpd::desktop::file_chooser::SelectedFiles;
 
     let request = SelectedFiles::open_file()
-        .title("Attach a file")
-        .accept_label("Attach")
+        .title(title)
+        .accept_label(accept)
         .modal(true)
         .multiple(false)
+        .filters(kinds)
         .send()
         .await
         .map_err(failed)?;
@@ -56,12 +57,25 @@ pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
     let Some(uri) = files.uris().first() else {
         return Ok(None);
     };
-    let path = path_from_uri(uri.as_str()).ok_or_else(|| {
+    path_from_uri(uri.as_str()).map(Some).ok_or_else(|| {
         failed(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             format!("the chooser returned {uri}, which is not a local file"),
         ))
-    })?;
+    })
+}
+
+/// Ask the desktop portal for one file and read it. `Ok(None)` when the chooser is closed
+/// without a file.
+///
+/// # Errors
+/// [`ClientPortError`] when the portal fails, the file is not local, or it is over
+/// [`MAX_ATTACH_BYTES`].
+#[cfg(target_os = "linux")]
+pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
+    let Some(path) = ask_for_file("Attach a file", "Attach", None).await? else {
+        return Ok(None);
+    };
     let filename = path.file_name().map_or_else(
         || "file".to_owned(),
         |name| name.to_string_lossy().into_owned(),

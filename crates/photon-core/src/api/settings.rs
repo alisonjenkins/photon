@@ -20,6 +20,8 @@ use photon_api::settings::SettingsApi;
 use photon_api::settings::SettingsEditError;
 use photon_api::settings::SettingsVm;
 
+use crate::sounds::own::OwnSounds;
+
 impl<P> SettingsApi for Core<P> {
     fn settings(&self) -> &Observable<SettingsVm> {
         self.settings.vm()
@@ -41,6 +43,12 @@ impl<P> SettingsApi for Core<P> {
             && edit == Edit::Action(sounds_page::TEST_ACTION)
         {
             self.events.play(sounds_page::TEST_SOUND);
+            return Ok(());
+        }
+        if page == sounds_page::PAGE.id && OwnSounds::has(row) {
+            if let Some(sound) = self.own_sounds.edit(row, &edit)? {
+                self.events.play(sound);
+            }
             return Ok(());
         }
         if page == telemetry_page::PAGE.id

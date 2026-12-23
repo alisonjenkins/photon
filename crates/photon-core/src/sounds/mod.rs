@@ -8,6 +8,7 @@
 //! Time is a [`Duration`] from any fixed start the caller picks, never `Instant`, so this
 //! builds for the browser too.
 
+pub mod own;
 pub mod synth;
 
 use std::collections::HashMap;

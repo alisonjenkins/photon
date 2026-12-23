@@ -59,7 +59,7 @@ pub mod room_panel;
 mod room_search;
 pub mod room_step;
 pub mod room_switcher;
-mod ringing;
+pub mod ringing;
 mod rooms;
 pub mod runtime;
 pub mod saved_file;
@@ -162,6 +162,7 @@ pub struct Core<P> {
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
     leave: Arc<leave::LeaveShared>,
+    own_sounds: Arc<sounds::own::OwnSounds>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(target_os = "linux")]
@@ -180,6 +181,7 @@ impl<P> Core<P> {
             Arc::new(account_notify::AccountNotifyShared::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         let camera_page = Arc::new(settings::sections::camera::CameraPage::new(Arc::clone(&settings)));
+        let own_sounds = Arc::new(sounds::own::OwnSounds::new(Arc::clone(&settings)));
         let voice_page = Arc::new(settings::sections::voice::VoicePage::new(Arc::clone(&settings)));
         voice_page.follow_upstream();
         let sign_out = Arc::new(sign_out::SignOutShared::new());
@@ -255,6 +257,7 @@ impl<P> Core<P> {
             join: Arc::new(join::JoinShared::new()),
             keymap,
             leave: Arc::new(leave::LeaveShared::new()),
+            own_sounds,
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,
             #[cfg(target_os = "linux")]
@@ -288,6 +291,7 @@ impl<P> Core<P> {
         self.speakers.apply_kept();
         self.camera_page.use_settings(Arc::clone(&settings));
         self.keymap.use_settings(Arc::clone(&settings));
+        self.own_sounds.use_settings(Arc::clone(&settings));
         self.voice_page.use_settings(Arc::clone(&settings));
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
@@ -356,6 +360,11 @@ impl<P> Core<P> {
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
+    }
+
+    /// Let the user choose sound files of their own through `files`, and play those they chose.
+    pub fn use_sound_files(&self, files: Arc<dyn sounds::own::SoundFiles>) {
+        self.own_sounds.use_files(files);
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the
