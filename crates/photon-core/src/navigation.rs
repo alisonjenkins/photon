@@ -19,7 +19,8 @@ use photon_api::strings::MessageId;
 
 use crate::Core;
 use crate::rail::{
-    every_chat, filtered_rooms, in_order, rail_entries, rail_moved, rail_title, rail_unread,
+    every_chat, filtered_rooms, in_order, is_space, rail_entries, rail_moved, rail_title,
+    rail_unread,
 };
 use crate::room_label::can_be_marked;
 use crate::room_search::{FoundRoom, found_rooms};
@@ -149,13 +150,18 @@ pub const fn open_room(open: &RoomOpenState) -> Option<&RoomId> {
     }
 }
 
-/// The room `step` leads to from `open`, among the `listed` ones.
+/// The room `step` leads to from `open`, among the `listed` ones, or for the next mention among
+/// every chat.
 pub fn stepped(
     rows: &[RoomRow],
     listed: &[RoomId],
     open: Option<&RoomId>,
     step: RoomStep,
 ) -> Option<RoomId> {
+    if step == RoomStep::NextMention {
+        let chats: Vec<&RoomRow> = rows.iter().filter(|row| !is_space(row)).collect();
+        return step_room(&chats, open.map(RoomId::as_str), step).map(|row| row.id.clone());
+    }
     let visible: Vec<&RoomRow> = listed
         .iter()
         .filter_map(|id| rows.iter().find(|row| row.id == *id))

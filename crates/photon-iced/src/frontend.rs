@@ -847,6 +847,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PreviousRoom => WayIn::Shortcut(KeyAction::PreviousRoom),
         UserAction::NextUnreadRoom => WayIn::Shortcut(KeyAction::NextUnreadRoom),
         UserAction::PreviousUnreadRoom => WayIn::Shortcut(KeyAction::PreviousUnreadRoom),
+        UserAction::NextMention => WayIn::Shortcut(KeyAction::NextMention),
         UserAction::RoomBack => WayIn::Shortcut(KeyAction::RoomBack),
         UserAction::RoomForward => WayIn::Shortcut(KeyAction::RoomForward),
         UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
