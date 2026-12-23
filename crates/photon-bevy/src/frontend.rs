@@ -335,6 +335,7 @@ impl Frontend for BevyFrontend {
 
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
     #[deny(clippy::wildcard_enum_match_arm)]
+    #[allow(clippy::too_many_lines, reason = "one line for each action")]
     fn way_in(action: UserAction) -> WayIn {
         let control = |name| WayIn::Control(ControlId::new(name));
         match action {
@@ -375,6 +376,7 @@ impl Frontend for BevyFrontend {
             | UserAction::PushToTalk
             | UserAction::PinMessage
             | UserAction::ToggleRoomInfo
+            | UserAction::ViewSource
             | UserAction::EditRoom
             | UserAction::SetRoomNotify
             | UserAction::InvitePerson
@@ -382,7 +384,9 @@ impl Frontend for BevyFrontend {
             | UserAction::ManageSessions
             | UserAction::RenameSession
             | UserAction::EndSession
-            | UserAction::VerifySession => WayIn::declined::<VrOnly>(),
+            | UserAction::VerifySession
+            | UserAction::ChangeRecoveryKey
+            | UserAction::ExportRoomKeys => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
             UserAction::DeclineInvite => control("room_list.decline_invite"),

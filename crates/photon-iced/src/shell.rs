@@ -81,6 +81,7 @@ use crate::image_viewer::viewer_key;
 use crate::forward::ForwardMsg;
 use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
+use crate::keys::KeysMsg;
 use crate::leave::LeaveMsg;
 use crate::moderation::ModerationMsg;
 use crate::look;
@@ -90,6 +91,7 @@ use crate::near_rows;
 use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
+use crate::own_picture::OwnPictureMsg;
 use crate::pins::PinsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
@@ -108,6 +110,7 @@ use crate::shortcuts::ShortcutsMsg;
 use crate::sign_in::Field;
 use crate::sign_in::FindServerMsg;
 use crate::sign_out::SignOutMsg;
+use crate::source::SourceMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
 use crate::suggestions::SuggestionKey;
@@ -135,10 +138,12 @@ mod idle;
 use idle::IdleNews;
 mod join;
 mod jump;
+mod keys;
 mod leave;
 mod links;
 mod members;
 mod moderation;
+mod own_picture;
 mod people;
 mod pictures;
 mod pins;
@@ -156,6 +161,7 @@ mod sessions;
 mod shortcuts;
 mod side;
 mod sign_out;
+mod source;
 mod suggestions;
 mod switcher;
 mod unsent;
@@ -254,6 +260,8 @@ pub enum Message {
     Join(JoinMsg),
     /// Something about going to one message, or back to the newest.
     Jump(JumpMsg),
+    /// Changing the recovery key or exporting the room keys.
+    Keys(KeysMsg),
     /// Something about leaving a room: its card, or a step that ended.
     Leave(LeaveMsg),
     /// A refresh of the member list's presences ended: show it and start the next.
@@ -270,6 +278,8 @@ pub enum Message {
     OpenProfile(UserId),
     /// The user picked a room.
     OpenRoom(RoomId),
+    /// Something about one's own picture, on one's own profile card.
+    OwnPicture(OwnPictureMsg),
     /// The window's size, the room list's handle, or the rooms drawer.
     Panels(PanelMsg),
     /// The permalink asked for is made, to go on the clipboard, or it could not be.
@@ -326,6 +336,8 @@ pub enum Message {
     SignOut(SignOutMsg),
     /// A sign-out ended, and the signed-out session is back.
     SignedOut(Handoff<SignedOutAgain>),
+    /// Something about a message's source.
+    Source(SourceMsg),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
     /// Open the room a step away from the open one, among the rooms the rail shows.
@@ -693,6 +705,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::Join(message) => self.join(message),
             Message::Jump(message) => self.jump(message),
+            Message::Keys(message) => self.keys(message),
             Message::Leave(message) => self.leave(message),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
@@ -701,6 +714,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenMembers => self.toggle_members(),
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
+            Message::OwnPicture(message) => self.own_picture(message),
             Message::Panels(message) => self.panels(message),
             Message::PermalinkMade(made) => self.permalink_made(made),
             Message::Pins(message) => self.pins(message),
@@ -729,6 +743,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SignInFinished(result) => self.sign_in_finished(&result),
             Message::SignOut(message) => self.sign_out(message),
             Message::SignedOut(result) => self.signed_out(&result),
+            Message::Source(message) => self.source(message),
             Message::Stage(message) => self.stage(message),
             Message::StepRoom(step) => self.step_room(step),
             Message::SubmitSignIn => self.submit_sign_in(),
@@ -873,6 +888,9 @@ impl<C: PhotonCore> Shell<C> {
             message,
             EncryptionMsg::Finished | EncryptionMsg::SetUpFinished(_)
         );
+        if message == EncryptionMsg::Toggle {
+            self.close_keys_form();
+        }
         let closes = message == EncryptionMsg::Toggle && self.gui.encryption_area().is_open();
         let request = self.gui.encryption_area().update(message);
         if ended {
@@ -1186,6 +1204,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.leave(LeaveMsg::Keep);
         } else if self.gui.forward.is_open() {
             return self.forward(ForwardMsg::Close);
+        } else if self.gui.source.is_open() {
+            return self.source(SourceMsg::Close);
         } else if self.gui.join.is_open() {
             return self.join(JoinMsg::Cancel);
         } else if self.gui.explore.is_open() {
@@ -1194,6 +1214,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.dialogs_area().close();
         } else if self.gui.viewer_open() {
             return self.viewer(ViewerMsg::Close);
+        } else if self.gui.encryption_area().is_open() && self.gui.keys.asks() {
+            return self.keys(KeysMsg::Cancel);
         } else if self.gui.encryption_area().is_open() {
             return self.encryption(EncryptionMsg::Toggle);
         } else if self.gui.sessions.is_open() {
@@ -1461,7 +1483,12 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Hand a timeline message to the timeline, and a reaction it hands back to the core.
     fn timeline_message(&mut self, message: TimelineMsg) -> Task<Message> {
-        let (event, key) = match self.gui.timeline_area().update(message) {
+        let played = self.gui.timeline_area().playing();
+        let request = self.gui.timeline_area().update(message);
+        let (event, key) = match request {
+            // The pointer came to an animated picture, or left it: nothing else asks for its
+            // frames or drops them.
+            None if self.gui.timeline_area().playing() != played => return self.load_pictures(),
             None => return Task::none(),
             Some(TimelineRequest::Reply { event, .. }) => {
                 let Some(draft) = self.gui.composer_area().draft().cloned() else {

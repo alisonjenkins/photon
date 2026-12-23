@@ -4,11 +4,14 @@
 //! Bevy's `preview_chat`, and opens General. `PREVIEW_MANY_ROOMS=1` adds more rooms than the
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
+//! `PREVIEW_OWN_CARD=1` opens one's own profile card.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
+//! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
 //! `PREVIEW_SIGN_IN=1` stays on the sign-in form instead of signing in.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
+//! `PREVIEW_GIF=1` ends General with an animated picture.
 //! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
@@ -20,6 +23,7 @@ use std::time::Duration;
 
 use iced::Task;
 use photon_api::RoomId;
+use photon_api::UserId;
 use photon_client::Reactor;
 use photon_client::fake::FakeClient;
 use photon_client::{
@@ -81,6 +85,31 @@ fn with_avatar(summary: RoomSummary, mxc: &str) -> RoomSummary {
 }
 
 /// A square picture of soft rings in `colour`, so a picture is easy to tell from an initial.
+const GIF: &str = "mxc://example.org/ball";
+const GIF_SIDE: u32 = 160;
+
+/// A ball that crosses the picture in eight frames.
+fn ball_gif() -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
+    for step in 1..=8_u32 {
+        let centre = step.saturating_mul(18);
+        let frame = image::RgbaImage::from_fn(GIF_SIDE, GIF_SIDE, |x, y| {
+            if x.abs_diff(centre) < 14 && y.abs_diff(80) < 14 {
+                image::Rgba([250, 200, 60, 255])
+            } else {
+                image::Rgba([40, 60, 110, 255])
+            }
+        });
+        let delay = image::Delay::from_numer_denom_ms(150, 1);
+        if let Err(error) = encoder.encode_frame(image::Frame::from_parts(frame, 0, 0, delay)) {
+            eprintln!("the preview GIF was not made: {error}");
+        }
+    }
+    drop(encoder);
+    bytes
+}
+
 fn avatar_bytes(colour: [u8; 3]) -> Vec<u8> {
     let image = image::RgbaImage::from_fn(128, 128, |x, y| {
         let (dx, dy) = (x.abs_diff(64), y.abs_diff(64));
@@ -301,9 +330,23 @@ fn conversation() -> Vec<TimelineItem> {
         }
         item
     });
+    let gif = std::env::var_os("PREVIEW_GIF").map(|_| {
+        let mut item = message(33, "Linus", "");
+        if let ItemBody::Event(event) = &mut item.body {
+            event.content = ItemContent::Image {
+                body: "ball.gif".to_owned(),
+                media: photon_client::Media::plain(GIF),
+                width: Some(GIF_SIDE),
+                height: Some(GIF_SIDE),
+                moves: true,
+            };
+        }
+        item
+    });
     std::iter::once(day)
         .chain(messages)
         .chain(replies)
+        .chain(gif)
         .chain(formatted)
         .chain(doubted.into_iter().flatten())
         .chain(unsent)
@@ -389,6 +432,7 @@ fn client() -> FakeClient {
         .with_room(room("!general:example.org", "General", 0), conversation())
         .with_members("!general:example.org", general_members())
         .with_profile("@ada:example.org", ada_profile())
+        .with_profile(USER, own_profile())
         .with_room(
             with_avatar(room("!design:example.org", "Design", 4), AVATARS[1].0),
             vec![],
@@ -434,6 +478,17 @@ fn client() -> FakeClient {
             ),
             vec![],
         )
+}
+
+/// What one's own profile holds: a name and a picture.
+fn own_profile() -> serde_json::Map<String, serde_json::Value> {
+    [
+        ("displayname", serde_json::json!("Me")),
+        ("avatar_url", serde_json::json!(AVATARS[2].0)),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_owned(), value))
+    .collect()
 }
 
 /// What Ada's profile holds, so `PREVIEW_PROFILE` shows every field the card draws.
@@ -533,6 +588,7 @@ fn camera_picture(step: u8) -> Option<I420Frame> {
 
 fn main() -> iced::Result {
     let client = client();
+    client.set_media(GIF, ball_gif());
     for (mxc, colour) in AVATARS {
         client.set_media(mxc, avatar_bytes(colour));
     }
@@ -543,6 +599,13 @@ fn main() -> iced::Result {
             was_verified: true,
         };
         client.set_changed_identities("!general:example.org", vec![ada]);
+    }
+    if std::env::var_os("PREVIEW_KEYS").is_some() {
+        client.set_encryption_status(photon_client::EncryptionStatus {
+            recovery: photon_client::RecoveryStatus::Enabled,
+            backup: photon_client::BackupStatus::Enabled { version: None },
+            older_history: photon_client::OlderHistory::Available,
+        });
     }
     let (core, signed_out) = Core::new(FakePort::new(client));
     if let Some(rate) = std::env::var("PREVIEW_CAMERA")
@@ -574,6 +637,11 @@ fn main() -> iced::Result {
                 tokio::time::sleep(Duration::from_secs(2)),
                 move |()| Message::OpenRoom(room),
             ))
+            .chain(
+                std::env::var_os("PREVIEW_OWN_CARD").map_or_else(Task::none, |_| {
+                    Task::done(Message::OpenProfile(UserId::new(USER)))
+                }),
+            )
             .chain(
                 std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
                     Task::done(Message::Sessions(SessionsMsg::Open))
