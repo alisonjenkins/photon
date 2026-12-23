@@ -2,6 +2,7 @@
 
 use crate::Core;
 use crate::client_port::RoomsPort;
+use crate::commands;
 use crate::drafts;
 use crate::mentions;
 use crate::mentions::Caret;
@@ -147,7 +148,8 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
     fn outgoing(&self, id: &DraftId) -> Option<OutgoingDraft> {
         let draft = self.drafts.get(id);
         let mut message =
-            drafts::outgoing(id, &draft.text, self.mentions.outgoing(id, &draft.text));
+            drafts::outgoing(id, &draft.text, self.mentions.outgoing(id, &draft.text))
+                .map(commands::written);
         let mut file = draft
             .attachment
             .as_ref()
