@@ -281,7 +281,7 @@ fn room(id: &str, from: &str, change: RoomChange) -> TimelineItem {
 #[test]
 fn room_changes_read_as_sentences() {
     let cases = [
-        (RoomChange::Created, "Alison created the room"),
+        (RoomChange::Created { from: None }, "Alison created the room"),
         (
             RoomChange::Name(Some("Selfies".to_owned())),
             "Alison changed the room name to Selfies",
@@ -356,7 +356,7 @@ fn room_changes_read_as_sentences() {
         (RoomChange::Upgraded { to: None }, "Alison upgraded this room"),
     ];
     for (change, said) in cases {
-        let kind = if change == RoomChange::Created {
+        let kind = if matches!(change, RoomChange::Created { .. }) {
             RowKind::Created
         } else {
             RowKind::State
