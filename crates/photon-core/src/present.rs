@@ -16,8 +16,8 @@ use photon_api::drafts::{self, MentionSpan};
 use photon_api::formatted::FormattedBody;
 use photon_api::links::LinkSpan;
 use photon_api::timeline::{
-    Attachment, NotSentReason, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink,
-    TimelineRow, TrustIssue, Unsent,
+    Attachment, MessageActs, NotSentReason, NoticeFold, ReactionChip, RowKind, SendStatus,
+    ThreadLink, TimelineRow, TrustIssue, Unsent,
 };
 use crate::local_time::Clock;
 
@@ -63,6 +63,13 @@ fn is_redacted(event: &EventItem) -> bool {
     matches!(&event.content, ItemContent::Unsupported { event_type } if event_type == "redacted")
 }
 
+/// A message the server has, that this account can read and that is not deleted.
+fn is_forwardable(event: &EventItem) -> bool {
+    remote_id(event).is_some()
+        && !matches!(event.decryption, Decryption::UnableToDecrypt { .. })
+        && !matches!(event.content, ItemContent::Unsupported { .. })
+}
+
 fn body_text(event: &EventItem, sender: &str) -> String {
     if matches!(event.decryption, Decryption::UnableToDecrypt { .. }) {
         return "Unable to decrypt this message.".to_owned();
@@ -75,6 +82,7 @@ fn content_text(content: &ItemContent, sender: &str) -> String {
         ItemContent::Text { body } | ItemContent::Notice { body } => body.clone(),
         ItemContent::Emote { body } => format!("* {sender} {body}"),
         ItemContent::Image { body, .. } => format!("Image: {body}"),
+        ItemContent::Sticker { body, .. } => format!("Sticker: {body}"),
         ItemContent::File { name, .. } => format!("File: {name}"),
         ItemContent::Unsupported { event_type } if event_type == "redacted" => {
             "Message deleted.".to_owned()
@@ -100,7 +108,6 @@ fn content_text(content: &ItemContent, sender: &str) -> String {
 /// quiet line. The event type goes nowhere near the reader.
 fn unsupported_text(event_type: &str, sender: &str) -> String {
     match event_type {
-        "m.sticker" => format!("{sender} sent a sticker"),
         "m.poll.start" => format!("{sender} started a poll"),
         "m.beacon_info" => format!("{sender} shared their live location"),
         "m.call.invite" => format!("{sender} called"),
@@ -362,6 +369,10 @@ fn attachment(event: &EventItem) -> Option<Attachment> {
             key: media.key().into(),
             width: *width,
             height: *height,
+        }),
+        ItemContent::Sticker { body, media } => Some(Attachment::Sticker {
+            name: body.as_str().into(),
+            key: media.key().into(),
         }),
         ItemContent::File { name, size, media } => Some(Attachment::File {
             name: name.as_str().into(),
@@ -653,6 +664,9 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
         edit: is_editable(event).then(CanEdit::granted),
         redact: (is_deletable(event, redact_others) && kind == RowKind::Message)
             .then(CanRedact::granted),
+        acts: MessageActs {
+            forward: is_forwardable(event) && kind == RowKind::Message,
+        },
         attachment: attachment(event),
         sender_id: UserId::new(event.sender.user_id.as_str()),
         avatar: event.sender.avatar.as_ref().map(|media| media.key().into()),

@@ -51,6 +51,7 @@ use crate::encryption::EncryptionArea;
 use crate::encryption::Words;
 use crate::explore::ExploreArea;
 use crate::image_viewer::ViewerArea;
+use crate::forward::ForwardArea;
 use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
@@ -66,6 +67,7 @@ use crate::ringing::RingingArea;
 use crate::room_info::RoomInfoArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
+use crate::sessions::SessionsArea;
 use crate::settings::SettingsArea;
 use crate::share::ShareArea;
 use crate::shell::Message;
@@ -100,6 +102,7 @@ pub struct IcedFrontend {
     pub(crate) emoji_suggestions: EmojiSuggester,
     pub(crate) encryption: EncryptionArea,
     pub(crate) explore: ExploreArea,
+    pub(crate) forward: ForwardArea,
     pub(crate) join: JoinArea,
     pub(crate) keymap: ShortcutsArea,
     pub(crate) leave: LeaveArea,
@@ -123,6 +126,7 @@ pub struct IcedFrontend {
     /// The user's own share and its prompt; other people's shares come from the call.
     pub(crate) screen_share: ShareArea,
     pub(crate) search: SearchArea,
+    pub(crate) sessions: SessionsArea,
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
@@ -150,6 +154,7 @@ impl IcedFrontend {
             emoji_suggestions: EmojiSuggester::default(),
             encryption: EncryptionArea::new(S::text),
             explore: ExploreArea::default(),
+            forward: ForwardArea::default(),
             join: JoinArea::default(),
             keymap: ShortcutsArea::default(),
             leave: LeaveArea::default(),
@@ -167,6 +172,7 @@ impl IcedFrontend {
             say: S::text,
             screen_share: ShareArea::default(),
             search: SearchArea::default(),
+            sessions: SessionsArea::default(),
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
@@ -302,6 +308,7 @@ impl IcedFrontend {
                 stage.boxed()
             }),
             placed,
+            chat_button: self.watch.chat_button(),
             // The open screen is a card; under any card the opener keeps its place, inert.
             settings: self.settings.opener(),
         });
@@ -343,6 +350,9 @@ impl IcedFrontend {
         if let Some(card) = self.leave.card() {
             return Some(card);
         }
+        if let Some(card) = self.forward.card(&self.pictures) {
+            return Some(card);
+        }
         if let Some(card) = self.join.card(&self.pictures) {
             return Some(card);
         }
@@ -358,6 +368,9 @@ impl IcedFrontend {
         }
         if self.encryption.is_open() {
             return Some(self.encryption.view());
+        }
+        if let Some(card) = self.sessions.card() {
+            return Some(card);
         }
         self.profile
             .view()
@@ -393,6 +406,7 @@ impl IcedFrontend {
         wanted.extend(self.ringing.wanted_pictures());
         wanted.extend(self.room_list.wanted_pictures());
         wanted.extend(self.dialogs.wanted_pictures());
+        wanted.extend(self.forward.wanted_pictures());
         wanted.extend(self.join.wanted_picture());
         wanted.extend(self.explore.wanted_pictures());
         wanted.extend(self.room_info.wanted_pictures());
@@ -694,6 +708,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PreviousUnreadRoom => WayIn::Shortcut(KeyAction::PreviousUnreadRoom),
         UserAction::OpenSwitcher => WayIn::Shortcut(KeyAction::QuickSwitcher),
         UserAction::PickSpace => control("rail.entry"),
+        // The filter beside the room list's heading.
+        UserAction::FilterRooms => control("room_list.filter"),
         UserAction::CreateRoom => control("room_list.new_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
@@ -706,6 +722,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::BrowseRooms => control("room_list.browse"),
         // Rooms in this space, under a space's rooms.
         UserAction::ExploreSpace => control("room_list.explore_space"),
+        // Forward in the message's action menu, then Send beside a room.
+        UserAction::Forward => control("timeline.forward"),
         // Join room under the room list, or a link to a room this account is not in.
         UserAction::JoinRoom => control("room_list.join_room"),
         UserAction::StartDm => control("room_list.start_chat"),
@@ -748,6 +766,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ShowLatest => control("timeline.latest"),
         // Its shortcut, or the Search button above the timeline.
         UserAction::SearchMessages => WayIn::Shortcut(KeyAction::SearchMessages),
+        // The Mentions button at the top of the room list.
+        UserAction::ShowMentions => control("rooms.mentions"),
         // Copy link in the message's action bar.
         UserAction::CopyPermalink => control("timeline.copy_link"),
         // Save in the action bar of a message with a picture or file.
@@ -782,6 +802,11 @@ const fn way_in_for(action: UserAction) -> WayIn {
             ControlId::new("call.tile_volume"),
             ControlId::new("call.tile_volume.slider"),
         ),
+        // Manage… beside Your sessions on the settings' account page, then a row's buttons.
+        UserAction::ManageSessions => control("settings.sessions"),
+        UserAction::RenameSession => control("sessions.rename"),
+        UserAction::EndSession => control("sessions.sign_out"),
+        UserAction::VerifySession => control("sessions.verify"),
         UserAction::StartVerification => control("encryption.start_verification"),
         UserAction::AnswerVerification => control("encryption.verification_step"),
         UserAction::SetUpRecovery => control("encryption.set_up"),
@@ -791,6 +816,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::EditProfile => control("profile.save"),
         // The Members button above the timeline, and the list's Close.
         UserAction::ToggleMemberList => control("timeline.members"),
+        // Pin or Unpin in the message's action menu.
+        UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
         // Edit or Change picture on the room panel.

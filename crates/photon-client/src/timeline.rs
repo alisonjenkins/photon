@@ -10,6 +10,7 @@ use std::sync::Arc;
 use matrix_sdk::Room;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
+use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::member::Change;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
@@ -147,6 +148,11 @@ pub enum ItemContent {
         /// The size the sender gave, in pixels, if any.
         width: Option<u32>,
         height: Option<u32>,
+    },
+    /// A sticker: a small picture that is the whole message. `body` says what it shows.
+    Sticker {
+        body: String,
+        media: Media,
     },
     /// A file, video or voice message, shown as a card with its name and size.
     File {
@@ -622,6 +628,14 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
     }
 }
 
+/// The thumbnail is left out: a sticker is small, and its thumbnail may lack its transparency.
+fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
+    ItemContent::Sticker {
+        body: sticker.body.clone(),
+        media: Media::new(sticker.source.clone().into(), None),
+    }
+}
+
 /// Map an item's content. `trust` is `Some` when the SDK holds encryption info for the event,
 /// i.e. the event was decrypted.
 #[must_use]
@@ -645,7 +659,7 @@ pub fn map_content(
                     Decryption::UnableToDecrypt { reason },
                 )
             }
-            MsgLikeKind::Sticker(_) => (unsupported("m.sticker"), decryption),
+            MsgLikeKind::Sticker(sticker) => (map_sticker(sticker.content()), decryption),
             MsgLikeKind::Poll(_) => (unsupported("m.poll.start"), decryption),
             MsgLikeKind::Redacted => (unsupported("redacted"), decryption),
             MsgLikeKind::Other(other) => {
@@ -1453,6 +1467,19 @@ impl TimelineSender {
             .unwrap_or_default();
         let links = mention_names::shown_links(self.timeline.room(), body, links).await;
         crate::mentions::kept_mentions(body, links, &mentioned, room)
+    }
+
+    /// Send the message `event_id` on to the room `to`, as it reads now: see
+    /// [`crate::forwarded_content`]. Resolves once it is queued there.
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] or [`TimelineError::InvalidRoomId`] for a malformed id;
+    /// [`TimelineError::UnknownRoom`] when this account is not in `to`;
+    /// [`TimelineError::NotAMessage`] when the event is not a message in the timeline;
+    /// [`TimelineError::Forward`] when it cannot even be queued.
+    #[tracing::instrument(name = "timeline.forward", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id, to))]
+    pub async fn forward(&self, event_id: &str, to: &str) -> Result<(), TimelineError> {
+        crate::forward::forward(&self.timeline, event_id, to).await
     }
 
     /// Deletes (redacts) a message. The timeline shows it as deleted once the server has it.

@@ -24,6 +24,7 @@ mod events;
 mod explore;
 pub mod file_uri;
 pub mod formatted;
+mod forward;
 mod join;
 mod keep_awake;
 pub mod keymap;
@@ -42,6 +43,7 @@ pub mod obs;
 pub mod passphrase;
 pub mod paths;
 mod people;
+mod pins;
 pub mod picture;
 mod presence;
 pub mod present;
@@ -52,6 +54,7 @@ mod profiles;
 pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
+mod room_filter;
 mod room_info;
 pub mod room_label;
 mod room_menu;
@@ -65,6 +68,7 @@ pub mod runtime;
 pub mod saved_file;
 mod search;
 mod session;
+mod sessions;
 pub mod session_meta;
 pub mod settings;
 pub mod shortcodes;
@@ -128,7 +132,9 @@ pub struct Core<P> {
     appearance: Observable<Appearance>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
+    startup: settings::sections::startup::StartupPage,
     session: Arc<SessionShared>,
+    sessions: Arc<sessions::SessionsShared>,
     calls: Arc<CallShared>,
     device_check: Arc<device_check::DeviceCheck>,
     watch: watch_calm::WatchShared,
@@ -146,6 +152,7 @@ pub struct Core<P> {
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
+    pins: Arc<pins::PinsShared>,
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
     room_info: Arc<room_info::RoomInfoShared>,
@@ -159,6 +166,7 @@ pub struct Core<P> {
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     explore: Arc<explore::ExploreShared>,
+    forward: Arc<forward::ForwardShared>,
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
     leave: Arc<leave::LeaveShared>,
@@ -213,11 +221,13 @@ impl<P> Core<P> {
             appearance: Observable::new(Appearance::default(), request_ui_wake),
             settings,
             speakers,
+            startup: settings::sections::startup::StartupPage::default(),
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
                 Arc::clone(&account),
                 Arc::clone(&sign_out),
             )),
+            sessions: Arc::new(sessions::SessionsShared::new()),
             calls,
             device_check,
             encryption: Arc::new(EncryptionShared::new(
@@ -242,6 +252,7 @@ impl<P> Core<P> {
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             people: Arc::new(people::PeopleShared::new()),
+            pins: Arc::new(pins::PinsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
             room_info: Arc::new(room_info::RoomInfoShared::new()),
@@ -254,6 +265,7 @@ impl<P> Core<P> {
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
+            forward: Arc::new(forward::ForwardShared::new()),
             join: Arc::new(join::JoinShared::new()),
             keymap,
             leave: Arc::new(leave::LeaveShared::new()),
@@ -282,6 +294,7 @@ impl<P> Core<P> {
     pub fn with_settings(self, settings: SettingsService) -> Self {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
+        self.rooms.filter(room_filter::kept_in(&settings));
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));
@@ -356,6 +369,14 @@ impl<P> Core<P> {
         &self.device_check
     }
 
+    /// Offer the switch that starts Photon at login, which `desktop` keeps.
+    pub fn use_start_at_login(
+        &self,
+        desktop: Arc<dyn photon_platform::start_at_login::StartAtLogin>,
+    ) {
+        self.startup.use_desktop(desktop, &self.settings);
+    }
+
     /// The speaker choice. A frontend hands it the platform's output, or none is offered.
     #[must_use]
     pub const fn speakers(&self) -> &Arc<speakers::Speakers> {
@@ -365,6 +386,14 @@ impl<P> Core<P> {
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
+    }
+
+    /// Ask `desktop` whether Do Not Disturb is on before a mention or a call makes a sound.
+    pub fn use_do_not_disturb(
+        &self,
+        desktop: Arc<dyn photon_platform::do_not_disturb::DoNotDisturb>,
+    ) {
+        self.events.use_desktop(desktop);
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the

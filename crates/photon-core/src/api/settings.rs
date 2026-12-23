@@ -8,6 +8,7 @@ use crate::settings::sections::camera as camera_page;
 use crate::settings::sections::notifications as notifications_page;
 use crate::settings::sections::search as search_page;
 use crate::settings::sections::sounds as sounds_page;
+use crate::settings::sections::startup as startup_page;
 use crate::settings::sections::telemetry as telemetry_page;
 use crate::settings::sections::time as time_page;
 use crate::settings::sections::voice as voice_page;
@@ -30,6 +31,7 @@ impl<P> SettingsApi for Core<P> {
     #[tracing::instrument(name = "settings.opened", skip_all)]
     fn settings_opened(&self) {
         self.speakers.look_up();
+        self.startup.show(&self.settings);
     }
 
     fn show_telemetry(&self, endpoint: Option<&str>) {
@@ -42,7 +44,7 @@ impl<P> SettingsApi for Core<P> {
             && row == sounds_page::TEST_ROW
             && edit == Edit::Action(sounds_page::TEST_ACTION)
         {
-            self.events.play(sounds_page::TEST_SOUND);
+            self.events.play_sample(sounds_page::TEST_SOUND);
             return Ok(());
         }
         if page == sounds_page::PAGE.id && OwnSounds::has(row) {
@@ -91,6 +93,9 @@ impl<P> SettingsApi for Core<P> {
         }
         if page == camera_page::PAGE.id {
             return self.camera_page.edit(row, &edit);
+        }
+        if page == startup_page::PAGE.id {
+            return self.startup.edit(row, &edit, &self.settings);
         }
         if page == voice_page::PAGE.id {
             return self.voice_page.edit(row, &edit);

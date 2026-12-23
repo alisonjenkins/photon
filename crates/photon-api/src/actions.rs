@@ -65,6 +65,8 @@ user_actions! {
     OpenSwitcher,
     /// Show the rooms of a space, Home or People from the rail.
     PickSpace,
+    /// Show only the unread rooms of the list, or the people, favourites or mentions.
+    FilterRooms,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.
@@ -83,6 +85,8 @@ user_actions! {
     BrowseRooms,
     /// List the rooms of a space that the user is not in.
     ExploreSpace,
+    /// Send a message on to another room.
+    Forward,
     /// Look up a room by its address or a link to it, and join it.
     JoinRoom,
     /// Start a direct chat.
@@ -140,6 +144,8 @@ user_actions! {
     ShowLatest,
     /// Search the messages of a room or of every room.
     SearchMessages,
+    /// List the messages that mention the user, from every room.
+    ShowMentions,
     // Calls and sharing.
     /// Join the open room's call, go back to it, or leave it.
     JoinOrLeaveCall,
@@ -165,7 +171,7 @@ user_actions! {
     NextShareAudio,
     /// Follow the active browser tab while sharing.
     FollowActiveTab,
-    /// Show or fold the chat while a screen is watched.
+    /// Show or fold the chat in a call.
     ToggleWatchChat,
     /// Watch another person's shared screen, or stop.
     WatchShare,
@@ -178,6 +184,8 @@ user_actions! {
     EditProfile,
     /// Show or close the open room's member list.
     ToggleMemberList,
+    /// Pin a message of the open room, or unpin it.
+    PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
     /// Change the open room's name, topic or picture.
@@ -190,9 +198,18 @@ user_actions! {
     ModeratePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.
     SetPresence,
+    // Sessions.
+    /// List the account's sessions, everywhere it is signed in.
+    ManageSessions,
+    /// Change the name of one of the account's sessions.
+    RenameSession,
+    /// Sign another of the account's sessions out, after the list asks.
+    EndSession,
     // Encryption.
     /// Start verifying this device or another user.
     StartVerification,
+    /// Verify one of the account's other sessions from the list of them.
+    VerifySession,
     /// Answer a verification step.
     AnswerVerification,
     /// Set up recovery.

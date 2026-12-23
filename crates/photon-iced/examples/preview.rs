@@ -4,8 +4,10 @@
 //! Bevy's `preview_chat`, and opens General. `PREVIEW_MANY_ROOMS=1` adds more rooms than the
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
+//! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
+//! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
 //!
@@ -19,12 +21,13 @@ use photon_api::RoomId;
 use photon_client::Reactor;
 use photon_client::fake::FakeClient;
 use photon_client::{
-    Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, QuotedEvent, Reaction,
-    ReplyQuote, RoomMember, RoomSummary, SendFailure, SendState, Sender, TimelineItem, Trust,
-    TrustDoubt, UnreadCounts,
+    AccountDevice, Decryption, DeviceTrust, EventItem, EventRef, ItemBody, ItemContent, Membership,
+    QuotedEvent, Reaction, ReplyQuote, RoomMember, RoomSummary, SendFailure, SendState, Sender,
+    TimelineItem, Trust, TrustDoubt, UnreadCounts,
 };
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakePort};
+use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
 use photon_platform::call_media::TrackKind;
@@ -335,6 +338,28 @@ fn many_room_id(name: &str) -> String {
     format!("!{}:example.org", name.to_lowercase().replace(' ', "-"))
 }
 
+/// The sessions `PREVIEW_SESSIONS` lists.
+fn devices() -> Vec<AccountDevice> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|now| u64::try_from(now.as_millis()).ok())
+        .unwrap_or(START_MS);
+    let device = |id: &str, name: &str, minutes_ago, trust| AccountDevice {
+        device_id: id.to_owned(),
+        name: Some(name.to_owned()),
+        last_seen_ms: Some(now - minutes_ago * MINUTE_MS),
+        last_seen_ip: None,
+        trust,
+        current: id == "DESKTOP",
+    };
+    vec![
+        device("DESKTOP", "Photon on Linux", 0, DeviceTrust::Verified),
+        device("PHONE", "Element X Android", 25, DeviceTrust::Verified),
+        device("BROWSER", "Element Web: Firefox", 9 * 24 * 60, DeviceTrust::Unverified),
+    ]
+}
+
 fn client() -> FakeClient {
     let many = std::env::var_os("PREVIEW_MANY_ROOMS").is_some();
     let extra: &[&str] = if many { &MANY_ROOMS } else { &[] };
@@ -348,8 +373,15 @@ fn client() -> FakeClient {
     let client = extra.iter().fold(FakeClient::new(), |client, name| {
         client.with_room(room(&many_room_id(name), name, 0), vec![])
     });
+    let pinned: &[&str] = if std::env::var_os("PREVIEW_PINS").is_some() {
+        &["$preview2", "$preview4"]
+    } else {
+        &[]
+    };
     client
+        .with_pinned("!general:example.org", pinned)
         .with_account(USER, PASSWORD)
+        .with_devices(devices())
         .with_directory(directory())
         .with_room(room("!general:example.org", "General", 0), conversation())
         .with_members("!general:example.org", general_members())
@@ -530,7 +562,12 @@ fn main() -> iced::Result {
             .chain(Task::perform(
                 tokio::time::sleep(Duration::from_secs(2)),
                 move |()| Message::OpenRoom(room),
-            ));
+            ))
+            .chain(
+                std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
+                    Task::done(Message::Sessions(SessionsMsg::Open))
+                }),
+            );
             (shell, Task::batch([open, sign_in]))
         },
         Shell::update,

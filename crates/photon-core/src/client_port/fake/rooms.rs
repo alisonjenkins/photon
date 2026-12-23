@@ -9,6 +9,7 @@ use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
 use photon_client::RoomDetails;
@@ -153,6 +154,44 @@ impl RoomsPort for FakePort {
         })
     }
 
+    /// Waits for nothing, like [`Self::room_details`].
+    fn pins(
+        &self,
+        room_id: String,
+        known: Option<Pins>,
+    ) -> BoxFuture<'static, Result<Pins, ClientPortError>> {
+        const OPERATION: &str = "Reading the pinned messages";
+        let client = self.client.clone();
+        Box::pin(async move {
+            let pins = client
+                .pins(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            if known.as_ref() == Some(&pins) {
+                return Err(ClientPortError::Unsupported {
+                    operation: OPERATION,
+                });
+            }
+            Ok(pins)
+        })
+    }
+
+    fn set_pinned(
+        &self,
+        room_id: String,
+        event_id: String,
+        pinned: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("set_pinned");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .set_pinned(&room_id, &event_id, pinned)
+                .await
+                .map_err(|error| map_error("Pinning a message", error))
+        })
+    }
+
     /// Waits for nothing: with `known` still true it refuses, so a test that runs what the app
     /// starts ends, and one that wants a change makes it before it asks.
     fn room_details(
@@ -224,6 +263,10 @@ impl RoomsPort for FakePort {
             };
             Ok(OpenedRoom { room_id })
         })
+    }
+
+    fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
+        self.client.notified_message(room_id, mention)
     }
 
     fn open_room_at(

@@ -16,7 +16,7 @@ use photon_api::frames::{FrameSink, FrameTarget, TileSight};
 use photon_api::share::{
     ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
 };
-use photon_api::{Observable, RoomId, UserId};
+use photon_api::{Observable, RoomId, UserId, Volume};
 use tracing::Instrument as _;
 
 use crate::call::controls::{CallControlRequest, ControlsStatus};
@@ -37,7 +37,7 @@ use crate::request_ui_wake;
 use crate::settings::sections::calls::CallsPage;
 use crate::settings::sections::notifications::OwnCall;
 use crate::speakers::SpeakerChoice;
-use crate::sounds::call_change;
+use crate::sounds::call::sound_of;
 use crate::voice::VoiceControl;
 
 /// What a running call reports beyond [`CallVm`], and how often it changed.
@@ -355,7 +355,7 @@ impl CallShared {
         self.add_speakers(&mut vm);
         // A panic elsewhere cannot leave the detail half-written: it is replaced whole.
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
-        let sound = call_change(&slot.detail.members, &detail.members);
+        let sound = sound_of(&slot.detail, &detail);
         slot.detail = detail;
         slot.revision = slot.revision.wrapping_add(1);
         drop(slot);
@@ -595,6 +595,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
         own_camera: own_camera_of(&detail.tiles),
+        volumes: volumes_of(&detail.remote),
     }
 }
 
@@ -614,6 +615,18 @@ fn remote_shares_of(remote: &RemoteMedia) -> Arc<[RemoteShareVm]> {
         .map(|user| RemoteShareVm {
             user: UserId::new(user.as_str()),
             watching: remote.is_watching(user),
+        })
+        .collect()
+}
+
+/// Who plays at less or more than full volume. A GUI's volumes stop at full.
+fn volumes_of(remote: &RemoteMedia) -> Arc<[(UserId, Volume)]> {
+    remote
+        .volumes
+        .iter()
+        .map(|(user, percent)| {
+            let percent = u8::try_from(*percent).unwrap_or(Volume::MAX);
+            (UserId::new(user.as_str()), Volume::new(percent))
         })
         .collect()
 }

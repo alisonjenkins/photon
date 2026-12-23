@@ -150,12 +150,16 @@ fn assemble(
     core.speakers()
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
+    core.use_do_not_disturb(Arc::new(photon_native::do_not_disturb::DesktopDoNotDisturb));
     let calls = calls.with_stream_provider(obs.provider());
     let spawner = executor.spawner();
     core.calls()
         .wire(Arc::new(calls), Arc::new(move |task| spawner.spawn(task)));
     core.device_checks()
         .use_devices(photon_native::device_check::devices(core.calls()));
+    if let Some(login) = photon_native::start_at_login::Autostart::new() {
+        core.use_start_at_login(Arc::new(login));
+    }
     // Who is in the open room's call, for its join button.
     core.calls().watch_presence(Arc::new(presence));
     let settled_core = Arc::clone(&core);
