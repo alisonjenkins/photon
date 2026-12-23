@@ -19,6 +19,7 @@ mod keymap;
 mod leave;
 mod links;
 mod members;
+mod moderation;
 mod people;
 mod profiles;
 mod ringing;

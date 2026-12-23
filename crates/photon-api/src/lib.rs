@@ -29,6 +29,7 @@ pub mod leave;
 pub mod links;
 pub mod media;
 pub mod members;
+pub mod moderation;
 pub mod navigation;
 pub mod observable;
 pub mod parity;

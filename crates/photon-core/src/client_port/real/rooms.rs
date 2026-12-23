@@ -8,8 +8,13 @@
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::JoinError;
+use photon_client::MemberPowers;
+use photon_client::Moderation;
+use photon_client::ModerationError;
+use photon_client::RoomMember;
 use photon_client::RoomPage;
 use photon_client::SpaceRoomsError;
+use photon_client::banned_members;
 use photon_client::join_room;
 use photon_client::look_up_room;
 use photon_client::EditRoomError;
@@ -22,6 +27,8 @@ use photon_client::RoomMarkError;
 use photon_client::SetRoomNotifyError;
 use photon_client::edit_room;
 use photon_client::invite_user;
+use photon_client::member_powers;
+use photon_client::moderate;
 use photon_client::room_details;
 use photon_client::set_room_notify;
 use photon_client::public_rooms;
@@ -231,6 +238,48 @@ impl RoomsPort for RealPort {
                         }
                     }
                 })
+        })
+    }
+
+    fn member_powers(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<MemberPowers, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            member_powers(&signed_in, &room_id, &user_id)
+                .await
+                .map_err(|error| moderation_error(&error, "Reading what you may do here", room_id))
+        })
+    }
+
+    fn banned_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            banned_members(&signed_in, &room_id)
+                .await
+                .map_err(|error| moderation_error(&error, "Reading who is banned", room_id))
+        })
+    }
+
+    fn moderate(
+        &self,
+        room_id: String,
+        user_id: String,
+        moderation: Moderation,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            moderate(&signed_in, &room_id, &user_id, moderation)
+                .await
+                .map_err(|error| moderation_error(&error, "Changing their place in the room", room_id))
         })
     }
 
@@ -519,6 +568,22 @@ fn map_join(operation: &'static str, address: String, error: &JoinError) -> Clie
         JoinError::NotFound => ClientPortError::UnknownRoom { room_id: address },
         JoinError::NotInvited => ClientPortError::NotInvited,
         JoinError::Request(_) => ClientPortError::Failed {
+            operation,
+            source: cause(error),
+        },
+    }
+}
+
+fn moderation_error(
+    error: &ModerationError,
+    operation: &'static str,
+    room_id: String,
+) -> ClientPortError {
+    match error {
+        ModerationError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
+        ModerationError::InvalidUserId { .. }
+        | ModerationError::InvalidLevel { .. }
+        | ModerationError::Request(_) => ClientPortError::Failed {
             operation,
             source: cause(error),
         },

@@ -21,10 +21,10 @@ mod search;
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
-    FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, Membership, NewRoom,
-    OlderHistory, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
+    FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
+    Membership, Moderation, NewRoom, OlderHistory, QuotedEvent, Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit,
     RoomEditPowers, RoomEntry, RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary,
-    SendFailure, SendState, Sender, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
+    SendFailure, SendState, Sender, Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts,
     VerificationState, dm_target,
 };
 
@@ -83,6 +83,9 @@ pub enum Operation {
     EditRoom,
     SetRoomNotify,
     InviteUser,
+    MemberPowers,
+    Banned,
+    Moderate,
     Profile,
     MutualRooms,
     SaveProfile,
@@ -195,6 +198,10 @@ struct State {
     /// Who else is typing in each room, not yet read.
     others_typing: HashMap<String, Vec<String>>,
     members: HashMap<String, Vec<RoomMember>>,
+    /// Who is banned from each room, by room id.
+    banned: HashMap<String, Vec<RoomMember>>,
+    /// What was done with [`FakeClient::moderate`], as (room id, user id, what), oldest first.
+    moderated: Vec<(String, String, Moderation)>,
     /// Who was invited, as (room id, user id), oldest first.
     invited: Vec<(String, String)>,
     /// Rooms only their admins may invite to.
@@ -300,6 +307,8 @@ impl FakeClient {
                 typing_sent: HashMap::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
+                banned: HashMap::new(),
+                moderated: Vec::new(),
                 space_rooms: HashMap::new(),
                 public_rooms: Vec::new(),
                 elsewhere: HashMap::new(),
@@ -747,6 +756,125 @@ impl FakeClient {
         }
         state.invited.push(invite);
         Ok(Invited::Sent)
+    }
+
+    /// Ban these people from `room_id`.
+    #[must_use]
+    pub fn with_banned(self, room_id: &str, banned: Vec<RoomMember>) -> Self {
+        self.state().banned.insert(room_id.to_owned(), banned);
+        self
+    }
+
+    /// What was done with [`Self::moderate`], as (room id, user id, what), oldest first.
+    #[must_use]
+    pub fn moderated(&self) -> Vec<(String, String, Moderation)> {
+        self.state().moderated.clone()
+    }
+
+    /// `user_id`'s place in `room_id`: their level is the one [`Self::with_members`] gave them,
+    /// and a room takes level 50 to remove or ban and 100 to change a level, as rooms start out.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn member_powers(
+        &self,
+        room_id: &str,
+        user_id: &str,
+    ) -> Result<MemberPowers, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::MemberPowers)?;
+        let own = Self::signed_in(&state, Operation::MemberPowers)?
+            .user_id
+            .clone();
+        if !state.timelines.contains_key(room_id) {
+            return Err(FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            });
+        }
+        let find = |people: &HashMap<String, Vec<RoomMember>>, user: &str| {
+            let people = people.get(room_id)?;
+            let found = people.iter().find(|member| member.user_id == user)?;
+            Some(found.power_level)
+        };
+        let joined = find(&state.members, user_id);
+        let banned = find(&state.banned, user_id);
+        let invited = state
+            .invited
+            .iter()
+            .any(|(room, user)| room == room_id && user == user_id);
+        let own_level = find(&state.members, &own).unwrap_or(0);
+        let level = joined.or(banned).unwrap_or(0);
+        let moderates = own_level >= 50 && level < own_level;
+        Ok(MemberPowers {
+            standing: if joined.is_some() {
+                Standing::Joined
+            } else if banned.is_some() {
+                Standing::Banned
+            } else if invited {
+                Standing::Invited
+            } else {
+                Standing::Away
+            },
+            level,
+            own_level,
+            default_level: 0,
+            may_remove: moderates,
+            may_ban: moderates,
+            may_unban: moderates,
+            may_change_level: own_level >= 100 && (level < own_level || own == user_id),
+        })
+    }
+
+    /// The people banned from `room_id`.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::Banned`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn banned(&self, room_id: &str) -> Result<Vec<RoomMember>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Banned)?;
+        Self::signed_in(&state, Operation::Banned)?;
+        Ok(state.banned.get(room_id).cloned().unwrap_or_default())
+    }
+
+    /// Do `moderation` to `user_id` in `room_id`. Someone who is not a member of it is left as
+    /// they are.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::Moderate`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn moderate(
+        &self,
+        room_id: &str,
+        user_id: &str,
+        moderation: Moderation,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Moderate)?;
+        Self::signed_in(&state, Operation::Moderate)?;
+        state
+            .moderated
+            .push((room_id.to_owned(), user_id.to_owned(), moderation.clone()));
+        let State {
+            members, banned, ..
+        } = &mut *state;
+        let members = members.entry(room_id.to_owned()).or_default();
+        let banned = banned.entry(room_id.to_owned()).or_default();
+        let at = members.iter().position(|member| member.user_id == user_id);
+        match moderation {
+            Moderation::Remove { .. } => {
+                at.map(|at| members.remove(at));
+            }
+            Moderation::Ban { .. } => banned.extend(at.map(|at| members.remove(at))),
+            Moderation::Unban => banned.retain(|member| member.user_id != user_id),
+            Moderation::SetLevel(level) => {
+                if let Some(member) = at.and_then(|at| members.get_mut(at)) {
+                    member.power_level = level;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Make `edit` to `room_id`. A picture gets a made-up address.
