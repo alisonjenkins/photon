@@ -226,6 +226,8 @@ pub enum Message {
     Fullscreen(window::Id),
     /// Something on the passphrase prompt, or a gate step that ended.
     Gate(GateMsg),
+    /// Something about who is ignored.
+    Ignore(IgnoreMsg),
     /// The mouse or a key moved in a window, at this time: its hidden controls come back.
     Input(window::Id, Instant),
     /// An invite answer ended, or could not.
@@ -244,8 +246,6 @@ pub enum Message {
     Mention(MentionMsg),
     /// Something about the open card's person's place in the room.
     Moderation(ModerationMsg),
-    /// Something about who is ignored.
-    Ignore(IgnoreMsg),
     /// Open the open room's member list.
     OpenMembers,
     /// Open a person's profile card: their name was clicked.

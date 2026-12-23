@@ -42,10 +42,10 @@ pub(super) struct Shown {
     device_check: Seen,
     encryption: Seen,
     explore: Seen,
+    ignored: Seen,
     join: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
-    ignored: Seen,
     leave: Seen,
     members: Seen,
     mentions: Seen,
