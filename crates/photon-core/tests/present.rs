@@ -425,6 +425,7 @@ fn a_sticker_is_a_message_with_its_picture() {
         ItemContent::Sticker {
             body: "wave".to_owned(),
             media: photon_client::Media::plain("mxc://example.org/wave"),
+            moves: true,
         },
     );
     let rows = rows(&[item("s", wave)]);
@@ -435,6 +436,7 @@ fn a_sticker_is_a_message_with_its_picture() {
         Some(photon_api::timeline::Attachment::Sticker {
             name: "wave".into(),
             key: "mxc://example.org/wave".into(),
+            moves: true,
         })
     );
 }

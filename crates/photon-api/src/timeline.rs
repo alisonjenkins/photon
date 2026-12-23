@@ -526,6 +526,9 @@ pub enum Attachment {
         /// What it shows, in words.
         name: Arc<str>,
         key: Arc<str>,
+        /// It may be animated: [`PictureSize::Moving`](crate::media::PictureSize) plays it,
+        /// or says that it is still.
+        moves: bool,
     },
     /// A file to name. Video and audio show as files until they can play.
     File {
