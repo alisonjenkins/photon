@@ -87,6 +87,7 @@ use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::profile::ProfileMsg;
+use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
 use crate::settings::SettingsMsg;
@@ -298,6 +299,8 @@ pub enum Message {
     Suggestion(SuggestionKey),
     /// The room switcher card.
     Switcher(SwitcherMsg),
+    /// A key that can be the push-to-talk key went down or up.
+    TalkKey(TalkKeyMsg),
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
     Tick(Instant),
     /// Something in the timeline.
@@ -678,6 +681,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SubmitSso => self.submit_sso(),
             Message::Suggestion(key) => self.suggestion(key),
             Message::Switcher(message) => self.switcher(message),
+            Message::TalkKey(message) => self.talk_key(message),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
@@ -912,6 +916,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.pick_profile(profile);
             }
+            CallBarMsg::PushToTalk(on) => {
+                self.gui.call_area().close_bar_menu();
+                return self.set_push_to_talk(on);
+            }
             CallBarMsg::ToggleMicrophone
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
@@ -957,7 +965,8 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::Leave
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
-            | CallBarMsg::Profile(_) => {}
+            | CallBarMsg::Profile(_)
+            | CallBarMsg::PushToTalk(_) => {}
         }
         Task::none()
     }
@@ -1843,6 +1852,7 @@ impl<C: PhotonCore> Shell<C> {
             self.calm_subscription(),
             iced::event::listen_with(receipts::window_focus),
             self.receipt_retry(),
+            self.talk_subscription(),
         ])
     }
 

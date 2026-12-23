@@ -84,6 +84,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::JoinRoom => Ok("join_room"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
         UserAction::EditRoom => Ok("edit_room"),
+        UserAction::SetRoomNotify => Ok("set_room_notify"),
         UserAction::InvitePerson => Ok("invite_user"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
@@ -93,6 +94,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::OpenSwitcher
         | UserAction::PickEmoji
         | UserAction::PickSpace
+        | UserAction::PushToTalk
         | UserAction::CopyCode
         | UserAction::RevealSpoiler
         | UserAction::ShowShortcuts => Err(NO_PORT_REQUEST),
@@ -332,6 +334,7 @@ mod tests {
                 UserAction::DeclineCall,
                 UserAction::ToggleRoomInfo,
                 UserAction::EditRoom,
+                UserAction::SetRoomNotify,
                 UserAction::InvitePerson
             ]
         );

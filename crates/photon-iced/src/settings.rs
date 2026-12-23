@@ -28,13 +28,13 @@ pub enum SettingsMsg {
     Toggle,
     /// Show the page with this id.
     Page(&'static str),
-    /// Text typed into a number row, not yet sent.
+    /// Text typed into a number or text row, not yet sent.
     Draft {
         page: &'static str,
         row: &'static str,
         text: String,
     },
-    /// Enter in a number row: send what was typed if it is in range.
+    /// Enter in a number or text row: send what was typed, a number only if it is in range.
     Submit {
         page: &'static str,
         row: &'static str,
@@ -57,11 +57,11 @@ pub struct SettingsArea {
     open: bool,
     /// The page the user picked; the first page when `None` or gone.
     page: Option<&'static str>,
-    /// Text typed into number rows and not sent yet, by page and row id.
+    /// Text typed into number and text rows and not sent yet, by page and row id.
     drafts: HashMap<(&'static str, &'static str), String>,
     /// Why the last edit was not applied.
     failure: Option<String>,
-    /// The number text last sent to the core, by page and row id, put back if the core refuses it.
+    /// The text last sent to the core, by page and row id, put back if the core refuses it.
     sent: Option<((&'static str, &'static str), String)>,
 }
 
@@ -113,8 +113,15 @@ impl SettingsArea {
             .iter()
             .find(|candidate| candidate.info.id == page)
             .and_then(|found| found.rows.iter().find(|candidate| candidate.id == row))?;
-        let Control::Number { min, max, .. } = found.control else {
-            return None;
+        let (min, max) = match found.control {
+            Control::Number { min, max, .. } => (min, max),
+            Control::Text { .. } => {
+                let text = self.drafts.remove(&(page, row))?;
+                self.sent = Some(((page, row), text.clone()));
+                self.failure = None;
+                return Some((page, row, Edit::Text(text)));
+            }
+            _ => return None,
         };
         match typed.trim().parse::<i64>() {
             Ok(value) if (min..=max).contains(&value) => {
@@ -242,6 +249,34 @@ impl SettingsArea {
         .boxed()
     }
 
+    /// The field of row `id`, showing `value` until something is typed, sent with Enter.
+    fn field<'a>(
+        &'a self,
+        page: &'static str,
+        id: &'static str,
+        value: String,
+        placeholder: &'a str,
+        width: f32,
+    ) -> Element<'a, Message> {
+        let shown = self
+            .drafts
+            .get(&(page, id))
+            .cloned()
+            .unwrap_or(value);
+        text_input(placeholder, shown)
+            .on_input(move |text| {
+                settings(SettingsMsg::Draft {
+                    page,
+                    row: id,
+                    text,
+                })
+            })
+            .on_submit(settings(SettingsMsg::Submit { page, row: id }))
+            .width(width)
+            .style(look::field)
+            .boxed()
+    }
+
     fn row<'a>(&'a self, page: &'static str, line: &'a Row) -> Element<'a, Message> {
         let id = line.id;
         let edit = move |edit| {
@@ -281,25 +316,10 @@ impl SettingsArea {
                 }
             }
             Control::Number { value, .. } => {
-                let shown = self
-                    .drafts
-                    .get(&(page, id))
-                    .cloned()
-                    .unwrap_or_else(|| value.to_string());
-                controls = controls.push(
-                    text_input("", shown)
-                        .on_input(move |text| {
-                            settings(SettingsMsg::Draft {
-                                page,
-                                row: id,
-                                text,
-                            })
-                        })
-                        .on_submit(settings(SettingsMsg::Submit { page, row: id }))
-                        .width(120)
-                        .style(look::field)
-                        .boxed(),
-                );
+                controls = controls.push(self.field(page, id, value.to_string(), "", 120.0));
+            }
+            Control::Text { value, placeholder } => {
+                controls = controls.push(self.field(page, id, value.clone(), placeholder, 240.0));
             }
             Control::Value(value) => {
                 controls = controls.push(

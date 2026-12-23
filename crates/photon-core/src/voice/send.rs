@@ -8,8 +8,9 @@
 //! path and the background differ between a stereo pair's microphones, so each side gets
 //! its own echo canceller and suppressor rather than sharing one fed the fold.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use photon_platform::call_encode::AudioTuning;
 use photon_platform::voice::{
@@ -17,7 +18,7 @@ use photon_platform::voice::{
 };
 use photon_api::voice::{Encoding, VoicePrefs, VoiceStages};
 
-use super::{PlayedReference, UpstreamFinding, VoiceChain};
+use super::{PlayedReference, TalkGate, UpstreamFinding, VoiceChain};
 
 /// What the microphone sends, from the voice choices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +26,9 @@ pub struct MicVoice {
     pub stages: VoiceStages,
     /// Music is sent in stereo when the microphone is (spec 020 D5).
     pub music_stereo: bool,
+    /// Push to talk: how long the microphone stays open after the key goes up. `None` while
+    /// push to talk is off, and the microphone is always open.
+    pub talk_release: Option<Duration>,
 }
 
 impl Default for MicVoice {
@@ -38,6 +42,10 @@ impl From<&VoicePrefs> for MicVoice {
         Self {
             stages: prefs.stages,
             music_stereo: prefs.music_stereo,
+            talk_release: prefs
+                .push_to_talk
+                .on
+                .then(|| Duration::from_millis(prefs.push_to_talk.release_delay.0)),
         }
     }
 }
@@ -76,6 +84,8 @@ pub struct VoiceControl {
     state: Mutex<Control>,
     /// Bumped on every change, so the worker checks a number, not a lock, on each frame.
     version: AtomicU64,
+    /// The push-to-talk key is held.
+    held: AtomicBool,
     /// What the speakers played, kept while echo cancellation runs.
     played: PlayedReference,
     /// What processes the microphone before Photon, as the platform last found it.
@@ -107,6 +117,7 @@ impl Default for VoiceControl {
                 backends: Arc::new(NoVoiceBackends),
             }),
             version: AtomicU64::new(0),
+            held: AtomicBool::new(false),
             played,
             upstream: Mutex::new(None),
             on_upstream: Mutex::new(None),
@@ -145,6 +156,17 @@ impl VoiceControl {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .voice
+    }
+
+    /// The push-to-talk key went down or up. The microphone follows from the next frame.
+    pub fn hold_to_talk(&self, held: bool) {
+        self.held.store(held, Ordering::Release);
+    }
+
+    /// Whether the push-to-talk key is held.
+    #[must_use]
+    pub fn held_to_talk(&self) -> bool {
+        self.held.load(Ordering::Acquire)
     }
 
     /// Where the playback thread offers what it plays, for the echo canceller.
@@ -210,6 +232,8 @@ pub struct VoiceProcessor {
     voice: MicVoice,
     backends: Arc<dyn VoiceBackends + Send + Sync>,
     chains: Vec<VoiceChain>,
+    /// Push to talk, after every other stage.
+    talk: TalkGate,
     /// One channel's samples, reused between frames.
     side: Vec<f32>,
     /// What was played, as taken from the control, reused between frames.
@@ -236,6 +260,7 @@ impl VoiceProcessor {
             voice: MicVoice::default(),
             backends: Arc::new(NoVoiceBackends),
             chains: Vec::new(),
+            talk: TalkGate::default(),
             side: Vec::new(),
             played_raw: Vec::new(),
             far: Vec::new(),
@@ -269,9 +294,27 @@ impl VoiceProcessor {
             .unwrap_or_default()
     }
 
-    /// Run the chain over one frame of `channels` interleaved channels, in place.
+    /// Run the chain over one frame of `channels` interleaved channels, in place, and silence
+    /// it while push to talk is on and its key is up. The chain runs all the same, so it is
+    /// already tuned to the room when the key goes down.
     pub fn process(&mut self, interleaved: &mut [f32], channels: u16) {
         let channels = usize::from(channels.max(1));
+        self.run_chains(interleaved, channels);
+        let samples = interleaved.len().checked_div(channels).unwrap_or_default();
+        let samples = u32::try_from(samples).unwrap_or(u32::MAX);
+        self.talk.apply(
+            interleaved,
+            channels,
+            Duration::from_secs(1)
+                .saturating_mul(samples)
+                .checked_div(STAGE_RATE)
+                .unwrap_or_default(),
+            self.voice.talk_release,
+            self.control.held_to_talk(),
+        );
+    }
+
+    fn run_chains(&mut self, interleaved: &mut [f32], channels: usize) {
         while self.chains.len() < channels {
             let backends: Arc<dyn VoiceBackends + Send + Sync> = Arc::clone(&self.backends);
             let mut chain = VoiceChain::new(backends);
@@ -427,6 +470,7 @@ mod tests {
             stages: VoiceStages::of(InputProfile::MusicAndTeaching)
                 .unwrap_or_else(|| panic!("music has its stages")),
             music_stereo: true,
+            talk_release: None,
         };
         assert!(music.stereo());
         assert_eq!(music.tuning(), AudioTuning::Music);
@@ -440,6 +484,26 @@ mod tests {
         let speech = MicVoice::default();
         assert!(!speech.stereo(), "speech is never stereo");
         assert_eq!(speech.tuning(), AudioTuning::Voice);
+    }
+
+    #[test]
+    fn push_to_talk_silences_the_microphone_until_the_key_is_held() {
+        let control = Arc::new(VoiceControl::default());
+        control.set(MicVoice {
+            talk_release: Some(Duration::ZERO),
+            ..only_high_pass()
+        });
+        let mut processor = VoiceProcessor::new(Arc::clone(&control));
+        let mut last = |held: bool| {
+            control.hold_to_talk(held);
+            processor.refresh();
+            let mut frame = [0.5_f32; 960];
+            processor.process(&mut frame, 1);
+            frame[959]
+        };
+        assert!(last(false).abs() < 0.01, "the key is up");
+        assert!((last(true) - 0.5).abs() < 0.01, "the key is down");
+        assert!(last(false).abs() < 0.01, "let go");
     }
 
     #[test]
