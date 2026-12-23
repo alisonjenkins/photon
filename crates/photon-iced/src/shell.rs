@@ -893,7 +893,7 @@ impl<C: PhotonCore> Shell<C> {
             .alerts
             .take_clicked()
             .into_iter()
-            .map(|clicked| self.open_notified(&clicked))
+            .map(|clicked| self.notice_pressed(&clicked))
             .collect();
         tasks.push(ringing);
         tasks.push(self.poll_account_notify());
