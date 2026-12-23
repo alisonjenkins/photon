@@ -153,9 +153,11 @@ impl<C: PhotonCore> Shell<C> {
     fn show_appearance(&mut self) {
         let appearance = *self.core.appearance().snapshot();
         let before = self.shown.appearance.0;
-        if self.shown.appearance.moved(appearance)
-            && let Some(before) = before
-        {
+        if !self.shown.appearance.moved(appearance) {
+            return;
+        }
+        self.gui.timeline_area().show_compact(appearance.compact);
+        if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
         }
