@@ -140,6 +140,8 @@ user_actions! {
     ShowLatest,
     /// Search the messages of a room or of every room.
     SearchMessages,
+    /// List the messages that mention the user, from every room.
+    ShowMentions,
     // Calls and sharing.
     /// Join the open room's call, go back to it, or leave it.
     JoinOrLeaveCall,
