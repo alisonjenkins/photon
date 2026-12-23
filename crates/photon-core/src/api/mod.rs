@@ -5,8 +5,10 @@
 //! listed below in alphabetical order.
 
 mod account_notify;
+mod call_reactions;
 mod calls;
 mod camera_effects;
+mod commands;
 mod device_check;
 mod drafts;
 mod edit_room;
@@ -14,6 +16,7 @@ mod emoji;
 mod events;
 mod explore;
 mod identity_reset;
+mod ignore;
 mod invite;
 mod forward;
 mod join;
@@ -26,6 +29,7 @@ mod members;
 mod moderation;
 mod people;
 mod pins;
+mod polls;
 mod profiles;
 mod ringing;
 mod room_info;
