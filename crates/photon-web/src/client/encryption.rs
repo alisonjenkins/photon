@@ -56,4 +56,13 @@ impl EncryptionPort for WebClientPort {
             port.restore_recovery(key)
         })
     }
+
+    fn change_recovery_key(
+        &self,
+        passphrase: Option<RecoveryKey>,
+    ) -> BoxFuture<'static, Result<RecoveryKey, ClientPortError>> {
+        self.forward("Changing the recovery key", move |port| {
+            port.change_recovery_key(passphrase)
+        })
+    }
 }

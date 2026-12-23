@@ -27,6 +27,7 @@ pub mod formatted;
 mod join;
 mod keep_awake;
 pub mod keymap;
+mod keys;
 mod leave;
 pub mod links;
 pub mod local_time;
@@ -161,6 +162,7 @@ pub struct Core<P> {
     explore: Arc<explore::ExploreShared>,
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
+    keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
@@ -254,6 +256,7 @@ impl<P> Core<P> {
             explore: Arc::new(explore::ExploreShared::new()),
             join: Arc::new(join::JoinShared::new()),
             keymap,
+            keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,

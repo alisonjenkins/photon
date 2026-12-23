@@ -77,6 +77,8 @@ pub enum Operation {
     VerificationState,
     Recover,
     SetupRecovery,
+    ChangeRecoveryKey,
+    ExportRoomKeys,
     Verify,
     RestartSync,
     Members,
@@ -2173,6 +2175,44 @@ impl FakeClient {
             older_history: OlderHistory::Available,
         };
         Ok(key)
+    }
+
+    /// Replace the recovery key; `recover` then takes the new one and no longer the old.
+    ///
+    /// # Errors
+    /// [`FakeError`] when scripted, or nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn change_recovery_key(&self, passphrase: Option<&str>) -> Result<String, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ChangeRecoveryKey)?;
+        Self::signed_in(&state, Operation::ChangeRecoveryKey)?;
+        let key = "EsTj changed 1111 2222 3333 4444 5555 6666 7777 8888".to_owned();
+        state.recovery_key = Some(key.clone());
+        state.recovery_passphrase = passphrase.map(str::to_owned);
+        drop(state);
+        Ok(key)
+    }
+
+    /// Write a stand-in for the room keys to `path`. It does not hold the passphrase.
+    ///
+    /// # Errors
+    /// [`FakeError`] when scripted, or nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn export_room_keys(
+        &self,
+        path: &std::path::Path,
+        _passphrase: &str,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ExportRoomKeys)?;
+        Self::signed_in(&state, Operation::ExportRoomKeys)?;
+        drop(state);
+        std::fs::write(path, "-----BEGIN MEGOLM SESSION DATA-----\n").map_err(|error| {
+            FakeError::Scripted {
+                operation: Operation::ExportRoomKeys,
+                message: error.to_string(),
+            }
+        })
     }
 }
 

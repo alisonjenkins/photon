@@ -54,6 +54,7 @@ use crate::image_viewer::ViewerArea;
 use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
+use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
@@ -102,6 +103,7 @@ pub struct IcedFrontend {
     pub(crate) explore: ExploreArea,
     pub(crate) join: JoinArea,
     pub(crate) keymap: ShortcutsArea,
+    pub(crate) keys: KeysArea,
     pub(crate) leave: LeaveArea,
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
@@ -152,6 +154,7 @@ impl IcedFrontend {
             explore: ExploreArea::default(),
             join: JoinArea::default(),
             keymap: ShortcutsArea::default(),
+            keys: KeysArea::default(),
             leave: LeaveArea::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
@@ -357,7 +360,7 @@ impl IcedFrontend {
             return Some(viewer);
         }
         if self.encryption.is_open() {
-            return Some(self.encryption.view());
+            return Some(self.encryption.view(&self.keys));
         }
         self.profile
             .view()
@@ -786,6 +789,9 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AnswerVerification => control("encryption.verification_step"),
         UserAction::SetUpRecovery => control("encryption.set_up"),
         UserAction::RestoreRecovery => control("encryption.restore"),
+        // Each opens a form under the key backup, whose last button does it.
+        UserAction::ChangeRecoveryKey => control("keys.change"),
+        UserAction::ExportRoomKeys => control("keys.export"),
         UserAction::OpenProfile => control("timeline.sender"),
         // Save in the editor on one's own card.
         UserAction::EditProfile => control("profile.save"),

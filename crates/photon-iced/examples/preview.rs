@@ -4,6 +4,7 @@
 //! Bevy's `preview_chat`, and opens General. `PREVIEW_MANY_ROOMS=1` adds more rooms than the
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
+//! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
@@ -500,6 +501,13 @@ fn main() -> iced::Result {
     let client = client();
     for (mxc, colour) in AVATARS {
         client.set_media(mxc, avatar_bytes(colour));
+    }
+    if std::env::var_os("PREVIEW_KEYS").is_some() {
+        client.set_encryption_status(photon_client::EncryptionStatus {
+            recovery: photon_client::RecoveryStatus::Enabled,
+            backup: photon_client::BackupStatus::Enabled { version: None },
+            older_history: photon_client::OlderHistory::Available,
+        });
     }
     let (core, signed_out) = Core::new(FakePort::new(client));
     if let Some(rate) = std::env::var("PREVIEW_CAMERA")

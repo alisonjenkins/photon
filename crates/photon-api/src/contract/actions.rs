@@ -90,6 +90,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::SetRoomNotify => Ok("set_room_notify"),
         UserAction::InvitePerson => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
+        UserAction::ChangeRecoveryKey => Ok("change_recovery_key"),
+        UserAction::ExportRoomKeys => Ok("export_room_keys"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
         | UserAction::OpenSettings
@@ -343,7 +345,9 @@ mod tests {
                 UserAction::EditRoom,
                 UserAction::SetRoomNotify,
                 UserAction::InvitePerson,
-                UserAction::ModeratePerson
+                UserAction::ModeratePerson,
+                UserAction::ChangeRecoveryKey,
+                UserAction::ExportRoomKeys
             ]
         );
         assert!(
