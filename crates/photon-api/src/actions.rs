@@ -65,6 +65,8 @@ user_actions! {
     OpenSwitcher,
     /// Show the rooms of a space, Home or People from the rail.
     PickSpace,
+    /// Show only the unread rooms of the list, or the people, favourites or mentions.
+    FilterRooms,
     /// Show or fold the room list.
     ToggleRoomList,
     /// Create a room.
@@ -169,7 +171,7 @@ user_actions! {
     NextShareAudio,
     /// Follow the active browser tab while sharing.
     FollowActiveTab,
-    /// Show or fold the chat while a screen is watched.
+    /// Show or fold the chat in a call.
     ToggleWatchChat,
     /// Watch another person's shared screen, or stop.
     WatchShare,
@@ -182,6 +184,8 @@ user_actions! {
     EditProfile,
     /// Show or close the open room's member list.
     ToggleMemberList,
+    /// Pin a message of the open room, or unpin it.
+    PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
     /// See the JSON a message came as.

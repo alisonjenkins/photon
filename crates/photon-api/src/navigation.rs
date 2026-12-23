@@ -46,6 +46,43 @@ pub struct RailItem {
     pub unread: RailUnread,
 }
 
+/// Which rooms the list shows of those its rail entry holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum RoomFilter {
+    #[default]
+    All,
+    /// Rooms with something new, and invites.
+    Unread,
+    /// Direct chats.
+    People,
+    Favourites,
+    /// Rooms where someone mentioned the user, and invites.
+    Mentions,
+}
+
+impl RoomFilter {
+    /// The filters in the order a picker lists them.
+    pub const ALL: [Self; 5] = [
+        Self::All,
+        Self::Unread,
+        Self::People,
+        Self::Favourites,
+        Self::Mentions,
+    ];
+
+    /// What a picker calls it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::All => "All rooms",
+            Self::Unread => "Unread",
+            Self::People => "People",
+            Self::Favourites => "Favourites",
+            Self::Mentions => "Mentions",
+        }
+    }
+}
+
 /// The rail, and which slice of the room list it shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NavVm {
@@ -55,7 +92,11 @@ pub struct NavVm {
     pub shown: RailEntry,
     /// The list's heading for `shown`.
     pub title: Arc<str>,
-    /// The rooms the list shows under `shown`, in list order. Spaces are never listed.
+    /// Which of its rooms the list shows.
+    pub filter: RoomFilter,
+    /// The rooms the list shows under `shown` and `filter`, in list order. Spaces are never
+    /// listed. A filter on Home looks through every chat, those in a space and People too. The
+    /// open room stays when reading it takes it out of the filter, until another is opened.
     pub visible: Arc<[RoomId]>,
     /// What to say in place of the rows: while the list loads, or when `shown` holds no room.
     /// `None` while there are rows to show. A list failure reads before this.
@@ -68,6 +109,7 @@ impl Default for NavVm {
             rail: Arc::from([]),
             shown: RailEntry::Home,
             title: Arc::from(""),
+            filter: RoomFilter::All,
             visible: Arc::from([]),
             empty: Some(MessageId::LoadingRooms),
         }
@@ -123,6 +165,10 @@ pub trait NavigationApi: Sized {
 
     /// Show the rooms of `entry`. Ignored when `entry` is not on the rail.
     fn show_rail_entry(&self, entry: RailEntry);
+
+    /// Show only the rooms `filter` lets through, under whichever entry is shown. Kept between
+    /// launches.
+    fn filter_rooms(&self, filter: RoomFilter);
 
     /// Show the entry below the shown one (`down`), or above it. Stops at either end.
     fn move_rail(&self, down: bool);
