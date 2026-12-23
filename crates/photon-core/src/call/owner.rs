@@ -50,6 +50,7 @@ use super::state::{CallError, CallState, JoiningProgress, ReconnectPhase};
 use super::status::{CallDetail, CallStatus};
 use super::tiles::tracks_of;
 use super::waiting::Waiting;
+use super::weak_links::WeakLinks;
 use crate::calls::CallShared;
 
 #[cfg(feature = "fake")]
@@ -164,6 +165,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             tiles: visible_tiles(tracks_of(session, &own), session.playback()),
             members,
             speaking: Speaking::new(session.active_speakers()),
+            weak_links: WeakLinks::new(session.weak_links()),
             mic_muted,
             music: music_of(
                 &music.lock().unwrap_or_else(PoisonError::into_inner),
@@ -189,6 +191,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     // `known` with each device's join, so a device that left and came back is told apart.
     let mut joined = Vec::<Joined>::new();
     let mut speaking = Speaking::default();
+    let mut weak_links = WeakLinks::default();
     let mut microphones = None;
     let mut sharing = Vec::<String>::new();
     let mut missing = Vec::new();
@@ -266,6 +269,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     keys.retry_unsent().await;
                     session.renew_membership(keys.now()).await;
                     let mut changed = speakers_changed(&session, &mut speaking);
+                    changed |= weak_links.follow(&session);
                     changed |= microphones_changed(&session, &mut microphones);
                     changed |= drop_left_sfu(&mut session, &known, &mut waiting, keys.now());
                     changed |= retry_waiting(&mut session, &mut waiting, keys.now()).await;
@@ -639,6 +643,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         tiles: Vec::new(),
         members: CallMembers::default(),
         speaking: Speaking::default(),
+        weak_links: WeakLinks::default(),
         mic_muted: MicMuted::default(),
         music: Vec::new(),
         remote: RemoteMedia::default(),
@@ -929,6 +934,7 @@ pub async fn fail_until_left(
         tiles: Vec::new(),
         members: CallMembers::default(),
         speaking: Speaking::default(),
+        weak_links: WeakLinks::default(),
         mic_muted: MicMuted::default(),
         music: Vec::new(),
         remote: RemoteMedia::default(),
@@ -949,6 +955,7 @@ pub async fn fail_until_left(
         tiles: Vec::new(),
         members: CallMembers::default(),
         speaking: Speaking::default(),
+        weak_links: WeakLinks::default(),
         mic_muted: MicMuted::default(),
         music: Vec::new(),
         remote: RemoteMedia::default(),

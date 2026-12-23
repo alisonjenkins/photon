@@ -5,6 +5,7 @@
 
 pub mod account_notify;
 pub mod actions;
+pub mod call_reactions;
 pub mod calls;
 pub mod camera_effects;
 pub mod capabilities;
@@ -27,6 +28,7 @@ pub mod invite;
 pub mod join;
 pub mod jump;
 pub mod keymap;
+pub mod keys;
 pub mod leave;
 pub mod links;
 pub mod media;
@@ -51,6 +53,7 @@ pub mod settings;
 pub mod share;
 pub mod share_zoom;
 pub mod sounds;
+pub mod source;
 pub mod strings;
 pub mod style;
 pub mod sync;

@@ -5,7 +5,7 @@
 //! output behind it is injected, so a test passes a recording sink and never opens a device.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_platform::sound::{SoundClip, SoundOutput};
 use photon_core::sounds::{SoundId, synth};
@@ -14,7 +14,8 @@ use photon_core::sounds::{SoundId, synth};
 #[derive(Clone)]
 pub struct SoundPlayer {
     output: Arc<dyn SoundOutput + Send + Sync>,
-    clips: Arc<HashMap<SoundId, SoundClip>>,
+    /// Shared, so a clip replaced through one copy of the player plays from every other.
+    clips: Arc<Mutex<HashMap<SoundId, SoundClip>>>,
 }
 
 impl std::fmt::Debug for SoundPlayer {
@@ -33,18 +34,28 @@ impl SoundPlayer {
             .collect();
         Self {
             output,
-            clips: Arc::new(clips),
+            clips: Arc::new(Mutex::new(clips)),
         }
+    }
+
+    /// Play `clip` as `sound` from now on.
+    pub fn use_clip(&self, sound: SoundId, clip: SoundClip) {
+        let mut clips = self.clips.lock().unwrap_or_else(PoisonError::into_inner);
+        clips.insert(sound, clip);
     }
 
     /// Play `sound` at `volume` (0 to 100, more counts as 100). A failure is logged, not
     /// returned: a missed beep is not worth interrupting the caller.
     pub fn play(&self, sound: SoundId, volume: u8) {
-        let Some(clip) = self.clips.get(&sound) else {
+        let clip = {
+            let clips = self.clips.lock().unwrap_or_else(PoisonError::into_inner);
+            clips.get(&sound).cloned()
+        };
+        let Some(clip) = clip else {
             return;
         };
         tracing::debug!(?sound, "playing sound");
-        if let Err(error) = self.output.play(clip.clone(), gain(volume)) {
+        if let Err(error) = self.output.play(clip, gain(volume)) {
             tracing::warn!(%error, ?sound, "could not play a sound");
         }
     }

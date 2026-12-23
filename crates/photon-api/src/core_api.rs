@@ -6,6 +6,7 @@
 //! alone to enable.
 
 use crate::account_notify::AccountNotifyApi;
+use crate::call_reactions::CallReactionsApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::device_check::DeviceCheckApi;
@@ -20,6 +21,7 @@ use crate::forward::ForwardApi;
 use crate::join::JoinApi;
 use crate::jump::JumpApi;
 use crate::keymap::KeymapApi;
+use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
 use crate::links::LinksApi;
 use crate::media::MediaApi;
@@ -40,6 +42,7 @@ use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
 use crate::sounds::SoundsApi;
+use crate::source::SourceApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
 use crate::timeline::TimelineApi;
@@ -73,10 +76,12 @@ pub trait PhotonCore:
     + ShareApi
     + SettingsApi
     + SoundsApi
+    + SourceApi
     + StringsApi
     + ForwardApi
     + JoinApi
     + KeymapApi
+    + KeysApi
     + MediaApi
     + EventsApi
     + PeopleApi
@@ -100,6 +105,7 @@ pub trait PhotonCore:
     + DeviceCheckApi
     + RingingApi
     + AccountNotifyApi
+    + CallReactionsApi
 {
 }
 
@@ -118,10 +124,12 @@ impl<T> PhotonCore for T where
         + ShareApi
         + SettingsApi
         + SoundsApi
+        + SourceApi
         + StringsApi
         + ForwardApi
         + JoinApi
         + KeymapApi
+        + KeysApi
         + MediaApi
         + EventsApi
         + PeopleApi
@@ -145,5 +153,6 @@ impl<T> PhotonCore for T where
         + DeviceCheckApi
         + RingingApi
         + AccountNotifyApi
+        + CallReactionsApi
 {
 }

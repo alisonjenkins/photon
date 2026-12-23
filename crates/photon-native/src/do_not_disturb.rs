@@ -9,12 +9,13 @@ use std::process::Command;
 use std::time::Duration;
 
 use photon_platform::do_not_disturb::DoNotDisturb;
-use zbus::blocking::Connection;
-use zbus::blocking::connection::Builder;
-use zbus::blocking::proxy::Builder as ProxyBuilder;
+use zbus::Connection;
+use zbus::OwnedVariant;
+use zbus::block_on;
+use zbus::connection::Builder;
+use zbus::proxy::Builder as ProxyBuilder;
 use zbus::proxy::CacheProperties;
 use zbus::proxy::MethodFlags;
-use zbus::zvariant::OwnedValue;
 
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
@@ -52,7 +53,7 @@ impl DoNotDisturb for DesktopDoNotDisturb {
 }
 
 fn is_on() -> bool {
-    let desktop = Builder::session().and_then(|session| session.method_timeout(PATIENCE).build());
+    let desktop = block_on(Builder::session().method_timeout(PATIENCE).build());
     match desktop {
         Ok(desktop) => service_says(&desktop) || (on_gnome() && gnome_says()),
         Err(error) => {
@@ -67,7 +68,7 @@ fn is_on() -> bool {
 fn service_says(desktop: &Connection) -> bool {
     let property = |interface: &str, name: &str| {
         let at = [NOTIFICATIONS, NOTIFICATIONS_PATH, PROPERTIES];
-        ask::<OwnedValue>(desktop, at, "Get", &(interface, name))
+        ask::<OwnedVariant>(desktop, at, "Get", &(interface, name))
             .and_then(|value| bool::try_from(value).ok())
     };
     property(NOTIFICATIONS, "Inhibited")
@@ -92,14 +93,20 @@ fn ask<T>(
 where
     T: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
 {
-    ProxyBuilder::<zbus::blocking::Proxy<'_>>::new(desktop)
-        .destination(service)
-        .and_then(|proxy| proxy.path(path))
-        .and_then(|proxy| proxy.interface(interface))
-        .and_then(|proxy| proxy.cache_properties(CacheProperties::No).build())
-        .and_then(|proxy| proxy.call_with_flags(question, MethodFlags::NoAutoStart.into(), about))
-        .ok()
-        .flatten()
+    block_on(async {
+        let proxy = ProxyBuilder::<zbus::Proxy<'_>>::new(desktop)
+            .destination(service)
+            .path(path)
+            .interface(interface)
+            .cache_properties(CacheProperties::No)
+            .build()
+            .await?;
+        proxy
+            .call_with_flags(question, MethodFlags::NO_AUTO_START, about)
+            .await
+    })
+    .ok()
+    .flatten()
 }
 
 fn on_gnome() -> bool {
@@ -176,19 +183,16 @@ mod tests {
     fn says(path: &'static str, service: impl Interface) -> bool {
         let (ours, theirs) = UnixStream::pair().expect("a socket pair");
         let desktop = std::thread::spawn(move || {
-            Builder::async_io_unix_stream(theirs)
-                .server(zbus::Guid::generate())
-                .expect("a guid")
-                .p2p()
-                .serve_at(path, service)
-                .expect("the object")
-                .build()
-                .expect("the desktop's end")
+            block_on(
+                Builder::unix_stream(theirs)
+                    .server(zbus::Guid::generate())
+                    .p2p()
+                    .serve_at(path, service)
+                    .build(),
+            )
+            .expect("the desktop's end")
         });
-        let photon = Builder::async_io_unix_stream(ours)
-            .p2p()
-            .build()
-            .expect("Photon's end");
+        let photon = block_on(Builder::unix_stream(ours).p2p().build()).expect("Photon's end");
         let _desktop = desktop.join().expect("the desktop runs");
         service_says(&photon)
     }

@@ -49,6 +49,7 @@ pub struct BevyFrontend {
     voice: VoicePanel,
     camera_effects: CameraEffectsPanel,
     device_check: Unsupported<VrOnly>,
+    call_reactions: Unsupported<VrOnly>,
     ringing: Unsupported<VrOnly>,
 }
 
@@ -71,6 +72,7 @@ impl BevyFrontend {
             voice: VoicePanel::new(),
             camera_effects: CameraEffectsPanel::new(),
             device_check: Unsupported::new(),
+            call_reactions: Unsupported::new(),
             ringing: Unsupported::new(),
         }
     }
@@ -268,6 +270,7 @@ impl Frontend for BevyFrontend {
     type CameraEffects = CameraEffectsPanel;
     type DeviceCheck = Unsupported<VrOnly>;
     type Ringing = Unsupported<VrOnly>;
+    type CallReactions = Unsupported<VrOnly>;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -329,12 +332,17 @@ impl Frontend for BevyFrontend {
         &mut self.device_check
     }
 
+    fn call_reactions(&mut self) -> &mut Self::CallReactions {
+        &mut self.call_reactions
+    }
+
     fn ringing(&mut self) -> &mut Self::Ringing {
         &mut self.ringing
     }
 
     // Scoped, not crate-wide: a wildcard here would hide a new action from this GUI.
     #[deny(clippy::wildcard_enum_match_arm)]
+    #[allow(clippy::too_many_lines, reason = "one line for each action")]
     fn way_in(action: UserAction) -> WayIn {
         let control = |name| WayIn::Control(ControlId::new(name));
         match action {
@@ -371,9 +379,12 @@ impl Frontend for BevyFrontend {
             | UserAction::CheckDevices
             | UserAction::AnswerCall
             | UserAction::DeclineCall
+            | UserAction::RaiseHand
+            | UserAction::ReactInCall
             | UserAction::PushToTalk
             | UserAction::PinMessage
             | UserAction::ToggleRoomInfo
+            | UserAction::ViewSource
             | UserAction::EditRoom
             | UserAction::SetRoomNotify
             | UserAction::InvitePerson
@@ -381,7 +392,9 @@ impl Frontend for BevyFrontend {
             | UserAction::ManageSessions
             | UserAction::RenameSession
             | UserAction::EndSession
-            | UserAction::VerifySession => WayIn::declined::<VrOnly>(),
+            | UserAction::VerifySession
+            | UserAction::ChangeRecoveryKey
+            | UserAction::ExportRoomKeys => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
             UserAction::DeclineInvite => control("room_list.decline_invite"),

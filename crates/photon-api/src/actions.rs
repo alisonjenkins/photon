@@ -155,6 +155,10 @@ user_actions! {
     AnswerCall,
     /// Decline the call that rings.
     DeclineCall,
+    /// Raise a hand in the call, or lower it.
+    RaiseHand,
+    /// Show an emoji on your tile for everyone in the call.
+    ReactInCall,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
     /// Hold a key to be heard, while push to talk is on.
@@ -188,6 +192,8 @@ user_actions! {
     PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// See the JSON a message came as.
+    ViewSource,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Choose which of a room's messages notify.
@@ -218,6 +224,10 @@ user_actions! {
     SetUpRecovery,
     /// Restore from a recovery key.
     RestoreRecovery,
+    /// Replace the recovery key with a new one.
+    ChangeRecoveryKey,
+    /// Save the room keys to a file behind a passphrase.
+    ExportRoomKeys,
     // App.
     /// Open the settings.
     OpenSettings,

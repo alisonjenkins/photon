@@ -23,6 +23,7 @@ use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
 use photon_api::frontend::NotificationView;
 use photon_api::frontend::ProfileView;
+use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::RingingView;
 use photon_api::frontend::RoomListView;
 use photon_api::frontend::ScreenShareView;
@@ -55,6 +56,7 @@ use crate::forward::ForwardArea;
 use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
+use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
@@ -76,6 +78,7 @@ use crate::shortcuts::ShortcutsArea;
 use crate::side::Side;
 use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
+use crate::source::SourceArea;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
 use crate::timeline::TimelineArea;
@@ -106,6 +109,7 @@ pub struct IcedFrontend {
     pub(crate) forward: ForwardArea,
     pub(crate) join: JoinArea,
     pub(crate) keymap: ShortcutsArea,
+    pub(crate) keys: KeysArea,
     pub(crate) leave: LeaveArea,
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
@@ -132,6 +136,7 @@ pub struct IcedFrontend {
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
+    pub(crate) source: SourceArea,
     pub(crate) switcher: SwitcherArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
@@ -159,6 +164,7 @@ impl IcedFrontend {
             forward: ForwardArea::default(),
             join: JoinArea::default(),
             keymap: ShortcutsArea::default(),
+            keys: KeysArea::default(),
             leave: LeaveArea::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
@@ -179,6 +185,7 @@ impl IcedFrontend {
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
+            source: SourceArea::default(),
             switcher: SwitcherArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
@@ -249,6 +256,10 @@ impl IcedFrontend {
                 "Ringing",
                 <<Self as Frontend>::Ringing as RingingView>::SUPPORTED,
             ),
+            (
+                "Call reactions",
+                <<Self as Frontend>::CallReactions as CallReactionsView>::SUPPORTED,
+            ),
         ]
         .into_iter()
         .filter(|(_, built)| !built)
@@ -311,6 +322,7 @@ impl IcedFrontend {
                         self.call_room(),
                         self.voice.shown(),
                         self.camera_effects.shown(),
+                        self.call.reactions(),
                         self.call.bar_menu(),
                     ),
                 ]
@@ -366,6 +378,9 @@ impl IcedFrontend {
         if let Some(card) = self.forward.card(&self.pictures) {
             return Some(card);
         }
+        if let Some(card) = self.source.card() {
+            return Some(card);
+        }
         if let Some(card) = self.join.card(&self.pictures) {
             return Some(card);
         }
@@ -380,13 +395,13 @@ impl IcedFrontend {
             return Some(viewer);
         }
         if self.encryption.is_open() {
-            return Some(self.encryption.view());
+            return Some(self.encryption.view(&self.keys));
         }
         if let Some(card) = self.sessions.card() {
             return Some(card);
         }
         self.profile
-            .view()
+            .view(&self.pictures)
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.emoji.card())
@@ -422,6 +437,7 @@ impl IcedFrontend {
         wanted.extend(self.forward.wanted_pictures());
         wanted.extend(self.join.wanted_picture());
         wanted.extend(self.explore.wanted_pictures());
+        wanted.extend(self.profile.wanted_picture());
         wanted.extend(self.room_info.wanted_pictures());
         wanted.extend(
             self.call_avatars()
@@ -629,6 +645,8 @@ impl Frontend for IcedFrontend {
     type CameraEffects = CameraEffectsArea;
     type DeviceCheck = DeviceCheckArea;
     type Ringing = RingingArea;
+    // The tiles and the bar show them, so the call area holds them.
+    type CallReactions = CallArea;
 
     fn sign_in(&mut self) -> &mut Self::SignIn {
         &mut self.sign_in
@@ -690,6 +708,10 @@ impl Frontend for IcedFrontend {
         &mut self.device_check
     }
 
+    fn call_reactions(&mut self) -> &mut Self::CallReactions {
+        &mut self.call
+    }
+
     fn ringing(&mut self) -> &mut Self::Ringing {
         &mut self.ringing
     }
@@ -707,6 +729,7 @@ const fn control(name: &'static str) -> WayIn {
 /// the core gains does not build until it is reached from here, and the check below refuses a
 /// decline. That makes the build errors the list of what is left to build.
 #[deny(clippy::wildcard_enum_match_arm)]
+#[allow(clippy::too_many_lines, reason = "one line for each action")]
 const fn way_in_for(action: UserAction) -> WayIn {
     match action {
         UserAction::UnlockStore => control("vault.unlock"),
@@ -799,6 +822,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The card that shows over everything while a call rings.
         UserAction::AnswerCall => control("ringing.join"),
         UserAction::DeclineCall => control("ringing.decline"),
+        UserAction::RaiseHand => control("call_bar.hand"),
+        UserAction::ReactInCall => control("call_bar.react"),
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
         UserAction::PushToTalk => control("call_bar.push_to_talk"),
@@ -826,6 +851,9 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AcceptIdentity => control("identity.accept"),
         UserAction::SetUpRecovery => control("encryption.set_up"),
         UserAction::RestoreRecovery => control("encryption.restore"),
+        // Each opens a form under the key backup, whose last button does it.
+        UserAction::ChangeRecoveryKey => control("keys.change"),
+        UserAction::ExportRoomKeys => control("keys.export"),
         UserAction::OpenProfile => control("timeline.sender"),
         // Save in the editor on one's own card.
         UserAction::EditProfile => control("profile.save"),
@@ -835,6 +863,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        // View source in the message's action menu.
+        UserAction::ViewSource => control("timeline.view_source"),
         // Edit or Change picture on the room panel.
         UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetRoomNotify => control("room_info.notify"),
@@ -914,6 +944,7 @@ mod tests {
                     speaking: false,
                     microphone_muted: false,
                     music: false,
+                    connection: photon_api::calls::LinkQuality::Fine,
                 })
                 .collect(),
             ..CallVm::default()

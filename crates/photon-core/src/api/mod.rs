@@ -5,6 +5,7 @@
 //! listed below in alphabetical order.
 
 mod account_notify;
+mod call_reactions;
 mod calls;
 mod camera_effects;
 mod device_check;
@@ -18,6 +19,7 @@ mod forward;
 mod join;
 mod jump;
 mod keymap;
+mod keys;
 mod leave;
 mod links;
 mod members;
@@ -35,6 +37,7 @@ mod sessions;
 mod settings;
 mod share;
 mod sounds;
+mod source;
 mod strings;
 mod voice;
 
