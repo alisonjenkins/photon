@@ -39,6 +39,10 @@ fn yes(core: &FakeCore, token: &Session<SignedIn>, password: Option<&str>) -> Re
     block_on(step.expect("the card takes a yes"))
 }
 
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "it is compared with the open card, which is an `Option`"
+)]
 const fn shown(ask: ResetAsk, notice: Option<ResetNotice>) -> Option<IdentityResetVm> {
     Some(IdentityResetVm {
         ask,

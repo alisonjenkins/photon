@@ -1,6 +1,6 @@
 //! Resetting the account's identity: the homeserver's question comes first, and the old key
 //! backup is deleted only once the new identity is in place.
-#![allow(clippy::expect_used)]
+#![allow(clippy::expect_used, clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
