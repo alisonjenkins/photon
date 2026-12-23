@@ -37,6 +37,11 @@ impl<P> ShareApi for Core<P> {
         self.calls.send(CallControlRequest::SetFollowActiveTab(on));
     }
 
+    #[tracing::instrument(name = "share.pause", skip_all, fields(paused = paused))]
+    fn set_share_paused(&self, _call: &Call<Joined>, paused: bool) {
+        self.calls.send(CallControlRequest::SetSharePaused(paused));
+    }
+
     #[tracing::instrument(name = "share.watch", skip_all, fields(%user, watched = watched))]
     fn watch_share(&self, _call: &Call<Joined>, user: &UserId, watched: bool) {
         self.calls.send(CallControlRequest::WatchShare {

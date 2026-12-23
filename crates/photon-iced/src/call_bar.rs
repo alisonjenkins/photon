@@ -8,7 +8,7 @@ use photon_api::calls::{CallStatus, CallVm};
 use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
-use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, SharedVideo};
+use photon_api::share::{ObsEndpointVm, ObsKeyState, ShareFlow, SharePromptVm, SharedVideo};
 use photon_api::voice::{InputProfile, VoiceVm};
 
 use crate::device_picker::DevicePickerMsg;
@@ -32,6 +32,8 @@ pub enum CallBarMsg {
     ToggleShare,
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
+    /// Pause the own share, or go on with it.
+    TogglePauseShare,
     /// Turn "Follow active tab" on or off for the live share.
     ToggleFollowTab,
     /// Share what OBS streams, or stop that share or the wait for it.
@@ -343,6 +345,11 @@ pub fn view<'a>(
         });
     }
     if let Some(share) = &call.local_share {
+        controls = controls.push(if share.flow == ShareFlow::Paused {
+            control(Icon::Play, "Resume share", CallBarMsg::TogglePauseShare, Style::On)
+        } else {
+            control(Icon::Pause, "Pause share", CallBarMsg::TogglePauseShare, Style::Quiet)
+        });
         if share.audio_can_change {
             controls = controls.push(control(
                 Icon::Volume,
@@ -605,6 +612,7 @@ mod tests {
             follow_active_tab: false,
             transcoded,
             audio_can_change: false,
+            flow: ShareFlow::Running,
         }
     }
 

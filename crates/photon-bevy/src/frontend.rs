@@ -385,6 +385,7 @@ impl Frontend for BevyFrontend {
             | UserAction::EndSession
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
+            | UserAction::PauseShare
             | UserAction::ExportRoomKeys => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
             UserAction::AcceptInvite => control("room_list.accept_invite"),
@@ -682,6 +683,7 @@ mod tests {
             follow_active_tab: false,
             transcoded: false,
             audio_can_change: true,
+            flow: photon_api::share::ShareFlow::Running,
         };
         gui.screen_share().show_share(Some(&share));
         gui.screen_share()

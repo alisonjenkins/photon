@@ -1197,7 +1197,10 @@ fn run_video(
         };
         stage.use_codec(encodable(writer.video_codec(stage.profile.track)));
         let asked = writer.take_keyframe_request(stage.profile.track);
-        let out = match unsent.take() {
+        // While the user pauses the share only the picture sent last is sent again; the newest
+        // one waits here for the end of the pause.
+        let next = unsent.take_if(|_| !writer.paused(stage.profile.track));
+        let out = match next {
             Some(frame) => {
                 let out = stage.push(frame, started, asked, preview);
                 // Counted from when the picture was done with, not from when it came: a
@@ -2004,6 +2007,7 @@ mod tests {
         keyframe_wanted: std::sync::atomic::AtomicBool,
         /// Set: every video track is published as H.264.
         h264: std::sync::atomic::AtomicBool,
+        paused: std::sync::atomic::AtomicBool,
     }
 
     impl MediaWriter for Recorder {
@@ -2022,6 +2026,10 @@ mod tests {
 
         fn take_keyframe_request(&self, _track: TrackKind) -> bool {
             self.keyframe_wanted.swap(false, Ordering::Relaxed)
+        }
+
+        fn paused(&self, _track: TrackKind) -> bool {
+            self.paused.load(Ordering::Relaxed)
         }
 
         fn video_codec(&self, _track: TrackKind) -> photon_platform::codec::VideoCodec {
@@ -2327,6 +2335,47 @@ mod tests {
             matches!(shown, Some(VideoPicture::Rgba(_))),
             "the screen's own picture: {shown:?}"
         );
+    }
+
+    /// A paused share sends no new picture, answers a newcomer with the last one it sent, and
+    /// goes on with the newest.
+    #[test]
+    fn a_paused_share_keeps_to_the_last_picture_it_sent() {
+        let _gate = bind_gate();
+        let pipeline = MediaPipeline::start(fake()).unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+        pipeline.bind(Some(writer));
+        let sizes = || -> Vec<_> {
+            let written = lock(&recorder.written).clone();
+            written.iter().map(|(_, packet)| sent_size(packet)).collect()
+        };
+        pipeline.screen_sink()(picture(320, 240).into());
+        assert!(wait_for_packets(&recorder, 1), "no first packet");
+
+        recorder.paused.store(true, Ordering::Relaxed);
+        let before = sizes().len();
+        pipeline.screen_sink()(picture(640, 480).into());
+        recorder.keyframe_wanted.store(true, Ordering::Relaxed);
+        assert!(
+            wait_for_packets(&recorder, before + 1),
+            "the newcomer got no picture"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(
+            sizes().iter().all(|size| *size == Some((320, 240))),
+            "a picture made after the pause went out"
+        );
+
+        recorder.paused.store(false, Ordering::Relaxed);
+        let started = Instant::now();
+        while sizes().last() != Some(&Some((640, 480))) {
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "the newest picture did not go out after the pause"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// With no transport bound the self-view still shows the camera, decoded.

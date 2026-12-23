@@ -1000,6 +1000,7 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
             | CallBarMsg::NextShareAudio
+            | CallBarMsg::TogglePauseShare
             | CallBarMsg::ToggleFollowTab
             | CallBarMsg::ToggleObsShare => {}
         }
@@ -1020,6 +1021,13 @@ impl<C: PhotonCore> Shell<C> {
                 } else {
                     self.core.start_screen_share(call);
                 }
+            }
+            CallBarMsg::TogglePauseShare => {
+                let paused = vm
+                    .local_share
+                    .as_ref()
+                    .is_some_and(|share| share.flow == photon_api::share::ShareFlow::Paused);
+                self.core.set_share_paused(call, !paused);
             }
             CallBarMsg::NextShareAudio => self.core.next_share_audio(call),
             CallBarMsg::ToggleFollowTab => {

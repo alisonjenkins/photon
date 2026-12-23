@@ -222,6 +222,29 @@ fn open_menu(shell: &mut photon_iced::shell::Shell<photon_core::FakeCore>, id: &
 }
 
 #[test]
+fn a_live_share_can_be_paused_and_resumed() {
+    let (mut shell, port) = joined_shell();
+    assert!(!shows(&shell, "Pause share"), "nothing is shared yet");
+    click(&mut shell, "Share screen");
+    settle_shows(&mut shell, "Pause share");
+
+    click(&mut shell, "Pause share");
+    settle_shows(&mut shell, "Your share is paused. The others keep its last picture.");
+    assert_eq!(
+        port.call_commands().last(),
+        Some(&FakeCallCommand::SharePaused(true))
+    );
+    assert!(shows(&shell, "Stop sharing"), "it can end while paused");
+
+    click(&mut shell, "Resume share");
+    settle_shows(&mut shell, "Pause share");
+    assert!(shows(
+        &shell,
+        "You are sharing monitor Fake monitor, with no audio"
+    ));
+}
+
+#[test]
 fn a_failed_join_says_why_and_offers_join_again() {
     let (mut shell, port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
     port.fail_next_call_join(photon_core::call::state::CallError::SfuUnreachable {

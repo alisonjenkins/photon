@@ -38,6 +38,10 @@ pub trait ShareApi: Sized {
     /// Turn "Follow active tab" on or off. Kept across shares.
     fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool);
 
+    /// Pause the live share, or go on with it. The others keep the last picture meanwhile. A
+    /// share always starts running.
+    fn set_share_paused(&self, call: &Call<Joined>, paused: bool);
+
     /// Show and hear `user`'s share, or stop. A share another person sends is hidden until
     /// watched; [`crate::calls::CallVm::remote_shares`] says who is sharing and who is watched.
     fn watch_share(&self, call: &Call<Joined>, user: &UserId, watched: bool);
@@ -92,6 +96,16 @@ pub struct ShareVm {
     /// The share's audio can be switched to something else with
     /// [`ShareApi::next_share_audio`].
     pub audio_can_change: bool,
+    pub flow: ShareFlow,
+}
+
+/// Whether the local share goes on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShareFlow {
+    #[default]
+    Running,
+    /// Nothing new goes out: the others keep the last picture and hear nothing of the share.
+    Paused,
 }
 
 /// Where OBS is pointed to share into the call, when the user turned that on.

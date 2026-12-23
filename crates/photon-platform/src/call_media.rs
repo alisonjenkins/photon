@@ -509,6 +509,12 @@ pub trait MediaWriter: MaybeSend + MaybeSync {
         true
     }
 
+    /// Whether the user paused `track`: no new picture may go out on it. The last one may be
+    /// sent again. Never blocks.
+    fn paused(&self, _track: TrackKind) -> bool {
+        false
+    }
+
     /// Tell the transport the size `track`'s encoder now produces, so what it announces to
     /// the far end matches what it sends. Called from the encoder's thread before frames of
     /// that size are written, repeatedly and with the same value: implementations must
