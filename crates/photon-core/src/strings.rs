@@ -146,7 +146,7 @@ mod tests {
     use super::{MessageId, text};
 
     /// What each id said in the views before the table moved here.
-    const PINNED: [(MessageId, &str); 103] = [
+    const PINNED: [(MessageId, &str); 104] = [
         (MessageId::SignInTitle, "Sign in to Matrix"),
         (MessageId::SignInServer, "Server"),
         (MessageId::SignInUserName, "User name"),

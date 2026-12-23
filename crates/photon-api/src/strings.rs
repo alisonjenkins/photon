@@ -233,7 +233,7 @@ pub enum MessageId {
 
 impl MessageId {
     /// Every id, in declaration order.
-    pub const ALL: [Self; 103] = [
+    pub const ALL: [Self; 104] = [
         Self::SignInTitle,
         Self::SignInServer,
         Self::SignInUserName,

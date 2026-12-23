@@ -263,12 +263,12 @@ pub enum Message {
     ReceiptDue,
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
+    /// Something about which rooms the list shows.
+    RoomFilter(FilterMsg),
     /// Something about the open room's panel.
     RoomInfo(RoomInfoMsg),
     /// The room list stream opened, or could not.
     RoomListStarted(Result<(), RoomsFailure>),
-    /// Something about which rooms the list shows.
-    RoomFilter(FilterMsg),
     /// Something on the menu of a room in the list.
     RoomMenu(RoomMenuMsg),
     /// A room finished opening, or could not.

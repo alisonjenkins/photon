@@ -110,7 +110,9 @@ pub fn visible_rooms<'a>(rooms: &'a [RoomRow], entry: &RailEntry) -> Vec<&'a Roo
 }
 
 /// The rows `entry` shows through `filter`, in room-list order; `kept` is one the filter lets
-/// through whatever it is. On Home a filter looks through every chat, so that a favourite or an
+/// through whatever it is.
+///
+/// On Home a filter looks through every chat, so that a favourite or an
 /// unread room is found without knowing which space holds it.
 #[must_use]
 pub fn filtered_rooms<'a>(

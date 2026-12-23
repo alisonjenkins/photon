@@ -37,14 +37,14 @@ fn listed() -> Shell<FakeCore> {
     shell
 }
 
-fn listed_names(shell: &mut Shell<FakeCore>) -> Vec<bool> {
+fn listed_names(shell: &Shell<FakeCore>) -> Vec<bool> {
     ["Quiet", "Busy", "Bob"].map(|name| shows(shell, name)).into()
 }
 
 #[test]
 fn the_button_opens_a_menu_and_a_pick_filters_the_list_and_closes_it() {
     let mut shell = listed();
-    assert_eq!(listed_names(&mut shell), [true, true, false]);
+    assert_eq!(listed_names(&shell), [true, true, false]);
     let pressed: Vec<Message> = {
         let mut ui = simulator(shell.view());
         assert!(ui.click(iced_test::selector::id(BUTTON)).is_ok());
@@ -53,7 +53,7 @@ fn the_button_opens_a_menu_and_a_pick_filters_the_list_and_closes_it() {
     assert_eq!(pressed, [Message::RoomFilter(FilterMsg::Open)]);
     send(&mut shell, Message::RoomFilter(FilterMsg::Open));
     click(&mut shell, "Unread");
-    assert_eq!(listed_names(&mut shell), [false, true, false]);
+    assert_eq!(listed_names(&shell), [false, true, false]);
     assert!(!shows(&shell, "Mentions"), "the menu stayed open");
     assert!(shows(&shell, "Unread"), "the button does not say the filter");
 }
@@ -63,7 +63,7 @@ fn a_filter_with_nothing_to_show_says_so() {
     let mut shell = listed();
     let pick = FilterMsg::Pick(RoomFilter::Mentions);
     send(&mut shell, Message::RoomFilter(pick));
-    assert_eq!(listed_names(&mut shell), [false; 3]);
+    assert_eq!(listed_names(&shell), [false; 3]);
     assert!(shows(&shell, "No rooms here match the filter."));
 }
 
@@ -76,5 +76,5 @@ fn escape_closes_the_menu_and_keeps_the_filter() {
     assert!(shows(&shell, "Favourites"), "the menu is closed");
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert!(!shows(&shell, "Favourites"), "Escape left the menu open");
-    assert_eq!(listed_names(&mut shell), [false, false, true]);
+    assert_eq!(listed_names(&shell), [false, false, true]);
 }
