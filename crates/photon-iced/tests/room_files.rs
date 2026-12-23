@@ -55,6 +55,7 @@ fn picture(at: usize) -> TimelineItem {
 /// comes in parts of ten.
 fn opened() -> (Shell<FakeCore>, photon_client::fake::FakeClient) {
     let notes = ItemContent::File {
+        caption: None,
         name: "notes.txt".to_owned(),
         size: Some(2_400),
         media: Media::plain("mxc://example.org/notes"),

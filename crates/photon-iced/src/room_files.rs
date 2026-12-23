@@ -154,7 +154,9 @@ fn file_lines<'a>(file: &'a RoomFile, pictures: &Pictures) -> Element<'a, Messag
         Attachment::Image { name, key, .. } | Attachment::Sticker { name, key } => {
             (name, key, None)
         }
-        Attachment::File { name, key, size } => (name, key, *size),
+        Attachment::File {
+            name, key, size, ..
+        } => (name, key, *size),
     };
     let mut about = column![
         text(name.to_string())

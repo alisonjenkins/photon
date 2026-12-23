@@ -34,6 +34,7 @@ fn file(at: usize) -> TimelineItem {
         event.content = ItemContent::File {
             name: format!("{at}.txt"),
             size: Some(3),
+            caption: None,
             media: Media::plain(&format!("mxc://example.org/{at}")),
         };
     }
