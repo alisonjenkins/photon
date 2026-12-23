@@ -15,7 +15,7 @@ use photon_core::{Core, FakeCore, FakePort};
 use support::{SECRET, USER, block_on, fake_client, room_summary, signed_in};
 
 const GAMES: &str = "!games:example.org";
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\0IEND\xaeB`\x82";
 
 fn opened(edit_room: bool) -> (FakeCore, Session<SignedIn>, FakeClient, FakePort) {
     let mut room = room_summary(GAMES);

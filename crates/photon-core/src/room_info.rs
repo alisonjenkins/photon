@@ -176,7 +176,7 @@ impl RoomInfoShared {
     }
 
     /// The save for the panel opened as `generation` ended.
-    pub fn save_ended(&self, generation: u64, saved: bool) {
+    pub fn save_ended(&self, generation: u64, failure: Option<RoomEditFailure>) {
         let mut state = self.state();
         if state.generation != generation {
             return;
@@ -185,7 +185,7 @@ impl RoomInfoShared {
             return;
         };
         open.vm.saving = false;
-        open.vm.save_failure = (!saved).then_some(RoomEditFailure::Failed);
+        open.vm.save_failure = failure;
         let vm = open.vm.clone();
         drop(state);
         self.vm.publish(Some(vm));

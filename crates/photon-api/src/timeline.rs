@@ -34,6 +34,10 @@ impl fmt::Display for TimelineError {
 
 impl std::error::Error for TimelineError {}
 
+/// What the user reads when a photo or video was held back for the place it may tell.
+pub(crate) const DETAILS_NOT_REMOVED: &str = "Not sent: Photon could not remove the location from \
+     this photo or video. To send it as it is, turn that off in Settings, Privacy.";
+
 /// Why [`TimelineApi::send_file`] did not send, in a form a GUI can match on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SendFileFailed {
@@ -41,6 +45,8 @@ pub enum SendFileFailed {
     NoRoomOpen,
     /// The homeserver or client refused; the cause is in the core's log.
     Failed,
+    /// The place it was made could not be taken out of a photo or video, so it was not sent.
+    DetailsNotRemoved,
 }
 
 impl fmt::Display for SendFileFailed {
@@ -48,6 +54,7 @@ impl fmt::Display for SendFileFailed {
         match self {
             Self::NoRoomOpen => f.write_str("Open a room first."),
             Self::Failed => f.write_str("Sending a file failed. The log has details."),
+            Self::DetailsNotRemoved => f.write_str(DETAILS_NOT_REMOVED),
         }
     }
 }

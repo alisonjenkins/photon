@@ -55,6 +55,8 @@ pub enum RoomEditFailure {
     NotAllowed,
     /// The file is not a picture other clients show. Never sent to the homeserver.
     NotAPicture,
+    /// The place it was taken could not be removed from the picture. Nothing was sent.
+    DetailsNotRemoved,
     Failed,
 }
 
@@ -63,6 +65,7 @@ impl fmt::Display for RoomEditFailure {
         f.write_str(match self {
             Self::NotAllowed => "You are not allowed to change that in this room.",
             Self::NotAPicture => "Choose a PNG, JPEG, GIF or WebP picture.",
+            Self::DetailsNotRemoved => crate::timeline::DETAILS_NOT_REMOVED,
             Self::Failed => "The change could not be saved. The log has details.",
         })
     }

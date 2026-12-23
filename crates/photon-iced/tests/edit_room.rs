@@ -93,7 +93,7 @@ fn a_room_the_account_may_not_change_is_read_only() {
 
 #[test]
 fn a_chosen_picture_is_set_and_can_be_removed() {
-    let (mut shell, _) = in_general(true, b"\x89PNG\r\n\x1a\n");
+    let (mut shell, _) = in_general(true, b"\x89PNG\r\n\x1a\n\0\0\0\0IEND\xaeB`\x82");
     click(&mut shell, "Change picture");
     follow(&mut shell);
     click(&mut shell, "Remove picture");
@@ -110,14 +110,14 @@ fn a_file_that_is_no_picture_is_refused() {
 
 #[test]
 fn a_picture_chosen_for_one_room_never_lands_on_the_next() {
-    let (mut shell, _) = in_general(true, b"\x89PNG\r\n\x1a\n");
+    let (mut shell, _) = in_general(true, b"\x89PNG\r\n\x1a\n\0\0\0\0IEND\xaeB`\x82");
     send(
         &mut shell,
         Message::OpenRoom(photon_api::RoomId::new(RANDOM)),
     );
     let file = ChosenFile {
         filename: "picture.png".to_owned(),
-        bytes: b"\x89PNG\r\n\x1a\n".to_vec(),
+        bytes: b"\x89PNG\r\n\x1a\n\0\0\0\0IEND\xaeB`\x82".to_vec(),
     };
     let late = RoomInfoMsg::Chosen(photon_api::RoomId::new(GENERAL), Ok(Some(file)));
     send(&mut shell, Message::RoomInfo(late));

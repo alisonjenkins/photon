@@ -36,6 +36,7 @@ use crate::client_port::{
     TimelineUpdate, TypingPort, TypingUpdate,
 };
 use crate::present::HiddenNotices;
+use crate::photo_details::without_details;
 use crate::settings::sections::privacy::PrivacyPrefs;
 use crate::settings::sections::time::TimePrefs;
 use crate::thread::ThreadRef;
@@ -707,6 +708,14 @@ impl<P> Core<P> {
             .unwrap_or_default()
             .read_receipts
     }
+
+    /// Whether photos and videos go without the place they were made.
+    pub(crate) fn strips_photo_details(&self) -> bool {
+        self.settings
+            .value::<PrivacyPrefs>()
+            .unwrap_or_default()
+            .strip_photo_details
+    }
 }
 
 impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
@@ -791,17 +800,27 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             return Box::pin(std::future::ready(Err(SendFileFailed::NoRoomOpen)));
         };
         tracing::debug!(bytes = file.bytes.len(), "sending a file");
-        let sent = self.port.send_file(
-            showing.room.clone(),
-            file.thread_root.map(|id| id.to_string()),
-            OutgoingFile {
-                filename: file.filename,
-                bytes: file.bytes,
-                caption: file.caption.filter(|caption| !caption.trim().is_empty()),
-            },
-        );
+        let port = self.port.clone();
+        let strip = self.strips_photo_details();
         Box::pin(
             async move {
+                let bytes = if strip {
+                    without_details(file.bytes).map_err(|error| {
+                        tracing::warn!(room_id = %showing.room, %error, "file not sent");
+                        SendFileFailed::DetailsNotRemoved
+                    })?
+                } else {
+                    file.bytes
+                };
+                let sent = port.send_file(
+                    showing.room.clone(),
+                    file.thread_root.map(|id| id.to_string()),
+                    OutgoingFile {
+                        filename: file.filename,
+                        bytes,
+                        caption: file.caption.filter(|caption| !caption.trim().is_empty()),
+                    },
+                );
                 sent.await.map_err(|error| {
                     tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "file not sent");
                     SendFileFailed::Failed
