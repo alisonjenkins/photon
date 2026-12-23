@@ -23,6 +23,7 @@ use photon_api::device_check::CheckedDevice;
 use photon_api::device_check::DeviceCheckVm;
 use photon_api::device_check::preview;
 use photon_api::frontend::DeviceCheckView;
+use photon_api::ringing::CallKind;
 
 use crate::device_picker::section;
 use crate::encryption::Words;
@@ -44,9 +45,9 @@ pub enum DeviceCheckMsg {
     /// Use the device with this id, or the system default for `None`.
     Choose(DeviceKind, Option<Arc<str>>),
     /// Join the call of this room with what is picked.
-    Join(RoomId),
+    Join(RoomId, CallKind),
     /// Join it, and the calls after it, without a check.
-    JoinAndSkip(RoomId),
+    JoinAndSkip(RoomId, CallKind),
     /// Turn the microphone or the camera on or off.
     Turn(DeviceKind, bool),
 }
@@ -120,7 +121,7 @@ impl DeviceCheckArea {
             microphone_line(check, say),
             // Before the devices: a column gives each item what those above it left, and a
             // long list leaves nothing.
-            answers(&check.room),
+            answers(&check.room, check.kind),
             scrollable(devices).height(iced::Shrink),
         ]
         .spacing(12)
@@ -205,19 +206,19 @@ fn microphone_line<'a>(check: &DeviceCheckVm, say: Words) -> Element<'a, Message
     }
 }
 
-fn answers<'a>(room: &RoomId) -> Element<'a, Message> {
+fn answers<'a>(room: &RoomId, kind: CallKind) -> Element<'a, Message> {
     let wide = |label, message| {
         focusable_button(text(label).width(Fill).align_x(Center), send(message)).width(Fill)
     };
     column![
         row![
-            wide("Join now", DeviceCheckMsg::Join(room.clone())).style(look::primary),
+            wide("Join now", DeviceCheckMsg::Join(room.clone(), kind)).style(look::primary),
             wide("Cancel", DeviceCheckMsg::Cancel),
         ]
         .spacing(8),
         wide(
             "Join, and skip this check from now on",
-            DeviceCheckMsg::JoinAndSkip(room.clone())
+            DeviceCheckMsg::JoinAndSkip(room.clone(), kind)
         )
         .style(look::ghost),
     ]

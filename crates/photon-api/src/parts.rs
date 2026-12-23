@@ -176,6 +176,8 @@ impl RoomRow {
             tag,
             avatar,
             call,
+            // Joining goes by it; the row looks the same.
+            call_kind: _,
             missed_call,
             order_key: _,
             moderate,
@@ -458,6 +460,7 @@ mod tests {
             acts: MessageActs { forward: true },
             attachment: Some(Attachment::File {
                 name: Arc::from("a.txt"),
+                caption: None,
                 size: None,
                 key: Arc::from("k"),
             }),

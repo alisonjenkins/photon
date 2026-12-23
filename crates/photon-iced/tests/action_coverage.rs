@@ -69,6 +69,7 @@ impl Iced {
                 },
                 marks: photon_client::RoomMarks::default(),
                 call: Vec::new(),
+                call_intent: photon_client::CallIntent::Unspecified,
                 avatar: None,
                 room_id: ROOM.to_owned(),
                 display_name: "General".to_owned(),
@@ -343,6 +344,17 @@ impl GuiHarness for Iced {
                 self.take_requests();
             }
             UserAction::RetrySend | UserAction::DeleteUnsent => self.show_an_unsent_message()?,
+            UserAction::AcceptIdentity => {
+                self.signed_in_shell()?;
+                support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
+                let changed = photon_client::ChangedIdentity {
+                    user_id: "@bob:example.org".to_owned(),
+                    name: "Bob".to_owned(),
+                    was_verified: false,
+                };
+                self.port.client().set_changed_identities(ROOM, vec![changed]);
+                self.send(Message::CoreChanged)?;
+            }
             UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest => {
                 self.show_a_reply_to_an_old_message()?;
                 if action != UserAction::ShowMessage {
@@ -391,6 +403,7 @@ impl GuiHarness for Iced {
                 support::click(self.shell()?, "React");
                 support::click(self.shell()?, "\u{1f44d}");
             }
+            UserAction::AcceptIdentity => self.click(photon_iced::identity::ACCEPT)?,
             UserAction::RetrySend => self.click(photon_iced::unsent::RETRY)?,
             UserAction::DeleteUnsent => self.click(photon_iced::unsent::DELETE)?,
             UserAction::SearchMessages => {
@@ -556,6 +569,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "RenameSession",
         "EndSession",
         "VerifySession",
+        "AcceptIdentity",
     ];
     assert_eq!(covered, expected);
     for (action, why) in coverage.declined() {

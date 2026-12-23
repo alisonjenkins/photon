@@ -7,6 +7,7 @@ use iced::{Center, Fill};
 use photon_api::call_reactions::{CallEmoji, CallReactionsVm};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectVm};
+use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
 use photon_api::voice::{InputProfile, VoiceVm};
@@ -21,8 +22,10 @@ use crate::shell::Message;
 /// What the user pressed in the bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallBarMsg {
-    /// Join the open room's call.
+    /// Join the open room's call, as what it is for.
     Join,
+    /// Start a call in the open room.
+    Start(CallKind),
     Leave,
     ToggleMicrophone,
     ToggleCamera,
@@ -261,6 +264,29 @@ fn backgrounds<'a>(effects: &CameraEffectVm) -> Element<'a, Message> {
     menu_card("Background", items)
 }
 
+/// The buttons that put this user in the call of `room`: joining the one going on, or starting
+/// one of either kind.
+fn ways_in<'a>(room: &RoomRow) -> Element<'a, Message> {
+    let way = |label: &'static str, message| {
+        focusable_button(
+            text(label).size(look::size::BODY),
+            Message::CallBar(message),
+        )
+        .padding([8, 16])
+    };
+    if room.in_call() {
+        return way("Join call", CallBarMsg::Join)
+            .style(look::primary)
+            .boxed();
+    }
+    row![
+        way("Video call", CallBarMsg::Start(CallKind::Video)).style(look::primary),
+        way("Voice call", CallBarMsg::Start(CallKind::Voice)),
+    ]
+    .spacing(8)
+    .boxed()
+}
+
 /// The bar for `call`, pinned to the foot of the stage.
 ///
 /// `open` is the room on screen, for its presence line and Join button. The microphone menu
@@ -280,16 +306,10 @@ pub fn view<'a>(
     if !up && let Some(line) = open.and_then(presence_line) {
         bar = bar.push(quiet(line));
     }
-    if open.is_some() && can_join(&call.status) {
-        bar = bar.push(
-            focusable_button(
-                text("Join call").size(look::size::BODY),
-                Message::CallBar(CallBarMsg::Join),
-            )
-            .padding([8, 16])
-            .style(look::primary)
-            .boxed(),
-        );
+    if let Some(room) = open
+        && can_join(&call.status)
+    {
+        bar = bar.push(ways_in(room));
     }
     if !up {
         return bar.boxed();

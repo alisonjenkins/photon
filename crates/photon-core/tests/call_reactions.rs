@@ -17,6 +17,7 @@ use photon_api::call_reactions::ReactionFailure;
 use photon_api::calls::Call;
 use photon_api::calls::CallApi;
 use photon_api::calls::Joined;
+use photon_api::ringing::CallKind;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_client::{CallReaction, RaisedHand};
 use photon_core::runtime::KeyClock;
@@ -73,6 +74,7 @@ impl World {
             &self.session,
             self.core.idle_call(),
             RoomId::new(ROOM),
+            CallKind::Video,
         ))
         .unwrap_or_else(|failed| panic!("the fake call joins: {}", failed.failure));
         settle();
@@ -193,6 +195,7 @@ fn a_hand_taken_back_while_the_lookup_runs_stays_down() {
         &world.session,
         world.core.idle_call(),
         RoomId::new(ROOM),
+        CallKind::Video,
     ));
     settle();
     let looking = world
