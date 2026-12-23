@@ -188,6 +188,7 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
     let expected: &[&str] = if cfg!(target_os = "linux") {
         &[
             "account",
+            "appearance",
             "calls",
             "voice",
             "camera",
@@ -201,6 +202,7 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
     } else {
         &[
             "account",
+            "appearance",
             "calls",
             "voice",
             "camera",

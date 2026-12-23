@@ -240,6 +240,7 @@ mod linux {
                 key: "👍".to_owned(),
                 count: 2,
                 mine: false,
+                others: Vec::new(),
             }]
         } else {
             Vec::new()

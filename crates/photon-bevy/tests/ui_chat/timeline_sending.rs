@@ -186,7 +186,8 @@ pub fn a_toggled_reaction_shows_on_the_message_and_goes_again() {
         [Reaction {
             key: "🎉".to_owned(),
             count: 1,
-            mine: true
+            mine: true,
+            others: Vec::new(),
         }]
     );
     app.update();

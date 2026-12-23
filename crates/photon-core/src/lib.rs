@@ -5,6 +5,7 @@
 //! and hands it to the GUI generically. This is the skeleton: one struct that is a
 //! `PhotonCore`, which each migration step fills in.
 
+mod account_notify;
 mod api;
 pub mod avatars;
 pub mod call;
@@ -26,6 +27,7 @@ pub mod formatted;
 mod ignore;
 mod invite_block;
 mod join;
+mod keep_awake;
 pub mod keymap;
 mod leave;
 pub mod links;
@@ -45,6 +47,7 @@ mod people;
 pub mod picture;
 mod presence;
 pub mod present;
+mod reactors;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
@@ -90,21 +93,25 @@ use drafts::DraftStore;
 use encryption::EncryptionShared;
 use events::Events;
 use mentions::MentionsShared;
+use photon_api::Observable;
 use photon_api::sealed::Sealed;
 use photon_api::session::Session;
 use photon_api::session::SignedOut;
+use photon_api::settings::Appearance;
 use rooms::RoomsShared;
 #[cfg(feature = "fake")]
 pub use rooms::row_of;
 use session::SessionShared;
 use settings::SettingsService;
 use settings::sections::account::AccountPage;
+use settings::sections::appearance as appearance_page;
 use settings::sections::calls::CallsPage;
 use settings::sections::telemetry as telemetry_page;
 use vault::VaultShared;
 
 /// The pages whose values the core itself reads: whether notices and sounds go out.
 fn register_core_pages(settings: &SettingsService) {
+    settings.register::<settings::sections::appearance::AppearancePrefs>();
     settings.register::<settings::sections::notifications::NotificationPrefs>();
     settings.register::<settings::sections::sounds::SoundPrefs>();
     settings.register::<settings::sections::time::TimePrefs>();
@@ -121,6 +128,7 @@ pub fn request_ui_wake() {
 #[derive(Debug)]
 pub struct Core<P> {
     port: P,
+    appearance: Observable<Appearance>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
     session: Arc<SessionShared>,
@@ -149,6 +157,7 @@ pub struct Core<P> {
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
+    account_notify: Arc<account_notify::AccountNotifyShared>,
     calls_page: Arc<CallsPage>,
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
@@ -173,6 +182,8 @@ impl<P> Core<P> {
         register_core_pages(&settings);
         let events = Arc::new(Events::new(Arc::clone(&settings)));
         let account = Arc::new(AccountPage::new(Arc::clone(&settings)));
+        let account_notify =
+            Arc::new(account_notify::AccountNotifyShared::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         let camera_page = Arc::new(settings::sections::camera::CameraPage::new(Arc::clone(&settings)));
         let voice_page = Arc::new(settings::sections::voice::VoicePage::new(Arc::clone(&settings)));
@@ -203,6 +214,7 @@ impl<P> Core<P> {
         ));
         let core = Self {
             port,
+            appearance: Observable::new(Appearance::default(), request_ui_wake),
             settings,
             speakers,
             session: Arc::new(SessionShared::new(
@@ -242,6 +254,7 @@ impl<P> Core<P> {
             presence: Arc::new(presence::PresenceShared::new()),
             events,
             account,
+            account_notify,
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
@@ -275,8 +288,11 @@ impl<P> Core<P> {
     pub fn with_settings(self, settings: SettingsService) -> Self {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
+        self.appearance.publish(appearance_page::chosen(&settings));
+        self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
+        self.account_notify.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));
         self.speakers.apply_kept();
         self.camera_page.use_settings(Arc::clone(&settings));
@@ -344,6 +360,11 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn speakers(&self) -> &Arc<speakers::Speakers> {
         &self.speakers
+    }
+
+    /// Keep the screen on through calls with `desktop`, and offer the switch for it.
+    pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
+        self.calls_page.use_stay_awake(desktop);
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the

@@ -141,14 +141,14 @@ mod tests {
         UserId::new("@eve:example.org")
     }
 
-    fn area(vm: IgnoredVm) -> IgnoreArea {
+    fn area(vm: &IgnoredVm) -> IgnoreArea {
         let mut area = IgnoreArea::default();
-        area.show(&vm);
+        area.show(vm);
         area.set_open(true);
         area
     }
 
-    fn card_shows(vm: IgnoredVm, words: &str) -> bool {
+    fn card_shows(vm: &IgnoredVm, words: &str) -> bool {
         let area = area(vm);
         let card = area.card().unwrap_or_else(|| panic!("no card is drawn"));
         simulator(card).find(words).is_ok()
@@ -163,30 +163,30 @@ mod tests {
 
     #[test]
     fn the_card_says_when_it_does_not_know_and_when_nobody_is_ignored() {
-        assert!(card_shows(IgnoredVm::default(), READING));
-        assert!(card_shows(ignoring(Vec::new()), NOBODY));
+        assert!(card_shows(&IgnoredVm::default(), READING));
+        assert!(card_shows(&ignoring(Vec::new()), NOBODY));
         let failed = IgnoredVm {
             failure: Some(RoomsFailure::SessionEnded),
             ..IgnoredVm::default()
         };
-        assert!(!card_shows(failed.clone(), READING));
-        assert!(card_shows(failed, &RoomsFailure::SessionEnded.to_string()));
+        assert!(!card_shows(&failed, READING));
+        assert!(card_shows(&failed, &RoomsFailure::SessionEnded.to_string()));
     }
 
     #[test]
     fn someone_being_heard_again_has_no_button() {
-        assert!(card_shows(ignoring(vec![eve()]), STOP));
+        assert!(card_shows(&ignoring(vec![eve()]), STOP));
         let busy = IgnoredVm {
             changing: Some(eve()),
             ..ignoring(vec![eve()])
         };
-        assert!(card_shows(busy.clone(), WORKING));
-        assert!(!card_shows(busy, STOP));
+        assert!(card_shows(&busy, WORKING));
+        assert!(!card_shows(&busy, STOP));
     }
 
     #[test]
     fn a_profile_offers_nothing_until_it_is_known_who_is_ignored() {
-        assert!(area(IgnoredVm::default()).section(&eve()).is_none());
-        assert!(area(ignoring(Vec::new())).section(&eve()).is_some());
+        assert!(area(&IgnoredVm::default()).section(&eve()).is_none());
+        assert!(area(&ignoring(Vec::new())).section(&eve()).is_some());
     }
 }
