@@ -48,11 +48,11 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    /// Another app can hand over anything, so only a room or a message opens. The rest is not
+    /// Another app can hand over anything, so only a room, a message or a person opens. The rest is not
     /// passed on to the browser.
     fn open_link_from_outside(&mut self, link: &str) -> Task<Message> {
         match self.core.classify_link(link) {
-            Some(LinkGo::Room { .. } | LinkGo::Join(_)) => self.open_link(link),
+            Some(LinkGo::Room { .. } | LinkGo::Join(_) | LinkGo::Person(_)) => self.open_link(link),
             Some(LinkGo::Outside(_)) | None => {
                 self.notice = Some(LINK_REFUSED);
                 Task::none()

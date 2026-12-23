@@ -2,7 +2,7 @@
 //!
 //! A bare launch opens the user's real account, as the Bevy client does (spec 017, T029).
 //! `--fake` runs the core's in-memory back-end instead, and `--test-account` the test account
-//! that the isolated measuring harness signs in on the local test homeserver. A link to a room or a
+//! that the isolated measuring harness signs in on the local test homeserver. A link to a room, a person or a
 //! message opens there, which is how the desktop starts Photon for one.
 
 use std::time::Duration;
@@ -41,7 +41,7 @@ pub enum LaunchError {
     MissingExitAfter,
     #[error(
         "unknown argument {0:?}; photon-iced takes --fake or --test-account (none opens your \
-         account), --exit-after <seconds>, and a link to a Matrix room or message"
+         account), --exit-after <seconds>, and a Matrix link to a room, message or person"
     )]
     Unknown(String),
 }
