@@ -631,6 +631,28 @@ impl TimelineArea {
             .any(|open| open.as_deref() == Some(row))
     }
 
+    /// The animated picture of `row`, while its actions are open.
+    fn plays<'a>(&self, row: &'a TimelineRow) -> Option<&'a Arc<str>> {
+        match &row.attachment {
+            Some(Attachment::Image {
+                key, moves: true, ..
+            }) if self.bar_open(&row.id) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// The animated pictures that play now.
+    #[must_use]
+    pub fn playing(&self) -> Vec<Arc<str>> {
+        let thread = self.thread_root().map(|_| self.thread.rows.iter());
+        self.timeline
+            .rows
+            .iter()
+            .chain(thread.into_iter().flatten())
+            .filter_map(|row| self.plays(row).cloned())
+            .collect()
+    }
+
     /// Each message picture of the open room and its open thread, at thumbnail size, and each
     /// sender's picture once, at avatar size.
     #[must_use]
@@ -649,14 +671,9 @@ impl TimelineArea {
                     _ => None,
                 };
                 // Its frames are fetched only while it plays.
-                let playing = match &row.attachment {
-                    Some(Attachment::Image {
-                        key, moves: true, ..
-                    }) if self.bar_open(&row.id) => {
-                        Some((MediaKey::new(Arc::clone(key)), PictureSize::Moving))
-                    }
-                    _ => None,
-                };
+                let playing = self
+                    .plays(row)
+                    .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Moving));
                 let avatar = row
                     .avatar
                     .as_ref()
@@ -1580,10 +1597,10 @@ impl RowParts for RowLines<'_> {
                     height,
                 }) => {
                     let drawn = fit_within((*width, *height), THUMBNAIL_BOX);
-                    // Held only while it plays. It fills the still picture's place, so nothing
-                    // around it moves.
+                    // It fills the still picture's place, so nothing around it moves. The
+                    // viewer may hold the frames too, so ask whether this row plays.
                     match self.look.pictures.get(&media, PictureSize::Moving) {
-                        Some(Shown::Moving { frames, .. }) => {
+                        Some(Shown::Moving { frames, .. }) if self.bar_open => {
                             playing(frames.clone(), drawn).boxed()
                         }
                         _ => image(handle.clone())

@@ -426,6 +426,7 @@ fn an_animated_picture_plays_only_while_it_is_pointed_at_or_viewed() {
     send(&mut shell, Message::CoreChanged);
     click(&mut shell, "General");
     send(&mut shell, Message::CoreChanged);
+    let held = |shell: &mut Shell<FakeCore>| shown(shell, WAVE, PictureSize::Moving).is_some();
     let plays = |shell: &mut Shell<FakeCore>| {
         send(shell, Message::CoreChanged);
         matches!(
@@ -439,14 +440,18 @@ fn an_animated_picture_plays_only_while_it_is_pointed_at_or_viewed() {
     let row: Arc<str> = Arc::from("w1");
     let hover = Message::Timeline(TimelineMsg::Hover(Arc::clone(&row)));
     send(&mut shell, hover);
+    assert!(held(&mut shell), "its frames wait for something else to happen");
     assert!(plays(&mut shell), "it does not play under the pointer");
     send(&mut shell, Message::Timeline(TimelineMsg::Unhover(row)));
-    assert!(!plays(&mut shell), "it plays on after the pointer left");
+    assert!(!held(&mut shell), "it plays on after the pointer left");
 
     let open = ViewerMsg::Open {
         key: Arc::from(WAVE),
         name: Arc::from("wave.gif"),
     };
     send(&mut shell, Message::Viewer(open));
+    assert!(held(&mut shell), "the viewer's frames wait for something else to happen");
     assert!(plays(&mut shell), "it does not play in the viewer");
+    send(&mut shell, Message::Viewer(ViewerMsg::Close));
+    assert!(!held(&mut shell), "it plays on after the viewer closed");
 }
