@@ -219,6 +219,8 @@ pub const fn scroll_id() -> iced::widget::Id {
 
 /// The action bar button that opens the emoji picker, to react with any emoji.
 pub const MORE_REACTIONS: &str = "+";
+/// The menu line that opens the thread of a message, or starts it.
+pub const REPLY_IN_THREAD: &str = "Reply in thread";
 /// The label of the button that leaves a thread.
 pub const CLOSE_THREAD: &str = "Back to the room";
 /// What a message's picture says while it is on its way.
@@ -1730,6 +1732,10 @@ impl<'a> RowLines<'a> {
                 }),
             ));
         }
+        menu = menu.push(menu_line(
+            REPLY_IN_THREAD,
+            Message::Timeline(TimelineMsg::OpenThread(event.clone())),
+        ));
         menu = menu.push(menu_line(
             COPY_LINK,
             Message::Timeline(TimelineMsg::CopyLink(event.clone())),
