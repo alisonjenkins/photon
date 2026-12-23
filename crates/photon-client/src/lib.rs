@@ -119,9 +119,9 @@ pub use space_rooms::{SpaceRoomsError, space_rooms};
 pub use timeline::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendState,
-    Sender, TimelineHandle, TimelineItem, TimelinePager, TimelineSender, Trust, UtdReason,
+    Sender, TimelineHandle, TimelineItem, TimelinePager, TimelineSender, Trust, TrustDoubt, UtdReason,
     map_content, map_membership_change, map_profile_change, map_room_change, map_send_state,
-    map_timeline_item, map_trust, map_utd_reason,
+    map_sent_in_clear, map_timeline_item, map_trust, map_utd_reason,
 };
 pub use to_device::{CallKeyFeed, CallKeyInbox, ClientToDevice, FeedGuard};
 pub use typing::TypingWatch;
