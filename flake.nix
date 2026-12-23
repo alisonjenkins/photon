@@ -318,6 +318,9 @@
           cargoTestExtraArgs = "-p photon-${gui} --features fake";
           DBUS_SESSION_BUS_ADDRESS = "unix:path=/nonexistent";
           ALSA_CONFIG_PATH = "${pkgs.writeText "asound-null.conf" "pcm.!default { type null }\n"}";
+          # The telemetry exporter's HTTP client is not built without root certificates, though
+          # the tests reach no server. The sandbox has none of its own.
+          SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
           doInstallCargoArtifacts = false;
         });
         # `just smoke`: every photon-bevy test, app_assembly (start the app once, headless)
