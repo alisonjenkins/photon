@@ -32,6 +32,10 @@ pub struct SoundPrefs {
     pub enabled: bool,
     /// Someone joining or leaving the call.
     pub calls: bool,
+    /// The call losing its connection, and a screen share ending.
+    pub interruptions: bool,
+    /// Muting and unmuting your microphone in a call.
+    pub microphone: bool,
     /// Someone mentioning you.
     pub mentions: bool,
     /// Someone calling you.
@@ -45,6 +49,8 @@ impl Default for SoundPrefs {
         Self {
             enabled: true,
             calls: true,
+            interruptions: true,
+            microphone: true,
             mentions: true,
             ringtone: true,
             volume: 60,
@@ -65,6 +71,8 @@ impl SoundPrefs {
         self.enabled
             && match sound {
                 SoundId::CallJoin | SoundId::CallLeave => self.calls,
+                SoundId::CallDropped | SoundId::ShareEnded => self.interruptions,
+                SoundId::Mute | SoundId::Unmute => self.microphone,
                 SoundId::Mention => self.mentions,
                 SoundId::Ring => self.ringtone,
             }
@@ -86,6 +94,8 @@ impl SettingsPage for SoundPrefs {
         match (row, edit) {
             ("enabled", Edit::Toggle(on)) => Applied::of(&mut self.enabled, *on),
             ("calls", Edit::Toggle(on)) => Applied::of(&mut self.calls, *on),
+            ("interruptions", Edit::Toggle(on)) => Applied::of(&mut self.interruptions, *on),
+            ("microphone", Edit::Toggle(on)) => Applied::of(&mut self.microphone, *on),
             ("mentions", Edit::Toggle(on)) => Applied::of(&mut self.mentions, *on),
             ("ringtone", Edit::Toggle(on)) => Applied::of(&mut self.ringtone, *on),
             ("volume", Edit::Number(value)) => {
@@ -108,6 +118,10 @@ pub fn rows(prefs: SoundPrefs) -> Vec<Row> {
             .hint("Rings when someone calls you in a direct chat."),
         Row::toggle("calls", "People joining and leaving calls", prefs.calls)
             .hint("Also when you join or leave a call yourself."),
+        Row::toggle("interruptions", "Dropped calls and ended shares", prefs.interruptions)
+            .hint("When a call loses its connection, or a screen share in it ends."),
+        Row::toggle("microphone", "Muting and unmuting", prefs.microphone)
+            .hint("Tells you which it was when you press the key without looking."),
         Row::toggle("mentions", "Mentions", prefs.mentions)
             .hint("When someone mentions you in a room you are not reading."),
         Row::number("volume", "Volume (%)", i64::from(prefs.volume), 0..=100),
@@ -164,6 +178,19 @@ mod tests {
             ..SoundPrefs::default()
         };
         assert!(!no_ringtone.wants(SoundId::Ring) && no_ringtone.wants(SoundId::CallJoin));
+        let no_microphone = SoundPrefs {
+            microphone: false,
+            ..SoundPrefs::default()
+        };
+        assert!(!no_microphone.wants(SoundId::Mute) && !no_microphone.wants(SoundId::Unmute));
+        assert!(no_microphone.wants(SoundId::CallDropped));
+        let no_interruptions = SoundPrefs {
+            interruptions: false,
+            ..SoundPrefs::default()
+        };
+        assert!(!no_interruptions.wants(SoundId::CallDropped));
+        assert!(!no_interruptions.wants(SoundId::ShareEnded));
+        assert!(no_interruptions.wants(SoundId::Mute));
         let none = SoundPrefs {
             enabled: false,
             ..SoundPrefs::default()

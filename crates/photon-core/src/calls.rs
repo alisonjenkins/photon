@@ -37,7 +37,7 @@ use crate::request_ui_wake;
 use crate::settings::sections::calls::CallsPage;
 use crate::settings::sections::notifications::OwnCall;
 use crate::speakers::SpeakerChoice;
-use crate::sounds::call_change;
+use crate::sounds::call::sound_of;
 use crate::voice::VoiceControl;
 
 /// What a running call reports beyond [`CallVm`], and how often it changed.
@@ -355,7 +355,7 @@ impl CallShared {
         self.add_speakers(&mut vm);
         // A panic elsewhere cannot leave the detail half-written: it is replaced whole.
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
-        let sound = call_change(&slot.detail.members, &detail.members);
+        let sound = sound_of(&slot.detail, &detail);
         slot.detail = detail;
         slot.revision = slot.revision.wrapping_add(1);
         drop(slot);
