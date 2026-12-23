@@ -104,7 +104,7 @@ impl Icon {
     }
 
     /// Every icon, for the handles and the tests.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 20] = [
         Self::AtSign,
         Self::ChevronUp,
         Self::Hand,
