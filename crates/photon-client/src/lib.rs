@@ -46,6 +46,7 @@ mod moderation;
 mod notified;
 mod people;
 mod permalink;
+mod polls;
 mod pins;
 mod presence;
 mod profile;
@@ -120,6 +121,11 @@ pub use moderation::{
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
+pub use polls::NewPoll;
+pub use polls::Poll;
+pub use polls::PollAnswer;
+pub use polls::map_poll;
+pub use polls::poll_content;
 pub use pins::{PinnedMessage, PinnedWords, Pins, PinsError, pins, set_pinned};
 pub use presence::{
     BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,

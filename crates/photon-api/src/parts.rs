@@ -15,6 +15,7 @@ use crate::formatted::FormattedBody;
 use crate::ids::{EventId, RoomId, UserId};
 use crate::links::LinkSpan;
 use crate::room_menu::RoomTag;
+use crate::polls::PollRow;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
 use crate::timeline::{Attachment, MessageActs, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
 
@@ -61,6 +62,8 @@ pub trait RowParts {
     );
     /// The message's picture or file. A sticker comes in place of [`Self::body`].
     fn attachment(&mut self, attachment: &Attachment);
+    /// The poll, called in place of [`Self::body`]. `body` names it on one line.
+    fn poll(&mut self, poll: &PollRow, body: &str);
     fn reactions(&mut self, chips: &[ReactionChip]);
     fn thread(&mut self, link: &ThreadLink);
     /// Where an own message in flight stands. A GUI shows why one was not sent, with Retry and
@@ -93,6 +96,7 @@ impl TimelineRow {
             redact,
             acts,
             attachment,
+            poll,
             kind,
             mentions_me,
             mentions,
@@ -114,10 +118,13 @@ impl TimelineRow {
         if let Some(quote) = quote {
             parts.quote(quote, quoted.as_ref());
         }
-        match (attachment, formatted) {
-            (Some(Attachment::Sticker { .. }), _) => {}
-            (_, Some(formatted)) => parts.formatted(formatted, body, links, *mentions_me),
-            (_, None) => parts.body(body, mentions, links, *mentions_me),
+        match (attachment, poll, formatted) {
+            (Some(Attachment::Sticker { .. }), ..) => {}
+            (_, Some(poll), _) => parts.poll(poll, body),
+            (_, None, Some(formatted)) => {
+                parts.formatted(formatted, body, links, *mentions_me);
+            }
+            (_, None, None) => parts.body(body, mentions, links, *mentions_me),
         }
         if let Some(attachment) = attachment {
             parts.attachment(attachment);
@@ -365,6 +372,9 @@ mod tests {
             self.0
                 .push(format!("formatted {} {body}", formatted.blocks.len()));
         }
+        fn poll(&mut self, poll: &PollRow, body: &str) {
+            self.0.push(format!("poll {body} {} {}", poll.question, poll.standing));
+        }
         fn attachment(&mut self, attachment: &Attachment) {
             let name = match attachment {
                 Attachment::Image { name, .. }
@@ -416,6 +426,7 @@ mod tests {
             redact: None,
             acts: MessageActs::default(),
             attachment: None,
+            poll: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),
@@ -473,6 +484,7 @@ mod tests {
                 size: None,
                 key: Arc::from("k"),
             }),
+            poll: None,
             mentions_me: true,
             mentions: Arc::from([MentionSpan {
                 start: 0,

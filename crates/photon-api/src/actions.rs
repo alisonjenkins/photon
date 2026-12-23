@@ -122,6 +122,12 @@ user_actions! {
     RevealSpoiler,
     /// React to a message.
     React,
+    /// Vote in a poll, or take the vote back.
+    VotePoll,
+    /// End a poll of one's own.
+    EndPoll,
+    /// Start a poll.
+    CreatePoll,
     /// Open a message's thread.
     OpenThread,
     /// Attach a file to the draft.

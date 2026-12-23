@@ -64,6 +64,7 @@ const NOT_CHECKED_YET: &str = "no port request is named for it yet";
 ///
 /// The reason there is no request to look for.
 #[deny(clippy::wildcard_enum_match_arm)]
+#[allow(clippy::too_many_lines, reason = "one line for each action")]
 pub const fn expected_request(action: UserAction) -> Result<&'static str, &'static str> {
     match action {
         UserAction::SignInPassword => Ok("sign_in_password"),
@@ -85,6 +86,9 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::RetrySend => Ok("retry_send"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
         UserAction::BrowseRooms => Ok("public_rooms"),
+        UserAction::VotePoll => Ok("vote_poll"),
+        UserAction::EndPoll => Ok("end_poll"),
+        UserAction::CreatePoll => Ok("create_poll"),
         UserAction::ExploreSpace => Ok("space_rooms"),
         UserAction::Forward => Ok("forward_message"),
         UserAction::JoinRoom => Ok("join_room"),
@@ -348,6 +352,9 @@ mod tests {
                 UserAction::JoinRoom,
                 UserAction::RetrySend,
                 UserAction::DeleteUnsent,
+                UserAction::VotePoll,
+                UserAction::EndPoll,
+                UserAction::CreatePoll,
                 UserAction::ShowMessage,
                 UserAction::LoadNewer,
                 UserAction::ShowLatest,

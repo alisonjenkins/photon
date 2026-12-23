@@ -30,6 +30,7 @@ use crate::members::MembersApi;
 use crate::moderation::ModerationApi;
 use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
+use crate::polls::PollsApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
 use crate::ringing::RingingApi;
@@ -86,6 +87,7 @@ pub trait PhotonCore:
     + MediaApi
     + EventsApi
     + PeopleApi
+    + PollsApi
     + PinsApi
     + ExploreApi
     + SearchApi
@@ -135,6 +137,7 @@ impl<T> PhotonCore for T where
         + MediaApi
         + EventsApi
         + PeopleApi
+        + PollsApi
         + PinsApi
         + ExploreApi
         + SearchApi

@@ -369,6 +369,9 @@ impl Frontend for BevyFrontend {
             | UserAction::TagRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
+            | UserAction::VotePoll
+            | UserAction::EndPoll
+            | UserAction::CreatePoll
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ExploreSpace

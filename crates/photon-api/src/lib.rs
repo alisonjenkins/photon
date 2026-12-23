@@ -40,6 +40,7 @@ pub mod observable;
 pub mod parity;
 pub mod parts;
 pub mod people;
+pub mod polls;
 pub mod pins;
 pub mod profiles;
 pub mod ringing;

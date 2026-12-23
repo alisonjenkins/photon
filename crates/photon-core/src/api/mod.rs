@@ -27,6 +27,7 @@ mod members;
 mod moderation;
 mod people;
 mod pins;
+mod polls;
 mod profiles;
 mod ringing;
 mod room_info;
