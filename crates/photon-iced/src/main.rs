@@ -87,7 +87,12 @@ fn real(launch: &Launch) -> ExitCode {
             } = account;
             let asks = Asks::default();
             hear_other_starts(&asks);
-            run(launch, core, signed_out, alerts, asks, Shell::restoring)
+            let last = Arc::clone(&core);
+            let code = run(launch, core, signed_out, alerts, asks, Shell::restoring);
+            if let Some(leaving) = last.stop_playing() {
+                executor.finish(leaving);
+            }
+            code
         }
         Err(WireError::Store(StoreLockError::AlreadyRunning { path }))
             if running::hand_over(&path, &asked_by(launch)) =>

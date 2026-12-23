@@ -141,6 +141,7 @@ impl<P: ProfilesPort> ProfilesApi for Core<P> {
     fn set_presence(&self, _session: &Session<SignedIn>, choice: PresenceChoice) -> BoxFuture<()> {
         self.events
             .set_quiet(choice == PresenceChoice::DoNotDisturb);
+        self.playing.invisible(choice == PresenceChoice::Invisible);
         let send = self.presence.choose(choice);
         self.send_presence(send)
             .unwrap_or_else(|| Box::pin(async {}))
@@ -190,5 +191,6 @@ impl<P> Core<P> {
     pub(crate) fn forget_presence(&self) {
         self.presence.reset();
         self.events.set_quiet(false);
+        self.playing.invisible(false);
     }
 }

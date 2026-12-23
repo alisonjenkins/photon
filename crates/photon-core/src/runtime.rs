@@ -119,6 +119,16 @@ impl Executor {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl Executor {
+    /// Wait for `task`, the last thing to do as Photon ends. Not from within a task.
+    pub fn finish(&self, task: impl Future<Output = ()>) {
+        if let Some(runtime) = &self.runtime {
+            runtime.block_on(task);
+        }
+    }
+}
+
 /// A cloneable handle that spawns onto an [`Executor`], for code that outlives the borrow of
 /// the executor itself, such as a call task started from the core.
 #[derive(Debug, Clone)]

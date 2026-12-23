@@ -89,6 +89,9 @@ impl<P> SettingsApi for Core<P> {
         if page == startup_page::PAGE.id {
             return self.startup.edit(row, &edit, &self.settings);
         }
+        if page == crate::playing::PAGE.id {
+            return self.playing.edit(row, &edit);
+        }
         if page == voice_page::PAGE.id {
             return self.voice_page.edit(row, &edit);
         }

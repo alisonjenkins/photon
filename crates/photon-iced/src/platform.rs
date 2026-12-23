@@ -157,6 +157,10 @@ fn assemble(
     if let Some(login) = photon_native::start_at_login::Autostart::new() {
         core.use_start_at_login(Arc::new(login));
     }
+    if let Some(games) = photon_native::games::SteamGames::new() {
+        let spawner = executor.spawner();
+        core.use_games(Arc::new(games), Arc::new(move |task| spawner.spawn(task)));
+    }
     // Who is in the open room's call, for its join button.
     core.calls().watch_presence(Arc::new(presence));
     let settled_core = Arc::clone(&core);
