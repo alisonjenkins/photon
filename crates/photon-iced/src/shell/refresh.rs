@@ -16,6 +16,7 @@ use photon_api::frontend::EncryptionView;
 use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
 use photon_api::frontend::ProfileView;
+use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::RingingView;
 use photon_api::frontend::RoomListView;
 use photon_api::frontend::ScreenShareView;
@@ -38,11 +39,13 @@ pub(super) struct Shown {
     appearance: Seen<Appearance>,
     call: Seen,
     call_prefs: Seen,
+    call_reactions: Seen,
     camera_effects: Seen,
     device_check: Seen,
     encryption: Seen,
     explore: Seen,
     forward: Seen,
+    ignored: Seen,
     join: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
@@ -118,6 +121,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_encryption();
         self.show_explore();
         self.show_forward();
+        self.show_ignored();
         self.show_join();
         self.show_keymap();
         self.show_keys();
@@ -130,6 +134,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_people();
         self.show_pins();
         self.show_profile();
+        self.show_call_reactions();
         self.show_ringing();
         self.show_room_info();
         self.show_room_menu();
@@ -272,6 +277,16 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_ignored(&mut self) {
+        let ignored = self.core.ignored();
+        let version = ignored.version();
+        if self.shown.ignored.moved(version) {
+            let area = &mut self.gui.profile_area_mut().ignore;
+            area.show(&ignored.snapshot());
+            tracing::debug!(version, "showed who is ignored");
+        }
+    }
+
     fn show_keys(&mut self) {
         let keys = self.core.keys();
         let version = keys.version();
@@ -368,6 +383,17 @@ impl<C: PhotonCore> Shell<C> {
                 .profile()
                 .show_profile(card.snapshot().as_ref().as_ref());
             tracing::debug!(version, "showed profile card");
+        }
+    }
+
+    fn show_call_reactions(&mut self) {
+        let reactions = self.core.call_reactions();
+        let version = reactions.version();
+        if self.shown.call_reactions.moved(version) {
+            self.gui
+                .call_reactions()
+                .show_call_reactions(&reactions.snapshot());
+            tracing::debug!(version, "showed the call's hands and emoji");
         }
     }
 
