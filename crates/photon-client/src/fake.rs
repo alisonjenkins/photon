@@ -1769,6 +1769,7 @@ impl FakeClient {
         let summary = RoomSummary {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
+            public: false,
             call: Vec::new(),
             avatar: None,
             display_name: if name.is_empty() {
@@ -1876,6 +1877,7 @@ impl FakeClient {
         let summary = RoomSummary {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
+            public: false,
             call: Vec::new(),
             avatar: None,
             room_id: found.room_id.clone(),
@@ -1963,6 +1965,7 @@ impl FakeClient {
         state.rooms.push(RoomSummary {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
+            public: false,
             call: Vec::new(),
             avatar: None,
             room_id: room_id.clone(),
