@@ -654,6 +654,7 @@ pub fn snapshot(world: &World) -> StateSnapshot {
                         ItemContent::Image { body, .. } => format!("[image: {body}]"),
                         ItemContent::File { name, .. } => format!("[file: {name}]"),
                         ItemContent::Sticker { body, .. } => format!("[sticker: {body}]"),
+                        ItemContent::Poll(poll) => format!("[poll: {}]", poll.question),
                         ItemContent::CallNotice { intent, .. } => format!("[call notice: {intent:?}]"),
                         ItemContent::Member {
                             user_id, change, ..
