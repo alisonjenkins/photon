@@ -67,6 +67,7 @@ impl MarkAllReadShared {
     pub fn clear(&self) {
         let mut generation = self.generation();
         *generation = generation.wrapping_add(1);
+        drop(generation);
         if *self.vm.snapshot() != MarkAllReadVm::default() {
             self.vm.publish(MarkAllReadVm::default());
         }

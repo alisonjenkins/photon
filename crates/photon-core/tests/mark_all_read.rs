@@ -51,7 +51,7 @@ fn listed() -> (FakeCore, Session<SignedIn>, FakeClient) {
 
 fn sent(client: &FakeClient) -> [u32; 5] {
     [BUSY, LOUD, QUIET, BOB, INVITE]
-        .map(|room| u32::try_from(client.receipts_sent(room)).unwrap_or(u32::MAX))
+        .map(|room| client.receipts_sent(room))
 }
 
 fn offers(core: &FakeCore) -> bool {

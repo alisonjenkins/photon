@@ -39,6 +39,7 @@ pub fn is_unread(room: &RoomRow) -> bool {
 }
 
 /// Whether marking `room` read changes anything: an invite waits on an answer instead.
+#[must_use]
 pub fn can_be_marked(room: &RoomRow) -> bool {
     room.membership == Membership::Joined && is_unread(room)
 }
