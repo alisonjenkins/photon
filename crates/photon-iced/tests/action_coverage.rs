@@ -253,7 +253,8 @@ impl GuiHarness for Iced {
             | UserAction::ManageSessions
             | UserAction::MarkRoomUnread
             | UserAction::TagRoom
-            | UserAction::SearchMessages => {
+            | UserAction::SearchMessages
+            | UserAction::ShowMentions => {
                 self.signed_in_shell()?;
             }
             UserAction::LeaveRoom => {
@@ -383,6 +384,9 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Search(SearchMsg::Open));
                 let typed = SearchMsg::Typed("that".to_owned());
                 support::send(self.shell()?, Message::Search(typed));
+            }
+            UserAction::ShowMentions => {
+                support::click(self.shell()?, photon_iced::search::MENTIONS);
             }
             // The search waits for a pause in the typing, so what the typing starts is run.
             UserAction::FindPeople => {
@@ -518,6 +522,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "LoadNewer",
         "ShowLatest",
         "SearchMessages",
+        "ShowMentions",
         "AnswerCall",
         "DeclineCall",
         "ToggleRoomInfo",

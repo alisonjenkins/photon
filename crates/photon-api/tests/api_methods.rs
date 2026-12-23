@@ -187,6 +187,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SearchApi", "index_messages", Gui(START)),
     ("SearchApi", "keep_search", User(&[SearchMessages])),
     ("SearchApi", "more_results", User(&[SearchMessages])),
+    ("SearchApi", "open_mentions", User(&[ShowMentions])),
     ("SearchApi", "open_search", User(&[SearchMessages])),
     ("SearchApi", "read_search_index", Gui(SHOWN)),
     ("SearchApi", "search", Gui(SHOWN)),

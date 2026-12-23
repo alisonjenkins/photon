@@ -360,6 +360,7 @@ impl Frontend for BevyFrontend {
             | UserAction::FindPeople
             | UserAction::BrowseRooms
             | UserAction::SearchMessages
+            | UserAction::ShowMentions
             | UserAction::ExploreSpace
             | UserAction::Forward
             | UserAction::JoinRoom

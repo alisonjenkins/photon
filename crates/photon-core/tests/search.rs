@@ -16,8 +16,13 @@ use photon_api::session::Session;
 use photon_api::session::SessionApi;
 use photon_api::session::SignedIn;
 use photon_api::timeline::TimelineApi;
+use photon_client::ItemBody;
+use photon_client::Mention;
+use photon_client::MentionTarget;
+use photon_client::TimelineItem;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
+use support::USER;
 use support::block_on;
 use support::fake_client;
 use support::fake_core;
@@ -89,6 +94,53 @@ fn more_results_are_asked_for_until_there_are_none() {
     assert_eq!(found.hits.len(), 4);
     assert!(!found.more);
     assert!(core.more_results(&session).is_none());
+}
+
+/// `body`, mentioning the account.
+fn to_me(id: &str, body: &str) -> TimelineItem {
+    let mut item = message_from_other(id, body);
+    if let ItemBody::Event(event) = &mut item.body {
+        event.mentions = vec![Mention {
+            target: MentionTarget::User(USER.to_owned()),
+            start: 0,
+            end: 0,
+        }];
+    }
+    item
+}
+
+#[test]
+fn mentions_come_from_every_room_whatever_was_searched_for() {
+    let client = fake_client()
+        .with_room(
+            room_summary(ROOM),
+            vec![to_me("a", "tea?"), message_from_other("b", "no tea")],
+        )
+        .with_room(room_summary(OTHER), vec![to_me("c", "coffee?")]);
+    let core = fake_core(&client);
+    core.set_search_pause(Duration::ZERO);
+    let session = fresh_signed_in(&core);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+
+    // With no room open and no search, and again over another search.
+    for _ in 0..2 {
+        block_on(core.open_mentions(&session));
+        let found = search(&core);
+        assert_eq!(found.scope, SearchScope::Everywhere);
+        assert_eq!(&*found.text, "mentions:me ");
+        assert!(found.suggestions.is_empty() && found.problem.is_none());
+        let mut events: Vec<_> = found.hits.iter().map(|hit| hit.event.as_str()).collect();
+        events.sort_unstable();
+        assert_eq!(events, ["$a", "$c"]);
+        block_on(core.type_search(&session, "tea").expect("a search"));
+    }
+
+    // The text can be gone on from.
+    block_on(core.open_mentions(&session));
+    let narrower = core.type_search(&session, "mentions:me coffee");
+    block_on(narrower.expect("a search"));
+    assert_eq!(search(&core).hits.len(), 1);
 }
 
 #[test]

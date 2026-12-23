@@ -763,6 +763,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ShowLatest => control("timeline.latest"),
         // Its shortcut, or the Search button above the timeline.
         UserAction::SearchMessages => WayIn::Shortcut(KeyAction::SearchMessages),
+        // The Mentions button at the top of the room list.
+        UserAction::ShowMentions => control("rooms.mentions"),
         // Copy link in the message's action bar.
         UserAction::CopyPermalink => control("timeline.copy_link"),
         // Save in the action bar of a message with a picture or file.
