@@ -77,13 +77,14 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::OpenRoom | UserAction::ShowLatest => Ok("open_room"),
         UserAction::ShowMessage => Ok("open_room_at"),
         UserAction::LoadNewer => Ok("paginate_forward"),
-        UserAction::SearchMessages => Ok("search_messages"),
+        UserAction::SearchMessages | UserAction::ShowMentions => Ok("search_messages"),
         UserAction::AnswerCall => Ok("join_call"),
         UserAction::DeclineCall => Ok("decline_call"),
         UserAction::RetrySend => Ok("retry_send"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
         UserAction::BrowseRooms => Ok("public_rooms"),
         UserAction::ExploreSpace => Ok("space_rooms"),
+        UserAction::Forward => Ok("forward_message"),
         UserAction::JoinRoom => Ok("join_room"),
         UserAction::PinMessage => Ok("set_pinned"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
@@ -91,6 +92,10 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::SetRoomNotify => Ok("set_room_notify"),
         UserAction::InvitePerson => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
+        UserAction::ManageSessions => Ok("account_devices"),
+        UserAction::RenameSession => Ok("rename_device"),
+        UserAction::EndSession => Ok("sign_out_device"),
+        UserAction::VerifySession => Ok("start_device_verification"),
         UserAction::CancelSignIn
         | UserAction::CheckDevices
         | UserAction::OpenSettings
@@ -331,6 +336,7 @@ mod tests {
                 UserAction::FindPeople,
                 UserAction::BrowseRooms,
                 UserAction::ExploreSpace,
+                UserAction::Forward,
                 UserAction::JoinRoom,
                 UserAction::RetrySend,
                 UserAction::DeleteUnsent,
@@ -338,6 +344,7 @@ mod tests {
                 UserAction::LoadNewer,
                 UserAction::ShowLatest,
                 UserAction::SearchMessages,
+                UserAction::ShowMentions,
                 UserAction::AnswerCall,
                 UserAction::DeclineCall,
                 UserAction::PinMessage,
@@ -345,7 +352,11 @@ mod tests {
                 UserAction::EditRoom,
                 UserAction::SetRoomNotify,
                 UserAction::InvitePerson,
-                UserAction::ModeratePerson
+                UserAction::ModeratePerson,
+                UserAction::ManageSessions,
+                UserAction::RenameSession,
+                UserAction::EndSession,
+                UserAction::VerifySession
             ]
         );
         assert!(

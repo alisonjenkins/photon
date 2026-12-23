@@ -7,12 +7,16 @@ mod support;
 use photon_api::room_info::RoomInfoApi as _;
 use photon_api::search::SearchApi as _;
 use photon_api::search::SearchVm;
+use photon_client::ItemBody;
+use photon_client::Mention;
+use photon_client::MentionTarget;
 use photon_client::fake::FakeClient;
 use photon_client::fake::Operation;
 use photon_core::FakeCore;
 use photon_iced::jump::SHOW_LATEST;
 use photon_iced::search::ALL_ROOMS;
 use photon_iced::search::CLOSE;
+use photon_iced::search::MENTIONS;
 use photon_iced::search::MORE;
 use photon_iced::search::SearchMsg;
 use photon_iced::settings::SettingsMsg;
@@ -165,6 +169,33 @@ fn older_results_are_added_to_the_first() {
     assert_eq!(results(&shell), 3);
     click(&mut shell, MORE);
     assert_eq!(results(&shell), 6);
+}
+
+#[test]
+fn mentions_are_listed_with_no_room_open_and_lead_to_their_message() {
+    let mut to_me = message_from_bob("me", "are you coming?");
+    if let ItemBody::Event(event) = &mut to_me.body {
+        event.mentions = vec![Mention {
+            target: MentionTarget::User(support::USER.to_owned()),
+            start: 0,
+            end: 0,
+        }];
+    }
+    let client = client()
+        .with_room(room(GENERAL, "General"), vec![message_from_bob("n", "newest")])
+        .with_room(room(RANDOM, "Random"), vec![to_me]);
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+
+    click(&mut shell, MENTIONS);
+
+    assert_eq!(results(&shell), 1);
+    assert!(shows(&shell, "in Random"));
+    let mention = chosen(&shell, 0);
+    send(&mut shell, mention);
+    assert!(shows(&shell, "are you coming?"), "Random did not open");
+    assert!(shows(&shell, CLOSE), "the list of mentions went away");
 }
 
 #[test]

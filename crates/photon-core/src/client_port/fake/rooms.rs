@@ -265,6 +265,10 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
+        self.client.notified_message(room_id, mention)
+    }
+
     fn open_room_at(
         &self,
         room_id: String,

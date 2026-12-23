@@ -17,6 +17,8 @@ pub const PAGE: PageInfo = PageInfo {
 pub const TEST_ROW: &str = "enabled";
 /// See [`TEST_ROW`].
 pub const TEST_ACTION: &str = "test";
+/// The row that says whether the desktop's Do Not Disturb silences Photon too.
+pub const FOLLOW_DESKTOP: &str = "follow-desktop";
 /// The sound the "Play" button plays.
 pub const TEST_SOUND: SoundId = SoundId::Mention;
 
@@ -32,6 +34,8 @@ pub struct SoundPrefs {
     pub enabled: bool,
     /// Someone joining or leaving the call.
     pub calls: bool,
+    /// The desktop's Do Not Disturb silences mentions and incoming calls.
+    pub follow_desktop: bool,
     /// Someone mentioning you.
     pub mentions: bool,
     /// Someone calling you.
@@ -45,6 +49,7 @@ impl Default for SoundPrefs {
         Self {
             enabled: true,
             calls: true,
+            follow_desktop: true,
             mentions: true,
             ringtone: true,
             volume: 60,
@@ -86,6 +91,7 @@ impl SettingsPage for SoundPrefs {
         match (row, edit) {
             ("enabled", Edit::Toggle(on)) => Applied::of(&mut self.enabled, *on),
             ("calls", Edit::Toggle(on)) => Applied::of(&mut self.calls, *on),
+            (FOLLOW_DESKTOP, Edit::Toggle(on)) => Applied::of(&mut self.follow_desktop, *on),
             ("mentions", Edit::Toggle(on)) => Applied::of(&mut self.mentions, *on),
             ("ringtone", Edit::Toggle(on)) => Applied::of(&mut self.ringtone, *on),
             ("volume", Edit::Number(value)) => {
@@ -100,7 +106,7 @@ impl SettingsPage for SoundPrefs {
 /// The rows for `prefs`.
 #[must_use]
 pub fn rows(prefs: SoundPrefs) -> Vec<Row> {
-    vec![
+    let mut rows = vec![
         Row::toggle("enabled", "Sound effects", prefs.enabled)
             .hint("Turns every sound below on or off.")
             .action(TEST_ACTION, "Play"),
@@ -110,8 +116,25 @@ pub fn rows(prefs: SoundPrefs) -> Vec<Row> {
             .hint("Also when you join or leave a call yourself."),
         Row::toggle("mentions", "Mentions", prefs.mentions)
             .hint("When someone mentions you in a room you are not reading."),
-        Row::number("volume", "Volume (%)", i64::from(prefs.volume), 0..=100),
-    ]
+    ];
+    // Only there can Photon ask the desktop.
+    if cfg!(target_os = "linux") {
+        rows.push(
+            Row::toggle(
+                FOLLOW_DESKTOP,
+                "Quiet in Do Not Disturb",
+                prefs.follow_desktop,
+            )
+            .hint("Mentions and incoming calls make no sound while your desktop's Do Not Disturb is on."),
+        );
+    }
+    rows.push(Row::number(
+        "volume",
+        "Volume (%)",
+        i64::from(prefs.volume),
+        0..=100,
+    ));
+    rows
 }
 
 #[cfg(test)]
