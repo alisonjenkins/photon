@@ -56,7 +56,7 @@ impl<C: PhotonCore> Shell<C> {
             self.core.forget_invite_failure();
             self.gui.emoji.close();
             self.gui.show_open_room(room);
-            self.follow_side()
+            Task::batch([self.follow_side(), self.follow_pins()])
         } else {
             Task::none()
         };

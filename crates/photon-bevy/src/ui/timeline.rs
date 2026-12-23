@@ -313,9 +313,11 @@ impl RowParts for Mirror<'_> {
 
     fn attachment(&mut self, attachment: &core::Attachment) {
         let media = match self.event.map(|event| &event.content) {
-            Some(ItemContent::Image { media, .. } | ItemContent::File { media, .. }) => {
-                media.clone()
-            }
+            Some(
+                ItemContent::Image { media, .. }
+                | ItemContent::Sticker { media, .. }
+                | ItemContent::File { media, .. },
+            ) => media.clone(),
             _ => return,
         };
         self.row.attachment = Some(match attachment {
@@ -329,6 +331,13 @@ impl RowParts for Mirror<'_> {
                 media,
                 width: *width,
                 height: *height,
+            },
+            // Drawn as any picture, which the VR GUI sizes itself.
+            core::Attachment::Sticker { name, .. } => Attachment::Image {
+                name: name.to_string(),
+                media,
+                width: None,
+                height: None,
             },
             core::Attachment::File { name, size, .. } => Attachment::File {
                 name: name.to_string(),
