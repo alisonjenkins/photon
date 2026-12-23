@@ -1,6 +1,6 @@
 //! Sound effects: which sound a change calls for, and whether it should play now.
 //!
-//! The core decides; a GUI only plays. [`call_change`] reads two snapshots of the call and
+//! The core decides; a GUI only plays. [`call::sound_of`] reads two snapshots of the call and
 //! names the sound the change calls for. [`Gate`] checks a sound against the user's
 //! [`SoundPrefs`] and drops a repeat that comes too soon after the same sound. The samples
 //! come from [`synth`], made once from a few sine tones.
@@ -8,6 +8,7 @@
 //! Time is a [`Duration`] from any fixed start the caller picks, never `Instant`, so this
 //! builds for the browser too.
 
+pub mod call;
 pub mod synth;
 
 use std::collections::HashMap;
@@ -20,6 +21,8 @@ pub use crate::settings::sections::sounds::SoundPrefs;
 
 /// A sound played again sooner than this after itself is dropped: a burst of mentions as sync
 /// catches up, or a member whose tracks drop and come straight back, is one sound.
+///
+/// Only muting and unmuting sound each time.
 pub const REPEAT_GAP: Duration = Duration::from_millis(800);
 
 /// The sound for the held call going from `before` to `after`, if any.
@@ -72,7 +75,10 @@ impl Gate {
         if !prefs.wants(sound) {
             return None;
         }
-        if let Some(last) = self.last.get(&sound)
+        // Muted, unmuted and muted again at once: the last sound heard has to be the true one.
+        let every_time = matches!(sound, SoundId::Mute | SoundId::Unmute);
+        if !every_time
+            && let Some(last) = self.last.get(&sound)
             && now.saturating_sub(*last) < REPEAT_GAP
         {
             return None;
