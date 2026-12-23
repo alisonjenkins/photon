@@ -443,6 +443,7 @@ mod tests {
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 

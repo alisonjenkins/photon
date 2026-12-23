@@ -1876,7 +1876,7 @@ async fn marking_read_moves_the_receipt_and_the_fully_read_marker_in_one_request
     .await;
 
     assert!(
-        handle.sender().mark_read().await.expect("sent"),
+        handle.sender().mark_read(false).await.expect("sent"),
         "a receipt went out"
     );
 

@@ -11,6 +11,7 @@ use crate::jump::Jump;
 use crate::jump::Past;
 use crate::links::LinkSpan;
 use crate::observable::Observable;
+use crate::readers::ReadersRow;
 use crate::session::{BoxFuture, Session, SignedIn};
 
 /// Why a timeline action did not happen, in a form a GUI can match on.
@@ -584,6 +585,8 @@ pub struct TimelineRow {
     /// Why the message may not be from `sender`, or was not private. `None` when nothing is
     /// known to be wrong.
     pub trust: Option<TrustIssue>,
+    /// Who has read up to this message and no further.
+    pub readers: Option<ReadersRow>,
 }
 
 // Message text stays out of logs: a derived `Debug` would print `body` and `quote`.
@@ -893,6 +896,7 @@ mod tests {
             links: Arc::from([]),
             formatted: None,
             trust: None,
+            readers: None,
         }
     }
 
