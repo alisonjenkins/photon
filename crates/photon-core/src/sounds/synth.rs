@@ -6,6 +6,7 @@
 //! - Someone joins: two soft notes going up (G5 to C6).
 //! - Someone leaves: the same two going down (C6 to G5).
 //! - A mention: two brighter, bell-like notes (E6 then A6), so it stands out from call sounds.
+//! - Someone the user calls is rung: one low, long tone, as a telephone gives.
 //! - Someone calls: three warm notes going up (C5, E5, G5), twice.
 
 use std::f32::consts::TAU;
@@ -47,6 +48,7 @@ pub const fn length(sound: Sound) -> f32 {
         Sound::CallJoin | Sound::CallLeave | Sound::ShareEnded => 0.45,
         Sound::CallDropped => 0.8,
         Sound::Mention => 0.6,
+        Sound::Ringback => 1.0,
         Sound::Ring => 1.6,
     }
 }
@@ -84,6 +86,7 @@ pub const fn notes(sound: Sound) -> &'static [Note] {
     const MUTE: [Note; 2] = [note(E5, 0.0, 0.05, 0.0), note(C5, 0.06, 0.06, 0.0)];
     const UNMUTE: [Note; 2] = [note(C5, 0.0, 0.05, 0.0), note(E5, 0.06, 0.06, 0.0)];
     const MENTION: [Note; 2] = [note(E6, 0.0, 0.08, 0.25), note(A6, 0.08, 0.16, 0.25)];
+    const RINGBACK: [Note; 2] = [note(C4, 0.0, 0.5, 0.0), note(G4, 0.0, 0.5, 0.0)];
     const RING: [Note; 6] = [
         note(C5, 0.0, 0.16, 0.1),
         note(E5, 0.14, 0.16, 0.1),
@@ -100,6 +103,7 @@ pub const fn notes(sound: Sound) -> &'static [Note] {
         Sound::Mute => &MUTE,
         Sound::Unmute => &UNMUTE,
         Sound::Mention => &MENTION,
+        Sound::Ringback => &RINGBACK,
         Sound::Ring => &RING,
     }
 }

@@ -57,6 +57,7 @@ pub(super) struct Shown {
     moderation: Seen,
     my_presence: Seen,
     nav: Seen,
+    outgoing: Seen,
     people: Seen,
     pins: Seen,
     profile: Seen,
@@ -410,6 +411,13 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.ringing.moved(version) {
             self.gui.ringing().show_ringing(&ringing.snapshot());
             tracing::debug!(version, "showed ringing calls");
+        }
+        let outgoing = self.core.outgoing_call();
+        let version = outgoing.version();
+        if self.shown.outgoing.moved(version) {
+            let call = outgoing.snapshot();
+            self.gui.ringing().show_outgoing(call.as_ref().as_ref());
+            tracing::debug!(version, "showed the call this user started");
         }
     }
 

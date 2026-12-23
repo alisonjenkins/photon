@@ -21,6 +21,7 @@ use crate::frames::{CpuPicture, FrameSink, FrameTarget, GpuFrame, GpuImport, Gpu
 use crate::keymap::KeymapVm;
 use crate::members::MembersVm;
 use crate::profiles::ProfileCardVm;
+use crate::ringing::OutgoingCallVm;
 use crate::ringing::RingingVm;
 use crate::rooms::{RoomRow, RoomsVm};
 use crate::session::SessionVm;
@@ -342,12 +343,17 @@ pub trait RingingView {
 
     /// Show a card for each call that rings, over whatever else is open; none when it is empty.
     fn show_ringing(&mut self, ringing: &RingingVm);
+
+    /// Say how the call the user started stands; nothing when it is `None`.
+    fn show_outgoing(&mut self, call: Option<&OutgoingCallVm>);
 }
 
 impl<R: Reason> RingingView for Unsupported<R> {
     const SUPPORTED: bool = false;
 
     fn show_ringing(&mut self, _: &RingingVm) {}
+
+    fn show_outgoing(&mut self, _: Option<&OutgoingCallVm>) {}
 }
 
 /// The hands and emoji of the running call (spec 021 C5).

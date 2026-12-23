@@ -7,18 +7,19 @@ mod support;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::task::Poll;
 use std::time::Duration;
 
 use photon_api::RoomId;
-use photon_api::calls::CallApi;
+use photon_api::calls::{Call, CallApi, Joined};
 use photon_api::contract::events::Recorder;
 use photon_api::events::{Event, EventSink, EventsApi};
-use photon_api::ringing::{CallKind, RingingApi};
+use photon_api::ringing::{CallKind, OutgoingState, RingingApi};
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{BoxFuture, Session, SessionApi, SignedIn};
 use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, TimelineApi};
-use photon_client::{CallAlert, CallIntent, CallMember, CallNotification, RoomSummary};
+use photon_client::{CallAlert, CallIntent, CallMember, CallNotification, RoomKind, RoomSummary};
 use photon_core::runtime::KeyClock;
 use photon_core::{Core, FakeCore, FakePort};
 use support::{SECRET, USER, block_on, fake_client, room_summary, settle, signed_in, spawn_here};
@@ -42,6 +43,34 @@ impl KeyClock for SleepClock {
     }
 }
 
+/// Time passes only when the test says so.
+#[derive(Debug, Clone, Default)]
+struct StoodClock(Arc<AtomicU64>);
+
+impl StoodClock {
+    fn pass(&self, seconds: u64) {
+        self.0.fetch_add(seconds.saturating_mul(1_000), Ordering::Relaxed);
+        settle();
+    }
+}
+
+impl KeyClock for StoodClock {
+    fn now_ms(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    fn sleep(&self, ms: u64) -> BoxFuture<()> {
+        let (now, until) = (Arc::clone(&self.0), self.now_ms().saturating_add(ms));
+        Box::pin(std::future::poll_fn(move |_| {
+            if now.load(Ordering::Relaxed) >= until {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        }))
+    }
+}
+
 struct World {
     core: FakeCore,
     port: FakePort,
@@ -51,11 +80,15 @@ struct World {
 
 impl World {
     fn new() -> Self {
+        Self::timed_by(Arc::new(SleepClock::default()))
+    }
+
+    fn timed_by(clock: Arc<dyn KeyClock + Send + Sync>) -> Self {
         let port = FakePort::new(fake_client());
         let (core, entry) = Core::new(port.clone());
         core.calls()
             .wire(Arc::new(port.call_builder()), spawn_here());
-        let core = core.with_clock(Arc::new(SleepClock::default()));
+        let core = core.with_clock(clock);
         let session = signed_in(&core, entry, USER, SECRET);
         let recorder = Arc::new(Recorder::default());
         let sink: Arc<dyn EventSink> = Arc::<Recorder>::clone(&recorder);
@@ -79,6 +112,7 @@ impl World {
     fn in_call(&self, users: &[&str]) -> Option<BoxFuture<()>> {
         self.port.report_rooms(vec![RoomSummary {
             call: users.iter().map(|user| member(user)).collect(),
+            kind: RoomKind::Direct,
             ..room_summary(DM)
         }]);
         self.core.poll_room_list(&self.session);
@@ -417,4 +451,95 @@ fn joining_or_answering_someone_elses_call_rings_nobody() {
     let _ringing = world.hear(CallAlert::Started(from_bob()));
     join_dm(&world);
     assert!(world.port.announced_calls().is_empty());
+}
+
+/// What the user is told of the call they started, and how often they heard it ring.
+fn outgoing(world: &World) -> (Option<OutgoingState>, usize) {
+    let call = world.core.outgoing_call().snapshot();
+    let heard = world.recorder.events().into_iter().filter(|event| {
+        matches!(
+            event,
+            Event::PlaySound {
+                sound: SoundId::Ringback,
+                ..
+            }
+        )
+    });
+    (call.as_ref().as_ref().map(|call| call.state), heard.count())
+}
+
+/// The user calls Bob, who is not there; the call, and the clock it is timed by.
+fn calling_bob() -> (World, StoodClock, Call<Joined>) {
+    let clock = StoodClock::default();
+    let world = World::timed_by(Arc::new(clock.clone()));
+    let _ = world.in_call(&[]);
+    let joined = world.core.join(
+        &world.session,
+        world.core.idle_call(),
+        RoomId::new(DM),
+        CallKind::Video,
+    );
+    let Ok(call) = block_on(joined) else {
+        panic!("the call should connect");
+    };
+    settle();
+    (world, clock, call)
+}
+
+#[test]
+fn a_call_rings_for_the_caller_until_it_is_answered() {
+    let (world, clock, _call) = calling_bob();
+    let _ = world.in_call(&[USER]);
+    assert_eq!(outgoing(&world), (Some(OutgoingState::Ringing), 1));
+    clock.pass(4);
+    assert_eq!(outgoing(&world), (Some(OutgoingState::Ringing), 2));
+    let _ = world.in_call(&[USER, BOB]);
+    clock.pass(4);
+    assert_eq!(outgoing(&world), (None, 2));
+}
+
+#[test]
+fn a_call_nobody_answers_says_so_until_someone_comes_late() {
+    let (world, clock, _call) = calling_bob();
+    for _ in 0..10 {
+        clock.pass(4);
+    }
+    assert_eq!(outgoing(&world), (Some(OutgoingState::NoAnswer), 8));
+    let _ = world.in_call(&[USER, BOB]);
+    assert_eq!(outgoing(&world).0, None);
+}
+
+#[test]
+fn a_declined_call_says_so_and_rings_no_more() {
+    let (world, clock, _call) = calling_bob();
+    // The user's own other device declines nothing here.
+    let _ = world.hear(declined_by(USER));
+    assert_eq!(outgoing(&world).0, Some(OutgoingState::Ringing));
+    let _ = world.hear(declined_by(BOB));
+    for _ in 0..10 {
+        clock.pass(4);
+    }
+    assert_eq!(outgoing(&world), (Some(OutgoingState::Declined), 1));
+}
+
+#[test]
+fn hanging_up_stops_the_ringing() {
+    let (world, clock, call) = calling_bob();
+    let _ = block_on(world.core.leave(call));
+    clock.pass(4);
+    assert_eq!(outgoing(&world), (None, 1));
+}
+
+#[test]
+fn a_call_in_a_group_or_with_someone_in_it_does_not_ring_for_the_caller() {
+    let world = World::new();
+    world.port.report_rooms(vec![room_summary(DM)]);
+    world.core.poll_room_list(&world.session);
+    join_dm(&world);
+    assert_eq!(outgoing(&world), (None, 0));
+
+    let world = World::new();
+    let _ = world.in_call(&[BOB]);
+    join_dm(&world);
+    assert_eq!(outgoing(&world), (None, 0));
 }

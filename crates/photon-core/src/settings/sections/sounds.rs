@@ -75,7 +75,7 @@ impl SoundPrefs {
     pub const fn wants(self, sound: SoundId) -> bool {
         self.enabled
             && match sound {
-                SoundId::CallJoin | SoundId::CallLeave => self.calls,
+                SoundId::CallJoin | SoundId::CallLeave | SoundId::Ringback => self.calls,
                 SoundId::CallDropped | SoundId::ShareEnded => self.interruptions,
                 SoundId::Mute | SoundId::Unmute => self.microphone,
                 SoundId::Mention => self.mentions,
