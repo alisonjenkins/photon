@@ -37,6 +37,7 @@ use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill, typing_line,
 };
+use photon_api::polls::PollRow;
 use photon_api::{EventId, RoomId, UnsentId, UserId};
 
 use crate::encryption::Words;
@@ -47,6 +48,7 @@ use crate::look;
 use crate::source::SourceMsg;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
+use crate::jump_date::JumpDateMsg;
 use crate::jump::JumpMsg;
 use crate::jump::Land;
 use crate::jump::Landing;
@@ -59,6 +61,7 @@ use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
 use crate::pins::PinsArea;
+use crate::polls;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
 use crate::shell::Message;
@@ -1225,13 +1228,17 @@ fn new_messages_rule(theme: &Theme) -> rule::Style {
     }
 }
 
-/// The line that starts a new day: its name between two rules.
+/// The line that starts a new day: its name between two rules. The name opens the card that goes
+/// to another day.
 fn day_divider<'a>(day: &str) -> Element<'a, Message> {
     row![
         rule::horizontal(1).style(hairline_rule),
-        text(day.to_owned())
-            .size(look::size::SMALL)
-            .color(look::TEXT_3),
+        focusable_button(
+            text(day.to_owned()).size(look::size::SMALL),
+            Message::JumpDate(JumpDateMsg::Open),
+        )
+        .padding([0, 4])
+        .style(look::ghost),
         rule::horizontal(1).style(hairline_rule)
     ]
     .spacing(8)
@@ -1329,7 +1336,7 @@ fn who_reacted<'a>(pill: Element<'a, Message>, chip: &ReactionChip) -> Element<'
 }
 
 /// A reaction chip: a rounded frost pill, edged in the accent when it is this account's.
-fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+pub(crate) fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let frost = match status {
             button::Status::Hovered | button::Status::Pressed => photon_api::style::BADGE,
@@ -1744,6 +1751,13 @@ impl RowParts for RowLines<'_> {
         );
     }
 
+    fn poll(&mut self, poll: &PollRow, body: &str) {
+        if self.bar_open {
+            self.body = Some(Arc::from(body));
+        }
+        self.push(polls::poll(poll, self.event));
+    }
+
     fn reactions(&mut self, chips: &[ReactionChip]) {
         let Some(event) = self.event else {
             // Nothing can act on a local echo yet: its chips are words.
@@ -1969,6 +1983,7 @@ pub(crate) mod tests {
             redact: None,
             acts: photon_api::timeline::MessageActs::default(),
             attachment: None,
+            poll: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),

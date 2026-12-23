@@ -3,6 +3,7 @@
 
 mod support;
 
+use photon_api::call_reactions::CallReactionsVm;
 use photon_api::ringing::CallKind;
 use photon_client::CallIntent;
 use photon_client::CallMember;
@@ -463,7 +464,14 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
     let place = |menu: Option<BarMenu>| {
         let stage = column![
             container(text("a tile")).center(Fill),
-            call_bar::view(&call, None, None, Some(&camera), menu),
+            call_bar::view(
+                &call,
+                None,
+                None,
+                Some(&camera),
+                &CallReactionsVm::default(),
+                menu,
+            ),
         ]
         .boxed();
         let mut ui =
