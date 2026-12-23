@@ -70,7 +70,7 @@ fn a_change_from_another_device_shows_as_the_settings_open() {
 
 #[test]
 fn a_homeserver_that_cannot_refuse_invites_has_no_switch() {
-    let mut shell = signed_in(client().with_invites_blocked(None));
+    let shell = signed_in(client().with_invites_blocked(None));
     let (control, _) = switch(&shell);
     assert_eq!(
         control,
