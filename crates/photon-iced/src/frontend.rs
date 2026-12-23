@@ -697,6 +697,9 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CreateRoom => control("room_list.new_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
+        // A line of the menu a right click, or the Menu key, opens on a room's row.
+        UserAction::MarkRoomRead | UserAction::MarkRoomUnread => control("room_menu.mark"),
+        UserAction::TagRoom => control("room_menu.tag"),
         // The field of the start-chat card, which lists who it finds.
         UserAction::FindPeople => control("start_chat.person"),
         // Public rooms under the room list.
@@ -764,6 +767,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AnswerCall => control("ringing.join"),
         UserAction::DeclineCall => control("ringing.decline"),
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
+        // The key the Voice page names, held; the microphone's menu turns the mode on.
+        UserAction::PushToTalk => control("call_bar.push_to_talk"),
         UserAction::ToggleCamera => control("call_bar.camera"),
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),

@@ -1,0 +1,164 @@
+//! What the account has set about a room for itself: favourite, low priority, and read or
+//! unread. The homeserver keeps each as the account's own data, so its other clients share it
+//! and nobody else sees it.
+
+use matrix_sdk::Room;
+use matrix_sdk::ruma::RoomId;
+use matrix_sdk_ui::timeline::RoomExt as _;
+
+use crate::SignedIn;
+use crate::timeline::read_to_end;
+
+/// Where the account keeps a room in its list: at most one of the two tags is set.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RoomTag {
+    #[default]
+    None,
+    /// `m.favourite`.
+    Favourite,
+    /// `m.lowpriority`.
+    LowPriority,
+}
+
+/// What the account has set about a room for itself.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RoomMarks {
+    pub tag: RoomTag,
+    /// Marked unread by hand (`m.marked_unread`), whatever has been read in it.
+    pub unread: bool,
+}
+
+impl RoomMarks {
+    /// `room`'s marks, from the SDK's store. Another client may have set both tags; the
+    /// favourite one wins.
+    pub(crate) fn of(room: &Room) -> Self {
+        Self {
+            tag: if room.is_favourite() {
+                RoomTag::Favourite
+            } else if room.is_low_priority() {
+                RoomTag::LowPriority
+            } else {
+                RoomTag::None
+            },
+            unread: room.is_marked_unread(),
+        }
+    }
+}
+
+/// Why a room was not marked.
+#[derive(Debug, thiserror::Error)]
+pub enum RoomMarkError {
+    #[error("{room_id} is not a room this account knows")]
+    UnknownRoom { room_id: String },
+    #[error("the homeserver did not take the mark")]
+    Request(#[source] matrix_sdk::Error),
+    #[error("the room's messages could not be read")]
+    Open(#[source] matrix_sdk_ui::timeline::Error),
+}
+
+fn room_of(signed_in: &SignedIn, room_id: &str) -> Result<Room, RoomMarkError> {
+    RoomId::parse(room_id)
+        .ok()
+        .and_then(|id| signed_in.client.get_room(&id))
+        .ok_or_else(|| RoomMarkError::UnknownRoom {
+            room_id: room_id.to_owned(),
+        })
+}
+
+/// Give the room `room_id` the tag `tag`, in place of the one it has.
+///
+/// # Errors
+/// [`RoomMarkError::UnknownRoom`] before anything is sent; [`RoomMarkError::Request`] when the
+/// homeserver refuses or cannot be reached.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.tag", skip(signed_in), fields(session_id = %signed_in.session_id))]
+pub async fn set_room_tag(
+    signed_in: &SignedIn,
+    room_id: &str,
+    tag: RoomTag,
+) -> Result<(), RoomMarkError> {
+    let room = room_of(signed_in, room_id)?;
+    match tag {
+        // The SDK takes the other tag away as it sets one.
+        RoomTag::Favourite => room.set_is_favourite(true, None).await,
+        RoomTag::LowPriority => room.set_is_low_priority(true, None).await,
+        RoomTag::None => untag(&room).await,
+    }
+    .map_err(RoomMarkError::Request)?;
+    tracing::info!("room tagged");
+    Ok(())
+}
+
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn untag(room: &Room) -> matrix_sdk::Result<()> {
+    if room.is_favourite() {
+        room.set_is_favourite(false, None).await?;
+    }
+    if room.is_low_priority() {
+        room.set_is_low_priority(false, None).await?;
+    }
+    Ok(())
+}
+
+/// Mark the room `room_id` read up to its newest event, whether or not it is open, and take
+/// away a mark set by [`mark_room_unread`].
+///
+/// # Errors
+/// [`RoomMarkError::UnknownRoom`] before anything is sent; [`RoomMarkError::Open`] and
+/// [`RoomMarkError::Request`] when the room cannot be read, or the homeserver refuses or cannot
+/// be reached.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.mark_read", skip(signed_in), fields(session_id = %signed_in.session_id))]
+pub async fn mark_room_read(signed_in: &SignedIn, room_id: &str) -> Result<(), RoomMarkError> {
+    let room = room_of(signed_in, room_id)?;
+    let timeline = room
+        .timeline_builder()
+        .build()
+        .await
+        .map_err(RoomMarkError::Open)?;
+    let had_events = read_to_end(&timeline)
+        .await
+        .map_err(RoomMarkError::Request)?;
+    tracing::info!(had_events, "room marked read from the list");
+    Ok(())
+}
+
+/// Mark the room `room_id` unread, as a reminder to come back to it.
+///
+/// # Errors
+/// [`RoomMarkError::UnknownRoom`] before anything is sent; [`RoomMarkError::Request`] when the
+/// homeserver refuses or cannot be reached.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.mark_unread", skip(signed_in), fields(session_id = %signed_in.session_id))]
+pub async fn mark_room_unread(signed_in: &SignedIn, room_id: &str) -> Result<(), RoomMarkError> {
+    room_of(signed_in, room_id)?
+        .set_unread_flag(true)
+        .await
+        .map_err(RoomMarkError::Request)?;
+    tracing::info!("room marked unread");
+    Ok(())
+}

@@ -71,6 +71,12 @@ user_actions! {
     CreateRoom,
     /// Leave a room, after the card asks.
     LeaveRoom,
+    /// Mark a room in the list read, without opening it.
+    MarkRoomRead,
+    /// Mark a room in the list unread, to come back to.
+    MarkRoomUnread,
+    /// Make a room a favourite or low priority, or neither.
+    TagRoom,
     /// Look for people by name, to chat with or invite.
     FindPeople,
     /// Browse and search the homeserver's public rooms.
@@ -145,6 +151,8 @@ user_actions! {
     DeclineCall,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
+    /// Hold a key to be heard, while push to talk is on.
+    PushToTalk,
     /// Turn the camera on or off.
     ToggleCamera,
     /// Open the device picker.

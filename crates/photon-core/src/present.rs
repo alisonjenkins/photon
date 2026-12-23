@@ -8,7 +8,7 @@ use std::sync::Arc;
 use photon_client::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, Mention, MentionTarget, NameChange, Reaction, ReplyQuote, RoomChange,
-    SendFailure, SendState, Sender, TimelineItem,
+    SendFailure, SendState, Sender, TimelineItem, Trust, TrustDoubt,
 };
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::{EventId, UnsentId, UserId};
@@ -16,7 +16,7 @@ use photon_api::drafts::{self, MentionSpan};
 use photon_api::formatted::FormattedBody;
 use photon_api::timeline::{
     Attachment, NotSentReason, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink,
-    TimelineRow, Unsent,
+    TimelineRow, TrustIssue, Unsent,
 };
 use crate::local_time::Clock;
 
@@ -55,7 +55,11 @@ fn is_editable(event: &EventItem) -> bool {
 fn is_deletable(event: &EventItem, redact_others: bool) -> bool {
     (event.send_state.is_some() || redact_others)
         && remote_id(event).is_some()
-        && !matches!(&event.content, ItemContent::Unsupported { event_type } if event_type == "redacted")
+        && !is_redacted(event)
+}
+
+fn is_redacted(event: &EventItem) -> bool {
+    matches!(&event.content, ItemContent::Unsupported { event_type } if event_type == "redacted")
 }
 
 fn body_text(event: &EventItem, sender: &str) -> String {
@@ -613,8 +617,35 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
         mentions_me: event.highlighted && event.send_state.is_none(),
         mentions: row_mentions(event, &sender),
         formatted: formatted_body(event, &sender),
+        trust: trust_issue(event).filter(|_| kind == RowKind::Message),
         sender: sender.into(),
     }
+}
+
+/// What to say of where `event` came from. A deleted message has nothing left to doubt.
+fn trust_issue(event: &EventItem) -> Option<TrustIssue> {
+    if is_redacted(event) {
+        return None;
+    }
+    let doubt = match &event.decryption {
+        Decryption::SentInClear => return Some(TrustIssue::NotEncrypted),
+        Decryption::Decrypted {
+            trust: Trust::Doubted(doubt),
+        } => doubt,
+        Decryption::Decrypted {
+            trust: Trust::Trusted,
+        }
+        | Decryption::Plain
+        | Decryption::UnableToDecrypt { .. } => return None,
+    };
+    Some(match doubt {
+        TrustDoubt::KeySource => TrustIssue::KeySource,
+        TrustDoubt::UnknownDevice => TrustIssue::UnknownDevice,
+        TrustDoubt::UnsignedDevice => TrustIssue::UnsignedDevice,
+        TrustDoubt::UnverifiedSender => TrustIssue::UnverifiedSender,
+        TrustDoubt::IdentityChanged => TrustIssue::IdentityChanged,
+        TrustDoubt::WrongSender => TrustIssue::WrongSender,
+    })
 }
 
 /// The formatting of a message whose sender gave it some.

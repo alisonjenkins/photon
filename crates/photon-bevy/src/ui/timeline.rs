@@ -281,6 +281,9 @@ impl RowParts for Mirror<'_> {
         time.clone_into(&mut self.row.time);
     }
 
+    /// The VR GUI says nothing of it; the desktop client marks the message.
+    fn trust(&mut self, _issue: core::TrustIssue) {}
+
     fn quote(&mut self, quote: &str, _quoted: Option<&EventId>) {
         self.row.quote = Some(quote.to_owned());
     }

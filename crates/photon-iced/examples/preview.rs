@@ -4,6 +4,7 @@
 //! Bevy's `preview_chat`, and opens General. `PREVIEW_MANY_ROOMS=1` adds more rooms than the
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
+//! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
@@ -18,7 +19,8 @@ use photon_api::RoomId;
 use photon_client::fake::FakeClient;
 use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, QuotedEvent, Reaction,
-    ReplyQuote, RoomMember, RoomSummary, SendFailure, SendState, Sender, TimelineItem, UnreadCounts,
+    ReplyQuote, RoomMember, RoomSummary, SendFailure, SendState, Sender, TimelineItem, Trust,
+    TrustDoubt, UnreadCounts,
 };
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakePort};
@@ -37,6 +39,7 @@ const MINUTE_MS: u64 = 60_000;
 fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
+        marks: photon_client::RoomMarks::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -255,6 +258,23 @@ fn conversation() -> Vec<TimelineItem> {
         }
         item
     });
+    let doubted = std::env::var_os("PREVIEW_TRUST").map(|_| {
+        let mark = |index, from, body, decryption| {
+            let mut item = message(index, from, body);
+            if let ItemBody::Event(event) = &mut item.body {
+                event.decryption = decryption;
+            }
+            item
+        };
+        let doubted = |doubt| Decryption::Decrypted {
+            trust: Trust::Doubted(doubt),
+        };
+        [
+            mark(32, "Grace", "Sent from my new laptop.", doubted(TrustDoubt::UnsignedDevice)),
+            mark(33, "Linus", "An old one from the backup.", doubted(TrustDoubt::KeySource)),
+            mark(34, "Grace", "This one was not encrypted.", Decryption::SentInClear),
+        ]
+    });
     let unsent = std::env::var_os("PREVIEW_UNSENT").map(|_| {
         let mut item = message(30, "Ada", "Here is the recording.");
         if let ItemBody::Event(event) = &mut item.body {
@@ -271,6 +291,7 @@ fn conversation() -> Vec<TimelineItem> {
         .chain(messages)
         .chain(replies)
         .chain(formatted)
+        .chain(doubted.into_iter().flatten())
         .chain(unsent)
         .collect()
 }
@@ -508,6 +529,7 @@ fn main() -> iced::Result {
         Shell::view_of,
     )
     .title(Shell::title)
+    .scale_factor(|shell, _| shell.scale_factor())
     .theme(photon_iced::look::theme())
     .style(|_, theme| photon_iced::look::window(theme))
     .subscription(Shell::subscription)

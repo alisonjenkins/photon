@@ -12,6 +12,7 @@ use photon_client::Invited;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
+use photon_client::RoomTag;
 
 use super::*;
 use crate::client_port::RoomsPort;
@@ -422,6 +423,48 @@ impl RoomsPort for FakePort {
                 .await
                 .map_err(|error| map_error("Declining the invite", error))?;
             report_room_list(&client, &diffs, "Declining the invite").await
+        })
+    }
+
+    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Marking the room read";
+        self.log_request("mark_room_read");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            client
+                .mark_read(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            report_room_list(&client, &diffs, OPERATION).await
+        })
+    }
+
+    fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Marking the room unread";
+        self.log_request("mark_room_unread");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            client
+                .mark_unread(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            report_room_list(&client, &diffs, OPERATION).await
+        })
+    }
+
+    fn set_room_tag(&self, room_id: String, tag: RoomTag) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Moving the room in the list";
+        self.log_request("set_room_tag");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            client
+                .set_room_tag(&room_id, tag)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            report_room_list(&client, &diffs, OPERATION).await
         })
     }
 

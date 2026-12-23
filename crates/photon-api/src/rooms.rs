@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crate::capabilities::{CanEditRoom, CanModerate};
 use crate::ids::{RoomId, UserId};
 use crate::observable::{Observable, ObservableList};
+use crate::room_menu::RoomTag;
 use crate::session::{BoxFuture, Session, SignedIn};
 
 /// How the user relates to a room.
@@ -77,6 +78,8 @@ pub struct RoomRow {
     pub kind: RoomKind,
     pub unread: UnreadBadge,
     pub mentions: u32,
+    /// Where the user keeps the room in the list. The list is already in that order.
+    pub tag: RoomTag,
     /// The room's picture's `mxc://` URI, if it has one.
     pub avatar: Option<Arc<str>>,
     /// The people in the room's call, each once, this account included. Empty when no call is
@@ -105,6 +108,7 @@ impl RoomRow {
             kind: RoomKind::Room,
             unread: UnreadBadge::None,
             mentions: 0,
+            tag: RoomTag::None,
             avatar: None,
             call: Arc::from([]),
             missed_call: false,

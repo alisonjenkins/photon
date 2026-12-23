@@ -87,7 +87,9 @@ use crate::panels;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::profile::ProfileMsg;
+use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
+use crate::room_menu::RoomMenuMsg;
 use crate::search::SearchMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
@@ -132,6 +134,7 @@ mod receipts;
 mod refresh;
 mod ringing;
 mod room_info;
+mod room_menu;
 mod search;
 mod shortcuts;
 mod side;
@@ -263,6 +266,8 @@ pub enum Message {
     RoomInfo(RoomInfoMsg),
     /// The room list stream opened, or could not.
     RoomListStarted(Result<(), RoomsFailure>),
+    /// Something on the menu of a room in the list.
+    RoomMenu(RoomMenuMsg),
     /// A room finished opening, or could not.
     RoomOpened(Result<RoomId, RoomsFailure>),
     /// Write the diagnostics file now.
@@ -299,6 +304,8 @@ pub enum Message {
     Suggestion(SuggestionKey),
     /// The room switcher card.
     Switcher(SwitcherMsg),
+    /// A key that can be the push-to-talk key went down or up.
+    TalkKey(TalkKeyMsg),
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
     Tick(Instant),
     /// Something in the timeline.
@@ -661,6 +668,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Restored(slot) => self.restored(&slot),
             Message::RoomInfo(message) => self.room_info(message),
             Message::RoomListStarted(result) => self.room_list_started(&result),
+            Message::RoomMenu(message) => self.room_menu(message),
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::SaveDiagnostics => self.save_diagnostics(),
             Message::Search(message) => self.search(message),
@@ -679,6 +687,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SubmitSso => self.submit_sso(),
             Message::Suggestion(key) => self.suggestion(key),
             Message::Switcher(message) => self.switcher(message),
+            Message::TalkKey(message) => self.talk_key(message),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
@@ -914,6 +923,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.call_area().close_bar_menu();
                 return self.pick_profile(profile);
             }
+            CallBarMsg::PushToTalk(on) => {
+                self.gui.call_area().close_bar_menu();
+                return self.set_push_to_talk(on);
+            }
             CallBarMsg::ToggleMicrophone
             | CallBarMsg::ToggleCamera
             | CallBarMsg::ToggleShare
@@ -959,7 +972,8 @@ impl<C: PhotonCore> Shell<C> {
             | CallBarMsg::Leave
             | CallBarMsg::CloseMenu
             | CallBarMsg::Menu(_)
-            | CallBarMsg::Profile(_) => {}
+            | CallBarMsg::Profile(_)
+            | CallBarMsg::PushToTalk(_) => {}
         }
         Task::none()
     }
@@ -1116,6 +1130,8 @@ impl<C: PhotonCore> Shell<C> {
             self.edit_setting(SettingsMsg::Toggle);
         } else if self.gui.emoji.is_open() {
             self.gui.emoji.close();
+        } else if self.gui.room_list.menu().is_some() {
+            return self.dismiss_room_menu();
         } else if self.gui.panels().drawer_open() {
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else if self.gui.timeline_area().delete_card().is_some() {
@@ -1781,6 +1797,12 @@ impl<C: PhotonCore> Shell<C> {
         })
     }
 
+    /// How large everything is drawn, on top of the display's own scale.
+    #[must_use]
+    pub fn scale_factor(&self) -> f32 {
+        self.core.appearance().snapshot().scale()
+    }
+
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         let mut lines = iced::widget::Column::<Element<'_, Message>>::new()
@@ -1845,6 +1867,7 @@ impl<C: PhotonCore> Shell<C> {
             self.calm_subscription(),
             iced::event::listen_with(receipts::window_focus),
             self.receipt_retry(),
+            self.talk_subscription(),
         ])
     }
 

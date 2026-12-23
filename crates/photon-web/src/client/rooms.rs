@@ -186,6 +186,26 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Marking the room read", move |port| port.mark_room_read(room_id))
+    }
+
+    fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Marking the room unread", move |port| {
+            port.mark_room_unread(room_id)
+        })
+    }
+
+    fn set_room_tag(
+        &self,
+        room_id: String,
+        tag: photon_client::RoomTag,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Moving the room in the list", move |port| {
+            port.set_room_tag(room_id, tag)
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Leaving the room", move |port| port.leave_room(room_id))
     }

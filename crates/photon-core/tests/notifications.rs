@@ -13,6 +13,7 @@ const RELEASES: &str = "!releases:example.org";
 fn joined(id: &str, notifications: u64, highlights: u64) -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
+        marks: photon_client::RoomMarks::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

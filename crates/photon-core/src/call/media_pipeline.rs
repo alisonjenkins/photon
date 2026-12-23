@@ -1809,6 +1809,7 @@ mod tests {
         let music = crate::voice::MicVoice {
             stages: VoiceStages::of(InputProfile::MusicAndTeaching).unwrap(),
             music_stereo: true,
+            talk_release: None,
         };
         control.set(music);
         assert_eq!(packet(&mut microphone), [b'A', 2, b'M'], "music is stereo");

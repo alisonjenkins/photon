@@ -66,6 +66,7 @@ fn fake() -> FakeClient {
         .with_room(
             RoomSummary {
                 powers: photon_client::RoomPowers::default(),
+                marks: photon_client::RoomMarks::default(),
                 call: Vec::new(),
                 avatar: None,
                 room_id: ROOM.to_owned(),
