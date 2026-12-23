@@ -16,6 +16,7 @@ use photon_api::timeline::TimelineApi;
 use photon_client::MessageStyle;
 use photon_client::RoomPowers;
 use photon_core::FakeCore;
+use photon_core::client_port::RoomsPort;
 use support::block_on;
 use support::fake_client;
 use support::fake_core;
