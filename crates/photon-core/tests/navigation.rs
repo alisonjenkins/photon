@@ -30,6 +30,7 @@ const SEED: NavSeed = NavSeed {
 fn summary(id: &str, name: &str, kind: RoomKind, notifying: u64, mentions: u64) -> RoomSummary {
     RoomSummary {
         powers: RoomPowers::default(),
+        marks: photon_client::RoomMarks::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

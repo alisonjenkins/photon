@@ -343,7 +343,10 @@ mod tests {
         assert_eq!(edited, Ok(()));
         assert_eq!(
             service.value::<NotificationPrefs>(),
-            Some(NotificationPrefs { desktop: false })
+            Some(NotificationPrefs {
+                desktop: false,
+                ..NotificationPrefs::default()
+            })
         );
         assert_eq!(service.value::<SoundPrefs>(), None);
     }
@@ -363,7 +366,10 @@ mod tests {
             Some(NotificationPrefs::default())
         );
 
-        let off = NotificationPrefs { desktop: false };
+        let off = NotificationPrefs {
+                desktop: false,
+                ..NotificationPrefs::default()
+            };
         assert!(matches!(service.set(&off), Ok(Applied::Changed)));
         assert!(matches!(service.set(&off), Ok(Applied::Unchanged)));
         assert_eq!(service.value::<NotificationPrefs>(), Some(off));
@@ -376,7 +382,10 @@ mod tests {
     #[test]
     fn setting_a_value_that_is_not_kept_changes_nothing() {
         let service = SettingsService::in_memory(wake);
-        let off = NotificationPrefs { desktop: false };
+        let off = NotificationPrefs {
+                desktop: false,
+                ..NotificationPrefs::default()
+            };
         assert!(matches!(service.set(&off), Ok(Applied::NotMine)));
         assert_eq!(service.value::<NotificationPrefs>(), None);
     }

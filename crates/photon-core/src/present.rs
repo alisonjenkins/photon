@@ -347,6 +347,7 @@ fn chip(reaction: &Reaction) -> ReactionChip {
         key: reaction.key.as_str().into(),
         label: format!("{} {}", reaction.key, reaction.count).into(),
         mine: reaction.mine,
+        who: crate::reactors::who_reacted(reaction).into(),
     }
 }
 

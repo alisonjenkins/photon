@@ -24,6 +24,7 @@ fn every_request_runs_in_its_own_span() {
     capture.install_global();
     let invited = RoomSummary {
         powers: photon_client::RoomPowers::default(),
+        marks: photon_client::RoomMarks::default(),
         call: Vec::new(),
         avatar: None,
         room_id: INVITE.to_owned(),

@@ -13,6 +13,7 @@ use crate::drafts::MentionSpan;
 use crate::formatted::FormattedBody;
 use crate::ids::{EventId, RoomId, UserId};
 use crate::links::LinkSpan;
+use crate::room_menu::RoomTag;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
 use crate::timeline::{Attachment, ReactionChip, RowKind, SendStatus, ThreadLink, TimelineRow, TrustIssue};
 
@@ -149,6 +150,8 @@ pub trait RoomRowParts {
     fn call(&mut self, people: &[CallPerson]);
     /// A call rang here and was not taken. Not called when none was missed.
     fn missed_call(&mut self);
+    /// The room is a favourite or low priority. Not called when it is neither.
+    fn tag(&mut self, tag: RoomTag);
     /// What the user may do to the room.
     fn capabilities(&mut self, moderate: Option<&CanModerate>, edit_room: Option<&CanEditRoom>);
 }
@@ -164,6 +167,7 @@ impl RoomRow {
             kind,
             unread,
             mentions,
+            tag,
             avatar,
             call,
             missed_call,
@@ -184,6 +188,9 @@ impl RoomRow {
         }
         if *missed_call {
             parts.missed_call();
+        }
+        if *tag != RoomTag::None {
+            parts.tag(*tag);
         }
         parts.capabilities(moderate.as_ref(), edit_room.as_ref());
     }
@@ -417,6 +424,7 @@ mod tests {
                 key: Arc::from("+"),
                 label: Arc::from("plus 1"),
                 mine: true,
+                who: Arc::from("You reacted with +"),
             }]),
             edited: true,
             edit: Some(CanEdit::granted()),
@@ -484,6 +492,9 @@ mod tests {
         fn missed_call(&mut self) {
             self.0.push("missed_call".to_owned());
         }
+        fn tag(&mut self, tag: RoomTag) {
+            self.0.push(format!("tag {tag:?}"));
+        }
         fn capabilities(
             &mut self,
             moderate: Option<&CanModerate>,
@@ -528,6 +539,7 @@ mod tests {
                 avatar: None,
             }]),
             missed_call: true,
+            tag: RoomTag::Favourite,
             moderate: Some(CanModerate::granted()),
             edit_room: Some(CanEditRoom::granted()),
             ..RoomRow::new(RoomId::new("!a:example.org"), "General")
@@ -541,6 +553,7 @@ mod tests {
                 "unread Count(3) 1",
                 "call 1",
                 "missed_call",
+                "tag Favourite",
                 "capabilities moderate=true edit_room=true",
             ]
         );
