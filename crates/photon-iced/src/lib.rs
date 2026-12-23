@@ -49,6 +49,7 @@ pub mod rail;
 pub mod ringing;
 pub mod room_info;
 pub mod room_list;
+pub mod room_menu;
 pub mod search;
 pub mod settings;
 pub mod share;

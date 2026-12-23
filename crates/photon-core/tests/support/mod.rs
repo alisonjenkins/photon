@@ -136,6 +136,7 @@ pub fn fresh_signed_in(core: &FakeCore) -> Session<SignedIn> {
 pub fn room_summary(id: &str) -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
+        marks: photon_client::RoomMarks::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

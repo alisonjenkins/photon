@@ -30,6 +30,7 @@ const PASSWORD: &str = "correct horse battery staple";
 fn summary(id: &str, name: &str, kind: RoomKind, unread: u64, highlights: u64) -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
+        marks: photon_client::RoomMarks::default(),
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

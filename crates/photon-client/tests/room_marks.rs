@@ -1,0 +1,245 @@
+#![recursion_limit = "256"]
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+#![cfg(not(target_arch = "wasm32"))]
+//! Favourite, low priority, and read or unread marks: what this account sends for each, and
+//! how the room list reads them back.
+
+mod homeserver;
+
+use matrix_sdk::ruma::events::tag::{TagInfo, TagName, Tags};
+use matrix_sdk::ruma::{event_id, room_id, user_id};
+use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk_test::JoinedRoomBuilder;
+use matrix_sdk_test::event_factory::EventFactory;
+use photon_client::{
+    PasswordCredentials, RoomMarkError, RoomMarks, RoomSummary, RoomTag, SignedIn, mark_room_read,
+    mark_room_unread, set_room_tag, sign_in_with_password,
+};
+use photon_platform::fake::FakeSecretStore;
+use serde_json::json;
+use wiremock::ResponseTemplate;
+use wiremock::matchers::{method, path_regex};
+
+const ROOM: &str = "!marks:example.org";
+
+struct Alice {
+    session: SignedIn,
+    server: MatrixMockServer,
+    _store: tempfile::TempDir,
+}
+
+/// Alice signed in, in [`ROOM`] as `room` builds it, on a homeserver that takes every mark.
+async fn alice(build: impl FnOnce(JoinedRoomBuilder) -> JoinedRoomBuilder) -> Alice {
+    let store = tempfile::tempdir().unwrap();
+    let server = homeserver::password_homeserver("syt_marks", "MARKSDEV").await;
+    let session = sign_in_with_password(
+        &PasswordCredentials {
+            homeserver: &server.uri(),
+            username: "alice",
+            password: "hunter2",
+        },
+        "Photon",
+        &FakeSecretStore::default(),
+        &store.path().join("store"),
+    )
+    .await
+    .expect("sign in");
+    for (verb, path) in [
+        ("PUT", r"/rooms/.*/tags/"),
+        ("DELETE", r"/rooms/.*/tags/"),
+        ("PUT", r"/rooms/.*/account_data/"),
+        ("POST", r"/rooms/.*/read_markers"),
+    ] {
+        wiremock::Mock::given(method(verb))
+            .and(path_regex(path))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+            .mount(server.server())
+            .await;
+    }
+    let room = build(JoinedRoomBuilder::new(room_id!("!marks:example.org")));
+    server.sync_room(&session.client, room).await;
+    Alice {
+        session,
+        server,
+        _store: store,
+    }
+}
+
+impl Alice {
+    /// What was asked about the room's marks since signing in: the method, the end of the path
+    /// and the body.
+    async fn asked(&self) -> Vec<(String, String, serde_json::Value)> {
+        self.server
+            .server()
+            .received_requests()
+            .await
+            .expect("requests are recorded")
+            .iter()
+            .filter(|request| {
+                ["/tags/", "/account_data/", "/read_markers"]
+                    .iter()
+                    .any(|part| request.url.path().contains(part))
+                    && request.url.path().contains("/rooms/")
+            })
+            .map(|request| {
+                let path = request.url.path();
+                (
+                    request.method.to_string(),
+                    path.rsplit('/').next().unwrap_or_default().to_owned(),
+                    serde_json::from_slice(&request.body).unwrap_or_default(),
+                )
+            })
+            .collect()
+    }
+
+    async fn marks(&self) -> RoomMarks {
+        let room = self
+            .session
+            .client
+            .get_room(room_id!("!marks:example.org"))
+            .expect("alice is in the room");
+        RoomSummary::from_room(&room).await.marks
+    }
+}
+
+fn tags(names: &[TagName]) -> Tags {
+    names
+        .iter()
+        .map(|name| (name.clone(), TagInfo::new()))
+        .collect()
+}
+
+fn steps(asked: &[(String, String, serde_json::Value)]) -> Vec<(&str, &str)> {
+    asked
+        .iter()
+        .map(|(verb, end, _)| (verb.as_str(), end.as_str()))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_favourite_made_low_priority_is_a_favourite_no_more() {
+    let f = EventFactory::new();
+    let alice = alice(|room| room.add_account_data(f.tag(tags(&[TagName::Favorite])))).await;
+    assert_eq!(alice.marks().await.tag, RoomTag::Favourite);
+
+    set_room_tag(&alice.session, ROOM, RoomTag::LowPriority)
+        .await
+        .expect("tagged");
+    assert_eq!(
+        steps(&alice.asked().await),
+        [("PUT", "m.lowpriority"), ("DELETE", "m.favourite")]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_tag_takes_away_each_tag_the_room_has() {
+    let f = EventFactory::new();
+    let both = tags(&[TagName::Favorite, TagName::LowPriority]);
+    let alice = alice(|room| room.add_account_data(f.tag(both))).await;
+    assert_eq!(alice.marks().await.tag, RoomTag::Favourite);
+
+    set_room_tag(&alice.session, ROOM, RoomTag::None)
+        .await
+        .expect("untagged");
+    assert_eq!(
+        steps(&alice.asked().await),
+        [("DELETE", "m.favourite"), ("DELETE", "m.lowpriority")]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_is_marked_unread() {
+    let alice = alice(|room| room).await;
+    assert!(!alice.marks().await.unread);
+    mark_room_unread(&alice.session, ROOM)
+        .await
+        .expect("marked");
+    let asked = alice.asked().await;
+    let [(verb, _, body)] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(verb, "PUT");
+    assert_eq!(body["unread"], true, "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reading_a_room_never_opened_moves_its_receipt_to_the_newest_message() {
+    let f = EventFactory::new()
+        .room(room_id!("!marks:example.org"))
+        .sender(user_id!("@bob:example.org"));
+    let alice = alice(|room| {
+        room.add_timeline_event(f.text_msg("one").event_id(event_id!("$1")))
+            .add_timeline_event(f.text_msg("two").event_id(event_id!("$2")))
+            .add_account_data(f.marked_unread(true))
+    })
+    .await;
+    assert!(alice.marks().await.unread);
+
+    mark_room_read(&alice.session, ROOM).await.expect("read");
+    let asked = alice.asked().await;
+    let markers = asked
+        .iter()
+        .find(|(_, end, _)| end == "read_markers")
+        .expect("a receipt went out");
+    assert_eq!(markers.2["m.read"], "$2", "{asked:?}");
+    assert_eq!(markers.2["m.fully_read"], "$2", "{asked:?}");
+    assert!(
+        asked
+            .iter()
+            .any(|(verb, _, body)| verb == "PUT" && body["unread"] == false),
+        "the unread mark stayed: {asked:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_marked_unread_after_it_was_read_loses_the_mark_when_read_again() {
+    let f = EventFactory::new().room(room_id!("!marks:example.org"));
+    let me = user_id!("@alice:example.org");
+    let alice = alice(|room| {
+        room.add_timeline_event(
+            f.text_msg("one")
+                .sender(user_id!("@bob:example.org"))
+                .event_id(event_id!("$1")),
+        )
+        .add_receipt(
+            f.read_receipts()
+                .add(
+                    event_id!("$1"),
+                    me,
+                    matrix_sdk::ruma::events::receipt::ReceiptType::Read,
+                    matrix_sdk::ruma::events::receipt::ReceiptThread::Unthreaded,
+                )
+                .into_event(),
+        )
+        .add_account_data(f.fully_read(event_id!("$1")))
+        .add_account_data(f.marked_unread(true))
+    })
+    .await;
+
+    mark_room_read(&alice.session, ROOM).await.expect("read");
+    let asked = alice.asked().await;
+    assert!(
+        asked
+            .iter()
+            .any(|(verb, _, body)| verb == "PUT" && body["unread"] == false),
+        "the unread mark stayed: {asked:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_the_account_does_not_know_is_refused_before_anything_is_sent() {
+    let alice = alice(|room| room).await;
+    for room in ["!nowhere:example.org", "not a room"] {
+        for result in [
+            set_room_tag(&alice.session, room, RoomTag::Favourite).await,
+            mark_room_read(&alice.session, room).await,
+            mark_room_unread(&alice.session, room).await,
+        ] {
+            assert!(
+                matches!(&result, Err(RoomMarkError::UnknownRoom { room_id }) if room_id == room),
+                "{result:?}"
+            );
+        }
+    }
+    assert!(alice.asked().await.is_empty());
+}

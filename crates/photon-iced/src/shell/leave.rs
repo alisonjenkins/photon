@@ -33,6 +33,8 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         tracing::info!(%room, "asking before leaving the room");
+        // It may have been asked for there.
+        self.core.close_room_menu();
         self.core
             .ask_leave(session, room)
             .map_or_else(Task::none, |check| {

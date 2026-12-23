@@ -50,6 +50,7 @@ pub mod recent_emoji;
 pub mod replies;
 mod room_info;
 pub mod room_label;
+mod room_menu;
 pub mod room_panel;
 mod room_search;
 pub mod room_step;
@@ -138,6 +139,7 @@ pub struct Core<P> {
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
     room_info: Arc<room_info::RoomInfoShared>,
+    room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
@@ -226,6 +228,7 @@ impl<P> Core<P> {
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
             room_info: Arc::new(room_info::RoomInfoShared::new()),
+            room_menu: Arc::new(room_menu::RoomMenuShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
             events,

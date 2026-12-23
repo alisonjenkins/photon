@@ -12,6 +12,7 @@ use photon_client::Invited;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
+use photon_client::RoomTag;
 
 use super::*;
 
@@ -233,6 +234,41 @@ pub trait RoomsPort {
         })
     }
 
+    /// Mark `room_id` read to its end, whether or not it is open. Its counts and mark clear
+    /// through [`Self::poll_room_list`].
+    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Marking a room read",
+            })
+        })
+    }
+
+    /// Mark `room_id` unread, whatever has been read in it.
+    fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Marking a room unread",
+            })
+        })
+    }
+
+    /// Give `room_id` the tag `tag`, in place of the one it has.
+    fn set_room_tag(
+        &self,
+        room_id: String,
+        tag: RoomTag,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, tag));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Moving a room in the list",
+            })
+        })
+    }
+
     /// Leave the joined room `room_id`. It leaves the list through [`Self::poll_room_list`].
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         drop(room_id);
@@ -343,6 +379,22 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn decline_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).decline_invite(room_id)
+    }
+
+    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_room_read(room_id)
+    }
+
+    fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_room_unread(room_id)
+    }
+
+    fn set_room_tag(
+        &self,
+        room_id: String,
+        tag: RoomTag,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_room_tag(room_id, tag)
     }
 
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

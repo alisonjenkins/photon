@@ -88,6 +88,8 @@ pub enum Operation {
     Presence,
     RoomName,
     LeaveRoom,
+    TagRoom,
+    MarkUnread,
     FindPeople,
     EventContext,
     PaginateForward,
@@ -1091,8 +1093,48 @@ impl FakeClient {
                 room_id: room_id.to_owned(),
             })?;
         room.unread = UnreadCounts::default();
+        room.marks.unread = false;
         let sent = state.receipts.entry(room_id.to_owned()).or_default();
         *sent = sent.saturating_add(1);
+        Ok(())
+    }
+
+    /// Mark `room_id` unread, whatever has been read in it.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn mark_unread(&self, room_id: &str) -> Result<(), FakeError> {
+        self.mark(Operation::MarkUnread, room_id, |marks| marks.unread = true)
+    }
+
+    /// Give `room_id` the tag `tag`, in place of the one it has.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_room_tag(&self, room_id: &str, tag: crate::RoomTag) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| marks.tag = tag)
+    }
+
+    fn mark(
+        &self,
+        operation: Operation,
+        room_id: &str,
+        change: impl FnOnce(&mut crate::RoomMarks),
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, operation)?;
+        Self::signed_in(&state, operation)?;
+        let room = state
+            .rooms
+            .iter_mut()
+            .find(|room| room.room_id == room_id)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            })?;
+        change(&mut room.marks);
+        drop(state);
         Ok(())
     }
 
@@ -1417,6 +1459,7 @@ impl FakeClient {
         let name = room.name.trim();
         let summary = RoomSummary {
             powers: crate::RoomPowers::default(),
+            marks: crate::RoomMarks::default(),
             call: Vec::new(),
             avatar: None,
             display_name: if name.is_empty() {
@@ -1523,6 +1566,7 @@ impl FakeClient {
         found.joined = true;
         let summary = RoomSummary {
             powers: crate::RoomPowers::default(),
+            marks: crate::RoomMarks::default(),
             call: Vec::new(),
             avatar: None,
             room_id: found.room_id.clone(),
@@ -1609,6 +1653,7 @@ impl FakeClient {
         let room_id = format!("!dm-{}:fake.invalid", state.next_local);
         state.rooms.push(RoomSummary {
             powers: crate::RoomPowers::default(),
+            marks: crate::RoomMarks::default(),
             call: Vec::new(),
             avatar: None,
             room_id: room_id.clone(),
