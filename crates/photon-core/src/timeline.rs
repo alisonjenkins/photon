@@ -32,8 +32,8 @@ pub use jump::Jumping;
 pub use jump::has_event;
 
 use crate::client_port::{
-    ClientPortError, MessagesPort, OutgoingText, ReceiptsPort, ThreadsPort, TimelineUpdate,
-    TypingPort, TypingUpdate,
+    ClientPortError, MessagesPort, OutgoingFile, OutgoingText, ReceiptsPort, ThreadsPort,
+    TimelineUpdate, TypingPort, TypingUpdate,
 };
 use crate::present::HiddenNotices;
 use crate::settings::sections::time::TimePrefs;
@@ -785,8 +785,11 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         let sent = self.port.send_file(
             showing.room.clone(),
             file.thread_root.map(|id| id.to_string()),
-            file.filename,
-            file.bytes,
+            OutgoingFile {
+                filename: file.filename,
+                bytes: file.bytes,
+                caption: file.caption.filter(|caption| !caption.trim().is_empty()),
+            },
         );
         Box::pin(
             async move {

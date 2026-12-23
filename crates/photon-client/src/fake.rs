@@ -9,7 +9,7 @@
     reason = "each method holds the one state lock for its whole body, on purpose"
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -23,7 +23,7 @@ mod search;
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
-    AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
+    AuthKind, BackupStatus, ChangedIdentity, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
     Membership, Moderation, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, QuotedEvent,
     Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit, RoomEditPowers, RoomEntry,
@@ -51,6 +51,7 @@ fn page_of(rooms: &[&ListedRoom], since: Option<String>) -> RoomPage {
 /// An operation of [`FakeClient`] that can be scripted to fail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operation {
+    AcceptIdentity,
     SignInPassword,
     SignInOauth,
     Restore,
@@ -60,6 +61,7 @@ pub enum Operation {
     PaginateBack,
     SendMessage,
     SendFile,
+    Source,
     RetrySend,
     DeleteUnsent,
     Forward,
@@ -207,6 +209,10 @@ struct State {
     media: HashMap<String, Vec<u8>>,
     /// The last typing notice this account sent in each room.
     typing_sent: HashMap<String, bool>,
+    /// Who has a new identity in each room.
+    changed_identities: HashMap<String, Vec<ChangedIdentity>>,
+    /// Rooms whose list in `changed_identities` was not read yet.
+    unread_identities: HashSet<String>,
     /// Who else is typing in each room, not yet read.
     others_typing: HashMap<String, Vec<String>>,
     members: HashMap<String, Vec<RoomMember>>,
@@ -328,6 +334,8 @@ impl FakeClient {
                 dms: HashMap::new(),
                 media: HashMap::new(),
                 typing_sent: HashMap::new(),
+                changed_identities: HashMap::new(),
+                unread_identities: HashSet::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
                 banned: HashMap::new(),
@@ -1667,6 +1675,23 @@ impl FakeClient {
         self.append_own(to, Operation::Forward, content, None, None)
     }
 
+    /// A stand-in for the source of the message `event_id` of `room_id`: only its id.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn message_source(
+        &self,
+        _room_id: &str,
+        event_id: &str,
+    ) -> Result<crate::MessageSource, FakeError> {
+        Self::check(&mut self.state(), Operation::Source)?;
+        Ok(crate::MessageSource {
+            original: format!("{{\n  \"event_id\": \"{event_id}\"\n}}"),
+            edit: None,
+        })
+    }
+
     /// Drop the unsent message queued as `transaction_id`.
     ///
     /// # Errors
@@ -1727,8 +1752,9 @@ impl FakeClient {
         room_id: &str,
         filename: &str,
         bytes: &[u8],
+        caption: Option<&str>,
     ) -> Result<(), FakeError> {
-        let content = Self::file_content(filename, bytes);
+        let content = Self::file_content(filename, bytes, caption);
         self.append_own(room_id, Operation::SendFile, content, None, None)
     }
 
@@ -1744,27 +1770,30 @@ impl FakeClient {
         root: &str,
         filename: &str,
         bytes: &[u8],
+        caption: Option<&str>,
     ) -> Result<(), FakeError> {
-        let content = Self::file_content(filename, bytes);
+        let content = Self::file_content(filename, bytes, caption);
         self.append_own(room_id, Operation::SendFile, content, Some(root), None)
     }
 
     /// What a sent file shows as: a picture when the name says it is one, a file card
     /// otherwise. Its media is a made-up `mxc://` URI.
-    fn file_content(filename: &str, bytes: &[u8]) -> ItemContent {
+    fn file_content(filename: &str, bytes: &[u8], caption: Option<&str>) -> ItemContent {
         let media = Media::plain(&format!("mxc://fake.local/sent-{filename}"));
         if crate::is_image(filename) {
             ItemContent::Image {
-                body: filename.to_owned(),
+                body: caption.unwrap_or(filename).to_owned(),
                 media,
                 width: None,
                 height: None,
+                moves: filename.to_lowercase().ends_with(".gif"),
             }
         } else {
             ItemContent::File {
                 name: filename.to_owned(),
                 size: u64::try_from(bytes.len()).ok(),
                 media,
+                caption: caption.map(ToOwned::to_owned),
             }
         }
     }
@@ -1880,6 +1909,7 @@ impl FakeClient {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
             call: Vec::new(),
+            call_intent: crate::CallIntent::Unspecified,
             avatar: None,
             display_name: if name.is_empty() {
                 room_id.clone()
@@ -1987,6 +2017,7 @@ impl FakeClient {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
             call: Vec::new(),
+            call_intent: crate::CallIntent::Unspecified,
             avatar: None,
             room_id: found.room_id.clone(),
             display_name: found.name.clone().unwrap_or_else(|| address.to_owned()),
@@ -2074,6 +2105,7 @@ impl FakeClient {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
             call: Vec::new(),
+            call_intent: crate::CallIntent::Unspecified,
             avatar: None,
             room_id: room_id.clone(),
             display_name: target.clone(),
@@ -2245,6 +2277,45 @@ impl FakeClient {
     #[must_use]
     pub fn take_others_typing(&self, room_id: &str) -> Option<Vec<String>> {
         self.state().others_typing.remove(room_id)
+    }
+
+    /// Test helper: these people in `room_id` have a new identity. Read them with
+    /// [`Self::take_changed_identities`].
+    pub fn set_changed_identities(&self, room_id: &str, people: Vec<ChangedIdentity>) {
+        let mut state = self.state();
+        state.changed_identities.insert(room_id.to_owned(), people);
+        state.unread_identities.insert(room_id.to_owned());
+    }
+
+    /// Whose identity changed in `room_id`, if that is new since the last call.
+    #[must_use]
+    pub fn take_changed_identities(&self, room_id: &str) -> Option<Vec<ChangedIdentity>> {
+        let mut state = self.state();
+        state
+            .unread_identities
+            .remove(room_id)
+            .then(|| state.changed_identities.get(room_id).cloned())
+            .flatten()
+    }
+
+    /// Accept the new identity of `user_id`.
+    ///
+    /// # Errors
+    /// The scripted failure, or [`FakeError::SignedOut`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn accept_identity(&self, user_id: &str) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::AcceptIdentity)?;
+        Self::signed_in(&state, Operation::AcceptIdentity)?;
+        let state = &mut *state;
+        for (room, people) in &mut state.changed_identities {
+            let before = people.len();
+            people.retain(|person| person.user_id != user_id);
+            if people.len() != before {
+                state.unread_identities.insert(room.clone());
+            }
+        }
+        Ok(())
     }
 
     /// Test helper: the encryption status changes to `status` on its own, as the SDK reports

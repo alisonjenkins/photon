@@ -154,6 +154,9 @@ fn assemble(
         .wire(Arc::new(calls), Arc::new(move |task| spawner.spawn(task)));
     core.device_checks()
         .use_devices(photon_native::device_check::devices(core.calls()));
+    if let Some(login) = photon_native::start_at_login::Autostart::new() {
+        core.use_start_at_login(Arc::new(login));
+    }
     // Who is in the open room's call, for its join button.
     core.calls().watch_presence(Arc::new(presence));
     let settled_core = Arc::clone(&core);

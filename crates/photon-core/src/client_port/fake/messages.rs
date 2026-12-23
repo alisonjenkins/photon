@@ -5,8 +5,11 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::MessageSource;
+
 use super::*;
 use crate::client_port::MessagesPort;
+use crate::client_port::OutgoingFile;
 
 impl MessagesPort for FakePort {
     fn poll_timeline(&self) -> Option<TimelineUpdate> {
@@ -66,6 +69,21 @@ impl MessagesPort for FakePort {
         })
     }
 
+    fn message_source(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<MessageSource, ClientPortError>> {
+        self.log_request("message_source");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .message_source(&room_id, &event_id)
+                .await
+                .map_err(|error| map_error("Reading a message's source", error))
+        })
+    }
+
     fn toggle_reaction(
         &self,
         room_id: String,
@@ -116,17 +134,22 @@ impl MessagesPort for FakePort {
         &self,
         room_id: String,
         thread_root: Option<String>,
-        filename: String,
-        bytes: Vec<u8>,
+        file: OutgoingFile,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         const OPERATION: &str = "Sending a file";
+        let OutgoingFile {
+            filename,
+            bytes,
+            caption,
+        } = file;
         let client = self.client.clone();
         let timeline = Arc::clone(&self.timeline);
         let port = self.clone();
         Box::pin(async move {
+            let caption = caption.as_deref();
             if let Some(root) = thread_root {
                 client
-                    .send_thread_file(&room_id, &root, &filename, &bytes)
+                    .send_thread_file(&room_id, &root, &filename, &bytes, caption)
                     .await
                     .map_err(|error| map_error(OPERATION, error))?;
                 let replies = client
@@ -142,7 +165,7 @@ impl MessagesPort for FakePort {
                 return Ok(());
             }
             client
-                .send_file(&room_id, &filename, &bytes)
+                .send_file(&room_id, &filename, &bytes, caption)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             let items = client

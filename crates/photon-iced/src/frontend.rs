@@ -67,6 +67,7 @@ use crate::ringing::RingingArea;
 use crate::room_info::RoomInfoArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
+use crate::send_files::SendFilesArea;
 use crate::sessions::SessionsArea;
 use crate::settings::SettingsArea;
 use crate::share::ShareArea;
@@ -75,6 +76,7 @@ use crate::shortcuts::ShortcutsArea;
 use crate::side::Side;
 use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
+use crate::source::SourceArea;
 use crate::switcher::SwitcherArea;
 use crate::tile_chrome::Faces;
 use crate::thread_list::ThreadListArea;
@@ -127,10 +129,12 @@ pub struct IcedFrontend {
     /// The user's own share and its prompt; other people's shares come from the call.
     pub(crate) screen_share: ShareArea,
     pub(crate) search: SearchArea,
+    pub(crate) send_files: SendFilesArea,
     pub(crate) sessions: SessionsArea,
     pub(crate) settings: SettingsArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
+    pub(crate) source: SourceArea,
     pub(crate) switcher: SwitcherArea,
     pub(crate) thread_list: ThreadListArea,
     pub(crate) timeline: TimelineArea,
@@ -174,10 +178,12 @@ impl IcedFrontend {
             say: S::text,
             screen_share: ShareArea::default(),
             search: SearchArea::default(),
+            send_files: SendFilesArea::default(),
             sessions: SessionsArea::default(),
             settings: SettingsArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
+            source: SourceArea::default(),
             switcher: SwitcherArea::default(),
             thread_list: ThreadListArea::default(),
             timeline: TimelineArea::default(),
@@ -281,7 +287,14 @@ impl IcedFrontend {
                         .map(|list| list.map(Message::Mention).boxed()),
                 )
                 .boxed(),
-            composer: self.composer_unless_invited(),
+            composer: column![
+                crate::identity::line(
+                    self.encryption.changed_identities(),
+                    self.open_room.as_ref(),
+                ),
+                self.composer_unless_invited(),
+            ]
+            .boxed(),
             side: self.side_page().map(|page| Side {
                 page,
                 covers: !self.panels.side_fits(&placed),
@@ -351,10 +364,16 @@ impl IcedFrontend {
         if let Some(picker) = self.devices.view(self.call.vm()) {
             return Some(picker);
         }
+        if let Some(card) = self.send_files.card() {
+            return Some(card);
+        }
         if let Some(card) = self.leave.card() {
             return Some(card);
         }
         if let Some(card) = self.forward.card(&self.pictures) {
+            return Some(card);
+        }
+        if let Some(card) = self.source.card() {
             return Some(card);
         }
         if let Some(card) = self.join.card(&self.pictures) {
@@ -377,7 +396,7 @@ impl IcedFrontend {
             return Some(card);
         }
         self.profile
-            .view()
+            .view(&self.pictures)
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.emoji.card())
@@ -413,6 +432,7 @@ impl IcedFrontend {
         wanted.extend(self.forward.wanted_pictures());
         wanted.extend(self.join.wanted_picture());
         wanted.extend(self.explore.wanted_pictures());
+        wanted.extend(self.profile.wanted_picture());
         wanted.extend(self.room_info.wanted_pictures());
         wanted.extend(
             self.call_avatars()
@@ -482,7 +502,7 @@ impl IcedFrontend {
     /// The composer, except while the open room is an invitation, which has nothing to write.
     /// The room the call bar is for: the open room, unless it is still an invite, whose call
     /// cannot be joined before the room is.
-    fn call_room(&self) -> Option<&photon_api::rooms::RoomRow> {
+    pub(crate) fn call_room(&self) -> Option<&photon_api::rooms::RoomRow> {
         if crate::invite::card(self.room_list.rows(), self.room_list.state()).is_some() {
             return None;
         }
@@ -814,6 +834,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::VerifySession => control("sessions.verify"),
         UserAction::StartVerification => control("encryption.start_verification"),
         UserAction::AnswerVerification => control("encryption.verification_step"),
+        // On the line over the composer that says whose identity changed.
+        UserAction::AcceptIdentity => control("identity.accept"),
         UserAction::SetUpRecovery => control("encryption.set_up"),
         UserAction::RestoreRecovery => control("encryption.restore"),
         UserAction::OpenProfile => control("timeline.sender"),
@@ -827,6 +849,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        // View source in the message's action menu.
+        UserAction::ViewSource => control("timeline.view_source"),
         // Edit or Change picture on the room panel.
         UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetRoomNotify => control("room_info.notify"),

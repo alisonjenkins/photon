@@ -35,6 +35,7 @@ mod sessions;
 mod settings;
 mod share;
 mod sounds;
+mod source;
 mod strings;
 mod thread_list;
 mod voice;
