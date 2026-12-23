@@ -11,6 +11,7 @@ use matrix_sdk::Room;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
+use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::member::Change;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
@@ -148,6 +149,11 @@ pub enum ItemContent {
         /// The size the sender gave, in pixels, if any.
         width: Option<u32>,
         height: Option<u32>,
+    },
+    /// A sticker: a small picture that is the whole message. `body` says what it shows.
+    Sticker {
+        body: String,
+        media: Media,
     },
     /// A file, video or voice message, shown as a card with its name and size.
     File {
@@ -623,6 +629,14 @@ fn map_message(msgtype: &MessageType) -> ItemContent {
     }
 }
 
+/// The thumbnail is left out: a sticker is small, and its thumbnail may lack its transparency.
+fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
+    ItemContent::Sticker {
+        body: sticker.body.clone(),
+        media: Media::new(sticker.source.clone().into(), None),
+    }
+}
+
 /// Map an item's content. `trust` is `Some` when the SDK holds encryption info for the event,
 /// i.e. the event was decrypted.
 #[must_use]
@@ -646,7 +660,7 @@ pub fn map_content(
                     Decryption::UnableToDecrypt { reason },
                 )
             }
-            MsgLikeKind::Sticker(_) => (unsupported("m.sticker"), decryption),
+            MsgLikeKind::Sticker(sticker) => (map_sticker(sticker.content()), decryption),
             MsgLikeKind::Poll(_) => (unsupported("m.poll.start"), decryption),
             MsgLikeKind::Redacted => (unsupported("redacted"), decryption),
             MsgLikeKind::Other(other) => {
