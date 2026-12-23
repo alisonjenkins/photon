@@ -115,13 +115,13 @@ fn the_open_room_stays_under_unread_once_read_until_another_opens() {
     let (core, session) = started(&client);
     core.filter_rooms(RoomFilter::Unread);
     block_on(core.open_room(&session, RoomId::new(UNREAD))).expect("it opens");
-    block_on(client.mark_read(UNREAD)).expect("it is read");
+    block_on(client.mark_read(UNREAD, false)).expect("it is read");
     block_on(core.start_room_list(&session)).expect("the list opens");
     core.poll_room_list(&session);
     assert!(listed(&core).contains(&UNREAD.to_owned()), "it left at once");
 
     block_on(core.open_room(&session, RoomId::new(PLAIN))).expect("it opens");
-    block_on(client.mark_read(CLUB_ROOM)).expect("it is read");
+    block_on(client.mark_read(CLUB_ROOM, false)).expect("it is read");
     block_on(core.start_room_list(&session)).expect("the list opens");
     core.poll_room_list(&session);
     assert_eq!(listed(&core), [INVITE]);
