@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use zeroize::Zeroizing;
 
+use crate::DeviceId;
 use crate::Observable;
 use crate::{RoomId, UserId};
 use crate::rooms::{RoomKind, RoomRow};
@@ -149,6 +150,8 @@ pub enum VerificationCommand {
 pub enum VerifyWith {
     /// This account's other sessions.
     OwnSessions,
+    /// One of this account's other sessions.
+    OneSession(DeviceId),
     /// The other person in this direct message.
     DirectMessage { room_id: String },
     /// This person, in the direct message with them, which is made if there is none.

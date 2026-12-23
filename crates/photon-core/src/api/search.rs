@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use photon_api::Observable;
+use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::rooms::RoomRow;
 use photon_api::search::SearchApi;
@@ -13,6 +14,7 @@ use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
 use photon_api::settings::Page;
+use photon_client::RoomMember;
 use tracing::Instrument;
 
 use crate::Core;
@@ -25,7 +27,14 @@ use crate::runtime;
 use crate::search::SearchShared;
 use crate::settings::sections::search as search_page;
 
+/// A room, and who is in it once that is read.
+type ReadMembers = (
+    RoomId,
+    BoxFuture<Result<Vec<RoomMember>, ClientPortError>>,
+);
+
 /// What a search needs once its future runs.
+#[derive(Clone)]
 struct Searching<P> {
     port: P,
     search: Arc<SearchShared>,
@@ -36,6 +45,19 @@ struct Searching<P> {
 impl<P: SearchPort> Searching<P> {
     fn rows(&self) -> Arc<[RoomRow]> {
         self.rooms.list().snapshot()
+    }
+
+    /// Let the search name the members of a room, once they are read.
+    async fn name(self, members: Option<ReadMembers>) -> Self {
+        if let Some((room, read)) = members {
+            match read.await {
+                Ok(members) => self.search.members(&room, members, &self.rows()),
+                Err(error) => {
+                    tracing::debug!(%error, "members not read; people can be named by id");
+                }
+            }
+        }
+        self
     }
 
     /// Search for what the user typed or chose, unless they went on since.
@@ -57,34 +79,36 @@ impl<P: SearchPort + RoomsPort + Clone + Send + 'static> SearchApi for Core<P> {
 
     #[tracing::instrument(name = "search.open", skip_all)]
     fn open_search(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>> {
-        let rows = self.rooms.list().snapshot();
-        let open = self.timeline.vm().snapshot().room.clone();
-        let room = rows.iter().find(|row| Some(&row.id) == open.as_ref());
         let was_open = self.search.vm().snapshot().is_some();
-        self.search.open(room, &rows);
+        let members = self.open_on_room();
         let again = if was_open { self.search.again() } else { None };
-        let members = room.map(|room| {
-            let id = room.id.clone();
-            (id, self.port.room_members(room.id.to_string()))
-        });
         let searching = self.searching(session);
         Some(Box::pin(
             async move {
-                if let Some((room, read)) = members {
-                    match read.await {
-                        Ok(members) => {
-                            let rows = searching.rows();
-                            searching.search.members(&room, members, &rows);
-                        }
-                        Err(error) => tracing::debug!(%error, "members not read; people can be named by id"),
-                    }
-                }
+                // The text can name people, so who is in the room comes first.
+                let searching = searching.name(members).await;
                 if let Some(generation) = again {
                     searching.run(generation).await;
                 }
             }
             .instrument(tracing::info_span!("search.opened")),
         ))
+    }
+
+    #[tracing::instrument(name = "search.open_mentions", skip_all)]
+    fn open_mentions(&self, session: &Session<SignedIn>) -> BoxFuture<()> {
+        let members = self.open_on_room();
+        let asked = self.search.mentions(&self.rooms.list().snapshot());
+        let searching = self.searching(session);
+        Box::pin(
+            async move {
+                if let Some(generation) = asked {
+                    searching.clone().run(generation).await;
+                }
+                searching.name(members).await;
+            }
+            .instrument(tracing::info_span!("search.mentions")),
+        )
     }
 
     fn type_search(&self, session: &Session<SignedIn>, text: &str) -> Option<BoxFuture<()>> {
@@ -169,6 +193,20 @@ impl<P: SearchPort + RoomsPort + Clone + Send + 'static> SearchApi for Core<P> {
             }
             .instrument(tracing::info_span!("search.clear_index")),
         )
+    }
+}
+
+impl<P: RoomsPort> Core<P> {
+    /// Open the search on the open room, or move it there, and start reading who is in it.
+    fn open_on_room(&self) -> Option<ReadMembers> {
+        let rows = self.rooms.list().snapshot();
+        let open = self.timeline.vm().snapshot().room.clone();
+        let room = rows.iter().find(|row| Some(&row.id) == open.as_ref());
+        self.search.open(room, &rows);
+        room.map(|room| {
+            let id = room.id.clone();
+            (id, self.port.room_members(room.id.to_string()))
+        })
     }
 }
 

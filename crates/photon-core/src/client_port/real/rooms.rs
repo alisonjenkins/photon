@@ -63,6 +63,14 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
+        self.inner
+            .live()
+            .as_ref()?
+            .notified
+            .message(room_id, mention)
+    }
+
     fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>> {
         self.inner
             .live()

@@ -91,6 +91,17 @@ impl MessagesPort for WebClientPort {
         })
     }
 
+    fn forward_message(
+        &self,
+        room_id: String,
+        event_id: String,
+        to: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Forwarding a message", move |port| {
+            port.forward_message(room_id, event_id, to)
+        })
+    }
+
     fn delete_message(
         &self,
         room_id: String,
