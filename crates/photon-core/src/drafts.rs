@@ -14,7 +14,7 @@ use photon_api::DraftId;
 use photon_api::RoomId;
 use photon_api::drafts::{DraftAttachment, DraftEdit, DraftError, DraftVm, MentionSpan};
 use photon_api::kept_drafts::DraftedRooms;
-use photon_api::timeline::{FileToSend, OutgoingMessage};
+use photon_api::timeline::{FileToSend, MessageStyle, OutgoingMessage};
 
 /// Every draft the core holds.
 #[derive(Default)]
@@ -57,6 +57,7 @@ pub fn outgoing(id: &DraftId, text: &str, mentions: Vec<MentionSpan>) -> Option<
         thread_root: thread_root(id),
         in_reply_to: None,
         mentions,
+        style: MessageStyle::default(),
     })
 }
 
@@ -315,6 +316,7 @@ mod tests {
                 thread_root: None,
                 in_reply_to: None,
                 mentions: vec![span(3, 6)],
+                style: MessageStyle::Markdown,
             }),
             "trimmed, and a span in the blank space is dropped"
         );

@@ -65,6 +65,7 @@ pub trait ThreadsPort: MessagesPort {
             thread_root,
             in_reply_to,
             mentions: _,
+            style: _,
         } = message;
         match (thread_root, in_reply_to) {
             (Some(root), _) => self.send_thread_text(room_id, root, body),

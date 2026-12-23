@@ -19,6 +19,7 @@ mod account_notify;
 mod attachment;
 pub mod auth;
 mod call_alerts;
+mod call_reactions;
 mod call_members;
 mod create_room;
 mod devices;
@@ -31,6 +32,7 @@ pub mod fake;
 mod forward;
 mod http;
 mod identity_changes;
+mod ignore;
 mod invite_user;
 mod invites;
 mod key_backfill;
@@ -46,6 +48,7 @@ mod moderation;
 mod notified;
 mod people;
 mod permalink;
+mod polls;
 mod pins;
 mod presence;
 mod profile;
@@ -78,6 +81,10 @@ pub use auth::{
     CarriedOver, OAuthSignInRequest, PasswordCredentials, carry_over_room_keys,
     retire_ended_session, sign_in_with_oauth, sign_in_with_password, sign_out,
 };
+pub use call_reactions::{
+    CallReaction, CallReactionError, CallReactionWatch, RaisedHand, lower_hand, raise_hand, raised_hands,
+    react_in_call,
+};
 pub use call_alerts::{
     AnnounceCallError, CallAlert, CallAlerts, CallNotification, DeclineCallError, announce_call,
     decline_call,
@@ -101,6 +108,7 @@ pub use http::{CallAccount, CallAccountError, ClientHttp};
 pub use identity_changes::{
     AcceptIdentityError, ChangedIdentity, IdentityWatch, accept_identity,
 };
+pub use ignore::{IgnoreError, ignored_people, set_ignored};
 pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
 pub use leave::{LeaveError, leave_room};
@@ -109,7 +117,7 @@ pub use forward::forwarded_content;
 pub use kept_drafts::{KeptDraftsError, keep_drafts, kept_drafts};
 pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
-    MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,
+    MembersError, Mention, MentionTarget, MessageStyle, RoomMember, mention_content, room_members,
 };
 pub use moderation::{
     MemberPowers, Moderation, ModerationError, Standing, banned_members, member_powers, moderate,
@@ -117,6 +125,11 @@ pub use moderation::{
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
+pub use polls::NewPoll;
+pub use polls::Poll;
+pub use polls::PollAnswer;
+pub use polls::map_poll;
+pub use polls::poll_content;
 pub use pins::{PinnedMessage, PinnedWords, Pins, PinsError, pins, set_pinned};
 pub use presence::{
     BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,

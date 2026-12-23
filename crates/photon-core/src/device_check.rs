@@ -71,10 +71,11 @@ impl CallStart {
 /// What the device task is asked, in order.
 enum Ask {
     /// Look the devices up, and open these two; a picked one that is away gives way to the
-    /// system default. The camera is only looked up while `camera_on` is false.
+    /// system default. One that is not to be on is only looked up.
     Open {
         microphone: Option<String>,
         camera: Option<String>,
+        microphone_on: bool,
         camera_on: bool,
     },
     /// Close the microphone, and open this one if one is given.
@@ -172,7 +173,15 @@ impl DeviceCheck {
             return false;
         }
         let start = self.page.kept_devices();
-        let camera_on = kind == CallKind::Video;
+        let microphone_on = start.microphone_on;
+        let camera_on = kind == CallKind::Video && start.camera_on;
+        let state = |on| {
+            if on {
+                CheckedDevice::Starting
+            } else {
+                CheckedDevice::Off
+            }
+        };
         let publishing = self
             .publishing
             .lock()
@@ -182,15 +191,11 @@ impl DeviceCheck {
             kind,
             microphones: Arc::default(),
             microphone: start.microphone.as_deref().map(Into::into),
-            microphone_state: CheckedDevice::Starting,
+            microphone_state: state(microphone_on),
             level: 0,
             cameras: Arc::default(),
             camera: start.camera.as_deref().map(Into::into),
-            camera_state: if camera_on {
-                CheckedDevice::Starting
-            } else {
-                CheckedDevice::Off
-            },
+            camera_state: state(camera_on),
         }));
         drop(publishing);
         tracing::info!(%room, "device check opened");
@@ -199,6 +204,7 @@ impl DeviceCheck {
             Ask::Open {
                 microphone: start.microphone,
                 camera: start.camera,
+                microphone_on,
                 camera_on,
             },
         );
@@ -261,10 +267,11 @@ impl DeviceCheck {
         room: &RoomId,
         kind: CallKind,
     ) -> (CallStart, BoxFuture<'static, ()>) {
+        let kept = self.page.kept_devices();
         let kept = CallStart {
-            camera_on: kind == CallKind::Video,
+            camera_on: kind == CallKind::Video && kept.camera_on,
             kind,
-            ..self.page.kept_devices()
+            ..kept
         };
         let start = match self.vm.snapshot().as_ref() {
             Some(open) if open.room == *room => CallStart {
@@ -282,10 +289,13 @@ impl DeviceCheck {
         (start, self.close())
     }
 
-    /// Turn the microphone or the camera on or off.
+    /// Turn the microphone or the camera on or off, now and at the start of calls from here
+    /// on. A camera turned on in a voice call is for that call alone.
     pub(crate) fn turn(self: &Arc<Self>, kind: DeviceKind, on: bool) {
         let mut asked = None;
+        let mut keep = false;
         self.update(|vm| {
+            keep = kind == DeviceKind::Microphone || vm.kind == CallKind::Video;
             let (state, device) = match kind {
                 DeviceKind::Microphone => {
                     vm.level = 0;
@@ -305,6 +315,9 @@ impl DeviceCheck {
             asked = Some(on.then(|| Pick(device.as_deref().map(str::to_owned))));
         });
         if let Some(pick) = asked {
+            if keep && let Err(error) = self.page.keep_on(kind, on) {
+                tracing::warn!(%error, ?kind, "on or off holds until the next start only");
+            }
             self.tell(match kind {
                 DeviceKind::Camera => Ask::Camera(pick),
                 DeviceKind::Microphone | DeviceKind::Speaker => Ask::Microphone(pick),
