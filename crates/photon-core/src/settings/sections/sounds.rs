@@ -80,6 +80,7 @@ impl SoundPrefs {
                 SoundId::Mute | SoundId::Unmute => self.microphone,
                 SoundId::Mention => self.mentions,
                 SoundId::Ring => self.ringtone,
+                SoundId::Board(_) => true,
             }
     }
 }

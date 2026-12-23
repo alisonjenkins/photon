@@ -169,6 +169,14 @@ impl Events {
         }
     }
 
+    /// Push `sound`, which the user plays into the call: they hear what the others hear, whatever
+    /// the sound settings hold back, at the volume set there.
+    pub fn play_own(&self, sound: SoundId) {
+        let prefs = self.gates().settings.value::<SoundPrefs>();
+        let volume = prefs.unwrap_or_default().volume.min(100);
+        self.push(Event::PlaySound { sound, volume });
+    }
+
     /// The volume to play `sound` at now, or `None` when it is held back.
     fn allowed(&self, sound: SoundId) -> Option<u8> {
         let volume = {
