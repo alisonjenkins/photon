@@ -66,6 +66,7 @@ const NOT_CHECKED_YET: &str = "no port request is named for it yet";
 #[deny(clippy::wildcard_enum_match_arm)]
 pub const fn expected_request(action: UserAction) -> Result<&'static str, &'static str> {
     match action {
+        UserAction::FindServer => Ok("find_server"),
         UserAction::SignInPassword => Ok("sign_in_password"),
         UserAction::SignInSso => Ok("sign_in_sso"),
         UserAction::SignOut => Ok("sign_out"),
@@ -324,6 +325,7 @@ mod tests {
         assert_eq!(
             coverage.covered().collect::<Vec<_>>(),
             [
+                UserAction::FindServer,
                 UserAction::SignInPassword,
                 UserAction::SignInSso,
                 UserAction::SignOut,

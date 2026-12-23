@@ -353,7 +353,8 @@ impl Frontend for BevyFrontend {
             UserAction::PickSpace => control("room_list.rail"),
             UserAction::ToggleRoomList => WayIn::Shortcut(Chord::ToggleRoomList),
             UserAction::CreateRoom => WayIn::Shortcut(Chord::CreateRoom),
-            UserAction::LeaveRoom
+            UserAction::FindServer
+            | UserAction::LeaveRoom
             | UserAction::MarkRoomRead
             | UserAction::MarkRoomUnread
             | UserAction::TagRoom

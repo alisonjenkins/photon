@@ -23,6 +23,7 @@ mod encryption;
 mod events;
 mod explore;
 pub mod file_uri;
+mod find_server;
 pub mod formatted;
 mod forward;
 mod join;
@@ -162,6 +163,7 @@ pub struct Core<P> {
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     explore: Arc<explore::ExploreShared>,
+    find_server: Arc<find_server::FindServerShared>,
     forward: Arc<forward::ForwardShared>,
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
@@ -257,6 +259,7 @@ impl<P> Core<P> {
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
+            find_server: Arc::new(find_server::FindServerShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             join: Arc::new(join::JoinShared::new()),
             keymap,

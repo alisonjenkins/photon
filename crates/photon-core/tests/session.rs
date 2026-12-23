@@ -159,6 +159,7 @@ impl SessionSubject for Fake {
     fn sso(&self) -> SsoSignIn {
         SsoSignIn {
             homeserver: "example.org".to_owned(),
+            create_account: false,
         }
     }
 }
@@ -228,6 +229,7 @@ fn a_failed_single_sign_on_hands_the_session_back_and_can_be_tried_again() {
     let (core, entry) = fake_core(&client);
     let sso = || SsoSignIn {
         homeserver: "example.org".to_owned(),
+        create_account: false,
     };
     let failed = block_on(core.sign_in_sso(entry, sso())).expect_err("a scripted failure fails");
     assert!(matches!(failed.failure, SessionFailure::Failed { .. }));
@@ -326,6 +328,7 @@ fn cancelling_a_single_sign_on_hands_the_session_back() {
         session,
         SsoSignIn {
             homeserver: "example.org".to_owned(),
+            create_account: false,
         },
     );
     let mut cx = Context::from_waker(Waker::noop());

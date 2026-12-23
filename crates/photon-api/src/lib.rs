@@ -17,6 +17,7 @@ pub mod edit_room;
 pub mod emoji;
 pub mod encryption;
 pub mod events;
+pub mod find_server;
 pub mod formatted;
 pub mod forward;
 pub mod frames;

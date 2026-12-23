@@ -5,6 +5,7 @@
 //! list can show; `PREVIEW_ROOM` names another room to open (`!design:example.org`).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
+//! `PREVIEW_SIGN_IN=1` stays on the sign-in form instead of signing in.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
@@ -561,6 +562,9 @@ fn main() -> iced::Result {
                     Task::done(Message::Sessions(SessionsMsg::Open))
                 }),
             );
+            if std::env::var_os("PREVIEW_SIGN_IN").is_some() {
+                return (shell, open);
+            }
             (shell, Task::batch([open, sign_in]))
         },
         Shell::update,

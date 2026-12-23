@@ -142,6 +142,7 @@ fn a_single_sign_on_through_the_control_signs_in() {
     SessionControl::apply(app.world_mut(), |control| {
         control.sign_in_sso(SsoSignIn {
             homeserver: "https://example.org".to_owned(),
+            create_account: false,
         });
     })
     .expect("the bridge resources");
@@ -167,6 +168,7 @@ fn a_failed_single_sign_on_is_shown_and_can_be_pressed_again() {
     let press = |control: &mut SessionControl<'_>| {
         control.sign_in_sso(SsoSignIn {
             homeserver: "https://example.org".to_owned(),
+            create_account: false,
         });
     };
 

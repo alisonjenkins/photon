@@ -6,17 +6,17 @@ pub mod keyboard;
 
 use std::sync::{Arc, OnceLock};
 
+use iced::futures::StreamExt;
+use iced_test::runtime::{Action, Task, task};
+use iced_test::simulator;
 use photon_client::fake::FakeClient;
 use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, RoomKind, RoomSummary,
     Sender, TimelineItem, UnreadCounts,
 };
-use iced::futures::StreamExt;
-use iced_test::runtime::{Action, Task, task};
-use iced_test::simulator;
 use photon_core::{CallSpawn, Core, FakeCore, FakePort};
 use photon_iced::shell::{Message, Shell};
-use photon_iced::sign_in::Field;
+use photon_iced::sign_in::{Field, FindServerMsg};
 
 pub const USER: &str = "@alice:example.org";
 pub const SECRET: &str = "correct horse battery staple";
@@ -119,12 +119,16 @@ pub fn send(shell: &mut Shell<FakeCore>, message: Message) {
     run(shell, task);
 }
 
+/// Say which server the account is on, so the form asks for the account.
+pub fn find_server(shell: &mut Shell<FakeCore>) {
+    let server = "example.org".to_owned();
+    let _ = shell.update(Message::SignIn(Field::Homeserver, server));
+    send(shell, Message::FindServer(FindServerMsg::Submit));
+}
+
 pub fn fill(shell: &mut Shell<FakeCore>, password: &str) {
-    for (field, text) in [
-        (Field::Homeserver, "example.org"),
-        (Field::Username, USER),
-        (Field::Password, password),
-    ] {
+    find_server(shell);
+    for (field, text) in [(Field::Username, USER), (Field::Password, password)] {
         let _ = shell.update(Message::SignIn(field, text.to_owned()));
     }
 }
