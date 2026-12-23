@@ -57,6 +57,7 @@ use crate::forward::ForwardArea;
 use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
+use crate::jump_date::JumpDateArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
 use crate::media::Pictures;
@@ -113,6 +114,7 @@ pub struct IcedFrontend {
     pub(crate) explore: ExploreArea,
     pub(crate) forward: ForwardArea,
     pub(crate) join: JoinArea,
+    pub(crate) jump_date: JumpDateArea,
     pub(crate) keymap: ShortcutsArea,
     pub(crate) keys: KeysArea,
     pub(crate) leave: LeaveArea,
@@ -172,6 +174,7 @@ impl IcedFrontend {
             explore: ExploreArea::default(),
             forward: ForwardArea::default(),
             join: JoinArea::default(),
+            jump_date: JumpDateArea::default(),
             keymap: ShortcutsArea::default(),
             keys: KeysArea::default(),
             leave: LeaveArea::default(),
@@ -409,6 +412,9 @@ impl IcedFrontend {
             return Some(card);
         }
         // Under the join card, which one of its rooms opens.
+        if let Some(card) = self.jump_date.card() {
+            return Some(card);
+        }
         if let Some(card) = self.explore.card(&self.pictures) {
             return Some(card);
         }
@@ -779,6 +785,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CreateRoom => control("room_list.new_room"),
         // Leave room at the foot of the room panel, then the card's Leave.
         UserAction::LeaveRoom => control("leave.confirm"),
+        // The last line of the filter's menu.
+        UserAction::MarkAllRead => control("room_list.mark_all_read"),
         // A line of the menu a right click, or the Menu key, opens on a room's row.
         UserAction::MarkRoomRead | UserAction::MarkRoomUnread => control("room_menu.mark"),
         UserAction::TagRoom => control("room_menu.tag"),
@@ -839,6 +847,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The button after the last row of an older part of the room, and the pill over it.
         UserAction::LoadNewer => control("timeline.load_newer"),
         UserAction::ShowLatest => control("timeline.latest"),
+        // A day heading in the timeline, then a day on the card.
+        UserAction::JumpToDate => control("timeline.day"),
         // Its shortcut, or the Search button above the timeline.
         UserAction::SearchMessages => WayIn::Shortcut(KeyAction::SearchMessages),
         // The Mentions button at the top of the room list.

@@ -364,6 +364,7 @@ impl Frontend for BevyFrontend {
             UserAction::AcceptIdentity
             | UserAction::LeaveRoom
             | UserAction::FilterRooms
+            | UserAction::MarkAllRead
             | UserAction::FixSpelling
             | UserAction::LearnWord
             | UserAction::MarkRoomRead
@@ -422,7 +423,10 @@ impl Frontend for BevyFrontend {
             UserAction::CopyCode | UserAction::RevealSpoiler => FORMATTED_MESSAGE,
             UserAction::OpenLink => control("timeline.link"),
             UserAction::LoadOlder => control("timeline.load_older"),
-            UserAction::ShowMessage | UserAction::LoadNewer | UserAction::ShowLatest => {
+            UserAction::ShowMessage
+            | UserAction::LoadNewer
+            | UserAction::ShowLatest
+            | UserAction::JumpToDate => {
                 WayIn::declined::<VrOnly>()
             }
             UserAction::JoinOrLeaveCall => WayIn::Shortcut(Chord::JoinOrLeaveCall),
