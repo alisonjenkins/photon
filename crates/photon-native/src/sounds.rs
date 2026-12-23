@@ -14,6 +14,8 @@ use photon_core::sounds::{SoundId, synth};
 #[derive(Clone)]
 pub struct SoundPlayer {
     output: Arc<dyn SoundOutput + Send + Sync>,
+    /// Where an incoming call rings, if not on `output`.
+    ringing: Option<Arc<dyn SoundOutput + Send + Sync>>,
     /// Shared, so a clip replaced through one copy of the player plays from every other.
     clips: Arc<Mutex<HashMap<SoundId, SoundClip>>>,
 }
@@ -34,8 +36,16 @@ impl SoundPlayer {
             .collect();
         Self {
             output,
+            ringing: None,
             clips: Arc::new(Mutex::new(clips)),
         }
+    }
+
+    /// This player, ringing for incoming calls on `output` instead.
+    #[must_use]
+    pub fn ringing_on(mut self, output: Arc<dyn SoundOutput + Send + Sync>) -> Self {
+        self.ringing = Some(output);
+        self
     }
 
     /// Play `clip` as `sound` from now on.
@@ -55,7 +65,8 @@ impl SoundPlayer {
             return;
         };
         tracing::debug!(?sound, "playing sound");
-        if let Err(error) = self.output.play(clip, gain(volume)) {
+        let ringing = self.ringing.as_ref().filter(|_| sound == SoundId::Ring);
+        if let Err(error) = ringing.unwrap_or(&self.output).play(clip, gain(volume)) {
             tracing::warn!(%error, ?sound, "could not play a sound");
         }
     }
@@ -127,6 +138,20 @@ mod tests {
             player.play(sound, 100);
         }
         assert_eq!(recorder.0.lock().unwrap().len(), SoundId::ALL.len());
+    }
+
+    #[test]
+    fn only_an_incoming_call_plays_on_the_output_for_ringing() {
+        let (player, recorder) = player();
+        let bell = Arc::new(Recorder::default());
+        let player = player.ringing_on(bell.clone());
+        for sound in SoundId::ALL {
+            player.play(sound, 100);
+        }
+        let rung = bell.0.lock().unwrap().clone();
+        assert_eq!(rung.len(), 1);
+        assert_eq!(rung[0].0, synth::clip(SoundId::Ring).samples.len());
+        assert_eq!(recorder.0.lock().unwrap().len(), SoundId::ALL.len() - 1);
     }
 
     #[test]

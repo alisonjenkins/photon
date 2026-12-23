@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use photon_platform::{NetworkWatch, SecretStore, Traced};
 use photon_types::CorrelationId;
+use photon_media::sound_effects::CpalSoundOutput;
 use photon_core::client_port::{RealPort, RealPortConfig};
 use photon_core::paths;
 use photon_core::session_meta::SessionMetaFile;
@@ -79,10 +80,9 @@ pub fn secrets(passphrase: Option<String>, id: &CorrelationId) -> Arc<dyn Secret
 /// The sound player over the desktop's output, which opens on the first sound.
 #[must_use]
 pub fn sound_player(id: &CorrelationId) -> SoundPlayer {
-    SoundPlayer::new(Arc::new(Traced::new(
-        photon_media::sound_effects::CpalSoundOutput::new(),
-        id.clone(),
-    )))
+    let output = |output| Arc::new(Traced::new(output, id.clone()));
+    SoundPlayer::new(output(CpalSoundOutput::new()))
+        .ringing_on(output(CpalSoundOutput::for_ringing()))
 }
 
 /// Build the back-end over the default store and session file.

@@ -15,4 +15,8 @@ pub trait SpeakerOutput: Send + Sync {
     /// Returns at once; what is playing moves to it, and while it cannot be opened the
     /// system default plays instead.
     fn choose(&self, speaker: Option<&str>);
+
+    /// Ring for incoming calls through the speaker with this id from now on, or through the
+    /// one everything else plays through for `None`. While it cannot be opened that one rings.
+    fn choose_ringing(&self, speaker: Option<&str>);
 }
