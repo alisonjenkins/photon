@@ -48,6 +48,7 @@ pub(super) struct Shown {
     leave: Seen,
     members: Seen,
     mentions: Seen,
+    moderation: Seen,
     my_presence: Seen,
     nav: Seen,
     people: Seen,
@@ -116,6 +117,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_leave();
         self.show_members();
         self.show_mentions();
+        self.show_moderation();
         self.show_my_presence();
         self.show_nav();
         self.show_people();
@@ -295,6 +297,16 @@ impl<C: PhotonCore> Shell<C> {
             let people = people.snapshot();
             self.gui.dialogs.show_people(&people);
             self.gui.room_info.show_people(&people);
+        }
+    }
+
+    fn show_moderation(&mut self) {
+        let person = self.core.moderation();
+        let version = person.version();
+        if self.shown.moderation.moved(version) {
+            let area = &mut self.gui.profile_area_mut().moderation;
+            area.show(person.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed someone's place in the room");
         }
     }
 

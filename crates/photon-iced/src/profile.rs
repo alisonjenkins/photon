@@ -15,6 +15,7 @@ use photon_api::profiles::{
 };
 
 use crate::focusable_button::focusable_button;
+use crate::moderation::ModerationArea;
 use crate::shell::Message;
 
 /// The open card as the iced GUI draws it, and the editor over one's own card.
@@ -22,6 +23,8 @@ use crate::shell::Message;
 pub struct ProfileArea {
     card: Option<ProfileCardVm>,
     draft: Option<Draft>,
+    /// Their place in the room the card was opened from.
+    pub(crate) moderation: ModerationArea,
     /// One's own presence, which one's own card offers to change.
     mine: MyPresenceVm,
 }
@@ -121,6 +124,9 @@ impl ProfileArea {
         if let Some(draft) = &self.draft {
             return Some(editor(draft));
         }
+        if let Some(question) = self.moderation.question(&card.user, &card.title) {
+            return Some(question);
+        }
         let mut lines = column![text(card.title.as_ref()).size(22)].spacing(6);
         if card.title.as_ref() != card.user.as_str() {
             lines = lines.push(text(card.user.as_str()).size(12).boxed());
@@ -156,6 +162,9 @@ impl ProfileArea {
                 |rooms, room| rooms.push(text(room.name.as_ref()).size(12).boxed()),
             );
             lines = lines.push(rooms.boxed());
+        }
+        if let Some(place) = self.moderation.section(&card.user) {
+            lines = lines.push(place);
         }
         if card.loading {
             lines = lines.push(text("Loading profile…").size(12).boxed());
