@@ -18,6 +18,8 @@ use photon_api::profiles::{
     ProfileCardVm, ProfileDraft, ProfileDraftField, ProfileEdit, ProfileSaveFailure, StatusVm,
 };
 
+use photon_api::streamer::HIDDEN;
+
 use crate::focusable_button::focusable_button;
 use crate::ignore::IgnoreArea;
 use crate::media::Pictures;
@@ -43,6 +45,8 @@ pub struct ProfileArea {
     mine: MyPresenceVm,
     /// Changing one's own picture, which one's own card offers.
     pub(crate) own_picture: OwnPictureArea,
+    /// Streamer mode hides one's own address.
+    pub(crate) hidden: bool,
 }
 
 /// Something on the profile editor, or a save it started that ended.
@@ -151,15 +155,22 @@ impl ProfileArea {
         if let Some(question) = self.moderation.question(&card.user, &card.title) {
             return Some(question);
         }
+        let named = card.title.as_ref() != card.user.as_str();
+        let address = if self.hidden && card.is_me {
+            HIDDEN
+        } else {
+            card.user.as_str()
+        };
+        let title = if named { card.title.as_ref() } else { address };
         let picture = self
             .wanted_picture()
             .and_then(|(key, size)| pictures.get(&key, size));
-        let mut lines = column![disc(card.user.as_str(), &card.title, picture, PICTURE)]
+        let mut lines = column![disc(card.user.as_str(), title, picture, PICTURE)]
             .extend(card.is_me.then(|| self.own_picture.view(card.avatar.is_some())))
-            .push(text(card.title.as_ref()).size(22).boxed())
+            .push(text(title).size(22).boxed())
             .spacing(6);
-        if card.title.as_ref() != card.user.as_str() {
-            lines = lines.push(text(card.user.as_str()).size(12).boxed());
+        if named {
+            lines = lines.push(text(address).size(12).boxed());
         }
         if let Some(pronouns) = &card.pronouns {
             lines = lines.push(text(pronouns.as_ref()).size(12).boxed());
@@ -313,6 +324,27 @@ mod tests {
         assert!(shows(&area, "@bob:example.org"));
         assert!(shows(&area, "Loading profile…"));
         assert!(shows(&area, "Close profile"));
+    }
+
+    #[test]
+    fn streamer_mode_hides_ones_own_address_and_nobody_elses() {
+        let mut area = ProfileArea {
+            hidden: true,
+            ..ProfileArea::default()
+        };
+        area.show_profile(Some(&bob()));
+        assert!(shows(&area, "@bob:example.org"));
+        let mut mine = ProfileCardVm {
+            is_me: true,
+            ..bob()
+        };
+        area.show_profile(Some(&mine));
+        assert!(!shows(&area, "@bob:example.org"));
+        mine.title = Arc::from("Bobby");
+        area.show_profile(Some(&mine));
+        assert!(shows(&area, "Bobby"));
+        assert!(shows(&area, HIDDEN));
+        assert!(!shows(&area, "@bob:example.org"));
     }
 
     #[test]

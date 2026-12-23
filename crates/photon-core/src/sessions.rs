@@ -10,6 +10,9 @@ use crate::client_port::ClientPortError;
 use crate::links::{LinkTarget, classify};
 use crate::request_ui_wake;
 
+/// Comes before the address a session was last active from.
+const FROM: &str = " from ";
+
 const MINUTE_MS: u64 = 60_000;
 const HOUR_MS: u64 = 60 * MINUTE_MS;
 const DAY_MS: u64 = 24 * HOUR_MS;
@@ -28,6 +31,19 @@ struct State {
     /// Bumped by each read, so an older answer is dropped.
     read: u64,
     list: Option<SessionsVm>,
+    /// Streamer mode hides where each session is.
+    hidden: bool,
+}
+
+impl State {
+    /// The list as the GUI may show it.
+    fn shown(&self) -> Option<SessionsVm> {
+        let mut list = self.list.clone()?;
+        if self.hidden {
+            list.rows = list.rows.iter().cloned().map(without_address).collect();
+        }
+        Some(list)
+    }
 }
 
 /// Which opening of the list a request belongs to.
@@ -52,7 +68,7 @@ impl SessionsShared {
     }
 
     fn publish(&self, state: MutexGuard<'_, State>) {
-        let shown = state.list.clone();
+        let shown = state.shown();
         drop(state);
         self.vm.publish(shown);
     }
@@ -104,6 +120,15 @@ impl SessionsShared {
         self.publish(state);
     }
 
+    /// Leave out where each session is, or show it again.
+    pub fn hide(&self, hidden: bool) {
+        let mut state = self.state();
+        state.hidden = hidden;
+        if state.list.is_some() {
+            self.publish(state);
+        }
+    }
+
     /// Close the list.
     pub fn close(&self) {
         let mut state = self.state();
@@ -125,7 +150,7 @@ impl SessionsShared {
         }
         list.busy = true;
         list.notice = None;
-        let shown = state.list.clone();
+        let shown = state.shown();
         drop(state);
         self.vm.publish(shown);
         Some((opened, name.to_owned()))
@@ -206,7 +231,7 @@ impl SessionsShared {
         let device = ending.device.clone();
         list.busy = true;
         list.notice = None;
-        let shown = state.list.clone();
+        let shown = state.shown();
         drop(state);
         self.vm.publish(shown);
         Some((opened, device))
@@ -308,8 +333,18 @@ fn last_seen(device: &AccountDevice, now_ms: u64) -> Option<String> {
     let ago = ago(now_ms.saturating_sub(device.last_seen_ms?));
     Some(device.last_seen_ip.as_ref().map_or_else(
         || format!("Last active {ago}"),
-        |ip| format!("Last active {ago} from {ip}"),
+        |ip| format!("Last active {ago}{FROM}{ip}"),
     ))
+}
+
+/// `row` with the time it was last active, but not from where.
+fn without_address(row: SessionRow) -> SessionRow {
+    let last_seen = row
+        .last_seen
+        .as_deref()
+        .and_then(|seen| seen.split(FROM).next())
+        .map(Arc::from);
+    SessionRow { last_seen, ..row }
 }
 
 fn ago(ms: u64) -> String {

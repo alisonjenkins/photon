@@ -59,6 +59,7 @@ pub mod share;
 pub mod share_zoom;
 pub mod sounds;
 pub mod source;
+pub mod streamer;
 pub mod strings;
 pub mod style;
 pub mod sync;
