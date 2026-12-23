@@ -38,6 +38,8 @@ pub mod people;
 pub mod profiles;
 pub mod ringing;
 pub mod room_info;
+pub mod room_menu;
+pub mod room_notify;
 pub mod rooms;
 pub mod search;
 pub mod session;

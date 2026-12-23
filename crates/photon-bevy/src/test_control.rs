@@ -544,6 +544,7 @@ const fn history_name(history: OlderHistory) -> &'static str {
 pub const fn decryption_name(decryption: &Decryption) -> &'static str {
     match decryption {
         Decryption::Plain => "plain",
+        Decryption::SentInClear => "plain",
         Decryption::Decrypted { .. } => "decrypted",
         Decryption::UnableToDecrypt { .. } => "utd",
     }

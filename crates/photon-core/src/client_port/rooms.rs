@@ -7,6 +7,7 @@
 
 use photon_platform::BoxFuture;
 
+use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
 use photon_client::MemberPowers;
@@ -14,6 +15,7 @@ use photon_client::Moderation;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
+use photon_client::RoomTag;
 
 use super::*;
 
@@ -240,6 +242,20 @@ pub trait RoomsPort {
         })
     }
 
+    /// Make the room `room_id` notify as `choice`, or as the account's default for `None`.
+    fn set_room_notify(
+        &self,
+        room_id: String,
+        choice: Option<NotifyMode>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, choice));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing the room's notifications",
+            })
+        })
+    }
+
     /// What the room `room_id` is: its name, topic, picture, encryption and size. With `known`,
     /// wait until it is no longer that.
     fn room_details(
@@ -273,6 +289,41 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Declining an invite",
+            })
+        })
+    }
+
+    /// Mark `room_id` read to its end, whether or not it is open. Its counts and mark clear
+    /// through [`Self::poll_room_list`].
+    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Marking a room read",
+            })
+        })
+    }
+
+    /// Mark `room_id` unread, whatever has been read in it.
+    fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Marking a room unread",
+            })
+        })
+    }
+
+    /// Give `room_id` the tag `tag`, in place of the one it has.
+    fn set_room_tag(
+        &self,
+        room_id: String,
+        tag: RoomTag,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, tag));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Moving a room in the list",
             })
         })
     }
@@ -389,6 +440,22 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).decline_invite(room_id)
     }
 
+    fn mark_room_read(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_room_read(room_id)
+    }
+
+    fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_room_unread(room_id)
+    }
+
+    fn set_room_tag(
+        &self,
+        room_id: String,
+        tag: RoomTag,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_room_tag(room_id, tag)
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).leave_room(room_id)
     }
@@ -399,6 +466,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         known: Option<RoomDetails>,
     ) -> BoxFuture<'static, Result<RoomDetails, ClientPortError>> {
         (**self).room_details(room_id, known)
+    }
+
+    fn set_room_notify(
+        &self,
+        room_id: String,
+        choice: Option<NotifyMode>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).set_room_notify(room_id, choice)
     }
 
     fn edit_room(

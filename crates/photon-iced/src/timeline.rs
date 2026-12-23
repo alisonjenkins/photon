@@ -34,7 +34,7 @@ use photon_api::parts::{RowActions, RowParts};
 use photon_api::strings::MessageId;
 use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
-    TimelineRow, TimelineVm, folded, new_messages_pill, typing_line,
+    TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill, typing_line,
 };
 use photon_api::{EventId, RoomId, UnsentId, UserId};
 
@@ -57,6 +57,7 @@ use crate::near_rows::key;
 use crate::room_info::RoomInfoMsg;
 use crate::search::SearchMsg;
 use crate::shell::Message;
+use crate::trust;
 use crate::unsent;
 
 /// The reactions a message's action bar offers, one press each.
@@ -112,8 +113,9 @@ pub enum TimelineMsg {
     CloseThread,
     /// Load the room's older history: the timeline is scrolled near its top, or Try again.
     LoadOlder,
-    /// The timeline scrolled with the "New messages" line in it: see where the line is now.
-    PlaceLine,
+    /// The timeline scrolled: `away` once its newest messages are out of view. A "New
+    /// messages" line in it is somewhere else now.
+    Scrolled { away: bool },
     /// Where the line is: `true` while it is scrolled out of view above.
     LinePlaced(bool),
     /// The pill: bring the "New messages" line into view.
@@ -201,6 +203,9 @@ const LOAD_AHEAD: f32 = 600.0;
 /// Room left above the "New messages" line when the pill jumps to it, in pixels.
 const JUMP_MARGIN: f32 = 8.0;
 
+/// How far above the newest message the view goes, in pixels, before the way back shows.
+const AWAY: f32 = 200.0;
+
 /// The id of the room's scrolling timeline.
 #[must_use]
 pub const fn scroll_id() -> iced::widget::Id {
@@ -236,6 +241,8 @@ pub struct TimelineArea {
     open_spoilers: HashSet<(Arc<str>, u32)>,
     /// The "New messages" line is scrolled out of view above, so the pill shows.
     line_above: bool,
+    /// The view is scrolled up from the newest messages, so a way back shows.
+    away: bool,
     /// The room's rows as lines, and the open thread's.
     lines: Lines,
     thread_lines: Lines,
@@ -326,6 +333,9 @@ impl TimelineView for TimelineArea {
     fn show_timeline(&mut self, timeline: &TimelineVm) {
         self.lines.show(&self.timeline.rows, &timeline.rows);
         self.landing.follow(&self.timeline, timeline);
+        if self.timeline.room != timeline.room {
+            self.away = false;
+        }
         self.timeline.clone_from(timeline);
         self.shown = self.shown.wrapping_add(1);
         self.open_landing_fold();
@@ -375,6 +385,11 @@ impl TimelineArea {
     pub fn landed(&mut self) {
         let in_thread = self.thread_root().is_some();
         self.landing.landed(in_thread);
+    }
+
+    /// The view is on its way back to the newest messages.
+    pub const fn going_to_newest(&mut self) {
+        self.away = false;
     }
 
     /// Newer messages are asked for: the newest row now stays in view when they come.
@@ -499,7 +514,8 @@ impl TimelineArea {
                 let ask = vm.wants_older() || vm.older_failed;
                 return ask.then_some(TimelineRequest::LoadOlder);
             }
-            TimelineMsg::PlaceLine => {
+            TimelineMsg::Scrolled { away } => {
+                self.away = away;
                 return self.has_line().then_some(TimelineRequest::PlaceLine);
             }
             TimelineMsg::LinePlaced(above) => self.line_above = above,
@@ -677,13 +693,19 @@ impl TimelineArea {
         // Anchored at the bottom: the newest message shows, and older history loaded above
         // leaves the rows in view where they were.
         let has_line = self.has_line();
+        let was_away = self.away;
         let rows = scrollable(lines)
             .id(scroll_id())
             // The timeline takes the card's height, so the composer stays at its foot.
             .height(iced::Length::Fill)
             .anchor_bottom()
-            .on_scroll(move |_| has_line.then_some(Message::Timeline(TimelineMsg::PlaceLine)));
-        let pills = [self.pill().map(new_messages_pill_button), jump::pill(vm)];
+            .on_scroll(move |view| {
+                // Anchored at the bottom, so this is how far the view is from the newest.
+                let away = view.viewport.absolute_offset().y > AWAY;
+                (has_line || away != was_away)
+                    .then_some(Message::Timeline(TimelineMsg::Scrolled { away }))
+            });
+        let pills = [self.pill().map(new_messages_pill_button), jump::pill(vm, self.away)];
         if pills.iter().all(Option::is_none) {
             return rows.boxed();
         }
@@ -1378,6 +1400,13 @@ impl RowParts for RowLines<'_> {
         ]);
     }
 
+    fn trust(&mut self, issue: TrustIssue) {
+        // Only a message has a name line, and only a message carries an issue.
+        if let Some(head) = &mut self.head {
+            head.push(trust::mark(issue));
+        }
+    }
+
     fn quote(&mut self, quote: &str, quoted: Option<&EventId>) {
         let line = row![
             container(iced::widget::Space::new())
@@ -1739,6 +1768,7 @@ pub(crate) mod tests {
             mentions: Arc::from([]),
             links: Arc::from([]),
             formatted: None,
+            trust: None,
         }
     }
 
@@ -1750,6 +1780,17 @@ pub(crate) mod tests {
     fn shows(area: &TimelineArea, text: &str) -> bool {
         let pictures = Pictures::default();
         simulator(area.view(&pictures, say)).find(text).is_ok()
+    }
+
+    #[test]
+    fn a_message_in_doubt_says_why_beside_its_name() {
+        let doubted = TimelineRow {
+            trust: Some(TrustIssue::UnsignedDevice),
+            ..row_with("", false)
+        };
+        assert!(shows(&area_with(vec![doubted]), "⚠ Unverified device"));
+        let plain = area_with(vec![row_with("", false)]);
+        assert!(!shows(&plain, "⚠ Unverified device"));
     }
 
     #[test]
@@ -2037,7 +2078,7 @@ pub(crate) mod tests {
         let mut area = area_with(vec![row_with("", false)]);
         area.update(TimelineMsg::LinePlaced(true));
         assert_eq!(area.pill(), None);
-        assert_eq!(area.update(TimelineMsg::PlaceLine), None);
+        assert_eq!(area.update(TimelineMsg::Scrolled { away: false }), None);
         assert_eq!(area.update(TimelineMsg::JumpToNew), None);
     }
 
@@ -2045,9 +2086,47 @@ pub(crate) mod tests {
     fn a_scroll_with_a_line_asks_where_it_is() {
         let mut area = with_line(5, 3, 2);
         assert_eq!(
-            area.update(TimelineMsg::PlaceLine),
+            area.update(TimelineMsg::Scrolled { away: false }),
             Some(TimelineRequest::PlaceLine)
         );
+    }
+
+    /// What `area`, drawn 300 pixels tall, asks for when the wheel turns up by `pixels`.
+    fn wheeled(area: &TimelineArea, pixels: f32) -> Vec<Message> {
+        let pictures = Pictures::default();
+        let mut ui = drawn(area, &pictures, 300.0);
+        ui.draw(&Theme::Light);
+        ui.drain().for_each(drop);
+        wheel_up(&mut ui, pixels);
+        ui.draw(&Theme::Light);
+        ui.drain()
+            .filter(|message| matches!(message, Message::Timeline(TimelineMsg::Scrolled { .. })))
+            .collect()
+    }
+
+    #[test]
+    fn only_a_scroll_well_away_from_the_newest_message_says_so() {
+        let area = numbered(0..60);
+        let away = Message::Timeline(TimelineMsg::Scrolled { away: true });
+        assert_eq!(wheeled(&area, 50.0), []);
+        assert_eq!(wheeled(&area, 600.0), [away]);
+    }
+
+    #[test]
+    fn scrolled_away_from_the_newest_message_there_is_a_way_back() {
+        let mut area = numbered(0..60);
+        assert!(!shows(&area, jump::SHOW_LATEST));
+        area.update(TimelineMsg::Scrolled { away: true });
+        assert_eq!(
+            click(&area, jump::SHOW_LATEST),
+            [Message::Jump(JumpMsg::ShowLatest)]
+        );
+        let other = TimelineVm {
+            room: Some(RoomId::new("!other:example.org")),
+            ..area.timeline.clone()
+        };
+        area.show_timeline(&other);
+        assert!(!shows(&area, jump::SHOW_LATEST), "another room starts at its newest");
     }
 
     #[test]

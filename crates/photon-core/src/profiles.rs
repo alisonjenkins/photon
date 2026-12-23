@@ -18,6 +18,7 @@ use crate::client_port::ClientPortError;
 use crate::profile::{Profile, card_names};
 use crate::profile_book::ProfileBook;
 use crate::request_ui_wake;
+use crate::settings::sections::time::TimePrefs;
 
 /// An open card asks for its person's presence again this often (spec 018 FR-007).
 pub const PRESENCE_REFRESH: std::time::Duration = std::time::Duration::from_mins(1);
@@ -40,6 +41,8 @@ struct State {
     refresh_every: Option<std::time::Duration>,
     /// Milliseconds since the Unix epoch; the system clock unless a test sets one.
     wall_clock: Option<fn() -> u64>,
+    /// How the card tells the time.
+    time: TimePrefs,
 }
 
 impl State {
@@ -93,6 +96,11 @@ impl ProfilesShared {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Tell times as `prefs` say from the next card on.
+    pub fn use_time(&self, prefs: &TimePrefs) {
+        self.state().time = prefs.clone();
     }
 
     /// Open `user`'s card, replacing any open card, and publish it from what is held.
@@ -354,6 +362,7 @@ fn card_of(state: &State) -> Option<ProfileCardVm> {
     let names = card_names(open.user.as_str(), global, open.room_name.as_deref());
     card.title = names.title.into();
     card.also_known_as = names.also_known_as.map(Into::into);
+    let clock = state.time.clock();
     if let Some(profile) = held.as_deref() {
         card.avatar = profile.avatar.as_deref().map(Into::into);
         card.banner = profile.banner.as_deref().map(Into::into);
@@ -363,7 +372,7 @@ fn card_of(state: &State) -> Option<ProfileCardVm> {
         card.local_time = profile
             .time_zone
             .as_deref()
-            .and_then(|zone| crate::local_time::local_time(zone, state.now_ms()))
+            .and_then(|zone| crate::local_time::local_time(zone, state.now_ms(), &clock))
             .map(Into::into);
         card.status = profile.status.as_ref().map(|status| StatusVm {
             emoji: status.emoji.as_deref().map(Into::into),

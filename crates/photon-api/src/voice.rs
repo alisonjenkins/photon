@@ -25,6 +25,11 @@ pub trait VoiceApi: Sized {
 
     /// Start or stop the mic test: the live level, and hearing the processed microphone.
     fn set_mic_test(&self, on: bool);
+
+    /// The push-to-talk key went down (`held`) or up. A GUI also says it is up when it can no
+    /// longer hear the key, such as when its window loses focus. While push to talk is off,
+    /// this does nothing.
+    fn push_to_talk(&self, held: bool);
 }
 
 /// A level or a change of level in whole decibels.
@@ -167,6 +172,80 @@ impl Default for VoiceStages {
     }
 }
 
+/// The key held to talk. Keys that type nothing, so one can be held while a text field has
+/// focus; the backtick is the exception, and talks only outside one.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TalkKey {
+    #[default]
+    RightCtrl,
+    RightAlt,
+    RightShift,
+    Pause,
+    F8,
+    F9,
+    F10,
+    /// The key left of the 1.
+    Backquote,
+}
+
+impl TalkKey {
+    /// Every key, in the order a GUI lists them.
+    pub const ALL: [Self; 8] = [
+        Self::RightCtrl,
+        Self::RightAlt,
+        Self::RightShift,
+        Self::Pause,
+        Self::F8,
+        Self::F9,
+        Self::F10,
+        Self::Backquote,
+    ];
+
+    /// The key as its cap names it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::RightCtrl => "Right Ctrl",
+            Self::RightAlt => "Right Alt",
+            Self::RightShift => "Right Shift",
+            Self::Pause => "Pause",
+            Self::F8 => "F8",
+            Self::F9 => "F9",
+            Self::F10 => "F10",
+            Self::Backquote => "`",
+        }
+    }
+
+    /// Whether the key types a character, so a focused text field has the first claim on it.
+    #[must_use]
+    pub const fn types(self) -> bool {
+        matches!(self, Self::Backquote)
+    }
+}
+
+/// The longest release delay a GUI offers.
+pub const RELEASE_DELAY_MAX: Millis = Millis(2000);
+
+/// Push to talk: the microphone is heard only while a key is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PushToTalk {
+    pub on: bool,
+    pub key: TalkKey,
+    /// How long the microphone stays open after the key is let go, so the last word is not
+    /// cut off.
+    pub release_delay: Millis,
+}
+
+impl Default for PushToTalk {
+    fn default() -> Self {
+        Self {
+            on: false,
+            key: TalkKey::default(),
+            release_delay: Millis(200),
+        }
+    }
+}
+
 /// Everything the person chose about their microphone. Kept by the core across runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VoicePrefs {
@@ -182,6 +261,7 @@ pub struct VoicePrefs {
     /// Microphones whose upstream processing the person chose to ignore ("Use Photon's
     /// anyway"), by [`crate::calls::CallDevice::id`].
     pub ignore_upstream_on: Vec<Arc<str>>,
+    pub push_to_talk: PushToTalk,
 }
 
 impl Default for VoicePrefs {
@@ -193,6 +273,7 @@ impl Default for VoicePrefs {
             defer_echo_to_upstream: false,
             app_processing_on_phone: false,
             ignore_upstream_on: Vec::new(),
+            push_to_talk: PushToTalk::default(),
         }
     }
 }
@@ -241,6 +322,14 @@ impl VoicePrefs {
             VoiceEdit::MusicStereo(on) => self.music_stereo = on,
             VoiceEdit::DeferEchoToUpstream(on) => self.defer_echo_to_upstream = on,
             VoiceEdit::AppProcessingOnPhone(on) => self.app_processing_on_phone = on,
+            VoiceEdit::PushToTalk(on) => self.push_to_talk.on = on,
+            VoiceEdit::TalkKey(key) => self.push_to_talk.key = key,
+            VoiceEdit::ReleaseDelay(delay) => {
+                if delay > RELEASE_DELAY_MAX {
+                    return Err(VoiceEditError::ReleaseDelayOutOfRange { given: delay });
+                }
+                self.push_to_talk.release_delay = delay;
+            }
             VoiceEdit::IgnoreUpstream { device, ignore } => {
                 self.ignore_upstream_on.retain(|kept| *kept != device);
                 if ignore {
@@ -272,6 +361,12 @@ pub enum VoiceEdit {
         device: Arc<str>,
         ignore: bool,
     },
+    /// Turn push to talk on or off.
+    PushToTalk(bool),
+    /// The key to hold for push to talk.
+    TalkKey(TalkKey),
+    /// How long the microphone stays open after that key is let go.
+    ReleaseDelay(Millis),
 }
 
 /// Why a [`VoiceEdit`] was refused.
@@ -283,6 +378,8 @@ pub enum VoiceEditError {
     ThresholdOutOfRange { given: Decibels },
     /// A "keep some background" limit outside 0..=[`MAX_REDUCTION_LIMIT`].
     MaxReductionOutOfRange { given: Decibels },
+    /// A release delay over [`RELEASE_DELAY_MAX`].
+    ReleaseDelayOutOfRange { given: Millis },
     /// The edit applied but could not be saved.
     Save { reason: String },
 }
@@ -305,6 +402,11 @@ impl fmt::Display for VoiceEditError {
                 f,
                 "a noise reduction limit of {} dB is outside 0 to {} dB",
                 given.0, MAX_REDUCTION_LIMIT.0
+            ),
+            Self::ReleaseDelayOutOfRange { given } => write!(
+                f,
+                "a release delay of {} ms is over {} ms",
+                given.0, RELEASE_DELAY_MAX.0
             ),
             Self::Save { reason } => write!(f, "could not save the voice settings: {reason}"),
         }
@@ -370,6 +472,9 @@ pub struct VoiceVm {
     pub failed_stage: Option<String>,
     /// The mic test is running.
     pub testing: bool,
+    /// The push-to-talk key is held, so the microphone is open. Never true while push to talk
+    /// is off.
+    pub talking: bool,
 }
 
 #[cfg(test)]
@@ -465,6 +570,52 @@ mod tests {
                 "{edit:?}"
             );
         }
+    }
+
+    #[test]
+    fn push_to_talk_starts_off_and_each_part_changes_alone() {
+        let prefs = VoicePrefs::default();
+        assert!(!prefs.push_to_talk.on);
+        let edited = prefs
+            .apply(VoiceEdit::PushToTalk(true))
+            .and_then(|prefs| prefs.apply(VoiceEdit::TalkKey(TalkKey::F9)))
+            .and_then(|prefs| prefs.apply(VoiceEdit::ReleaseDelay(RELEASE_DELAY_MAX)));
+        assert_eq!(
+            edited.as_ref().map(|prefs| prefs.push_to_talk),
+            Ok(PushToTalk {
+                on: true,
+                key: TalkKey::F9,
+                release_delay: RELEASE_DELAY_MAX
+            })
+        );
+        assert_eq!(
+            edited.map(|prefs| prefs.profile()),
+            Ok(InputProfile::Voice),
+            "how the microphone opens is not part of a profile"
+        );
+    }
+
+    #[test]
+    fn a_release_delay_over_the_most_is_refused_and_says_so() {
+        let given = Millis(RELEASE_DELAY_MAX.0 + 1);
+        let refused = VoicePrefs::default().apply(VoiceEdit::ReleaseDelay(given));
+        assert_eq!(
+            refused,
+            Err(VoiceEditError::ReleaseDelayOutOfRange { given })
+        );
+        assert_eq!(
+            VoiceEditError::ReleaseDelayOutOfRange { given }.to_string(),
+            "a release delay of 2001 ms is over 2000 ms"
+        );
+    }
+
+    #[test]
+    fn talk_keys_have_distinct_names_and_only_the_backtick_types() {
+        let names: std::collections::HashSet<_> =
+            TalkKey::ALL.iter().map(|key| key.label()).collect();
+        assert_eq!(names.len(), TalkKey::ALL.len());
+        let typing: Vec<_> = TalkKey::ALL.into_iter().filter(|key| key.types()).collect();
+        assert_eq!(typing, [TalkKey::Backquote]);
     }
 
     #[test]

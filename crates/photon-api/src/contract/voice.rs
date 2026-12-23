@@ -28,6 +28,7 @@ fn suite<C: VoiceApi>() -> Contract<C> {
         .check("custom_cannot_be_picked", custom_refused)
         .check("a_refused_edit_changes_nothing", refused_changes_nothing)
         .check("the_mic_test_starts_and_stops", mic_test)
+        .check("the_talk_key_counts_only_with_push_to_talk", talk_key)
 }
 
 fn starts_on_voice<C: VoiceApi>(core: &C) -> Result<(), String> {
@@ -94,4 +95,19 @@ fn mic_test<C: VoiceApi>(core: &C) -> Result<(), String> {
         &core.voice().snapshot().testing,
         &false,
     )
+}
+
+fn talk_key<C: VoiceApi>(core: &C) -> Result<(), String> {
+    core.push_to_talk(true);
+    expect_eq(
+        "talking with push to talk off",
+        &core.voice().snapshot().talking,
+        &false,
+    )?;
+    core.edit_voice(VoiceEdit::PushToTalk(true))
+        .map_err(|error| format!("the edit was refused: {error}"))?;
+    core.push_to_talk(true);
+    expect_eq("talking, held", &core.voice().snapshot().talking, &true)?;
+    core.push_to_talk(false);
+    expect_eq("talking, let go", &core.voice().snapshot().talking, &false)
 }

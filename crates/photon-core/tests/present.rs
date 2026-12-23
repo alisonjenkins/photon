@@ -2,18 +2,20 @@
 //! events a GUI should not draw. Pure functions, no port and no GUI.
 #![allow(clippy::expect_used, clippy::indexing_slicing)]
 
+use jiff::tz::TimeZone;
 use photon_client::{
     CallIntent, Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, MemberChange,
     Mention, NameChange, Reaction, ReplyQuote, RoomChange, SendFailure, SendState, Sender,
-    TimelineItem,
+    TimelineItem, Trust, TrustDoubt,
 };
 use photon_api::{UnsentId, UserId};
 use photon_api::drafts::MentionSpan;
 use photon_api::timeline::{
-    Attachment, NotSentReason, ReactionChip, RowKind, SendStatus, Unsent,
+    Attachment, NotSentReason, ReactionChip, RowKind, SendStatus, TrustIssue, Unsent,
 };
+use photon_core::local_time::Clock;
 use photon_core::present::{
-    RowCache, format_day, format_time, preview, rows, rows_for, rows_reusing,
+    RowCache, preview, rows, rows_for, rows_reusing,
 };
 
 /// 2023-11-14T22:13:20Z, a Tuesday.
@@ -63,26 +65,78 @@ fn text(id: &str, from: &str, body: &str) -> EventItem {
 
 #[test]
 fn a_time_is_hours_and_minutes_in_utc() {
-    assert_eq!(format_time(TIME), "22:13");
-    assert_eq!(format_time(0), "00:00");
-    assert_eq!(format_time(86_399_000), "23:59");
+    assert_eq!(Clock::default().time(TIME), "22:13");
+    assert_eq!(Clock::default().time(0), "00:00");
+    assert_eq!(Clock::default().time(86_399_999), "23:59");
+    assert_eq!(Clock::default().time(86_400_000), "00:00");
 }
 
 #[test]
 fn a_day_names_the_weekday_date_and_year_in_utc() {
-    assert_eq!(format_day(TIME), "Tuesday 14 November 2023");
-    assert_eq!(format_day(0), "Thursday 1 January 1970");
-    assert_eq!(format_day(951_782_400_000), "Tuesday 29 February 2000");
+    assert_eq!(Clock::default().day(TIME), "Tuesday 14 November 2023");
+    assert_eq!(Clock::default().day(0), "Thursday 1 January 1970");
+    assert_eq!(Clock::default().day(951_782_400_000), "Tuesday 29 February 2000");
 }
 
 #[test]
 fn a_day_is_right_across_month_and_century_boundaries() {
-    assert_eq!(format_day(1_678_838_400_000), "Wednesday 15 March 2023");
-    assert_eq!(format_day(951_868_800_000), "Wednesday 1 March 2000");
-    assert_eq!(format_day(946_598_400_000), "Friday 31 December 1999");
-    assert_eq!(format_day(1_703_980_800_000), "Sunday 31 December 2023");
-    assert_eq!(format_day(1_704_067_200_000), "Monday 1 January 2024");
-    assert_eq!(format_day(4_107_542_400_000), "Monday 1 March 2100");
+    assert_eq!(Clock::default().day(1_678_838_400_000), "Wednesday 15 March 2023");
+    assert_eq!(Clock::default().day(951_868_800_000), "Wednesday 1 March 2000");
+    assert_eq!(Clock::default().day(946_598_400_000), "Friday 31 December 1999");
+    assert_eq!(Clock::default().day(1_703_980_800_000), "Sunday 31 December 2023");
+    assert_eq!(Clock::default().day(1_704_067_200_000), "Monday 1 January 2024");
+    assert_eq!(Clock::default().day(4_107_542_400_000), "Monday 1 March 2100");
+}
+
+#[test]
+fn a_day_ends_at_midnight() {
+    assert_eq!(
+        Clock::default().day(951_868_799_999),
+        "Tuesday 29 February 2000"
+    );
+    assert_eq!(
+        Clock::default().day(1_704_067_199_999),
+        "Sunday 31 December 2023"
+    );
+}
+
+#[test]
+fn a_time_beyond_the_calendar_is_its_last_day() {
+    assert_eq!(
+        Clock::default().day(u64::MAX),
+        "Thursday 30 December 9999"
+    );
+}
+
+/// Half an hour past midnight on 2 July 2026 in London, still 1 July in UTC.
+const LATE: u64 = 1_782_948_600_000;
+
+#[test]
+fn rows_tell_the_time_and_day_where_the_reader_is() {
+    let mut late = text("a", "alice", "hello");
+    late.timestamp_ms = LATE;
+    let items = [
+        TimelineItem {
+            id: "d".to_owned(),
+            body: ItemBody::DateDivider { timestamp_ms: LATE },
+        },
+        item("a", late),
+    ];
+    let mut cache = RowCache::default();
+    let shown = |cache: &mut RowCache| {
+        let row = rows_reusing(&items, cache).remove(0);
+        (row.time.to_string(), row.day.map(|day| day.to_string()))
+    };
+    assert_eq!(
+        shown(&mut cache),
+        ("23:30".to_owned(), Some("Wednesday 1 July 2026".to_owned()))
+    );
+    // The rows kept from the last update follow the reader to another zone.
+    cache.set_clock(Clock::new(TimeZone::get("Europe/London").expect("a known zone"), false));
+    assert_eq!(
+        shown(&mut cache),
+        ("00:30".to_owned(), Some("Thursday 2 July 2026".to_owned()))
+    );
 }
 
 #[test]
@@ -759,4 +813,63 @@ fn a_formatted_message_keeps_its_plain_body_beside_the_formatting() {
 fn html_that_adds_nothing_leaves_the_plain_row() {
     let rows = rows(&[html("a", "hello", "hello")]);
     assert_eq!(rows[0].formatted, None);
+}
+
+/// What the row of `event` says about where it came from.
+fn trust_of(event: EventItem) -> Option<TrustIssue> {
+    rows(&[item("a", event)])[0].trust
+}
+
+fn doubted(doubt: TrustDoubt) -> EventItem {
+    EventItem {
+        decryption: Decryption::Decrypted {
+            trust: Trust::Doubted(doubt),
+        },
+        ..text("a", "alice", "hello")
+    }
+}
+
+#[test]
+fn a_message_from_a_device_in_doubt_says_which_doubt() {
+    for (doubt, issue) in [
+        (TrustDoubt::KeySource, TrustIssue::KeySource),
+        (TrustDoubt::UnknownDevice, TrustIssue::UnknownDevice),
+        (TrustDoubt::UnsignedDevice, TrustIssue::UnsignedDevice),
+        (TrustDoubt::UnverifiedSender, TrustIssue::UnverifiedSender),
+        (TrustDoubt::IdentityChanged, TrustIssue::IdentityChanged),
+        (TrustDoubt::WrongSender, TrustIssue::WrongSender),
+    ] {
+        assert_eq!(trust_of(doubted(doubt)), Some(issue));
+    }
+}
+
+#[test]
+fn a_message_sent_in_clear_says_so_and_a_trusted_or_plain_one_says_nothing() {
+    let with = |decryption| EventItem {
+        decryption,
+        ..text("a", "alice", "hello")
+    };
+    assert_eq!(
+        trust_of(with(Decryption::SentInClear)),
+        Some(TrustIssue::NotEncrypted)
+    );
+    assert_eq!(trust_of(with(Decryption::Plain)), None);
+    let trust = Trust::Trusted;
+    assert_eq!(trust_of(with(Decryption::Decrypted { trust })), None);
+}
+
+#[test]
+fn a_notice_and_a_deleted_message_carry_no_doubt() {
+    let content = |content| EventItem {
+        decryption: Decryption::SentInClear,
+        ..event("a", "alice", content)
+    };
+    let renamed = ItemContent::Room {
+        change: RoomChange::Name(Some("Tea".to_owned())),
+    };
+    let deleted = ItemContent::Unsupported {
+        event_type: "redacted".to_owned(),
+    };
+    assert_eq!(trust_of(content(renamed)), None);
+    assert_eq!(trust_of(content(deleted)), None);
 }

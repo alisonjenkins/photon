@@ -29,6 +29,7 @@ use photon_iced::dialogs::DialogMsg;
 use photon_iced::explore::ExploreMsg;
 use photon_iced::join::JoinMsg;
 use photon_iced::room_info::RoomInfoMsg;
+use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::search::SearchMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
@@ -60,6 +61,7 @@ impl Iced {
                     edit_room: true,
                     ..photon_client::RoomPowers::default()
                 },
+                marks: photon_client::RoomMarks::default(),
                 call: Vec::new(),
                 avatar: None,
                 room_id: ROOM.to_owned(),
@@ -139,6 +141,16 @@ impl Iced {
             self.shell()?,
             Message::SignInFinished(Handoff::new(Ok(session))),
         );
+        Ok(())
+    }
+
+    /// Open the menu of [`ROOM`] and click its line `label`.
+    fn pick_in_room_menu(&mut self, label: &str) -> Result<(), String> {
+        let shell = self.shell()?;
+        support::send(shell, Message::CoreChanged);
+        let open = RoomMenuMsg::Open(RoomId::new(ROOM));
+        support::send(shell, Message::RoomMenu(open));
+        support::click(shell, label);
         Ok(())
     }
 
@@ -227,6 +239,8 @@ impl GuiHarness for Iced {
             | UserAction::BrowseRooms
             | UserAction::ExploreSpace
             | UserAction::FindPeople
+            | UserAction::MarkRoomUnread
+            | UserAction::TagRoom
             | UserAction::SearchMessages => {
                 self.signed_in_shell()?;
             }
@@ -236,6 +250,10 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::CoreChanged);
                 support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
                 support::click(shell, "Room info");
+            }
+            UserAction::MarkRoomRead => {
+                self.signed_in_shell()?;
+                self.pick_in_room_menu(photon_iced::room_menu::MARK_UNREAD)?;
             }
             UserAction::JoinRoom => {
                 self.signed_in_shell()?;
@@ -248,6 +266,12 @@ impl GuiHarness for Iced {
             UserAction::ToggleRoomInfo => {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
+            }
+            UserAction::SetRoomNotify => {
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::click(shell, "Room info");
             }
             UserAction::EditRoom => {
                 self.signed_in_shell()?;
@@ -316,6 +340,13 @@ impl GuiHarness for Iced {
                 support::click(shell, "Leave room");
                 support::click(shell, "Leave");
             }
+            UserAction::MarkRoomRead => {
+                self.pick_in_room_menu(photon_iced::room_menu::MARK_READ)?;
+            }
+            UserAction::MarkRoomUnread => {
+                self.pick_in_room_menu(photon_iced::room_menu::MARK_UNREAD)?;
+            }
+            UserAction::TagRoom => self.pick_in_room_menu(photon_iced::room_menu::FAVOURITE)?,
             // The join is asked of the port by the task the click starts, so that runs too.
             UserAction::AnswerCall => support::click(self.shell()?, "Join"),
             UserAction::DeclineCall => self.click("Decline")?,
@@ -345,6 +376,7 @@ impl GuiHarness for Iced {
             UserAction::LoadNewer => support::click(self.shell()?, photon_iced::jump::LOAD_NEWER),
             UserAction::ShowLatest => support::click(self.shell()?, photon_iced::jump::SHOW_LATEST),
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
             UserAction::InvitePerson => {
                 let pick = RoomInfoMsg::PickPerson(photon_api::UserId::new("@bob:example.org"));
                 self.send(Message::RoomInfo(pick))?;
@@ -363,6 +395,7 @@ impl GuiHarness for Iced {
             | UserAction::PreviousUnreadRoom
             | UserAction::OpenSwitcher
             | UserAction::PickSpace
+            | UserAction::PushToTalk
             | UserAction::ToggleRoomList
             | UserAction::CreateRoom
             | UserAction::StartDm
@@ -430,6 +463,9 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "SignInSso",
         "OpenRoom",
         "LeaveRoom",
+        "MarkRoomRead",
+        "MarkRoomUnread",
+        "TagRoom",
         "FindPeople",
         "BrowseRooms",
         "ExploreSpace",
@@ -444,6 +480,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "DeclineCall",
         "ToggleRoomInfo",
         "EditRoom",
+        "SetRoomNotify",
         "InvitePerson",
         "ModeratePerson",
     ];

@@ -9,10 +9,12 @@ mod chain;
 mod gate;
 mod reference;
 mod send;
+mod talk;
 mod upstream;
 
 pub use chain::{ChainReport, VoiceChain};
 pub use gate::Gate;
 pub use reference::PlayedReference;
 pub use send::{MicVoice, VoiceControl, VoiceProcessor};
+pub use talk::TalkGate;
 pub use upstream::{UpstreamFinding, in_effect, upstream_note, upstream_vm};

@@ -39,6 +39,7 @@ fn fake() -> FakeClient {
     FakeClient::new().with_account(USER, PASSWORD).with_room(
         RoomSummary {
             powers: photon_client::RoomPowers::default(),
+            marks: photon_client::RoomMarks::default(),
             call: Vec::new(),
             avatar: None,
             room_id: ROOM.to_owned(),
@@ -191,6 +192,7 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
             "camera",
             "notifications",
             "sounds",
+            "time",
             "obs",
             "telemetry",
             "shortcuts",
@@ -203,6 +205,7 @@ fn ctrl_comma_opens_the_screen_with_the_keyboard_and_escape_closes_it() {
             "camera",
             "notifications",
             "sounds",
+            "time",
             "telemetry",
             "shortcuts",
         ]
