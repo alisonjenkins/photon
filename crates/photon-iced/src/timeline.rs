@@ -71,6 +71,9 @@ pub const THUMBNAIL_BOX: Size = Size::new(480.0, 360.0);
 /// How wide the names of who reacted may grow before they wrap, in logical pixels.
 const WHO_WIDTH: f32 = 280.0;
 
+/// The largest a sticker is drawn, in logical pixels.
+const STICKER_BOX: Size = Size::new(192.0, 192.0);
+
 /// The label of the button that opens and closes a message's action bar.
 pub const ACTIONS_LABEL: &str = "⋯";
 
@@ -648,7 +651,7 @@ impl TimelineArea {
             .chain(thread.into_iter().flatten())
             .flat_map(|row| {
                 let picture = match &row.attachment {
-                    Some(Attachment::Image { key, .. }) => {
+                    Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) => {
                         Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
                     }
                     _ => None,
@@ -828,7 +831,7 @@ impl TimelineArea {
     /// action bar, and its picture's state.
     fn with_look(&self, placed: Row, row: &TimelineRow, acts: bool, look: Look<'_>) -> Row {
         let picture = match &row.attachment {
-            Some(Attachment::Image { key, .. }) => {
+            Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) => {
                 let key = MediaKey::new(Arc::clone(key));
                 match look.pictures.get(&key, PictureSize::Thumbnail) {
                     Some(Shown::Ready { width, height, .. }) => Some((*width, *height)),
@@ -1560,8 +1563,9 @@ impl RowParts for RowLines<'_> {
     }
 
     fn attachment(&mut self, attachment: &Attachment) {
-        let (Attachment::Image { name, key, .. } | Attachment::File { name, key, .. }) =
-            attachment;
+        let (Attachment::Image { name, key, .. }
+        | Attachment::Sticker { name, key }
+        | Attachment::File { name, key, .. }) = attachment;
         let media = MediaKey::new(Arc::clone(key));
         if self.bar_open {
             self.file = Some((media.clone(), Arc::clone(name)));
@@ -1573,6 +1577,8 @@ impl RowParts for RowLines<'_> {
             }
             return;
         }
+        let sticker = matches!(attachment, Attachment::Sticker { .. });
+        let area = if sticker { STICKER_BOX } else { THUMBNAIL_BOX };
         let picture: Element<'_, Message> =
             match self.look.pictures.get(&media, PictureSize::Thumbnail) {
                 Some(Shown::Ready {
@@ -1580,7 +1586,7 @@ impl RowParts for RowLines<'_> {
                     width,
                     height,
                 }) => {
-                    let drawn = fit_within((*width, *height), THUMBNAIL_BOX);
+                    let drawn = fit_within((*width, *height), area);
                     image(handle.clone())
                         .width(drawn.width)
                         .height(drawn.height)
@@ -1591,6 +1597,18 @@ impl RowParts for RowLines<'_> {
                 }
                 Some(Shown::Loading) | None => text(LOADING_PICTURE).boxed(),
             };
+        if sticker {
+            let says = container(text(name.to_string()).size(look::size::SMALL))
+                .padding([4, 8])
+                .style(look::raised);
+            self.push(
+                tooltip(picture, says)
+                    .position(tooltip::Position::Bottom)
+                    .gap(4)
+                    .boxed(),
+            );
+            return;
+        }
         let open = Message::Viewer(ViewerMsg::Open {
             key: Arc::clone(key),
             name: Arc::clone(name),
@@ -2269,6 +2287,27 @@ pub(crate) mod tests {
         let (before, after) = (sized(&Pictures::default()), sized(&loaded));
         assert_ne!(before.first(), after.first(), "the loaded picture keeps its old height");
         assert_eq!(before.get(1), after.get(1));
+    }
+
+    #[test]
+    fn a_sticker_is_its_picture_alone() {
+        let mut sticker = row_with("", false);
+        sticker.quote = None;
+        sticker.body = Arc::from("Sticker: wave");
+        sticker.attachment = Some(Attachment::Sticker {
+            name: Arc::from("wave"),
+            key: Arc::from("mxc://example.org/wave"),
+        });
+        let area = area_with(vec![sticker]);
+        assert_eq!(
+            area.wanted_pictures(),
+            [(
+                MediaKey::new(Arc::from("mxc://example.org/wave")),
+                PictureSize::Thumbnail
+            )]
+        );
+        assert!(shows(&area, LOADING_PICTURE));
+        assert!(!shows(&area, "Sticker: wave"), "its words show as a message");
     }
 
     /// How tall everything in `ui`'s timeline is.

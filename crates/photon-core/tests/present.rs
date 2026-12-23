@@ -403,9 +403,30 @@ fn a_deleted_message_says_so_and_is_a_message_row() {
 }
 
 #[test]
+fn a_sticker_is_a_message_with_its_picture() {
+    let wave = event(
+        "s",
+        "alice",
+        ItemContent::Sticker {
+            body: "wave".to_owned(),
+            media: photon_client::Media::plain("mxc://example.org/wave"),
+        },
+    );
+    let rows = rows(&[item("s", wave)]);
+    assert_eq!(rows[0].kind, RowKind::Message);
+    assert_eq!(&*rows[0].body, "Sticker: wave");
+    assert_eq!(
+        rows[0].attachment,
+        Some(photon_api::timeline::Attachment::Sticker {
+            name: "wave".into(),
+            key: "mxc://example.org/wave".into(),
+        })
+    );
+}
+
+#[test]
 fn an_event_this_client_cannot_show_is_a_quiet_state_line() {
     let cases = [
-        ("m.sticker", "alice sent a sticker"),
         ("m.poll.start", "alice started a poll"),
         ("m.beacon_info", "alice shared their live location"),
         ("m.call.invite", "alice called"),
