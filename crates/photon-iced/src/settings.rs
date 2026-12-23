@@ -323,7 +323,7 @@ impl SettingsArea {
         }
         // A choice's options are too wide to sit beside its words: they go under them.
         if matches!(line.control, Control::Choice { .. }) {
-            return column![words, controls.spacing(14)]
+            return column![words, controls.spacing(14).wrap().vertical_spacing(8)]
                 .spacing(8)
                 .padding([10, 0])
                 .boxed();
