@@ -145,6 +145,8 @@ user_actions! {
     DeclineCall,
     /// Mute or unmute the microphone.
     ToggleMicrophone,
+    /// Hold a key to be heard, while push to talk is on.
+    PushToTalk,
     /// Turn the camera on or off.
     ToggleCamera,
     /// Open the device picker.

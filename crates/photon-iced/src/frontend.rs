@@ -764,6 +764,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AnswerCall => control("ringing.join"),
         UserAction::DeclineCall => control("ringing.decline"),
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
+        // The key the Voice page names, held; the microphone's menu turns the mode on.
+        UserAction::PushToTalk => control("call_bar.push_to_talk"),
         UserAction::ToggleCamera => control("call_bar.camera"),
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),
