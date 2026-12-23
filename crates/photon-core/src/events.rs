@@ -150,6 +150,10 @@ impl Events {
     /// within the repeat gap. One that calls for attention, such as a ring, also waits for the
     /// desktop to say that Do Not Disturb is off; its own service holds back only pop-ups.
     pub fn play(&self, sound: SoundId) {
+        if self.held_quiet(sound) {
+            tracing::debug!(?sound, "sound held back; do not disturb");
+            return;
+        }
         let Some(volume) = self.allowed(sound) else {
             return;
         };
@@ -162,23 +166,26 @@ impl Events {
         }
     }
 
-    /// Push `sound` because the user asked to hear it, whatever the desktop's Do Not Disturb.
+    /// Push `sound` because the user asked to hear it: Do Not Disturb and quiet hours do
+    /// not hold it back, but the sound settings do.
     pub fn play_sample(&self, sound: SoundId) {
         if let Some(volume) = self.allowed(sound) {
             self.push(Event::PlaySound { sound, volume });
         }
     }
 
-    /// The volume to play `sound` at now, or `None` when it is held back.
+    /// Whether Photon's own Do Not Disturb or the quiet hours silence `sound` now.
+    fn held_quiet(&self, sound: SoundId) -> bool {
+        // The sounds of a call the user is in tell them what happens in it.
+        let calls_out = matches!(sound, SoundId::Mention | SoundId::Ring);
+        let gates = self.gates();
+        gates.quiet || (calls_out && gates.in_quiet_hours())
+    }
+
+    /// The volume to play `sound` at now, or `None` when the sound settings hold it back.
     fn allowed(&self, sound: SoundId) -> Option<u8> {
         let volume = {
             let mut gates = self.gates();
-            // The sounds of a call the user is in tell them what happens in it.
-            let calls_out = matches!(sound, SoundId::Mention | SoundId::Ring);
-            if gates.quiet || (calls_out && gates.in_quiet_hours()) {
-                tracing::debug!(?sound, "sound held back; do not disturb");
-                return None;
-            }
             let prefs = gates.settings.value::<SoundPrefs>().unwrap_or_default();
             let now = Duration::from_millis(gates.clock.now_ms());
             gates
@@ -380,6 +387,26 @@ mod tests {
         events.use_desktop(on);
         events.play_sample(SoundId::Mention);
         assert_eq!(sink.len(), 1, "the user asked to hear it");
+    }
+
+    #[test]
+    fn a_sample_is_heard_while_photon_is_quiet_but_not_when_switched_off() {
+        let settings = settings(true);
+        settings.register::<SoundPrefs>();
+        let events = Events::new(settings.clone());
+        let sink = Arc::new(Recording::default());
+        events.attach(sink.clone());
+        events.set_quiet(true);
+        events.play(SoundId::Ring);
+        assert_eq!(sink.len(), 0);
+        events.play_sample(SoundId::Ring);
+        assert_eq!(sink.len(), 1, "the user asked to hear it");
+
+        settings
+            .edit(SoundPrefs::PAGE.id, "enabled", &Edit::Toggle(false))
+            .expect("the row takes the edit");
+        events.play_sample(SoundId::Mention);
+        assert_eq!(sink.len(), 1, "sounds are off");
     }
 
     #[test]
