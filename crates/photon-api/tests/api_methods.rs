@@ -35,6 +35,7 @@ const PARSES: &str = "turns text into an id or a decision; asks for nothing";
 
 /// Every method, by trait. Sorted, so lanes adding calls do not collide.
 const METHODS: &[(&str, &str, By)] = &[
+    ("AccountNotifyApi", "poll_account_notify", Gui(LOOP)),
     ("CallApi", "call", Gui(SHOWN)),
     ("CallApi", "choose_device", User(&[PickDevice])),
     ("CallApi", "idle_call", Gui(START)),
@@ -117,6 +118,12 @@ const METHODS: &[(&str, &str, By)] = &[
     ("MembersApi", "members", Gui(SHOWN)),
     ("MembersApi", "members_presence_refresh", Gui(LOOP)),
     ("MembersApi", "open_members", User(&[ToggleMemberList])),
+    ("ModerationApi", "ask_moderation", User(&[ModeratePerson])),
+    ("ModerationApi", "close_moderation", Gui(CLOSES)),
+    ("ModerationApi", "confirm_moderation", User(&[ModeratePerson])),
+    ("ModerationApi", "drop_moderation", Gui(CLOSES)),
+    ("ModerationApi", "moderation", Gui(SHOWN)),
+    ("ModerationApi", "open_moderation", User(&[OpenProfile])),
     ("NavigationApi", "filter_rooms", User(&[FilterRooms])),
     ("NavigationApi", "move_rail", User(&[PickSpace])),
     ("NavigationApi", "navigation", Gui(SHOWN)),
@@ -148,11 +155,13 @@ const METHODS: &[(&str, &str, By)] = &[
     ("RoomMenuApi", "close_room_menu", Gui(CLOSES)),
     ("RoomMenuApi", "mark_room_read", User(&[MarkRoomRead])),
     ("RoomMenuApi", "mark_room_unread", User(&[MarkRoomUnread])),
+    ("RoomMenuApi", "mute_room", User(&[SetRoomNotify])),
     (
         "RoomMenuApi",
         "open_room_menu",
-        User(&[MarkRoomRead, MarkRoomUnread, TagRoom]),
+        User(&[MarkRoomRead, MarkRoomUnread, SetRoomNotify, TagRoom]),
     ),
+    ("RoomMenuApi", "read_room_menu", Gui(SHOWN)),
     ("RoomMenuApi", "room_menu", Gui(SHOWN)),
     ("RoomMenuApi", "tag_room", User(&[TagRoom])),
     ("RoomNotifyApi", "set_room_notify", User(&[SetRoomNotify])),
