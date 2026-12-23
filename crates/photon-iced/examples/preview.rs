@@ -7,8 +7,10 @@
 //! `PREVIEW_OWN_CARD=1` opens one's own profile card.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
+//! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
+//! `PREVIEW_POLL=1` ends General with a poll of Ada's, this account.
 //! `PREVIEW_GIF=1` ends General with an animated picture.
 //! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
@@ -21,6 +23,8 @@ use std::time::Duration;
 
 use iced::Task;
 use photon_api::RoomId;
+use photon_client::Poll;
+use photon_client::PollAnswer;
 use photon_api::UserId;
 use photon_client::Reactor;
 use photon_client::fake::FakeClient;
@@ -328,6 +332,14 @@ fn conversation() -> Vec<TimelineItem> {
         }
         item
     });
+    let poll = std::env::var_os("PREVIEW_POLL").map(|_| {
+        let mut item = message(32, "Ada", "");
+        if let ItemBody::Event(event) = &mut item.body {
+            event.send_state = Some(SendState::Sent);
+            event.content = ItemContent::Poll(lunch_poll());
+        }
+        item
+    });
     let gif = std::env::var_os("PREVIEW_GIF").map(|_| {
         let mut item = message(33, "Linus", "");
         if let ItemBody::Event(event) = &mut item.body {
@@ -344,11 +356,33 @@ fn conversation() -> Vec<TimelineItem> {
     std::iter::once(day)
         .chain(messages)
         .chain(replies)
+        .chain(poll)
         .chain(gif)
         .chain(formatted)
         .chain(doubted.into_iter().flatten())
         .chain(unsent)
         .collect()
+}
+
+fn lunch_poll() -> Poll {
+    let answers = [("Noodles", 3, true), ("Soup", 1, false), ("Out somewhere", 0, false)];
+    Poll {
+        question: "Where shall we have lunch on Friday?".to_owned(),
+        answers: answers
+            .into_iter()
+            .zip(1_u32..)
+            .map(|((text, votes, mine), id)| PollAnswer {
+                id: id.to_string(),
+                text: text.to_owned(),
+                votes,
+                mine,
+            })
+            .collect(),
+        max_choices: 1,
+        disclosed: true,
+        voters: 4,
+        ended: false,
+    }
 }
 
 /// Formatting of every kind the timeline draws.
@@ -597,6 +631,13 @@ fn main() -> iced::Result {
             was_verified: true,
         };
         client.set_changed_identities("!general:example.org", vec![ada]);
+    }
+    if std::env::var_os("PREVIEW_KEYS").is_some() {
+        client.set_encryption_status(photon_client::EncryptionStatus {
+            recovery: photon_client::RecoveryStatus::Enabled,
+            backup: photon_client::BackupStatus::Enabled { version: None },
+            older_history: photon_client::OlderHistory::Available,
+        });
     }
     let (core, signed_out) = Core::new(FakePort::new(client));
     if let Some(rate) = std::env::var("PREVIEW_CAMERA")

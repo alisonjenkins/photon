@@ -172,11 +172,24 @@ fn a_link_from_another_app_opens_its_room() {
 #[test]
 fn a_web_link_from_another_app_is_not_passed_on() {
     let (mut shell, opened, asks) = asked();
-    for link in ["https://a.org", "matrix:u/bob:example.org", "javascript:alert(1)"] {
+    for link in ["https://a.org", "matrix:nothing", "javascript:alert(1)"] {
         asks.ask(Ask::Open(link.to_owned()));
         send(&mut shell, Message::CoreChanged);
         assert!(shows(&shell, LINK_REFUSED), "{link}");
     }
+    assert!(opened.lock().unwrap_or_else(PoisonError::into_inner).is_empty());
+}
+
+#[test]
+fn a_link_to_a_person_shows_their_card() {
+    let (mut shell, opened, asks) = asked();
+    asks.ask(Ask::Open("matrix:u/ann:example.org?action=chat".to_owned()));
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "@ann:example.org"), "no card from another app");
+
+    let link = Arc::from("https://matrix.to/#/@dan:example.org");
+    send(&mut shell, Message::Timeline(TimelineMsg::OpenLink(link)));
+    assert!(shows(&shell, "@dan:example.org"), "no card from a message");
     assert!(opened.lock().unwrap_or_else(PoisonError::into_inner).is_empty());
 }
 

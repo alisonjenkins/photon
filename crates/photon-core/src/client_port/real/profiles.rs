@@ -6,9 +6,10 @@
 )]
 
 use photon_client::{
-    MutualRoomsError, OwnPresence, PresenceError, ProfileError, RoomNameError, SaveProfileError,
-    SeenPresence, fetch_presence, fetch_profile, find_people, mutual_rooms, room_name_of,
-    save_own_profile_field, set_own_picture, set_own_presence,
+    IgnoreError, MutualRoomsError, OwnPresence, PresenceError, ProfileError, RoomNameError,
+    SaveProfileError, SeenPresence, fetch_presence, fetch_profile, find_people, ignored_people,
+    mutual_rooms, room_name_of, save_own_profile_field, set_ignored, set_own_picture,
+    set_own_presence,
 };
 use serde_json::{Map, Value};
 
@@ -169,5 +170,42 @@ impl ProfilesPort for RealPort {
                     source: cause(&error),
                 })
         })
+    }
+
+    fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            ignored_people(&signed_in)
+                .await
+                .map_err(|error| ignore_error(&error, "Reading who you ignore"))
+        })
+    }
+
+    fn set_ignored(
+        &self,
+        user_id: String,
+        ignored: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            set_ignored(&signed_in, &user_id, ignored)
+                .await
+                .map_err(|error| ignore_error(&error, "Changing who you ignore"))
+        })
+    }
+}
+
+fn ignore_error(error: &IgnoreError, operation: &'static str) -> ClientPortError {
+    match error {
+        IgnoreError::InvalidUserId { user_id } => ClientPortError::InvalidUserId {
+            user_id: user_id.clone(),
+        },
+        IgnoreError::OwnUserId => ClientPortError::OwnUserId,
+        IgnoreError::Request(_) | IgnoreError::Unreadable(_) => ClientPortError::Failed {
+            operation,
+            source: cause(error),
+        },
     }
 }

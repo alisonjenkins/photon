@@ -5,9 +5,11 @@
 
 pub mod account_notify;
 pub mod actions;
+pub mod call_reactions;
 pub mod calls;
 pub mod camera_effects;
 pub mod capabilities;
+pub mod commands;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod contract;
 mod core_api;
@@ -23,10 +25,12 @@ pub mod frames;
 pub mod explore;
 pub mod frontend;
 pub mod ids;
+pub mod ignore;
 pub mod invite;
 pub mod join;
 pub mod jump;
 pub mod keymap;
+pub mod keys;
 pub mod leave;
 pub mod links;
 pub mod media;
@@ -37,6 +41,7 @@ pub mod observable;
 pub mod parity;
 pub mod parts;
 pub mod people;
+pub mod polls;
 pub mod pins;
 pub mod profiles;
 pub mod ringing;
