@@ -5,6 +5,7 @@
 //! the look and applies the GPU switch itself. The call service tells the page when a call
 //! is held, so the device button shows only then.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -14,6 +15,7 @@ use photon_api::events::Surface;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use serde::{Deserialize, Serialize};
 
+use crate::call::remote::FULL_VOLUME_PERCENT;
 use crate::device_check::CallStart;
 use crate::request_ui_wake;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
@@ -118,6 +120,17 @@ struct KeptDevices {
 
 impl Setting for KeptDevices {
     const KEY: &'static str = "call_devices";
+}
+
+/// How loud each person plays: user id -> percent, for those not at full volume.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptVolumes {
+    people: BTreeMap<String, u16>,
+}
+
+impl Setting for KeptVolumes {
+    const KEY: &'static str = "call_volumes";
 }
 
 /// Whether the devices are checked before a call.
@@ -295,13 +308,16 @@ impl CallsPage {
         Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// What a call starts with: the microphone and camera picked last, both on.
+    /// What a call starts with: the microphone and camera picked last, both on,
+    /// and how loud each person was set.
     pub(crate) fn kept_devices(&self) -> CallStart {
         let kept = self.kept_in().value::<KeptDevices>().unwrap_or_default();
+        let volumes = self.kept_in().value::<KeptVolumes>().unwrap_or_default();
         let picked = |id: String| (!id.is_empty()).then_some(id);
         CallStart {
             microphone: picked(kept.microphone),
             camera: picked(kept.camera),
+            volumes: volumes.people.into_iter().collect(),
             ..CallStart::default()
         }
     }
@@ -322,6 +338,21 @@ impl CallsPage {
             DeviceKind::Microphone => kept.microphone = id,
             DeviceKind::Camera => kept.camera = id,
             DeviceKind::Speaker => return Ok(()),
+        }
+        settings.set(&kept).map(|_| ())
+    }
+
+    /// Keep `percent` as how loud `user_id` plays in every call.
+    ///
+    /// # Errors
+    /// [`SettingsError`] when its file could not be written; the choice holds for this run.
+    pub(crate) fn keep_volume(&self, user_id: &str, percent: u16) -> Result<(), SettingsError> {
+        let settings = self.kept_in();
+        let mut kept = settings.value::<KeptVolumes>().unwrap_or_default();
+        if percent == FULL_VOLUME_PERCENT {
+            kept.people.remove(user_id);
+        } else {
+            kept.people.insert(user_id.to_owned(), percent);
         }
         settings.set(&kept).map(|_| ())
     }
@@ -428,6 +459,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<CallLook>();
     settings.keep::<KeptCheck>();
     settings.keep::<KeptDevices>();
+    settings.keep::<KeptVolumes>();
     settings.keep::<KeptSpeaker>();
     settings.keep::<VideoPrefs>();
 }
