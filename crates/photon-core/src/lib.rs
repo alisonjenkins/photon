@@ -185,6 +185,17 @@ pub struct Core<P> {
     obs_page: Arc<settings::sections::obs::ObsPage>,
 }
 
+/// What tries out and picks the devices a call uses.
+fn call_devices(
+    page: &Arc<CallsPage>,
+    calls: &Arc<CallShared>,
+) -> (Arc<speakers::Speakers>, Arc<device_check::DeviceCheck>) {
+    (
+        Arc::new(speakers::Speakers::new(Arc::clone(page), Arc::clone(calls))),
+        Arc::new(device_check::DeviceCheck::new(Arc::clone(page), Arc::clone(calls))),
+    )
+}
+
 impl<P> Core<P> {
     /// The core, and the one signed-out session a GUI starts from.
     #[must_use]
@@ -216,14 +227,7 @@ impl<P> Core<P> {
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
         let rooms = Arc::new(RoomsShared::new());
-        let speakers = Arc::new(speakers::Speakers::new(
-            Arc::clone(&calls_page),
-            Arc::clone(&calls),
-        ));
-        let device_check = Arc::new(device_check::DeviceCheck::new(
-            Arc::clone(&calls_page),
-            Arc::clone(&calls),
-        ));
+        let (speakers, device_check) = call_devices(&calls_page, &calls);
         let core = Self {
             port,
             appearance: Observable::new(Appearance::default(), request_ui_wake),
