@@ -5,6 +5,7 @@ use photon_api::PhotonCore;
 
 use super::Message;
 use super::Shell;
+use crate::commands::CommandMsg;
 use crate::emoji_suggestions::EmojiSuggestionMsg;
 use crate::mentions::MentionMsg;
 use crate::suggestions::SuggestionKey;
@@ -12,7 +13,15 @@ use crate::suggestions::SuggestionKey;
 impl<C: PhotonCore> Shell<C> {
     /// Pass `key` to the open suggestion list. With none open it does nothing.
     pub(super) fn suggestion(&mut self, key: SuggestionKey) -> Task<Message> {
-        // The two are never open at once: a `:name` and an `@name` cannot end at one caret.
+        // Only one is ever open: a `/name`, a `:name` and an `@name` cannot end at one caret.
+        if self.gui.commands.is_open(self.gui.composer.draft()) {
+            return self.command(match key {
+                SuggestionKey::Accept => CommandMsg::PickHighlighted,
+                SuggestionKey::Dismiss => CommandMsg::Dismiss,
+                SuggestionKey::Next => CommandMsg::Down,
+                SuggestionKey::Previous => CommandMsg::Up,
+            });
+        }
         if self
             .gui
             .emoji_suggestions
