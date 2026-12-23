@@ -11,8 +11,10 @@
 use std::collections::HashSet;
 
 use photon_api::RoomId;
+use photon_api::navigation::RoomFilter;
 pub use photon_api::navigation::{RailEntry, RailUnread};
-use photon_api::rooms::{RoomKind, RoomRow};
+use photon_api::room_menu::RoomTag;
+use photon_api::rooms::{Membership, RoomKind, RoomRow};
 use photon_api::strings::MessageId;
 
 use crate::room_label::{badge_count, is_unread};
@@ -104,6 +106,39 @@ pub fn visible_rooms<'a>(rooms: &'a [RoomRow], entry: &RailEntry) -> Vec<&'a Roo
                 .filter(|room| members.contains(room.id.as_str()))
                 .collect()
         }
+    }
+}
+
+/// The rows `entry` shows through `filter`, in room-list order; `kept` is one the filter lets
+/// through whatever it is.
+///
+/// On Home a filter looks through every chat, so that a favourite or an
+/// unread room is found without knowing which space holds it.
+#[must_use]
+pub fn filtered_rooms<'a>(
+    rooms: &'a [RoomRow],
+    entry: &RailEntry,
+    filter: RoomFilter,
+    kept: Option<&RoomId>,
+) -> Vec<&'a RoomRow> {
+    let mut rows = match (entry, filter) {
+        (RailEntry::Home, filter) if filter != RoomFilter::All => {
+            rooms.iter().filter(|room| !is_space(room)).collect()
+        }
+        _ => visible_rooms(rooms, entry),
+    };
+    rows.retain(|room| kept == Some(&room.id) || lets_through(filter, room));
+    rows
+}
+
+fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {
+    let invited = room.membership == Membership::Invited;
+    match filter {
+        RoomFilter::All => true,
+        RoomFilter::Unread => invited || is_unread(room),
+        RoomFilter::People => room.kind == RoomKind::Direct,
+        RoomFilter::Favourites => room.tag == RoomTag::Favourite,
+        RoomFilter::Mentions => invited || room.mentions > 0,
     }
 }
 

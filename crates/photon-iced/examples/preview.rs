@@ -7,6 +7,7 @@
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
+//! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
 //!
@@ -372,7 +373,13 @@ fn client() -> FakeClient {
     let client = extra.iter().fold(FakeClient::new(), |client, name| {
         client.with_room(room(&many_room_id(name), name, 0), vec![])
     });
+    let pinned: &[&str] = if std::env::var_os("PREVIEW_PINS").is_some() {
+        &["$preview2", "$preview4"]
+    } else {
+        &[]
+    };
     client
+        .with_pinned("!general:example.org", pinned)
         .with_account(USER, PASSWORD)
         .with_devices(devices())
         .with_directory(directory())

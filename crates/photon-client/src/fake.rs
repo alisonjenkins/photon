@@ -25,11 +25,11 @@ use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
-    Membership, Moderation, NewRoom, OlderHistory, QuotedEvent, Reaction, RecoveryStatus,
-    ReplyQuote, RoomDetails, RoomEdit, RoomEditPowers, RoomEntry, RoomKind, RoomMember, RoomPage,
-    RoomPrivacy, RoomSummary, RoomThread, SendFailure, SendState, Sender, Standing, StartDmError,
-    SyncStatus, ThreadMessage, ThreadsPage, TimelineItem, UnreadCounts, VerificationState,
-    dm_target,
+    Membership, Moderation, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, QuotedEvent,
+    Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit, RoomEditPowers, RoomEntry,
+    RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary, RoomThread, SendFailure, SendState,
+    Sender, Standing, StartDmError, SyncStatus, ThreadMessage, ThreadsPage, TimelineItem,
+    UnreadCounts, VerificationState, dm_target,
 };
 
 /// The two of `rooms` that the page `since` names, or the first two.
@@ -86,6 +86,8 @@ pub enum Operation {
     Members,
     RoomDetails,
     Threads,
+    Pins,
+    SetPinned,
     EditRoom,
     AccountDevices,
     RenameDevice,
@@ -218,6 +220,8 @@ struct State {
     no_invites: Vec<String>,
     /// The newest reply each thread was read up to, by its room and its root.
     threads_read: HashMap<(String, String), String>,
+    /// The ids of each room's pinned messages, oldest pin first.
+    pinned: HashMap<String, Vec<String>>,
     /// Each room's topic, by room id.
     topics: HashMap<String, String>,
     /// The account's sessions.
@@ -335,6 +339,7 @@ impl FakeClient {
                 invited: Vec::new(),
                 no_invites: Vec::new(),
                 threads_read: HashMap::new(),
+                pinned: HashMap::new(),
                 topics: HashMap::new(),
                 room_notify: HashMap::new(),
                 account_notify: AccountNotify {
@@ -765,6 +770,84 @@ impl FakeClient {
             Some(mode) => state.room_notify.insert(room_id.to_owned(), mode),
             None => state.room_notify.remove(room_id),
         };
+        Ok(())
+    }
+
+    /// Pin `events` in `room_id`, the oldest pin first.
+    #[must_use]
+    pub fn with_pinned(self, room_id: &str, events: &[&str]) -> Self {
+        let events = events.iter().map(|event| (*event).to_owned()).collect();
+        self.state().pinned.insert(room_id.to_owned(), events);
+        self
+    }
+
+    /// The messages pinned in `room_id`, newest pin first. One that is not in its timeline or
+    /// its history cannot be read. The account may pin where it may edit the room.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn pins(&self, room_id: &str) -> Result<Pins, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Pins)?;
+        Self::signed_in(&state, Operation::Pins)?;
+        let room = state
+            .rooms
+            .iter()
+            .find(|room| room.room_id == room_id)
+            .ok_or_else(|| FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            })?;
+        let known = [&state.history, &state.timelines]
+            .into_iter()
+            .filter_map(|items| items.get(room_id))
+            .flatten();
+        let events: Vec<&EventItem> = known
+            .filter_map(|item| match &item.body {
+                ItemBody::Event(event) => Some(event.as_ref()),
+                _ => None,
+            })
+            .collect();
+        let pinned = state.pinned.get(room_id).into_iter().flatten().rev();
+        let messages = pinned.map(|event_id| PinnedMessage {
+            event_id: event_id.clone(),
+            said: events
+                .iter()
+                .find(|event| remote_id(event) == Some(event_id))
+                .and_then(|event| match &event.content {
+                    ItemContent::Text { body } => Some(PinnedWords {
+                        sender: event.sender.clone(),
+                        text: body.clone(),
+                    }),
+                    _ => None,
+                }),
+        });
+        Ok(Pins {
+            messages: messages.collect(),
+            may_pin: room.powers.edit_room,
+        })
+    }
+
+    /// Pin `event_id` in `room_id`, or unpin it.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::SetPinned`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_pinned(
+        &self,
+        room_id: &str,
+        event_id: &str,
+        pinned: bool,
+    ) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SetPinned)?;
+        Self::signed_in(&state, Operation::SetPinned)?;
+        let pins = state.pinned.entry(room_id.to_owned()).or_default();
+        pins.retain(|pin| pin != event_id);
+        if pinned {
+            pins.push(event_id.to_owned());
+        }
+        drop(state);
         Ok(())
     }
 
