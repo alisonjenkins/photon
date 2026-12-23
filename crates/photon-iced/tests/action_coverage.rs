@@ -326,13 +326,7 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
             }
-            UserAction::SeeEdits => {
-                let said = support::message_from_bob("said", "hello");
-                drop(self.port.client().clone().with_history(ROOM, vec![said]));
-                self.signed_in_shell()?;
-                support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
-            }
-            UserAction::ViewSource => {
+            UserAction::SeeEdits | UserAction::ViewSource => {
                 let said = support::message_from_bob("said", "hello");
                 drop(self.port.client().clone().with_history(ROOM, vec![said]));
                 self.signed_in_shell()?;
