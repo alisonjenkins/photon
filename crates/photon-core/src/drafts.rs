@@ -72,6 +72,7 @@ pub fn outgoing_file(id: &DraftId, attachment: &DraftAttachment) -> FileToSend {
         filename: attachment.filename.to_string(),
         // The client takes the file by value; the draft keeps its copy until it is sent.
         bytes: attachment.bytes.to_vec(),
+        caption: None,
         thread_root: thread_root(id),
     }
 }

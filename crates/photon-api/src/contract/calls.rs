@@ -4,6 +4,7 @@
 use super::{Contract, Failures, expect_eq};
 use crate::{Millis, RoomId};
 use crate::calls::{CallApi, CallFailure, CallStatus};
+use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
 
 /// A core to test, plus what a suite needs that the contract cannot say.
@@ -122,7 +123,7 @@ fn starts_idle<C: CallSubject>(subject: &C) -> Result<(), String> {
 fn join_connects<C: CallSubject>(subject: &C) -> Result<(), String> {
     let session = subject.signed_in();
     let joined = subject
-        .block_on(subject.join(&session, subject.idle_call(), subject.room(0)))
+        .block_on(subject.join(&session, subject.idle_call(), subject.room(0), CallKind::Video))
         .map_err(|failed| format!("the join failed: {}", failed.failure))?;
     expect_eq("joined room", joined.room(), &subject.room(0))?;
     let vm = subject.call().snapshot();
@@ -134,7 +135,7 @@ fn failed_join_hands_back<C: CallSubject>(subject: &C) -> Result<(), String> {
     let session = subject.signed_in();
     subject.fail_next_join(CallFailure::TokenRefused);
     let Err(failed) =
-        subject.block_on(subject.join(&session, subject.idle_call(), subject.room(0)))
+        subject.block_on(subject.join(&session, subject.idle_call(), subject.room(0), CallKind::Video))
     else {
         return Err("a join the back-end refused connected".to_owned());
     };
@@ -145,7 +146,7 @@ fn failed_join_hands_back<C: CallSubject>(subject: &C) -> Result<(), String> {
         &CallStatus::Failed(CallFailure::TokenRefused),
     )?;
     subject
-        .block_on(subject.join(&session, failed.call, subject.room(0)))
+        .block_on(subject.join(&session, failed.call, subject.room(0), CallKind::Video))
         .map(|_| ())
         .map_err(|again| {
             format!(
@@ -158,10 +159,10 @@ fn failed_join_hands_back<C: CallSubject>(subject: &C) -> Result<(), String> {
 fn second_join_is_busy<C: CallSubject>(subject: &C) -> Result<(), String> {
     let session = subject.signed_in();
     let _joined = subject
-        .block_on(subject.join(&session, subject.idle_call(), subject.room(0)))
+        .block_on(subject.join(&session, subject.idle_call(), subject.room(0), CallKind::Video))
         .map_err(|failed| format!("the join failed: {}", failed.failure))?;
     let Err(failed) =
-        subject.block_on(subject.join(&session, subject.idle_call(), subject.room(1)))
+        subject.block_on(subject.join(&session, subject.idle_call(), subject.room(1), CallKind::Video))
     else {
         return Err("a second call joined while the first ran".to_owned());
     };
@@ -181,7 +182,7 @@ fn second_join_is_busy<C: CallSubject>(subject: &C) -> Result<(), String> {
 fn controls_show<C: CallSubject>(subject: &C) -> Result<(), String> {
     let session = subject.signed_in();
     let joined = subject
-        .block_on(subject.join(&session, subject.idle_call(), subject.room(0)))
+        .block_on(subject.join(&session, subject.idle_call(), subject.room(0), CallKind::Video))
         .map_err(|failed| format!("the join failed: {}", failed.failure))?;
     subject.set_microphone_muted(&joined, true);
     subject.set_camera_on(&joined, true);
@@ -201,7 +202,7 @@ fn controls_show<C: CallSubject>(subject: &C) -> Result<(), String> {
 fn leave_goes_idle<C: CallSubject>(subject: &C) -> Result<(), String> {
     let session = subject.signed_in();
     let joined = subject
-        .block_on(subject.join(&session, subject.idle_call(), subject.room(0)))
+        .block_on(subject.join(&session, subject.idle_call(), subject.room(0), CallKind::Video))
         .map_err(|failed| format!("the join failed: {}", failed.failure))?;
     let idle = subject.block_on(subject.leave(joined));
     expect_eq(
@@ -210,7 +211,7 @@ fn leave_goes_idle<C: CallSubject>(subject: &C) -> Result<(), String> {
         &CallStatus::Idle,
     )?;
     subject
-        .block_on(subject.join(&session, idle, subject.room(0)))
+        .block_on(subject.join(&session, idle, subject.room(0), CallKind::Video))
         .map(|_| ())
         .map_err(|failed| format!("a join after leaving failed: {}", failed.failure))
 }

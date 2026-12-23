@@ -41,6 +41,53 @@ impl EncryptionPort for RealPort {
         })
     }
 
+    fn poll_changed_identities(&self) -> Option<IdentitiesUpdate> {
+        let mut live = self.inner.live();
+        let open = live.as_mut()?.timeline.as_mut()?;
+        let people = open.identities.try_latest()?;
+        let room_id = open.room_id.clone();
+        drop(live);
+        Some(IdentitiesUpdate { room_id, people })
+    }
+
+    fn accept_identity(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            accept_identity(&signed_in.client, &user_id)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Accepting the new identity",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn start_person_verification(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            let handle = VerificationHandle::request_user(
+                &signed_in.client,
+                &signed_in.session_id,
+                &user_id,
+            )
+            .await
+            .map_err(|error| ClientPortError::Failed {
+                operation: "Starting verification",
+                source: cause(&error),
+            })?;
+            inner.track_verification(handle, user_id, false);
+            Ok(())
+        })
+    }
+
     fn start_user_verification(
         &self,
         room_id: String,

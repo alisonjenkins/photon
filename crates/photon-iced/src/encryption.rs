@@ -18,6 +18,8 @@ use photon_api::encryption::{
     RecoveryKey, RecoveryStatus, VerificationCommand, VerificationSession, VerificationState,
     VerifyWith,
 };
+use photon_api::UserId;
+use photon_api::encryption::ChangedIdentities;
 use photon_api::frontend::EncryptionView;
 use photon_api::strings::MessageId;
 
@@ -45,6 +47,10 @@ pub enum EncryptionMsg {
     StartVerification,
     /// Ask the other person in the open direct message to verify.
     VerifyPerson,
+    /// Ask this person, whose identity changed, to verify.
+    VerifyChanged(UserId),
+    /// Accept this person's changed identity without verifying it.
+    AcceptIdentity(UserId),
     /// A step in the running verification.
     Step(VerificationCommand),
     /// A set-up ended, with the only copy of the new key.
@@ -64,6 +70,8 @@ pub enum EncryptionRequest {
     /// Verify the other person in a direct message.
     VerifyUser(DirectPerson),
     Step(VerificationCommand),
+    /// Accept this person's changed identity.
+    AcceptIdentity(UserId),
 }
 
 /// The encryption panel as the iced GUI draws it.
@@ -141,6 +149,12 @@ impl EncryptionArea {
         self.person = person;
     }
 
+    /// The people in the open room whose identity changed.
+    #[must_use]
+    pub const fn changed_identities(&self) -> &ChangedIdentities {
+        &self.vm.identities
+    }
+
     /// Whether the panel is open.
     #[must_use]
     pub const fn is_open(&self) -> bool {
@@ -195,6 +209,15 @@ impl EncryptionArea {
             EncryptionMsg::StartVerification => {
                 tracing::info!("verifying this session with the account's other sessions");
                 Some(EncryptionRequest::Verify(VerifyWith::OwnSessions))
+            }
+            EncryptionMsg::VerifyChanged(user) => {
+                tracing::info!("verifying someone whose identity changed");
+                self.open = true;
+                Some(EncryptionRequest::Verify(VerifyWith::Person(user)))
+            }
+            EncryptionMsg::AcceptIdentity(user) => {
+                tracing::info!("accepting a changed identity");
+                Some(EncryptionRequest::AcceptIdentity(user))
             }
             EncryptionMsg::Step(command) => {
                 tracing::info!(?command, "verification step");
