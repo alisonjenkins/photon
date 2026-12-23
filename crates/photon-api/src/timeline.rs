@@ -476,13 +476,13 @@ pub struct TimelineRow {
     /// The sender's picture in this room, once their profile has one: a key that
     /// [`crate::media::MediaApi::picture`] takes.
     pub avatar: Option<Arc<str>>,
-    /// `HH:MM`, UTC.
+    /// `HH:MM`, where this machine is.
     pub time: Arc<str>,
     pub body: Arc<str>,
     /// Set for the user's own messages in flight.
     pub status: Option<SendStatus>,
-    /// The day this message opens, such as "Tuesday 14 November 2023" in UTC, when it is the
-    /// first message after a date divider.
+    /// The day this message opens, such as "Tuesday 14 November 2023" where this machine
+    /// is, when it is the first message after a date divider.
     pub day: Option<Arc<str>>,
     /// The thread this message starts, when it has replies.
     pub thread: Option<ThreadLink>,

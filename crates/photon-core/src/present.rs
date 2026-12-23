@@ -18,6 +18,7 @@ use photon_api::timeline::{
     Attachment, NotSentReason, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink,
     TimelineRow, Unsent,
 };
+use crate::local_time::Clock;
 
 /// How many replies a thread has, in words.
 #[must_use]
@@ -27,71 +28,6 @@ pub fn replies_label(count: u32) -> String {
     } else {
         format!("{count} replies")
     }
-}
-
-const SECONDS_PER_MINUTE: u64 = 60;
-const SECONDS_PER_HOUR: u64 = 3_600;
-const HOURS_PER_DAY: u64 = 24;
-
-/// `HH:MM` in UTC for a timestamp in milliseconds since the Unix epoch.
-#[must_use]
-pub fn format_time(timestamp_ms: u64) -> String {
-    let seconds = timestamp_ms / 1_000;
-    let hours = seconds / SECONDS_PER_HOUR % HOURS_PER_DAY;
-    let minutes = seconds / SECONDS_PER_MINUTE % SECONDS_PER_MINUTE;
-    format!("{hours:02}:{minutes:02}")
-}
-
-const MS_PER_DAY: u64 = 86_400_000;
-const WEEKDAYS: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
-/// The day, such as "Tuesday 14 November 2023", in UTC for a timestamp in milliseconds since
-/// the Unix epoch.
-#[must_use]
-#[allow(
-    clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
-    reason = "unsigned civil-date arithmetic stays in range for any day after 1970; indices are taken modulo the array lengths"
-)]
-pub fn format_day(timestamp_ms: u64) -> String {
-    let days = timestamp_ms / MS_PER_DAY;
-    // 1970-01-01 was a Thursday.
-    let weekday = WEEKDAYS[usize::try_from((days + 4) % 7).unwrap_or(0)];
-    // Howard Hinnant's days-to-civil, on eras of 400 years from 0000-03-01.
-    let shifted = days + 719_468;
-    let era = shifted / 146_097;
-    let day_of_era = shifted - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_from_march = (5 * day_of_year + 2) / 153;
-    let day_of_month = day_of_year - (153 * month_from_march + 2) / 5 + 1;
-    let month = (month_from_march + 2) % 12;
-    let year = year_of_era + era * 400 + u64::from(month < 2);
-    let month = MONTHS[usize::try_from(month).unwrap_or(0)];
-    format!("{weekday} {day_of_month} {month} {year}")
 }
 
 fn sender_name(event: &EventItem) -> String {
@@ -440,7 +376,7 @@ const fn is_unknown_room_state(event: &EventItem) -> bool {
 /// sends the current and the legacy notification together, and a rejoin sends another.
 const SAME_CALL_MS: u64 = 2 * 60 * 1_000;
 
-/// The rows of `items`, in order.
+/// The rows of `items`, in order, with times in UTC.
 ///
 /// A date divider names the day on the row after it. The read marker, the start-of-room
 /// marker and call membership changes are not shown. A call
@@ -543,6 +479,8 @@ fn summary(run: &[TimelineRow]) -> String {
 pub struct RowCache {
     rows: HashMap<String, (Box<EventItem>, TimelineRow)>,
     redact_others: bool,
+    /// UTC, until [`Self::set_clock`].
+    clock: Clock,
 }
 
 impl RowCache {
@@ -551,6 +489,15 @@ impl RowCache {
     pub fn set_redact_others(&mut self, redact_others: bool) {
         if self.redact_others != redact_others {
             self.redact_others = redact_others;
+            self.rows.clear();
+        }
+    }
+
+    /// How the rows tell their times and days. A change drops every kept row, since
+    /// each was built with the old one.
+    pub fn set_clock(&mut self, clock: Clock) {
+        if self.clock != clock {
+            self.clock = clock;
             self.rows.clear();
         }
     }
@@ -578,7 +525,7 @@ pub fn rows_reusing(items: &[TimelineItem], cache: &mut RowCache) -> Vec<Timelin
             ItemBody::Event(event) => {
                 let (kept, mut row) = match previous.remove_entry(&item.id) {
                     Some((id, (old, row))) if *old == **event => (Some((id, old)), row),
-                    _ => (None, build_row(&item.id, event, cache.redact_others)),
+                    _ => (None, build_row(&item.id, event, cache.redact_others, &cache.clock)),
                 };
                 let timestamp_ms = event.timestamp_ms;
                 if row.kind == RowKind::Call {
@@ -602,7 +549,7 @@ pub fn rows_reusing(items: &[TimelineItem], cache: &mut RowCache) -> Vec<Timelin
                 keep(cache, item, kept, row);
             }
             ItemBody::DateDivider { timestamp_ms } => {
-                day = Some(format_day(*timestamp_ms));
+                day = Some(cache.clock.day(*timestamp_ms));
             }
             ItemBody::ReadMarker | ItemBody::TimelineStart => {}
         }
@@ -627,7 +574,7 @@ fn keep(
 }
 
 /// The row of `event`, whose item is `id`, before it is placed after a date divider.
-fn build_row(id: &str, event: &EventItem, redact_others: bool) -> TimelineRow {
+fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) -> TimelineRow {
     let sender = sender_name(event);
     let kind = row_kind(event);
     let body = body_text(event, &sender);
@@ -641,7 +588,7 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool) -> TimelineRow {
         id: id.into(),
         body: body.into(),
         links,
-        time: format_time(event.timestamp_ms).into(),
+        time: clock.time(event.timestamp_ms).into(),
         status: status(event),
         thread: thread_link(event),
         event_id: remote_id(event).map(EventId::new),
