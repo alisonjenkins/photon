@@ -72,6 +72,7 @@ pub mod settings;
 pub mod shortcodes;
 pub mod sign_out;
 pub mod sounds;
+mod source;
 pub mod speakers;
 pub mod store_lock;
 pub mod strings;
@@ -161,6 +162,7 @@ pub struct Core<P> {
     calls_page: Arc<CallsPage>,
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
+    source: Arc<source::SourceShared>,
     explore: Arc<explore::ExploreShared>,
     forward: Arc<forward::ForwardShared>,
     join: Arc<join::JoinShared>,
@@ -229,6 +231,7 @@ impl<P> Core<P> {
             )),
             watch: watch_calm::WatchShared::default(),
             sign_out,
+            source: Arc::new(source::SourceShared::new()),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),

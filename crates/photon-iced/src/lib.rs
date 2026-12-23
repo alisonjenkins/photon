@@ -64,6 +64,7 @@ pub mod shortcuts;
 pub mod sign_out;
 pub mod side;
 pub mod sign_in;
+pub mod source;
 pub mod stage;
 pub mod suggestions;
 pub mod switcher;

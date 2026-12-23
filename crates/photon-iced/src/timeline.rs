@@ -44,6 +44,7 @@ use crate::focusable_button::focusable_button;
 use crate::formatted;
 use crate::forward::ForwardMsg;
 use crate::look;
+use crate::source::SourceMsg;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
 use crate::jump::JumpMsg;
@@ -1316,6 +1317,8 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
 
 /// The menu line that sends a message on to other rooms.
 pub const FORWARD: &str = "Forward…";
+/// The menu line that shows the JSON a message came as.
+pub const VIEW_SOURCE: &str = "View source";
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
 /// The label of the menu line that opens the message's next closed spoiler.
@@ -1771,6 +1774,8 @@ impl<'a> RowLines<'a> {
                 ));
             }
         }
+        let source = Message::Source(SourceMsg::Open(event.clone()));
+        menu = menu.push(menu_line(VIEW_SOURCE, source));
         if let Some(cap) = actions.redact {
             menu = menu.push(menu_line(
                 "Delete",

@@ -32,6 +32,7 @@ use photon_iced::forward::ForwardMsg;
 use photon_iced::join::JoinMsg;
 use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::room_menu::RoomMenuMsg;
+use photon_iced::source::SourceMsg;
 use photon_iced::search::SearchMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
@@ -286,6 +287,12 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
             }
+            UserAction::ViewSource => {
+                let said = support::message_from_bob("said", "hello");
+                drop(self.port.client().clone().with_history(ROOM, vec![said]));
+                self.signed_in_shell()?;
+                support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
+            }
             UserAction::ToggleRoomInfo => {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
@@ -407,6 +414,10 @@ impl GuiHarness for Iced {
             UserAction::LoadNewer => support::click(self.shell()?, photon_iced::jump::LOAD_NEWER),
             UserAction::ShowLatest => support::click(self.shell()?, photon_iced::jump::SHOW_LATEST),
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::ViewSource => {
+                let open = SourceMsg::Open(photon_api::EventId::new("$said"));
+                self.send(Message::Source(open))?;
+            }
             UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
             UserAction::InvitePerson => {
                 let pick = RoomInfoMsg::PickPerson(photon_api::UserId::new("@bob:example.org"));
@@ -526,6 +537,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "AnswerCall",
         "DeclineCall",
         "ToggleRoomInfo",
+        "ViewSource",
         "EditRoom",
         "SetRoomNotify",
         "InvitePerson",

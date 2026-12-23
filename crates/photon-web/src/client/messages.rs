@@ -37,6 +37,16 @@ impl MessagesPort for WebClientPort {
         })
     }
 
+    fn message_source(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<photon_client::MessageSource, ClientPortError>> {
+        self.forward("Reading a message's source", move |port| {
+            port.message_source(room_id, event_id)
+        })
+    }
+
     fn toggle_reaction(
         &self,
         room_id: String,

@@ -102,6 +102,7 @@ use crate::shortcuts::Pressed;
 use crate::shortcuts::ShortcutsMsg;
 use crate::sign_in::Field;
 use crate::sign_out::SignOutMsg;
+use crate::source::SourceMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
 use crate::suggestions::SuggestionKey;
@@ -145,6 +146,7 @@ mod sessions;
 mod shortcuts;
 mod side;
 mod sign_out;
+mod source;
 mod suggestions;
 mod switcher;
 mod unsent;
@@ -304,6 +306,8 @@ pub enum Message {
     SignOut(SignOutMsg),
     /// A sign-out ended, and the signed-out session is back.
     SignedOut(Handoff<SignedOutAgain>),
+    /// Something about a message's source.
+    Source(SourceMsg),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
     /// Open the room a step away from the open one, among the rooms the rail shows.
@@ -699,6 +703,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::SignInFinished(result) => self.sign_in_finished(&result),
             Message::SignOut(message) => self.sign_out(message),
             Message::SignedOut(result) => self.signed_out(&result),
+            Message::Source(message) => self.source(message),
             Message::Stage(message) => self.stage(message),
             Message::StepRoom(step) => self.step_room(step),
             Message::SubmitSignIn => self.submit_sign_in(),
@@ -1145,6 +1150,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.leave(LeaveMsg::Keep);
         } else if self.gui.forward.is_open() {
             return self.forward(ForwardMsg::Close);
+        } else if self.gui.source.is_open() {
+            return self.source(SourceMsg::Close);
         } else if self.gui.join.is_open() {
             return self.join(JoinMsg::Cancel);
         } else if self.gui.explore.is_open() {

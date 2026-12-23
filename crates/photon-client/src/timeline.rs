@@ -1351,6 +1351,16 @@ impl TimelineSender {
         unsent::delete(self.timeline.room(), transaction_id).await
     }
 
+    /// The JSON of the message `event_id`, as it came: see [`crate::MessageSource`].
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::NoSource`] when
+    /// the message is not in the timeline or has not reached the server.
+    #[tracing::instrument(name = "timeline.source", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn source(&self, event_id: &str) -> Result<crate::MessageSource, TimelineError> {
+        crate::source::message_source(&self.timeline, event_id).await
+    }
+
     /// Add this account's `key` reaction, such as "👍", to the event `event_id`, or take it
     /// back when it is already there. The change shows at once in
     /// [`EventItem::reactions`].
