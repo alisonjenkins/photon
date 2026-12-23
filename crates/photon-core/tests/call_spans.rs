@@ -10,6 +10,7 @@ mod support;
 
 use photon_observability_test::LogCapture;
 use photon_api::calls::CallApi;
+use photon_api::ringing::CallKind;
 use photon_api::{RoomId, UserId, Volume};
 use photon_core::call::state::CallError;
 use support::{SECRET, block_on, signed_in_call_core};
@@ -23,10 +24,10 @@ fn every_method_runs_in_its_own_span_and_none_shows_the_session_secret() {
     port.fail_next_call_join(CallError::JwtRefused {
         reason: "scripted".to_owned(),
     });
-    let idle = block_on(core.join(&session, core.idle_call(), RoomId::new("!r:example.org")))
+    let idle = block_on(core.join(&session, core.idle_call(), RoomId::new("!r:example.org"), CallKind::Video))
         .expect_err("the scripted join fails")
         .call;
-    let joined = block_on(core.join(&session, idle, RoomId::new("!r:example.org")))
+    let joined = block_on(core.join(&session, idle, RoomId::new("!r:example.org"), CallKind::Video))
         .expect("the second join connects");
     core.set_microphone_muted(&joined, true);
     core.set_camera_on(&joined, true);

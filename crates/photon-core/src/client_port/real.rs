@@ -9,12 +9,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use futures_util::StreamExt;
 
 use photon_client::{
-    CreateRoomError, EncryptionStatus, IncomingRequests, InviteError, LeaveError, ListDiff, Media, MediaSize,
+    CreateRoomError, EncryptionStatus, IdentityWatch, IncomingRequests, InviteError, LeaveError, ListDiff, Media, MediaSize,
     MembersError, NewRoom, OAuthSignInError, OAuthSignInRequest, PasswordCredentials,
     PasswordSignInError, PermalinkError, RecoveryKey, RecoveryRestoreError, RecoverySetupError,
     RoomListUpdates, RoomSummary, SessionMeta, SessionRestoreError, SessionWatch, SignedIn,
     StartDmError, StateStream, StoreLocation, SyncHandle, SyncStatus, TimelineError,
-    TimelineHandle, TimelineSender, TypingWatch, VerificationHandle, accept_invite,
+    TimelineHandle, TimelineSender, TypingWatch, VerificationHandle, accept_identity, accept_invite,
     carry_over_room_keys, create_room, decline_invite, event_permalink, fetch_media, leave_room, recovery,
     retire_ended_session, room_members, sign_in_with_oauth, sign_in_with_password, sign_out,
     start_dm, verification,
@@ -23,7 +23,7 @@ use photon_platform::{BoxFuture, SecretStore, ui_wake};
 
 use super::latest::LatestWins;
 use super::{
-    AccountInfo, ClientPortError, OpenedAt, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
+    AccountInfo, ClientPortError, IdentitiesUpdate, OpenedAt, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
     ThreadUpdate, TimelineUpdate, TypingUpdate, VerificationCommand, VerificationUpdate, cause,
 };
 use crate::session_meta::SessionMetaFile;
@@ -79,6 +79,7 @@ struct OpenTimeline {
     handle: TimelineHandle,
     sender: TimelineSender,
     typing: TypingWatch,
+    identities: IdentityWatch,
 }
 
 struct OpenThread {

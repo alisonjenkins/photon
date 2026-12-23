@@ -20,7 +20,7 @@ use photon_platform::BoxFuture;
 use photon_platform::local_actor::{LocalActor, LocalFuture};
 
 use photon_core::client_port::{
-    AccountInfo, ClientPortError, EncryptionPort, MessagesPort, OpenedRoom, PasswordSignIn,
+    AccountInfo, ClientPortError, EncryptionPort, IdentitiesUpdate, MessagesPort, OpenedRoom, PasswordSignIn,
     RealPort, RoomsPort, SsoSignIn, ThreadUpdate, ThreadsPort, TimelineUpdate, TypingPort,
     TypingUpdate, VerificationCommand, VerificationUpdate,
 };
@@ -42,6 +42,7 @@ struct Inbox {
     timeline: Mutex<VecDeque<TimelineUpdate>>,
     thread: Mutex<VecDeque<ThreadUpdate>>,
     typing: Mutex<VecDeque<TypingUpdate>>,
+    identities: Mutex<VecDeque<IdentitiesUpdate>>,
     verification: Mutex<VecDeque<VerificationUpdate>>,
     /// A pump is queued or running, so asking for another would only pile jobs up.
     pumping: AtomicBool,
@@ -130,6 +131,10 @@ impl WebClientPort {
             }
             while let Some(update) = port.poll_typing() {
                 locked(&inbox.typing).push_back(update);
+            }
+            while let Some(update) = port.poll_changed_identities() {
+                locked(&inbox.identities).push_back(update);
+                found = true;
             }
             while let Some(update) = port.poll_verification() {
                 locked(&inbox.verification).push_back(update);

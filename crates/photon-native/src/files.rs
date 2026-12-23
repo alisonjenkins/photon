@@ -6,6 +6,10 @@
 //! [`downloads_dir`] and [`open_with_desktop`] are what each GUI hands the core's
 //! `use_downloads`, so every GUI saves to the same folder and opens files the same way.
 
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::Path;
+use std::path::PathBuf;
+
 use photon_core::client_port::ClientPortError;
 #[cfg(target_os = "linux")]
 use photon_core::file_uri::path_from_uri;
@@ -21,7 +25,7 @@ pub struct ChosenFile {
     pub bytes: Vec<u8>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 fn failed(error: impl std::error::Error + Send + Sync + 'static) -> ClientPortError {
     ClientPortError::Failed {
         operation: "Attaching a file",
@@ -37,44 +41,135 @@ fn failed(error: impl std::error::Error + Send + Sync + 'static) -> ClientPortEr
 /// [`MAX_ATTACH_BYTES`].
 #[cfg(target_os = "linux")]
 pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
+    let Some(path) = ask_portal(false).await?.into_iter().next() else {
+        return Ok(None);
+    };
+    read_file(path).await.map(Some)
+}
+
+/// Ask the desktop portal for any number of files: where they are, or none when the chooser is
+/// closed.
+///
+/// # Errors
+/// [`ClientPortError`] when the portal fails or a file is not local.
+#[cfg(target_os = "linux")]
+pub async fn choose_files() -> Result<Vec<PathBuf>, ClientPortError> {
+    ask_portal(true).await
+}
+
+#[cfg(target_os = "linux")]
+async fn ask_portal(several: bool) -> Result<Vec<PathBuf>, ClientPortError> {
     use ashpd::desktop::ResponseError;
     use ashpd::desktop::file_chooser::SelectedFiles;
 
     let request = SelectedFiles::open_file()
-        .title("Attach a file")
+        .title(if several { "Attach files" } else { "Attach a file" })
         .accept_label("Attach")
         .modal(true)
-        .multiple(false)
+        .multiple(several)
         .send()
         .await
         .map_err(failed)?;
     let files = match request.response() {
         Ok(files) => files,
-        Err(ashpd::Error::Response(ResponseError::Cancelled)) => return Ok(None),
+        Err(ashpd::Error::Response(ResponseError::Cancelled)) => return Ok(Vec::new()),
         Err(error) => return Err(failed(error)),
     };
-    let Some(uri) = files.uris().first() else {
-        return Ok(None);
-    };
-    let path = path_from_uri(uri.as_str()).ok_or_else(|| {
-        failed(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!("the chooser returned {uri}, which is not a local file"),
-        ))
-    })?;
-    let filename = path.file_name().map_or_else(
+    files
+        .uris()
+        .iter()
+        .map(|uri| {
+            path_from_uri(uri.as_str()).ok_or_else(|| {
+                failed(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("the chooser returned {uri}, which is not a local file"),
+                ))
+            })
+        })
+        .collect()
+}
+
+/// A file on this device that can be attached, not read yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundFile {
+    pub path: PathBuf,
+    pub filename: String,
+    pub bytes: u64,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn name_of(path: &Path) -> String {
+    path.file_name().map_or_else(
         || "file".to_owned(),
         |name| name.to_string_lossy().into_owned(),
-    );
-    let size = tokio::fs::metadata(&path).await.map_err(failed)?.len();
-    if size > MAX_ATTACH_BYTES {
+    )
+}
+
+/// The name and size of the file at `path`, if it can be attached.
+///
+/// # Errors
+/// [`ClientPortError`] when there is no file, it is a folder or a device, or it is over
+/// [`MAX_ATTACH_BYTES`].
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn find_file(path: PathBuf) -> Result<FoundFile, ClientPortError> {
+    let filename = name_of(&path);
+    let about = tokio::fs::metadata(&path).await.map_err(failed)?;
+    if !about.is_file() {
+        // Reading a device or a pipe might never end.
+        return Err(failed(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{filename} is not a file"),
+        )));
+    }
+    if about.len() > MAX_ATTACH_BYTES {
         return Err(ClientPortError::FileTooLarge {
             filename,
             limit_mib: MAX_ATTACH_BYTES / (1024 * 1024),
         });
     }
-    let bytes = tokio::fs::read(&path).await.map_err(failed)?;
-    Ok(Some(ChosenFile { filename, bytes }))
+    Ok(FoundFile {
+        path,
+        filename,
+        bytes: about.len(),
+    })
+}
+
+/// Read the file at `path`.
+///
+/// # Errors
+/// What [`find_file`] refuses, and a file that cannot be read.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn read_file(path: PathBuf) -> Result<ChosenFile, ClientPortError> {
+    let found = find_file(path).await?;
+    let bytes = tokio::fs::read(&found.path).await.map_err(failed)?;
+    Ok(ChosenFile {
+        filename: found.filename,
+        bytes,
+    })
+}
+
+/// A browser has no files to look at by their path.
+///
+/// # Errors
+/// Always [`ClientPortError::Unsupported`].
+#[cfg(target_arch = "wasm32")]
+#[allow(clippy::unused_async, reason = "same shape as on a desktop")]
+pub async fn find_file(_path: PathBuf) -> Result<FoundFile, ClientPortError> {
+    Err(ClientPortError::Unsupported {
+        operation: "Attaching a file",
+    })
+}
+
+/// A browser has no files to read by their path.
+///
+/// # Errors
+/// Always [`ClientPortError::Unsupported`].
+#[cfg(target_arch = "wasm32")]
+#[allow(clippy::unused_async, reason = "same shape as on a desktop")]
+pub async fn read_file(_path: PathBuf) -> Result<ChosenFile, ClientPortError> {
+    Err(ClientPortError::Unsupported {
+        operation: "Attaching a file",
+    })
 }
 
 /// This target has no file chooser.
@@ -86,6 +181,18 @@ pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
 pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
     Err(ClientPortError::Unsupported {
         operation: "Attaching a file",
+    })
+}
+
+/// This target has no file chooser.
+///
+/// # Errors
+/// Always [`ClientPortError::Unsupported`].
+#[cfg(not(target_os = "linux"))]
+#[allow(clippy::unused_async, reason = "same shape as the portal chooser")]
+pub async fn choose_files() -> Result<Vec<PathBuf>, ClientPortError> {
+    Err(ClientPortError::Unsupported {
+        operation: "Attaching files",
     })
 }
 
