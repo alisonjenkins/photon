@@ -5,6 +5,7 @@ use photon_api::PhotonCore;
 
 use super::Message;
 use super::Shell;
+use crate::commands::CommandMsg;
 use crate::emoji_suggestions::EmojiSuggestionMsg;
 use crate::mentions::MentionMsg;
 use crate::spelling::SpellingMsg;
@@ -13,8 +14,16 @@ use crate::suggestions::SuggestionKey;
 impl<C: PhotonCore> Shell<C> {
     /// Pass `key` to the open suggestion list. With none open it does nothing.
     pub(super) fn suggestion(&mut self, key: SuggestionKey) -> Task<Message> {
-        // No two are open at once: a `:name`, an `@name` and a misspelled word cannot share a
-        // caret.
+        // Only one is ever open: a `/name`, a `:name`, an `@name` and a misspelled
+        // word cannot share a caret.
+        if self.gui.commands.is_open(self.gui.composer.draft()) {
+            return self.command(match key {
+                SuggestionKey::Accept => CommandMsg::PickHighlighted,
+                SuggestionKey::Dismiss => CommandMsg::Dismiss,
+                SuggestionKey::Next => CommandMsg::Down,
+                SuggestionKey::Previous => CommandMsg::Up,
+            });
+        }
         if self
             .gui
             .emoji_suggestions

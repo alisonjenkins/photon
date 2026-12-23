@@ -72,7 +72,7 @@ fn values(filter: Filter, typed: &str, known: Known<'_>) -> Vec<(String, String)
     let starts = |value: &str| value.starts_with(&typed);
     let plain = |value: &&str| ((*value).to_owned(), String::new());
     match filter {
-        Filter::From | Filter::Mentions => {
+        Filter::From | Filter::Mentions | Filter::Reactions => {
             let me = starts("me").then(|| ("me".to_owned(), "You".to_owned()));
             let people = known
                 .people

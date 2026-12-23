@@ -8,6 +8,7 @@
 use crate::account_notify::AccountNotifyApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
+use crate::commands::CommandsApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
 use crate::edit_room::EditRoomApi;
@@ -20,6 +21,7 @@ use crate::forward::ForwardApi;
 use crate::join::JoinApi;
 use crate::jump::JumpApi;
 use crate::keymap::KeymapApi;
+use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
 use crate::links::LinksApi;
 use crate::media::MediaApi;
@@ -81,6 +83,7 @@ pub trait PhotonCore:
     + ForwardApi
     + JoinApi
     + KeymapApi
+    + KeysApi
     + MediaApi
     + EventsApi
     + PeopleApi
@@ -101,6 +104,7 @@ pub trait PhotonCore:
     + LinksApi
     + EmojiApi
     + SyncApi
+    + CommandsApi
     + DeviceCheckApi
     + RingingApi
     + AccountNotifyApi
@@ -128,6 +132,7 @@ impl<T> PhotonCore for T where
         + ForwardApi
         + JoinApi
         + KeymapApi
+        + KeysApi
         + MediaApi
         + EventsApi
         + PeopleApi
@@ -148,6 +153,7 @@ impl<T> PhotonCore for T where
         + LinksApi
         + EmojiApi
         + SyncApi
+        + CommandsApi
         + DeviceCheckApi
         + RingingApi
         + AccountNotifyApi

@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 use tracing::Instrument;
 
+use livekit_protocol::ConnectionQuality;
+use livekit_protocol::ConnectionQualityUpdate;
 use livekit_protocol::signal_request;
 use livekit_protocol::signal_response;
 use livekit_protocol::{
@@ -19,6 +21,7 @@ use livekit_protocol::{
 use photon_media::audio_playback::{
     SharedSink, shared_sink_progress, shared_sink_without_waiting,
 };
+use photon_types::LinkQuality;
 use photon_types::{
     CorrelationId, MediaTrackKey, PeerConnectionState, SdpType, SessionDescription, TrackKind,
 };
@@ -37,6 +40,33 @@ use crate::peer_connection::PcEvent;
 pub struct SpeakerChange {
     pub sid: String,
     pub active: bool,
+}
+
+/// How the SFU rates one participant's connection now.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkRating {
+    pub sid: String,
+    pub quality: LinkQuality,
+}
+
+/// The ratings in an update. `LiveKit` tells good from excellent, which nobody needs to see;
+/// a rating this build does not know is taken as fine rather than as a warning.
+fn link_ratings(update: &ConnectionQualityUpdate) -> Vec<LinkRating> {
+    update
+        .updates
+        .iter()
+        .map(|rated| LinkRating {
+            sid: rated.participant_sid.clone(),
+            quality: match ConnectionQuality::try_from(rated.quality) {
+                Ok(ConnectionQuality::Poor) => LinkQuality::Poor,
+                Ok(ConnectionQuality::Lost) => LinkQuality::Lost,
+                Ok(ConnectionQuality::Good | ConnectionQuality::Excellent) | Err(_) => {
+                    LinkQuality::Fine
+                }
+            },
+        })
+        .collect()
 }
 
 /// Events emitted by the room to the caller.
@@ -81,6 +111,13 @@ pub enum RoomEvent {
     ActiveSpeakersChanged {
         room_id: String,
         speakers: Vec<SpeakerChange>,
+    },
+    /// How the SFU rates connections, by participant sid. Whoever is not named keeps their
+    /// last rating.
+    #[serde(rename_all = "camelCase")]
+    LinksRated {
+        room_id: String,
+        links: Vec<LinkRating>,
     },
     /// The SFU has told us which codec subscribers can actually take.
     ///
@@ -1275,6 +1312,9 @@ fn send_room_event(tx: &mpsc::UnboundedSender<RoomEvent>, event: RoomEvent) {
         RoomEvent::ActiveSpeakersChanged { room_id, speakers } => {
             tracing::debug!(room_id = %room_id, speakers = ?speakers, "speakers changed");
         }
+        RoomEvent::LinksRated { room_id, links } => {
+            tracing::trace!(room_id = %room_id, links = ?links, "connections rated");
+        }
     }
     // A failed send means the receiver has been dropped, so the frontend is no longer
     // being told anything about this room -- participants joining and leaving, active
@@ -1614,6 +1654,15 @@ async fn signal_processing_loop(
                     RoomEvent::ActiveSpeakersChanged {
                         room_id: room_id.clone(),
                         speakers: changes,
+                    },
+                );
+            }
+            signal_response::Message::ConnectionQuality(update) => {
+                send_room_event(
+                    &event_tx,
+                    RoomEvent::LinksRated {
+                        room_id: room_id.clone(),
+                        links: link_ratings(&update),
                     },
                 );
             }
@@ -2704,5 +2753,39 @@ mod decoded_audio_count_tests {
         count_decoded_audio(Some(&diagnostics), "aud", true);
         count_decoded_audio(None, "aud", true);
         assert_eq!(diagnostics.inbound_audio("aud").snapshot().frames_decoded, 2);
+    }
+}
+
+#[cfg(test)]
+mod link_rating_tests {
+    use super::{
+        ConnectionQuality, ConnectionQualityUpdate, LinkQuality, LinkRating, link_ratings,
+    };
+
+    #[test]
+    fn only_poor_and_lost_connections_are_rated_as_weak() {
+        let rated = |quality: i32| {
+            let update = ConnectionQualityUpdate {
+                updates: vec![livekit_protocol::ConnectionQualityInfo {
+                    participant_sid: "PA_1".to_owned(),
+                    quality,
+                    ..livekit_protocol::ConnectionQualityInfo::default()
+                }],
+            };
+            link_ratings(&update)
+        };
+        for (sent, quality) in [
+            (i32::from(ConnectionQuality::Excellent), LinkQuality::Fine),
+            (i32::from(ConnectionQuality::Good), LinkQuality::Fine),
+            (i32::from(ConnectionQuality::Poor), LinkQuality::Poor),
+            (i32::from(ConnectionQuality::Lost), LinkQuality::Lost),
+            (99, LinkQuality::Fine),
+        ] {
+            let expected = LinkRating {
+                sid: "PA_1".to_owned(),
+                quality,
+            };
+            assert_eq!(rated(sent), [expected], "{sent}");
+        }
     }
 }

@@ -46,6 +46,7 @@ pub(super) struct Shown {
     join: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
+    keys: Seen,
     leave: Seen,
     members: Seen,
     mentions: Seen,
@@ -119,6 +120,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_forward();
         self.show_join();
         self.show_keymap();
+        self.show_keys();
         self.show_leave();
         self.show_members();
         self.show_mentions();
@@ -151,9 +153,11 @@ impl<C: PhotonCore> Shell<C> {
     fn show_appearance(&mut self) {
         let appearance = *self.core.appearance().snapshot();
         let before = self.shown.appearance.0;
-        if self.shown.appearance.moved(appearance)
-            && let Some(before) = before
-        {
+        if !self.shown.appearance.moved(appearance) {
+            return;
+        }
+        self.gui.timeline_area().show_compact(appearance.compact);
+        if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
         }
@@ -262,6 +266,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.keymap.moved(version) {
             self.gui.keymap().show_keymap(&keymap.snapshot());
             tracing::debug!(version, "showed keymap");
+        }
+    }
+
+    fn show_keys(&mut self) {
+        let keys = self.core.keys();
+        let version = keys.version();
+        if self.shown.keys.moved(version) {
+            self.gui.keys.show(&keys.snapshot());
+            tracing::debug!(version, "showed the keys");
         }
     }
 

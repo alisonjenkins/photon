@@ -7,6 +7,7 @@
 mod account_notify;
 mod calls;
 mod camera_effects;
+mod commands;
 mod device_check;
 mod drafts;
 mod edit_room;
@@ -18,6 +19,7 @@ mod forward;
 mod join;
 mod jump;
 mod keymap;
+mod keys;
 mod leave;
 mod links;
 mod members;

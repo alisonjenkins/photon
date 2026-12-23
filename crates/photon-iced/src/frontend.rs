@@ -46,6 +46,7 @@ use crate::device_check::DeviceCheckArea;
 use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
 use crate::emoji_picker::EmojiPickerArea;
+use crate::commands::CommandArea;
 use crate::emoji_suggestions::EmojiSuggester;
 use crate::encryption::EncryptionArea;
 use crate::encryption::Words;
@@ -55,6 +56,7 @@ use crate::forward::ForwardArea;
 use crate::join::JoinArea;
 use crate::layout;
 use crate::layout::Areas;
+use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
@@ -95,6 +97,8 @@ pub struct IcedFrontend {
     pub(crate) banner: BannerArea,
     pub(crate) call: CallArea,
     pub(crate) camera_effects: CameraEffectsArea,
+    /// The list a typed `/` opens; part of the composer, as `mentions` is.
+    pub(crate) commands: CommandArea,
     pub(crate) composer: ComposerArea,
     pub(crate) device_check: DeviceCheckArea,
     pub(crate) devices: DevicePickerArea,
@@ -108,6 +112,7 @@ pub struct IcedFrontend {
     pub(crate) forward: ForwardArea,
     pub(crate) join: JoinArea,
     pub(crate) keymap: ShortcutsArea,
+    pub(crate) keys: KeysArea,
     pub(crate) leave: LeaveArea,
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
@@ -153,6 +158,7 @@ impl IcedFrontend {
             banner: BannerArea::default(),
             call: CallArea::default(),
             camera_effects: CameraEffectsArea::default(),
+            commands: CommandArea::default(),
             composer: ComposerArea::default(),
             device_check: DeviceCheckArea::default(),
             devices: DevicePickerArea::default(),
@@ -164,6 +170,7 @@ impl IcedFrontend {
             forward: ForwardArea::default(),
             join: JoinArea::default(),
             keymap: ShortcutsArea::default(),
+            keys: KeysArea::default(),
             leave: LeaveArea::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
@@ -275,8 +282,13 @@ impl IcedFrontend {
             sign_in: self.sign_in.view(),
             rail: self.rail.view(&self.pictures),
             rooms: self.room_list.view(&self.pictures),
-            // The emoji or mention list sits between the timeline and the composer it fills.
+            // The command, emoji or mention list sits between the timeline and the composer it fills.
             timeline: column![self.open_room()]
+                .extend(
+                    self.commands
+                        .view(self.composer.draft())
+                        .map(|list| list.map(Message::Command).boxed()),
+                )
                 .extend(
                     self.emoji_suggestions
                         .view(self.composer.draft())
@@ -395,7 +407,7 @@ impl IcedFrontend {
             return Some(viewer);
         }
         if self.encryption.is_open() {
-            return Some(self.encryption.view());
+            return Some(self.encryption.view(&self.keys));
         }
         if let Some(card) = self.sessions.card() {
             return Some(card);
@@ -527,7 +539,8 @@ impl IcedFrontend {
     /// through it, accept and close. A new list adds itself here.
     #[must_use]
     pub fn suggesting(&self) -> bool {
-        self.emoji_suggestions.is_open(self.composer.draft())
+        self.commands.is_open(self.composer.draft())
+            || self.emoji_suggestions.is_open(self.composer.draft())
             || self.mentions.is_open()
             || self.spelling.is_open(self.composer.draft())
     }
@@ -767,6 +780,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
             control("composer.field")
         }
         // A row of the list that opens above the composer on a typed `:name`.
+        UserAction::PickCommand => control("composer.command"),
         UserAction::PickEmoji => control("composer.emoji"),
         // A row of the list a right-click or the Menu key opens on a misspelled word.
         UserAction::FixSpelling | UserAction::LearnWord => control("composer.spelling"),
@@ -847,6 +861,9 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AcceptIdentity => control("identity.accept"),
         UserAction::SetUpRecovery => control("encryption.set_up"),
         UserAction::RestoreRecovery => control("encryption.restore"),
+        // Each opens a form under the key backup, whose last button does it.
+        UserAction::ChangeRecoveryKey => control("keys.change"),
+        UserAction::ExportRoomKeys => control("keys.export"),
         UserAction::OpenProfile => control("timeline.sender"),
         // Save in the editor on one's own card.
         UserAction::EditProfile => control("profile.save"),
@@ -937,6 +954,7 @@ mod tests {
                     speaking: false,
                     microphone_muted: false,
                     music: false,
+                    connection: photon_api::calls::LinkQuality::Fine,
                 })
                 .collect(),
             ..CallVm::default()
