@@ -34,6 +34,7 @@ use photon_iced::polls::END_NOW;
 use photon_iced::polls::END_POLL;
 use photon_iced::polls::PollsMsg;
 use photon_iced::polls::START;
+use photon_iced::pins::PinsMsg;
 use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::search::SearchMsg;
@@ -48,6 +49,8 @@ const ROOM: &str = "!room:example.org";
 const ELSEWHERE: &str = "#elsewhere:example.org";
 const SPACE: &str = "!space:example.org";
 const HOMESERVER: &str = "https://example.org";
+/// A message to pin; the fake takes any.
+const PINNABLE: &str = "$pin";
 /// What a reply shows of a message that is not loaded.
 const OLD_QUOTE: &str = "A message that is not loaded";
 
@@ -314,7 +317,7 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
             }
-            UserAction::ToggleRoomInfo => {
+            UserAction::PinMessage | UserAction::ToggleRoomInfo => {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
             }
@@ -437,6 +440,10 @@ impl GuiHarness for Iced {
             }
             UserAction::LoadNewer => support::click(self.shell()?, photon_iced::jump::LOAD_NEWER),
             UserAction::ShowLatest => support::click(self.shell()?, photon_iced::jump::SHOW_LATEST),
+            UserAction::PinMessage => {
+                let event = photon_api::EventId::new(PINNABLE);
+                self.send(Message::Pins(PinsMsg::Set { event, pinned: true }))?;
+            }
             UserAction::ToggleRoomInfo => self.click("Room info")?,
             UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
             UserAction::InvitePerson => {
@@ -471,6 +478,7 @@ impl GuiHarness for Iced {
             | UserAction::PreviousUnreadRoom
             | UserAction::OpenSwitcher
             | UserAction::PickSpace
+            | UserAction::FilterRooms
             | UserAction::PushToTalk
             | UserAction::ToggleRoomList
             | UserAction::CreateRoom
@@ -559,6 +567,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "ShowMentions",
         "AnswerCall",
         "DeclineCall",
+        "PinMessage",
         "ToggleRoomInfo",
         "EditRoom",
         "SetRoomNotify",

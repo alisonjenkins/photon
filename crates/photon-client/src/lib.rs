@@ -44,6 +44,7 @@ mod notified;
 mod people;
 mod permalink;
 mod polls;
+mod pins;
 mod presence;
 mod profile;
 mod public_rooms;
@@ -111,6 +112,7 @@ pub use polls::Poll;
 pub use polls::PollAnswer;
 pub use polls::map_poll;
 pub use polls::poll_content;
+pub use pins::{PinnedMessage, PinnedWords, Pins, PinsError, pins, set_pinned};
 pub use presence::{
     BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,
     presence_to_send, set_own_presence,
