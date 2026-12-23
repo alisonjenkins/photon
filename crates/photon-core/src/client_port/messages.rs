@@ -5,6 +5,7 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
+use photon_client::FetchWatch;
 use photon_client::NewPoll;
 use photon_client::MessageSource;
 use photon_platform::BoxFuture;

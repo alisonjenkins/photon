@@ -1272,7 +1272,10 @@ async fn a_large_file_is_shown_going_up_once_for_each_percent() {
     };
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
         while !diffs.iter().any(sent) {
-            diffs.extend(handle.updates.recv().await.expect("the timeline is open"));
+            while let Some(batch) = handle.updates.try_next() {
+                diffs.extend(batch);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
         }
     })
     .await
