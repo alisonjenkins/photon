@@ -5,6 +5,7 @@
 //! a stage that is off costs nothing. A stage that fails is left out for the rest of the
 //! chain's life and the audio goes on without it.
 
+mod board;
 mod chain;
 mod gate;
 mod reference;
@@ -12,6 +13,7 @@ mod send;
 mod talk;
 mod upstream;
 
+pub use board::CallSounds;
 pub use chain::{ChainReport, VoiceChain};
 pub use gate::Gate;
 pub use reference::PlayedReference;
