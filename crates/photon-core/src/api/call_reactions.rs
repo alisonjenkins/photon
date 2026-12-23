@@ -20,11 +20,13 @@ use tracing::Instrument;
 
 /// The room of the call this device is in, as `call` stands.
 const fn joined_room(call: &CallVm) -> Option<&RoomId> {
-    match call.status {
-        CallStatus::Connected | CallStatus::Reconnecting { .. } => call.room.as_ref(),
-        CallStatus::Idle | CallStatus::Joining | CallStatus::Failed(_) | CallStatus::Leaving => {
-            None
-        }
+    if matches!(
+        call.status,
+        CallStatus::Connected | CallStatus::Reconnecting { .. }
+    ) {
+        call.room.as_ref()
+    } else {
+        None
     }
 }
 
