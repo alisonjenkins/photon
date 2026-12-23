@@ -280,7 +280,7 @@ fn joining_here_stops_it() {
     let _ringing = world.hear(CallAlert::Started(from_bob()));
     let joined = world
         .core
-        .join(&world.session, world.core.idle_call(), RoomId::new(DM));
+        .join(&world.session, world.core.idle_call(), RoomId::new(DM), CallKind::Video);
     assert!(world.ringing().is_empty());
     assert!(block_on(joined).is_ok());
     settle();
@@ -326,7 +326,7 @@ fn during_another_call_the_ringtone_plays_once() {
     let joined = block_on(world.core.join(
         &world.session,
         world.core.idle_call(),
-        RoomId::new(OTHER),
+        RoomId::new(OTHER), CallKind::Video
     ));
     assert!(joined.is_ok());
     settle();
@@ -389,7 +389,7 @@ fn a_caller_who_gives_up_was_missed_and_a_call_taken_or_declined_was_not() {
 fn join_dm(world: &World) {
     let joined = world
         .core
-        .join(&world.session, world.core.idle_call(), RoomId::new(DM));
+        .join(&world.session, world.core.idle_call(), RoomId::new(DM), CallKind::Video);
     assert!(block_on(joined).is_ok());
     settle();
 }

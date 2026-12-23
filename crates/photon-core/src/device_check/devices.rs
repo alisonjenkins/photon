@@ -48,13 +48,16 @@ pub(super) async fn hold_devices(
             Ask::Open {
                 microphone: asked_mic,
                 camera: asked_camera,
+                camera_on,
             } => {
                 let (asked_mic, asked_camera) =
                     list(&check, &devices, asked_mic, asked_camera).await;
                 drop(microphone.take());
                 microphone = open_microphone(&check, &devices, asked_mic).await;
                 drop(camera.take());
-                camera = open_camera(&check, &devices, &effects, asked_camera).await;
+                if camera_on {
+                    camera = open_camera(&check, &devices, &effects, asked_camera).await;
+                }
             }
             Ask::Microphone(pick) => {
                 drop(microphone.take());

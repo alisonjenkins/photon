@@ -884,6 +884,7 @@ fn handle_send_file(
             FileToSend {
                 filename: request.filename,
                 bytes: request.bytes,
+                caption: None,
                 thread_root,
             },
         );

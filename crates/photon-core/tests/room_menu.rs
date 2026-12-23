@@ -114,6 +114,24 @@ fn a_room_marked_unread_reads_as_unread_until_it_is_marked_read() {
 }
 
 #[test]
+fn a_notification_marks_its_room_read_without_a_menu() {
+    let (core, session, client) = listed();
+    let plans = RoomId::new(PLANS);
+    core.open_room_menu(&plans);
+    block_on(core.mark_room_unread(&session).expect("it asks"));
+    core.open_room_menu(&RoomId::new(TEAM));
+
+    block_on(core.mark_notified_read(&session, &plans).expect("it asks"));
+    assert_eq!(badge(&core, PLANS), UnreadBadge::None);
+    assert_eq!(client.receipts_sent(PLANS), 1);
+    assert_eq!(client.receipts_sent(TEAM), 0);
+    assert!(menu(&core).is_some(), "the menu of another room closed");
+
+    let invite = RoomId::new(INVITE);
+    assert!(core.mark_notified_read(&session, &invite).is_none());
+}
+
+#[test]
 fn a_refused_mark_leaves_the_list_alone_and_says_so_on_the_menu() {
     let (core, session, client) = listed();
     client.fail_next(Operation::TagRoom, "down");
