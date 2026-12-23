@@ -154,6 +154,7 @@ pub struct Core<P> {
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
     ringing: Arc<ringing::RingingShared>,
+    cut_off: Arc<call::cut_off::CutOffCall>,
     rooms: Arc<RoomsShared>,
     sync: Arc<sync::SyncShared>,
     drafts: DraftStore,
@@ -248,6 +249,7 @@ impl<P> Core<P> {
             sessions: Arc::new(sessions::SessionsShared::new()),
             calls,
             device_check,
+            cut_off: Arc::new(call::cut_off::CutOffCall::new(Arc::clone(&calls_page))),
             encryption: Arc::new(EncryptionShared::new(
                 Arc::clone(&account),
                 Arc::clone(&sign_out),
@@ -385,6 +387,17 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn calls(&self) -> &Arc<CallShared> {
         &self.calls
+    }
+
+    /// Have the last run end during `user`'s call in `room`, as a restart in a call would.
+    #[cfg(feature = "fake")]
+    pub fn cut_off_from(
+        &self,
+        user: &photon_api::UserId,
+        room: &photon_api::RoomId,
+        kind: photon_api::ringing::CallKind,
+    ) {
+        self.cut_off.joined(user, room, kind);
     }
 
     /// The device check before a call. A frontend hands it the devices, or none is offered.

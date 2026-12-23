@@ -13,7 +13,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use photon_api::ringing::{CallKind, IncomingCallVm, RingingVm};
+use photon_api::ringing::{CallKind, CutOffCallVm, IncomingCallVm, RingingVm};
 use photon_api::sounds::SoundId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
 use photon_api::{Observable, RoomId, UserId};
@@ -42,6 +42,8 @@ struct Ringing {
 #[derive(Default)]
 struct State {
     calls: Vec<Ringing>,
+    /// The call to offer again after a restart.
+    cut_off: Option<CutOffCallVm>,
     /// A future from [`RingingShared::start`] is running.
     running: bool,
 }
@@ -106,11 +108,36 @@ impl RingingShared {
     fn edit(&self, change: impl FnOnce(&mut Vec<Ringing>)) {
         let mut state = self.state();
         change(&mut state.calls);
-        let calls: Arc<[IncomingCallVm]> = state.calls.iter().map(|call| call.vm.clone()).collect();
-        if self.vm.snapshot().calls != calls {
-            self.vm.publish(RingingVm { calls });
-        }
+        self.publish(&state);
         drop(state);
+    }
+
+    /// Offer `call` again after a restart, or nothing.
+    pub fn offer_cut_off(&self, call: Option<CutOffCallVm>) {
+        let mut state = self.state();
+        state.cut_off = call;
+        self.publish(&state);
+        drop(state);
+    }
+
+    /// Publish `state` if it shows something else than before. The caller holds its lock, so
+    /// publishes keep their order.
+    fn publish(&self, state: &State) {
+        let rings_in = |room: &RoomId| state.calls.iter().any(|call| call.vm.room == *room);
+        let next = RingingVm {
+            calls: state.calls.iter().map(|call| call.vm.clone()).collect(),
+            // The same call ringing is offer enough.
+            cut_off: state.cut_off.clone().filter(|call| !rings_in(&call.room)),
+        };
+        if *self.vm.snapshot() != next {
+            self.vm.publish(next);
+        }
+    }
+
+    /// The time on the clock the calls are timed by.
+    #[must_use]
+    pub fn now_ms(&self) -> u64 {
+        self.clock().now_ms()
     }
 
     /// Stop the calls `ended` picks, logging `why`.

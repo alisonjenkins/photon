@@ -16,6 +16,7 @@ use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use photon_platform::awake::StayAwake;
 use serde::{Deserialize, Serialize};
 
+use crate::call::cut_off::KeptCall;
 use crate::call::remote::FULL_VOLUME_PERCENT;
 use crate::device_check::CallStart;
 use crate::keep_awake::KeepAwake;
@@ -369,7 +370,7 @@ impl CallsPage {
         settings.set(&kept).map(|_| ())
     }
 
-    fn kept_in(&self) -> Arc<SettingsService> {
+    pub(crate) fn kept_in(&self) -> Arc<SettingsService> {
         Arc::clone(&self.settings.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
@@ -574,6 +575,7 @@ impl CallsPage {
 fn keep(settings: &SettingsService) {
     settings.keep::<CallLook>();
     settings.keep::<KeptAwake>();
+    settings.keep::<KeptCall>();
     settings.keep::<KeptCheck>();
     settings.keep::<KeptDevices>();
     settings.keep::<KeptOn>();
