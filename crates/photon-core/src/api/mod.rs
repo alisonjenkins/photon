@@ -14,6 +14,7 @@ mod emoji;
 mod events;
 mod explore;
 mod invite;
+mod forward;
 mod join;
 mod jump;
 mod keymap;

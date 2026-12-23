@@ -42,6 +42,7 @@ pub(super) struct Shown {
     device_check: Seen,
     encryption: Seen,
     explore: Seen,
+    forward: Seen,
     join: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
@@ -112,6 +113,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_device_check();
         self.show_encryption();
         self.show_explore();
+        self.show_forward();
         self.show_join();
         self.show_keymap();
         self.show_leave();
@@ -218,6 +220,15 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.explore.moved(version) {
             self.gui.explore.show(list.snapshot().as_ref().as_ref());
             tracing::debug!(version, "showed the explore card");
+        }
+    }
+
+    fn show_forward(&mut self) {
+        let card = self.core.forwarding();
+        let version = card.version();
+        if self.shown.forward.moved(version) {
+            self.gui.forward.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the forward card");
         }
     }
 
