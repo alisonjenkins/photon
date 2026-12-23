@@ -183,6 +183,7 @@ impl<C: PhotonCore> Shell<C> {
         };
         // One page shows at a time.
         self.core.close_search();
+        self.core.close_room_files();
         let read = self.core.open_room_info(session, room);
         self.core.close_members();
         self.refresh();

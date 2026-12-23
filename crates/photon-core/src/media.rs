@@ -165,11 +165,12 @@ impl<P> Core<P> {
             .unwrap_or_else(PoisonError::into_inner) = Files { dir, opener };
     }
 
-    /// The media behind `key`: the open room's own, with its thumbnail and decryption, or
-    /// else plain media, which is what avatars are.
+    /// The media behind `key`: one in the open room or its list of files, with its thumbnail
+    /// and decryption, or else plain media, which is what avatars are.
     fn media_of(&self, key: &MediaKey) -> Media {
         self.timeline
             .media_for(key.as_str())
+            .or_else(|| self.room_files.media_for(key.as_str()))
             .unwrap_or_else(|| Media::plain(key.as_str()))
     }
 }

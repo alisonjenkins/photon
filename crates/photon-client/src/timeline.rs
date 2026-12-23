@@ -567,7 +567,7 @@ fn shown_text(body: &str, formatted: Option<&FormattedBody>) -> String {
     crate::mentions::shown_body(body, formatted).into_owned()
 }
 
-fn map_message(msgtype: &MessageType) -> ItemContent {
+pub fn map_message(msgtype: &MessageType) -> ItemContent {
     match msgtype {
         MessageType::Text(text) => ItemContent::Text {
             body: shown_text(&text.body, text.formatted.as_ref()),

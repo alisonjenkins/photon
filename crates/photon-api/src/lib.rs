@@ -40,6 +40,7 @@ pub mod people;
 pub mod pins;
 pub mod profiles;
 pub mod ringing;
+pub mod room_files;
 pub mod room_info;
 pub mod room_menu;
 pub mod room_notify;

@@ -188,6 +188,8 @@ user_actions! {
     PinMessage,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// Open or close the list of the open room's files, or read more of it.
+    ToggleRoomFiles,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Choose which of a room's messages notify.

@@ -5,6 +5,7 @@ use photon_api::PhotonCore;
 
 use super::Message;
 use super::Shell;
+use crate::room_files::RoomFilesMsg;
 use crate::room_info::RoomInfoMsg;
 
 impl<C: PhotonCore> Shell<C> {
@@ -19,6 +20,9 @@ impl<C: PhotonCore> Shell<C> {
         if self.gui.room_info.is_open() {
             return self.room_info(RoomInfoMsg::Close);
         }
+        if self.gui.room_files.is_open() {
+            return self.room_files(RoomFilesMsg::Close);
+        }
         Task::none()
     }
 
@@ -32,6 +36,9 @@ impl<C: PhotonCore> Shell<C> {
         }
         if self.gui.room_info.is_open() {
             return self.open_room_info();
+        }
+        if self.gui.room_files.is_open() {
+            return self.open_room_files();
         }
         Task::none()
     }

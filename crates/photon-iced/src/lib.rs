@@ -51,6 +51,7 @@ pub mod profile;
 pub mod push_to_talk;
 pub mod rail;
 pub mod ringing;
+pub mod room_files;
 pub mod room_filter;
 pub mod room_info;
 pub mod room_list;

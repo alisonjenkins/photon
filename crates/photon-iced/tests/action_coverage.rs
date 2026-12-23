@@ -289,7 +289,7 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
             }
-            UserAction::PinMessage | UserAction::ToggleRoomInfo => {
+            UserAction::PinMessage | UserAction::ToggleRoomFiles | UserAction::ToggleRoomInfo => {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
             }
@@ -414,6 +414,7 @@ impl GuiHarness for Iced {
                 self.send(Message::Pins(PinsMsg::Set { event, pinned: true }))?;
             }
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::ToggleRoomFiles => self.click("Files")?,
             UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
             UserAction::InvitePerson => {
                 let pick = RoomInfoMsg::PickPerson(photon_api::UserId::new("@bob:example.org"));
@@ -535,6 +536,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "DeclineCall",
         "PinMessage",
         "ToggleRoomInfo",
+        "ToggleRoomFiles",
         "EditRoom",
         "SetRoomNotify",
         "InvitePerson",

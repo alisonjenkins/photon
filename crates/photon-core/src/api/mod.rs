@@ -26,6 +26,7 @@ mod people;
 mod pins;
 mod profiles;
 mod ringing;
+mod room_files;
 mod room_info;
 mod room_menu;
 mod room_notify;

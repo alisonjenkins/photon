@@ -2,7 +2,8 @@
 //!
 //! A press on a picture in the timeline opens the viewer on it. It shows the timeline's
 //! thumbnail until the full-size picture is decoded, then that. `+`, `−` and `0` zoom (and
-//! the bar's buttons), Left and Right step through the timeline's pictures, Ctrl+S saves the
+//! the bar's buttons), Left and Right step through the timeline's pictures, or through those
+//! of the room's files page when it was opened there, Ctrl+S saves the
 //! file, and Escape or a click outside closes it. Moving to another room, or the picture
 //! leaving the timeline, closes it too.
 
@@ -13,6 +14,7 @@ use iced::widget::{column, container, image, responsive, row, scrollable, text};
 use iced::{Element, Fill, Size};
 use photon_api::media::{MediaKey, PictureSize};
 use photon_api::strings::MessageId;
+use photon_api::room_files::RoomFilesVm;
 use photon_api::timeline::{Attachment, TimelineVm};
 use photon_api::RoomId;
 
@@ -50,6 +52,8 @@ pub enum Step {
 pub enum ViewerMsg {
     /// Look at the timeline's picture `key`, called `name`.
     Open { key: Arc<str>, name: Arc<str> },
+    /// Look at the picture `key`, called `name`, of the room's files page.
+    OpenFile { key: Arc<str>, name: Arc<str> },
     Close,
     ZoomIn,
     ZoomOut,
@@ -74,6 +78,13 @@ struct Picture {
     name: Arc<str>,
 }
 
+/// Which pictures the viewer steps through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Among {
+    Timeline,
+    Files,
+}
+
 /// The viewer: open on one picture, or closed.
 #[derive(Debug)]
 pub struct ViewerArea {
@@ -85,6 +96,9 @@ pub struct ViewerArea {
     /// The room the timeline shows, and its pictures, oldest first.
     room: Option<RoomId>,
     pictures: Vec<Picture>,
+    /// The pictures of the room's files page, oldest first.
+    files: Vec<Picture>,
+    among: Among,
 }
 
 impl ViewerArea {
@@ -96,6 +110,8 @@ impl ViewerArea {
             scale: 1.0,
             room: None,
             pictures: Vec::new(),
+            files: Vec::new(),
+            among: Among::Timeline,
         }
     }
 
@@ -113,21 +129,44 @@ impl ViewerArea {
         self.pictures = timeline
             .rows
             .iter()
-            .filter_map(|row| match &row.attachment {
-                Some(Attachment::Image { name, key, .. }) => Some(Picture {
-                    key: MediaKey::new(Arc::clone(key)),
-                    name: Arc::clone(name),
-                }),
-                _ => None,
-            })
+            .filter_map(|row| picture_in(row.attachment.as_ref()?))
             .collect();
-        let gone = self
-            .viewed
-            .as_ref()
-            .is_some_and(|viewed| !self.pictures.contains(viewed));
-        if moved || gone {
+        if moved {
             self.viewed = None;
         }
+        self.close_if_gone();
+    }
+
+    /// Take the room's files page. The shown picture leaving it, as when the page closes,
+    /// closes a viewer opened there.
+    pub fn show_files(&mut self, page: Option<&RoomFilesVm>) {
+        let files = page.iter().flat_map(|page| page.files.iter().rev());
+        self.files = files.filter_map(|file| picture_in(&file.attachment)).collect();
+        self.close_if_gone();
+    }
+
+    fn close_if_gone(&mut self) {
+        let viewed = self.viewed.as_ref();
+        if viewed.is_some_and(|viewed| !self.steps().contains(viewed)) {
+            self.viewed = None;
+        }
+    }
+
+    /// The pictures the viewer steps through, oldest first.
+    fn steps(&self) -> &[Picture] {
+        match self.among {
+            Among::Timeline => &self.pictures,
+            Among::Files => &self.files,
+        }
+    }
+
+    fn open(&mut self, key: Arc<str>, name: Arc<str>, among: Among) {
+        self.viewed = Some(Picture {
+            key: MediaKey::new(key),
+            name,
+        });
+        self.scale = 1.0;
+        self.among = among;
     }
 
     /// The full-size picture the viewer wants, while open.
@@ -140,13 +179,8 @@ impl ViewerArea {
 
     pub fn update(&mut self, message: ViewerMsg) -> Option<ViewerRequest> {
         match message {
-            ViewerMsg::Open { key, name } => {
-                self.viewed = Some(Picture {
-                    key: MediaKey::new(key),
-                    name,
-                });
-                self.scale = 1.0;
-            }
+            ViewerMsg::Open { key, name } => self.open(key, name, Among::Timeline),
+            ViewerMsg::OpenFile { key, name } => self.open(key, name, Among::Files),
             ViewerMsg::Close => self.viewed = None,
             ViewerMsg::ZoomIn => self.scale = (self.scale * ZOOM_STEP).min(MAX_ZOOM),
             ViewerMsg::ZoomOut => self.scale = (self.scale / ZOOM_STEP).max(1.0),
@@ -168,10 +202,10 @@ impl ViewerArea {
         None
     }
 
-    /// Where the shown picture is among the timeline's: its index, counting from 0.
+    /// Where the shown picture is among those stepped through: its index, counting from 0.
     fn index(&self) -> Option<usize> {
         let viewed = self.viewed.as_ref()?;
-        self.pictures.iter().position(|picture| picture == viewed)
+        self.steps().iter().position(|picture| picture == viewed)
     }
 
     /// The picture one `step` from the shown one, or `None` at either end.
@@ -181,7 +215,7 @@ impl ViewerArea {
             Step::Previous => index.checked_sub(1)?,
             Step::Next => index.checked_add(1)?,
         };
-        self.pictures.get(wanted)
+        self.steps().get(wanted)
     }
 
     /// The viewer's card: its bar, then the picture. Nothing while closed.
@@ -190,7 +224,7 @@ impl ViewerArea {
         let viewed = self.viewed.as_ref()?;
         let say = |message: ViewerMsg| Message::Viewer(message);
         let place = self.index().map_or_else(String::new, |index| {
-            format!("{} of {}", index.saturating_add(1), self.pictures.len())
+            format!("{} of {}", index.saturating_add(1), self.steps().len())
         });
         let mut bar = row![text(viewed.name.to_string()).size(14), text(place).size(12)]
             .spacing(12)
@@ -234,6 +268,17 @@ impl ViewerArea {
                 .style(container::rounded_box)
                 .boxed(),
         )
+    }
+}
+
+/// The picture `attachment` is, if it is one to look at larger.
+fn picture_in(attachment: &Attachment) -> Option<Picture> {
+    match attachment {
+        Attachment::Image { name, key, .. } => Some(Picture {
+            key: MediaKey::new(Arc::clone(key)),
+            name: Arc::clone(name),
+        }),
+        Attachment::Sticker { .. } | Attachment::File { .. } => None,
     }
 }
 

@@ -92,6 +92,7 @@ use crate::pins::PinsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
+use crate::room_files::RoomFilesMsg;
 use crate::room_filter::FilterMsg;
 use crate::room_menu::RoomMenuMsg;
 use crate::search::SearchMsg;
@@ -141,6 +142,7 @@ mod presence;
 mod receipts;
 mod refresh;
 mod ringing;
+mod room_files;
 mod room_filter;
 mod room_info;
 mod room_menu;
@@ -279,6 +281,8 @@ pub enum Message {
     ReceiptDue,
     /// The restore of the saved session ended, signed in or not.
     Restored(Handoff<SessionSlot>),
+    /// Something on the open room's files page.
+    RoomFiles(RoomFilesMsg),
     /// Something about which rooms the list shows.
     RoomFilter(FilterMsg),
     /// Something about the open room's panel.
@@ -693,6 +697,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Quit => quit(),
             Message::ReceiptDue => self.mark_read(),
             Message::Restored(slot) => self.restored(&slot),
+            Message::RoomFiles(message) => self.room_files(message),
             Message::RoomFilter(message) => self.room_filter(message),
             Message::RoomInfo(message) => self.room_info(message),
             Message::RoomListStarted(result) => self.room_list_started(&result),

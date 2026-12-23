@@ -64,6 +64,7 @@ use crate::panels::PanelsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
 use crate::ringing::RingingArea;
+use crate::room_files::RoomFilesArea;
 use crate::room_info::RoomInfoArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
@@ -119,6 +120,7 @@ pub struct IcedFrontend {
     pub(crate) rail: RailArea,
     /// The cards of the calls that ring, over everything else.
     pub(crate) ringing: RingingArea,
+    pub(crate) room_files: RoomFilesArea,
     pub(crate) room_info: RoomInfoArea,
     pub(crate) room_list: RoomListArea,
     /// The core's on-screen text.
@@ -167,6 +169,7 @@ impl IcedFrontend {
             profile: ProfileArea::default(),
             rail: RailArea::default(),
             ringing: RingingArea::default(),
+            room_files: RoomFilesArea::default(),
             room_info: RoomInfoArea::default(),
             room_list: RoomListArea::new(S::text),
             say: S::text,
@@ -320,6 +323,7 @@ impl IcedFrontend {
         self.search
             .view()
             .or_else(|| self.members.view())
+            .or_else(|| self.room_files.view(&self.pictures))
             .or_else(|| self.room_info.view(&self.pictures))
     }
 
@@ -409,6 +413,7 @@ impl IcedFrontend {
         wanted.extend(self.forward.wanted_pictures());
         wanted.extend(self.join.wanted_picture());
         wanted.extend(self.explore.wanted_pictures());
+        wanted.extend(self.room_files.wanted_pictures());
         wanted.extend(self.room_info.wanted_pictures());
         wanted.extend(
             self.call_avatars()
@@ -694,6 +699,7 @@ const fn control(name: &'static str) -> WayIn {
 /// the core gains does not build until it is reached from here, and the check below refuses a
 /// decline. That makes the build errors the list of what is left to build.
 #[deny(clippy::wildcard_enum_match_arm)]
+#[allow(clippy::too_many_lines, reason = "one line for each action")]
 const fn way_in_for(action: UserAction) -> WayIn {
     match action {
         UserAction::UnlockStore => control("vault.unlock"),
@@ -821,6 +827,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
         // Edit or Change picture on the room panel.
+        UserAction::ToggleRoomFiles => control("timeline.files"),
         UserAction::EditRoom => control("room_info.edit"),
         UserAction::SetRoomNotify => control("room_info.notify"),
         UserAction::InvitePerson => control("room_info.invite"),

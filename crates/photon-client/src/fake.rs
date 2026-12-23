@@ -26,7 +26,7 @@ use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
     FoundRoom, Invited, ItemBody, ItemContent, ListedRoom, Media, MediaSize, MemberPowers,
     Membership, Moderation, NewRoom, OlderHistory, PinnedMessage, PinnedWords, Pins, QuotedEvent,
-    Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit, RoomEditPowers, RoomEntry,
+    Reaction, RecoveryStatus, ReplyQuote, RoomDetails, RoomEdit, RoomFilesPart, SentFile, RoomEditPowers, RoomEntry,
     RoomKind, RoomMember, RoomPage, RoomPrivacy, RoomSummary, SendFailure, SendState, Sender,
     Standing, StartDmError, SyncStatus, TimelineItem, UnreadCounts, VerificationState, dm_target,
 };
@@ -84,6 +84,7 @@ pub enum Operation {
     RestartSync,
     Members,
     RoomDetails,
+    RoomFiles,
     Pins,
     SetPinned,
     EditRoom,
@@ -820,6 +821,54 @@ impl FakeClient {
         Ok(Pins {
             messages: messages.collect(),
             may_pin: room.powers.edit_room,
+        })
+    }
+
+    /// Ten of the pictures and files of `room_id`, going back from `from`.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::RoomFiles`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn room_files(
+        &self,
+        room_id: &str,
+        from: Option<String>,
+    ) -> Result<RoomFilesPart, FakeError> {
+        const PART: usize = 10;
+        let mut state = self.state();
+        Self::check(&mut state, Operation::RoomFiles)?;
+        Self::signed_in(&state, Operation::RoomFiles)?;
+        let known = [&state.history, &state.timelines]
+            .into_iter()
+            .filter_map(|items| items.get(room_id))
+            .flatten();
+        let mut sent: Vec<SentFile> = known
+            .filter_map(|item| match &item.body {
+                ItemBody::Event(event) => Some(event),
+                _ => None,
+            })
+            .filter(|event| {
+                matches!(
+                    event.content,
+                    ItemContent::Image { .. } | ItemContent::File { .. }
+                )
+            })
+            .filter_map(|event| {
+                Some(SentFile {
+                    event_id: remote_id(event)?.to_owned(),
+                    sender: event.sender.clone(),
+                    timestamp_ms: event.timestamp_ms,
+                    content: event.content.clone(),
+                })
+            })
+            .collect();
+        drop(state);
+        sent.reverse();
+        let from = from.and_then(|from| from.parse().ok()).unwrap_or(0_usize);
+        let end = from.saturating_add(PART);
+        Ok(RoomFilesPart {
+            next: (end < sent.len()).then(|| end.to_string()),
+            files: sent.into_iter().skip(from).take(PART).collect(),
         })
     }
 

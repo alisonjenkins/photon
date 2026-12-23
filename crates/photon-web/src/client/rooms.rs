@@ -15,6 +15,7 @@ use photon_client::MemberPowers;
 use photon_client::Moderation;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
+use photon_client::RoomFilesPart;
 use photon_client::RoomMember;
 use photon_client::RoomPage;
 use photon_core::client_port::{OpenedAt, ProfilesPort, RoomsPort};
@@ -109,6 +110,16 @@ impl RoomsPort for WebClientPort {
         user_id: String,
     ) -> BoxFuture<'static, Result<Invited, ClientPortError>> {
         self.forward("Inviting someone", move |port| port.invite_user(room_id, user_id))
+    }
+
+    fn room_files(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> BoxFuture<'static, Result<RoomFilesPart, ClientPortError>> {
+        self.forward("Reading the room's files", move |port| {
+            port.room_files(room_id, from)
+        })
     }
 
     fn pins(

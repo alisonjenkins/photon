@@ -358,7 +358,13 @@ fn attachment(event: &EventItem) -> Option<Attachment> {
     if matches!(event.decryption, Decryption::UnableToDecrypt { .. }) {
         return None;
     }
-    match &event.content {
+    attachment_of(&event.content)
+}
+
+/// The picture or file `content` is, if it is one.
+#[must_use]
+pub fn attachment_of(content: &ItemContent) -> Option<Attachment> {
+    match content {
         ItemContent::Image {
             body,
             media,

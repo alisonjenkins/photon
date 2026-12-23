@@ -55,6 +55,7 @@ pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
 mod room_filter;
+mod room_files;
 mod room_info;
 pub mod room_label;
 mod room_menu;
@@ -154,6 +155,7 @@ pub struct Core<P> {
     pins: Arc<pins::PinsShared>,
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
+    room_files: Arc<room_files::RoomFilesShared>,
     room_info: Arc<room_info::RoomInfoShared>,
     room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
@@ -251,6 +253,7 @@ impl<P> Core<P> {
             pins: Arc::new(pins::PinsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
+            room_files: Arc::new(room_files::RoomFilesShared::new()),
             room_info: Arc::new(room_info::RoomInfoShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
             search: Arc::new(search::SearchShared::new()),

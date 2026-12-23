@@ -30,6 +30,7 @@ use crate::people::PeopleApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
 use crate::ringing::RingingApi;
+use crate::room_files::RoomFilesApi;
 use crate::room_info::RoomInfoApi;
 use crate::room_menu::RoomMenuApi;
 use crate::room_notify::RoomNotifyApi;
@@ -87,6 +88,7 @@ pub trait PhotonCore:
     + ProfilesApi
     + MembersApi
     + ModerationApi
+    + RoomFilesApi
     + RoomInfoApi
     + RoomMenuApi
     + RoomNotifyApi
@@ -132,6 +134,7 @@ impl<T> PhotonCore for T where
         + ProfilesApi
         + MembersApi
         + ModerationApi
+        + RoomFilesApi
         + RoomInfoApi
         + RoomMenuApi
         + RoomNotifyApi
