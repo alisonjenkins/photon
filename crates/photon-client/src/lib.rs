@@ -44,6 +44,7 @@ mod moderation;
 mod notified;
 mod people;
 mod permalink;
+mod pins;
 mod presence;
 mod profile;
 mod public_rooms;
@@ -107,6 +108,7 @@ pub use moderation::{
 pub use notified::Notified;
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};
+pub use pins::{PinnedMessage, PinnedWords, Pins, PinsError, pins, set_pinned};
 pub use presence::{
     BUSY_PRESENCE, BUSY_PRESENCE_FEATURE, OwnPresence, PresenceError, SeenPresence, fetch_presence,
     presence_to_send, set_own_presence,
