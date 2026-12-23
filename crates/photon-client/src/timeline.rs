@@ -166,6 +166,8 @@ pub enum ItemContent {
         /// What was written with it.
         caption: Option<String>,
     },
+    /// A poll and how it stands.
+    Poll(crate::Poll),
     /// A `MatrixRTC` call notification (`m.rtc.notification`, MSC4075, or the legacy
     /// `m.call.notify` some clients still send beside it): the sender started a call and
     /// told the room.
@@ -681,7 +683,7 @@ pub fn map_content(
                 )
             }
             MsgLikeKind::Sticker(sticker) => (map_sticker(sticker.content()), decryption),
-            MsgLikeKind::Poll(_) => (unsupported("m.poll.start"), decryption),
+            MsgLikeKind::Poll(state) => (ItemContent::Poll(crate::map_poll(state, None)), decryption),
             MsgLikeKind::Redacted => (unsupported("redacted"), decryption),
             MsgLikeKind::Other(other) => {
                 let event_type = other.event_type().to_string();
@@ -804,6 +806,10 @@ fn map_event_item(item: &EventTimelineItem, own_user_id: &UserId) -> EventItem {
     ) = (&mut content, item.content())
     {
         *declined_by_me = declined_by.iter().any(|user| user == own_user_id);
+    }
+    // Whose vote is whose takes the account, which the content alone does not know.
+    if let Some(state) = item.content().as_poll() {
+        content = ItemContent::Poll(crate::map_poll(state, Some(own_user_id)));
     }
     // Our own remote events carry no SDK send state; they were accepted by definition.
     let send_state = item
@@ -1295,15 +1301,42 @@ impl TimelineSender {
         body: &str,
         mentions: &[crate::Mention],
     ) -> Result<(), TimelineError> {
-        let content: RoomMessageEventContent = crate::mention_content(body, mentions).into();
-        self.timeline
-            .send(content.into())
+        self.send_styled(body, mentions, crate::MessageStyle::Markdown, None)
             .await
-            .map(|_handle| ())
-            .map_err(|source| TimelineError::Send {
-                room_id: self.room_id.clone(),
-                source,
-            })
+    }
+
+    /// Send a message that mentions `mentions` and goes as `style` says, answering
+    /// `in_reply_to` if given; like [`Self::send_text`] otherwise.
+    ///
+    /// # Errors
+    /// As [`Self::send_reply`].
+    #[tracing::instrument(name = "timeline.send_styled", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id, mentions = mentions.len(), ?style))]
+    pub async fn send_styled(
+        &self,
+        body: &str,
+        mentions: &[crate::Mention],
+        style: crate::MessageStyle,
+        in_reply_to: Option<&str>,
+    ) -> Result<(), TimelineError> {
+        let content = crate::mentions::styled_content(body, mentions, style);
+        let sent = if let Some(event_id) = in_reply_to {
+            let event_id =
+                EventId::parse(event_id).map_err(|source| TimelineError::InvalidEventId {
+                    event_id: event_id.to_owned(),
+                    source,
+                })?;
+            self.timeline
+                .send_reply(content, event_id)
+                .await
+                .map(|_handle| ())
+        } else {
+            let content: RoomMessageEventContent = content.into();
+            self.timeline.send(content.into()).await.map(|_handle| ())
+        };
+        sent.map_err(|source| TimelineError::Send {
+            room_id: self.room_id.clone(),
+            source,
+        })
     }
 
     /// Send a plain-text reply to the event `in_reply_to`. It shows up as a local echo like
@@ -1329,20 +1362,13 @@ impl TimelineSender {
         mentions: &[crate::Mention],
         in_reply_to: &str,
     ) -> Result<(), TimelineError> {
-        let event_id =
-            EventId::parse(in_reply_to).map_err(|source| TimelineError::InvalidEventId {
-                event_id: in_reply_to.to_owned(),
-                source,
-            })?;
-        let content = crate::mention_content(body, mentions);
-        self.timeline
-            .send_reply(content, event_id)
-            .await
-            .map(|_handle| ())
-            .map_err(|source| TimelineError::Send {
-                room_id: self.room_id.clone(),
-                source,
-            })
+        self.send_styled(
+            body,
+            mentions,
+            crate::MessageStyle::Markdown,
+            Some(in_reply_to),
+        )
+        .await
     }
 
     /// Upload `bytes` and send them as the file `filename`: a picture when the name says it
@@ -1450,6 +1476,36 @@ impl TimelineSender {
             })?;
         tracing::debug!(added, "reaction toggled");
         Ok(())
+    }
+
+    /// Vote for `answers`, by id, in the poll `event_id`; they replace this account's earlier
+    /// vote, and none at all takes it back. The change shows in the item's [`crate::Poll`].
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] when `event_id` is not an event id;
+    /// [`TimelineError::Send`] when the vote cannot be queued.
+    #[tracing::instrument(name = "timeline.vote", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn vote(&self, event_id: &str, answers: Vec<String>) -> Result<(), TimelineError> {
+        crate::polls::vote(&self.timeline, event_id, answers).await
+    }
+
+    /// End the poll `event_id`: later votes do not count.
+    ///
+    /// # Errors
+    /// As for [`Self::vote`].
+    #[tracing::instrument(name = "timeline.end_poll", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn end_poll(&self, event_id: &str) -> Result<(), TimelineError> {
+        crate::polls::end(&self.timeline, event_id).await
+    }
+
+    /// Start a poll. It shows at once as a local echo.
+    ///
+    /// # Errors
+    /// [`TimelineError::PollAnswers`] without answers or with more than 20;
+    /// [`TimelineError::Send`] when it cannot be queued.
+    #[tracing::instrument(name = "timeline.create_poll", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn create_poll(&self, poll: &crate::NewPoll) -> Result<(), TimelineError> {
+        crate::polls::create(&self.timeline, poll).await
     }
 
     /// Tell the room whether this account is typing. Safe to call on every keystroke: the SDK

@@ -10,6 +10,8 @@ use photon_api::search::SearchVm;
 use photon_client::ItemBody;
 use photon_client::Mention;
 use photon_client::MentionTarget;
+use photon_client::Reaction;
+use photon_client::Reactor;
 use photon_client::fake::FakeClient;
 use photon_client::fake::Operation;
 use photon_core::FakeCore;
@@ -18,6 +20,7 @@ use photon_iced::search::ALL_ROOMS;
 use photon_iced::search::CLOSE;
 use photon_iced::search::MENTIONS;
 use photon_iced::search::MORE;
+use photon_iced::search::REACTIONS;
 use photon_iced::search::SearchMsg;
 use photon_iced::settings::SettingsMsg;
 use photon_iced::shell::Message;
@@ -196,6 +199,39 @@ fn mentions_are_listed_with_no_room_open_and_lead_to_their_message() {
     send(&mut shell, mention);
     assert!(shows(&shell, "are you coming?"), "Random did not open");
     assert!(shows(&shell, CLOSE), "the list of mentions went away");
+}
+
+#[test]
+fn reactions_to_my_messages_are_listed_beside_the_mentions() {
+    let mut mine = message_from_bob("mine", "I made a cake");
+    if let ItemBody::Event(event) = &mut mine.body {
+        support::USER.clone_into(&mut event.sender.user_id);
+        event.reactions = vec![Reaction {
+            key: "🎂".to_owned(),
+            count: 1,
+            mine: false,
+            others: vec![Reactor {
+                user_id: "@ann:example.org".to_owned(),
+                display_name: Some("Ann".to_owned()),
+            }],
+        }];
+    }
+    let client = client()
+        .with_room(room(GENERAL, "General"), vec![message_from_bob("n", "newest")])
+        .with_room(room(RANDOM, "Random"), vec![mine]);
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, MENTIONS);
+    assert_eq!(results(&shell), 0);
+
+    click(&mut shell, REACTIONS);
+
+    assert_eq!(results(&shell), 1);
+    assert!(shows(&shell, "Ann reacted with 🎂"));
+    let reaction = chosen(&shell, 0);
+    send(&mut shell, reaction);
+    assert!(shows(&shell, "I made a cake"), "Random did not open");
 }
 
 #[test]
