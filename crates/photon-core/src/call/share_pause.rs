@@ -116,9 +116,9 @@ mod tests {
         pause.set(false);
         assert_eq!(send(TrackKind::ScreenAudio, 7), Ok(()));
 
-        let written = recorder.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let written = recorder.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
         assert_eq!(
-            *written,
+            written,
             [(TrackKind::Microphone, 6), (TrackKind::ScreenAudio, 7)]
         );
     }
