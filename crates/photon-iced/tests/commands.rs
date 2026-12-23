@@ -142,7 +142,7 @@ fn an_invite_goes_through_the_room_panel() {
     shell.core().port().take_requests();
     enter(&mut shell);
     let asked = shell.core().port().take_requests();
-    assert!(asked.contains(&"invite"), "{asked:?}");
+    assert!(asked.contains(&"invite_user"), "{asked:?}");
 }
 
 #[test]
