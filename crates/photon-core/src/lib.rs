@@ -45,6 +45,7 @@ pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
+mod online_waits;
 pub mod passphrase;
 pub mod paths;
 mod people;

@@ -218,6 +218,8 @@ user_actions! {
     IgnorePerson,
     /// Pick one's own presence, Do Not Disturb among them, from one's own card.
     SetPresence,
+    /// Ask to be told when a person comes online, from their card.
+    TellWhenOnline,
     // Sessions.
     /// List the account's sessions, everywhere it is signed in.
     ManageSessions,

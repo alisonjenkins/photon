@@ -3,6 +3,7 @@
 use crate::Core;
 use crate::client_port::ClientPortError;
 use crate::client_port::ProfilesPort;
+use crate::notifications::CAME_ONLINE;
 use crate::presence;
 use crate::profile;
 use crate::runtime;
@@ -18,6 +19,9 @@ use photon_api::profiles::ProfilesApi;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
+use photon_api::timeline::NotificationKind;
+use photon_api::timeline::NotificationVm;
+use photon_client::SeenPresence;
 use std::sync::Arc;
 use tracing::Instrument;
 
@@ -139,6 +143,52 @@ impl<P: ProfilesPort + Clone + Send + 'static> ProfilesApi for Core<P> {
         ))
     }
 
+    #[tracing::instrument(name = "profile.tell_when_online", skip(self, _session, user))]
+    fn tell_when_online(
+        &self,
+        _session: &Session<SignedIn>,
+        user: UserId,
+        on: bool,
+    ) -> Option<BoxFuture<()>> {
+        if !on {
+            self.profiles.stop_waiting(&user);
+            return None;
+        }
+        let wait = self.profiles.wait_online(&user)?;
+        let every = self.profiles.wait_every();
+        let port = self.port.clone();
+        let shared = Arc::clone(&self.profiles);
+        let events = Arc::clone(&self.events);
+        Some(Box::pin(
+            async move {
+                loop {
+                    runtime::sleep(every).await;
+                    if !shared.still_waiting(&user, wait.number) {
+                        return;
+                    }
+                    let asked = port.fetch_presence(user.as_str().to_owned());
+                    match asked.await {
+                        Ok(SeenPresence::Online) => break,
+                        Ok(_) => {}
+                        Err(error) => tracing::debug!(%error, "presence not read; asking later"),
+                    }
+                }
+                // Called off while the server was asked: say nothing.
+                if shared.still_waiting(&user, wait.number) {
+                    shared.stop_waiting(&user);
+                    tracing::info!("someone waited for came online");
+                    events.notify(NotificationVm {
+                        room: wait.room,
+                        title: wait.name,
+                        body: CAME_ONLINE.to_owned(),
+                        kind: NotificationKind::Online,
+                    });
+                }
+            }
+            .instrument(tracing::info_span!("profile.wait_online")),
+        ))
+    }
+
     fn my_presence(&self) -> &Observable<MyPresenceVm> {
         self.presence.vm()
     }
@@ -192,9 +242,10 @@ impl<P> Core<P> {
         self.profiles.set_wall_clock(clock);
     }
 
-    /// Signed out: presence back to online and Photon no longer silenced.
+    /// Signed out: presence back to online and Photon no longer silenced, and nobody waited for.
     pub(crate) fn forget_presence(&self) {
         self.presence.reset();
+        self.profiles.stop_all_waits();
         self.events.set_quiet(false);
     }
 }
