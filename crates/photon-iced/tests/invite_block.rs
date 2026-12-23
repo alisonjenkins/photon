@@ -18,7 +18,7 @@ fn signed_in(client: FakeClient) -> Shell<FakeCore> {
 }
 
 /// The switch's control and the line under it.
-fn switch(shell: &mut Shell<FakeCore>) -> (Control, String) {
+fn switch(shell: &Shell<FakeCore>) -> (Control, String) {
     let settings = shell.core().settings().snapshot();
     let page = settings.pages.iter().find(|page| page.info.id == "privacy");
     let rows = page.map(|page| page.rows.as_slice()).unwrap_or_default();
@@ -39,10 +39,10 @@ fn flip(shell: &mut Shell<FakeCore>, on: bool) {
 #[test]
 fn the_switch_refuses_invites_and_takes_them_again() {
     let mut shell = signed_in(client());
-    assert_eq!(switch(&mut shell).0, Control::Toggle(false));
+    assert_eq!(switch(&shell).0, Control::Toggle(false));
     for on in [true, false] {
         flip(&mut shell, on);
-        assert_eq!(switch(&mut shell).0, Control::Toggle(on));
+        assert_eq!(switch(&shell).0, Control::Toggle(on));
     }
 }
 
@@ -53,7 +53,7 @@ fn a_refused_change_puts_the_switch_back_and_says_why() {
     let mut shell = signed_in(client);
     server.fail_next(Operation::BlockInvites, "no");
     flip(&mut shell, true);
-    let (control, hint) = switch(&mut shell);
+    let (control, hint) = switch(&shell);
     assert_eq!(control, Control::Toggle(false));
     assert!(hint.starts_with("Changing who may invite you failed"), "{hint}");
 }
@@ -65,13 +65,13 @@ fn a_change_from_another_device_shows_as_the_settings_open() {
     let mut shell = signed_in(client);
     drop(server.with_invites_blocked(Some(true)));
     send(&mut shell, Message::Settings(SettingsMsg::Toggle));
-    assert_eq!(switch(&mut shell).0, Control::Toggle(true));
+    assert_eq!(switch(&shell).0, Control::Toggle(true));
 }
 
 #[test]
 fn a_homeserver_that_cannot_refuse_invites_has_no_switch() {
     let mut shell = signed_in(client().with_invites_blocked(None));
-    let (control, _) = switch(&mut shell);
+    let (control, _) = switch(&shell);
     assert_eq!(
         control,
         Control::Value("Not offered by your homeserver".to_owned())
