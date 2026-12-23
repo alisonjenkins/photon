@@ -12,6 +12,10 @@ use support::{click, client, send, shell, shows};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
 
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the file chooser answers with this type"
+)]
 fn file(bytes: &[u8]) -> Chosen {
     Ok(Some(ChosenFile {
         filename: "me.png".to_owned(),
