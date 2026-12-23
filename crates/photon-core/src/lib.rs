@@ -43,6 +43,7 @@ pub mod obs;
 pub mod passphrase;
 pub mod paths;
 mod people;
+mod pins;
 pub mod picture;
 mod presence;
 pub mod present;
@@ -53,6 +54,7 @@ mod profiles;
 pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
+mod room_filter;
 mod room_info;
 pub mod room_label;
 mod room_menu;
@@ -130,6 +132,7 @@ pub struct Core<P> {
     appearance: Observable<Appearance>,
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
+    startup: settings::sections::startup::StartupPage,
     session: Arc<SessionShared>,
     sessions: Arc<sessions::SessionsShared>,
     calls: Arc<CallShared>,
@@ -149,6 +152,7 @@ pub struct Core<P> {
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
+    pins: Arc<pins::PinsShared>,
     profiles: Arc<profiles::ProfilesShared>,
     members: Arc<members::MembersShared>,
     room_info: Arc<room_info::RoomInfoShared>,
@@ -215,6 +219,7 @@ impl<P> Core<P> {
             appearance: Observable::new(Appearance::default(), request_ui_wake),
             settings,
             speakers,
+            startup: settings::sections::startup::StartupPage::default(),
             session: Arc::new(SessionShared::new(
                 Arc::clone(&events),
                 Arc::clone(&account),
@@ -245,6 +250,7 @@ impl<P> Core<P> {
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             people: Arc::new(people::PeopleShared::new()),
+            pins: Arc::new(pins::PinsShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),
             members: Arc::new(members::MembersShared::new()),
             room_info: Arc::new(room_info::RoomInfoShared::new()),
@@ -285,6 +291,7 @@ impl<P> Core<P> {
     pub fn with_settings(self, settings: SettingsService) -> Self {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
+        self.rooms.filter(room_filter::kept_in(&settings));
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));
@@ -351,6 +358,14 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn device_checks(&self) -> &Arc<device_check::DeviceCheck> {
         &self.device_check
+    }
+
+    /// Offer the switch that starts Photon at login, which `desktop` keeps.
+    pub fn use_start_at_login(
+        &self,
+        desktop: Arc<dyn photon_platform::start_at_login::StartAtLogin>,
+    ) {
+        self.startup.use_desktop(desktop, &self.settings);
     }
 
     /// The speaker choice. A frontend hands it the platform's output, or none is offered.
