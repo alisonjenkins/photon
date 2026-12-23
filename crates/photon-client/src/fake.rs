@@ -118,6 +118,7 @@ pub enum Operation {
     Ignored,
     SetIgnored,
     EventContext,
+    EventNear,
     PaginateForward,
     SearchMessages,
 }
@@ -1280,6 +1281,36 @@ impl FakeClient {
         })
     }
 
+    /// The id of the first message of `room_id` at `unix_ms` or after it, or else the last before
+    /// it, among all it has.
+    ///
+    /// # Errors
+    /// The failure set with [`Self::fail_next`]; [`FakeError::UnknownRoom`] for a room without
+    /// messages.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn event_near(&self, room_id: &str, unix_ms: u64) -> Result<String, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::EventNear)?;
+        let hidden = state.history.get(room_id).into_iter().flatten();
+        let shown = state.timelines.get(room_id).into_iter().flatten();
+        let mut last = None;
+        for item in hidden.chain(shown) {
+            let ItemBody::Event(event) = &item.body else {
+                continue;
+            };
+            let EventRef::Remote { event_id } = &event.event_ref else {
+                continue;
+            };
+            last = Some(event_id);
+            if event.timestamp_ms >= unix_ms {
+                break;
+            }
+        }
+        last.cloned().ok_or_else(|| FakeError::UnknownRoom {
+            room_id: room_id.to_owned(),
+        })
+    }
+
     /// Every item of `room_id`'s timeline, those paging back has not revealed too, oldest first,
     /// and the root of the thread `event_id` replies in: what a timeline opened around that event
     /// is a part of.
@@ -2052,6 +2083,7 @@ impl FakeClient {
         let summary = RoomSummary {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
+            versions: crate::RoomVersions::default(),
             call: Vec::new(),
             call_intent: crate::CallIntent::Unspecified,
             avatar: None,
@@ -2160,6 +2192,7 @@ impl FakeClient {
         let summary = RoomSummary {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
+            versions: crate::RoomVersions::default(),
             call: Vec::new(),
             call_intent: crate::CallIntent::Unspecified,
             avatar: None,
@@ -2248,6 +2281,7 @@ impl FakeClient {
         state.rooms.push(RoomSummary {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
+            versions: crate::RoomVersions::default(),
             call: Vec::new(),
             call_intent: crate::CallIntent::Unspecified,
             avatar: None,

@@ -155,6 +155,16 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn event_near(
+        &self,
+        room_id: String,
+        unix_ms: u64,
+    ) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.forward("Finding a day", move |port| {
+            port.event_near(room_id, unix_ms)
+        })
+    }
+
     fn open_room_at(
         &self,
         room_id: String,

@@ -82,6 +82,7 @@ use crate::image_viewer::viewer_key;
 use crate::forward::ForwardMsg;
 use crate::join::JoinMsg;
 use crate::jump::JumpMsg;
+use crate::jump_date::JumpDateMsg;
 use crate::keys::KeysMsg;
 use crate::leave::LeaveMsg;
 use crate::ignore::IgnoreMsg;
@@ -142,6 +143,7 @@ use idle::IdleNews;
 mod ignore;
 mod join;
 mod jump;
+mod jump_date;
 mod keys;
 mod leave;
 mod links;
@@ -267,6 +269,8 @@ pub enum Message {
     Join(JoinMsg),
     /// Something about going to one message, or back to the newest.
     Jump(JumpMsg),
+    /// Something about going to a day in the open room.
+    JumpDate(JumpDateMsg),
     /// Changing the recovery key or exporting the room keys.
     Keys(KeysMsg),
     /// Something about leaving a room: its card, or a step that ended.
@@ -363,6 +367,8 @@ pub enum Message {
     TalkKey(TalkKeyMsg),
     /// Something about the list of the open room's threads.
     ThreadList(ThreadListMsg),
+    /// Wait for a person to come online and be told, or stop waiting.
+    TellWhenOnline { user: UserId, on: bool },
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
     Tick(Instant),
     /// Something in the timeline.
@@ -716,6 +722,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::Join(message) => self.join(message),
             Message::Jump(message) => self.jump(message),
+            Message::JumpDate(message) => self.jump_date(message),
             Message::Keys(message) => self.keys(message),
             Message::Leave(message) => self.leave(message),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
@@ -764,6 +771,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Switcher(message) => self.switcher(message),
             Message::TalkKey(message) => self.talk_key(message),
             Message::ThreadList(message) => self.thread_list(message),
+            Message::TellWhenOnline { user, on } => self.tell_when_online(user, on),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
@@ -1236,6 +1244,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.source(SourceMsg::Close);
         } else if self.gui.join.is_open() {
             return self.join(JoinMsg::Cancel);
+        } else if self.gui.jump_date.is_open() {
+            return self.jump_date(JumpDateMsg::Close);
         } else if self.gui.explore.is_open() {
             return self.explore(ExploreMsg::Close);
         } else if self.gui.dialogs().is_open() {

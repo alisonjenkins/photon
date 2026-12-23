@@ -157,6 +157,8 @@ pub enum ItemContent {
     Sticker {
         body: String,
         media: Media,
+        /// It may be animated, as far as the sender said.
+        moves: bool,
     },
     /// A file, video or voice message, shown as a card with its name and size.
     File {
@@ -225,7 +227,10 @@ pub enum CallIntent {
 /// What a room state event other than `m.room.member` changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RoomChange {
-    Created,
+    /// `from` is the older room this one replaced, if it came from an upgrade.
+    Created {
+        from: Option<String>,
+    },
     /// `None` when the name was removed.
     Name(Option<String>),
     /// `None` when the topic was removed.
@@ -292,7 +297,15 @@ pub fn map_room_change(change: &AnyOtherStateEventContentChange) -> RoomChange {
         event_type: change.event_type().to_string(),
     };
     match change {
-        Any::RoomCreate(_) => RoomChange::Created,
+        Any::RoomCreate(content) => RoomChange::Created {
+            from: match content {
+                Original { content, .. } => content
+                    .predecessor
+                    .as_ref()
+                    .map(|old| old.room_id.to_string()),
+                Redacted(_) => None,
+            },
+        },
         Any::RoomName(Original { content, .. }) => {
             RoomChange::Name(Some(content.name.clone()).filter(|name| !name.is_empty()))
         }
@@ -565,6 +578,14 @@ fn moves(info: &ImageInfo) -> bool {
         .unwrap_or_else(|| info.mimetype.as_deref() == Some("image/gif"))
 }
 
+/// Whether a sticker may be animated. Many are animated WebP whose sender does not say so; one
+/// that turns out to be still shows as it is.
+fn sticker_may_move(info: &ImageInfo) -> bool {
+    let kind = info.mimetype.as_deref();
+    let can = matches!(kind, Some("image/gif" | "image/webp" | "image/apng"));
+    info.is_animated.unwrap_or(can)
+}
+
 fn pixels(value: matrix_sdk::ruma::UInt) -> Option<u32> {
     u32::try_from(u64::from(value)).ok()
 }
@@ -657,6 +678,7 @@ fn map_sticker(sticker: &StickerEventContent) -> ItemContent {
     ItemContent::Sticker {
         body: sticker.body.clone(),
         media: Media::new(sticker.source.clone().into(), None),
+        moves: sticker_may_move(&sticker.info),
     }
 }
 
