@@ -24,6 +24,7 @@ mod mark_all_read;
 mod members;
 mod moderation;
 mod people;
+mod pins;
 mod profiles;
 mod ringing;
 mod room_info;

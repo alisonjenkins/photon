@@ -308,6 +308,7 @@ impl IcedFrontend {
                 stage.boxed()
             }),
             placed,
+            chat_button: self.watch.chat_button(),
             // The open screen is a card; under any card the opener keeps its place, inert.
             settings: self.settings.opener(),
         });
@@ -817,6 +818,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::EditProfile => control("profile.save"),
         // The Members button above the timeline, and the list's Close.
         UserAction::ToggleMemberList => control("timeline.members"),
+        // Pin or Unpin in the message's action menu.
+        UserAction::PinMessage => control("timeline.pin"),
         // The Room info button above the timeline, and the panel's Close.
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
         // Edit or Change picture on the room panel.
