@@ -89,6 +89,7 @@ use crate::panels::PanelMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
 use crate::room_info::RoomInfoMsg;
+use crate::room_menu::RoomMenuMsg;
 use crate::search::SearchMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
@@ -132,6 +133,7 @@ mod receipts;
 mod refresh;
 mod ringing;
 mod room_info;
+mod room_menu;
 mod search;
 mod shortcuts;
 mod side;
@@ -263,6 +265,8 @@ pub enum Message {
     RoomInfo(RoomInfoMsg),
     /// The room list stream opened, or could not.
     RoomListStarted(Result<(), RoomsFailure>),
+    /// Something on the menu of a room in the list.
+    RoomMenu(RoomMenuMsg),
     /// A room finished opening, or could not.
     RoomOpened(Result<RoomId, RoomsFailure>),
     /// Write the diagnostics file now.
@@ -663,6 +667,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Restored(slot) => self.restored(&slot),
             Message::RoomInfo(message) => self.room_info(message),
             Message::RoomListStarted(result) => self.room_list_started(&result),
+            Message::RoomMenu(message) => self.room_menu(message),
             Message::RoomOpened(result) => self.room_opened(&result),
             Message::SaveDiagnostics => self.save_diagnostics(),
             Message::Search(message) => self.search(message),
@@ -1123,6 +1128,8 @@ impl<C: PhotonCore> Shell<C> {
             self.edit_setting(SettingsMsg::Toggle);
         } else if self.gui.emoji.is_open() {
             self.gui.emoji.close();
+        } else if self.gui.room_list.menu().is_some() {
+            return self.dismiss_room_menu();
         } else if self.gui.panels().drawer_open() {
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else if self.gui.timeline_area().delete_card().is_some() {
