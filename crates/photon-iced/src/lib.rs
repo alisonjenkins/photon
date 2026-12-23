@@ -36,6 +36,7 @@ pub mod join;
 pub mod jump;
 pub mod launch;
 pub mod layout;
+pub mod keys;
 pub mod leave;
 pub mod look;
 pub mod media;

@@ -24,6 +24,7 @@ fn area(names: &[&str]) -> CallArea {
                 speaking: false,
                 microphone_muted: false,
                 music: false,
+                connection: photon_api::calls::LinkQuality::Fine,
             })
             .collect::<Arc<[_]>>(),
         ..CallVm::default()
@@ -164,6 +165,7 @@ fn a_muted_microphone_shows_a_badge_in_the_pill() {
         speaking: false,
         microphone_muted: true,
         music: false,
+        connection: photon_api::calls::LinkQuality::Fine,
     });
     assert!(shows(&muted, "Muted"));
     assert!(!shows(&area(&["alice"]), "Muted"));
@@ -176,6 +178,7 @@ fn a_person_sending_music_shows_a_music_badge_in_the_pill() {
         speaking: false,
         microphone_muted: false,
         music: true,
+        connection: photon_api::calls::LinkQuality::Fine,
     });
     assert!(shows(&music, "Music"));
     assert!(!shows(&area(&["alice"]), "Music"));
@@ -188,6 +191,7 @@ fn a_speaking_person_keeps_their_name_and_the_look_follows_the_setting() {
         speaking: true,
         microphone_muted: false,
         music: false,
+        connection: photon_api::calls::LinkQuality::Fine,
     });
     area.show_prefs(&photon_api::calls::CallPrefs {
         speaking: photon_api::calls::SpeakingLook::Off,

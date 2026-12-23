@@ -82,10 +82,13 @@ impl Default for MediaShared {
 }
 
 impl MediaShared {
-    /// Where saved files go, on a platform that has such a folder.
+    /// The folder files are saved to, when there is one.
     pub(crate) fn downloads(&self) -> Option<PathBuf> {
-        let files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
-        files.dir.clone()
+        self.files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .dir
+            .clone()
     }
 }
 
@@ -260,14 +263,7 @@ impl<P: MessagesPort> MediaApi for Core<P> {
         key: &MediaKey,
         name: &str,
     ) -> Result<BoxFuture<Result<SavedFile, MediaFailed>>, MediaFailed> {
-        let dir = self
-            .media
-            .files
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .dir
-            .clone()
-            .ok_or(MediaFailed::NoDownloads)?;
+        let dir = self.media.downloads().ok_or(MediaFailed::NoDownloads)?;
         let name: Arc<str> = safe_name(name).into();
         let fetch = self.port.fetch_media(self.media_of(key), MediaSize::Full);
         let work = async move {

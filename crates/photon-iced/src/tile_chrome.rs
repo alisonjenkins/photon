@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use iced::Widget as _;
 use iced::widget::{Space, column, container, row, stack, text};
 use iced::{Background, Border, Color, Element, Fit, Length, Shadow, Vector};
+use photon_api::calls::LinkQuality;
 use photon_api::calls::SpeakingLook;
 use photon_api::ids::UserId;
 use photon_api::parts::{TileKind, TileParts, TileVm};
@@ -36,10 +37,17 @@ const TILE_RADIUS: f32 = crate::look::radius::CARD;
 const GLOW_RADIUS: f32 = 12.0;
 const AVATAR_DISC: f32 = 72.0;
 
+const OFF: Color = Color::from_rgb(0.95, 0.5, 0.5);
+
 /// The words on a mute badge.
 pub const MUTED_LABEL: &str = "Muted";
 /// The words on the badge of a person who sends music (spec 020 D6).
 pub const MUSIC_LABEL: &str = "Music";
+/// The badge of a person whose connection is poor.
+pub const POOR_LABEL: &str = "Poor connection";
+/// The badge of a person the call has lost touch with.
+pub const LOST_LABEL: &str = "Connection lost";
+const POOR: Color = Color::from_rgb(0.95, 0.75, 0.4);
 const MUSIC: Color = Color::from_rgb(0.75, 0.6, 0.95);
 
 /// One tile's pieces, as [`TileVm::draw`] hands them over.
@@ -54,6 +62,7 @@ pub struct TileChrome {
     pub name: String,
     pub muted: bool,
     pub music: bool,
+    pub connection: LinkQuality,
     pub speaking: bool,
     pub avatar: bool,
     pub notice: Option<String>,
@@ -120,12 +129,20 @@ impl TileChrome {
             pill = pill.push(
                 text(MUTED_LABEL)
                     .size(crate::look::size::CAPTION)
-                    .color(Color::from_rgb(0.95, 0.5, 0.5))
+                    .color(OFF)
                     .boxed(),
             );
         }
         if self.music {
             pill = pill.push(text(MUSIC_LABEL).size(crate::look::size::CAPTION).color(MUSIC).boxed());
+        }
+        let connection = match self.connection {
+            LinkQuality::Fine => None,
+            LinkQuality::Poor => Some((POOR_LABEL, POOR)),
+            LinkQuality::Lost => Some((LOST_LABEL, OFF)),
+        };
+        if let Some((label, color)) = connection {
+            pill = pill.push(text(label).size(crate::look::size::CAPTION).color(color).boxed());
         }
         container(pill)
             .padding([3, 9])
@@ -176,6 +193,10 @@ impl TileParts for TileChrome {
 
     fn music_badge(&mut self) {
         self.music = true;
+    }
+
+    fn connection_badge(&mut self, connection: LinkQuality) {
+        self.connection = connection;
     }
 
     fn speaking(&mut self) {
@@ -286,6 +307,7 @@ mod tests {
             speaking: false,
             microphone_muted: false,
             music: false,
+            connection: LinkQuality::Fine,
             unsupported: None,
         }
     }
@@ -323,6 +345,21 @@ mod tests {
         };
         assert!(iced_test::simulator(pill(true)).find(MUSIC_LABEL).is_ok());
         assert!(iced_test::simulator(pill(false)).find(MUSIC_LABEL).is_err());
+    }
+
+    #[test]
+    fn the_pill_says_when_a_connection_is_poor_or_lost_and_nothing_when_it_is_fine() {
+        let says = |connection: LinkQuality, label: &str| {
+            let tile = TileVm {
+                connection,
+                ..vm(TileKind::Camera)
+            };
+            let view = TileChrome::of(&tile).into_view::<()>(SpeakingLook::Off, None, None, TILE_HEIGHT);
+            iced_test::simulator(view).find(label).is_ok()
+        };
+        assert!(says(LinkQuality::Poor, POOR_LABEL) && !says(LinkQuality::Poor, LOST_LABEL));
+        assert!(says(LinkQuality::Lost, LOST_LABEL) && !says(LinkQuality::Lost, POOR_LABEL));
+        assert!(!says(LinkQuality::Fine, POOR_LABEL) && !says(LinkQuality::Fine, LOST_LABEL));
     }
 
     #[test]

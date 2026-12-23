@@ -7,6 +7,7 @@
 //! `PREVIEW_OWN_CARD=1` opens one's own profile card.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
+//! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_GIF=1` ends General with an animated picture.
@@ -597,6 +598,13 @@ fn main() -> iced::Result {
             was_verified: true,
         };
         client.set_changed_identities("!general:example.org", vec![ada]);
+    }
+    if std::env::var_os("PREVIEW_KEYS").is_some() {
+        client.set_encryption_status(photon_client::EncryptionStatus {
+            recovery: photon_client::RecoveryStatus::Enabled,
+            backup: photon_client::BackupStatus::Enabled { version: None },
+            older_history: photon_client::OlderHistory::Available,
+        });
     }
     let (core, signed_out) = Core::new(FakePort::new(client));
     if let Some(rate) = std::env::var("PREVIEW_CAMERA")
