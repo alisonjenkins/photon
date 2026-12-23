@@ -61,6 +61,7 @@ pub trait RowParts {
         links: &[LinkSpan],
         mentions_me: bool,
     );
+    /// The message's picture or file. A sticker comes in place of [`Self::body`].
     fn attachment(&mut self, attachment: &Attachment);
     fn reactions(&mut self, chips: &[ReactionChip]);
     fn thread(&mut self, link: &ThreadLink);
@@ -119,9 +120,10 @@ impl TimelineRow {
         if let Some(quote) = quote {
             parts.quote(quote, quoted.as_ref());
         }
-        match formatted {
-            Some(formatted) => parts.formatted(formatted, body, links, *mentions_me),
-            None => parts.body(body, mentions, links, *mentions_me),
+        match (attachment, formatted) {
+            (Some(Attachment::Sticker { .. }), _) => {}
+            (_, Some(formatted)) => parts.formatted(formatted, body, links, *mentions_me),
+            (_, None) => parts.body(body, mentions, links, *mentions_me),
         }
         if let Some(attachment) = attachment {
             parts.attachment(attachment);
@@ -348,7 +350,9 @@ mod tests {
         }
         fn attachment(&mut self, attachment: &Attachment) {
             let name = match attachment {
-                Attachment::Image { name, .. } | Attachment::File { name, .. } => name,
+                Attachment::Image { name, .. }
+                | Attachment::Sticker { name, .. }
+                | Attachment::File { name, .. } => name,
             };
             self.0.push(format!("attachment {name}"));
         }

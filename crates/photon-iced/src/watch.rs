@@ -5,6 +5,10 @@
 //! until the app closes. While it is folded each new message from someone else shows as a card
 //! at the stage's bottom left for a few seconds, as Bevy's `chat_cards`; pressing a card shows
 //! the chat.
+//!
+//! In a call without a watched screen the chat shows until the user folds it, to give the call
+//! the whole window. That button sits beside the room list's, as tiles have a control of their
+//! own in the corner, and the next call starts with the chat again.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -21,6 +25,7 @@ use photon_api::UserId;
 use photon_api::timeline::{RowKind, TimelineRow, TimelineVm};
 
 use crate::focusable_button::focusable_button;
+use crate::look;
 use crate::shell::Message;
 
 /// How far the pill sits in from the stage's edges, as Bevy's `PILL_INSET`.
@@ -91,6 +96,15 @@ pub enum CardClock {
     After(Duration),
 }
 
+/// The chat of a call in which no screen is watched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CallChat {
+    NoCall,
+    Shown,
+    /// The user gave the call the whole window.
+    Folded,
+}
+
 /// The watch party's state: whether a screen is watched and whether the user folded the chat.
 #[derive(Debug)]
 pub struct WatchArea {
@@ -102,8 +116,9 @@ pub struct WatchArea {
     due: Option<Duration>,
     /// The fixed start the core's clock counts from.
     epoch: Instant,
-    /// The user's choice; it only takes effect while [`Self::watching`].
+    /// The user's choice for a watch party; it only takes effect while [`Self::watching`].
     folded: bool,
+    call_chat: CallChat,
     /// When input was last told to the core, so a moving mouse is told only now and then.
     input_told: Option<Instant>,
     /// The time the cards were last drawn for.
@@ -122,6 +137,7 @@ impl Default for WatchArea {
             due: None,
             epoch: now,
             folded: true,
+            call_chat: CallChat::NoCall,
             input_told: None,
             now,
             seen: Seen::default(),
@@ -131,10 +147,41 @@ impl Default for WatchArea {
 }
 
 impl WatchArea {
-    /// Whether the chat is folded away now: only during a watch party.
+    /// Whether the chat is folded away now: only during a watch party or a call.
     #[must_use]
     pub const fn chat_folded(&self) -> bool {
-        self.watching && self.folded
+        if self.watching {
+            self.folded
+        } else {
+            matches!(self.call_chat, CallChat::Folded)
+        }
+    }
+
+    /// Note whether a call is held. The next one starts with the chat shown.
+    pub fn set_in_call(&mut self, in_call: bool) {
+        self.call_chat = match (in_call, self.call_chat) {
+            (false, _) => CallChat::NoCall,
+            (true, CallChat::NoCall) => CallChat::Shown,
+            (true, kept) => kept,
+        };
+        if !self.chat_folded() {
+            self.cards.clear();
+        }
+    }
+
+    /// The button that gives a call the whole window, and takes it back. A watch party has the
+    /// pill over its stage instead.
+    #[must_use]
+    pub fn chat_button<'a>(&self) -> Option<Element<'a, Message>> {
+        (self.call_chat != CallChat::NoCall && !self.watching).then(|| {
+            focusable_button(
+                text(pill_label(self.call_chat == CallChat::Folded)).size(look::size::SMALL),
+                Message::Watch(WatchMsg::ToggleChat),
+            )
+            .padding([3, 8])
+            .style(look::ghost)
+            .boxed()
+        })
     }
 
     /// Whether a screen fills the stage.
@@ -153,20 +200,26 @@ impl WatchArea {
         changed
     }
 
-    /// Apply `message`. Outside a watch party there is no chat to fold. The shell tells the
+    /// Apply `message`. Outside a watch party and a call there is no chat to fold. The shell tells the
     /// core of input and due times; they change nothing here.
     pub fn update(&mut self, message: WatchMsg) {
         match message {
             WatchMsg::Frame(now) => self.expire(now),
-            WatchMsg::ShowChat => self.folded = false,
+            WatchMsg::ShowChat if self.watching => self.folded = false,
             WatchMsg::ToggleChat if self.watching => self.folded = !self.folded,
-            WatchMsg::Due | WatchMsg::Input(_) | WatchMsg::ToggleChat => {}
+            WatchMsg::ShowChat | WatchMsg::ToggleChat if self.call_chat == CallChat::Folded => {
+                self.call_chat = CallChat::Shown;
+            }
+            WatchMsg::ToggleChat if self.call_chat == CallChat::Shown => {
+                self.call_chat = CallChat::Folded;
+            }
+            WatchMsg::Due | WatchMsg::Input(_) | WatchMsg::ShowChat | WatchMsg::ToggleChat => {}
         }
         if !self.chat_folded() {
             self.cards.clear();
         }
         tracing::debug!(
-            folded = self.folded,
+            folded = self.chat_folded(),
             cards = self.cards.len(),
             "watch party"
         );
@@ -271,10 +324,11 @@ impl WatchArea {
         })
     }
 
-    /// `stage` with the watch party's controls over it while a screen is watched.
+    /// `stage` with the watch party's controls over it while a screen is watched, and the
+    /// message cards while the chat is folded.
     #[must_use]
     pub fn over_stage<'a>(&'a self, stage: Element<'a, Message>) -> Element<'a, Message> {
-        if !self.watching {
+        if !self.watching && !self.chat_folded() {
             return stage;
         }
         let cards = column(self.cards.iter().map(|(card, arrived)| {
@@ -291,6 +345,9 @@ impl WatchArea {
         if self.calm {
             let hidden = mouse_area(stage).interaction(Interaction::Hidden);
             return stack![hidden, bottom_left].boxed();
+        }
+        if !self.watching {
+            return stack![stage, bottom_left].boxed();
         }
         let pill = focusable_button(
             text(pill_label(self.folded)),
@@ -402,6 +459,46 @@ mod tests {
         area.set_watching(false);
         area.set_watching(true);
         assert!(!area.chat_folded());
+    }
+
+    #[test]
+    fn a_call_fills_the_window_until_the_chat_is_shown_or_the_call_ends() {
+        let now = Instant::now();
+        let mut area = WatchArea::default();
+        area.set_in_call(true);
+        assert!(!area.chat_folded(), "a call starts with the chat");
+        area.update(WatchMsg::ToggleChat);
+        assert!(area.chat_folded());
+        area.arrived(&timeline(vec![]), None, now);
+        area.arrived(&timeline(vec![row("1", "bob", "hi")]), None, now);
+        assert_eq!(senders(&area), ["bob"], "messages show as cards");
+        area.update(WatchMsg::ShowChat);
+        assert!(!area.chat_folded());
+        assert!(area.cards.is_empty());
+
+        area.update(WatchMsg::ToggleChat);
+        area.set_in_call(false);
+        assert!(!area.chat_folded());
+        area.set_in_call(true);
+        assert!(!area.chat_folded(), "the next call starts with it too");
+    }
+
+    #[test]
+    fn a_call_and_its_watch_party_each_keep_their_own_choice() {
+        let mut area = WatchArea::default();
+        area.set_in_call(true);
+        assert!(area.chat_button().is_some());
+        area.set_watching(true);
+        assert!(area.chat_folded());
+        assert!(area.chat_button().is_none(), "the pill does it");
+        area.update(WatchMsg::ToggleChat);
+        area.set_watching(false);
+        assert!(!area.chat_folded());
+        area.update(WatchMsg::ToggleChat);
+        area.set_watching(true);
+        assert!(!area.chat_folded());
+        area.set_watching(false);
+        assert!(area.chat_folded());
     }
 
     #[test]

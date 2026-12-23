@@ -82,6 +82,7 @@ fn content_text(content: &ItemContent, sender: &str) -> String {
         ItemContent::Text { body } | ItemContent::Notice { body } => body.clone(),
         ItemContent::Emote { body } => format!("* {sender} {body}"),
         ItemContent::Image { body, .. } => format!("Image: {body}"),
+        ItemContent::Sticker { body, .. } => format!("Sticker: {body}"),
         ItemContent::File {
             name,
             caption: Some(caption),
@@ -112,7 +113,6 @@ fn content_text(content: &ItemContent, sender: &str) -> String {
 /// quiet line. The event type goes nowhere near the reader.
 fn unsupported_text(event_type: &str, sender: &str) -> String {
     match event_type {
-        "m.sticker" => format!("{sender} sent a sticker"),
         "m.poll.start" => format!("{sender} started a poll"),
         "m.beacon_info" => format!("{sender} shared their live location"),
         "m.call.invite" => format!("{sender} called"),
@@ -374,6 +374,10 @@ fn attachment(event: &EventItem) -> Option<Attachment> {
             key: media.key().into(),
             width: *width,
             height: *height,
+        }),
+        ItemContent::Sticker { body, media } => Some(Attachment::Sticker {
+            name: body.as_str().into(),
+            key: media.key().into(),
         }),
         ItemContent::File {
             name,
