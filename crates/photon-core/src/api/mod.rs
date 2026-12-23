@@ -35,6 +35,7 @@ mod sessions;
 mod settings;
 mod share;
 mod sounds;
+mod streamer;
 mod strings;
 mod voice;
 

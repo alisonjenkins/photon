@@ -231,6 +231,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("ShareApi", "start_stream_share", User(&[ToggleObsShare])),
     ("ShareApi", "stop_share", User(&[ToggleScreenShare, ToggleObsShare])),
     ("ShareApi", "watch_share", User(&[WatchShare])),
+    ("StreamerApi", "details_hidden", Gui(SHOWN)),
     ("StringsApi", "text", Gui(SHOWN)),
     ("SyncApi", "poll_sync", Gui(LOOP)),
     ("SyncApi", "restart_sync", Gui("the core restarts sync itself; no GUI needs to ask")),
