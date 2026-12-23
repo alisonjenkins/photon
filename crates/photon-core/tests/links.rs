@@ -89,3 +89,21 @@ fn an_unsafe_link_is_not_opened() {
 
     assert!(core.classify_link("javascript:alert(1)").is_none());
 }
+
+#[test]
+fn a_link_to_a_person_shows_who_they_are() {
+    let (core, _session) = listed();
+
+    for href in [
+        "https://matrix.to/#/@ann:example.org",
+        "https://matrix.to/#/%40ann%3Aexample.org",
+        "matrix:u/ann:example.org?action=chat",
+    ] {
+        let Some(LinkGo::Person(user)) = core.classify_link(href) else {
+            panic!("{href} should show a person");
+        };
+        assert_eq!(user.as_str(), "@ann:example.org");
+    }
+    let nobody = core.classify_link("matrix:u/");
+    assert!(matches!(nobody, Some(LinkGo::Outside(_))));
+}

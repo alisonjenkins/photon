@@ -42,6 +42,7 @@ fn area(tracks: &[VideoTrack]) -> CallArea {
             speaking: false,
             microphone_muted: false,
             music: false,
+            connection: photon_api::calls::LinkQuality::Fine,
         }]
         .into(),
         ..CallVm::default()

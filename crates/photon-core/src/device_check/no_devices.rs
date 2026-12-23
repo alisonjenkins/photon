@@ -24,9 +24,16 @@ pub(super) async fn hold_devices(
             Ask::Open {
                 microphone,
                 camera,
+                microphone_on,
                 camera_on,
             } => {
-                tracing::debug!(?microphone, ?camera, camera_on, "no device check in the browser");
+                tracing::debug!(
+                    ?microphone,
+                    ?camera,
+                    microphone_on,
+                    camera_on,
+                    "no device check in the browser"
+                );
             }
             Ask::Microphone(pick) | Ask::Camera(pick) => {
                 let device = pick.map(|Pick(device)| device);

@@ -50,6 +50,7 @@ pub(super) struct Shown {
     join: Seen,
     /// The keymap the shortcuts match key presses against.
     keymap: Seen,
+    keys: Seen,
     leave: Seen,
     members: Seen,
     mentions: Seen,
@@ -71,6 +72,7 @@ pub(super) struct Shown {
     sessions: Seen,
     settings: Seen,
     sign_out: Seen,
+    source: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
@@ -123,6 +125,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_ignored();
         self.show_join();
         self.show_keymap();
+        self.show_keys();
         self.show_leave();
         self.show_members();
         self.show_mentions();
@@ -141,6 +144,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_sessions();
         self.show_settings();
         self.show_sign_out();
+        self.show_source();
         self.show_switcher();
         self.show_tile_sights();
         self.show_timeline();
@@ -155,9 +159,11 @@ impl<C: PhotonCore> Shell<C> {
     fn show_appearance(&mut self) {
         let appearance = *self.core.appearance().snapshot();
         let before = self.shown.appearance.0;
-        if self.shown.appearance.moved(appearance)
-            && let Some(before) = before
-        {
+        if !self.shown.appearance.moved(appearance) {
+            return;
+        }
+        self.gui.timeline_area().show_compact(appearance.compact);
+        if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
         }
@@ -242,6 +248,15 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_source(&mut self) {
+        let card = self.core.source();
+        let version = card.version();
+        if self.shown.source.moved(version) {
+            self.gui.source.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed a message's source");
+        }
+    }
+
     fn show_join(&mut self) {
         let card = self.core.joining();
         let version = card.version();
@@ -267,6 +282,15 @@ impl<C: PhotonCore> Shell<C> {
             let area = &mut self.gui.profile_area_mut().ignore;
             area.show(&ignored.snapshot());
             tracing::debug!(version, "showed who is ignored");
+        }
+    }
+
+    fn show_keys(&mut self) {
+        let keys = self.core.keys();
+        let version = keys.version();
+        if self.shown.keys.moved(version) {
+            self.gui.keys.show(&keys.snapshot());
+            tracing::debug!(version, "showed the keys");
         }
     }
 

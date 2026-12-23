@@ -305,6 +305,19 @@ pub struct OutgoingMessage {
     pub in_reply_to: Option<EventId>,
     /// The people the body mentions, by where their names sit in it.
     pub mentions: Vec<MentionSpan>,
+    pub style: MessageStyle,
+}
+
+/// How a message's text goes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MessageStyle {
+    /// Something the sender does: "* Alice waves".
+    Action,
+    /// With its Markdown as formatting.
+    #[default]
+    Markdown,
+    /// As it is written.
+    Plain,
 }
 
 impl OutgoingMessage {
@@ -503,6 +516,8 @@ pub enum Attachment {
         key: Arc<str>,
         width: Option<u32>,
         height: Option<u32>,
+        /// It is animated: [`PictureSize::Moving`](crate::media::PictureSize) plays it.
+        moves: bool,
     },
     /// A sticker: a small picture that is the whole message, so a row with one has no body to
     /// draw.

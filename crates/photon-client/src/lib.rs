@@ -54,6 +54,8 @@ mod profile;
 mod public_rooms;
 pub mod recovery;
 mod room_info;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod room_keys;
 mod room_marks;
 mod room_notify;
 mod rooms;
@@ -61,6 +63,7 @@ mod search;
 mod send_queue;
 mod session;
 mod session_watch;
+mod source;
 mod space_rooms;
 mod timeline;
 mod to_device;
@@ -110,7 +113,7 @@ pub use media_previews::{ShowMedia, ShowMediaError, set_show_media, show_media};
 pub use forward::forwarded_content;
 pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
-    MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,
+    MembersError, Mention, MentionTarget, MessageStyle, RoomMember, mention_content, room_members,
 };
 pub use moderation::{
     MemberPowers, Moderation, ModerationError, Standing, banned_members, member_powers, moderate,
@@ -124,8 +127,8 @@ pub use presence::{
     presence_to_send, set_own_presence,
 };
 pub use profile::{
-    MutualRoomsError, ProfileError, RoomNameError, SaveProfileError, fetch_profile, mutual_rooms,
-    room_name_of, save_own_profile_field,
+    MutualRoomsError, OwnPictureError, ProfileError, RoomNameError, SaveProfileError,
+    fetch_profile, mutual_rooms, room_name_of, save_own_profile_field, set_own_picture,
 };
 pub use public_rooms::{ListedRoom, PublicRoomsError, RoomPage, public_rooms};
 pub use recovery::{
@@ -146,6 +149,7 @@ pub use search::{
 };
 pub use search::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope, SearchWords};
 pub use send_queue::SendQueueWatch;
+pub use source::MessageSource;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
 pub use space_rooms::{SpaceRoomsError, space_rooms};

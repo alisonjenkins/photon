@@ -5,6 +5,8 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
+use std::path::PathBuf;
+
 use photon_platform::BoxFuture;
 
 use super::*;
@@ -94,6 +96,35 @@ pub trait EncryptionPort {
     /// Restore secrets and room keys from a recovery key or the passphrase set with it.
     fn restore_recovery(&self, key: RecoveryKey)
     -> BoxFuture<'static, Result<(), ClientPortError>>;
+
+    /// Replace the recovery key, optionally with one protected by a passphrase. The old key
+    /// stops working and the returned one is the only copy.
+    fn change_recovery_key(
+        &self,
+        passphrase: Option<RecoveryKey>,
+    ) -> BoxFuture<'static, Result<RecoveryKey, ClientPortError>> {
+        drop(passphrase);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing the recovery key",
+            })
+        })
+    }
+
+    /// Write the room keys this session holds to `path`, behind `passphrase`, in the format
+    /// every Matrix client reads. Overwrites the file.
+    fn export_room_keys(
+        &self,
+        path: PathBuf,
+        passphrase: RecoveryKey,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((path, passphrase));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Exporting the room keys",
+            })
+        })
+    }
 }
 
 impl<T: EncryptionPort + ?Sized> EncryptionPort for std::sync::Arc<T> {
@@ -157,5 +188,20 @@ impl<T: EncryptionPort + ?Sized> EncryptionPort for std::sync::Arc<T> {
         key: RecoveryKey,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).restore_recovery(key)
+    }
+
+    fn change_recovery_key(
+        &self,
+        passphrase: Option<RecoveryKey>,
+    ) -> BoxFuture<'static, Result<RecoveryKey, ClientPortError>> {
+        (**self).change_recovery_key(passphrase)
+    }
+
+    fn export_room_keys(
+        &self,
+        path: PathBuf,
+        passphrase: RecoveryKey,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).export_room_keys(path, passphrase)
     }
 }
