@@ -24,6 +24,7 @@ mod explore;
 pub mod file_uri;
 pub mod formatted;
 mod join;
+mod keep_awake;
 pub mod keymap;
 mod leave;
 pub mod links;
@@ -340,6 +341,11 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn speakers(&self) -> &Arc<speakers::Speakers> {
         &self.speakers
+    }
+
+    /// Keep the screen on through calls with `desktop`, and offer the switch for it.
+    pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
+        self.calls_page.use_stay_awake(desktop);
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the
