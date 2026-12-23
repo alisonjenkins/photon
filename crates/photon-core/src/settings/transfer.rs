@@ -81,8 +81,8 @@ fn waiting(dir: &Path) -> PathBuf {
     dir.join("imported-settings.json")
 }
 
-/// The settings kept in `dir` that travel, as one file. One never changed, or that can't be
-/// read, is left out.
+/// The settings kept in `dir` that travel, as one file. One never changed, or damaged, is
+/// there as Photon starts out with it, so the file stands for all of them.
 ///
 /// # Errors
 /// [`TransferError::Storage`] when a setting's file is there and can't be read.
@@ -92,7 +92,10 @@ pub fn gather(storage: &dyn SettingsStorage, dir: &Path) -> Result<Vec<u8>, Tran
         let kept = storage
             .read(&(moved.path)(dir))
             .map_err(|error| failed("read", &error))?;
-        if let Some(value) = kept.and_then(|bytes| (moved.clean)(&bytes)) {
+        let value = kept
+            .and_then(|bytes| (moved.clean)(&bytes))
+            .or_else(|| (moved.clean)(b"{}"));
+        if let Some(value) = value {
             settings.insert(moved.key.to_owned(), value);
         }
     }
@@ -218,7 +221,7 @@ mod tests {
         write(
             &old,
             "settings-call_devices.json",
-            r#"{"microphone": "desk"}"#,
+            r#"{"microphone": "usb-1234"}"#,
         );
         write(
             &old,
@@ -227,7 +230,7 @@ mod tests {
         );
         let file = gather(&old, Path::new(DIR)).expect("gathered");
         let shown = String::from_utf8(file.clone()).expect("text");
-        for stays in ["@a:b.c", "desk", "Desk mic", "/home/a"] {
+        for stays in ["@a:b.c", "usb-1234", "Desk mic", "/home/a"] {
             assert!(!shown.contains(stays), "{stays} in {shown}");
         }
 
@@ -239,6 +242,17 @@ mod tests {
         assert!(text(&new, "settings-appearance.json").contains(r#""compact": true"#));
         assert!(text(&new, "settings-keep_awake.json").contains("false"));
         assert!(text(&new, "settings-voice.json").contains(r#""push_to_talk": true"#));
+    }
+
+    #[test]
+    fn choices_never_made_travel_as_the_usual_ones() {
+        let file = gather(&MemoryStorage::default(), Path::new(DIR)).expect("gathered");
+        let new = MemoryStorage::default();
+        write(&new, "settings-appearance.json", r#"{"compact": true}"#);
+        keep_for_next_start(&new, Path::new(DIR), &file).expect("kept");
+        take_waiting(&new, Path::new(DIR));
+        assert!(text(&new, "settings-appearance.json").contains(r#""compact": false"#));
+        assert_eq!(read_file(&file).map(|all| all.len()), Ok(moved().count()));
     }
 
     #[test]

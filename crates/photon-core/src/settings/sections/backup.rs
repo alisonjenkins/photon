@@ -1,4 +1,4 @@
-//! The backup page: the settings saved to a file, and taken from one.
+//! The settings file page: the settings saved to a file, and taken from one.
 //!
 //! What travels is [`transfer`](crate::settings::transfer)'s. Saving the file and asking for
 //! one are the platform's, behind [`SettingsFiles`]; without one there is no page.
@@ -13,7 +13,7 @@ use crate::settings::SettingsService;
 /// The page's place in the list: after Search.
 pub const PAGE: PageInfo = PageInfo {
     id: "backup",
-    title: "Backup",
+    title: "Settings file",
     order: 75,
 };
 
@@ -178,8 +178,8 @@ impl BackupPage {
             Row::note(SAVE, "Save your settings to a file")
                 .hint(hint(
                     SAVE,
-                    "To use them on another computer. Your account, your keys, your devices and \
-                     your own sounds are not in it.",
+                    "To use them on another computer. Your account, keys, devices, camera \
+                     effects and own sounds are not in it.",
                 ))
                 .action(SAVE_ACTION, "Save"),
             Row::note(LOAD, "Use settings from a file")
