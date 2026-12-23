@@ -77,7 +77,7 @@ photon-network = { workspace = true }
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser"] }
 # Asks the desktop to keep the screen on in a call (awake.rs). The same zbus notify-rust and
 # ashpd already build.
-zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+zbus = { version = "6", default-features = false, features = ["async-io", "blocking-api"] }
 # The camera's background effect: the person model and the compositor (camera_effects.rs).
 photon-camera-effects = { workspace = true }
 photon-codec = { workspace = true }
@@ -99,7 +99,7 @@ opentelemetry_sdk = { version = "0.33", default-features = false, features = ["t
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # The test's own end of a desktop session (awake.rs).
-zbus = { version = "5", default-features = false, features = ["p2p"] }
+zbus = { version = "6", default-features = false, features = ["p2p"] }
 # The in-memory secret store the OBS tests share (obs/mod.rs).
 photon-platform = { workspace = true, features = ["fake"] }
 tempfile = "3"
