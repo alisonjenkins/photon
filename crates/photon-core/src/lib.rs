@@ -31,6 +31,7 @@ pub mod local_time;
 pub mod media;
 mod members;
 mod mentions;
+mod moderation;
 mod navigation;
 pub mod network;
 pub mod notifications;
@@ -149,6 +150,7 @@ pub struct Core<P> {
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
     leave: Arc<leave::LeaveShared>,
+    moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
@@ -236,6 +238,7 @@ impl<P> Core<P> {
             join: Arc::new(join::JoinShared::new()),
             keymap,
             leave: Arc::new(leave::LeaveShared::new()),
+            moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,
             #[cfg(target_os = "linux")]
             obs_page,

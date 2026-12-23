@@ -8,6 +8,8 @@
 use super::*;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::MemberPowers;
+use photon_client::Moderation;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomMember;
@@ -38,6 +40,36 @@ impl RoomsPort for WebClientPort {
         edit: RoomEdit,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Changing the room", move |port| port.edit_room(room_id, edit))
+    }
+
+    fn member_powers(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<MemberPowers, ClientPortError>> {
+        self.forward("Reading what you may do here", move |port| {
+            port.member_powers(room_id, user_id)
+        })
+    }
+
+    fn banned_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        self.forward("Reading who is banned", move |port| {
+            port.banned_members(room_id)
+        })
+    }
+
+    fn moderate(
+        &self,
+        room_id: String,
+        user_id: String,
+        moderation: Moderation,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing their place in the room", move |port| {
+            port.moderate(room_id, user_id, moderation)
+        })
     }
 
     fn invite_user(

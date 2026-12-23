@@ -36,6 +36,7 @@ mod media;
 mod mention_names;
 mod join;
 mod mentions;
+mod moderation;
 mod people;
 mod permalink;
 mod presence;
@@ -83,6 +84,9 @@ pub use media::{Media, MediaError, MediaSize, fetch_media};
 pub use join::{FoundRoom, JoinError, RoomEntry, join_room, look_up_room};
 pub use mentions::{
     MembersError, Mention, MentionTarget, RoomMember, mention_content, room_members,
+};
+pub use moderation::{
+    MemberPowers, Moderation, ModerationError, Standing, banned_members, member_powers, moderate,
 };
 pub use people::{FindPeopleError, FoundUser, find_people};
 pub use permalink::{PermalinkError, event_permalink};

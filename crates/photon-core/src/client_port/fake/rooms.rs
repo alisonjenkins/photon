@@ -7,6 +7,8 @@
 
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::MemberPowers;
+use photon_client::Moderation;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomPage;
@@ -42,6 +44,49 @@ impl RoomsPort for FakePort {
                 .await
                 .map_err(|error| map_error("Changing the room", error))?;
             report_room_list(&client, &diffs, "Changing the room").await
+        })
+    }
+
+    fn member_powers(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<MemberPowers, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .member_powers(&room_id, &user_id)
+                .await
+                .map_err(|error| map_error("Reading what you may do here", error))
+        })
+    }
+
+    fn banned_members(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .banned(&room_id)
+                .await
+                .map_err(|error| map_error("Reading who is banned", error))
+        })
+    }
+
+    fn moderate(
+        &self,
+        room_id: String,
+        user_id: String,
+        moderation: Moderation,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("moderate");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .moderate(&room_id, &user_id, moderation)
+                .await
+                .map_err(|error| map_error("Changing their place in the room", error))
         })
     }
 
