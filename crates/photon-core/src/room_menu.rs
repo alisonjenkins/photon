@@ -60,6 +60,28 @@ impl RoomMenuShared {
         }
     }
 
+    /// The room of the open menu, and the generation to say more about it with.
+    pub fn asked(&self) -> Option<(u64, RoomId)> {
+        let state = self.state();
+        let menu = state.menu.as_ref()?;
+        Some((state.generation, menu.room.clone()))
+    }
+
+    /// The room of the menu opened as `generation` is muted, or not.
+    pub fn read(&self, generation: u64, muted: bool) {
+        let mut state = self.state();
+        if state.generation != generation {
+            return;
+        }
+        let Some(menu) = state.menu.as_mut() else {
+            return;
+        };
+        menu.muted = muted;
+        let shown = menu.clone();
+        drop(state);
+        self.vm.publish(Some(shown));
+    }
+
     /// Start a request for the menu's room: the room, and the generation to end it with.
     /// `None` when no menu is open or one of its requests is running.
     pub fn begin(&self) -> Option<(u64, RoomId)> {
@@ -113,6 +135,7 @@ mod tests {
             room: RoomId::new(room),
             tag: RoomTag::None,
             unread: false,
+            muted: false,
             busy: false,
             failure: None,
         }
@@ -132,6 +155,21 @@ mod tests {
         shared.ended(1, None);
         assert_eq!(shown(&shared), None);
         assert_eq!(shared.begin(), None, "a request with no menu");
+    }
+
+    #[test]
+    fn what_was_read_of_one_menu_is_not_shown_on_the_next() {
+        let shared = opened("!a:x");
+        assert_eq!(shared.asked(), Some((1, RoomId::new("!a:x"))));
+        shared.open(menu("!b:x"));
+        shared.read(1, true);
+        assert_eq!(shown(&shared), Some(menu("!b:x")));
+        shared.read(2, true);
+        assert!(shown(&shared).is_some_and(|menu| menu.muted));
+        shared.close();
+        shared.read(2, true);
+        assert_eq!(shown(&shared), None, "a closed menu opened again");
+        assert_eq!(shared.asked(), None);
     }
 
     #[test]
