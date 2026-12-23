@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use iced::Task;
 use photon_api::RoomId;
+use photon_client::Reactor;
 use photon_client::fake::FakeClient;
 use photon_client::{
     Decryption, EventItem, EventRef, ItemBody, ItemContent, Membership, QuotedEvent, Reaction,
@@ -162,16 +163,23 @@ const EDITED: u64 = 6;
 
 fn reactions() -> Vec<Reaction> {
     [
-        ("🎉", 3, true),
-        ("👍", 2, false),
-        ("😂", 1, false),
-        ("❤️", 1, false),
+        ("🎉", true, vec!["Grace", "Linus"]),
+        ("👍", false, vec!["Ada", "Grace"]),
+        ("😂", false, vec!["Linus"]),
+        ("❤️", false, vec!["Ada"]),
     ]
     .into_iter()
-    .map(|(key, count, mine)| Reaction {
+    .map(|(key, mine, others)| Reaction {
         key: key.to_owned(),
-        count,
+        count: u32::from(mine).saturating_add(u32::try_from(others.len()).unwrap_or(u32::MAX)),
         mine,
+        others: others
+            .into_iter()
+            .map(|name| Reactor {
+                user_id: format!("@{}:example.org", name.to_lowercase()),
+                display_name: Some(name.to_owned()),
+            })
+            .collect(),
     })
     .collect()
 }
@@ -529,6 +537,7 @@ fn main() -> iced::Result {
         Shell::view_of,
     )
     .title(Shell::title)
+    .scale_factor(|shell, _| shell.scale_factor())
     .theme(photon_iced::look::theme())
     .style(|_, theme| photon_iced::look::window(theme))
     .subscription(Shell::subscription)

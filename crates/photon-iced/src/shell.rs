@@ -112,6 +112,7 @@ use crate::vault_gate::GateMsg;
 use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
+mod account_notify;
 mod attach;
 mod camera_effects;
 mod device_check;
@@ -860,6 +861,7 @@ impl<C: PhotonCore> Shell<C> {
             .map(|room| self.open_room(room))
             .collect();
         tasks.push(ringing);
+        tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
         tasks.push(self.follow_idle());
         tasks.push(self.follow_invite());
@@ -1815,6 +1817,12 @@ impl<C: PhotonCore> Shell<C> {
         Task::perform(self.core.sign_in_sso(session, request), |result| {
             Message::SignInFinished(Handoff::new(result))
         })
+    }
+
+    /// How large everything is drawn, on top of the display's own scale.
+    #[must_use]
+    pub fn scale_factor(&self) -> f32 {
+        self.core.appearance().snapshot().scale()
     }
 
     #[must_use]

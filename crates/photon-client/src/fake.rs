@@ -19,6 +19,7 @@ use matrix_sdk::ruma::events::room::MediaSource;
 
 mod search;
 
+use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use crate::{
     AuthKind, BackupStatus, CorrelationId, Decryption, EncryptionStatus, EventItem, EventRef,
@@ -83,6 +84,7 @@ pub enum Operation {
     RoomDetails,
     EditRoom,
     SetRoomNotify,
+    ChangeAccountNotify,
     InviteUser,
     MemberPowers,
     Banned,
@@ -215,6 +217,7 @@ struct State {
     topics: HashMap<String, String>,
     /// What was chosen for a room's notifications; every room's default is all messages.
     room_notify: HashMap<String, NotifyMode>,
+    account_notify: AccountNotify,
     /// Who the user directory knows.
     directory: Vec<crate::FoundUser>,
     /// Each space's rooms, by the space's id.
@@ -322,6 +325,11 @@ impl FakeClient {
                 no_invites: Vec::new(),
                 topics: HashMap::new(),
                 room_notify: HashMap::new(),
+                account_notify: AccountNotify {
+                    direct: Some(NotifyMode::All),
+                    groups: Some(NotifyMode::All),
+                    keywords: Vec::new(),
+                },
                 profiles: HashMap::new(),
                 presence: None,
                 busy_presence: true,
@@ -767,6 +775,25 @@ impl FakeClient {
             Some(mode) => state.room_notify.insert(room_id.to_owned(), mode),
             None => state.room_notify.remove(room_id),
         };
+        Ok(())
+    }
+
+    /// The account's notification rules on the server.
+    #[must_use]
+    pub fn account_notify(&self) -> AccountNotify {
+        self.state().account_notify.clone()
+    }
+
+    /// Make `change` to the account's notification rules.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::ChangeAccountNotify`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn change_account_notify(&self, change: NotifyChange) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ChangeAccountNotify)?;
+        Self::signed_in(&state, Operation::ChangeAccountNotify)?;
+        state.account_notify.apply(&change);
         Ok(())
     }
 
@@ -2201,6 +2228,7 @@ fn toggle_own_reaction(reactions: &mut Vec<Reaction>, key: &str) {
             key: key.to_owned(),
             count: 1,
             mine: true,
+            others: Vec::new(),
         });
         return;
     };

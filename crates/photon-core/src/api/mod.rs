@@ -4,6 +4,7 @@
 //! working on different features stay out of each other's way. A new trait gets a new file,
 //! listed below in alphabetical order.
 
+mod account_notify;
 mod calls;
 mod camera_effects;
 mod device_check;

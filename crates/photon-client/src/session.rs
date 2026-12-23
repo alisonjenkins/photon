@@ -153,6 +153,8 @@ pub struct SignedIn {
     /// Random per session, drawn at sign-in or restore. Every span of this session carries it
     /// as `session_id`; it is not derived from the user id or any token.
     pub session_id: CorrelationId,
+    /// The account's push rules, once something asked for them.
+    pub push_rules: crate::PushRules,
 }
 
 impl AccountSession {
@@ -250,6 +252,7 @@ impl SignedIn {
                 session,
                 client,
                 session_id,
+                push_rules: crate::PushRules::default(),
             })
         }
         .instrument(span)
