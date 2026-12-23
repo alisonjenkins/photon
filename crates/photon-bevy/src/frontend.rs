@@ -378,6 +378,7 @@ impl Frontend for BevyFrontend {
             | UserAction::PushToTalk
             | UserAction::PinMessage
             | UserAction::ToggleRoomInfo
+            | UserAction::ViewSource
             | UserAction::EditRoom
             | UserAction::SetRoomNotify
             | UserAction::InvitePerson

@@ -5,6 +5,8 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::MessageSource;
+
 use super::*;
 use crate::client_port::MessagesPort;
 use photon_client::NewPoll;
@@ -65,6 +67,21 @@ impl MessagesPort for FakePort {
                 .map_err(|error| map_error(OPERATION, error))?;
             push_own_echo(&timeline, &room_id, items.last().cloned());
             Ok(())
+        })
+    }
+
+    fn message_source(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<MessageSource, ClientPortError>> {
+        self.log_request("message_source");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .message_source(&room_id, &event_id)
+                .await
+                .map_err(|error| map_error("Reading a message's source", error))
         })
     }
 

@@ -559,6 +559,7 @@ fn a_picture_and_a_file_carry_their_attachment_and_text_does_not() {
             media: Media::plain("mxc://example.org/sunset"),
             width: Some(640),
             height: Some(480),
+            moves: false,
         },
     );
     let file = event(
@@ -583,6 +584,7 @@ fn a_picture_and_a_file_carry_their_attachment_and_text_does_not() {
             key: "mxc://example.org/sunset".into(),
             width: Some(640),
             height: Some(480),
+            moves: false,
         })
     );
     assert_eq!(

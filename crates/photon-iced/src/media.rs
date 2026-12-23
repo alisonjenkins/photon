@@ -21,6 +21,8 @@ use photon_api::media::{
 };
 use photon_api::session::BoxFuture;
 
+use crate::playing::Frames;
+
 /// Saving a message's file to the Downloads folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FilesMsg {
@@ -45,6 +47,12 @@ pub enum Shown {
     /// Ready: the image, and its size in pixels.
     Ready {
         handle: Handle,
+        width: u32,
+        height: u32,
+    },
+    /// Ready to play, and its size in pixels.
+    Moving {
+        frames: Frames,
         width: u32,
         height: u32,
     },
@@ -150,11 +158,13 @@ pub fn disc_radius(size: f32) -> f32 {
 /// An iced image of `picture` that shares the core's pixels: no copy.
 #[must_use]
 pub fn handle_of(picture: &Picture) -> Handle {
-    Handle::from_rgba(
-        picture.width,
-        picture.height,
-        Bytes::from_owner(Arc::clone(&picture.rgba)),
-    )
+    handle_from(picture.width, picture.height, &picture.rgba)
+}
+
+/// An iced image of `rgba` that shares its pixels: no copy.
+#[must_use]
+pub fn handle_from(width: u32, height: u32, rgba: &Arc<[u8]>) -> Handle {
+    Handle::from_rgba(width, height, Bytes::from_owner(Arc::clone(rgba)))
 }
 
 /// The window's view of a picture's state.
@@ -163,6 +173,11 @@ fn shown(state: &PictureState) -> Shown {
         PictureState::Loading => Shown::Loading,
         PictureState::Ready(picture) => Shown::Ready {
             handle: handle_of(picture),
+            width: picture.width,
+            height: picture.height,
+        },
+        PictureState::Moving(picture) => Shown::Moving {
+            frames: Frames::new(picture),
             width: picture.width,
             height: picture.height,
         },
