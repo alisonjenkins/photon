@@ -109,6 +109,8 @@ pub struct SettingsService {
     entries: Mutex<Vec<Box<dyn Entry>>>,
     /// Values kept with no page of their own; a page the core builds shows them.
     kept: Mutex<Vec<Box<dyn Any + Send>>>,
+    /// Rows the core shows below a page's own, by the page's id. Locked after `entries`.
+    more: Mutex<Vec<(&'static str, Vec<Row>)>>,
     vm: Observable<SettingsVm>,
 }
 
@@ -130,6 +132,7 @@ impl SettingsService {
             dir,
             entries: Mutex::new(Vec::new()),
             kept: Mutex::new(Vec::new()),
+            more: Mutex::default(),
             vm: Observable::new(SettingsVm::default(), wake),
         }
     }
@@ -242,6 +245,24 @@ impl SettingsService {
         drop(entries);
     }
 
+    /// Shows `rows`, which the core builds from its other state, below `page`'s own, in place
+    /// of those shown so before. Their edits are handled before the service sees them.
+    pub fn show_more(&self, page: &'static str, rows: Vec<Row>) {
+        let entries = self.lock();
+        let mut more = self.more();
+        let before = more.iter().position(|(id, _)| *id == page);
+        let before = before.map(|at| more.swap_remove(at).1).unwrap_or_default();
+        let moved = before != rows;
+        if !rows.is_empty() {
+            more.push((page, rows));
+        }
+        drop(more);
+        if moved {
+            self.publish(&entries);
+        }
+        drop(entries);
+    }
+
     /// The pages as last published.
     #[must_use]
     pub const fn vm(&self) -> &Observable<SettingsVm> {
@@ -311,14 +332,23 @@ impl SettingsService {
         self.entries.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn more(&self) -> MutexGuard<'_, Vec<(&'static str, Vec<Row>)>> {
+        self.more.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn publish(&self, entries: &[Box<dyn Entry>]) {
+        let more = self.more();
         let pages: Arc<[Page]> = entries
             .iter()
-            .map(|entry| Page {
-                info: entry.info(),
-                rows: entry.rows(),
+            .map(|entry| {
+                let info = entry.info();
+                let mut rows = entry.rows();
+                let below = more.iter().find(|(id, _)| *id == info.id);
+                rows.extend(below.into_iter().flat_map(|(_, rows)| rows.iter().cloned()));
+                Page { info, rows }
             })
             .collect();
+        drop(more);
         self.vm.publish(SettingsVm { pages });
     }
 }

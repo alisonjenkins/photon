@@ -14,6 +14,7 @@
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::{Client, ThreadingSupport};
 
+mod account_notify;
 mod attachment;
 pub mod auth;
 mod call_alerts;
@@ -56,6 +57,9 @@ mod typing;
 mod unsent;
 pub mod verification;
 
+pub use account_notify::{
+    AccountNotifyError, PushRules, account_notify, change_account_notify,
+};
 pub use attachment::{content_type, is_image};
 pub use auth::{
     CarriedOver, OAuthSignInRequest, PasswordCredentials, carry_over_room_keys,

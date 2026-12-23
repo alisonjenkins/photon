@@ -6,6 +6,7 @@
 )]
 
 use super::*;
+use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
@@ -48,6 +49,24 @@ impl RoomsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Changing the room's notifications", move |port| {
             port.set_room_notify(room_id, choice)
+        })
+    }
+
+    fn account_notify(
+        &self,
+        known: Option<AccountNotify>,
+    ) -> BoxFuture<'static, Result<AccountNotify, ClientPortError>> {
+        self.forward("Reading the account's notifications", move |port| {
+            port.account_notify(known)
+        })
+    }
+
+    fn change_account_notify(
+        &self,
+        change: NotifyChange,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing the account's notifications", move |port| {
+            port.change_account_notify(change)
         })
     }
 

@@ -5,6 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
@@ -58,6 +59,36 @@ impl RoomsPort for FakePort {
                 .set_room_notify(&room_id, choice)
                 .await
                 .map_err(|error| map_error("Changing the room's notifications", error))
+        })
+    }
+
+    fn account_notify(
+        &self,
+        known: Option<AccountNotify>,
+    ) -> BoxFuture<'static, Result<AccountNotify, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            let rules = client.account_notify();
+            if known.as_ref() == Some(&rules) {
+                return Err(ClientPortError::Unsupported {
+                    operation: "Waiting for the account's notifications to change",
+                });
+            }
+            Ok(rules)
+        })
+    }
+
+    fn change_account_notify(
+        &self,
+        change: NotifyChange,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("change_account_notify");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .change_account_notify(change)
+                .await
+                .map_err(|error| map_error("Changing the account's notifications", error))
         })
     }
 

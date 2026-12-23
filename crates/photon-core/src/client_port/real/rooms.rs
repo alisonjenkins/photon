@@ -5,6 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::JoinError;
@@ -22,6 +23,8 @@ use photon_client::SetRoomNotifyError;
 use photon_client::edit_room;
 use photon_client::invite_user;
 use photon_client::room_details;
+use photon_client::account_notify;
+use photon_client::change_account_notify;
 use photon_client::set_room_notify;
 use photon_client::public_rooms;
 use photon_client::space_rooms;
@@ -251,6 +254,33 @@ impl RoomsPort for RealPort {
                         operation: "Changing the room's notifications",
                         source: cause(&error),
                     },
+                })
+        })
+    }
+
+    fn account_notify(
+        &self,
+        known: Option<AccountNotify>,
+    ) -> BoxFuture<'static, Result<AccountNotify, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            Ok(account_notify(&signed_in, known).await)
+        })
+    }
+
+    fn change_account_notify(
+        &self,
+        change: NotifyChange,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            change_account_notify(&signed_in, change)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Changing the account's notifications",
+                    source: cause(&error),
                 })
         })
     }

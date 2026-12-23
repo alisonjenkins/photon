@@ -7,6 +7,7 @@
 
 use photon_platform::BoxFuture;
 
+use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
 use photon_client::FoundRoom;
 use photon_client::Invited;
@@ -211,6 +212,32 @@ pub trait RoomsPort {
         })
     }
 
+    /// The account's notification rules. With `known`, wait until they are no longer that.
+    fn account_notify(
+        &self,
+        known: Option<AccountNotify>,
+    ) -> BoxFuture<'static, Result<AccountNotify, ClientPortError>> {
+        drop(known);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the account's notifications",
+            })
+        })
+    }
+
+    /// Make `change` to the account's notification rules.
+    fn change_account_notify(
+        &self,
+        change: NotifyChange,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop(change);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing the account's notifications",
+            })
+        })
+    }
+
     /// What the room `room_id` is: its name, topic, picture, encryption and size. With `known`,
     /// wait until it is no longer that.
     fn room_details(
@@ -378,6 +405,20 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         choice: Option<NotifyMode>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).set_room_notify(room_id, choice)
+    }
+
+    fn account_notify(
+        &self,
+        known: Option<AccountNotify>,
+    ) -> BoxFuture<'static, Result<AccountNotify, ClientPortError>> {
+        (**self).account_notify(known)
+    }
+
+    fn change_account_notify(
+        &self,
+        change: NotifyChange,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).change_account_notify(change)
     }
 
     fn edit_room(
