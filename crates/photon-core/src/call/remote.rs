@@ -3,7 +3,8 @@
 //!
 //! A remote screen share is opt in. Its tile stays hidden and its audio silent until the user
 //! asks to watch it, and a share that ends is forgotten, so the next one is opt in again.
-//! Volume is per Matrix user, so every device of theirs follows it, and lasts for the call.
+//! Volume is per Matrix user, so every device of theirs follows it, and the app
+//! keeps it for the next call.
 //! A share's audio has a volume of its own, apart from the sharer's voice.
 
 use std::collections::{BTreeMap, BTreeSet};

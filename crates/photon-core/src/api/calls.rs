@@ -168,9 +168,13 @@ impl<P: CallsPort> CallApi for Core<P> {
 
     #[tracing::instrument(name = "call.set_participant_volume", skip_all, fields(%user, percent = volume.percent()))]
     fn set_participant_volume(&self, _call: &Call<Joined>, user: &UserId, volume: Volume) {
+        let percent = u16::from(volume.percent());
+        if let Err(error) = self.calls_page.keep_volume(user.as_str(), percent) {
+            tracing::warn!(%error, "the volume holds until the next start only");
+        }
         self.calls.send(CallControlRequest::SetVolume {
             user_id: user.as_str().to_owned(),
-            percent: u16::from(volume.percent()),
+            percent,
         });
     }
 }

@@ -68,6 +68,8 @@ impl std::fmt::Debug for CopyText {
 pub enum Surface {
     /// Setting up or restoring the recovery key.
     Recovery,
+    /// The list of the account's sessions.
+    Sessions,
     /// The card that confirms signing out.
     SignOut,
     /// The picker that switches the microphone and camera of the call held.

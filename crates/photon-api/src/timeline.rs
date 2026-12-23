@@ -517,6 +517,8 @@ pub struct ReactionChip {
     pub label: Arc<str>,
     /// This account is one of them, so pressing the chip takes the reaction back.
     pub mine: bool,
+    /// Who they are, in words: "You, Bob and Carol reacted with :+1:".
+    pub who: Arc<str>,
 }
 
 /// The way into a thread from its root.
@@ -525,6 +527,13 @@ pub struct ThreadLink {
     pub root: EventId,
     /// Such as "2 replies".
     pub label: Arc<str>,
+}
+
+/// What a user may do to a message besides answering, changing or deleting it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MessageActs {
+    /// Send it on to other rooms ([`crate::forward`]).
+    pub forward: bool,
 }
 
 /// One line of the conversation, formatted and ready to draw.
@@ -567,6 +576,8 @@ pub struct TimelineRow {
     pub edit: Option<CanEdit>,
     /// Present when the user may delete the message.
     pub redact: Option<CanRedact>,
+    /// What else the user may do to the message.
+    pub acts: MessageActs,
     pub attachment: Option<Attachment>,
     pub kind: RowKind,
     /// Someone else's message that mentions the user.
@@ -884,6 +895,7 @@ mod tests {
             edited: false,
             edit: None,
             redact: None,
+            acts: MessageActs::default(),
             attachment: None,
             kind: RowKind::Message,
             mentions_me: false,

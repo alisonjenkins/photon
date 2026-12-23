@@ -161,6 +161,21 @@ impl RoomsShared {
         )
     }
 
+    /// Call `with` with the list's rows and which rooms are encrypted.
+    pub fn with_encrypted<T>(&self, with: impl FnOnce(crate::forward::Rooms<'_>) -> T) -> T {
+        let encrypted: HashSet<String> = self
+            .lock()
+            .rooms
+            .iter()
+            .filter(|summary| summary.encrypted)
+            .map(|summary| summary.room_id.clone())
+            .collect();
+        with(crate::forward::Rooms {
+            rows: &self.list.snapshot(),
+            encrypted: &encrypted,
+        })
+    }
+
     /// The switcher's rows for what was typed, marked where `call` is, and who was `found`.
     pub fn switcher(&self, query: &str, call: &CallVm, found: &PeopleVm) -> SwitcherVm {
         let state = self.lock();

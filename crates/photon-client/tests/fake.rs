@@ -301,6 +301,7 @@ async fn toggling_a_reaction_adds_it_then_takes_it_back() {
             key: "👍".into(),
             count: 1,
             mine: false,
+            others: Vec::new(),
         }];
     }
     let fake = FakeClient::new()
@@ -322,12 +323,14 @@ async fn toggling_a_reaction_adds_it_then_takes_it_back() {
             Reaction {
                 key: "👍".into(),
                 count: 2,
-                mine: true
+                mine: true,
+                others: Vec::new(),
             },
             Reaction {
                 key: "🎉".into(),
                 count: 1,
-                mine: true
+                mine: true,
+                others: Vec::new(),
             },
         ]
     );
@@ -344,7 +347,8 @@ async fn toggling_a_reaction_adds_it_then_takes_it_back() {
         vec![Reaction {
             key: "👍".into(),
             count: 1,
-            mine: false
+            mine: false,
+            others: Vec::new(),
         }]
     );
     assert_eq!(

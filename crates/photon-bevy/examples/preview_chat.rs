@@ -203,6 +203,7 @@ fn reactions() -> Vec<Reaction> {
         key: key.to_owned(),
         count,
         mine,
+        others: Vec::new(),
     })
     .collect()
 }

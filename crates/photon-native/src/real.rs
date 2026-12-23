@@ -375,7 +375,8 @@ fn assemble(
             },
         )
         .with_local_preview(TrackKind::Camera, camera_preview)
-        .with_local_preview(TrackKind::Screen, screen_preview),
+        .with_local_preview(TrackKind::Screen, screen_preview)
+        .with_volumes(start.volumes),
         controls,
         participants,
         keys,

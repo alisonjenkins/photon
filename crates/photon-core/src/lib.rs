@@ -5,6 +5,7 @@
 //! and hands it to the GUI generically. This is the skeleton: one struct that is a
 //! `PhotonCore`, which each migration step fills in.
 
+mod account_notify;
 mod api;
 pub mod avatars;
 pub mod call;
@@ -23,7 +24,9 @@ mod events;
 mod explore;
 pub mod file_uri;
 pub mod formatted;
+mod forward;
 mod join;
+mod keep_awake;
 pub mod keymap;
 mod leave;
 pub mod links;
@@ -31,6 +34,7 @@ pub mod local_time;
 pub mod media;
 mod members;
 mod mentions;
+mod moderation;
 mod navigation;
 pub mod network;
 pub mod notifications;
@@ -42,6 +46,7 @@ mod people;
 pub mod picture;
 mod presence;
 pub mod present;
+mod reactors;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
@@ -61,6 +66,7 @@ pub mod runtime;
 pub mod saved_file;
 mod search;
 mod session;
+mod sessions;
 pub mod session_meta;
 pub mod settings;
 pub mod shortcodes;
@@ -125,6 +131,7 @@ pub struct Core<P> {
     settings: Arc<SettingsService>,
     speakers: Arc<speakers::Speakers>,
     session: Arc<SessionShared>,
+    sessions: Arc<sessions::SessionsShared>,
     calls: Arc<CallShared>,
     device_check: Arc<device_check::DeviceCheck>,
     watch: watch_calm::WatchShared,
@@ -150,13 +157,16 @@ pub struct Core<P> {
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
+    account_notify: Arc<account_notify::AccountNotifyShared>,
     calls_page: Arc<CallsPage>,
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     explore: Arc<explore::ExploreShared>,
+    forward: Arc<forward::ForwardShared>,
     join: Arc<join::JoinShared>,
     keymap: Arc<keymap::KeymapShared>,
     leave: Arc<leave::LeaveShared>,
+    moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
@@ -170,6 +180,8 @@ impl<P> Core<P> {
         register_core_pages(&settings);
         let events = Arc::new(Events::new(Arc::clone(&settings)));
         let account = Arc::new(AccountPage::new(Arc::clone(&settings)));
+        let account_notify =
+            Arc::new(account_notify::AccountNotifyShared::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         let camera_page = Arc::new(settings::sections::camera::CameraPage::new(Arc::clone(&settings)));
         let voice_page = Arc::new(settings::sections::voice::VoicePage::new(Arc::clone(&settings)));
@@ -208,6 +220,7 @@ impl<P> Core<P> {
                 Arc::clone(&account),
                 Arc::clone(&sign_out),
             )),
+            sessions: Arc::new(sessions::SessionsShared::new()),
             calls,
             device_check,
             encryption: Arc::new(EncryptionShared::new(
@@ -240,12 +253,15 @@ impl<P> Core<P> {
             presence: Arc::new(presence::PresenceShared::new()),
             events,
             account,
+            account_notify,
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
+            forward: Arc::new(forward::ForwardShared::new()),
             join: Arc::new(join::JoinShared::new()),
             keymap,
             leave: Arc::new(leave::LeaveShared::new()),
+            moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,
             #[cfg(target_os = "linux")]
             obs_page,
@@ -270,8 +286,10 @@ impl<P> Core<P> {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
         self.appearance.publish(appearance_page::chosen(&settings));
+        self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));
+        self.account_notify.use_settings(Arc::clone(&settings));
         self.calls_page.use_settings(Arc::clone(&settings));
         self.speakers.apply_kept();
         self.camera_page.use_settings(Arc::clone(&settings));
@@ -339,6 +357,19 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn speakers(&self) -> &Arc<speakers::Speakers> {
         &self.speakers
+    }
+
+    /// Keep the screen on through calls with `desktop`, and offer the switch for it.
+    pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
+        self.calls_page.use_stay_awake(desktop);
+    }
+
+    /// Ask `desktop` whether Do Not Disturb is on before a mention or a call makes a sound.
+    pub fn use_do_not_disturb(
+        &self,
+        desktop: Arc<dyn photon_platform::do_not_disturb::DoNotDisturb>,
+    ) {
+        self.events.use_desktop(desktop);
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the
