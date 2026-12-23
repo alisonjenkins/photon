@@ -15,6 +15,7 @@ use super::Held;
 use super::Message;
 use super::Shell;
 use crate::alerts::Clicked;
+use crate::alerts::Pressed;
 use crate::jump::JumpMsg;
 use crate::timeline::marked_spot;
 use crate::timeline::scroll_id;
@@ -64,9 +65,18 @@ impl<C: PhotonCore> Shell<C> {
         Task::batch([shown, follow, self.land()])
     }
 
+    /// Do what the user pressed on a notice.
+    pub(super) fn notice_pressed(&mut self, clicked: &Clicked) -> Task<Message> {
+        match clicked.pressed {
+            Pressed::Open => self.open_notified(clicked),
+            Pressed::MarkRead => self
+                .ask_room_menu(|core, session| core.mark_notified_read(session, &clicked.room)),
+        }
+    }
+
     /// Open the room of a clicked notice, then go to the message it was about. The room opens
     /// first, so that a message among its newest shows there with the room still live.
-    pub(super) fn open_notified(&mut self, clicked: &Clicked) -> Task<Message> {
+    fn open_notified(&mut self, clicked: &Clicked) -> Task<Message> {
         let room = clicked.room.clone();
         let event = self.core.notified_message(&room, clicked.kind);
         if self.gui.open_room_id() == Some(&room)

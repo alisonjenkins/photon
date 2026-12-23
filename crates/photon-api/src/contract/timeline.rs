@@ -213,6 +213,7 @@ fn notes() -> FileToSend {
     FileToSend {
         filename: "notes.txt".to_owned(),
         bytes: b"hello".to_vec(),
+        caption: None,
         thread_root: None,
     }
 }
