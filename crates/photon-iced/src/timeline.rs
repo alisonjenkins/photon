@@ -44,11 +44,13 @@ use crate::focusable_button::focusable_button;
 use crate::formatted;
 use crate::forward::ForwardMsg;
 use crate::look;
+use crate::source::SourceMsg;
 use crate::image_viewer::{ViewerMsg, fit_within};
 use crate::jump;
 use crate::jump::JumpMsg;
 use crate::jump::Land;
 use crate::jump::Landing;
+use crate::playing::playing;
 use crate::media::{FilesMsg, Pictures, Shown, Wanted};
 use crate::mentions::{disc_style, initial};
 use crate::near_rows::NearRows;
@@ -68,6 +70,9 @@ pub const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢"
 
 /// The box a message's picture is drawn inside, in logical pixels.
 pub const THUMBNAIL_BOX: Size = Size::new(480.0, 360.0);
+
+/// What goes before the name of a picture that plays while the pointer is on its message.
+pub const MOVES: &str = "▶ ";
 
 /// How wide the names of who reacted may grow before they wrap, in logical pixels.
 const WHO_WIDTH: f32 = 280.0;
@@ -642,6 +647,28 @@ impl TimelineArea {
             .any(|open| open.as_deref() == Some(row))
     }
 
+    /// The animated picture of `row`, while its actions are open.
+    fn plays<'a>(&self, row: &'a TimelineRow) -> Option<&'a Arc<str>> {
+        match &row.attachment {
+            Some(Attachment::Image {
+                key, moves: true, ..
+            }) if self.bar_open(&row.id) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// The animated pictures that play now.
+    #[must_use]
+    pub fn playing(&self) -> Vec<Arc<str>> {
+        let thread = self.thread_root().map(|_| self.thread.rows.iter());
+        self.timeline
+            .rows
+            .iter()
+            .chain(thread.into_iter().flatten())
+            .filter_map(|row| self.plays(row).cloned())
+            .collect()
+    }
+
     /// Each message picture of the open room and its open thread, at thumbnail size, and each
     /// sender's picture once, at avatar size.
     #[must_use]
@@ -659,11 +686,15 @@ impl TimelineArea {
                     }
                     _ => None,
                 };
+                // Its frames are fetched only while it plays.
+                let playing = self
+                    .plays(row)
+                    .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Moving));
                 let avatar = row
                     .avatar
                     .as_ref()
                     .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
-                picture.into_iter().chain(avatar)
+                picture.into_iter().chain(playing).chain(avatar)
             })
             // A sender's picture is wanted once, however many of their messages show.
             .filter(|wanted| seen.insert(wanted.clone()))
@@ -848,7 +879,7 @@ let look = Look {
                 match look.pictures.get(&key, PictureSize::Thumbnail) {
                     Some(Shown::Ready { width, height, .. }) => Some((*width, *height)),
                     Some(Shown::Failed(_)) => Some((0, 0)),
-                    Some(Shown::Loading) | None => None,
+                    Some(Shown::Moving { .. } | Shown::Loading) | None => None,
                 }
             }
             _ => None,
@@ -1331,6 +1362,8 @@ fn on_text<T>(body: &str, spans: impl Iterator<Item = (usize, usize, T)>) -> Vec
 
 /// The menu line that sends a message on to other rooms.
 pub const FORWARD: &str = "Forward…";
+/// The menu line that shows the JSON a message came as.
+pub const VIEW_SOURCE: &str = "View source";
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
 /// The label of the menu line that opens the message's next closed spoiler.
@@ -1583,8 +1616,11 @@ impl RowParts for RowLines<'_> {
         if self.bar_open {
             self.file = Some((media.clone(), Arc::clone(name)));
         }
-        if matches!(attachment, Attachment::File { .. }) {
+        if let Attachment::File { caption, .. } = attachment {
             self.push(text(name.to_string()).size(12).boxed());
+            if let Some(caption) = caption {
+                self.push(text(caption.to_string()).size(look::size::BODY).boxed());
+            }
             return;
         }
         let sticker = matches!(attachment, Attachment::Sticker { .. });
@@ -1597,16 +1633,27 @@ impl RowParts for RowLines<'_> {
                     height,
                 }) => {
                     let drawn = fit_within((*width, *height), area);
-                    image(handle.clone())
-                        .width(drawn.width)
-                        .height(drawn.height)
-                        .boxed()
+                    // It fills the still picture's place, so nothing around it moves. The
+                    // viewer may hold the frames too, so ask whether this row plays.
+                    match self.look.pictures.get(&media, PictureSize::Moving) {
+                        Some(Shown::Moving { frames, .. }) if self.bar_open => {
+                            playing(frames.clone(), drawn).boxed()
+                        }
+                        _ => image(handle.clone())
+                            .width(drawn.width)
+                            .height(drawn.height)
+                            .boxed(),
+                    }
                 }
                 Some(Shown::Failed(_)) => {
                     text((self.look.say)(MessageId::ImageUnavailable)).boxed()
                 }
-                Some(Shown::Loading) | None => text(LOADING_PICTURE).boxed(),
+                Some(Shown::Moving { .. } | Shown::Loading) | None => {
+                    text(LOADING_PICTURE).boxed()
+                }
             };
+        let moves = matches!(attachment, Attachment::Image { moves: true, .. });
+        let mark = if moves { MOVES } else { "" };
         if sticker {
             let says = container(text(name.to_string()).size(look::size::SMALL))
                 .padding([4, 8])
@@ -1624,7 +1671,10 @@ impl RowParts for RowLines<'_> {
             name: Arc::clone(name),
         });
         self.push(
-            focusable_button(column![picture, text(name.to_string()).size(12)], open)
+            focusable_button(
+                column![picture, text(format!("{mark}{name}")).size(12)],
+                open,
+            )
                 .style(look::ghost)
                 .boxed(),
         );
@@ -1805,6 +1855,8 @@ impl<'a> RowLines<'a> {
                 ));
             }
         }
+        let source = Message::Source(SourceMsg::Open(event.clone()));
+        menu = menu.push(menu_line(VIEW_SOURCE, source));
         if let Some(cap) = actions.redact {
             menu = menu.push(menu_line(
                 "Delete",
@@ -2286,6 +2338,7 @@ pub(crate) mod tests {
             key: Arc::from("mxc://example.org/cat"),
             width: None,
             height: None,
+            moves: false,
         });
         let area = area_with(vec![pictured, row_with("", false)]);
         let sized = |pictures: &Pictures| -> Vec<Row> {
@@ -2345,6 +2398,7 @@ pub(crate) mod tests {
                 key: Arc::from("mxc://example.org/cat"),
                 width: None,
                 height: None,
+                moves: false,
             });
         }
         vm.rows = rows.into();

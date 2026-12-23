@@ -361,3 +361,35 @@ fn turning_notifications_back_on_does_not_replay_what_came_in_meanwhile() {
         "a message after turning them on still notifies"
     );
 }
+
+/// 2023-11-14 22:13 UTC.
+const LATE: u64 = 1_700_000_000_000;
+
+#[test]
+fn quiet_hours_hold_notices_and_mention_sounds_in_the_chosen_zone() {
+    let world = World::new();
+    world.core.set_wall_clock(|| LATE);
+    let edit = |page, row, edit| {
+        world
+            .core
+            .edit_setting(page, row, edit)
+            .expect("the page takes the edit");
+    };
+    // UTC, so that the machine's own zone does not matter.
+    edit("time", "zone", Edit::Choose(1));
+    edit("notifications", "quiet-hours", Edit::Toggle(true));
+    world.list(vec![joined(GENERAL, 0, 0)]);
+    world.list(vec![joined(GENERAL, 1, 1)]);
+    assert_eq!(world.notices(), Vec::new(), "from 22:00 to 07:00");
+    assert_eq!(world.sounds(), Vec::new());
+
+    // The same moment is 03:43 there, still at rest until 03:30 is chosen as the end.
+    edit("time", "zone", Edit::Choose(2));
+    edit("time", "zone-name", Edit::Text("Asia/Kolkata".to_owned()));
+    world.list(vec![joined(GENERAL, 2, 2)]);
+    assert_eq!(world.notices(), Vec::new());
+    edit("notifications", "quiet-until", Edit::Text("3:30 am".to_owned()));
+    world.list(vec![joined(GENERAL, 3, 3)]);
+    assert_eq!(world.notices().len(), 1);
+    assert_eq!(world.sounds(), vec![SoundId::Mention]);
+}

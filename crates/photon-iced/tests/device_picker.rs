@@ -21,7 +21,7 @@ fn in_a_call() -> (Shell<photon_core::FakeCore>, FakePort) {
         shell_with_port(client().with_room(room(GENERAL, "General"), Vec::new()));
     support::sign_in(&mut shell);
     click(&mut shell, "General");
-    click(&mut shell, "Join call");
+    click(&mut shell, "Video call");
     settle_shows(&mut shell, "Devices");
     (shell, port)
 }

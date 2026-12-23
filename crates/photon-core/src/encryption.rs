@@ -4,14 +4,18 @@ use std::error::Error as _;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_api::Observable;
+use photon_api::{RoomId, UserId};
 use photon_api::encryption::{
+    ChangedIdentity,
     EncryptionApi, EncryptionFailure, EncryptionVm, RecoveryBusy, RecoveryKey, VerificationCommand,
     VerificationSession, VerificationState, VerifyWith,
 };
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use tracing::Instrument;
 
-use crate::client_port::{ClientPortError, DevicesPort, EncryptionPort, VerificationUpdate};
+use crate::client_port::{
+    ClientPortError, DevicesPort, EncryptionPort, IdentitiesUpdate, VerificationUpdate,
+};
 use crate::settings::sections::account::AccountPage;
 use crate::sign_out::SignOutShared;
 use crate::{Core, request_ui_wake};
@@ -85,6 +89,33 @@ impl EncryptionShared {
                     session.state = without_qr_bytes(state);
                 }
             }
+        });
+    }
+
+    /// Show the open room's people whose identity changed.
+    fn identities(&self, update: IdentitiesUpdate) {
+        let room = RoomId::new(update.room_id);
+        let mut people: Vec<_> = update
+            .people
+            .into_iter()
+            .map(|person| ChangedIdentity {
+                user: UserId::new(person.user_id),
+                name: person.name.into(),
+                was_verified: person.was_verified,
+            })
+            .collect();
+        people.sort_by_key(|person| !person.was_verified);
+        self.with(|vm| {
+            let list = &mut vm.identities;
+            if list.room.as_ref() == Some(&room) && *list.people == *people {
+                return (false, ());
+            }
+            if list.room.as_ref() != Some(&room) {
+                list.error = None;
+            }
+            list.room = Some(room);
+            list.people = people.into();
+            (true, ())
         });
     }
 
@@ -167,6 +198,9 @@ impl<P: DevicesPort + EncryptionPort> EncryptionApi for Core<P> {
             tracing::info!(?status, "encryption status changed");
             self.encryption.update(|vm| vm.status = Some(status));
         }
+        while let Some(update) = self.port.poll_changed_identities() {
+            self.encryption.identities(update);
+        }
         while let Some(update) = self.port.poll_verification() {
             self.encryption.apply(update);
         }
@@ -175,7 +209,7 @@ impl<P: DevicesPort + EncryptionPort> EncryptionApi for Core<P> {
     fn start_verification(&self, _: &Session<SignedIn>, with: VerifyWith) -> BoxFuture<()> {
         let shared = std::sync::Arc::clone(&self.encryption);
         let room = match &with {
-            VerifyWith::OwnSessions | VerifyWith::OneSession(_) => None,
+            VerifyWith::OwnSessions | VerifyWith::OneSession(_) | VerifyWith::Person(_) => None,
             VerifyWith::DirectMessage { room_id } => Some(room_id.clone()),
         };
         let allowed = shared.with(|vm| {
@@ -200,6 +234,7 @@ impl<P: DevicesPort + EncryptionPort> EncryptionApi for Core<P> {
             VerifyWith::OwnSessions => self.port.start_verification(),
             VerifyWith::OneSession(device) => self.port.start_device_verification(device.to_string()),
             VerifyWith::DirectMessage { room_id } => self.port.start_user_verification(room_id),
+            VerifyWith::Person(user) => self.port.start_person_verification(user.to_string()),
         };
         Box::pin(
             async move {
@@ -214,6 +249,39 @@ impl<P: DevicesPort + EncryptionPort> EncryptionApi for Core<P> {
                 }
             }
             .instrument(tracing::info_span!("encryption.start_verification")),
+        )
+    }
+
+    fn accept_identity(&self, _: &Session<SignedIn>, user: &UserId) -> BoxFuture<()> {
+        let shared = std::sync::Arc::clone(&self.encryption);
+        let allowed = shared.with(|vm| {
+            let list = &mut vm.identities;
+            let listed = list.people.iter().any(|person| person.user == *user);
+            if !listed || list.accepting.is_some() {
+                return (false, false);
+            }
+            list.accepting = Some(user.clone());
+            list.error = None;
+            (true, true)
+        });
+        if !allowed {
+            return Box::pin(async {});
+        }
+        let accept = self.port.accept_identity(user.to_string());
+        Box::pin(
+            async move {
+                let answer = accept.await;
+                if let Err(error) = &answer {
+                    tracing::warn!(%error, cause = ?error.source(), "new identity not accepted");
+                }
+                shared.update(|vm| {
+                    vm.identities.accepting = None;
+                    vm.identities.error = answer
+                        .err()
+                        .map(|error| failure_of(&error, "Accepting the new identity"));
+                });
+            }
+            .instrument(tracing::info_span!("encryption.accept_identity")),
         )
     }
 

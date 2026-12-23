@@ -1,17 +1,16 @@
-//! Attaching to the open draft: a file from the desktop's chooser, sent at once, and a
-//! pasted picture, kept on the draft until it is sent or removed.
+//! Attaching to the open draft: files from the desktop's chooser, and a pasted picture, kept on
+//! the draft until it is sent or removed.
 
 use iced::Task;
 use photon_api::PhotonCore;
 use photon_api::frontend::ComposerView;
-use photon_api::timeline::FileToSend;
 
 use super::Held;
 use super::Message;
 use super::Shell;
-use crate::attach::Chosen;
 use crate::attach::Pasted;
 use crate::composer::ComposerMsg;
+use crate::send_files::SendFilesMsg;
 
 impl<C: PhotonCore> Shell<C> {
     /// Open the file chooser for the open room, unless it is open already.
@@ -21,56 +20,14 @@ impl<C: PhotonCore> Shell<C> {
         {
             return Task::none();
         }
-        self.attachments.choose().map_or_else(Task::none, |choose| {
-            tracing::info!("opening the file chooser");
-            Task::perform(choose, |chosen| Message::Composer(ComposerMsg::Chosen(chosen)))
-        })
-    }
-
-    /// Send the chosen file to the open room or thread at once, as Bevy does.
-    pub(super) fn chosen(&mut self, chosen: Chosen) -> Task<Message> {
-        self.attachments.choose_ended();
-        let file = match chosen {
-            Ok(Some(file)) => file,
-            Ok(None) => {
-                tracing::debug!("file chooser closed without a file");
-                return Task::none();
-            }
-            Err(why) => {
-                tracing::warn!(%why, "no file attached");
-                self.gui.composer_area().fail(why);
-                return Task::none();
-            }
-        };
-        let Held::SignedIn(session) = &self.session else {
-            return Task::none();
-        };
-        let thread_root = self.gui.timeline_area().thread_root().cloned();
-        tracing::info!(bytes = file.bytes.len(), "sending a chosen file");
-        self.gui.composer_area().sending();
-        let send = self.core.send_file(
-            session,
-            FileToSend {
-                filename: file.filename,
-                bytes: file.bytes,
-                thread_root,
-            },
-        );
-        Task::perform(send, |result| {
-            Message::Composer(ComposerMsg::FileSent(
-                result.map_err(|failed| failed.to_string()),
-            ))
-        })
-    }
-
-    /// A chosen file's send ended.
-    pub(super) fn file_sent(&mut self, result: Result<(), String>) -> Task<Message> {
-        match &result {
-            Ok(()) => tracing::info!("file sent"),
-            Err(error) => tracing::warn!(%error, "file not sent"),
-        }
-        self.gui.composer_area().sent(result);
-        Task::none()
+        self.attachments
+            .choose_many()
+            .map_or_else(Task::none, |choose| {
+                tracing::info!("opening the file chooser");
+                Task::perform(choose, |chosen| {
+                    Message::SendFiles(SendFilesMsg::Chosen(chosen))
+                })
+            })
     }
 
     /// Ctrl+V: read the clipboard for a picture, unless a read is running.
@@ -85,8 +42,12 @@ impl<C: PhotonCore> Shell<C> {
         self.attachments.read_ended();
         let attachment = match pasted {
             Ok(Some(attachment)) => attachment,
-            // Text, files or nothing: the field already pasted any text.
-            Ok(None) => return Task::none(),
+            // The field already pasted any text; files wait on a card.
+            Ok(None) => {
+                return Task::perform(self.attachments.copied(), |found| {
+                    Message::SendFiles(SendFilesMsg::Found(found))
+                });
+            }
             Err(why) => {
                 tracing::warn!(%why, "the pasted picture was not attached");
                 self.gui.composer_area().fail(why);
